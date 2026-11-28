@@ -46,7 +46,10 @@ func startWatch(t *testing.T, changes <-chan struct{}, collect func(context.Cont
 		cancel()
 		_ = pr.Close()
 		select {
-		case <-done:
+		case err := <-done:
+			if err != nil {
+				t.Errorf("runWatch returned error after cancel: %v", err)
+			}
 		case <-time.After(readTimeout):
 			t.Error("runWatch did not return after cancel")
 		}
