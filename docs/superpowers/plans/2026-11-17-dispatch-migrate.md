@@ -154,7 +154,7 @@ branch, wt)` from `killWindows`/`killLeftovers`. `--discard` calls
       pathspec for a missing file). Export the tree-only half too
       (`ScratchTree(…, ignoredScaffold)`) so C7 computes its comparison
       tree exactly as migrate did. Run `cd crew && go test
-  ./internal/reap/` → PASS unchanged.
+./internal/reap/` → PASS unchanged.
 - [ ] **Step 8: failing `crew migrate` tests** (`internal/migrate/
 migrate_test.go`, temp repos like reap's tests): `snapshot` of a
       worktree with a modified tracked file, a staged new file and an

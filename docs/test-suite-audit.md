@@ -336,24 +336,24 @@ invariants or doc↔code conformance, such as un-namespaced command references,
 roster↔code tables, a predicate copied verbatim from `dispatch.sh`, or the
 README roster count. They survive section moves.
 
-| test               | action     | name                                                                             | reason                                                                            |
+| test | action | name | reason |
 | ------------------ | ---------- | -------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- | ------------------------------------- |
-| adapters.bats:225  | KEEP-LINT  | codex skill bodies drop the source frontmatter                                   | generated codex skills carry no source argument-hint frontmatter                  |
-| adapters.bats:393  | RECLASSIFY | protocol PRs editing different files merge in either order (#193)                | runs real git merges of two protocol branches; behaviour                          |
-| adapters.bats:560  | KEEP-LINT  | no command body references a plugin command without its namespace                | no un-namespaced /autopilot                                                       | /finish-prs refs across shipped trees |
-| adapters.bats:586  | KEEP-LINT  | project-autopilot points teammates at the namespaced autopilot                   | project-autopilot uses /dispatcher:autopilot, never bare                          |
-| adapters.bats:601  | KEEP-LINT  | autopilot routes reviewers through the roster, not a private table               | reviewer tokens in autopilot must exist in the roster dir                         |
-| adapters.bats:632  | KEEP-LINT  | the dispatcher command resolves its protocol via the env var                     | dispatcher command references $DISPATCHER_PROTOCOL_DIR path (doc to code env var) |
-| adapters.bats:2506 | KEEP-LINT  | no critic body names a model, so no engine reads a rung it cannot spawn          | no model: in shared critic bodies (engine neutrality)                             |
-| adapters.bats:2556 | KEEP-LINT  | no roster body carries an engine-specific or repo-specific idiom                 | no engine-specific idiom in roster/critic bodies                                  |
-| adapters.bats:2764 | KEEP-LINT  | the README counts the roster                                                     | README roster count and every reviewer domain named                               |
-| adapters.bats:2867 | KEEP-LINT  | the claude lane carries none of the cursor lane's park scaffolding               | slice invariant: cursor park scaffolding absent from claude lane                  |
-| adapters.bats:2972 | KEEP-LINT  | the release predicate matches the gate's own, verbatim                           | release predicate copied verbatim from dispatch.sh gate                           |
-| adapters.bats:3155 | KEEP-LINT  | every Task-spawn substitution candidate is on the recorded roster and never burn | Task-spawn substitution candidates are on roster and never lighter (computed)     |
-| adapters.bats:3270 | KEEP-LINT  | the dispatcher command is engine-neutral (#399)                                  | no claude-specific idiom in engine-neutral dispatcher command                     |
-| adapters.bats:3320 | KEEP-LINT  | the worker protocol lists no roster reviewer as a skill (#399)                   | worker protocol lists no roster reviewer as a skill                               |
-| crew.bats:6445     | KEEP-LINT  | burn map conformance: the doc slice names every classed rung                     | burn-map doc slice names every classed rung (conformance with code)               |
-| dispatch.bats:3263 | KEEP-LINT  | tier map conformance: dispatch.sh matches the documented rule                    | tier map in doc and dispatch.sh/defaults.json agree                               |
+| adapters.bats:225 | KEEP-LINT | codex skill bodies drop the source frontmatter | generated codex skills carry no source argument-hint frontmatter |
+| adapters.bats:393 | RECLASSIFY | protocol PRs editing different files merge in either order (#193) | runs real git merges of two protocol branches; behaviour |
+| adapters.bats:560 | KEEP-LINT | no command body references a plugin command without its namespace | no un-namespaced /autopilot | /finish-prs refs across shipped trees |
+| adapters.bats:586 | KEEP-LINT | project-autopilot points teammates at the namespaced autopilot | project-autopilot uses /dispatcher:autopilot, never bare |
+| adapters.bats:601 | KEEP-LINT | autopilot routes reviewers through the roster, not a private table | reviewer tokens in autopilot must exist in the roster dir |
+| adapters.bats:632 | KEEP-LINT | the dispatcher command resolves its protocol via the env var | dispatcher command references $DISPATCHER_PROTOCOL_DIR path (doc to code env var) |
+| adapters.bats:2506 | KEEP-LINT | no critic body names a model, so no engine reads a rung it cannot spawn | no model: in shared critic bodies (engine neutrality) |
+| adapters.bats:2556 | KEEP-LINT | no roster body carries an engine-specific or repo-specific idiom | no engine-specific idiom in roster/critic bodies |
+| adapters.bats:2764 | KEEP-LINT | the README counts the roster | README roster count and every reviewer domain named |
+| adapters.bats:2867 | KEEP-LINT | the claude lane carries none of the cursor lane's park scaffolding | slice invariant: cursor park scaffolding absent from claude lane |
+| adapters.bats:2972 | KEEP-LINT | the release predicate matches the gate's own, verbatim | release predicate copied verbatim from dispatch.sh gate |
+| adapters.bats:3155 | KEEP-LINT | every Task-spawn substitution candidate is on the recorded roster and never burn | Task-spawn substitution candidates are on roster and never lighter (computed) |
+| adapters.bats:3270 | KEEP-LINT | the dispatcher command is engine-neutral (#399) | no claude-specific idiom in engine-neutral dispatcher command |
+| adapters.bats:3320 | KEEP-LINT | the worker protocol lists no roster reviewer as a skill (#399) | worker protocol lists no roster reviewer as a skill |
+| crew.bats:6445 | KEEP-LINT | burn map conformance: the doc slice names every classed rung | burn-map doc slice names every classed rung (conformance with code) |
+| dispatch.bats:3263 | KEEP-LINT | tier map conformance: dispatch.sh matches the documented rule | tier map in doc and dispatch.sh/defaults.json agree |
 
 ### C2. Exact duplicates: delete 3
 

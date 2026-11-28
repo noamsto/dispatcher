@@ -500,9 +500,9 @@ rm -rq --cached . && git reset -q --hard` to re-smudge it all — in its own
     run `--accept` yourself or drive it through a pty/tmux. Deleting
     `<git-common-dir>/crew/git-config-baseline` is no fallback: every dispatch
     that records or finds the baseline, and every `crew git-baseline
-    --accept`, arms a marker under
+--accept`, arms a marker under
     `${XDG_DATA_HOME:-~/.local/share}/crew/git-baseline-armed/<sha256 of the
-    common dir's realpath>`; with the marker present a missing baseline makes
+common dir's realpath>`; with the marker present a missing baseline makes
     dispatch refuse instead of re-recording; only `crew git-baseline --accept` in the human's
     own terminal writes a fresh one. Until the marker exists the next dispatch
     re-records it and **accepts everything present at that moment**.
