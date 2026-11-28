@@ -1323,8 +1323,8 @@ In `WORKER_PROTOCOL.md`, find the "Report to the bus (mandatory)" list (`rg -n '
   anything else runs — nothing proceeds until it is answered, and it is answered at the
   pane, not by you. And `.envrc` may come up blocked
   (`direnv: error .envrc is blocked. Run `direnv allow``), which leaves the pane with no
-devshell — no `bats`, no `yq-go`, no `jq`. If your tools are missing, run
-`direnv allow` in the worktree root before concluding anything is broken.
+  devshell — no `bats`, no `yq-go`, no `jq`. If your tools are missing, run
+  `direnv allow` in the worktree root before concluding anything is broken.
 ```
 
 - [ ] **Step 2: Rewrite the dispatcher's liveness paragraph**

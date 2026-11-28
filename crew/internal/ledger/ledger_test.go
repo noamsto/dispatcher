@@ -937,27 +937,39 @@ func TestDifferentialAgainstJQ(t *testing.T) {
 	})
 
 	t.Run("word class", func(t *testing.T) {
-		out, rc := runJQ(t, bin, "", "-nr", `[range(1;1114112) | select(. < 55296 or . > 57343)] | map(select([.] | implode | test("\\w"))) | .[]`)
-		if rc != 0 {
-			t.Fatalf("jq exit %d", rc)
-		}
-		want := map[rune]bool{}
-		for f := range strings.FieldsSeq(out) {
-			n, err := strconv.Atoi(f)
-			if err != nil {
-				t.Fatal(err)
-			}
-			want[rune(n)] = true
-		}
+		// Go's unicode tables can carry a newer Unicode version than the Oniguruma
+		// jq links, so code points Oniguruma leaves unassigned are not compared.
+		matching := codePoints(t, bin, `\\w`)
+		unassigned := codePoints(t, bin, `\\p{Cn}`)
 		for r := rune(1); r < 0x110000; r++ {
-			if r >= 0xd800 && r <= 0xdfff {
+			if r >= 0xd800 && r <= 0xdfff || unassigned[r] {
 				continue
 			}
-			if isWord(r) != want[r] {
-				t.Errorf("isWord(%U) = %v, Oniguruma \\w says %v", r, !want[r], want[r])
+			if isWord(r) != matching[r] {
+				t.Errorf("isWord(%U) = %v, Oniguruma \\w says %v", r, !matching[r], matching[r])
 			}
 		}
 	})
+}
+
+// codePoints returns every scalar value whose jq string matches the Oniguruma
+// pattern; pattern is the body of a jq string literal.
+func codePoints(t *testing.T, bin, pattern string) map[rune]bool {
+	t.Helper()
+	prog := `[range(1;1114112) | select(. < 55296 or . > 57343)] | map(select([.] | implode | test("` + pattern + `"))) | .[]`
+	out, rc := runJQ(t, bin, "", "-nr", prog)
+	if rc != 0 {
+		t.Fatalf("jq exit %d", rc)
+	}
+	set := map[rune]bool{}
+	for f := range strings.FieldsSeq(out) {
+		n, err := strconv.Atoi(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		set[rune(n)] = true
+	}
+	return set
 }
 
 type waiverCase struct {

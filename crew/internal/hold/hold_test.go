@@ -212,13 +212,18 @@ func TestAddRowKeepsHTMLRaw(t *testing.T) {
 
 // D4: the body string uses Go's encoding, not jq's. Three leaves come out
 // differently and every consumer reads the body with `fromjson`, which makes all
-// three value-equal.
+// three value-equal. How encoding/json writes an invalid UTF-8 byte changes between
+// Go releases, so that case checks the decoded title; the other two check the bytes.
 func TestAddRowEncodesStringsLikeGo(t *testing.T) {
-	cases := map[string]struct{ title, want string }{
-		"DEL is raw, not \\u007f": {"d\x7fhere", "\"title\":\"d\x7fhere\""},
-		"U+2028 is escaped":       {"s\u2028here", "\"title\":\"s\\u2028here\""},
-		"a bad byte is one U+FFFD, escaped": {
-			"bad \xff byte", "\"title\":\"bad \\ufffd byte\"",
+	cases := map[string]struct {
+		title     string
+		want      string // bytes the body must carry
+		wantTitle string // decoded title, when the bytes are a Go version detail
+	}{
+		"DEL is raw, not \\u007f": {"d\x7fhere", "\"title\":\"d\x7fhere\"", ""},
+		"U+2028 is escaped":       {"s\u2028here", "\"title\":\"s\\u2028here\"", ""},
+		"a bad byte decodes to one U+FFFD": {
+			"bad \xff byte", "", "bad \ufffd byte",
 		},
 	}
 	for name, tc := range cases {
@@ -228,8 +233,23 @@ func TestAddRowEncodesStringsLikeGo(t *testing.T) {
 			if code != 0 {
 				t.Fatalf("exit %d: %s", code, err)
 			}
-			if body := mustBody(t, tr.rows(t)[0]); !strings.Contains(body, tc.want) {
-				t.Errorf("body %s has no %s", body, tc.want)
+			body := mustBody(t, tr.rows(t)[0])
+			if tc.wantTitle == "" {
+				if !strings.Contains(body, tc.want) {
+					t.Errorf("body %s has no %s", body, tc.want)
+				}
+				return
+			}
+			var v struct {
+				Task struct {
+					Title string `json:"title"`
+				} `json:"task"`
+			}
+			if err := json.Unmarshal([]byte(body), &v); err != nil {
+				t.Fatal(err)
+			}
+			if v.Task.Title != tc.wantTitle {
+				t.Errorf("title %q, want %q", v.Task.Title, tc.wantTitle)
 			}
 		})
 	}

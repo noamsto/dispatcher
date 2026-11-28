@@ -159,16 +159,16 @@ func resolveMap(runner data.Runner) (ui.MapDeps, func()) {
 	}
 	host, _ := os.Hostname()
 	return ui.MapDeps{
-			TTY:     tty,
-			CellPx:  func() (int, int) { return cellW, cellH },
-			Capable: func() (bool, string) { return true, "" },
-			Direct:  mode == kitty.ModeDirect,
-			OutPath: png.Name(),
-			IDBase:  kitty.ID(host, os.Getenv("TMUX_PANE")),
-		}, func() {
-			_ = tty.Close()
-			_ = os.Remove(png.Name())
-		}
+		TTY:     tty,
+		CellPx:  func() (int, int) { return cellW, cellH },
+		Capable: func() (bool, string) { return true, "" },
+		Direct:  mode == kitty.ModeDirect,
+		OutPath: png.Name(),
+		IDBase:  kitty.ID(host, os.Getenv("TMUX_PANE")),
+	}, func() {
+		_ = tty.Close()
+		_ = os.Remove(png.Name())
+	}
 }
 
 // sweepMapPNGs removes map images a killed dash left behind: regular files

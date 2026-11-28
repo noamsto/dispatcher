@@ -142,7 +142,7 @@ changed_files() {
   } | sort -u
 }
 
-if ((!use_files)); then
+if ((! use_files)); then
   if ! out="$(changed_files)"; then
     full_suite "$out"
     out=""
