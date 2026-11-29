@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/noamsto/dispatcher/crew/internal/gh"
 	"github.com/noamsto/dispatcher/crew/internal/gh/ghtest"
@@ -78,8 +79,8 @@ func TestRouting(t *testing.T) {
 		args       []string
 		want       string
 	}{
-		{"pr view to forged", true, context.Background(), []string{"pr", "view", "7", "--json", "state"}, "forged pr view 7 --json state"},
-		{"pr list to forged", true, context.Background(), []string{"pr", "list", "--state", "open"}, "forged pr list --state open"},
+		{"pr view to forged", true, context.Background(), []string{"pr", "view", "7", "--json", "state"}, "forged pr view 7 --json state --max-age 0"},
+		{"pr list to forged", true, context.Background(), []string{"pr", "list", "--state", "open"}, "forged pr list --state open --max-age 0"},
 		{"no forged falls back to gh", false, context.Background(), []string{"pr", "view", "7"}, "gh pr view 7"},
 		{"pr edit stays gh", true, context.Background(), []string{"pr", "edit", "7"}, "gh pr edit 7"},
 		{"pr merge stays gh", true, context.Background(), []string{"pr", "merge", "7"}, "gh pr merge 7"},
@@ -89,10 +90,12 @@ func TestRouting(t *testing.T) {
 		{"issue view stays gh", true, context.Background(), []string{"issue", "view", "3"}, "gh issue view 3"},
 		{"label stays gh", true, context.Background(), []string{"label", "list"}, "gh label list"},
 		{"version stays gh", true, context.Background(), []string{"--version"}, "gh --version"},
-		{"live adds max-age", true, gh.Live(context.Background()), []string{"pr", "view", "7", "--json", "state"}, "forged pr view 7 --json state --max-age 0"},
-		{"live max-age precedes separator", true, gh.Live(context.Background()), []string{"pr", "view", "--", "7"}, "forged pr view --max-age 0 -- 7"},
-		{"live never reaches gh", false, gh.Live(context.Background()), []string{"pr", "view", "7"}, "gh pr view 7"},
-		{"live never reaches gh api", true, gh.Live(context.Background()), []string{"api", "x"}, "gh api x"},
+		{"max-age precedes separator", true, context.Background(), []string{"pr", "view", "--", "7"}, "forged pr view --max-age 0 -- 7"},
+		{"cached view omits max-age", true, gh.Cached(context.Background()), []string{"pr", "view", "7", "--json", "state"}, "forged pr view 7 --json state"},
+		{"cached list omits max-age", true, gh.Cached(context.Background()), []string{"pr", "list", "--state", "open"}, "forged pr list --state open"},
+		{"cached separator untouched", true, gh.Cached(context.Background()), []string{"pr", "view", "--", "7"}, "forged pr view -- 7"},
+		{"gh route never gets max-age", false, context.Background(), []string{"pr", "view", "7"}, "gh pr view 7"},
+		{"gh api never gets max-age", true, context.Background(), []string{"api", "x"}, "gh api x"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -107,9 +110,19 @@ func TestRouting(t *testing.T) {
 
 func TestCombinedNeverUsesForged(t *testing.T) {
 	stubBins(t, true)
-	got, err := gh.Exec{}.Combined(gh.Live(context.Background()), "pr", "view", "7")
+	got, err := gh.Exec{}.Combined(context.Background(), "pr", "view", "7")
 	if err != nil || got != "gh pr view 7" {
 		t.Errorf("Combined = %q, %v; want gh's own output", got, err)
+	}
+}
+
+func TestCachedSurvivesDerivedContext(t *testing.T) {
+	stubBins(t, true)
+	ctx, cancel := context.WithTimeout(gh.Cached(context.Background()), time.Minute)
+	defer cancel()
+	got, err := gh.Exec{}.Run(ctx, "pr", "view", "7")
+	if err != nil || got != "forged pr view 7" {
+		t.Errorf("Run = %q, %v; want no --max-age through a derived ctx", got, err)
 	}
 }
 

@@ -12,7 +12,7 @@ import (
 	"github.com/noamsto/dispatcher/crew/internal/reap"
 )
 
-func TestGhStateReadsPRLive(t *testing.T) {
+func TestGhStateReadsPRFresh(t *testing.T) {
 	log := filepath.Join(t.TempDir(), "calls.log")
 	ghtest.Bins(t, map[string]string{
 		"forged": "echo \"forged $*\" >> " + log + "\necho MERGED\n",

@@ -12,7 +12,6 @@ import (
 
 	"github.com/noamsto/dispatcher/crew/internal/bus"
 	"github.com/noamsto/dispatcher/crew/internal/filekind"
-	"github.com/noamsto/dispatcher/crew/internal/gh"
 	"github.com/noamsto/dispatcher/crew/internal/reap"
 	"github.com/noamsto/dispatcher/crew/internal/snooze"
 	"github.com/noamsto/dispatcher/crew/internal/style"
@@ -147,9 +146,6 @@ func (o Options) worktreeOf(ctx context.Context, p bus.Paths, branch string) (st
 
 // ghState is `gh <kind> view <ref> --json state`, "unknown" when unreadable.
 func (o Options) ghState(ctx context.Context, kind, ref string) string {
-	if kind == "pr" {
-		ctx = gh.Live(ctx)
-	}
 	state, err := o.Reap.Probes.Gh.Run(ctx, kind, "view", ref, "--json", "state", "--jq", ".state")
 	if err != nil || state == "" {
 		return "unknown"

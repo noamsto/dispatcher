@@ -106,6 +106,7 @@ func fetchPRView(ctx context.Context, c gh.Client, url, repo string, timeout tim
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
+	ctx = gh.Cached(ctx)
 	out, err := c.Run(ctx, "pr", "view", url, "--json", prFields)
 	if err != nil {
 		if errors.Is(ctx.Err(), context.DeadlineExceeded) {

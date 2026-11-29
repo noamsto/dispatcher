@@ -10,7 +10,6 @@ import (
 
 	"github.com/noamsto/dispatcher/crew/internal/ascii"
 	"github.com/noamsto/dispatcher/crew/internal/bus"
-	"github.com/noamsto/dispatcher/crew/internal/gh"
 	"github.com/noamsto/dispatcher/crew/internal/wtgit"
 )
 
@@ -18,7 +17,6 @@ import (
 // with --record fetch the parent tip (or take the oid the child reports), check
 // it, and record it.
 func (s *stackCmd) cut(ctx context.Context, record bool, child, oid string) error {
-	ctx = gh.Live(ctx)
 	// A PR number resolves to its head branch; a fork's branch belongs to
 	// another repo, so its cut is never recorded.
 	pr := trimOne(child, "#")

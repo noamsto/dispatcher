@@ -522,7 +522,7 @@ func TestReleaseBodyWithoutPolicyIsUnchanged(t *testing.T) {
 	}
 }
 
-func TestGateReadsThroughForgedLive(t *testing.T) {
+func TestGateReadsThroughForgedFresh(t *testing.T) {
 	dir := t.TempDir()
 	paths := bus.Paths{Common: dir, Dir: dir, Log: filepath.Join(dir, "events.jsonl")}
 	if err := os.WriteFile(paths.Log, []byte(okRow+"\n"), 0o644); err != nil {

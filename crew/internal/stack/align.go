@@ -7,7 +7,6 @@ import (
 	"strconv"
 
 	"github.com/noamsto/dispatcher/crew/internal/ascii"
-	"github.com/noamsto/dispatcher/crew/internal/gh"
 	"github.com/noamsto/dispatcher/crew/internal/wtgit"
 )
 
@@ -89,7 +88,6 @@ func (s *stackCmd) align(ctx context.Context, top string) error {
 // a number that is not one, a head or base that is not a plain branch name and
 // a branch lookup that answered with someone else's branch are all fatal.
 func (s *stackCmd) pr(ctx context.Context, ref string) (prInfo, error) {
-	ctx = gh.Live(ctx)
 	out, err := s.p.Gh.Run(ctx, "pr", "view", ref, "--json",
 		"number,headRefName,headRefOid,baseRefName,state,mergedAt,isCrossRepository")
 	if err != nil {

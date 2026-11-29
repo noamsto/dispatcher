@@ -13,7 +13,9 @@ import (
 // Client runs `gh args…`. Both methods return the output with trailing
 // newlines stripped, kept on failure as `$(… || true)` keeps it, and the exit
 // status as an error. A gh that is not installed returns an error wrapping
-// exec.ErrNotFound (see Missing).
+// exec.ErrNotFound (see Missing), except a `pr view|list` routed through
+// forged, which reports it as forged's exit status; Missing and Installed
+// still work because `--version` always goes to gh.
 type Client interface {
 	// Run drops stderr.
 	Run(ctx context.Context, args ...string) (string, error)
@@ -28,12 +30,12 @@ type Exec struct {
 	LookPath func(string) (string, error)
 }
 
-type liveKey struct{}
+type cachedKey struct{}
 
-// Live marks ctx as needing a read that is not served from forged's cache:
-// the caller acts on the result, so a 30s-old answer is not good enough.
-func Live(ctx context.Context) context.Context {
-	return context.WithValue(ctx, liveKey{}, true)
+// Cached marks ctx as tolerating a read served from forged's cache. Every
+// other forged-routed read is forced fresh, so an unmarked caller is safe.
+func Cached(ctx context.Context) context.Context {
+	return context.WithValue(ctx, cachedKey{}, true)
 }
 
 func (e Exec) Run(ctx context.Context, args ...string) (string, error) {
@@ -65,9 +67,9 @@ func prRead(args []string) bool {
 }
 
 // forgedArgs is the `pr` subcommand's arguments, with `--max-age 0` ahead of
-// any `--` separator when ctx is Live.
+// any `--` separator unless ctx is Cached.
 func forgedArgs(ctx context.Context, args []string) []string {
-	if ctx.Value(liveKey{}) == nil {
+	if ctx.Value(cachedKey{}) != nil {
 		return args
 	}
 	at := slices.Index(args, "--")

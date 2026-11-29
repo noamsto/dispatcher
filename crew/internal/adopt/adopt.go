@@ -281,7 +281,7 @@ func (o Options) releaseClaims(ctx context.Context, paths bus.Paths, id string, 
 	if len(claims) == 0 {
 		return
 	}
-	heads, err := o.Gh.Combined(gh.Live(ctx), "pr", "list", "--state", "open", "--limit", "500",
+	heads, err := o.Gh.Combined(ctx, "pr", "list", "--state", "open", "--limit", "500",
 		"--json", "headRefName", "--jq", ".[].headRefName")
 	if err != nil {
 		// The arm's `2>&1`: gh's own message is captured, not printed, so this

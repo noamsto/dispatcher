@@ -23,6 +23,7 @@ import (
 	"github.com/noamsto/dispatcher/crew/internal/bus"
 	"github.com/noamsto/dispatcher/crew/internal/classes"
 	"github.com/noamsto/dispatcher/crew/internal/filekind"
+	"github.com/noamsto/dispatcher/crew/internal/gh"
 	"github.com/noamsto/dispatcher/crew/internal/git"
 	"github.com/noamsto/dispatcher/crew/internal/jqrun"
 	"github.com/noamsto/dispatcher/crew/internal/jsonval"
@@ -418,7 +419,7 @@ func (s *sweep) reverted(commit, mergedAt string) (bool, bool) {
 // failed on a non-zero exit OR empty stdout (`_gh_json` prints nothing on
 // failure, and every call site tests `-n "$out"`).
 func (s *sweep) gh(args ...string) (any, bool) {
-	out, err := s.o.Gh.Run(context.Background(), args...)
+	out, err := s.o.Gh.Run(gh.Cached(context.Background()), args...)
 	if err != nil || out == "" {
 		return nil, false
 	}
