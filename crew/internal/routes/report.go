@@ -14,17 +14,20 @@ type ArmTally struct {
 	Arm, Model                             string
 	Committed, Settled, Merged, Superseded int
 	// Fails is the guardrails this arm fails against the other. It is read only
-	// once nothing is left to wait for, as conclusion reads it.
+	// once conclusion would judge the trial: every arm has per_arm settled runs,
+	// and nothing is left running or max-days has passed.
 	Fails []string
 }
 
-// Tally counts each arm of t against the ratings rows, in Arms order.
-func Tally(t Trial, rows []any) []ArmTally {
+// Tally counts each arm of t against the ratings rows, in Arms order, at now.
+func Tally(t Trial, rows []any, now int64) []ArmTally {
 	folds := foldTrial(t, rows)
 	a, b := t.Arms[0], t.Arms[1]
 	sa, sb := folds[a].stats, folds[b].stats
+	ready := folds[a].settled >= t.PerArm && folds[b].settled >= t.PerArm
+	maxed := now >= t.StartedTS+int64(t.MaxDays)*dayMS
 	var fails [2][]string
-	if folds[a].shaky+folds[b].shaky == 0 {
+	if ready && (folds[a].shaky+folds[b].shaky == 0 || maxed) {
 		fails = [2][]string{classes.Guardrails(sa, sb), classes.Guardrails(sb, sa)}
 	}
 	return []ArmTally{
@@ -55,18 +58,20 @@ func (a ArmTally) Line() string {
 // trial with its per-arm counts. It is nil with no trials, so the report is
 // unchanged for an owner who declared none.
 func ReportLines(rows []any, env classes.Env) []string {
-	st, warnings := Load(StatePath(env.WithDefaults().Getenv))
+	env = env.WithDefaults()
+	st, warnings := Load(StatePath(env.Getenv))
 	if len(warnings) > 0 {
 		return []string{"Routing trials: unavailable (" + strings.TrimPrefix(warnings[0], warnPrefix) + ")"}
 	}
 	if len(st.Trials) == 0 {
 		return nil
 	}
+	now := env.Now().UnixMilli()
 	out := []string{"Routing trials:"}
 	for _, t := range st.Trials {
 		out = append(out, fmt.Sprintf("  %s %s %s cohort %s, %s, refused %d",
 			classes.CleanID(t.ID), t.Engine, t.Tier, classes.CleanID(t.Cohort), t.State, t.Refused))
-		for _, a := range Tally(t, rows) {
+		for _, a := range Tally(t, rows, now) {
 			out = append(out, "    "+a.Line())
 		}
 	}

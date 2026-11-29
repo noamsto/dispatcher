@@ -61,7 +61,8 @@ func (f *armFold) add(row map[string]any, s settlement) {
 	if s == merged {
 		f.merged++
 	}
-	if row["window_end_ms"] != nil {
+	// A run that owns its PR settles by the PR; a later dispatch supersedes only one without.
+	if row["owns_pr"] != true && row["window_end_ms"] != nil {
 		f.superseded++
 	}
 	if row == nil {

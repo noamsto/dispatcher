@@ -30,7 +30,7 @@ func TestTallyCountsEachSettlement(t *testing.T) {
 		ratedRun(std[0], nil),
 	}
 
-	got := Tally(tr, rows)
+	got := Tally(tr, rows, 0)
 	want := []ArmTally{
 		{Arm: "cheap", Model: "haiku-1", Committed: 4, Settled: 3, Merged: 1, Superseded: 1},
 		{Arm: "standard", Model: "sonnet-1", Committed: 1, Settled: 1, Merged: 1},
@@ -48,13 +48,14 @@ func TestTallyCountsEachSettlement(t *testing.T) {
 
 func TestTallyNamesTheGuardrailOnceNothingIsRunning(t *testing.T) {
 	tr := trialFor("t-1", trialCohortSpec)
+	tr.PerArm = 2
 	cheap := committed(&tr, "cheap", 2)
 	std := committed(&tr, "standard", 2)
 	rows := []any{
 		ratedRun(cheap[0], nil), tokenRow(cheap[1], func(r map[string]any) { r["terminal_state"] = "failed" }),
 		ratedRun(std[0], nil), ratedRun(std[1], nil),
 	}
-	got := Tally(tr, rows)
+	got := Tally(tr, rows, 0)
 	if len(got[0].Fails) == 0 || !slices.ContainsFunc(got[0].Fails, func(s string) bool { return strings.HasPrefix(s, "merge") }) {
 		t.Errorf("cheap fails = %v, want the merge guardrail", got[0].Fails)
 	}
@@ -90,5 +91,31 @@ func TestReportLinesShowsAnActiveTrial(t *testing.T) {
 	}
 	if want := "    cheap haiku-1: committed 5, settled 5, merged 5, superseded 0"; got[2] != want {
 		t.Errorf("cheap line = %q, want %q", got[2], want)
+	}
+}
+
+func TestTallyWithholdsGuardrailsBeforeThePerArmRuns(t *testing.T) {
+	tr := trialFor("t-1", trialCohortSpec)
+	cheap := committed(&tr, "cheap", 2)
+	std := committed(&tr, "standard", 2)
+	rows := []any{ratedRun(cheap[0], nil), ratedRun(std[0], nil), ratedRun(std[1], nil)}
+	for _, a := range Tally(tr, rows, 0) {
+		if len(a.Fails) != 0 {
+			t.Errorf("%s fails = %v before per_arm settled runs, want none", a.Arm, a.Fails)
+		}
+	}
+	for _, a := range Tally(tr, nil, 0) {
+		if len(a.Fails) != 0 {
+			t.Errorf("%s fails with no runs = %v, want none", a.Arm, a.Fails)
+		}
+	}
+}
+
+func TestTallyCountsOnlyUnmergedRedispatchAsSuperseded(t *testing.T) {
+	tr := trialFor("t-1", trialCohortSpec)
+	cheap := committed(&tr, "cheap", 1)
+	rows := []any{ratedRun(cheap[0], func(r map[string]any) { r["window_end_ms"] = float64(5) })}
+	if got := Tally(tr, rows, 0)[0]; got.Merged != 1 || got.Superseded != 0 {
+		t.Errorf("PR-owning re-dispatched run = merged %d superseded %d, want merged 1 superseded 0", got.Merged, got.Superseded)
 	}
 }
