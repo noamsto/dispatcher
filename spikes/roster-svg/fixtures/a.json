@@ -1,0 +1,87 @@
+{
+  "crew": "1792609524-3929",
+  "strip": [
+    {
+      "engine": "claude",
+      "window": "5h",
+      "pct": 34
+    },
+    {
+      "engine": "claude",
+      "window": "7d",
+      "pct": 20
+    }
+  ],
+  "budget": {
+    "weight": 5,
+    "max": 20
+  },
+  "workers": [
+    {
+      "repo": "noamsto/dispatcher",
+      "branch": "feat/1881-spike-roster-diagram-as-an-animated-svg",
+      "codename": "cobalt",
+      "color": "#f5c2e7",
+      "issue": "#1881",
+      "title": "spike: roster diagram as an animated SVG",
+      "state": "working",
+      "tier": "standard",
+      "engine": "claude",
+      "model": "sonnet",
+      "activity": "writing layout code",
+      "changed_ago_s": 900,
+      "roles": [
+        {
+          "name": "plan-critic",
+          "engine": "claude",
+          "state": "done"
+        },
+        {
+          "name": "reviewer",
+          "engine": "claude",
+          "state": "working"
+        },
+        {
+          "name": "tests",
+          "engine": "pi",
+          "state": "idle"
+        },
+        {
+          "name": "verifier",
+          "engine": "codex",
+          "state": "waiting"
+        }
+      ]
+    },
+    {
+      "repo": "noamsto/dispatcher",
+      "branch": "feat/1862-crew-status-port-to-go",
+      "codename": "amber",
+      "color": "#cba6f7",
+      "issue": "#1862",
+      "title": "crew status: port to Go",
+      "state": "pr_open",
+      "tier": "standard",
+      "engine": "claude",
+      "model": "haiku",
+      "ci": "pass",
+      "rounds": 1,
+      "activity": "awaiting merge",
+      "changed_ago_s": 970
+    },
+    {
+      "repo": "noamsto/dispatcher",
+      "branch": "feat/1870-fix-watchdog-prompt-detection",
+      "codename": "jade",
+      "color": "#fab387",
+      "issue": "#1870",
+      "title": "fix watchdog prompt detection",
+      "state": "blocked",
+      "tier": "trivial",
+      "engine": "claude",
+      "model": "haiku",
+      "activity": "needs permission: git push",
+      "changed_ago_s": 1040
+    }
+  ]
+}
