@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode"
 
 	"github.com/noamsto/dispatcher/crew/internal/classes"
 	"github.com/noamsto/dispatcher/crew/internal/lock"
@@ -43,8 +44,9 @@ var (
 	errUnusable = errors.New("route-state is unusable")
 )
 
-// Trial is one routing trial. committed and reserved are kept verbatim: only the
-// assignment commands write them.
+// Trial is one routing trial. Committed, Reserved and Released are typed
+// Assignments, decoded strictly and validated on load; only the assignment
+// commands write them. Released holds the draws given up or dropped as stale.
 type Trial struct {
 	ID        string            `json:"id"`
 	Engine    string            `json:"engine"`
@@ -60,6 +62,7 @@ type Trial struct {
 	Committed []Assignment      `json:"committed"`
 	Refused   int               `json:"refused"`
 	Reserved  []Assignment      `json:"reserved"`
+	Released  []Assignment      `json:"released"`
 }
 
 // open reports whether the trial still claims its cohort.
@@ -144,7 +147,35 @@ func parseTrial(raw json.RawMessage) (Trial, string) {
 	case !slices.Contains([]string{Active, Paused, Evaluating, Concluded, Inconclusive, Stopped}, t.State):
 		return Trial{}, "unknown state " + strconv.Quote(t.State)
 	}
+	for _, list := range []struct {
+		name    string
+		entries []Assignment
+	}{{"committed", t.Committed}, {"reserved", t.Reserved}, {"released", t.Released}} {
+		for i, a := range list.entries {
+			if why := a.invalid(t.Arms); why != "" {
+				return Trial{}, fmt.Sprintf("%s entry %d: %s", list.name, i, why)
+			}
+		}
+	}
 	return t, ""
+}
+
+// invalid says what is wrong with an assignment read from the file, "" for
+// nothing. Its fields reach dispatch's stderr and the bus.
+func (a Assignment) invalid(arms []string) string {
+	switch {
+	case !tokenRe.MatchString(a.Token):
+		return "token " + strconv.Quote(a.Token) + " is not r-<8 hex digits>"
+	case !slices.Contains(arms, a.Arm):
+		return "arm " + strconv.Quote(a.Arm) + " is not one of the trial's arms"
+	case a.Branch == "" || strings.ContainsFunc(a.Branch, func(r rune) bool { return unicode.IsControl(r) || unicode.In(r, unicode.Cf) }):
+		return "branch is empty or carries a control or format character"
+	case !drawRe.MatchString(a.Draw):
+		return "draw " + strconv.Quote(a.Draw) + " is not 0.<5 digits>"
+	case a.TS <= 0:
+		return "ts is not positive"
+	}
+	return ""
 }
 
 // Save writes st atomically.
@@ -248,7 +279,7 @@ func Start(spec StartSpec, env classes.Env) (Trial, error) {
 		trial = Trial{
 			ID: newID(st.Trials, now/1000), Engine: spec.Engine, Tier: spec.Tier, Cohort: cohort, Repo: repo,
 			Arms: arms, ArmModels: models, PerArm: perArm, MaxDays: maxDays, StartedTS: now, State: Active,
-			Committed: []Assignment{}, Reserved: []Assignment{},
+			Committed: []Assignment{}, Reserved: []Assignment{}, Released: []Assignment{},
 		}
 		st.Trials = append(st.Trials, trial)
 		scope := "all repos"

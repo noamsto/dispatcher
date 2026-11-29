@@ -703,7 +703,7 @@ else
   fi
 fi
 if [ -z "$rearm_roles" ]; then
-  trial_hdr="$(sed -n 's/^trial: //p' "$task_doc" | head -1)"
+  trial_hdr="$(sed -n '/^$/q; s/^trial: //p' "$task_doc" | head -1)"
   trial_env=""
   if [ -n "$trial_hdr" ]; then
     trial_env="$(jq -ec --arg b "$branch" '. + {branch: $b}' <<<"$trial_hdr")" || {

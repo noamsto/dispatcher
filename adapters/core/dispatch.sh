@@ -4031,6 +4031,7 @@ model_gate() {
 # cap, the advisor pair and the pace rung. A subshell, so a gate's exit 1
 # refuses only this check; its message is the last line on stderr.
 _auto_arm_gates() (
+  pace_escalation=""
   model="$2"
   model_gate
   admits="$(jq -r --arg a "$agent" --arg t "$tier" '.classes[$a].tiers[$t] // {} | (.admits // [.class // empty]) | map("@" + .) | join(", ")' <<<"$settings")"
@@ -4119,7 +4120,7 @@ if [ -n "$auto" ]; then
     exit 1
   fi
   auto_tier_model="$(_class_sigil claude "$tier" "@$auto_tier_class")" || exit 1
-  _crew_trial match --engine claude --tier "$tier" --cohort "$auto_cohort"
+  _crew_trial match --engine claude --tier "$tier" --dispatch-cohort "$auto_cohort"
   if [ "$trial_rc" != 0 ]; then
     printf '%s\n' "$trial_err" >&2
     echo "dispatch: @auto refused — crew trial match failed (exit $trial_rc); name a model" >&2
@@ -5085,26 +5086,29 @@ fi
 if [ -n "$auto_trial" ]; then
   # The handler runs before the locks below exist: it must find nothing of
   # theirs to remove.
-  dispatch_lock="" ident_locked="" ident_break_held=""
+  dispatch_lock="" ident_locked="" ident_break_held="" claude_json_lock=""
   trap _dispatch_cleanup EXIT
   trap '_dispatch_cleanup; exit 130' INT
   trap '_dispatch_cleanup; exit 143' TERM
   trap '_dispatch_cleanup; exit 129' HUP
-  _crew_trial assign "$auto_tid" --branch "$branch" --cohort "$auto_cohort" \
+  # The token is minted here, not by assign, so a signal that lands while
+  # assign runs still finds it to release.
+  trial_token="r-$(od -An -N4 -tx1 /dev/urandom | tr -d ' \n')"
+  _crew_trial assign "$auto_tid" --token "$trial_token" --branch "$branch" --dispatch-cohort "$auto_cohort" \
     --arm-models "${auto_arms[0]}=${auto_arm_ids[0]},${auto_arms[1]}=${auto_arm_ids[1]}"
   if [ "$trial_rc" != 0 ]; then
+    trial_token=""
     printf '%s\n' "$trial_err" >&2
     echo "dispatch: @auto refused — crew trial assign failed; nothing was reserved; name a model or retry" >&2
     exit 1
   fi
-  trial_stamp="$(jq -c '{id, token, arm, draw}' <<<"$trial_out" 2>/dev/null)" || trial_stamp=""
-  trial_token="$(jq -r '.token | strings' <<<"${trial_stamp:-null}")"
+  trial_stamp="$(jq -c --arg t "$trial_token" 'select(.token == $t) | {id, token, arm, draw}' <<<"$trial_out" 2>/dev/null)" || trial_stamp=""
   auto_arm="$(jq -r '.arm | strings' <<<"${trial_stamp:-null}")"
   auto_pick=""
   for i in "${!auto_arms[@]}"; do
     [ "${auto_arms[$i]}" != "$auto_arm" ] || auto_pick=$i
   done
-  if [ -z "$trial_token" ] || [ -z "$auto_pick" ]; then
+  if [ -z "$trial_stamp" ] || [ -z "$auto_pick" ]; then
     echo "dispatch: @auto refused — crew trial assign printed no usable assignment for trial $auto_tid: $trial_out; name a model" >&2
     exit 1
   fi

@@ -18031,7 +18031,7 @@ _auto_trial_state() {
     | {trials: [{id: "t-auto", engine: "claude", tier: "standard", cohort: $c, repo: null,
         arms: [$a0, $a1], arm_models: {($a0): $seed[$a0], ($a1): $seed[$a1]},
         per_arm: 20, max_days: 14, started_ts: ($now * 1000), state: "active",
-        committed: [], refused: 0, reserved: []}], routes: {}, repo_routes: {}}
+        committed: [], refused: 0, reserved: [], released: []}], routes: {}, repo_routes: {}}
     | '"${4:-.}" >"$XDG_DATA_HOME/crew/model-route-state.json"
   cp "$XDG_DATA_HOME/crew/model-route-state.json" "$BATS_TEST_TMPDIR/route-state.before"
 }
@@ -18050,7 +18050,7 @@ _auto_state_unchanged() {
   DISPATCH_PROFILE=personal run --separate-stderr run_dispatch standard @auto --effort medium --crew-id c1 42 "auto none"
   [ "$status" -eq 0 ]
   grep -qF -- '--model sonnet --effort medium' <(launch_log)
-  grep -qx -- 'trial match --engine claude --tier standard --cohort claude/standard/plan=required,spec_clean=false,profile=none,advisor=none' "$STUB_LOG"
+  grep -qx -- 'trial match --engine claude --tier standard --dispatch-cohort claude/standard/plan=required,spec_clean=false,profile=none,advisor=none' "$STUB_LOG"
   task="$TEST_REPO/.dispatch-wt/feat-42-auto-none/WORKER_TASK.md"
   grep -qx 'model: sonnet' "$task"
   run ! grep -q '^trial:' "$task"
@@ -18196,7 +18196,7 @@ EOF
   [ "$status" -eq 0 ]
   [ "$(grep -c '^spec-lint ' "$STUB_LOG")" -eq 1 ]
   [ "$(grep -nE '^spec-lint ' "$STUB_LOG" | cut -d: -f1)" -lt "$(grep -n '^trial match ' "$STUB_LOG" | cut -d: -f1)" ]
-  grep -qx -- 'trial match --engine claude --tier standard --cohort claude/standard/plan=required,spec_clean=true,profile=none,advisor=none' "$STUB_LOG"
+  grep -qx -- 'trial match --engine claude --tier standard --dispatch-cohort claude/standard/plan=required,spec_clean=true,profile=none,advisor=none' "$STUB_LOG"
   jq -e 'select(.kind == "dispatch" and .branch == "feat/42-auto-lint") |
     .spec_lint.spec_paths == 1 and .cohort == "claude/standard/plan=required,spec_clean=true,profile=none,advisor=none"' \
     "$TEST_REPO/.git/crew/events.jsonl"
@@ -18234,9 +18234,20 @@ EOF
   _auto_state_unchanged
 }
 
-# _auto_trial_entry — t-auto's state after the run: committed, reserved, refused.
+# _auto_trial_entry — t-auto's state after the run: committed, reserved,
+# released, refused.
 _auto_trial_entry() {
-  jq -c '.trials[0] | {committed, reserved, refused}' "$XDG_DATA_HOME/crew/model-route-state.json"
+  jq -c '.trials[0] | {committed, reserved, released, refused}' "$XDG_DATA_HOME/crew/model-route-state.json"
+}
+
+# _auto_released_only — the run's draw was released: nothing committed or
+# reserved, one refused, and released holds the token dispatch handed assign.
+_auto_released_only() {
+  local tok
+  tok="$(sed -n 's/^trial assign t-auto --token \(r-[0-9a-f]\{8\}\) .*/\1/p' "$STUB_LOG")"
+  [ -n "$tok" ]
+  jq -e --arg tok "$tok" '.committed == [] and .reserved == [] and .refused == 1
+    and (.released | length == 1 and .[0].token == $tok and .[0].branch != "")' <<<"$(_auto_trial_entry)"
 }
 
 @test "auto: an active matching trial resolves to an arm, stamps the row and WORKER_TASK.md, and commits the token" {
@@ -18252,7 +18263,7 @@ _auto_trial_entry() {
   task="$TEST_REPO/.dispatch-wt/feat-42-auto-trial/WORKER_TASK.md"
   [ "$(sed -n 's/^trial: //p' "$task" | jq -c .)" = "$(jq -c .trial <<<"$row")" ]
   grep -qF -- "--model $(jq -r .model <<<"$row") --effort medium" <(launch_log)
-  jq -e --argjson row "$row" '.reserved == [] and .refused == 0 and (.committed | length) == 1
+  jq -e --argjson row "$row" '.reserved == [] and .released == [] and .refused == 0 and (.committed | length) == 1
     and (.committed[0] | .token == $row.trial.token and .branch == "feat/42-auto-trial"
       and .arm == $row.trial.arm and .draw == $row.trial.draw)' <<<"$(_auto_trial_entry)"
   [[ "$stderr" == *"dispatch: routing trial t-auto: arm @$(jq -r .trial.arm <<<"$row") (draw $(jq -r .trial.draw <<<"$row"))"* ]]
@@ -18269,7 +18280,7 @@ _auto_trial_entry() {
   [ "$status" -eq 1 ]
   [[ "$stderr" == *"another dispatch is already scaffolding feat/42-auto-locked"* ]]
   grep -q '^trial assign t-auto ' "$STUB_LOG"
-  [ "$(_auto_trial_entry)" = '{"committed":[],"reserved":[],"refused":1}' ]
+  _auto_released_only
   [ "$(readlink "$lock")" = "$$" ]
 }
 
@@ -18289,7 +18300,7 @@ _auto_signal_after_draw() {
   _auto_signal_after_draw TERM
   [ "$status" -eq 143 ]
   grep -q '^trial assign t-auto ' "$STUB_LOG"
-  [ "$(_auto_trial_entry)" = '{"committed":[],"reserved":[],"refused":1}' ]
+  _auto_released_only
   run ! compgen -G "$TEST_REPO/.git/crew/dispatch-*.lock"
   assert_no_bus_row dispatch
 }
@@ -18298,15 +18309,75 @@ _auto_signal_after_draw() {
   _auto_signal_after_draw INT
   [ "$status" -eq 130 ]
   grep -q '^trial assign t-auto ' "$STUB_LOG"
-  [ "$(_auto_trial_entry)" = '{"committed":[],"reserved":[],"refused":1}' ]
+  _auto_released_only
   run ! compgen -G "$TEST_REPO/.git/crew/dispatch-*.lock"
   assert_no_bus_row dispatch
 }
 
+@test "auto: TERM during crew trial assign releases the reservation" {
+  stub_launch_bins
+  _auto_crew_stub
+  _auto_trial_state plan=required cheap premium
+  # assign reserves for real, then TERMs dispatch before dispatch sees its
+  # output. The stub runs inside dispatch's command substitution: its parent
+  # is that subshell (a fork of dispatch, so the same cmdline) or, when bash
+  # execs the stub there, dispatch itself.
+  mv "$STUB_DIR/crew" "$STUB_DIR/crew-inner"
+  cat >"$STUB_DIR/crew" <<EOF
+#!/usr/bin/env bash
+[ "\${1:-}" = trial ] && [ "\${2:-}" = assign ] || exec "$STUB_DIR/crew-inner" "\$@"
+printf '%s\n' "\$*" >>"$STUB_LOG"
+out="\$("\$CREW_REAL" "\$@")" || exit
+cmdline() { tr '\0' ' ' <"/proc/\$1/cmdline"; }
+target=\$PPID
+grand="\$(ps -o ppid= -p "\$PPID" | tr -d ' ')"
+[ "\$(cmdline "\$grand")" != "\$(cmdline "\$PPID")" ] || target=\$grand
+[[ "\$(cmdline "\$target")" == *"$DISPATCH"* ]] || exit 1
+kill -TERM "\$target"
+printf '%s\n' "\$out"
+EOF
+  chmod +x "$STUB_DIR/crew"
+  DISPATCH_PROFILE=personal run --separate-stderr run_dispatch standard @auto --effort medium --crew-id c1 42 "auto assign term"
+  [ "$status" -eq 143 ]
+  _auto_released_only
+  [ ! -e "$TEST_REPO/.dispatch-wt/feat-42-auto-assign-term" ]
+  assert_no_bus_row dispatch
+}
+
+@test "auto: a garbled route-state falls back to the tier class with a warning" {
+  stub_launch_bins
+  _auto_crew_stub
+  mkdir -p "$XDG_DATA_HOME/crew"
+  printf '{nope' >"$XDG_DATA_HOME/crew/model-route-state.json"
+  DISPATCH_PROFILE=personal run --separate-stderr run_dispatch standard @auto --effort medium --crew-id c1 42 "auto garbled"
+  [ "$status" -eq 0 ]
+  [[ "$stderr" == *"crew: trial: route-state: "* ]]
+  grep -qx 'trial held feat/42-auto-garbled' "$STUB_LOG"
+  grep -qF -- '--model sonnet --effort medium' <(launch_log)
+  jq -e 'select(.kind == "dispatch" and .branch == "feat/42-auto-garbled") | .model == "sonnet" and (has("trial") | not)' \
+    "$TEST_REPO/.git/crew/events.jsonl"
+  run ! grep -q '^trial assign' "$STUB_LOG"
+  [ "$(cat "$XDG_DATA_HOME/crew/model-route-state.json")" = '{nope' ]
+}
+
+@test "auto: a valid --advisor passes both arms and reaches the launch and cohort" {
+  stub_launch_bins
+  _auto_crew_stub
+  # opus pairs with both a haiku and a sonnet lead.
+  _auto_trial_state plan=required,advisor=opus cheap standard
+  DISPATCH_PROFILE=personal run --separate-stderr run_dispatch standard @auto --effort medium --advisor opus --crew-id c1 42 "auto advisor"
+  [ "$status" -eq 0 ]
+  row="$(jq -c 'select(.kind == "dispatch" and .branch == "feat/42-auto-advisor")' "$TEST_REPO/.git/crew/events.jsonl")"
+  jq -e '.trial.id == "t-auto" and .model == {cheap: "haiku", standard: "sonnet"}[.trial.arm]
+    and .advisor == "opus" and (.cohort | endswith(",advisor=opus"))' <<<"$row"
+  grep -qF -- "--model $(jq -r .model <<<"$row") --effort medium --advisor opus" <(launch_log)
+  jq -e --argjson row "$row" '.reserved == [] and .refused == 0 and .committed[0].token == $row.trial.token' <<<"$(_auto_trial_entry)"
+}
+
 # _auto_trial_fake — `crew trial` answers from a fake: match finds t-fake (its
 # arm_models the seed ids, so it is not paused), held finds nothing, assign
-# fails on a busy class lock under STUB_TRIAL_BUSY or else draws cheap, and
-# commit fails.
+# fails on a busy class lock under STUB_TRIAL_BUSY or else draws cheap under the
+# token it was handed, and commit fails.
 _auto_trial_fake() {
   mv "$STUB_DIR/crew" "$STUB_DIR/crew-inner"
   cat >"$STUB_DIR/crew" <<EOF
@@ -18321,7 +18392,8 @@ assign)
     echo 'crew: trial: class lock is busy (/x/class-promote.lock) after 10s; nothing reserved' >&2
     exit 1
   fi
-  printf '%s\n' '{"id":"t-fake","token":"r-0000fa6e","arm":"cheap","draw":"0.12345"}'
+  while [ "\$1" != --token ]; do shift; done
+  printf '{"id":"t-fake","token":"%s","arm":"cheap","draw":"0.12345"}\n' "\$2"
   ;;
 commit) exit 1 ;;
 esac
@@ -18345,10 +18417,12 @@ EOF
   _auto_trial_fake
   DISPATCH_PROFILE=personal run --separate-stderr run_dispatch standard @auto --effort medium --crew-id c1 42 "auto commit"
   [ "$status" -eq 1 ]
-  [[ "$stderr" == *"dispatch: routing-trial commit failed for r-0000fa6e — the row is written but not evidence; the reservation stays until it expires, so re-dispatch this branch with a named model"* ]]
-  grep -qx 'trial commit r-0000fa6e' "$STUB_LOG"
+  tok="$(sed -n 's/^trial assign t-fake --token \(r-[0-9a-f]\{8\}\) .*/\1/p' "$STUB_LOG")"
+  [ -n "$tok" ]
+  [[ "$stderr" == *"dispatch: routing-trial commit failed for $tok — the row is written but not evidence; the reservation stays until it expires, so re-dispatch this branch with a named model"* ]]
+  grep -qx "trial commit $tok" "$STUB_LOG"
   run ! grep -q '^trial release' "$STUB_LOG"
-  jq -e 'select(.kind == "dispatch" and .branch == "feat/42-auto-commit") | .model == "haiku" and .trial.token == "r-0000fa6e"' \
+  jq -e --arg tok "$tok" 'select(.kind == "dispatch" and .branch == "feat/42-auto-commit") | .model == "haiku" and .trial.token == $tok' \
     "$TEST_REPO/.git/crew/events.jsonl"
 }
 

@@ -1207,6 +1207,17 @@ EOF
   run ! grep -q '^DISPATCH_TRIAL=' "$STUB_LOG"
 }
 
+@test "resume reads the trial header only above the blank line, never from the task body" {
+  setup_worker_wt
+  stub_tmux_with_pane_at_wt '@4' '%8' iris
+  printf 'trial: x\n' >>"$WT/WORKER_TASK.md"
+  cd "$WT"
+  run run_resume
+  [ "$status" -eq 0 ]
+  grep -q 'resume precheck' "$STUB_LOG"
+  run ! grep -q '^DISPATCH_TRIAL=' "$STUB_LOG"
+}
+
 @test "resume refuses a trial header that is not JSON" {
   setup_worker_wt
   stub_tmux_with_pane_at_wt '@4' '%8' iris

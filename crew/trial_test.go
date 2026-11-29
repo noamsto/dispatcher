@@ -65,7 +65,7 @@ func TestTrialRefusesAWorker(t *testing.T) {
 		{"trial", "stop", "t-1"},
 		{"trial", "status"},
 		{"trial", "held", "feat/x"},
-		{"trial", "assign", "t-1", "--branch", "feat/x", "--cohort", trialCohort, "--arm-models", "cheap=haiku,standard=sonnet"},
+		{"trial", "assign", "t-1", "--branch", "feat/x", "--token", "r-00000001", "--dispatch-cohort", trialCohort, "--arm-models", "cheap=haiku,standard=sonnet"},
 	} {
 		code, out, errs := crewRun(t, e, args...)
 		if code != exitFailure || out != "" || errs != "crew: trial: refusing to run with CREW_WORKER_ID set\n" {
@@ -179,7 +179,7 @@ func TestTrialAssignmentLifecycle(t *testing.T) {
 	t.Setenv("CREW_WORKER_ID", "")
 	seedTrialState(t)
 
-	code, out, errs := crewRun(t, e, "trial", "match", "--engine", "claude", "--tier", "standard", "--cohort", seedCohort)
+	code, out, errs := crewRun(t, e, "trial", "match", "--engine", "claude", "--tier", "standard", "--dispatch-cohort", seedCohort)
 	var m struct {
 		ID        string            `json:"id"`
 		Arms      []string          `json:"arms"`
@@ -189,22 +189,35 @@ func TestTrialAssignmentLifecycle(t *testing.T) {
 		t.Fatalf("match: %d %q %q %v", code, out, errs, err)
 	}
 
-	code, out, errs = crewRun(t, e, "trial", "match", "--engine", "claude", "--tier", "trivial", "--cohort", seedCohort)
+	code, out, errs = crewRun(t, e, "trial", "match", "--engine", "claude", "--tier", "trivial", "--dispatch-cohort", seedCohort)
 	if code != 0 || out != "" || errs != "" {
 		t.Errorf("match miss: %d %q %q", code, out, errs)
 	}
 
-	code, out, errs = crewRun(t, e, "trial", "assign", "t-1", "--branch", "feat/x", "--cohort", seedCohort, "--arm-models", seedArmModels)
+	code, out, errs = crewRun(t, e, "trial", "assign", "t-1", "--branch", "feat/x", "--token", "r-00000001", "--dispatch-cohort", seedCohort, "--arm-models", seedArmModels)
 	var a struct{ ID, Token, Arm, Draw string }
-	if err := json.Unmarshal([]byte(out), &a); code != 0 || err != nil || errs != "" || a.ID != "t-1" || a.Token == "" || (a.Arm != "cheap" && a.Arm != "standard") || a.Draw == "" {
+	if err := json.Unmarshal([]byte(out), &a); code != 0 || err != nil || errs != "" || a.ID != "t-1" || a.Token != "r-00000001" || (a.Arm != "cheap" && a.Arm != "standard") || a.Draw == "" {
 		t.Fatalf("assign: %d %q %q %v", code, out, errs, err)
 	}
 
 	if code, out, errs = crewRun(t, e, "trial", "held", "feat/x"); code != 0 || out != a.Token+"\n" || errs != "" {
 		t.Errorf("held reserved: %d %q %q", code, out, errs)
 	}
+	var status []struct {
+		Reserved, Committed []map[string]any
+	}
+	_, out, _ = crewRun(t, e, "trial", "status", "--json")
+	if err := json.Unmarshal([]byte(out), &status); err != nil || len(status) != 1 || len(status[0].Reserved) != 1 ||
+		status[0].Reserved[0]["token"] != a.Token || status[0].Reserved[0]["arm"] != nil || status[0].Reserved[0]["draw"] != nil {
+		t.Errorf("status --json printed a reservation's arm or draw: %q %v", out, err)
+	}
 	if code, out, errs = crewRun(t, e, "trial", "commit", a.Token); code != 0 || out != "" || errs != "" {
 		t.Fatalf("commit: %d %q %q", code, out, errs)
+	}
+	_, out, _ = crewRun(t, e, "trial", "status", "--json")
+	if err := json.Unmarshal([]byte(out), &status); err != nil || len(status[0].Reserved) != 0 || len(status[0].Committed) != 1 ||
+		status[0].Committed[0]["arm"] != a.Arm || status[0].Committed[0]["draw"] != a.Draw {
+		t.Errorf("status --json after commit: %q %v", out, err)
 	}
 	if code, out, errs = crewRun(t, e, "trial", "held", "feat/x", "--token", a.Token); code != 0 || out != a.Token+"\n" || errs != "" {
 		t.Errorf("held committed: %d %q %q", code, out, errs)
@@ -228,10 +241,14 @@ func TestTrialAssignRefusesMalformedArmModels(t *testing.T) {
 	t.Setenv("CREW_WORKER_ID", "")
 	seedTrialState(t)
 	for _, am := range []string{"", "cheap=haiku", "cheap=haiku,standard", "a=1,b=2,c=3", "=x,y=z"} {
-		code, out, errs := crewRun(t, e, "trial", "assign", "t-1", "--branch", "feat/x", "--cohort", seedCohort, "--arm-models", am)
+		code, out, errs := crewRun(t, e, "trial", "assign", "t-1", "--branch", "feat/x", "--token", "r-00000001", "--dispatch-cohort", seedCohort, "--arm-models", am)
 		if code != exitUsage || out != "" || errs != "crew: trial: --arm-models takes a=model,b=model\n" {
 			t.Errorf("%q: %d %q %q", am, code, out, errs)
 		}
+	}
+	code, out, errs := crewRun(t, e, "trial", "assign", "t-1", "--branch", "feat/x", "--dispatch-cohort", seedCohort, "--arm-models", seedArmModels)
+	if code != exitUsage || out != "" || errs != "crew: trial: --token is required\n" {
+		t.Errorf("no --token: %d %q %q", code, out, errs)
 	}
 }
 
@@ -245,12 +262,12 @@ func TestTrialGarbledStateMatchAndHeld(t *testing.T) {
 	if err := os.WriteFile(routesPath, []byte(`{"trials":[{"id":"t-1"},`), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	code, out, errs := crewRun(t, e, "trial", "match", "--engine", "claude", "--tier", "standard", "--cohort", seedCohort)
+	code, out, errs := crewRun(t, e, "trial", "match", "--engine", "claude", "--tier", "standard", "--dispatch-cohort", seedCohort)
 	if code != 0 || out != "" || !strings.HasPrefix(errs, "crew: trial: ") {
 		t.Errorf("match: %d %q %q", code, out, errs)
 	}
 	code, out, errs = crewRun(t, e, "trial", "held", "feat/x")
-	if code != exitUsage || out != "" || !strings.HasPrefix(errs, "crew: trial: ") {
+	if code != exitTrialState || out != "" || !strings.HasPrefix(errs, "crew: trial: ") {
 		t.Errorf("held: %d %q %q", code, out, errs)
 	}
 }

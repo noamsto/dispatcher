@@ -8,6 +8,7 @@ import (
 	"math/big"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -21,18 +22,26 @@ import (
 // assign drops it as abandoned.
 const reservationTTL = time.Hour
 
+// clockSkew is how far in the future a reservation's ts may lie and still be
+// live; one beyond it would otherwise never expire.
+const clockSkew = time.Minute
+
 // drawScale is the resolution of the coin: n is uniform in [0, drawScale).
 const drawScale = 100000
 
 var (
 	// lockWait bounds how long an assignment writer polls for the class lock.
 	lockWait = 10 * time.Second
-	// randSource feeds the coin and the token.
+	// randSource feeds the coin.
 	randSource io.Reader = rand.Reader
+
+	tokenRe = regexp.MustCompile(`^r-[0-9a-f]{8}$`)
+	drawRe  = regexp.MustCompile(`^0\.[0-9]{5}$`)
 )
 
 // Assignment is one drawn arm for a branch. A reserved one has not yet been
-// confirmed by a scaffolded row; a committed one has.
+// confirmed by a scaffolded row; a committed one has; a released one was given
+// up or dropped as stale, and still counts as the branch's draw.
 type Assignment struct {
 	Token  string `json:"token"`
 	Branch string `json:"branch"`
@@ -57,8 +66,9 @@ func acquireWait(lockDir string, wait time.Duration) bool {
 
 // update is the writer for assignments: under the class lock it reloads the
 // state, lets change edit it, and saves only when change reports a change. It
-// needs no crew target and announces nothing.
-func update(env classes.Env, change func(st *State, nowMS int64) (bool, error)) error {
+// needs no crew target and announces nothing. untouched ends the busy-lock
+// error, saying what the refused operation left as it was.
+func update(env classes.Env, untouched string, change func(st *State, nowMS int64) (bool, error)) error {
 	if env.Getenv("CREW_WORKER_ID") != "" {
 		return errWorker
 	}
@@ -68,7 +78,7 @@ func update(env classes.Env, change func(st *State, nowMS int64) (bool, error)) 
 	}
 	lockDir := filepath.Join(dataDir, classes.LockName)
 	if !acquireWait(lockDir, lockWait) {
-		return fmt.Errorf("class lock is busy (%s) after %s; nothing reserved", lockDir, lockWait)
+		return fmt.Errorf("class lock is busy (%s) after %s; %s", lockDir, lockWait, untouched)
 	}
 	defer lock.Release(lockDir)
 
@@ -127,8 +137,8 @@ func Match(engine, tier, cohort, repo string, env classes.Env) (Trial, bool, []s
 }
 
 // Held reports whether branch has drawn. With a token, only a committed entry
-// carrying that token on that branch counts; without one, any committed entry
-// or a reservation younger than reservationTTL does. It returns the token found.
+// carrying that token on that branch counts; without one, any committed or
+// released entry, or a live reservation, does. It returns the token found.
 func Held(branch, token string, env classes.Env) (string, bool, []string) {
 	env = env.WithDefaults()
 	st, warnings := Load(StatePath(env.Getenv))
@@ -145,6 +155,11 @@ func Held(branch, token string, env classes.Env) (string, bool, []string) {
 		if token != "" {
 			continue
 		}
+		for _, a := range t.Released {
+			if a.Branch == branch {
+				return a.Token, true, nil
+			}
+		}
 		for _, a := range t.Reserved {
 			if a.Branch == branch && live(a, now) {
 				return a.Token, true, nil
@@ -154,8 +169,10 @@ func Held(branch, token string, env classes.Env) (string, bool, []string) {
 	return "", false, nil
 }
 
+// live reports whether a reservation still holds its branch: younger than
+// reservationTTL and not dated past the clock skew allowance.
 func live(a Assignment, nowMS int64) bool {
-	return nowMS-a.TS < reservationTTL.Milliseconds()
+	return nowMS-a.TS < reservationTTL.Milliseconds() && a.TS-nowMS <= clockSkew.Milliseconds()
 }
 
 // drawCoin returns n uniform in [0, drawScale).
@@ -174,25 +191,23 @@ func armFor(arms []string, n int) string {
 	return arms[1]
 }
 
-func newToken() (string, error) {
-	b := make([]byte, 4)
-	if _, err := io.ReadFull(randSource, b); err != nil {
-		return "", err
+// Assign draws an arm for branch and reserves it under token, which the caller
+// mints so it can release the reservation even if it never sees this return.
+// Reservations that are no longer live move to released first, counted as
+// refused. A branch with any draw on record is refused: it draws at most once.
+func Assign(id, branch, token, cohort string, armModels map[string]string, env classes.Env) (Assignment, error) {
+	if !tokenRe.MatchString(token) {
+		return Assignment{}, fmt.Errorf("token %q is not r-<8 hex digits>", token)
 	}
-	return fmt.Sprintf("r-%x", b), nil
-}
-
-// Assign draws an arm for branch and reserves it. Reservations older than
-// reservationTTL are dropped first and counted as refused.
-func Assign(id, branch, cohort string, armModels map[string]string, env classes.Env) (Assignment, error) {
 	env = env.WithDefaults()
 	var out Assignment
-	err := update(env, func(st *State, now int64) (bool, error) {
+	err := update(env, "nothing reserved", func(st *State, now int64) (bool, error) {
 		for i := range st.Trials {
 			t := &st.Trials[i]
 			t.Reserved = slices.DeleteFunc(t.Reserved, func(a Assignment) bool {
 				stale := !live(a, now)
 				if stale {
+					t.Released = append(t.Released, a)
 					t.Refused++
 				}
 				return stale
@@ -212,22 +227,16 @@ func Assign(id, branch, cohort string, armModels map[string]string, env classes.
 			return false, fmt.Errorf("routing trial %s recorded different arm models than this dispatch resolved", id)
 		}
 		for _, o := range st.Trials {
-			for _, a := range o.Committed {
+			for _, a := range slices.Concat(o.Committed, o.Reserved, o.Released) {
 				if a.Branch == branch {
 					return false, fmt.Errorf("branch %s already holds routing-trial token %s", branch, a.Token)
 				}
-			}
-			for _, a := range o.Reserved {
-				if a.Branch == branch {
-					return false, fmt.Errorf("branch %s already holds routing-trial token %s", branch, a.Token)
+				if a.Token == token {
+					return false, fmt.Errorf("routing-trial token %s is already in use", token)
 				}
 			}
 		}
 		n, err := drawCoin(randSource)
-		if err != nil {
-			return false, err
-		}
-		token, err := newToken()
 		if err != nil {
 			return false, err
 		}
@@ -244,7 +253,7 @@ func Assign(id, branch, cohort string, armModels map[string]string, env classes.
 // Commit confirms a reserved draw once its row is written.
 func Commit(token string, env classes.Env) (Assignment, error) {
 	var out Assignment
-	err := update(env.WithDefaults(), func(st *State, now int64) (bool, error) {
+	err := update(env.WithDefaults(), "nothing changed", func(st *State, now int64) (bool, error) {
 		t, i := findReserved(st, token)
 		if t == nil {
 			return false, fmt.Errorf("routing trial token %s is not reserved", token)
@@ -261,14 +270,15 @@ func Commit(token string, env classes.Env) (Assignment, error) {
 	return out, nil
 }
 
-// Release gives up a reserved draw and counts it as refused. An unknown token
-// is not an error.
+// Release gives up a reserved draw: it moves to released, counted as refused,
+// so the branch cannot draw again. An unknown token is not an error.
 func Release(token string, env classes.Env) error {
-	return update(env.WithDefaults(), func(st *State, _ int64) (bool, error) {
+	return update(env.WithDefaults(), "nothing changed", func(st *State, _ int64) (bool, error) {
 		t, i := findReserved(st, token)
 		if t == nil {
 			return false, nil
 		}
+		t.Released = append(t.Released, t.Reserved[i])
 		t.Reserved = slices.Delete(t.Reserved, i, i+1)
 		t.Refused++
 		return true, nil

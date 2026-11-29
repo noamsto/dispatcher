@@ -495,13 +495,14 @@ type trialCmd struct {
 type trialMatchCmd struct {
 	Engine string `name:"engine"`
 	Tier   string `name:"tier"`
-	Cohort string `name:"cohort"`
+	Cohort string `name:"dispatch-cohort"`
 }
 
 type trialAssignCmd struct {
 	ID        string `arg:"" name:"id"`
 	Branch    string `name:"branch"`
-	Cohort    string `name:"cohort"`
+	Token     string `name:"token"`
+	Cohort    string `name:"dispatch-cohort"`
 	ArmModels string `name:"arm-models"`
 }
 

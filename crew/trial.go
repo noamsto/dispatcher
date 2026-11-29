@@ -19,8 +19,14 @@ import (
 // origin, so a token never reaches the state file or the bus.
 var repoSlugRe = regexp.MustCompile(`^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$`)
 
-// runTrial runs `crew trial start|stop|status`. A bus announcement that fails
-// after the save is a warning: the state file is the truth.
+// exitTrialState is `crew trial held`'s status for an unreadable route-state,
+// apart from 1 (not held), so dispatch can fall back instead of refusing.
+const exitTrialState = 2
+
+// runTrial runs `crew trial start|stop|status` and the hidden assignment
+// subcommands dispatch drives: match, assign, commit, release and held. A bus
+// announcement that fails after the save is a warning: the state file is the
+// truth.
 func runTrial(ctx context.Context, parsed crewArgs, env classes.Env, paths bus.Paths, stdout, stderr io.Writer) int {
 	switch strings.Fields(parsed.cmd)[1] {
 	case "start":
@@ -77,7 +83,7 @@ func runTrial(ctx context.Context, parsed crewArgs, env classes.Env, paths bus.P
 			for _, w := range warnings {
 				say(stderr, "crew: trial: %s\n", w)
 			}
-			return exitUsage
+			return exitTrialState
 		}
 		if !held {
 			return exitFailure
@@ -99,10 +105,15 @@ func runTrial(ctx context.Context, parsed crewArgs, env classes.Env, paths bus.P
 		exit = exitFailure
 	}
 	if c.JSON {
-		if trials == nil {
-			trials = []routes.Trial{}
+		views := make([]trialView, 0, len(trials))
+		for _, t := range trials {
+			v := trialView{Trial: t, Reserved: make([]reservedView, 0, len(t.Reserved))}
+			for _, a := range t.Reserved {
+				v.Reserved = append(v.Reserved, reservedView{Token: a.Token, Branch: a.Branch, TS: a.TS})
+			}
+			views = append(views, v)
 		}
-		b, err := json.Marshal(trials)
+		b, err := json.Marshal(views)
 		if err != nil {
 			say(stderr, "crew: trial: %v\n", err)
 			return exitFailure
@@ -124,6 +135,19 @@ func runTrial(ctx context.Context, parsed crewArgs, env classes.Env, paths bus.P
 			time.UnixMilli(t.StartedTS).UTC().Format(time.RFC3339), len(t.Committed), t.Refused)
 	}
 	return exit
+}
+
+// trialView is a trial as `status --json` prints it. A reservation's arm and
+// draw stay unprinted until it commits.
+type trialView struct {
+	routes.Trial
+	Reserved []reservedView `json:"reserved"`
+}
+
+type reservedView struct {
+	Token  string `json:"token"`
+	Branch string `json:"branch"`
+	TS     int64  `json:"ts"`
 }
 
 // runTrialMatch always exits 0: a dispatch without a matching trial, or with
@@ -169,7 +193,11 @@ func runTrialAssign(c trialAssignCmd, env classes.Env, stdout, stderr io.Writer)
 		say(stderr, "crew: trial: --arm-models takes a=model,b=model\n")
 		return exitUsage
 	}
-	a, err := routes.Assign(c.ID, c.Branch, c.Cohort, armModels, env)
+	if c.Token == "" {
+		say(stderr, "crew: trial: --token is required\n")
+		return exitUsage
+	}
+	a, err := routes.Assign(c.ID, c.Branch, c.Token, c.Cohort, armModels, env)
 	if err != nil {
 		say(stderr, "crew: trial: %v\n", err)
 		return exitFailure
