@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -74,6 +75,9 @@ func TestPolicyReadsAndUsage(t *testing.T) {
 		{[]string{"policy", "clear"}, policy.ClearUsage},
 		{[]string{"policy", "show"}, policy.ShowUsage},
 		{[]string{"policy", "list", "--json", "--brief"}, policy.ListUsage},
+		{[]string{"policy", "propose", "night"}, policy.ProposeUsage},
+		{[]string{"policy", "propose"}, policy.ProposeUsage},
+		{[]string{"policy", "accept"}, policy.AcceptUsage},
 		{[]string{"policy"}, policy.Usage},
 	} {
 		if out, errs, code := runPolicy(tt.args...); code != 1 || out != "" || errs != tt.want+"\n" {
@@ -103,6 +107,30 @@ func TestPolicyReadsAndUsage(t *testing.T) {
 	out, errs, code = runPolicy("policy", "list", "--brief")
 	if want := `'night' set by owner@h1 from /dev/pts/9 at 2026-11-19T01:02:03Z: "merge when green"` + "\n"; code != 0 || errs != "" || out != want {
 		t.Errorf("list --brief: code %d stdout %q stderr %q, want %q", code, out, errs, want)
+	}
+}
+
+func TestPolicyProposeAccept(t *testing.T) {
+	_, runPolicy := policyRun(t)
+	t.Setenv("CREW_ID", "c1")
+	out, errs, code := runPolicy("policy", "propose", "night", "merge when green")
+	m := regexp.MustCompile(`crew policy accept ([0-9a-f]{16})`).FindStringSubmatch(out)
+	if code != 0 || m == nil {
+		t.Fatalf("propose: code %d stdout %q stderr %q", code, out, errs)
+	}
+	id := m[1]
+	out, errs, code = runPolicy("policy", "accept", id)
+	if code != 1 || out != "" || !strings.Contains(errs, "CREW_ID is set, so this is a dispatcher session") {
+		t.Errorf("accept from dispatcher: code %d stdout %q stderr %q", code, out, errs)
+	}
+	out, errs, code = runPolicy("policy", "list")
+	if code != 0 || !strings.Contains(out, "no standing policy in this repo") || !strings.Contains(out, "pending proposal "+id+" for policy night — not in force") {
+		t.Errorf("list: code %d stdout %q stderr %q", code, out, errs)
+	}
+	t.Setenv("CREW_ID", "")
+	out, errs, code = runPolicy("policy", "accept", id)
+	if code != 1 || out != "" || !strings.Contains(errs, "stdin is not a terminal") {
+		t.Errorf("accept without tty: code %d stdout %q stderr %q", code, out, errs)
 	}
 }
 

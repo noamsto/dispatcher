@@ -7,7 +7,8 @@ argument-hint: "[start|end|status]"
 
 The night-shift command reaches claude (`/dispatcher:night-shift`), codex
 (`$night-shift`) and cursor (`/night-shift`). It runs a dispatcher session
-unattended under a standing policy the owner wrote with `crew policy set night`.
+unattended under a standing policy the owner set with `crew policy set night` or
+accepted with `crew policy accept <id>`.
 
 **Argument:** `$ARGUMENTS` (`start`, `status` or `end`; default `start`) — on an engine that does not substitute `$ARGUMENTS`, the word the user gave with this invocation
 
@@ -21,16 +22,20 @@ nothing, run nothing else.
 ## Start
 
 1. **Policy.** Run `crew policy show night`. It prints a provenance line —
-   `policy night — set by <user>@<host> from <tty> at <RFC3339>, verbatim:` —
+   `policy night — set by <user>@<host> from <tty> at <RFC3339>[ via crew policy accept of proposal <id>], verbatim:` —
    then the policy text indented two spaces.
-   - Missing or refused → print this paste-ready line for the owner and stop.
-     They run it in their own terminal, outside this session or pane:
+   - Missing or refused → run `crew policy propose night '<text>'` from this
+     session: `<text>` is the owner's own words if they gave the shift's terms
+     here, else this default:
      ```
-     crew policy set night 'dispatch queued issues in order; merge PRs with crew merge --policy night when CI is green and the ledger validates; answer worker blocks within the task spec; ask me nothing until morning'
+     dispatch queued issues in order; merge PRs with crew merge --policy night when CI is green and the ledger validates; answer worker blocks within the task spec; ask me nothing until morning
      ```
-     Tell them to edit the words to taste, run that line there, then re-run
-     this command from this dispatcher session. This command never runs
-     `crew policy set` itself.
+     Show the owner the proposal id, its verbatim text and the
+     `crew policy accept <id>` line. They run it in their own terminal, outside
+     this session or pane, from a checkout of this repo — it shows the text and
+     asks them to type `yes` — then re-run this command here. A proposal lasts
+     one hour; an expired one is proposed again. This command never runs
+     `crew policy set` or `crew policy accept` itself.
    - Present → load the `standing-policy` skill and quote that provenance line
      back.
 2. **Retitle.** Guard the optional tool; keep ≤40 cells, start with a letter or

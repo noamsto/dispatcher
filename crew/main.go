@@ -416,7 +416,7 @@ func refusalKey(args []string) string {
 			return "hold " + args[1]
 		case args[0] == "queue" && slices.Contains([]string{"add", "list", "drop"}, args[1]):
 			return "queue " + args[1]
-		case args[0] == "policy" && slices.Contains([]string{"set", "clear", "show", "list"}, args[1]):
+		case args[0] == "policy" && slices.Contains([]string{"set", "clear", "show", "list", "propose", "accept"}, args[1]):
 			return "policy " + args[1]
 		case args[0] == "overseer" && slices.Contains([]string{"msg", "status", "deliver", "trust"}, args[1]):
 			return "overseer " + args[1]
@@ -481,6 +481,10 @@ func policyRequest(p crewArgs) policy.Request {
 		return policy.Request{Action: action, Name: c.Clear.Name}
 	case "show":
 		return policy.Request{Action: action, Name: c.Show.Name, JSON: c.Show.JSON}
+	case "propose":
+		return policy.Request{Action: action, Name: c.Propose.Name, Text: c.Propose.Text}
+	case "accept":
+		return policy.Request{Action: action, ID: c.Accept.ID}
 	default:
 		return policy.Request{Action: action, JSON: c.List.JSON, Brief: c.List.Brief}
 	}

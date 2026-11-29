@@ -919,7 +919,9 @@ stdin-less session; records live outside the repo under
 A handoff relaunch (`--fresh`, or a crash's `--fresh --no-note`) carries policies in
 force into its first prompt, and a crash takes its queue from them; `crew merge <N>
 --policy <name>` records the policy a merge relied on. Scope and limits (never
-force-push, deploy, close or owner-auth): skill `standing-policy`.
+force-push, deploy, close or owner-auth): skill `standing-policy`. A dispatcher may
+only propose one (`crew policy propose`); the owner activates it with `crew policy
+accept <id>` from their own terminal.
 `/dispatcher:night-shift` opens and closes an unattended shift on a policy in force; it
 never sets or clears the policy itself.
 
