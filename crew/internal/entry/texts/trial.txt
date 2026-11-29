@@ -1,0 +1,26 @@
+usage: crew trial start <engine> <tier> --cohort k=v,... --arms <class>,<class>
+                        [--per-arm N] [--max-days D] [--repo]
+       crew trial stop <id>
+       crew trial status [<id>] [--json]
+
+Declare, end or list routing trials. A routing trial splits dispatches of one
+cohort between two classes and records which model each arm resolved to, in
+${XDG_DATA_HOME:-$HOME/.local/share}/crew/model-route-state.json. It never
+touches model-class-state.json.
+
+  start   Open a routing trial on <engine> <tier> (claude only). --cohort is
+          the dispatch features it applies to (as in crew rate --cohort);
+          --arms names the two classes, each with an optional leading @.
+          --per-arm and --max-days bound it. --repo limits it to this repo's
+          origin slug; without it the routing trial covers every repo.
+  stop    End a routing trial; its cohort is free for another one
+  status  One line per routing trial, or the array with --json; <id> selects
+          one and an unknown id is an error. Writes nothing
+
+start and stop post a message to the dispatcher and a decision row on that
+repo's bus; an announcement that fails after the save is a warning, exit 0.
+All three are refused when CREW_WORKER_ID is set; run them inside the crew's
+repo. Exits 1 on any refusal.
+
+  crew trial start claude standard --cohort plan=provided,spec_clean=true --arms @cheap,@standard
+  crew trial status --json

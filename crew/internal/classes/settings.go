@@ -28,7 +28,8 @@ type EngineClasses struct {
 
 // TierClass maps a tier onto the class whose default it takes.
 type TierClass struct {
-	Class string `json:"class"`
+	Class  string   `json:"class"`
+	Admits []string `json:"admits"`
 }
 
 // ParseSettings decodes the merged settings JSON. It errors only when the

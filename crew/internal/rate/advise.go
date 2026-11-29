@@ -60,6 +60,15 @@ func parseCohortFilter(spec string) (filter map[string]string, why string) {
 	return filter, ""
 }
 
+// CohortKeys lists the cohort-key dimensions a filter may name.
+func CohortKeys() []string { return slices.Clone(cohortKeys) }
+
+// ParseCohortFilter is parseCohortFilter for other packages; why is the stderr
+// line `crew rate --cohort` prints.
+func ParseCohortFilter(spec string) (filter map[string]string, why string) {
+	return parseCohortFilter(spec)
+}
+
 // cohortMatches reports whether the row's recorded cohort carries every pair of
 // filter. A row with no cohort never matches.
 func cohortMatches(row any, filter map[string]string) bool {

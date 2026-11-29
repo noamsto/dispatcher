@@ -85,42 +85,12 @@ func Load(path string) (st State, usable bool, warnings []string) {
 	warn := func(format string, args ...any) {
 		warnings = append(warnings, warnPrefix+fmt.Sprintf(format, args...))
 	}
-	// Lstat refuses a FIFO before open could block on it, and a symlink too:
-	// stricter than model-resolve's -f, which follows one.
-	fi, err := os.Lstat(path)
+	data, err := ReadBounded(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, false, nil
 	}
 	if err != nil {
 		warn("%v", err)
-		return nil, false, warnings
-	}
-	if !fi.Mode().IsRegular() {
-		warn("%s is not a regular file", path)
-		return nil, false, warnings
-	}
-	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK|syscall.O_NOFOLLOW, 0)
-	if err != nil {
-		warn("%v", err)
-		return nil, false, warnings
-	}
-	defer func() { _ = f.Close() }()
-	fi, err = f.Stat()
-	if err != nil {
-		warn("%v", err)
-		return nil, false, warnings
-	}
-	if !fi.Mode().IsRegular() {
-		warn("%s is not a regular file", path)
-		return nil, false, warnings
-	}
-	data, err := io.ReadAll(io.LimitReader(f, StateCap+1))
-	if err != nil {
-		warn("%v", err)
-		return nil, false, warnings
-	}
-	if len(data) > StateCap {
-		warn("%s exceeds %d bytes", path, StateCap)
 		return nil, false, warnings
 	}
 	var engines map[string]json.RawMessage
@@ -161,6 +131,41 @@ func Load(path string) (st State, usable bool, warnings []string) {
 		}
 	}
 	return st, true, warnings
+}
+
+// ReadBounded reads a state file that is untrusted input: a regular file (not a
+// FIFO or symlink) of at most StateCap bytes. An absent file errors with
+// fs.ErrNotExist.
+func ReadBounded(path string) ([]byte, error) {
+	// Lstat refuses a FIFO before open could block on it, and a symlink too:
+	// stricter than model-resolve's -f, which follows one.
+	fi, err := os.Lstat(path)
+	if err != nil {
+		return nil, err
+	}
+	if !fi.Mode().IsRegular() {
+		return nil, fmt.Errorf("%s is not a regular file", path)
+	}
+	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK|syscall.O_NOFOLLOW, 0)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = f.Close() }()
+	fi, err = f.Stat()
+	if err != nil {
+		return nil, err
+	}
+	if !fi.Mode().IsRegular() {
+		return nil, fmt.Errorf("%s is not a regular file", path)
+	}
+	data, err := io.ReadAll(io.LimitReader(f, StateCap+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(data) > StateCap {
+		return nil, fmt.Errorf("%s exceeds %d bytes", path, StateCap)
+	}
+	return data, nil
 }
 
 // isObject reports whether raw is a JSON object. Unmarshal accepts null into a
@@ -285,16 +290,22 @@ func parseEntry(raw json.RawMessage, warn func(string, ...any)) (Entry, bool) {
 // Save writes st atomically: a temp file in the same directory renamed over the
 // target, so model-resolve never reads a half-written file and a crash leaves
 // the previous one intact.
-func Save(path string, st State) (err error) {
-	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return err
-	}
+func Save(path string, st State) error {
 	data, err := json.MarshalIndent(st, "", "  ")
 	if err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp(dir, ".model-class-state.*")
+	return WriteAtomic(path, append(data, '\n'), ".model-class-state.*")
+}
+
+// WriteAtomic replaces path with data via a temp file (named by pattern) in the
+// same directory.
+func WriteAtomic(path string, data []byte, pattern string) (err error) {
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(dir, pattern)
 	if err != nil {
 		return err
 	}
@@ -304,7 +315,7 @@ func Save(path string, st State) (err error) {
 			_ = os.Remove(tmp.Name())
 		}
 	}()
-	if _, err = tmp.Write(append(data, '\n')); err != nil {
+	if _, err = tmp.Write(data); err != nil {
 		return err
 	}
 	if err = tmp.Sync(); err != nil {
