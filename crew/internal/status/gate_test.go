@@ -3,6 +3,8 @@ package status
 import (
 	"encoding/json"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -759,5 +761,26 @@ func TestGateCases(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+func TestReadTaskDocEmptyHeaderKeepsFirstMatch(t *testing.T) {
+	for _, tc := range []struct {
+		name, text, kind, tier string
+	}{
+		{"empty kind then body kind", "kind:\n## Notes\nkind: review\n", "", ""},
+		{"empty tier then body tier", "tier: \t\n## Notes\ntier: trivial\n", "", ""},
+		{"first filled wins", "kind: implement\nkind: review\ntier: standard\ntier: trivial\n", "implement", "standard"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "WORKER_TASK.md")
+			if err := os.WriteFile(path, []byte(tc.text), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			d := readTaskDoc(path)
+			if d.kind != tc.kind || d.tier != tc.tier {
+				t.Errorf("kind %q tier %q, want %q %q", d.kind, d.tier, tc.kind, tc.tier)
+			}
+		})
 	}
 }

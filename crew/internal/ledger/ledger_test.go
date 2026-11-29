@@ -1160,3 +1160,23 @@ func TestJQNumberAgainstJQ(t *testing.T) {
 		}
 	}
 }
+
+func TestHeaderField(t *testing.T) {
+	for _, tc := range []struct {
+		name, doc, field, want string
+	}{
+		{"first match wins", "kind: implement\nkind: review\n", "kind", "implement"},
+		{"empty value is the first match", "kind:\n## Notes\nkind: review\n", "kind", ""},
+		{"blank value is the first match", "tier: \t\ntier: trivial\n", "tier", ""},
+		{"inner whitespace removed", "tier:  stan dard \r\n", "tier", "standard"},
+		{"leading glibc space trimmed", "kind:\u3000review\n", "kind", "review"},
+		{"absent", "tier: deep\n", "kind", ""},
+		{"indented line is no header", "  kind: review\n", "kind", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := HeaderField(tc.doc, tc.field); got != tc.want {
+				t.Errorf("HeaderField(%q, %q) = %q, want %q", tc.doc, tc.field, got, tc.want)
+			}
+		})
+	}
+}

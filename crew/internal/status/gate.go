@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"regexp"
 	"strings"
 
 	"github.com/noamsto/dispatcher/crew/internal/bus"
@@ -195,8 +194,6 @@ func readLog(path string) logFile {
 	return logFile{lines: strings.Split(strings.TrimSuffix(string(data), "\n"), "\n")}
 }
 
-var spaceRe = regexp.MustCompile(`[ \t\n\v\f\r]+`)
-
 // readTaskDoc is the doc plus its six header fields, each the first line
 // anywhere that starts `field:` (`sed -n 's/^f:[[:space:]]*//p' | head -1 |
 // tr -d '[:space:]'`): sed strips leading glibc spaces, multibyte ones
@@ -208,14 +205,7 @@ func readTaskDoc(path string) taskDoc {
 		return taskDoc{unreadable: true}
 	}
 	d := taskDoc{text: string(data)}
-	field := func(name string) string {
-		for line := range strings.SplitSeq(d.text, "\n") {
-			if v, ok := strings.CutPrefix(line, name+":"); ok {
-				return spaceRe.ReplaceAllString(strings.TrimLeftFunc(v, ledger.GlibcSpace), "")
-			}
-		}
-		return ""
-	}
+	field := func(name string) string { return ledger.HeaderField(d.text, name) }
 	d.tier, d.kind, d.engine = field("tier"), field("kind"), field("engine")
 	d.plan, d.resume = field("plan"), field("resume")
 	d.protocolDir = field("protocol_dir")

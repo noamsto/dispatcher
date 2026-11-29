@@ -1166,3 +1166,17 @@ var onigWordExtra = &unicode.RangeTable{
 	},
 	LatinOffset: 3,
 }
+
+var headerSpaceRe = regexp.MustCompile(`[ \t\n\v\f\r]+`)
+
+// HeaderField is the value of the first line of a task doc that starts with
+// `name:`, with all ASCII whitespace removed. An empty value still counts as
+// that first match, so a later body line of the same name never overrides it.
+func HeaderField(doc, name string) string {
+	for line := range strings.SplitSeq(doc, "\n") {
+		if v, ok := strings.CutPrefix(line, name+":"); ok {
+			return headerSpaceRe.ReplaceAllString(strings.TrimLeftFunc(v, GlibcSpace), "")
+		}
+	}
+	return ""
+}

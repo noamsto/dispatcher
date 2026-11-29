@@ -232,6 +232,8 @@ func TestReReviewByTier(t *testing.T) {
 		{"deep", "tier: deep\n", 1},
 		{"no tier header", "", 0},
 		{"first tier wins", "tier: standard\n## Notes\ntier: trivial\n", 1},
+		{"empty tier keeps first match", "tier:\n## Notes\ntier: standard\n", 0},
+		{"empty kind keeps first match", "kind:\ntier: standard\n## Notes\nkind: review\n", 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()

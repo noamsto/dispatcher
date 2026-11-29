@@ -567,16 +567,8 @@ func taskDoc(ctx context.Context, from string, paths bus.Paths, o Options) (doc,
 	if err != nil {
 		return doc{unreadable: true}, nil
 	}
-	d := doc{text: string(b)}
-	for line := range strings.SplitSeq(d.text, "\n") {
-		if v, ok := strings.CutPrefix(line, "kind:"); ok && d.kind == "" {
-			d.kind = strings.Join(strings.Fields(v), "")
-		}
-		if v, ok := strings.CutPrefix(line, "tier:"); ok && d.tier == "" {
-			d.tier = strings.Join(strings.Fields(v), "")
-		}
-	}
-	return d, nil
+	text := string(b)
+	return doc{text: text, kind: ledger.HeaderField(text, "kind"), tier: ledger.HeaderField(text, "tier")}, nil
 }
 
 func say(w io.Writer, format string, args ...any) { _, _ = fmt.Fprintf(w, format, args...) }
