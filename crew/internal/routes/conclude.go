@@ -47,8 +47,9 @@ func settle(row map[string]any) settlement {
 // armFold is one arm's committed runs. Stats counts every run, an unsettled one
 // as unmerged: it is only read once nothing is left to wait for.
 type armFold struct {
-	stats          classes.Stats
-	settled, shaky int
+	stats                  classes.Stats
+	settled, shaky, merged int
+	superseded             int
 }
 
 func (f *armFold) add(row map[string]any, s settlement) {
@@ -56,6 +57,13 @@ func (f *armFold) add(row map[string]any, s settlement) {
 		f.shaky++
 	} else {
 		f.settled++
+	}
+	if s == merged {
+		f.merged++
+	}
+	// A run that owns its PR settles by the PR; a later dispatch supersedes only one without.
+	if row["owns_pr"] != true && row["window_end_ms"] != nil {
+		f.superseded++
 	}
 	if row == nil {
 		f.stats.N++
