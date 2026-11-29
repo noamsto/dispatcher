@@ -23,6 +23,7 @@ import (
 	"github.com/noamsto/dispatcher/crew/internal/bus"
 	"github.com/noamsto/dispatcher/crew/internal/reap"
 	"github.com/noamsto/dispatcher/crew/internal/snooze"
+	"github.com/noamsto/dispatcher/crew/internal/style"
 )
 
 // Usage is the one-line usage the refusals quote.
@@ -51,6 +52,8 @@ type Options struct {
 	Pager func(ctx context.Context, text string) error
 	// Settings reads the cleanup.* settings for --auto; nil means the defaults.
 	Settings func(ctx context.Context) (Settings, error)
+	// Style colours and wraps --list and review output; the zero value is plain.
+	Style style.Style
 }
 
 func (o Options) now() time.Time {
@@ -122,7 +125,7 @@ func Run(ctx context.Context, req Request, cwd string, stdout, stderr io.Writer,
 		return 0
 	case req.List:
 		for _, it := range items {
-			it.render(stdout)
+			it.render(stdout, o.Style, "")
 		}
 		say(stdout, "crew cleanup: %d worktree(s) to review\n", len(items))
 		if sum, ok := o.lastAutoSummary(); ok {
@@ -172,10 +175,11 @@ func (o Options) review(ctx context.Context, items []*Item, stdout, stderr io.Wr
 	left := 0
 walk:
 	for i, it := range items {
-		say(stdout, "\n[%d/%d] ", i+1, len(items))
-		it.render(stdout)
+		say(stdout, "\n")
+		it.render(stdout, o.Style, fmt.Sprintf("[%d/%d] ", i+1, len(items)))
 		for {
-			say(stdout, "  [r]emove  [k]eep %dd  [d]iff  [s]kip  [q]uit > ", int(snooze.Default/(24*time.Hour)))
+			k := func(c string) string { return o.Style.Teal("[" + c + "]") }
+			say(stdout, "  %semove  %seep %dd  %siff  %skip  %suit > ", k("r"), k("k"), int(snooze.Default/(24*time.Hour)), k("d"), k("s"), k("q"))
 			line, err := in.ReadString('\n')
 			key := firstKey(line)
 			if err != nil && key == 0 {

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/noamsto/dispatcher/crew/internal/jqrun"
+	"github.com/noamsto/dispatcher/crew/internal/style"
 )
 
 const (
@@ -131,7 +132,7 @@ func advise(req Request, cwd string, stdout, stderr io.Writer, o Options) int {
 		say(stdout, "no ratings yet for %s %s (store: %s) — pick by task fit\n", engine, tier, store)
 		return 0
 	}
-	say(stdout, "%s", adviseText(rows, engine, tier, repo, since))
+	say(stdout, "%s", adviseText(rows, engine, tier, repo, since, o.Style))
 	return 0
 }
 
@@ -191,9 +192,11 @@ func adviseJSON(rows []adviseRow, engine, tier, repo string, since time.Time, st
 	return 0
 }
 
-func adviseText(rows []adviseRow, engine, tier, repo string, since time.Time) string {
+func adviseText(rows []adviseRow, engine, tier, repo string, since time.Time, st style.Style) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "Model advice for %s %s — last %d days, since %s — repo %s\n", engine, tier, adviseWindowDays, since.Format(time.DateOnly), repo)
+	title := fmt.Sprintf("Model advice for %s %s — last %d days, since %s — repo %s", engine, tier, adviseWindowDays, since.Format(time.DateOnly), repo)
+	b.WriteString(st.Bold(title) + "\n")
+	sc := newAdviseScales(rows)
 	anecdotes, marked := false, false
 	for _, r := range rows {
 		if r.state == retired {
@@ -205,24 +208,24 @@ func adviseText(rows []adviseRow, engine, tier, repo string, since time.Time) st
 			anecdotes = true
 			b.WriteString("\nAnecdotes (<5 runs) — not evidence, never ranked above measured\n")
 		}
-		fmt.Fprintf(&b, "  %-24s %s\n", r.model, adviseLine(r))
+		fmt.Fprintf(&b, "  %-24s %s\n", r.model, adviseLine(r, st, sc))
 	}
 	fmt.Fprintf(&b, "\n%s\n", adviseFooter(engine, tier))
 	return b.String()
 }
 
-func adviseLine(r adviseRow) string {
+func adviseLine(r adviseRow, st style.Style, sc adviseScales) string {
 	p := r.pooled
-	pooled := fmt.Sprintf("| pooled n=%d merge %s", runs(p), mergeText(p))
+	pooled := "| pooled n=" + fmt.Sprint(runs(p)) + " merge " + figure(st, sc.pooledMerge, p, "merge_pct", mergeText(p))
 	line := "repo n=0  " + pooled + label(r)
 	if r.repo != nil {
 		g := r.repo
 		line = fmt.Sprintf("repo n=%d merge %s rework %s high %s ttpr %s burn %s  %s%s",
-			runs(g), mergeText(g),
-			aggText(g, "rework", fmtOne),
-			aggText(g, "high", fmtOne),
-			aggText(g, "ttpr_ms", humanizeMS),
-			aggText(g, "burn_median", func(v float64) string { return fmtOne(v) + "h" }),
+			runs(g), figure(st, sc.repoMerge, g, "merge_pct", mergeText(g)),
+			figure(st, sc.rework, g, "rework", aggText(g, "rework", fmtOne)),
+			figure(st, scale{}, g, "high", aggText(g, "high", fmtOne)),
+			figure(st, scale{}, g, "ttpr_ms", aggText(g, "ttpr_ms", humanizeMS)),
+			figure(st, sc.burn, g, "burn_median", aggText(g, "burn_median", func(v float64) string { return fmtOne(v) + "h" })),
 			pooled, label(r))
 	}
 	return line + gateMark(r) + foldMark(r)

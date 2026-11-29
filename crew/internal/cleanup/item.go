@@ -14,6 +14,7 @@ import (
 	"github.com/noamsto/dispatcher/crew/internal/filekind"
 	"github.com/noamsto/dispatcher/crew/internal/reap"
 	"github.com/noamsto/dispatcher/crew/internal/snooze"
+	"github.com/noamsto/dispatcher/crew/internal/style"
 	"github.com/noamsto/dispatcher/crew/internal/wtgit"
 )
 
@@ -43,6 +44,8 @@ type Item struct {
 	Unpushed []string `json:"unpushed,omitempty"`
 	Diffstat string   `json:"diffstat,omitempty"`
 
+	// tmux is the codename's tmux colour.
+	tmux  string
 	paths bus.Paths
 	cwd   string
 	tip   string
@@ -86,7 +89,7 @@ func (o Options) item(ctx context.Context, p bus.Paths, cwd string, c reap.Candi
 	it := &Item{
 		tip:  o.branchTip(ctx, p, c.Branch),
 		Repo: p.Common, Branch: c.Branch, Codename: c.Codename, Reason: c.StaleReason,
-		Stale: c.Stale, Worktree: c.Worktree, State: c.State, paths: p, cwd: cwd, unverifiedClaims: c.UnverifiedClaims,
+		tmux: c.Tmux, Stale: c.Stale, Worktree: c.Worktree, State: c.State, paths: p, cwd: cwd, unverifiedClaims: c.UnverifiedClaims,
 	}
 	if !c.Stale && snooze.Active(p.Dir, c.Branch, it.snoozeKey(), o.now()) {
 		return nil
@@ -184,24 +187,23 @@ func plain(s string) string {
 	}, s)
 }
 
-// render is the block a human reads before deciding.
-func (it *Item) render(w io.Writer) {
+// render is the block a human reads before deciding. prefix leads the header
+// line ("[1/3] " in review).
+func (it *Item) render(w io.Writer, st style.Style, prefix string) {
+	rawDiffstat := it.Diffstat
 	it = it.sanitized()
 	name := it.Branch
 	if it.Codename != "" {
 		name += " (" + it.Codename + ")"
 	}
-	p := func(format string, a ...any) { _, _ = fmt.Fprintf(w, format, a...) }
-	p("%s: %s\n", filepath.Base(filepath.Dir(it.Repo)), name)
-	p("  reason:   %s\n", it.Reason)
-	last := "no status on the bus"
-	if it.State != "" {
-		last = it.State
-		if it.AgeS > 0 {
-			last += ", " + age(it.AgeS) + " ago"
-		}
+	if st.On {
+		it.renderStyled(w, st, prefix, rawDiffstat)
+		return
 	}
-	p("  last:     %s\n", last)
+	p := func(format string, a ...any) { _, _ = fmt.Fprintf(w, format, a...) }
+	p("%s%s: %s\n", prefix, filepath.Base(filepath.Dir(it.Repo)), name)
+	p("  reason:   %s\n", it.Reason)
+	p("  last:     %s\n", it.lastLine())
 	p("  issue/PR: %s\n", it.links())
 	p("  worktree: %s\n", it.Worktree)
 	listing(w, "uncommitted", it.Status)
@@ -216,6 +218,103 @@ func (it *Item) render(w io.Writer) {
 			p("    … %d more\n", len(lines)-previewLines)
 		}
 	}
+}
+
+func (it *Item) lastLine() string {
+	last := "no status on the bus"
+	if it.State != "" {
+		last = it.State
+		if it.AgeS > 0 {
+			last += ", " + age(it.AgeS) + " ago"
+		}
+	}
+	return last
+}
+
+// valueCol is the width of the indent plus the longest label ("uncommitted:")
+// plus its gap.
+const valueCol = 2 + len("uncommitted:") + 1
+
+// renderStyled is render with colour, one label column and wrapped values. it
+// is already sanitized except Diffstat, which keeps its newlines.
+func (it *Item) renderStyled(w io.Writer, st style.Style, prefix, rawDiffstat string) {
+	p := func(s string) { _, _ = io.WriteString(w, s+"\n") }
+	head := prefix + filepath.Base(filepath.Dir(it.Repo)) + ": " + it.Branch
+	if it.Codename != "" {
+		p(st.Bold(head+" (") + st.Codename(it.tmux, it.Codename) + st.Bold(")"))
+	} else {
+		p(st.Bold(head))
+	}
+	field := func(label, value string, colour func(string) string) {
+		pad := strings.Repeat(" ", valueCol-2-len(label))
+		lines := []string{value}
+		if st.Width > 0 {
+			lines = style.Wrap(value, max(st.Width-valueCol, 1), true)
+		}
+		for i, l := range lines {
+			if colour != nil {
+				l = colour(l)
+			}
+			if i == 0 {
+				p("  " + st.Dim(label) + pad + l)
+				continue
+			}
+			p(strings.Repeat(" ", valueCol) + l)
+		}
+	}
+	states := func(l string) string { return colourStates(st, l) }
+	field("reason:", it.Reason, nil)
+	field("last:", it.lastLine(), states)
+	field("issue/PR:", it.links(), states)
+	field("worktree:", it.Worktree, nil)
+	block := func(label string, lines []string, colour func(string) string) {
+		field(label, strconv.Itoa(len(lines)), nil)
+		for _, l := range lines[:min(len(lines), previewLines)] {
+			p(strings.Repeat(" ", valueCol) + colour(l))
+		}
+		if len(lines) > previewLines {
+			p(strings.Repeat(" ", valueCol) + st.Dim("… "+strconv.Itoa(len(lines)-previewLines)+" more"))
+		}
+	}
+	if len(it.Status) > 0 {
+		block("uncommitted:", it.Status, st.StatusLetters)
+	}
+	if len(it.Unpushed) > 0 {
+		block("unpushed:", it.Unpushed, func(l string) string { return l })
+	}
+	if rawDiffstat == "" {
+		return
+	}
+	var files []string
+	summary := ""
+	for _, l := range strings.Split(rawDiffstat, "\n") {
+		l = plain(l)
+		if strings.Contains(l, " changed") && !strings.Contains(l, "|") {
+			summary = l
+			continue
+		}
+		files = append(files, l)
+	}
+	field("diffstat:", "", nil)
+	for _, l := range files[:min(len(files), previewLines)] {
+		p(strings.Repeat(" ", valueCol) + st.Diffstat(l))
+	}
+	if len(files) > previewLines {
+		p(strings.Repeat(" ", valueCol) + st.Dim("… "+strconv.Itoa(len(files)-previewLines)+" more"))
+	}
+	if summary != "" {
+		p(strings.Repeat(" ", valueCol) + st.Diffstat(summary))
+	}
+}
+
+// colourStates paints the state words of a last/links line.
+func colourStates(st style.Style, line string) string {
+	words := strings.Split(line, " ")
+	for i, w := range words {
+		bare := strings.TrimSuffix(w, ",")
+		words[i] = st.StateWord(bare) + w[len(bare):]
+	}
+	return strings.Join(words, " ")
 }
 
 // sanitized is a copy whose text fields are safe to print.
