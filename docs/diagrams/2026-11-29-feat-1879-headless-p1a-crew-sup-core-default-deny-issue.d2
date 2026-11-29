@@ -1,0 +1,21 @@
+direction: right
+title: "Today: headless pieces live only in the unwired spike" {near: top-center; shape: text; style.font-size: 20}
+
+spike: "spikes/headless-supervisor (not wired)" {
+  event: "internal/event (K1)"
+  claude: "internal/claude (K2)\nF2: lexical rule dir, no \\ check\nF4: Cancel=stdin.Close"
+  pi: "internal/pi (K3)\nF4: Cancel=stdin.Close"
+  lock: "internal/lock (K8)\nno inode check"
+  scrub: "internal/transcript (K9)\nF3: //abs, file:///, multi-line, %3D"
+  ctl: "supervisor/control.go (K6)\nno respond/interrupt/show\nno peer check, no sup.lock"
+  cases: "cases/permission.go\nF5: ask oracle matches question text"
+}
+crew: "crew (production)" {
+  main: "crew/main.go: no sup command"
+  missing: "crew/internal/sup: missing" {style.stroke-dash: 4}
+}
+dispatch: "dispatch (unchanged in P1)"
+spike.ctl -> crew.missing: "port + extend" {style.stroke-dash: 4}
+spike.claude -> spike.event
+spike.pi -> spike.event
+spike.ctl -> spike.lock
