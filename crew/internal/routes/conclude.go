@@ -232,7 +232,7 @@ func concludeTrial(st *State, id string, rows []any, s classes.Settings, now int
 	merge, _ := stats[loser].MergeRate()
 	rework, _ := stats[winner].Rework()
 	from := cmp.Or(r.Default, tierClass)
-	if r.Default != winner {
+	if from != winner {
 		r.Push(classes.Change{From: from, To: winner, TS: now, By: "auto", Why: why})
 	}
 	r.Default, r.Trial, r.Suspended, r.Stale = winner, t.ID, nil, false

@@ -175,7 +175,7 @@ func Promote(engine, tier, cohort, class, repo string, rows []any, env classes.E
 			}
 		}
 		from := cmp.Or(r.Default, row.Class)
-		if r.Default != class {
+		if from != class {
 			r.Push(classes.Change{From: from, To: class, TS: now, By: "promote"})
 		}
 		r.Unveto(class)
@@ -210,14 +210,18 @@ func Revert(engine, tier, cohort, repo string, env classes.Env) error {
 			r.Default = last.From
 		}
 		r.Unveto(last.From)
-		if !r.IsVetoed(last.To) {
+		if last.From != last.To && !r.IsVetoed(last.To) {
 			r.Vetoed = append(r.Vetoed, last.To)
 		}
 		r.Trial, r.Baseline, r.Suspended = "", nil, nil
 		m[key] = r
 		to := classes.CleanID(last.To)
-		return fmt.Sprintf("route %s %s %s%s: %s → %s (revert); %s vetoed for auto-routing",
-			engine, tier, cohort, repoNote(repo), to, classes.CleanID(last.From), to), nil
+		veto := ""
+		if last.From != last.To {
+			veto = "; " + to + " vetoed for auto-routing"
+		}
+		return fmt.Sprintf("route %s %s %s%s: %s → %s (revert)%s",
+			engine, tier, cohort, repoNote(repo), to, classes.CleanID(last.From), veto), nil
 	})
 }
 
