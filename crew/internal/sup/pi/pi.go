@@ -1,0 +1,397 @@
+// Package pi drives `pi --mode rpc` as an event.Engine. Permission gating
+// comes from a gate extension that turns tool calls into extension_ui_request
+// select prompts that Respond answers.
+package pi
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"slices"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+
+	"github.com/noamsto/dispatcher/crew/internal/sup/event"
+)
+
+const graceWait = 10 * time.Second
+
+const (
+	verdictAllowOnce = event.Verdict("allow_once")
+	verdictDeny      = event.Verdict("deny")
+)
+
+// ownedFlags are set by Args; an Argv that already carries one is refused.
+var ownedFlags = []string{"--mode", "--session-id", "--session", "--continue", "-c", "--resume", "-r"}
+
+// Args builds the child argv, binary first: o.Argv plus the flags the
+// supervisor owns. The gate goes last so no later tool_call handler can mutate
+// event.input after the gate approved it.
+func Args(o event.Options) ([]string, error) {
+	if len(o.Argv) == 0 {
+		return nil, errors.New("pi: Options.Argv is empty")
+	}
+	for _, a := range o.Argv[1:] {
+		for _, f := range ownedFlags {
+			if a == f || strings.HasPrefix(a, f+"=") {
+				return nil, fmt.Errorf("pi: %s: %w", f, event.ErrOwnedFlag)
+			}
+		}
+	}
+	args := append(slices.Clone(o.Argv), "--mode", "rpc", "--session-id", o.SessionID)
+	if o.GatePath != "" {
+		args = append(args, "-e", o.GatePath)
+	}
+	return args, nil
+}
+
+type engine struct {
+	opts   event.Options
+	events chan event.Event
+	stop   chan struct{} // closed when the child is gone or killed
+	done   chan struct{} // closed after Exit is emitted
+
+	cmd   *exec.Cmd
+	stdin io.WriteCloser
+
+	wmu       sync.Mutex // serialises stdin writes
+	closeOnce sync.Once  // not under wmu: a blocked write must not stall Cancel
+
+	mu         sync.Mutex
+	dec        decoder
+	streaming  bool
+	bashActive int
+	sessionID  string
+	denyReason string
+	waitErr    error
+	stopOnce   sync.Once
+}
+
+// New returns an unstarted pi engine.
+func New(o event.Options) (event.Engine, error) {
+	if _, err := Args(o); err != nil {
+		return nil, err
+	}
+	return &engine{
+		opts:   o,
+		events: make(chan event.Event, 256),
+		stop:   make(chan struct{}),
+		done:   make(chan struct{}),
+	}, nil
+}
+
+func (e *engine) Events() <-chan event.Event { return e.events }
+
+func (e *engine) Pid() int {
+	if e.cmd == nil || e.cmd.Process == nil {
+		return 0
+	}
+	return e.cmd.Process.Pid
+}
+
+func (e *engine) Start(ctx context.Context) error {
+	args, err := Args(e.opts)
+	if err != nil {
+		return err
+	}
+	e.cmd = exec.CommandContext(ctx, args[0], args[1:]...)
+	e.cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	e.cmd.Dir = e.opts.Work
+	e.cmd.ExtraFiles = e.opts.Inherit
+	e.cmd.Env = event.ChildEnv(os.Environ(), e.opts.Env)
+	stdin, err := e.cmd.StdinPipe()
+	if err != nil {
+		return err
+	}
+	// Cancelling ctx ends the child with EOF on stdin, then SIGKILL once the
+	// grace runs out. No abort frame: a write could block and stall the kill.
+	// ErrProcessDone keeps Wait from reporting the cancellation as an error
+	// when the child exits cleanly on EOF.
+	e.cmd.Cancel = func() error {
+		e.closeStdin()
+		return os.ErrProcessDone
+	}
+	e.cmd.WaitDelay = graceWait
+	stdout, err := e.cmd.StdoutPipe()
+	if err != nil {
+		return err
+	}
+	stderr, err := e.cmd.StderrPipe()
+	if err != nil {
+		return err
+	}
+	e.stdin = stdin
+	if err := e.cmd.Start(); err != nil {
+		return err
+	}
+	var wg sync.WaitGroup
+	wg.Add(2)
+	go func() { defer wg.Done(); e.readStdout(stdout) }()
+	go func() { defer wg.Done(); e.readStderr(stderr) }()
+	go func() {
+		wg.Wait()
+		err := e.cmd.Wait()
+		e.mu.Lock()
+		e.waitErr = err
+		e.mu.Unlock()
+		x := event.Event{Kind: event.KindExit, At: time.Now(), IsError: err != nil}
+		if err != nil {
+			x.Text = err.Error()
+		}
+		e.emit(x)
+		e.shutdown()
+		close(e.events)
+		close(e.done)
+	}()
+	return e.write(map[string]any{"type": "get_state"})
+}
+
+func (e *engine) closeStdin() {
+	e.closeOnce.Do(func() { _ = e.stdin.Close() })
+}
+
+func (e *engine) shutdown() { e.stopOnce.Do(func() { close(e.stop) }) }
+
+func (e *engine) emit(ev event.Event) {
+	select {
+	case e.events <- ev:
+	case <-e.stop:
+		// Consumer is gone and the child is dead or killed; drop.
+		select {
+		case e.events <- ev:
+		default:
+		}
+	}
+}
+
+func (e *engine) readStdout(r io.Reader) {
+	br := bufio.NewReaderSize(r, 64<<10)
+	for {
+		line, err := br.ReadBytes('\n')
+		if len(bytes.TrimSpace(line)) > 0 {
+			e.handle(bytes.TrimRight(line, "\n"))
+		}
+		if err != nil {
+			return
+		}
+	}
+}
+
+func (e *engine) readStderr(r io.Reader) {
+	sc := bufio.NewScanner(r)
+	sc.Buffer(make([]byte, 64<<10), 4<<20)
+	for sc.Scan() {
+		e.note(map[string]string{"stderr": sc.Text()})
+	}
+}
+
+func (e *engine) note(v map[string]string) {
+	if e.opts.Frames == nil {
+		return
+	}
+	if b, err := json.Marshal(v); err == nil {
+		e.opts.Frames.Log("note", b)
+	}
+}
+
+func (e *engine) handle(line []byte) {
+	if e.opts.Frames != nil {
+		e.opts.Frames.Log("in", json.RawMessage(line))
+	}
+	e.mu.Lock()
+	eff := e.dec.decode(line, time.Now())
+	if eff.streaming != nil {
+		e.streaming = *eff.streaming
+	}
+	if eff.sessionID != "" {
+		e.sessionID = eff.sessionID
+	}
+	switch {
+	case eff.toolStart == "bash":
+		e.bashActive++
+	case eff.toolEnd && e.bashActive > 0:
+		e.bashActive--
+	}
+	reason := e.denyReason
+	if eff.denyAsk != "" {
+		e.denyReason = ""
+	}
+	e.mu.Unlock()
+
+	if eff.denyAsk != "" {
+		e.note(map[string]string{"sup": "deny-reason answered internally", "reason": reason})
+		_ = e.write(uiResponse(eff.denyAsk, map[string]any{"value": reason}))
+	}
+	if eff.cancel != "" {
+		_ = e.write(uiResponse(eff.cancel, map[string]any{"cancelled": true}))
+	}
+	if eff.settled {
+		_ = e.write(map[string]any{"type": "get_state"})
+	}
+	for _, ev := range eff.events {
+		e.emit(ev)
+	}
+}
+
+func uiResponse(id string, fields map[string]any) map[string]any {
+	m := map[string]any{"type": "extension_ui_response", "id": id}
+	for k, v := range fields {
+		m[k] = v
+	}
+	return m
+}
+
+func (e *engine) write(v any) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	if e.opts.Frames != nil {
+		e.opts.Frames.Log("out", b)
+	}
+	e.wmu.Lock()
+	defer e.wmu.Unlock()
+	_, err = e.stdin.Write(append(b, '\n'))
+	return err
+}
+
+func (e *engine) Send(text string) error {
+	e.mu.Lock()
+	streaming := e.streaming
+	e.mu.Unlock()
+	if streaming {
+		return e.write(map[string]any{"type": "steer", "message": text})
+	}
+	return e.write(map[string]any{"type": "prompt", "message": text})
+}
+
+func (e *engine) Interrupt() error {
+	e.mu.Lock()
+	bash := e.bashActive > 0
+	e.mu.Unlock()
+	if bash {
+		if err := e.write(map[string]any{"type": "abort_bash"}); err != nil {
+			return err
+		}
+	}
+	return e.write(map[string]any{"type": "abort"})
+}
+
+func (e *engine) Respond(r *event.Request, d event.Decision) error {
+	if d.Verdict == verdictDeny {
+		e.mu.Lock()
+		e.denyReason = d.Reason
+		e.mu.Unlock()
+	}
+	return e.write(uiResponse(r.ID, responseFields(r, d)))
+}
+
+// responseFields maps a decision onto the extension_ui_response payload.
+func responseFields(r *event.Request, d event.Decision) map[string]any {
+	switch r.Class {
+	case event.ClassPlan:
+		// An answer on a plan never approves it.
+		return map[string]any{"value": planOption(r.Detail.Options, d.Verdict == verdictAllowOnce)}
+	case event.ClassQuestion:
+		if v := answerValue(d); v != "" {
+			return map[string]any{"value": v}
+		}
+		return map[string]any{"cancelled": true}
+	case event.ClassPermission:
+	}
+	return map[string]any{"value": string(d.Verdict)}
+}
+
+// answerValue is the single chosen option of an answer decision.
+func answerValue(d event.Decision) string {
+	if d.Answers == nil {
+		return ""
+	}
+	if v, ok := d.Answers["answer"]; ok {
+		return v
+	}
+	for _, v := range d.Answers {
+		return v
+	}
+	return ""
+}
+
+func planOption(opts []string, approve bool) string {
+	prefix := "Stay"
+	if approve {
+		prefix = "Execute"
+	}
+	for _, o := range opts {
+		if strings.HasPrefix(o, prefix) {
+			return o
+		}
+	}
+	return ""
+}
+
+func (e *engine) SessionID() string {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.sessionID != "" {
+		return e.sessionID
+	}
+	return e.opts.SessionID
+}
+
+func (e *engine) Close() error {
+	e.mu.Lock()
+	streaming := e.streaming
+	e.mu.Unlock()
+	if streaming {
+		_ = e.write(map[string]any{"type": "abort"})
+		e.waitFor(func() bool {
+			e.mu.Lock()
+			defer e.mu.Unlock()
+			return !e.streaming
+		}, graceWait)
+	}
+	e.closeStdin()
+	select {
+	case <-e.done:
+		return nil
+	case <-time.After(graceWait):
+		return e.Kill()
+	}
+}
+
+func (e *engine) waitFor(cond func() bool, d time.Duration) {
+	deadline := time.Now().Add(d)
+	for !cond() && time.Now().Before(deadline) {
+		select {
+		case <-e.done:
+			return
+		case <-time.After(20 * time.Millisecond):
+		}
+	}
+}
+
+func (e *engine) Kill() error {
+	e.shutdown()
+	if e.cmd == nil || e.cmd.Process == nil {
+		return nil
+	}
+	if err := e.cmd.Process.Kill(); err != nil && !errors.Is(err, os.ErrProcessDone) {
+		return err
+	}
+	return nil
+}
+
+func (e *engine) Wait() error {
+	<-e.done
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.waitErr
+}
