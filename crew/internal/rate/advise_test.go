@@ -518,3 +518,59 @@ func TestAdviseIgnoresCodeModeRows(t *testing.T) {
 		}
 	}
 }
+
+func advCohortRow(runID, model, cohort string) string {
+	return withCohort(advRow("acme/widgets", runID, model, 5), cohort)
+}
+
+func TestAdviseCohortFiltersToMatchingRunsAndExcludesUnknown(t *testing.T) {
+	const full = "plan=provided,spec_clean=true,profile=none"
+	var rows []string
+	for i := range 6 {
+		rows = append(rows, advCohortRow(fmt.Sprintf("m%d", i), "haiku", full))
+	}
+	for i := range 6 {
+		rows = append(rows, advCohortRow(fmt.Sprintf("o%d", i), "sonnet", "plan=none,spec_clean=true,profile=none"))
+		rows = append(rows, advCohortRow(fmt.Sprintf("u%d", i), "opus", ""))
+	}
+	out, errb, code := runAdvise(t, storeOf(rows...), Request{
+		Advise: true, JSON: true, Cohort: true, CohortFilter: "plan=provided,spec_clean=true", Args: []string{"claude", "standard"},
+	})
+	if code != 0 || errb != "" {
+		t.Fatalf("exit %d, stderr %q", code, errb)
+	}
+	if !strings.Contains(out, `"haiku"`) || strings.Contains(out, `"sonnet"`) || strings.Contains(out, `"opus"`) {
+		t.Errorf("filtered advice =\n%s", out)
+	}
+}
+
+func TestAdviseCohortRefusals(t *testing.T) {
+	args := []string{"claude", "standard"}
+	for _, tc := range []struct {
+		name string
+		req  Request
+		want string
+	}{
+		{"unknown key", Request{Advise: true, Cohort: true, CohortFilter: "colour=red", Args: args}, `crew: rate --cohort: unknown key "colour" (known: plan, spec_clean, profile)`},
+		{"not a pair", Request{Advise: true, Cohort: true, CohortFilter: "plan", Args: args}, `crew: rate --cohort: "plan" is not key=value`},
+		{"repeated key", Request{Advise: true, Cohort: true, CohortFilter: "plan=a,plan=b", Args: args}, `crew: rate --cohort: key "plan" given twice`},
+		{"bare under advise", Request{Advise: true, Cohort: true, Args: args}, "crew: rate --cohort needs k=v,... under --advise"},
+		{"filter without advise or report", Request{Cohort: true, CohortFilter: "plan=provided"}, Usage},
+		{"filter under report", Request{Report: true, Cohort: true, CohortFilter: "plan=provided"}, Usage},
+		{"bare without report", Request{Cohort: true}, Usage},
+	} {
+		out, errb, code := runAdvise(t, nil, tc.req)
+		if code != 1 || out != "" || errb != tc.want+"\n" {
+			t.Errorf("%s: code %d, stdout %q, stderr %q", tc.name, code, out, errb)
+		}
+	}
+}
+
+func TestAdviseCohortNoMatchSaysSoAndNamesTheFilter(t *testing.T) {
+	out, errb, code := runAdvise(t, adviseFixture(), Request{
+		Advise: true, Cohort: true, CohortFilter: "plan=provided", Args: []string{"claude", "standard"},
+	})
+	if code != 0 || errb != "" || !strings.Contains(out, "match cohort plan=provided") || strings.Contains(out, "no ratings yet") {
+		t.Errorf("code %d, stdout %q, stderr %q", code, out, errb)
+	}
+}

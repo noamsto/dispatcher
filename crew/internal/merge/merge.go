@@ -26,13 +26,14 @@ import (
 	"github.com/noamsto/dispatcher/crew/internal/marks"
 	"github.com/noamsto/dispatcher/crew/internal/policy"
 	"github.com/noamsto/dispatcher/crew/internal/reply"
+	"github.com/noamsto/dispatcher/crew/internal/rereview"
 	"github.com/noamsto/dispatcher/crew/internal/sender"
 	"github.com/noamsto/dispatcher/crew/internal/sessions"
 	"github.com/noamsto/dispatcher/crew/internal/unread"
 )
 
 // Usage is the one-line signature.
-const Usage = "usage: crew merge <N> [--dry-run] [--allow-no-ci] [--no-ledger] [--crew ID] [--policy NAME]"
+const Usage = "usage: crew merge <N> [--dry-run] [--allow-no-ci] [--no-ledger] [--no-wait] [--crew ID] [--policy NAME]"
 
 const exitFailure = 1
 
@@ -46,14 +47,24 @@ type Options struct {
 	Reply reply.Options
 	// Policy loads the standing policy --policy names; nil refuses every name.
 	Policy func(name string) (policy.Record, error)
+	// Mergeable paces the re-reads of a mergeable state GitHub is still computing;
+	// the zero value refuses on the first UNKNOWN.
+	Mergeable MergeableWait
+}
+
+// MergeableWait re-reads an UNKNOWN mergeable state every Every, up to Bound.
+// Sleep waits between reads (time.Sleep in production).
+type MergeableWait struct {
+	Every, Bound time.Duration
+	Sleep        func(time.Duration)
 }
 
 // Request is the parsed command line.
 type Request struct {
-	PR                          string
-	DryRun, AllowNoCI, NoLedger bool
-	Crew                        string
-	Policy                      string
+	PR                                  string
+	DryRun, AllowNoCI, NoLedger, NoWait bool
+	Crew                                string
+	Policy                              string
 }
 
 type pr struct {
@@ -158,13 +169,9 @@ func Run(ctx context.Context, req Request, paths bus.Paths, stdout, stderr io.Wr
 		pass("policy: %s", provenance)
 	}
 
-	out, err := o.GH.Run(ctx, "pr", "view", req.PR, "--json", "state,isDraft,mergeable,headRefOid,baseRefName,url,statusCheckRollup")
-	if err != nil {
-		return refuse("gh pr view failed: %v", err)
-	}
-	var p pr
-	if err := json.Unmarshal([]byte(out), &p); err != nil {
-		return refuse("unreadable gh pr view output: %v", err)
+	p, code := viewPR(ctx, req.PR, !req.NoWait, o, refuse)
+	if code != 0 {
+		return code
 	}
 	switch {
 	case p.State != "OPEN":
@@ -195,7 +202,7 @@ func Run(ctx context.Context, req Request, paths bus.Paths, stdout, stderr io.Wr
 		pass("head checks: none (--allow-no-ci)")
 	}
 
-	out, err = o.GH.Run(ctx, "api", "--paginate", "repos/{owner}/{repo}/commits/"+p.BaseRefName+"/check-runs?per_page=100",
+	out, err := o.GH.Run(ctx, "api", "--paginate", "repos/{owner}/{repo}/commits/"+p.BaseRefName+"/check-runs?per_page=100",
 		"--jq", `.check_runs[] | [.name, .status, .conclusion, .details_url] | @tsv`)
 	if err != nil {
 		return refuse("could not read %s's check runs: %v", p.BaseRefName, err)
@@ -274,6 +281,34 @@ func Run(ctx context.Context, req Request, paths bus.Paths, stdout, stderr io.Wr
 		release(ctx, n, req.Policy, *opened, paths, stdout, stderr, o)
 	}
 	return 0
+}
+
+// viewPR reads the PR. An open PR whose mergeable state is still UNKNOWN is
+// re-read every w.Every until it settles or w.Bound has passed; wait false (or
+// a zero Every) reads it once.
+func viewPR(ctx context.Context, number string, wait bool, o Options, refuse func(string, ...any) int) (pr, int) {
+	p, code := readPR(ctx, number, o, refuse)
+	w := o.Mergeable
+	if !wait || w.Every <= 0 {
+		return p, code
+	}
+	for waited := w.Every; code == 0 && p.State == "OPEN" && !p.IsDraft && p.Mergeable == "UNKNOWN" && waited <= w.Bound; waited += w.Every {
+		w.Sleep(w.Every)
+		p, code = readPR(ctx, number, o, refuse)
+	}
+	return p, code
+}
+
+func readPR(ctx context.Context, number string, o Options, refuse func(string, ...any) int) (pr, int) {
+	out, err := o.GH.Run(ctx, "pr", "view", number, "--json", "state,isDraft,mergeable,headRefOid,baseRefName,url,statusCheckRollup")
+	if err != nil {
+		return pr{}, refuse("gh pr view failed: %v", err)
+	}
+	var p pr
+	if err := json.Unmarshal([]byte(out), &p); err != nil {
+		return pr{}, refuse("unreadable gh pr view output: %v", err)
+	}
+	return p, 0
 }
 
 // loadPolicy reads the named policy through the injected loader, so a missing
@@ -512,13 +547,18 @@ func checkLedger(ctx context.Context, req Request, url string, lines []string, p
 	if msg := ledger.Check(in); msg != "" {
 		return nil, refuse("the ledger of %s no longer validates: %s", found.From, msg)
 	}
+	if doc.tier == "standard" || doc.tier == "deep" || doc.text == "" {
+		if msg := rereview.Check(lines, found.CrewID, found.From); msg != "" {
+			return nil, refuse("the re-review gate of %s no longer passes: %s", found.From, msg)
+		}
+	}
 	pass("ledger: %s validates", found.From)
 	return found, 0
 }
 
 type doc struct {
-	text, kind string
-	unreadable bool
+	text, kind, tier string
+	unreadable       bool
 }
 
 // taskDoc is the WORKER_TASK.md of the worker's branch when its worktree still
@@ -561,14 +601,8 @@ func taskDoc(ctx context.Context, from string, paths bus.Paths, o Options) (doc,
 	if err != nil {
 		return doc{unreadable: true}, nil
 	}
-	d := doc{text: string(b)}
-	for line := range strings.SplitSeq(d.text, "\n") {
-		if v, ok := strings.CutPrefix(line, "kind:"); ok {
-			d.kind = strings.Join(strings.Fields(v), "")
-			break
-		}
-	}
-	return d, nil
+	text := string(b)
+	return doc{text: text, kind: ledger.HeaderField(text, "kind"), tier: ledger.HeaderField(text, "tier")}, nil
 }
 
 func say(w io.Writer, format string, args ...any) { _, _ = fmt.Fprintf(w, format, args...) }

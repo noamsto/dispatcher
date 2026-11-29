@@ -141,6 +141,10 @@ func routeHelp(sub string, args []string, stdout, stderr io.Writer) (int, bool) 
 		if isHelpFlag(arg(args, 2)) {
 			return entry.RunHelp([]string{"class"}, stdout, stderr), true
 		}
+	case "trial":
+		if isHelpFlag(arg(args, 2)) {
+			return entry.RunHelp([]string{"trial"}, stdout, stderr), true
+		}
 	case "overseer":
 		if isHelpFlag(arg(args, 2)) {
 			return entry.RunHelp([]string{"overseer"}, stdout, stderr), true
@@ -191,7 +195,7 @@ var subcommands = []string{
 	"git-guard", "help", "hold", "msg", "nudge", "queue", "policy",
 	"pr-watch", "reap", "reap-autosweep", "cleanup",
 	"relay", "reply", "role-watch", "stall-watch", "status", "stream", "watch",
-	"remote-run", "remote-exec", "dispatch-row", "peer-sync", "peer-claims", "decide", "decisions", "spec-lint", "followups", "class", "overseer", "sup", "migrate", "completion",
+	"remote-run", "remote-exec", "dispatch-row", "peer-sync", "peer-claims", "decide", "decisions", "spec-lint", "followups", "class", "trial", "overseer", "sup", "migrate", "completion",
 }
 
 // typedSubcommands are the subcommands whose argv root binds: every name but
@@ -207,7 +211,7 @@ var typedSubcommands = map[string]bool{
 	"git-guard": true, "git-baseline": true, "reap": true, "reap-autosweep": true, "cleanup": true,
 	"adopt": true, "index": true, "merge": true, "pr-watch": true, "role-watch": true, "stall-watch": true, "help": true,
 	"remote-run": true, "remote-exec": true, "dispatch-row": true, "peer-sync": true, "peer-claims": true, "decide": true, "decisions": true, "spec-lint": true,
-	"followups": true, "class": true, "overseer": true, "sup": true, "migrate": true, "completion": true,
+	"followups": true, "class": true, "trial": true, "overseer": true, "sup": true, "migrate": true, "completion": true,
 }
 
 // passthroughCmd is dash to kong: its name, then whatever words it wants, kept
@@ -278,6 +282,7 @@ type root struct {
 	Decide      decideCmd      `cmd:"" name:"decide" help:"Announce a dispatcher decision to the peer hosts."`
 	Decisions   decisionsCmd   `cmd:"" name:"decisions" help:"List the decisions announced here and by peer hosts."`
 	Class       classCmd       `cmd:"" name:"class" help:"Revert or promote a model class default."`
+	Trial       trialCmd       `cmd:"" name:"trial" help:"Declare, stop or list routing trials."`
 	Overseer    overseerCmd    `cmd:"" name:"overseer" help:"Post the overseer's message to a dispatcher."`
 	Sup         supCmd         `cmd:"" name:"sup" help:"Supervise a headless engine child."`
 	Migrate     migrateCmd     `cmd:"" name:"migrate" help:"Stop, snapshot and release a worker moving to another host."`
@@ -780,6 +785,12 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, e env) in
 			say(stderr, "%s\n", line)
 			return exitFailure
 		}
+	case "trial":
+		// Refused before anything is located or read, like class.
+		if line := classes.WorkerRefusal(os.Getenv); line != "" {
+			say(stderr, "crew: trial:%s\n", strings.TrimPrefix(line, "crew: class:"))
+			return exitFailure
+		}
 	case "reap":
 		// --fleet reads every repo on the machine, so it runs before Locate
 		// and outside any repo, like fleet and rate --sweep-all.
@@ -1138,6 +1149,9 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, e env) in
 		c := parsed.typed.Class.Promote
 		return classes.Promote(c.Engine, c.Class, c.ID, ce, stderr)
 	}
+	if sub == "trial" {
+		return runTrial(ctx, parsed, classEnv(ctx, e, cwd, paths), paths, stdout, stderr)
+	}
 	if sub == "migrate" {
 		return runMigrate(ctx, parsed, e, paths, cwd, stdout, stderr)
 	}
@@ -1160,7 +1174,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, e env) in
 		for i, n := range c.Issue {
 			issues[i], _ = speclint.ParseIssue(n)
 		}
-		return speclint.Run(ctx, speclint.Request{File: c.File, Issues: issues, NoHostChecks: c.NoHostChecks}, cwd, stderr, speclint.DefaultOptions())
+		return speclint.Run(ctx, speclint.Request{File: c.File, Issues: issues, NoHostChecks: c.NoHostChecks, JSON: c.JSON}, cwd, stdout, stderr, speclint.DefaultOptions())
 	}
 
 	// stream runs for as long as the lane lives and prints one protocol line at
@@ -1341,9 +1355,10 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, e env) in
 	}
 	if sub == "merge" {
 		c := parsed.typed.Merge
-		return merge.Run(ctx, merge.Request{PR: c.PR, DryRun: c.DryRun, AllowNoCI: c.AllowNoCI, NoLedger: c.NoLedger, Crew: str(c.Crew), Policy: str(c.Policy)}, paths, stdout, stderr, merge.Options{
+		return merge.Run(ctx, merge.Request{PR: c.PR, DryRun: c.DryRun, AllowNoCI: c.AllowNoCI, NoLedger: c.NoLedger, NoWait: c.NoWait, Crew: str(c.Crew), Policy: str(c.Policy)}, paths, stdout, stderr, merge.Options{
 			GH: gh.Exec{}, Git: git.Exec{}, Dir: cwd,
-			Reply: reply.Options{Clock: clock.FromEnv(), Proc: e.proc, Sender: senderProbes(e.proc)},
+			Reply:     reply.Options{Clock: clock.FromEnv(), Proc: e.proc, Sender: senderProbes(e.proc)},
+			Mergeable: merge.MergeableWait{Every: 5 * time.Second, Bound: 60 * time.Second, Sleep: time.Sleep},
 			Policy: func(name string) (policy.Record, error) {
 				o := policy.DefaultOptions()
 				o.Sender = senderProbes(e.proc)
@@ -1951,7 +1966,7 @@ func rateRequest(c rateCmd) rate.Request {
 	for i, d := range c.Root {
 		roots[i] = *d
 	}
-	return rate.Request{Report: c.Report, JSON: c.JSON, Pooled: c.Pooled, SweepAll: c.SweepAll, Roots: roots, Advise: c.Advise, Args: c.Args}
+	return rate.Request{Report: c.Report, JSON: c.JSON, Pooled: c.Pooled, SweepAll: c.SweepAll, Roots: roots, Advise: c.Advise, Args: c.Args, Cohort: c.Cohort.Set, CohortFilter: c.Cohort.Filter}
 }
 
 // fold runs the subcommand's fold over the read events, or maps the read or

@@ -22,7 +22,6 @@ import (
 	"github.com/noamsto/dispatcher/crew/internal/bus"
 	"github.com/noamsto/dispatcher/crew/internal/invisible"
 	"github.com/noamsto/dispatcher/crew/internal/lock"
-	"github.com/noamsto/dispatcher/crew/internal/peer"
 	"github.com/noamsto/dispatcher/crew/internal/sender"
 )
 
@@ -607,18 +606,9 @@ func apply(engine, class string, env Env, stderr io.Writer, prefix string, mutat
 	if WorkerRefusal(env.Getenv) != "" {
 		return errWorker
 	}
-	if env.CrewID == "" {
-		return errNoCrew
-	}
-	c, err := env.Paths.Crew(env.CrewID)
-	if bus.IsRefusal(err) {
-		return err
-	}
+	c, err := env.Target()
 	if err != nil {
-		return fmt.Errorf("%w %s", errBadCrew, env.CrewID)
-	}
-	if reason := env.senderRefusal(); reason != "" {
-		return fmt.Errorf("refusing sender 'dispatcher:%s' — %s", env.CrewID, reason)
+		return err
 	}
 	if env.Script == "" {
 		return ErrUnavailable
@@ -663,19 +653,13 @@ func apply(engine, class string, env Env, stderr io.Writer, prefix string, mutat
 	}
 	st[engine][class] = entry
 
-	ts := now.UnixMilli()
-	crew := env.CrewID
-	decision := func(b string) string { return peer.DecisionRow(ts, crew, b) }
-	if reason := peer.ExportDrop(decision(body), "peer", now); reason != "" {
+	if reason := env.DropReason(body); reason != "" {
 		return fmt.Errorf("peers would drop the announcement as %s; nothing changed", reason)
 	}
 	if err := Save(statePath, st); err != nil {
 		return err
 	}
-	msg := func(b string) string {
-		return encodeLine(msgRow{TS: ts, CrewID: crew, From: "crew:class", To: "dispatcher:" + crew, Kind: bus.KindMsg, Body: b})
-	}
-	if err := announce(c, msg, decision, body); err != nil {
+	if err := Announce(env, c, "crew:class", body); err != nil {
 		say(stderr, "%swarning: the change is saved but its announcement failed: %v\n", prefix, err)
 	}
 	return nil

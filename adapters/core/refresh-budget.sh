@@ -1039,6 +1039,8 @@ main() {
          end;
      def capped($now): if . == null or (.windows | type) != "object" then . else cap_weekly($now) end;
      {
+       # Bump on a breaking change to this document: docs/engine-budget-schema.md.
+       schema_version: 1,
        fetched_at: $fetched_at,
        fetched_epoch: $fetched_epoch,
        engines: ({claude: $claude, codex: $codex, cursor: $cursor, pi: $pi} | map_values(capped($fetched_epoch)))

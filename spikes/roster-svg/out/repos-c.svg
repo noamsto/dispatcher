@@ -1,0 +1,317 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="932" viewBox="0 0 1600 932" font-family="'Source Sans 3'">
+<rect x="0" y="0" width="1600" height="932" rx="0" fill="#1e1e2e"/>
+<rect x="700" y="94" width="200" height="46" rx="10" fill="#313244" stroke="#f9e2af" stroke-width="3"/>
+<text x="800" y="114" font-size="15" fill="#f9e2af" font-weight="700" text-anchor="middle">dispatcher</text>
+<text x="800" y="131" font-size="11" fill="#a6adc8" text-anchor="middle">20 workers · 2 waiting</text>
+<rect x="30" y="196" width="708" height="700" rx="12" fill="#181825" stroke="#585b70" stroke-width="1.5"/>
+<text x="44" y="218" font-size="14" fill="#cdd6f4" font-weight="700">noamsto/dispatcher</text>
+<text x="724" y="218" font-size="11.5" fill="#6c7086" text-anchor="end">4 working · 1 blocked · 3 PR open · 1 failed · 1 done</text>
+<path d="M44,230 V244" fill="none" stroke="#585b70" stroke-width="1.6"/>
+<path d="M44,244 H622" fill="none" stroke="#585b70" stroke-width="1.6"/>
+<path d="M44,244 H166 V266" fill="none" stroke="#585b70" stroke-width="1.6"/>
+<path d="M44,244 H166 V266" fill="none" stroke="#a6e3a1" stroke-width="3" stroke-dasharray="0.01 12" stroke-linecap="round">
+<animate attributeName="stroke-dashoffset" values="0;-12" dur="0.9s" repeatCount="indefinite"/>
+</path>
+<path d="M44,244 H394 V266" fill="none" stroke="#585b70" stroke-width="1.6"/>
+<path d="M44,244 H622 V266" fill="none" stroke="#585b70" stroke-width="1.6"/>
+<path d="M44,244 H622 V266" fill="none" stroke="#a6e3a1" stroke-width="3" stroke-dasharray="0.01 12" stroke-linecap="round">
+<animate attributeName="stroke-dashoffset" values="0;-12" dur="0.9s" repeatCount="indefinite"/>
+</path>
+<rect x="60" y="266" width="212" height="68" rx="9" fill="#313244" stroke="#a6e3a1" stroke-width="3"/>
+<circle cx="77" cy="282" r="5" fill="#f5c2e7"/>
+<text x="89" y="287" font-size="14.5" fill="#f5c2e7" font-weight="700">cobalt</text>
+<text x="260" y="287" font-size="11" fill="#a6e3a1" text-anchor="end">working</text>
+<text x="72" y="305" font-size="12" fill="#cdd6f4">#1800 crew status: port to Go</text>
+<text x="72" y="322" font-size="10.5" fill="#a6adc8">standard · claude/sonnet</text>
+<rect x="68" y="340" width="79" height="20" rx="10" fill="#181825" stroke="#6c7086" stroke-width="1.2"/>
+<circle cx="78" cy="350" r="3" fill="#6c7086"/>
+<text x="86" y="354" font-size="10.5" fill="#a6adc8">plan-critic</text>
+<rect x="153" y="340" width="73" height="20" rx="10" fill="#181825" stroke="#a6e3a1" stroke-width="1.2"/>
+<circle cx="163" cy="350" r="3" fill="#a6e3a1"/>
+<text x="171" y="354" font-size="10.5" fill="#a6adc8">reviewer</text>
+<rect x="282" y="260" width="224" height="80" rx="13" fill="none" stroke="#89b4fa" stroke-width="2" opacity="0.85">
+<animate attributeName="opacity" values="0.85;0.15;0.85" dur="1.8s" repeatCount="indefinite"/>
+</rect>
+<rect x="288" y="266" width="212" height="68" rx="9" fill="#313244" stroke="#89b4fa" stroke-width="2"/>
+<circle cx="305" cy="282" r="5" fill="#cba6f7"/>
+<text x="317" y="287" font-size="14.5" fill="#cba6f7" font-weight="700">amber</text>
+<text x="488" y="287" font-size="11" fill="#89b4fa" text-anchor="end">PR open</text>
+<text x="300" y="305" font-size="12" fill="#cdd6f4">#1803 fix watchdog prompt detecti…</text>
+<rect x="447" y="310" width="41" height="16" rx="8" fill="#1e1e2e" stroke="#f9e2af" stroke-width="1.2"/>
+<text x="453" y="322" font-size="10.5" fill="#f9e2af" font-weight="700">CI run</text>
+<text x="300" y="322" font-size="10.5" fill="#a6adc8">trivial · claude/haiku · r1</text>
+<rect x="516" y="266" width="212" height="68" rx="9" fill="#313244" stroke="#a6e3a1" stroke-width="4"/>
+<circle cx="533" cy="282" r="5" fill="#fab387"/>
+<text x="545" y="287" font-size="14.5" fill="#fab387" font-weight="700">jade</text>
+<text x="716" y="287" font-size="11" fill="#a6e3a1" text-anchor="end">working</text>
+<text x="528" y="305" font-size="12" fill="#cdd6f4">#1806 bats: shard slow suites</text>
+<text x="528" y="322" font-size="10.5" fill="#a6adc8">deep · claude/opus · r2</text>
+<path d="M714,334 V364" fill="none" stroke="#89b4fa" stroke-width="2"/>
+<path d="M710,357 L714,364 L718,357" fill="none" stroke="#89b4fa" stroke-width="2"/>
+<text x="706" y="356" font-size="10.5" fill="#89b4fa" text-anchor="end">stacked PR</text>
+<rect x="516" y="364" width="212" height="68" rx="9" fill="#313244" stroke="#f38ba8" stroke-width="3">
+<animate attributeName="stroke-width" values="3;5;3" dur="3s" repeatCount="indefinite"/>
+</rect>
+<circle cx="533" cy="380" r="5" fill="#f9e2af"/>
+<text x="545" y="385" font-size="14.5" fill="#f9e2af" font-weight="700">onyx</text>
+<text x="716" y="385" font-size="11" fill="#f38ba8" text-anchor="end">blocked</text>
+<text x="528" y="403" font-size="12" fill="#cdd6f4">#1809 roster: show budget strip</text>
+<text x="528" y="420" font-size="10.5" fill="#a6adc8">standard · pi/qwen3.6</text>
+<rect x="528" y="356" width="49" height="16" rx="8" fill="#cba6f7"/>
+<text x="534" y="368" font-size="10.5" fill="#1e1e2e" font-weight="700">@strata</text>
+<path d="M44,244 V454" fill="none" stroke="#585b70" stroke-width="1.6"/>
+<path d="M44,454 H622" fill="none" stroke="#585b70" stroke-width="1.6"/>
+<path d="M44,454 H166 V476" fill="none" stroke="#585b70" stroke-width="1.6"/>
+<path d="M44,454 H394 V476" fill="none" stroke="#585b70" stroke-width="1.6"/>
+<path d="M44,454 H622 V476" fill="none" stroke="#585b70" stroke-width="1.6"/>
+<path d="M44,454 H622 V476" fill="none" stroke="#a6e3a1" stroke-width="3" stroke-dasharray="0.01 12" stroke-linecap="round">
+<animate attributeName="stroke-dashoffset" values="0;-12" dur="0.9s" repeatCount="indefinite"/>
+</path>
+<rect x="60" y="476" width="212" height="68" rx="9" fill="#313244" stroke="#89b4fa" stroke-width="3"/>
+<circle cx="77" cy="492" r="5" fill="#94e2d5"/>
+<text x="89" y="497" font-size="14.5" fill="#94e2d5" font-weight="700">coral</text>
+<text x="260" y="497" font-size="11" fill="#89b4fa" text-anchor="end">PR open</text>
+<text x="72" y="515" font-size="12" fill="#cdd6f4">#1812 overseer: capacity notice p…</text>
+<rect x="219" y="520" width="41" height="16" rx="8" fill="#1e1e2e" stroke="#f9e2af" stroke-width="1.2"/>
+<text x="225" y="532" font-size="10.5" fill="#f9e2af" font-weight="700">CI run</text>
+<text x="72" y="532" font-size="10.5" fill="#a6adc8">standard · claude/sonnet · r1</text>
+<rect x="288" y="476" width="212" height="68" rx="9" fill="#313244" stroke="#45475a" stroke-width="2"/>
+<circle cx="305" cy="492" r="5" fill="#89dceb"/>
+<text x="317" y="497" font-size="14.5" fill="#89dceb" font-weight="700">indigo</text>
+<text x="488" y="497" font-size="11" fill="#6c7086" text-anchor="end">done</text>
+<text x="300" y="515" font-size="12" fill="#cdd6f4">#1815 stacked: link and rebase lay…</text>
+<rect x="441" y="520" width="47" height="16" rx="8" fill="#1e1e2e" stroke="#a6e3a1" stroke-width="1.2"/>
+<text x="447" y="532" font-size="10.5" fill="#a6e3a1" font-weight="700">CI pass</text>
+<text x="300" y="532" font-size="10.5" fill="#a6adc8">trivial · claude/haiku · r2</text>
+<rect x="516" y="476" width="212" height="68" rx="9" fill="#313244" stroke="#a6e3a1" stroke-width="4"/>
+<circle cx="533" cy="492" r="5" fill="#74c7ec"/>
+<text x="545" y="497" font-size="14.5" fill="#74c7ec" font-weight="700">ruby</text>
+<text x="716" y="497" font-size="11" fill="#a6e3a1" text-anchor="end">working</text>
+<text x="528" y="515" font-size="12" fill="#cdd6f4">#1818 local lane: slot pinning probe</text>
+<text x="528" y="532" font-size="10.5" fill="#a6adc8">deep · claude/opus</text>
+<path d="M44,454 V566" fill="none" stroke="#585b70" stroke-width="1.6"/>
+<path d="M44,566 H622" fill="none" stroke="#585b70" stroke-width="1.6"/>
+<path d="M44,566 H166 V588" fill="none" stroke="#7f4a5a" stroke-width="1.6"/>
+<path d="M44,566 H394 V588" fill="none" stroke="#585b70" stroke-width="1.6"/>
+<path d="M44,566 H622 V588" fill="none" stroke="#585b70" stroke-width="1.6"/>
+<path d="M44,566 H622 V588" fill="none" stroke="#a6e3a1" stroke-width="3" stroke-dasharray="0.01 12" stroke-linecap="round">
+<animate attributeName="stroke-dashoffset" values="0;-12" dur="0.9s" repeatCount="indefinite"/>
+</path>
+<rect x="54" y="582" width="224" height="80" rx="13" fill="none" stroke="#7f4a5a" stroke-width="2" opacity="0.85">
+<animate attributeName="opacity" values="0.85;0.15;0.85" dur="1.8s" repeatCount="indefinite"/>
+</rect>
+<rect x="60" y="588" width="212" height="68" rx="9" fill="#313244" stroke="#7f4a5a" stroke-width="3"/>
+<circle cx="77" cy="604" r="5" fill="#89b4fa"/>
+<text x="89" y="609" font-size="14.5" fill="#89b4fa" font-weight="700">topaz</text>
+<text x="260" y="609" font-size="11" fill="#eba0ac" text-anchor="end">failed</text>
+<text x="72" y="627" font-size="12" fill="#cdd6f4">#1821 retro: summarise batch cost</text>
+<rect x="220" y="632" width="40" height="16" rx="8" fill="#1e1e2e" stroke="#f38ba8" stroke-width="1.2"/>
+<text x="226" y="644" font-size="10.5" fill="#f38ba8" font-weight="700">CI fail</text>
+<text x="72" y="644" font-size="10.5" fill="#a6adc8">standard · pi/qwen3.6 · r1</text>
+<rect x="72" y="580" width="49" height="16" rx="8" fill="#cba6f7"/>
+<text x="78" y="592" font-size="10.5" fill="#1e1e2e" font-weight="700">@strata</text>
+<rect x="68" y="662" width="79" height="20" rx="10" fill="#181825" stroke="#6c7086" stroke-width="1.2"/>
+<circle cx="78" cy="672" r="3" fill="#6c7086"/>
+<text x="86" y="676" font-size="10.5" fill="#a6adc8">plan-critic</text>
+<rect x="153" y="662" width="73" height="20" rx="10" fill="#181825" stroke="#a6e3a1" stroke-width="1.2"/>
+<circle cx="163" cy="672" r="3" fill="#a6e3a1"/>
+<text x="171" y="676" font-size="10.5" fill="#a6adc8">reviewer</text>
+<rect x="288" y="588" width="212" height="68" rx="9" fill="#313244" stroke="#89b4fa" stroke-width="3"/>
+<circle cx="305" cy="604" r="5" fill="#b4befe"/>
+<text x="317" y="609" font-size="14.5" fill="#b4befe" font-weight="700">ivory</text>
+<text x="488" y="609" font-size="11" fill="#89b4fa" text-anchor="end">PR open</text>
+<text x="300" y="627" font-size="12" fill="#cdd6f4">#1824 docs: crew roster-render o…</text>
+<rect x="448" y="632" width="40" height="16" rx="8" fill="#1e1e2e" stroke="#f38ba8" stroke-width="1.2"/>
+<text x="454" y="644" font-size="10.5" fill="#f38ba8" font-weight="700">CI fail</text>
+<text x="300" y="644" font-size="10.5" fill="#a6adc8">standard · claude/sonnet · r2</text>
+<rect x="516" y="588" width="212" height="68" rx="9" fill="#313244" stroke="#a6e3a1" stroke-width="2"/>
+<circle cx="533" cy="604" r="5" fill="#f2cdcd"/>
+<text x="545" y="609" font-size="14.5" fill="#f2cdcd" font-weight="700">slate</text>
+<text x="716" y="609" font-size="11" fill="#a6e3a1" text-anchor="end">working</text>
+<text x="528" y="627" font-size="12" fill="#cdd6f4">#1827 dash: keyboard focus ring</text>
+<text x="528" y="644" font-size="10.5" fill="#a6adc8">trivial · claude/haiku</text>
+<rect x="762" y="196" width="480" height="700" rx="12" fill="#181825" stroke="#585b70" stroke-width="1.5"/>
+<text x="776" y="218" font-size="14" fill="#cdd6f4" font-weight="700">noamsto/tmux-og</text>
+<text x="1228" y="218" font-size="11.5" fill="#6c7086" text-anchor="end">4 working · 1 blocked · 3 PR open · 1 failed · 1 done</text>
+<path d="M776,230 V244" fill="none" stroke="#585b70" stroke-width="1.6"/>
+<path d="M776,244 H1126" fill="none" stroke="#585b70" stroke-width="1.6"/>
+<path d="M776,244 H898 V266" fill="none" stroke="#585b70" stroke-width="1.6"/>
+<path d="M776,244 H898 V266" fill="none" stroke="#a6e3a1" stroke-width="3" stroke-dasharray="0.01 12" stroke-linecap="round">
+<animate attributeName="stroke-dashoffset" values="0;-12" dur="0.9s" repeatCount="indefinite"/>
+</path>
+<path d="M776,244 H1126 V266" fill="none" stroke="#585b70" stroke-width="1.6"/>
+<rect x="792" y="266" width="212" height="68" rx="9" fill="#313244" stroke="#a6e3a1" stroke-width="4"/>
+<circle cx="809" cy="282" r="5" fill="#a6e3a1"/>
+<text x="821" y="287" font-size="14.5" fill="#a6e3a1" font-weight="700">olive</text>
+<text x="992" y="287" font-size="11" fill="#a6e3a1" text-anchor="end">working</text>
+<text x="804" y="305" font-size="12" fill="#cdd6f4">#1830 pane injection steps</text>
+<text x="804" y="322" font-size="10.5" fill="#a6adc8">deep · claude/opus · r1</text>
+<rect x="1020" y="266" width="212" height="68" rx="9" fill="#313244" stroke="#89b4fa" stroke-width="3"/>
+<circle cx="1037" cy="282" r="5" fill="#eba0ac"/>
+<text x="1049" y="287" font-size="14.5" fill="#eba0ac" font-weight="700">saffron</text>
+<text x="1220" y="287" font-size="11" fill="#89b4fa" text-anchor="end">PR open</text>
+<text x="1032" y="305" font-size="12" fill="#cdd6f4">#1833 policy list: JSON output</text>
+<rect x="1180" y="310" width="40" height="16" rx="8" fill="#1e1e2e" stroke="#f38ba8" stroke-width="1.2"/>
+<text x="1186" y="322" font-size="10.5" fill="#f38ba8" font-weight="700">CI fail</text>
+<text x="1032" y="322" font-size="10.5" fill="#a6adc8">standard · pi/qwen3.6 · r2</text>
+<rect x="1032" y="258" width="49" height="16" rx="8" fill="#cba6f7"/>
+<text x="1038" y="270" font-size="10.5" fill="#1e1e2e" font-weight="700">@strata</text>
+<path d="M776,244 V356" fill="none" stroke="#585b70" stroke-width="1.6"/>
+<path d="M776,356 H1126" fill="none" stroke="#585b70" stroke-width="1.6"/>
+<path d="M776,356 H898 V378" fill="none" stroke="#585b70" stroke-width="1.6"/>
+<path d="M776,356 H898 V378" fill="none" stroke="#a6e3a1" stroke-width="3" stroke-dasharray="0.01 12" stroke-linecap="round">
+<animate attributeName="stroke-dashoffset" values="0;-12" dur="0.9s" repeatCount="indefinite"/>
+</path>
+<path d="M776,356 H1126 V378" fill="none" stroke="#585b70" stroke-width="1.6"/>
+<rect x="792" y="378" width="212" height="68" rx="9" fill="#313244" stroke="#a6e3a1" stroke-width="3"/>
+<circle cx="809" cy="394" r="5" fill="#f5e0dc"/>
+<text x="821" y="399" font-size="14.5" fill="#f5e0dc" font-weight="700">cedar</text>
+<text x="992" y="399" font-size="11" fill="#a6e3a1" text-anchor="end">working</text>
+<text x="804" y="417" font-size="12" fill="#cdd6f4">#1836 crew status: port to Go</text>
+<text x="804" y="434" font-size="10.5" fill="#a6adc8">standard · claude/sonnet</text>
+<path d="M990,446 V476" fill="none" stroke="#89b4fa" stroke-width="2"/>
+<path d="M986,469 L990,476 L994,469" fill="none" stroke="#89b4fa" stroke-width="2"/>
+<text x="982" y="468" font-size="10.5" fill="#89b4fa" text-anchor="end">stacked PR</text>
+<rect x="786" y="470" width="224" height="80" rx="13" fill="none" stroke="#f38ba8" stroke-width="2" opacity="0.85">
+<animate attributeName="opacity" values="0.85;0.15;0.85" dur="1.8s" repeatCount="indefinite"/>
+</rect>
+<rect x="792" y="476" width="212" height="68" rx="9" fill="#313244" stroke="#f38ba8" stroke-width="2">
+<animate attributeName="stroke-width" values="2;4;2" dur="3s" repeatCount="indefinite"/>
+</rect>
+<circle cx="809" cy="492" r="5" fill="#f38ba8"/>
+<text x="821" y="497" font-size="14.5" fill="#f38ba8" font-weight="700">willow</text>
+<text x="992" y="497" font-size="11" fill="#f38ba8" text-anchor="end">blocked</text>
+<text x="804" y="515" font-size="12" fill="#cdd6f4">#1839 fix watchdog prompt detecti…</text>
+<text x="804" y="532" font-size="10.5" fill="#a6adc8">trivial · claude/haiku · r1</text>
+<rect x="1020" y="378" width="212" height="68" rx="9" fill="#313244" stroke="#89b4fa" stroke-width="4"/>
+<circle cx="1037" cy="394" r="5" fill="#e6c3ff"/>
+<text x="1049" y="399" font-size="14.5" fill="#e6c3ff" font-weight="700">quartz</text>
+<text x="1220" y="399" font-size="11" fill="#89b4fa" text-anchor="end">PR open</text>
+<text x="1032" y="417" font-size="12" fill="#cdd6f4">#1842 bats: shard slow suites</text>
+<rect x="1180" y="422" width="40" height="16" rx="8" fill="#1e1e2e" stroke="#f38ba8" stroke-width="1.2"/>
+<text x="1186" y="434" font-size="10.5" fill="#f38ba8" font-weight="700">CI fail</text>
+<text x="1032" y="434" font-size="10.5" fill="#a6adc8">deep · claude/opus · r2</text>
+<rect x="1028" y="452" width="79" height="20" rx="10" fill="#181825" stroke="#6c7086" stroke-width="1.2"/>
+<circle cx="1038" cy="462" r="3" fill="#6c7086"/>
+<text x="1046" y="466" font-size="10.5" fill="#a6adc8">plan-critic</text>
+<rect x="1113" y="452" width="73" height="20" rx="10" fill="#181825" stroke="#a6e3a1" stroke-width="1.2"/>
+<circle cx="1123" cy="462" r="3" fill="#a6e3a1"/>
+<text x="1131" y="466" font-size="10.5" fill="#a6adc8">reviewer</text>
+<path d="M776,356 V566" fill="none" stroke="#585b70" stroke-width="1.6"/>
+<path d="M776,566 H1126" fill="none" stroke="#585b70" stroke-width="1.6"/>
+<path d="M776,566 H898 V588" fill="none" stroke="#585b70" stroke-width="1.6"/>
+<path d="M776,566 H1126 V588" fill="none" stroke="#585b70" stroke-width="1.6"/>
+<path d="M776,566 H1126 V588" fill="none" stroke="#a6e3a1" stroke-width="3" stroke-dasharray="0.01 12" stroke-linecap="round">
+<animate attributeName="stroke-dashoffset" values="0;-12" dur="0.9s" repeatCount="indefinite"/>
+</path>
+<rect x="792" y="588" width="212" height="68" rx="9" fill="#313244" stroke="#45475a" stroke-width="3"/>
+<circle cx="809" cy="604" r="5" fill="#c6f6d5"/>
+<text x="821" y="609" font-size="14.5" fill="#c6f6d5" font-weight="700">ember</text>
+<text x="992" y="609" font-size="11" fill="#6c7086" text-anchor="end">done</text>
+<text x="804" y="627" font-size="12" fill="#cdd6f4">#1845 roster: show budget strip</text>
+<rect x="945" y="632" width="47" height="16" rx="8" fill="#1e1e2e" stroke="#a6e3a1" stroke-width="1.2"/>
+<text x="951" y="644" font-size="10.5" fill="#a6e3a1" font-weight="700">CI pass</text>
+<text x="804" y="644" font-size="10.5" fill="#a6adc8">standard · pi/qwen3.6</text>
+<rect x="804" y="580" width="49" height="16" rx="8" fill="#cba6f7"/>
+<text x="810" y="592" font-size="10.5" fill="#1e1e2e" font-weight="700">@strata</text>
+<rect x="1020" y="588" width="212" height="68" rx="9" fill="#313244" stroke="#a6e3a1" stroke-width="3"/>
+<circle cx="1037" cy="604" r="5" fill="#ffd6a5"/>
+<text x="1049" y="609" font-size="14.5" fill="#ffd6a5" font-weight="700">fern</text>
+<text x="1220" y="609" font-size="11" fill="#a6e3a1" text-anchor="end">working</text>
+<text x="1032" y="627" font-size="12" fill="#cdd6f4">#1848 overseer: capacity notice p…</text>
+<text x="1032" y="644" font-size="10.5" fill="#a6adc8">standard · claude/sonnet · r1</text>
+<path d="M776,566 V678" fill="none" stroke="#585b70" stroke-width="1.6"/>
+<path d="M776,678 H1126" fill="none" stroke="#585b70" stroke-width="1.6"/>
+<path d="M776,678 H898 V700" fill="none" stroke="#7f4a5a" stroke-width="1.6"/>
+<path d="M776,678 H1126 V700" fill="none" stroke="#585b70" stroke-width="1.6"/>
+<rect x="792" y="700" width="212" height="68" rx="9" fill="#313244" stroke="#7f4a5a" stroke-width="2"/>
+<circle cx="809" cy="716" r="5" fill="#bde0fe"/>
+<text x="821" y="721" font-size="14.5" fill="#bde0fe" font-weight="700">opal</text>
+<text x="992" y="721" font-size="11" fill="#eba0ac" text-anchor="end">failed</text>
+<text x="804" y="739" font-size="12" fill="#cdd6f4">#1851 stacked: link and rebase lay…</text>
+<rect x="952" y="744" width="40" height="16" rx="8" fill="#1e1e2e" stroke="#f38ba8" stroke-width="1.2"/>
+<text x="958" y="756" font-size="10.5" fill="#f38ba8" font-weight="700">CI fail</text>
+<text x="804" y="756" font-size="10.5" fill="#a6adc8">trivial · claude/haiku · r2</text>
+<rect x="1020" y="700" width="212" height="68" rx="9" fill="#313244" stroke="#89b4fa" stroke-width="4"/>
+<circle cx="1037" cy="716" r="5" fill="#ffc8dd"/>
+<text x="1049" y="721" font-size="14.5" fill="#ffc8dd" font-weight="700">sable</text>
+<text x="1220" y="721" font-size="11" fill="#89b4fa" text-anchor="end">PR open</text>
+<text x="1032" y="739" font-size="12" fill="#cdd6f4">#1854 local lane: slot pinning probe</text>
+<rect x="1173" y="744" width="47" height="16" rx="8" fill="#1e1e2e" stroke="#a6e3a1" stroke-width="1.2"/>
+<text x="1179" y="756" font-size="10.5" fill="#a6e3a1" font-weight="700">CI pass</text>
+<text x="1032" y="756" font-size="10.5" fill="#a6adc8">deep · claude/opus</text>
+<path d="M776,678 V790" fill="none" stroke="#585b70" stroke-width="1.6"/>
+<path d="M776,790 H898" fill="none" stroke="#585b70" stroke-width="1.6"/>
+<path d="M776,790 H898 V812" fill="none" stroke="#585b70" stroke-width="1.6"/>
+<path d="M776,790 H898 V812" fill="none" stroke="#a6e3a1" stroke-width="3" stroke-dasharray="0.01 12" stroke-linecap="round">
+<animate attributeName="stroke-dashoffset" values="0;-12" dur="0.9s" repeatCount="indefinite"/>
+</path>
+<rect x="786" y="806" width="224" height="80" rx="13" fill="none" stroke="#a6e3a1" stroke-width="2" opacity="0.85">
+<animate attributeName="opacity" values="0.85;0.15;0.85" dur="1.8s" repeatCount="indefinite"/>
+</rect>
+<rect x="792" y="812" width="212" height="68" rx="9" fill="#313244" stroke="#a6e3a1" stroke-width="3"/>
+<circle cx="809" cy="828" r="5" fill="#d0f4de"/>
+<text x="821" y="833" font-size="14.5" fill="#d0f4de" font-weight="700">linen</text>
+<text x="992" y="833" font-size="11" fill="#a6e3a1" text-anchor="end">working</text>
+<text x="804" y="851" font-size="12" fill="#cdd6f4">#1857 retro: summarise batch cost</text>
+<text x="804" y="868" font-size="10.5" fill="#a6adc8">standard · pi/qwen3.6 · r1</text>
+<rect x="804" y="804" width="49" height="16" rx="8" fill="#cba6f7"/>
+<text x="810" y="816" font-size="10.5" fill="#1e1e2e" font-weight="700">@strata</text>
+<rect x="1266" y="196" width="252" height="250" rx="12" fill="#181825" stroke="#585b70" stroke-width="1.5" stroke-dasharray="7 5"/>
+<text x="1280" y="218" font-size="14" fill="#cdd6f4" font-weight="700">queued and held</text>
+<text x="1504" y="218" font-size="11.5" fill="#6c7086" text-anchor="end">1 held · 1 queued</text>
+<path d="M1280,230 V244" fill="none" stroke="#585b70" stroke-width="1.6"/>
+<path d="M1280,244 H1402" fill="none" stroke="#585b70" stroke-width="1.6"/>
+<path d="M1280,244 H1402 V266" fill="none" stroke="#fab387" stroke-width="1.6" stroke-dasharray="5 4"/>
+<rect x="1296" y="266" width="212" height="60" rx="9" fill="#181825" stroke="#fab387" stroke-width="2" stroke-dasharray="6 4"/>
+<text x="1308" y="287" font-size="13" fill="#fab387" font-weight="700">held</text>
+<text x="1496" y="287" font-size="12" fill="#cdd6f4" font-weight="700" text-anchor="end">#1890</text>
+<text x="1308" y="305" font-size="12" fill="#cdd6f4">migrate roster to go templates</text>
+<text x="1308" y="321" font-size="10.5" fill="#a6adc8">until claude 5h frees up</text>
+<path d="M1280,244 V348" fill="none" stroke="#585b70" stroke-width="1.6"/>
+<path d="M1280,348 H1402" fill="none" stroke="#585b70" stroke-width="1.6"/>
+<path d="M1280,348 H1402 V370" fill="none" stroke="#6c7086" stroke-width="1.6" stroke-dasharray="5 4"/>
+<rect x="1296" y="370" width="212" height="60" rx="9" fill="#181825" stroke="#6c7086" stroke-width="2" stroke-dasharray="6 4"/>
+<text x="1308" y="391" font-size="13" fill="#6c7086" font-weight="700">queued</text>
+<text x="1496" y="391" font-size="12" fill="#cdd6f4" font-weight="700" text-anchor="end">#1893</text>
+<text x="1308" y="409" font-size="12" fill="#cdd6f4">retro: summarise batch cost</text>
+<text x="1308" y="425" font-size="10.5" fill="#a6adc8">after #1800</text>
+<path d="M800,140 V164" fill="none" stroke="#585b70" stroke-width="1.6"/>
+<path d="M384,164 H1392" fill="none" stroke="#585b70" stroke-width="1.6"/>
+<path d="M384,164 V196" fill="none" stroke="#585b70" stroke-width="1.6"/>
+<path d="M1002,164 V196" fill="none" stroke="#585b70" stroke-width="1.6"/>
+<path d="M1392,164 V196" fill="none" stroke="#6c7086" stroke-width="1.6" stroke-dasharray="5 4"/>
+<rect x="0" y="0" width="1600" height="72" rx="0" fill="#313244"/>
+<text x="30" y="33" font-size="22" fill="#cdd6f4" font-weight="700">Crew roster</text>
+<text x="171" y="33" font-size="14" fill="#6c7086">1792609524-3929</text>
+<circle cx="35" cy="55" r="5" fill="#a6e3a1"/>
+<text x="45" y="59" font-size="12.5" fill="#a6adc8">8 working</text>
+<circle cx="123" cy="55" r="5" fill="#f38ba8"/>
+<text x="133" y="59" font-size="12.5" fill="#a6adc8">2 blocked</text>
+<circle cx="207" cy="55" r="5" fill="#89b4fa"/>
+<text x="217" y="59" font-size="12.5" fill="#a6adc8">6 PR open</text>
+<circle cx="293" cy="55" r="5" fill="#7f4a5a"/>
+<text x="303" y="59" font-size="12.5" fill="#a6adc8">2 failed</text>
+<circle cx="366" cy="55" r="5" fill="#45475a"/>
+<text x="376" y="59" font-size="12.5" fill="#a6adc8">2 done</text>
+<circle cx="434" cy="55" r="5" fill="#fab387"/>
+<text x="444" y="59" font-size="12.5" fill="#a6adc8">1 held</text>
+<circle cx="499" cy="55" r="5" fill="#6c7086"/>
+<text x="509" y="59" font-size="12.5" fill="#a6adc8">1 queued</text>
+<text x="904" y="29" font-size="12" fill="#a6adc8">claude 5h</text>
+<text x="1054" y="29" font-size="12" fill="#cdd6f4" font-weight="700" text-anchor="end">78%</text>
+<rect x="904" y="38" width="150" height="7" rx="3" fill="#1e1e2e"/>
+<rect x="904" y="38" width="117" height="7" rx="3" fill="#fab387"/>
+<text x="1076" y="29" font-size="12" fill="#a6adc8">claude 7d</text>
+<text x="1226" y="29" font-size="12" fill="#cdd6f4" font-weight="700" text-anchor="end">55%</text>
+<rect x="1076" y="38" width="150" height="7" rx="3" fill="#1e1e2e"/>
+<rect x="1076" y="38" width="82" height="7" rx="3" fill="#a6e3a1"/>
+<text x="1248" y="29" font-size="12" fill="#a6adc8">pi 5h</text>
+<text x="1398" y="29" font-size="12" fill="#cdd6f4" font-weight="700" text-anchor="end">21%</text>
+<rect x="1248" y="38" width="150" height="7" rx="3" fill="#1e1e2e"/>
+<rect x="1248" y="38" width="31" height="7" rx="3" fill="#a6e3a1"/>
+<text x="1420" y="29" font-size="12" fill="#a6adc8">crew</text>
+<text x="1570" y="29" font-size="12" fill="#cdd6f4" font-weight="700" text-anchor="end">19/20</text>
+<rect x="1420" y="38" width="150" height="7" rx="3" fill="#1e1e2e"/>
+<rect x="1420" y="38" width="142" height="7" rx="3" fill="#f38ba8"/>
+</svg>

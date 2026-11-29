@@ -8,17 +8,22 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/noamsto/dispatcher/crew/internal/bus"
 	"github.com/noamsto/dispatcher/crew/internal/clock"
+	"github.com/noamsto/dispatcher/crew/internal/gh"
 	"github.com/noamsto/dispatcher/crew/internal/gh/ghtest"
 	"github.com/noamsto/dispatcher/crew/internal/git/gittest"
 	"github.com/noamsto/dispatcher/crew/internal/marks"
 	"github.com/noamsto/dispatcher/crew/internal/merge"
 	"github.com/noamsto/dispatcher/crew/internal/policy"
 	"github.com/noamsto/dispatcher/crew/internal/reply"
+	"github.com/noamsto/dispatcher/crew/internal/rereview"
 	"github.com/noamsto/dispatcher/crew/internal/sender"
 )
 
@@ -31,6 +36,12 @@ const (
 	okRuns    = "check\tcompleted\tsuccess\thttps://github.com/o/r/actions/runs/9/job/1\ndeploy\tin_progress\t\t"
 	laterDone = `{"ts":2,"crew_id":"c1","from":"worker:feat/x#s1-1","to":"dispatcher:c1","kind":"status","body":{"state":"done"}}`
 	okRow     = `{"ts":1,"crew_id":"c1","from":"worker:feat/x#s1-1","to":"dispatcher:c1","kind":"status","body":{"state":"pr_open","detail":"AC1 pass(bats)","pr_url":"` + prURL + `"}}`
+)
+
+const (
+	fixedSeam    = `{"ts":1,"crew_id":"c1","from":"worker:feat/x#s1-1","to":"review:c1","kind":"msg","body":"{\"seam\":\"review\",\"review_high\":1,\"head\":\"aaa\"}"}`
+	rereviewSeam = `{"ts":1,"crew_id":"c1","from":"worker:feat/x#s1-1","to":"review:c1","kind":"msg","body":"{\"seam\":\"review\",\"rereview\":true,\"head\":\"bbb\"}"}`
+	waiverRow    = `{"ts":1,"crew_id":"c1","from":"dispatcher:c1","to":"worker:feat/x#s1-1","kind":"msg","body":"waive re-review"}`
 )
 
 // jobIn is the argv of the Actions jobs lookup a failing base check run costs.
@@ -89,6 +100,8 @@ func TestRun(t *testing.T) {
 		{name: "missing row with --no-ledger", view: view("OPEN", "false", "MERGEABLE", okRoll), runs: okRuns, req: merge.Request{NoLedger: true}, merged: true, stdout: "merged"},
 		{name: "row of another crew", view: view("OPEN", "false", "MERGEABLE", okRoll), runs: okRuns, log: okRow, req: merge.Request{Crew: "c2"}, code: 1, stderr: "no pr_open ledger"},
 		{name: "invalid ledger", view: view("OPEN", "false", "MERGEABLE", okRoll), runs: okRuns, log: strings.Replace(okRow, "AC1 pass(bats)", "AC1 pending", 1), code: 1, stderr: "no longer validates"},
+		{name: "fixed HIGH without re-review", view: view("OPEN", "false", "MERGEABLE", okRoll), runs: okRuns, log: okRow + "\n" + fixedSeam, code: 1, stderr: "the re-review gate of worker:feat/x#s1-1 no longer passes: " + rereview.Refusal("c1")},
+		{name: "fixed HIGH with re-review", view: view("OPEN", "false", "MERGEABLE", okRoll), runs: okRuns, log: okRow + "\n" + fixedSeam + "\n" + rereviewSeam, merged: true, stdout: "merged"},
 		{name: "newest row wins", view: view("OPEN", "false", "MERGEABLE", okRoll), runs: okRuns, log: strings.Replace(okRow, "AC1 pass(bats)", "AC1 pending", 1) + "\n" + okRow, merged: true, stdout: "merged"},
 		{name: "corrupt line before the pr_open row", view: view("OPEN", "false", "MERGEABLE", okRoll), runs: okRuns, log: "{not json\n" + okRow, req: merge.Request{DryRun: true}, stdout: "ledger: worker:feat/x#s1-1 validates\n  unread: none for worker:feat/x#s1-1\n", noMerge: true},
 		{name: "dry run", view: view("OPEN", "false", "MERGEABLE", okRoll), runs: okRuns, log: okRow, req: merge.Request{DryRun: true}, stdout: "ok: all checks passed\n  pr: open, ready, mergeable\n  head check check: success\n  base main: not red\n  ledger: worker:feat/x#s1-1 validates\n", noMerge: true},
@@ -212,6 +225,46 @@ func TestLedgerAgainstTaskDoc(t *testing.T) {
 	}
 }
 
+func TestReReviewByTier(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		head string
+		code int
+	}{
+		{"trivial", "tier: trivial\n", 0},
+		{"standard", "tier: standard\n", 1},
+		{"deep", "tier: deep\n", 1},
+		{"no tier header", "", 0},
+		{"first tier wins", "tier: standard\n## Notes\ntier: trivial\n", 1},
+		{"empty tier keeps first match", "tier:\n## Notes\ntier: standard\n", 0},
+		{"empty kind keeps first match", "kind:\ntier: standard\n## Notes\nkind: review\n", 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			wt := filepath.Join(dir, "wt")
+			if err := os.Mkdir(wt, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(wt, "WORKER_TASK.md"), []byte(tc.head+"## Acceptance\n- AC1: x\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			paths := bus.Paths{Common: dir, Dir: dir, Log: filepath.Join(dir, "events.jsonl")}
+			if err := os.WriteFile(paths.Log, []byte(okRow+"\n"+fixedSeam+"\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			g := &ghtest.Fake{Out: map[string]string{viewIn: view("OPEN", "false", "MERGEABLE", okRoll), runsIn: okRuns, mergeG: "merged"}}
+			gt := &gittest.Fake{Func: func(string, []string) (string, error) {
+				return "worktree " + wt + "\nHEAD x\nbranch refs/heads/feat/x\n", nil
+			}}
+			var stdout, stderr bytes.Buffer
+			code := merge.Run(context.Background(), merge.Request{PR: "7"}, paths, &stdout, &stderr, merge.Options{GH: g, Git: gt, Dir: dir, Reply: reply.Options{Clock: clock.FromEnv()}})
+			if code != tc.code {
+				t.Errorf("code %d stderr %q, want %d", code, stderr.String(), tc.code)
+			}
+		})
+	}
+}
+
 func TestTaskDocEdges(t *testing.T) {
 	dir := t.TempDir()
 	wt := filepath.Join(dir, "wt")
@@ -313,6 +366,7 @@ func TestUnreadDirectives(t *testing.T) {
 		merged     bool
 	}{
 		{name: "undelivered refuses", log: []string{okRow, msgToOld}, code: 1, stderr: []string{sess, "ts 3", `"fix the flaky test too"`, "crew nudge feat/x"}},
+		{name: "fixed HIGH waived by a delivered dispatcher msg merges", log: []string{fixedSeam, okRow, strings.Replace(waiverRow, `"ts":1`, `"ts":3`, 1)}, marked: sess, merged: true},
 		{name: "delivered merges", log: []string{okRow, msgToOld}, marked: sess, merged: true},
 		{name: "dry run lists the check", log: []string{okRow}, req: merge.Request{DryRun: true}, stdout: "  unread: none for " + sess + "\n"},
 		{name: "successor undelivered refuses", log: []string{okRow, working, msgToNew}, code: 1, stderr: []string{succ, "ts 6", "rebase please"}},
@@ -468,5 +522,113 @@ func TestReleaseBodyWithoutPolicyIsUnchanged(t *testing.T) {
 	}
 	if !strings.Contains(string(data), "approved — PR #7 is merged; post done") || strings.Contains(stdout.String(), "standing policy") {
 		t.Errorf("stdout %q, bus %s", stdout.String(), data)
+	}
+}
+
+func TestGateReadsThroughForgedFresh(t *testing.T) {
+	dir := t.TempDir()
+	paths := bus.Paths{Common: dir, Dir: dir, Log: filepath.Join(dir, "events.jsonl")}
+	if err := os.WriteFile(paths.Log, []byte(okRow+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	viewFile := filepath.Join(dir, "view.json")
+	if err := os.WriteFile(viewFile, []byte(view("OPEN", "false", "MERGEABLE", okRoll)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	log := filepath.Join(dir, "calls.log")
+	ghtest.Bins(t, map[string]string{
+		"forged": "echo \"forged $*\" >> " + log + "\nread -r v < " + viewFile + "\nprintf '%s\\n' \"$v\"\n",
+		"gh": "echo \"gh $*\" >> " + log + "\n" +
+			"case \"$*\" in\n" +
+			"*check-runs*) printf 'deploy\\tcompleted\\tfailure\\t" + jobURL + "2\\n' ;;\n" +
+			"*actions/jobs*) printf '\\t0\\n' ;;\n" +
+			"esac\n",
+	})
+	var stdout, stderr bytes.Buffer
+	code := merge.Run(context.Background(), merge.Request{PR: "7", DryRun: true}, paths, &stdout, &stderr, merge.Options{GH: gh.Exec{}, Git: &gittest.Fake{Func: func(string, []string) (string, error) { return "", nil }}, Dir: dir, Reply: reply.Options{Clock: clock.FromEnv()}})
+	if code != 0 {
+		t.Fatalf("code = %d, stderr %q", code, stderr.String())
+	}
+	raw, err := os.ReadFile(log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	calls := strings.Split(strings.TrimSpace(string(raw)), "\n")
+	want := []string{
+		"forged pr view 7 --json state,isDraft,mergeable,headRefOid,baseRefName,url,statusCheckRollup --max-age 0",
+		"gh api --paginate repos/{owner}/{repo}/commits/main/check-runs?per_page=100 --jq .check_runs[] | [.name, .status, .conclusion, .details_url] | @tsv",
+		"gh api repos/{owner}/{repo}/actions/jobs/2 --jq [.runner_name, (.steps | length)] | @tsv",
+	}
+	if strings.Join(calls, "\n") != strings.Join(want, "\n") {
+		t.Errorf("calls =\n%s\nwant\n%s", strings.Join(calls, "\n"), strings.Join(want, "\n"))
+	}
+}
+
+func TestMergeableWait(t *testing.T) {
+	const every, bound = 5 * time.Second, 60 * time.Second
+	tests := []struct {
+		name    string
+		prState string
+		draft   bool
+		states  []string // the mergeable state of the nth read; the last repeats
+		req     merge.Request
+		code    int
+		stderr  string
+		merged  bool
+		reads   int
+		sleeps  int
+	}{
+		{name: "unknown twice then mergeable merges", states: []string{"UNKNOWN", "UNKNOWN", "MERGEABLE"}, merged: true, reads: 3, sleeps: 2},
+		{name: "unknown past the bound refuses", states: []string{"UNKNOWN"}, code: 1, stderr: "still computing mergeability; retry", reads: 13, sleeps: 12},
+		{name: "no-wait refuses on the first unknown", states: []string{"UNKNOWN"}, req: merge.Request{NoWait: true}, code: 1, stderr: "still computing mergeability; retry", reads: 1},
+		{name: "closed PR is not waited on", prState: "CLOSED", states: []string{"UNKNOWN"}, code: 1, stderr: "closed, not OPEN", reads: 1},
+		{name: "draft PR is not waited on", draft: true, states: []string{"UNKNOWN"}, code: 1, stderr: "PR is a draft", reads: 1},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			paths := bus.Paths{Common: dir, Dir: dir, Log: filepath.Join(dir, "events.jsonl")}
+			if err := os.WriteFile(paths.Log, []byte(okRow+"\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			state := cmp.Or(tt.prState, "OPEN")
+			var reads, sleeps int
+			g := &ghtest.Fake{Func: func(args []string) (string, error) {
+				switch strings.Join(args, " ") {
+				case viewIn:
+					m := tt.states[min(reads, len(tt.states)-1)]
+					reads++
+					return view(state, strconv.FormatBool(tt.draft), m, okRoll), nil
+				case runsIn:
+					return okRuns, nil
+				case mergeG:
+					return "merged", nil
+				}
+				return "", fmt.Errorf("no answer for %v", args)
+			}}
+			git := &gittest.Fake{Func: func(string, []string) (string, error) { return "", nil }}
+			wait := merge.MergeableWait{Every: every, Bound: bound, Sleep: func(d time.Duration) {
+				sleeps++
+				if d != every {
+					t.Errorf("slept %v, want %v", d, every)
+				}
+			}}
+			req := tt.req
+			req.PR = "7"
+			var stdout, stderr bytes.Buffer
+			code := merge.Run(context.Background(), req, paths, &stdout, &stderr, merge.Options{GH: g, Git: git, Dir: dir, Reply: reply.Options{Clock: clock.FromEnv()}, Mergeable: wait})
+			if code != tt.code {
+				t.Errorf("code = %d, want %d (stderr %q)", code, tt.code, stderr.String())
+			}
+			if !strings.Contains(stderr.String(), tt.stderr) || (tt.stderr == "" && stderr.Len() != 0) {
+				t.Errorf("stderr = %q, want it to contain %q", stderr.String(), tt.stderr)
+			}
+			if merged := slices.Contains(g.Calls(), mergeG); merged != tt.merged {
+				t.Errorf("merged = %v, want %v", merged, tt.merged)
+			}
+			if reads != tt.reads || sleeps != tt.sleeps {
+				t.Errorf("reads, sleeps = %d, %d; want %d, %d", reads, sleeps, tt.reads, tt.sleeps)
+			}
+		})
 	}
 }

@@ -3,11 +3,14 @@ package status
 import (
 	"encoding/json"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/noamsto/dispatcher/crew/internal/jqrun"
 	"github.com/noamsto/dispatcher/crew/internal/ledger"
+	"github.com/noamsto/dispatcher/crew/internal/rereview"
 )
 
 // gateCase is one `crew status` call against a seeded bus. A non-empty ledger is
@@ -691,6 +694,21 @@ func TestLedgerSkippedForDoneReviewKindAndRole(t *testing.T) {
 	}
 }
 
+func rereviewCases() []gateCase {
+	refused := "crew: refusing pr_open for standard session " + worker + " — " + rereview.Refusal("c1") + "\n"
+	fixed := msgRow(worker, "review:c1", `{"seam":"review","review_mode":"full","review_high":1,"head":"aaa"}`)
+	again := msgRow(worker, "review:c1", `{"seam":"review","review_mode":"downgraded","rereview":true,"head":"bbb"}`)
+	waiver := msgRow("dispatcher:c1", worker, "waive re-review")
+	return []gateCase{
+		openRefuse("fixed HIGH with no re-review is refused", standardDoc, refused, fixed, deslopSeam),
+		openPass("re-review on a new head passes", standardDoc, fixed, again, deslopSeam),
+		openPass("dispatcher waiver passes", standardDoc, fixed, deslopSeam, waiver),
+		openPass("no fixes needs no re-review", standardDoc, reviewSeam, deslopSeam),
+		{name: "done is refused too", doc: standardDoc, rows: []string{fixed, deslopSeam}, state: "done", code: 1,
+			stderr: strings.Replace(refused, "pr_open", "done", 1)},
+	}
+}
+
 func TestGateCases(t *testing.T) {
 	groups := []struct {
 		name  string
@@ -700,6 +718,7 @@ func TestGateCases(t *testing.T) {
 		{"pi", piCases()},
 		{"deslop", deslopCases()},
 		{"plan", planCases()},
+		{"rereview", rereviewCases()},
 		{"ledger", ledgerCases()},
 		{"truth", ledgerTruthCases()},
 	}
@@ -742,5 +761,26 @@ func TestGateCases(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+func TestReadTaskDocEmptyHeaderKeepsFirstMatch(t *testing.T) {
+	for _, tc := range []struct {
+		name, text, kind, tier string
+	}{
+		{"empty kind then body kind", "kind:\n## Notes\nkind: review\n", "", ""},
+		{"empty tier then body tier", "tier: \t\n## Notes\ntier: trivial\n", "", ""},
+		{"first filled wins", "kind: implement\nkind: review\ntier: standard\ntier: trivial\n", "implement", "standard"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "WORKER_TASK.md")
+			if err := os.WriteFile(path, []byte(tc.text), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			d := readTaskDoc(path)
+			if d.kind != tc.kind || d.tier != tc.tier {
+				t.Errorf("kind %q tier %q, want %q %q", d.kind, d.tier, tc.kind, tc.tier)
+			}
+		})
 	}
 }

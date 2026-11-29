@@ -37,7 +37,7 @@ const selectRing = `fill="none" stroke="` + colSun + `"`
 
 // drawnCards reads each worker card's rect off the svg, in the map's pixels:
 // the viewBox fitted into a pngW x pngH image and centred, as resvg draws it.
-func drawnCards(t *testing.T, svg string, b board, pngW, pngH int) map[string][4]float64 {
+func drawnCards(t *testing.T, svg string, tr tree, pngW, pngH int) map[string][4]float64 {
 	t.Helper()
 	root := decodeSVG(t, svg)
 	vb := strings.Fields(root.attr("viewBox"))
@@ -52,15 +52,13 @@ func drawnCards(t *testing.T, svg string, b board, pngW, pngH int) map[string][4
 	s := min(float64(pngW)/w, float64(pngH)/h)
 	ox, oy := (float64(pngW)-w*s)/2, (float64(pngH)-h*s)/2
 	out := map[string][4]float64{}
+	workers := tr.workers()
 	for id, g := range cardGroups(root) {
-		var li, ci, k int
-		if _, err := fmt.Sscanf(id, "card-%d-%d-%d", &li, &ci, &k); err != nil {
+		var k int
+		if _, err := fmt.Sscanf(id, "card-%d", &k); err != nil {
 			t.Fatalf("card id %q: %v", id, err)
 		}
-		c := b.lanes[li].cols[ci].cards[k]
-		if c.kind != kindPlanet {
-			continue
-		}
+		c := workers[k].p
 		i := slices.IndexFunc(g.Nodes, func(n xnode) bool { return n.XMLName.Local == "rect" })
 		if i < 0 {
 			t.Fatalf("card %s has no rect", id)
@@ -75,35 +73,30 @@ func drawnCards(t *testing.T, svg string, b board, pngW, pngH int) map[string][4
 
 // TestMapGeometryIsTheDrawnCards: every printed rect is the card the svg draws
 // for that worker, after the same fit into the PNG resvg makes, for a wide and
-// a tall image; the order is the board's reading order; holds and queued tasks
+// a tall image; the order is the layout order; holds and queued tasks
 // are not selectable and so not printed.
 func TestMapGeometryIsTheDrawnCards(t *testing.T) {
-	for _, f := range boardFixtures() {
+	for _, f := range treeFixtures {
+		want := map[string]int{"a": 3, "b": 10, "c": 20}[f.name]
 		for _, px := range [][2]int{{1200, 800}, {600, 1200}} {
 			t.Run(fmt.Sprintf("%s/%dx%d", f.name, px[0], px[1]), func(t *testing.T) {
-				svg, b, g := f.render(float64(px[0]) / float64(px[1]))
-				got := mapGeometry(b, g, px[0], px[1])
-				drawn := drawnCards(t, svg, b, px[0], px[1])
-				if len(got) != len(drawn) || len(got) != len(f.ps) {
-					t.Fatalf("printed %d, drawn %d worker cards, want %d", len(got), len(drawn), len(f.ps))
+				svg, tr, g := f.render(selection{})
+				got := mapGeometry(tr, g, px[0], px[1])
+				drawn := drawnCards(t, svg, tr, px[0], px[1])
+				if len(got) != len(drawn) || len(got) != want {
+					t.Fatalf("printed %d, drawn %d worker cards, want %d", len(got), len(drawn), want)
 				}
 				var order []string
-				for _, cg := range g.cards() {
-					if c := b.lanes[cg.lane].cols[cg.col].cards[cg.card]; c.kind == kindPlanet {
-						order = append(order, c.branch)
-					}
+				labels := map[string]string{}
+				for _, n := range tr.workers() {
+					order = append(order, n.p.branch)
+					labels[n.p.branch] = n.p.repoLabel
 				}
 				for i, p := range got {
 					if p.Branch != order[i] {
-						t.Errorf("planet %d is %s, want %s in reading order", i, p.Branch, order[i])
+						t.Errorf("planet %d is %s, want %s in layout order", i, p.Branch, order[i])
 					}
-					label := ""
-					for _, w := range f.ps {
-						if w.branch == p.Branch {
-							label = w.repoLabel
-						}
-					}
-					r, ok := drawn[label+"|"+p.Branch]
+					r, ok := drawn[labels[p.Branch]+"|"+p.Branch]
 					if !ok {
 						t.Fatalf("no drawn card for %s", p.Branch)
 					}
@@ -127,29 +120,29 @@ func TestMapGeometryIsTheDrawnCards(t *testing.T) {
 	}
 }
 
-// TestMapNamesTheRepoOnlyWithLanes: with one lane Repo and Home stay empty;
+// TestMapNamesTheRepoOnlyWithSeveralRepos: with one repo Repo and Home stay empty;
 // with several each worker names its repo label and the home bus's are Home,
 // which the dash needs to narrow --select-repo.
-func TestMapNamesTheRepoOnlyWithLanes(t *testing.T) {
+func TestMapNamesTheRepoOnlyWithSeveralRepos(t *testing.T) {
 	single := inRepo(worker("feat/1-a", "working"), "a")
 	single.home = true
-	b, _ := buildBoard([]planet{single}, nil, nil, newSlotState(), legend{})
-	for _, p := range mapGeometry(b, layoutBoard(b, 1.5), 1200, 800) {
+	tr, _ := buildTree([]planet{single}, nil, nil, newSlotState(), legend{}, fixtureNow)
+	for _, p := range mapGeometry(tr, layoutTree(tr), 1200, 800) {
 		if p.Repo != "" || p.Home {
-			t.Errorf("single lane: %+v", p)
+			t.Errorf("single repo: %+v", p)
 		}
 	}
 
 	x, y := inRepo(worker("feat/1-a", "working"), "x"), inRepo(worker("feat/1-a", "blocked"), "y")
 	x.home = true
-	b, _ = buildBoard([]planet{x, y}, nil, nil, newSlotState(), legend{})
-	got := mapGeometry(b, layoutBoard(b, 1.5), 1200, 800)
+	tr, _ = buildTree([]planet{x, y}, nil, nil, newSlotState(), legend{}, fixtureNow)
+	got := mapGeometry(tr, layoutTree(tr), 1200, 800)
 	if len(got) != 2 {
 		t.Fatalf("got %+v", got)
 	}
 	for _, p := range got {
 		if want := p.Repo == x.repoLabel; p.Repo == "" || p.Home != want {
-			t.Errorf("two lanes: %+v", p)
+			t.Errorf("two repos: %+v", p)
 		}
 	}
 }
@@ -158,9 +151,9 @@ func TestMapNamesTheRepoOnlyWithLanes(t *testing.T) {
 // rasterized PNG shows the card's border colour.
 func TestMapGeometryMatchesTheRealRender(t *testing.T) {
 	needTools(t)
-	f := boardFixtures()[1]
+	f := treeFixtures[1]
 	for _, px := range [][2]int{{1200, 800}, {600, 1200}} {
-		svg, b, g := f.render(float64(px[0]) / float64(px[1]))
+		svg, tr, g := f.render(selection{})
 		data, err := Default().Resvg(t.Context(), []byte(svg), px[0], px[1])
 		if err != nil {
 			t.Fatal(err)
@@ -172,26 +165,34 @@ func TestMapGeometryMatchesTheRealRender(t *testing.T) {
 		if bd := img.Bounds(); bd.Dx() != px[0] || bd.Dy() != px[1] {
 			t.Fatalf("png is %v, want %dx%d", bd, px[0], px[1])
 		}
-		byBranch := map[string]boardCard{}
-		for _, l := range b.lanes {
-			for _, c := range l.cols {
-				for _, cd := range c.cards {
-					byBranch[cd.branch] = cd
-				}
-			}
+		byBranch := map[string]planet{}
+		for _, n := range tr.workers() {
+			byBranch[n.p.branch] = n.p
 		}
-		for _, p := range mapGeometry(b, g, px[0], px[1]) {
+		for _, p := range mapGeometry(tr, g, px[0], px[1]) {
 			c := byBranch[p.Branch]
 			if c.stale || c.class == classDone {
 				continue
 			}
 			want := classColour(c.class, c.failed)
-			r, gr, bl, _ := img.At(int(math.Round(p.Cx-p.HW)), int(math.Round(p.Cy))).RGBA()
 			wr, _ := strconv.ParseUint(want[1:3], 16, 8)
 			wg, _ := strconv.ParseUint(want[3:5], 16, 8)
 			wb, _ := strconv.ParseUint(want[5:7], 16, 8)
-			if d := max(absDiff(r>>8, wr), absDiff(gr>>8, wg), absDiff(bl>>8, wb)); d > 40 {
-				t.Errorf("%dx%d: %s's left edge is #%02x%02x%02x, want %s", px[0], px[1], p.Branch, r>>8, gr>>8, bl>>8, want)
+			// The border is about a pixel wide in a small image, so its pixel is
+			// a blend with the card's fill: look a couple of pixels either side
+			// of the edge for one that is mostly the border's.
+			best, got := uint64(math.MaxUint64), ""
+			for dx := -2; dx <= 2; dx++ {
+				r, gr, bl, _ := img.At(int(math.Round(p.Cx-p.HW))+dx, int(math.Round(p.Cy))).RGBA()
+				if d := max(absDiff(r>>8, wr), absDiff(gr>>8, wg), absDiff(bl>>8, wb)); d < best {
+					best, got = d, fmt.Sprintf("#%02x%02x%02x", r>>8, gr>>8, bl>>8)
+				}
+			}
+			fr, _ := strconv.ParseUint(colFill[1:3], 16, 8)
+			fg, _ := strconv.ParseUint(colFill[3:5], 16, 8)
+			fb, _ := strconv.ParseUint(colFill[5:7], 16, 8)
+			if best*10 > 6*max(absDiff(uint32(fr), wr), absDiff(uint32(fg), wg), absDiff(uint32(fb), wb)) {
+				t.Errorf("%dx%d: %s's left edge is %s, want %s", px[0], px[1], p.Branch, got, want)
 			}
 		}
 	}
@@ -205,8 +206,8 @@ func absDiff(a uint32, b uint64) uint64 {
 }
 
 func TestMapGeometryScalesWithTheBox(t *testing.T) {
-	_, b, g := boardFixtures()[1].render(1.5)
-	small, big := mapGeometry(b, g, 600, 400), mapGeometry(b, g, 1200, 800)
+	_, tr, g := treeFixtures[1].render(selection{})
+	small, big := mapGeometry(tr, g, 600, 400), mapGeometry(tr, g, 1200, 800)
 	for i := range small {
 		if math.Abs(2*small[i].Cx-big[i].Cx) > 0.02 || math.Abs(2*small[i].HW-big[i].HW) > 0.02 {
 			t.Errorf("%s: %+v at 600x400, %+v at 1200x800", small[i].Branch, small[i], big[i])
@@ -289,7 +290,7 @@ func TestMapOutputShapeAndReadingOrder(t *testing.T) {
 		t.Error("no --select, but a ring was drawn")
 	}
 
-	// A persisted sequence orders each column, read and never rewritten.
+	// A persisted sequence orders the cards, read and never rewritten.
 	fr, err := buildFrame(context.Background(), l.opts, l.paths, l.cdir(), l.crew, roleRows(l.rolePanes(), l.paths.Dir, l.crew), false)
 	if err != nil {
 		t.Fatal(err)
@@ -312,17 +313,11 @@ func TestMapOutputShapeAndReadingOrder(t *testing.T) {
 	for _, p := range decodePlanets(t, second) {
 		branches = append(branches, p.Branch)
 	}
-	// The board reads column by column, each column in the persisted order.
-	byColumn := slices.Clone(order)
-	slices.SortStableFunc(byColumn, func(x, y slotEntry) int {
-		return slices.Index(boardClasses[:], x.Class) - slices.Index(boardClasses[:], y.Class)
-	})
-	var want []string
-	for _, e := range byColumn {
-		want = append(want, e.Branch)
-	}
+	// The tree reads in the persisted order, a stacked worker (feat/3-c, on
+	// feat/1-a) right after its base.
+	want := []string{"feat/2-b", "feat/4-d", "feat/1-a", "feat/3-c"}
 	if !slices.Equal(branches, want) {
-		t.Errorf("planets in order %v, want the persisted order by column %v", branches, want)
+		t.Errorf("planets in order %v, want the persisted order %v", branches, want)
 	}
 	if after, _ := os.ReadFile(slotsPath); !bytes.Equal(before, after) {
 		t.Errorf("map mode rewrote the slots file:\n%s\n%s", before, after)

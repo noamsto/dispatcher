@@ -125,13 +125,36 @@ type retroCmd struct {
 // rateCmd.Root keeps every value whole (`sep:"none"`, so a comma stays in the
 // path) and binds an empty one, which validate refuses.
 type rateCmd struct {
-	Report   bool      `name:"report"`
-	JSON     bool      `name:"json"`
-	Pooled   bool      `name:"pooled"`
-	SweepAll bool      `name:"sweep-all"`
-	Root     []*string `name:"root" sep:"none"`
-	Advise   bool      `name:"advise"`
-	Args     []string  `arg:"" optional:""`
+	Report   bool       `name:"report"`
+	JSON     bool       `name:"json"`
+	Pooled   bool       `name:"pooled"`
+	SweepAll bool       `name:"sweep-all"`
+	Root     []*string  `name:"root" sep:"none"`
+	Advise   bool       `name:"advise"`
+	Cohort   cohortFlag `name:"cohort"`
+	Args     []string   `arg:"" optional:""`
+}
+
+// cohortFlag is --cohort: bare under --report, `--cohort k=v,...` under
+// --advise. It is a bool flag to kong, so a bare use takes no value; the filter
+// is taken here, from the next token when that token has an `=` (no engine or
+// tier does) or from `--cohort=k=v`.
+type cohortFlag struct {
+	Set    bool
+	Filter string
+}
+
+func (*cohortFlag) IsBool() bool { return true }
+
+func (c *cohortFlag) Decode(ctx *kong.DecodeContext) error {
+	c.Set = true
+	if t := ctx.Scan.Peek(); t.Type == kong.UntypedToken || t.Type == kong.PositionalArgumentToken || t.Type == kong.FlagValueToken {
+		if v, ok := t.Value.(string); ok && strings.Contains(v, "=") {
+			c.Filter = v
+			ctx.Scan.Pop()
+		}
+	}
+	return nil
 }
 
 // fleetTableCmd is bare `crew fleet`: the hidden default command, so the table's
@@ -457,6 +480,66 @@ type classPromoteCmd struct {
 	ID     string `arg:"" name:"id"`
 }
 
+type trialCmd struct {
+	Start  trialStartCmd  `cmd:"" name:"start" help:"Declare a routing trial of two classes on a cohort."`
+	Stop   trialStopCmd   `cmd:"" name:"stop" help:"End a routing trial."`
+	Status trialStatusCmd `cmd:"" name:"status" help:"List routing trials."`
+
+	Match   trialMatchCmd   `cmd:"" name:"match" hidden:""`
+	Assign  trialAssignCmd  `cmd:"" name:"assign" hidden:""`
+	Commit  trialCommitCmd  `cmd:"" name:"commit" hidden:""`
+	Release trialReleaseCmd `cmd:"" name:"release" hidden:""`
+	Held    trialHeldCmd    `cmd:"" name:"held" hidden:""`
+}
+
+type trialMatchCmd struct {
+	Engine string `name:"engine"`
+	Tier   string `name:"tier"`
+	Cohort string `name:"dispatch-cohort"`
+}
+
+type trialAssignCmd struct {
+	ID        string `arg:"" name:"id"`
+	Branch    string `name:"branch"`
+	Token     string `name:"token"`
+	Cohort    string `name:"dispatch-cohort"`
+	ArmModels string `name:"arm-models"`
+	Ref       string `name:"ref"`
+}
+
+type trialCommitCmd struct {
+	Token string `arg:"" name:"token"`
+}
+
+type trialReleaseCmd struct {
+	Token string `arg:"" name:"token"`
+}
+
+type trialHeldCmd struct {
+	Branch string `arg:"" name:"branch"`
+	Token  string `name:"token"`
+	Ref    string `name:"ref"`
+}
+
+type trialStartCmd struct {
+	Engine  string     `arg:"" name:"engine"`
+	Tier    string     `arg:"" name:"tier"`
+	Cohort  cohortFlag `name:"cohort"`
+	Arms    string     `name:"arms"`
+	PerArm  int        `name:"per-arm"`
+	MaxDays int        `name:"max-days"`
+	Repo    bool       `name:"repo"`
+}
+
+type trialStopCmd struct {
+	ID string `arg:"" name:"id"`
+}
+
+type trialStatusCmd struct {
+	ID   string `arg:"" optional:"" name:"id"`
+	JSON bool   `name:"json"`
+}
+
 type overseerCmd struct {
 	Msg     overseerMsgCmd     `cmd:"" name:"msg" help:"Post the overseer's message to a dispatcher."`
 	Status  overseerStatusCmd  `cmd:"" name:"status" help:"Answer a federated overseer's status pull (run over ssh)."`
@@ -587,6 +670,7 @@ type decisionsCmd struct {
 type specLintCmd struct {
 	Issue        []string `name:"issue" sep:"none"`
 	NoHostChecks bool     `name:"no-host-checks"`
+	JSON         bool     `name:"json"`
 	File         string   `arg:"" optional:"" name:"file"`
 }
 
@@ -624,6 +708,7 @@ type mergeCmd struct {
 	DryRun    bool    `name:"dry-run"`
 	AllowNoCI bool    `name:"allow-no-ci"`
 	NoLedger  bool    `name:"no-ledger"`
+	NoWait    bool    `name:"no-wait"`
 	Crew      *string `name:"crew"`
 	Policy    *string `name:"policy"`
 	PR        string  `arg:"" optional:"" name:"pr"`
@@ -745,6 +830,7 @@ const (
 	decideUsage       = `usage: crew decide "<text>"`
 	decisionsUsage    = "usage: crew decisions [--json] [--since <ms|duration> | --all]"
 	classUsage        = "usage: crew class revert <engine> <class> | crew class promote <engine> <class> <id>"
+	trialUsage        = "usage: crew trial start <engine> <tier> --cohort k=v,... --arms <class>,<class> [--per-arm N] [--max-days D] [--repo] | crew trial stop <id> | crew trial status [<id>] [--json]"
 	migrateUsage      = "usage: crew migrate stop [--crew C] <branch> [--timeout S] | crew migrate snapshot [--crew C] <branch> | crew migrate mark [--crew C] <branch> --to-host H --mode coop|now --tip T --tree S --dir D [--patch P]"
 	specLintUsage     = "usage: crew spec-lint <file> [--issue N]... [--no-host-checks]"
 	indexUsage        = "usage: crew index add --crew <id> | crew index rebuild"
@@ -825,6 +911,7 @@ var wordings = map[string]wording{
 	},
 	"hold":  {all: hold.Usage, code: exitFailure},
 	"class": {all: classUsage, code: exitFailure},
+	"trial": {all: trialUsage, code: exitFailure},
 	"hold add": {
 		unknownFlag: func(f string) string { return fmt.Sprintf("crew: hold add: unknown arg '%s'", f) },
 		extra:       func(w string) string { return fmt.Sprintf("crew: hold add: unknown arg '%s'", w) },

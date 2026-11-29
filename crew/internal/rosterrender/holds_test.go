@@ -3,37 +3,42 @@ package rosterrender
 import (
 	"fmt"
 	"reflect"
-	"regexp"
 	"strings"
 	"testing"
 )
 
-func TestBoardDrawsRoundsOnlyWhereThereAreAny(t *testing.T) {
+// drawRoster draws workers and holds as one tree.
+func drawRoster(ps []planet, holds []queuedHold) string {
+	svg, _, _ := treeFixture{"roster", func() (tree, legend) { return buildFixture(ps, holds, nil) }}.render(selection{})
+	return svg
+}
+
+func TestTreeDrawsRoundsOnlyWhereThereAreAny(t *testing.T) {
 	a, b := crewWorker("feat/1-a", "lime", "working", 2), crewWorker("feat/2-b", "sky", "working", 1)
 	b.rounds = 3
-	svg, _, _ := boardFixture{ps: []planet{a, b}}.render(defaultAspect)
-	if _, card := cardWith(t, svg, "lime · #1"); regexp.MustCompile(`\| r\d+\z`).MatchString(card.text()) {
+	svg := drawRoster([]planet{a, b}, nil)
+	if _, card := cardWith(t, svg, "lime · #1"); strings.Contains(card.text(), "round ") {
 		t.Errorf("a worker with no rounds drew a chip: %s", card.text())
 	}
-	if _, card := cardWith(t, svg, "sky · #2"); !strings.HasSuffix(card.text(), " | r3") {
+	if _, card := cardWith(t, svg, "sky · #2"); !strings.Contains(card.text(), "round 3") {
 		t.Errorf("the round chip is missing: %s", card.text())
 	}
 }
 
-func TestBoardHoldCardsNameTheirWindow(t *testing.T) {
+func TestTreeHoldCardsNameTheirWindow(t *testing.T) {
 	holds := []queuedHold{{id: "h0", label: "100", engine: "claude", window: "7d"}, {id: "f", label: "fleet"}}
-	svg, _, _ := boardFixture{ps: []planet{worker("feat/1-a", "working")}, holds: holds}.render(defaultAspect)
-	if _, card := cardWith(t, svg, "#100"); !strings.Contains(card.text(), "claude · 7d") {
+	svg := drawRoster([]planet{worker("feat/1-a", "working")}, holds)
+	if _, card := cardWith(t, svg, "100"); !strings.Contains(card.text(), "claude · 7d") {
 		t.Errorf("the quota hold lacks its window: %s", card.text())
 	}
 	if _, card := cardWith(t, svg, "fleet"); !strings.Contains(card.text(), "fleet queue") {
 		t.Errorf("the fleet hold: %s", card.text())
 	}
-	if !strings.Contains(svg, ">QUEUED 2<") {
-		t.Errorf("no queued column for the holds")
+	if !strings.Contains(svg, ">queued and held</text>") {
+		t.Errorf("no queued caption for the holds")
 	}
-	if svg, _, _ := (boardFixture{ps: []planet{worker("feat/1-a", "working")}}).render(defaultAspect); strings.Contains(svg, "QUEUED") {
-		t.Errorf("a queued column without holds")
+	if svg := drawRoster([]planet{worker("feat/1-a", "working")}, nil); strings.Contains(svg, "queued and held") {
+		t.Errorf("a queued caption without holds")
 	}
 }
 
@@ -96,7 +101,7 @@ func TestQueuedHostileTextStaysOut(t *testing.T) {
 	if strings.Contains(svg, "<b>") || strings.Contains(svg, "evil -> y") || strings.Contains(svg, "x\"]") || strings.Contains(svg, "x&quot;]") {
 		t.Errorf("hostile text reached the svg:\n%s", svg)
 	}
-	if _, card := cardWith(t, svg, "aevil"); !strings.Contains(card.text(), "filed") {
+	if _, card := cardWith(t, svg, "aevil"); !strings.Contains(card.text(), "waiting for a free slot") {
 		t.Errorf("the cleaned task card: %s", card.text())
 	}
 }
@@ -111,14 +116,11 @@ func TestQueuedAfterNamesOnlyMatchingWorkers(t *testing.T) {
 		return p
 	}
 	after := func(ps []planet, targets ...string) string {
-		b, _ := buildBoard(ps, nil, []queuedTask{{id: "t", label: "9", repo: "r1", after: targets}}, newSlotState(), legend{})
-		for _, c := range allCards(b) {
-			if c.kind == kindTask {
-				return c.on
-			}
+		tr, _ := buildTree(ps, nil, []queuedTask{{id: "t", label: "9", repo: "r1", after: targets}}, newSlotState(), legend{}, fixtureNow)
+		if len(tr.waiting) != 1 || tr.waiting[0].kind != kindTask {
+			t.Fatal("no task card")
 		}
-		t.Fatal("no task card")
-		return ""
+		return tr.waiting[0].on
 	}
 	r1 := mk("feat/12-x", "r1", "https://github.com/o/r/pull/31")
 	for _, target := range []string{"feat/12-x", "#12", "12", "31", "#31"} {

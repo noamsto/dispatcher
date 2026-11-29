@@ -1,0 +1,27 @@
+direction: down
+
+auto: "@auto refusals\n(non-claude, --host, --ignore-map,\nsecurity, carried sigils)" {class: accent}
+lint: "early spec-lint\n(subshell, cohort)" {class: good}
+match: "crew trial match\n(read-only)" {class: good}
+predraw: "_auto_arm_gates × 2\nmodel/tier/cap/advisor/pace" {class: good}
+gates: "existing gates\non provisional arm 0"
+precheck: "DISPATCH_PRECHECK exit\n(never assigns)"
+assign: "held + trap + crew trial assign\n(lock ≤10s, crypto/rand)" {class: good}
+lock: "dispatch_lock (set after ln -s)"
+row: "dispatch row\n+ trial {id,token,arm,draw}" {class: good}
+commit: "crew trial commit" {class: good}
+cleanup: "_dispatch_cleanup\nrelease → refused++" {class: warn}
+state: "model-route-state.json\nreserved / committed / refused" {shape: cylinder}
+resume: "dispatch resume\nDISPATCH_TRIAL → held --token" {class: good}
+
+auto -> lint -> match
+match -> predraw: "trial matched"
+match -> gates: "no trial: tier class"
+predraw -> gates
+gates -> precheck -> assign: "branch final"
+assign -> lock -> row -> commit
+assign -> cleanup: "exit / INT / TERM before commit" {class: warn}
+assign -> state: reserve {style.animated: true}
+commit -> state: commit {style.animated: true}
+cleanup -> state: release
+resume -> precheck

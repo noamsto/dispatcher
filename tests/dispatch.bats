@@ -94,6 +94,8 @@ EOF
   cat >"$STUB_DIR/wt" <<'EOF'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >>"$STUB_LOG"
+# dispatch runs `wt switch` in its own shell, so the parent is dispatch.
+[ -z "${STUB_WT_KILL:-}" ] || [ "$1" != switch ] || kill -"$STUB_WT_KILL" "$PPID"
 if [ "$1" = switch ]; then
   br="" base=""
   shift
@@ -4595,6 +4597,7 @@ pi-agent-dir) exec "$CREW_REAL" pi-agent-dir ;;
 fleet) exec "$CREW_REAL" "$@" ;;
 spec-lint)
   [ -z "${STUB_SPEC_LINT_OUT:-}" ] || printf '%s\n' "$STUB_SPEC_LINT_OUT" >&2
+  [ -z "${STUB_SPEC_LINT_JSON:-}" ] || printf '%s\n' "$STUB_SPEC_LINT_JSON"
   exit "${STUB_SPEC_LINT_RC:-0}"
   ;;
 esac
@@ -4638,6 +4641,31 @@ EOF
   [ -f "$TEST_REPO/.dispatch-wt/feat-42-lint-me/WORKER_TASK.md" ]
 }
 
+@test "spec-lint: the dispatch row carries the lint summary, the security flag, the sigil and the cohort" {
+  stub_launch_bins
+  _spec_lint_stub
+  STUB_SPEC_LINT_RC=0 STUB_SPEC_LINT_OUT=$'warn runnable: item 1: "x" is not on PATH here\nspec-lint: 0 error(s), 1 warning(s)' \
+    STUB_SPEC_LINT_JSON='{"errors":0,"warnings":1,"spec_paths":2,"findings":[{"level":"warn","check":"runnable","message":"item 1: \"x\" is not on PATH here","host":true,"skips_content":false}]}' \
+    DISPATCH_SPEC="$BATS_TEST_TMPDIR/spec.md" \
+    run --separate-stderr run_dispatch --profile security --crew-id c1 44 "security row"
+  [ "$status" -eq 0 ]
+  jq -e 'select(.kind == "dispatch" and .branch == "feat/44-security-row") |
+    .security_adjacent == true and .model_sigil == "@premium" and .task_profile == "security" and
+    .cohort == "claude/deep/plan=required,spec_clean=true,profile=security,advisor=none" and
+    .spec_lint.spec_paths == 2 and .spec_lint.host_by_category.runnable == 1 and .spec_lint.content_skipped == false' \
+    "$TEST_REPO/.git/crew/events.jsonl"
+}
+
+@test "spec-lint: an explicit model with no spec records no sigil, no lint summary and spec_clean=false" {
+  stub_launch_bins
+  run --separate-stderr run_dispatch trivial haiku --effort low --crew-id c1 45 "explicit row"
+  [ "$status" -eq 0 ]
+  jq -e 'select(.kind == "dispatch" and .branch == "feat/45-explicit-row") |
+    .security_adjacent == false and .model_sigil == null and (has("spec_lint") | not) and
+    (.cohort | endswith("/trivial/plan=required,spec_clean=false,profile=none,advisor=none"))' \
+    "$TEST_REPO/.git/crew/events.jsonl"
+}
+
 @test "spec-lint: exit 1 without a summary line is a lint that could not run, not an error" {
   stub_launch_bins
   _spec_lint_stub
@@ -4663,7 +4691,7 @@ EOF
   DISPATCH_PROFILE=personal DISPATCH_SPEC="$BATS_TEST_TMPDIR/spec.md" \
     run run_dispatch standard sonnet --effort medium --crew-id c1 42 --also-closes 7 --also-closes 8 "lint me"
   [ "$status" -eq 0 ]
-  grep -qE "^spec-lint $BATS_TEST_TMPDIR/spec.md --issue 42 --issue 7 --issue 8\$" "$STUB_LOG"
+  grep -qE "^spec-lint $BATS_TEST_TMPDIR/spec.md --issue 42 --issue 7 --issue 8 --json\$" "$STUB_LOG"
 }
 
 @test "spec-lint: dispatch --host refuses on lint errors before any remote-run" {
@@ -9405,7 +9433,13 @@ issue\ create\ *)
   num="$(cat "$STUB_DIR/gh_mint_num.txt")"
   printf 'https://github.com/o/r/issues/%s\n' "$num"
   ;;
-repo\ view\ *) printf '%s\n' "${STUB_DEFAULT_BRANCH:-main}" ;;
+repo\ view\ *) [ ! -e "$STUB_DIR/gh_repo_view_fail" ] || exit 1; printf '%s\n' "${STUB_DEFAULT_BRANCH:-main}" ;;
+pr\ list\ *) [ ! -e "$STUB_DIR/gh_pr_fail" ] || exit 1; if [ -f "$STUB_DIR/gh_prs.json" ]; then cat "$STUB_DIR/gh_prs.json"; else printf '[]\n'; fi ;;
+api\ *activity*)
+  [ ! -e "$STUB_DIR/gh_activity_fail" ] || exit 1
+  [ ! -f "$STUB_DIR/on_activity.sh" ] || bash "$STUB_DIR/on_activity.sh"
+  [ ! -f "$STUB_DIR/gh_activity.json" ] || cat "$STUB_DIR/gh_activity.json"
+  ;;
 esac
 exit 0
 EOF
@@ -10542,6 +10576,22 @@ assert_claim_refused() { # <evidence-substring>
   run ! grep -q 'new-window' "$STUB_LOG"
 }
 
+# An origin branch holding exactly main, last pushed <hours> ago per the stubbed
+# repository activity API (gh_activity.json); write it after stub_gh_claim.
+stale_origin_branch() { # <branch> [hours=48]
+  local hours="${2:-48}"
+  git -C "$TEST_REPO" push -q origin "main:refs/heads/$1"
+  jq -nc --argjson h "$hours" '[{activity_type:"push", timestamp:(((now|floor) - $h*3600) | todateiso8601)}]' >"$STUB_DIR/gh_activity.json"
+}
+
+origin_has() { # <branch>
+  git --git-dir="$TEST_REPO/origin.git" show-ref --verify --quiet "refs/heads/$1"
+}
+
+claim_override_rows() {
+  jq -c 'select(.kind=="claim-override")' "$TEST_REPO/.git/crew/events.jsonl"
+}
+
 # Spawn a process that looks like the dispatch shell that writes a claim row:
 # its command line names the harness, so the shape bound reads it as a possible
 # claimant. `exec -a` sets argv[0] while bash blocks on a fifo held open by its
@@ -10609,6 +10659,203 @@ ROWS
     printf '%s\n' "${failures[@]}" >&2
     return 1
   fi
+}
+
+@test "claim: an empty, old origin branch is refused with a --reclaim hint" {
+  stub_launch_bins
+  stub_gh_claim dispatched ""
+  stale_origin_branch feat/42-stale
+  DISPATCH_PROFILE=personal run run_dispatch standard sonnet --effort medium --crew-id c1 42 "Do a thing"
+  [[ "$output" == *"no commits beyond main"* ]]
+  [[ "$output" == *"no open PR"* ]]
+  [[ "$output" == *'--reclaim "<reason>"'* ]]
+  assert_claim_refused "origin branch feat/42-stale is empty"
+  origin_has feat/42-stale
+}
+
+@test "claim: --reclaim overrides an empty, old sibling origin branch" {
+  stub_launch_bins
+  stub_gh_claim dispatched ""
+  stale_origin_branch feat/42-stale
+  local main_oid
+  main_oid="$(git -C "$TEST_REPO" rev-parse main)"
+  DISPATCH_PROFILE=personal run run_dispatch standard sonnet --effort medium --crew-id c1 --reclaim "stale since 11-25" 42 "Do a thing"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"--reclaim overrides a stale claim"* ]]
+  grep -q 'issue edit 42 --add-label dispatched' "$STUB_LOG"
+  run ! origin_has feat/42-stale
+  origin_has feat/42-do-a-thing
+  [ "$(claim_override_rows | wc -l)" -eq 1 ]
+  run claim_override_rows
+  [ "$(jq -r '.issue' <<<"$output")" = 42 ]
+  [ "$(jq -r '.reason' <<<"$output")" = "stale since 11-25" ]
+  [ "$(jq -r '.overridden.branch' <<<"$output")" = feat/42-stale ]
+  [ "$(jq -r '.overridden.oid' <<<"$output")" = "$main_oid" ]
+  [ "$(jq -r '.overridden.deleted' <<<"$output")" = true ]
+  [ "$(jq -r '.by' <<<"$output")" = "dispatcher:c1" ]
+}
+
+@test "claim: --reclaim over a same-named empty branch lets the create push its claim" {
+  stub_launch_bins
+  stub_gh_claim dispatched ""
+  stale_origin_branch feat/42-do-a-thing
+  DISPATCH_PROFILE=personal run run_dispatch standard sonnet --effort medium --crew-id c1 --reclaim r 42 "Do a thing"
+  [ "$status" -eq 0 ]
+  [[ "$output" != *"could not push"* ]]
+  run jq -r 'select(.kind=="dispatch") | .pushed_oid' "$TEST_REPO/.git/crew/events.jsonl"
+  [ -n "$output" ]
+  [ "$output" != null ]
+  [ "$(claim_override_rows | wc -l)" -eq 1 ]
+  run claim_override_rows
+  [ "$(jq -r '.overridden.branch' <<<"$output")" = feat/42-do-a-thing ]
+  [ "$(jq -r '.overridden.deleted' <<<"$output")" = true ]
+}
+
+@test "claim: --reclaim still refuses live evidence" {
+  stub_launch_bins
+  local -a failures=()
+  local bus note frag why row_output extra
+  bus="$TEST_REPO/.git/crew/events.jsonl"
+  for note in unique-commit open-pr young unknown-age dispatch-row pr-fail activity-fail default-fail peer; do
+    : >"$STUB_LOG"
+    mkdir -p "$(dirname "$bus")"
+    : >"$bus"
+    rm -f "$STUB_DIR/gh_prs.json" "$STUB_DIR/gh_activity.json" "$STUB_DIR/gh_pr_fail" "$STUB_DIR/gh_activity_fail" "$STUB_DIR/gh_repo_view_fail"
+    git --git-dir="$TEST_REPO/origin.git" update-ref -d refs/heads/feat/42-stale
+    stub_gh_claim dispatched ""
+    case "$note" in
+      unique-commit)
+        stale_origin_branch feat/42-stale
+        extra="$(git -C "$TEST_REPO" commit-tree -p main -m extra 'main^{tree}')"
+        git -C "$TEST_REPO" push -q -f origin "$extra:refs/heads/feat/42-stale"
+        frag="has commits not on main"
+        ;;
+      open-pr)
+        stale_origin_branch feat/42-stale
+        printf '[{"number":7}]' >"$STUB_DIR/gh_prs.json"
+        frag="open PR #7"
+        ;;
+      young)
+        stale_origin_branch feat/42-stale 1
+        frag="under 24h"
+        ;;
+      unknown-age)
+        git -C "$TEST_REPO" push -q origin main:refs/heads/feat/42-stale
+        frag="push age unknown"
+        ;;
+      dispatch-row)
+        stale_origin_branch feat/42-stale
+        seed_claim_row '{"ts":1,"crew_id":"c0","kind":"dispatch","branch":"feat/42-stale"}'
+        frag="dispatch row for feat/42-stale"
+        ;;
+      pr-fail)
+        stale_origin_branch feat/42-stale
+        touch "$STUB_DIR/gh_pr_fail"
+        frag="could not check for an open PR"
+        ;;
+      activity-fail)
+        stale_origin_branch feat/42-stale
+        touch "$STUB_DIR/gh_activity_fail"
+        frag="push age unknown"
+        ;;
+      default-fail)
+        stale_origin_branch feat/42-stale
+        touch "$STUB_DIR/gh_repo_view_fail"
+        frag="could not compare with the default branch"
+        ;;
+      peer)
+        stale_origin_branch feat/42-stale
+        stub_crew_peer_claims
+        export STUB_PEER_OUT="peer halo: dispatch row for feat/42-x"
+        frag="peer halo"
+        ;;
+    esac
+    DISPATCH_PROFILE=personal run run_dispatch standard sonnet --effort medium --crew-id c1 --reclaim r 42 "Do a thing"
+    row_output=$output
+    why=
+    [ "$status" -eq 1 ] || why="status=$status"
+    [[ "$row_output" == *"already claimed"* ]] || why="${why:+$why; }missing [already claimed]"
+    [[ "$row_output" == *"$frag"* ]] || why="${why:+$why; }missing [$frag]"
+    [[ "$row_output" == *"--reclaim overrides only empty origin branches"* ]] || why="${why:+$why; }missing [--reclaim overrides only]"
+    ! grep -q 'add-label' "$STUB_LOG" || why="${why:+$why; }add-label present"
+    ! grep -q 'new-window' "$STUB_LOG" || why="${why:+$why; }new-window present"
+    origin_has feat/42-stale || why="${why:+$why; }stale branch deleted"
+    [ -z "$why" ] || failures+=("$note: $why")
+  done
+  if [ "${#failures[@]}" -gt 0 ]; then
+    printf '%s\n' "${failures[@]}" >&2
+    return 1
+  fi
+}
+
+@test "claim: --reclaim refuses when origin is unreachable" {
+  git -C "$TEST_REPO" remote add origin /nonexistent
+  stub_gh_claim dispatched ""
+  DISPATCH_PROFILE=personal run run_dispatch standard sonnet --effort medium --crew-id c1 --reclaim r 42 "title"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"already claimed"* ]]
+  [[ "$output" == *"origin unreachable"* ]]
+  [[ "$output" == *"--reclaim overrides only"* ]]
+  run ! grep -q 'switch' "$STUB_LOG"
+  run ! grep -q 'new-window' "$STUB_LOG"
+}
+
+@test "claim: --reclaim refuses a branch that moves between the check and the delete" {
+  stub_launch_bins
+  stub_gh_claim dispatched ""
+  stale_origin_branch feat/42-stale
+  local moved
+  moved="$(git -C "$TEST_REPO" commit-tree -p main -m moved 'main^{tree}')"
+  printf 'git -C %q push -q -f origin %q\n' "$TEST_REPO" "$moved:refs/heads/feat/42-stale" >"$STUB_DIR/on_activity.sh"
+  DISPATCH_PROFILE=personal run run_dispatch standard sonnet --effort medium --crew-id c1 --reclaim r 42 "Do a thing"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"could not delete origin branch feat/42-stale"* ]]
+  run ! grep -q 'add-label' "$STUB_LOG"
+  [ "$(git --git-dir="$TEST_REPO/origin.git" rev-parse refs/heads/feat/42-stale)" = "$moved" ]
+  [ -z "$(claim_override_rows)" ]
+}
+
+@test "claim: DISPATCH_RECLAIM_MIN_AGE_S sets the age threshold" {
+  stub_launch_bins
+  stub_gh_claim dispatched ""
+  stale_origin_branch feat/42-stale 3
+  DISPATCH_PROFILE=personal run run_dispatch standard sonnet --effort medium --crew-id c1 --reclaim r 42 "Do a thing"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"under 24h"* ]]
+  origin_has feat/42-stale
+  : >"$STUB_LOG"
+  DISPATCH_RECLAIM_MIN_AGE_S=3600 DISPATCH_PROFILE=personal run run_dispatch standard sonnet --effort medium --crew-id c1 --reclaim r 42 "Do a thing"
+  [ "$status" -eq 0 ]
+  run ! origin_has feat/42-stale
+  [ "$(claim_override_rows | wc -l)" -eq 1 ]
+  reclaim_branch_a
+  git -C "$TEST_REPO" push -q origin main:refs/heads/feat/42-stale
+  : >"$STUB_LOG"
+  : >"$TEST_REPO/.git/crew/events.jsonl"
+  DISPATCH_RECLAIM_MIN_AGE_S=soon DISPATCH_PROFILE=personal run run_dispatch standard sonnet --effort medium --crew-id c1 --reclaim r 42 "Do a thing"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"DISPATCH_RECLAIM_MIN_AGE_S"* ]]
+  [[ "$output" == *"is not a whole number of seconds"* ]]
+  origin_has feat/42-stale
+  run ! grep -q 'add-label' "$STUB_LOG"
+}
+
+@test "claim: --reclaim needs a reason" {
+  stub_launch_bins
+  stub_gh_claim dispatched ""
+  DISPATCH_PROFILE=personal run run_dispatch standard sonnet --effort medium --crew-id c1 --reclaim '' 42 "Do a thing"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"--reclaim needs a reason"* ]]
+  run ! grep -q . "$STUB_LOG"
+}
+
+@test "claim: --reclaim with nothing to override says so and proceeds" {
+  stub_launch_bins
+  stub_gh_claim "" ""
+  DISPATCH_PROFILE=personal run run_dispatch standard sonnet --effort medium --crew-id c1 --reclaim r 42 "Do a thing"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"--reclaim: nothing to override"* ]]
+  [ -z "$(claim_override_rows)" ]
 }
 
 # Reap writes a `reaped` status under the dispatch row's worker id and reclaims
@@ -15991,6 +16238,11 @@ issue\ edit\ *)
     exit 1
   fi
   ;;
+pr\ list\ *) [ ! -e "$STUB_DIR/gh_pr_fail" ] || exit 1; if [ -f "$STUB_DIR/gh_prs.json" ]; then cat "$STUB_DIR/gh_prs.json"; else printf '[]\n'; fi ;;
+api\ *activity*)
+  [ ! -f "$STUB_DIR/on_activity.sh" ] || bash "$STUB_DIR/on_activity.sh"
+  [ ! -f "$STUB_DIR/gh_activity.json" ] || cat "$STUB_DIR/gh_activity.json"
+  ;;
 esac
 exit 0
 EOF
@@ -16112,6 +16364,43 @@ also_closes_log() {
   run ! grep -q 'switch' "$STUB_LOG"
   run ! grep -q 'new-window' "$STUB_LOG"
   [ ! -d "$TEST_REPO/.dispatch-wt" ]
+}
+
+@test "also-closes: --reclaim overrides an extra's empty origin branch" {
+  stub_launch_bins
+  stub_gh_multi
+  printf 'dispatched' >"$STUB_DIR/labels_43"
+  git -C "$TEST_REPO" push -q origin main:refs/heads/feat/43-old
+  jq -nc '[{activity_type:"push", timestamp:(((now|floor) - 48*3600) | todateiso8601)}]' >"$STUB_DIR/gh_activity.json"
+  DISPATCH_PROFILE=personal run run_dispatch standard sonnet --effort medium --crew-id c1 42 --also-closes 43 "title"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"#43"* ]]
+  [[ "$output" == *"is empty"* ]]
+  [[ "$output" == *"--reclaim"* ]]
+  run ! grep -q 'add-label' "$STUB_LOG"
+  : >"$STUB_LOG"
+  DISPATCH_PROFILE=personal run run_dispatch standard sonnet --effort medium --crew-id c1 --reclaim r 42 --also-closes 43 "title"
+  [ "$status" -eq 0 ]
+  run ! origin_has feat/43-old
+  [ "$(claim_override_rows | jq -r '.issue')" = 43 ]
+  grep -q 'issue edit 43 --add-label dispatched' "$STUB_LOG"
+}
+
+@test "also-closes: --reclaim still refuses an extra with live evidence" {
+  stub_launch_bins
+  stub_gh_multi
+  printf 'dispatched' >"$STUB_DIR/labels_43"
+  git -C "$TEST_REPO" push -q origin main:refs/heads/feat/43-old
+  jq -nc '[{activity_type:"push", timestamp:(((now|floor) - 48*3600) | todateiso8601)}]' >"$STUB_DIR/gh_activity.json"
+  seed_claim_row '{"ts":1,"crew_id":"c0","kind":"dispatch","branch":"feat/43-other"}'
+  DISPATCH_PROFILE=personal run run_dispatch standard sonnet --effort medium --crew-id c1 --reclaim r 42 --also-closes 43 "title"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"#43"* ]]
+  [[ "$output" == *"already claimed"* ]]
+  [[ "$output" == *"dispatch row for feat/43-other"* ]]
+  [[ "$output" == *"--reclaim overrides only empty origin branches"* ]]
+  run ! grep -q 'add-label' "$STUB_LOG"
+  origin_has feat/43-old
 }
 
 @test "also-closes: a failed claim rolls back the labels this run added" {
@@ -17986,6 +18275,500 @@ _p4_hop() {
   grep -qF -- 'codex --profile worker -m gpt-5.6-sol ' <(launch_log)
 }
 
+# `dispatch <tier> @auto` on claude, through routing trials. _auto_crew_stub
+# sends `crew trial` to the real crew, against the suite's sandboxed
+# XDG_DATA_HOME; every other subcommand keeps the stub in place.
+_auto_crew_stub() {
+  sed -i '/^case /a trial) exec "$CREW_REAL" "$@" ;;' "$STUB_DIR/crew"
+}
+
+# _auto_trial_state <cohort> <arm0> <arm1> [jq filter] — one active claude
+# standard routing trial, its arm_models the seed class defaults (claude has no
+# catalog: cheap=haiku, standard=sonnet, premium=opus). The filter edits it.
+_auto_trial_state() {
+  mkdir -p "$XDG_DATA_HOME/crew"
+  jq -n --arg c "$1" --arg a0 "$2" --arg a1 "$3" --argjson now "$(date +%s)" '
+    {cheap: "haiku", standard: "sonnet", premium: "opus"} as $seed
+    | {trials: [{id: "t-auto", engine: "claude", tier: "standard", cohort: $c, repo: null,
+        arms: [$a0, $a1], arm_models: {($a0): $seed[$a0], ($a1): $seed[$a1]},
+        per_arm: 20, max_days: 14, started_ts: ($now * 1000), state: "active",
+        committed: [], refused: 0, reserved: [], released: []}], routes: {}, repo_routes: {}}
+    | '"${4:-.}" >"$XDG_DATA_HOME/crew/model-route-state.json"
+  cp "$XDG_DATA_HOME/crew/model-route-state.json" "$BATS_TEST_TMPDIR/route-state.before"
+}
+
+# _auto_state_unchanged — the route-state file is byte-identical to what
+# _auto_trial_state wrote: nothing reserved, committed or refused.
+_auto_state_unchanged() {
+  cmp -s "$BATS_TEST_TMPDIR/route-state.before" "$XDG_DATA_HOME/crew/model-route-state.json"
+}
+
+@test "auto: no matching trial resolves to the tier class" {
+  stub_launch_bins
+  _auto_crew_stub
+  # A trial on another cohort never matches a plan=required dispatch.
+  _auto_trial_state plan=provided cheap premium
+  DISPATCH_PROFILE=personal run --separate-stderr run_dispatch standard @auto --effort medium --crew-id c1 42 "auto none"
+  [ "$status" -eq 0 ]
+  grep -qF -- '--model sonnet --effort medium' <(launch_log)
+  grep -qx -- 'trial match --engine claude --tier standard --dispatch-cohort claude/standard/plan=required,spec_clean=false,profile=none,advisor=none' "$STUB_LOG"
+  task="$TEST_REPO/.dispatch-wt/feat-42-auto-none/WORKER_TASK.md"
+  grep -qx 'model: sonnet' "$task"
+  run ! grep -q '^trial:' "$task"
+  jq -e 'select(.kind == "dispatch" and .branch == "feat/42-auto-none") |
+    .model == "sonnet" and .model_sigil == "@auto" and (has("trial") | not) and
+    .cohort == "claude/standard/plan=required,spec_clean=false,profile=none,advisor=none"' \
+    "$TEST_REPO/.git/crew/events.jsonl"
+  _auto_state_unchanged
+}
+
+@test "auto: refusals before scaffolding" {
+  stub_launch_bins
+  _auto_crew_stub
+  local -a cases=(
+    "--host h1|--host (local only in v1)"
+    "--ignore-map|--ignore-map"
+    "--profile security|--profile security"
+    "--agent codex|--agent codex (routing trials are claude-only)"
+  )
+  local c
+  for c in "${cases[@]}"; do
+    read -ra flags <<<"${c%%|*}"
+    DISPATCH_PROFILE=personal run --separate-stderr run_dispatch standard @auto --effort medium "${flags[@]}" --crew-id c1 42 "auto refused"
+    [ "$status" -eq 1 ]
+    [[ "$stderr" == *"dispatch: @auto is refused "*"${c#*|}"*"; name a model"* ]]
+  done
+  DISPATCH_PROFILE=personal run --separate-stderr run_dispatch standard @auto --effort medium --crew-id c1 ENG-12 42 "auto refused"
+  [ "$status" -eq 1 ]
+  [[ "$stderr" == *"dispatch: @auto is refused with a Linear id beside a GitHub issue (the draw is keyed on one tracker ref); name a model"* ]]
+  DISPATCH_TRIAL='{"token":"r-00000000","branch":"feat/42-auto-refused"}' DISPATCH_PRECHECK=1 \
+    run --separate-stderr run_dispatch standard @auto --effort medium --crew-id c1 42 "auto refused"
+  [ "$status" -eq 1 ]
+  [[ "$stderr" == *"dispatch: @auto is refused with DISPATCH_TRIAL"*"; name a model"* ]]
+  DISPATCH_CLASS_SIGIL=@standard run --separate-stderr run_dispatch standard @auto --effort medium --crew-id c1 42 "auto refused"
+  [ "$status" -eq 1 ]
+  [[ "$stderr" == *"dispatch: @auto is refused with DISPATCH_CLASS_SIGIL"*"; name a model"* ]]
+  assert_no_code_mode_scaffold
+  run ! grep -qE '^(new-window|split-window)|^trial |issue edit' "$STUB_LOG"
+}
+
+@test "auto: either arm failing a gate refuses @auto with nothing reserved" {
+  stub_launch_bins
+  _auto_crew_stub
+  local gate="routing trial t-auto arm"
+  # model_gate: model-resolve's shape check matches the gate's, so only a
+  # resolver answering an effort-suffixed cheap default reaches it.
+  cat >"$BATS_TEST_TMPDIR/resolve-bad-cheap" <<EOF
+#!/usr/bin/env bash
+out=\$("\$BASH" "$MODEL_RESOLVE_BIN" "\$@") || exit
+[ "\$2" != trivial ] || out=\$(jq -c '.default = "claude-haiku-5-high"' <<<"\$out")
+printf '%s\n' "\$out"
+EOF
+  chmod +x "$BATS_TEST_TMPDIR/resolve-bad-cheap"
+  _auto_trial_state plan=required cheap standard '.trials[0].arm_models.cheap = "claude-haiku-5-high"'
+  MODEL_RESOLVE_BIN="$BATS_TEST_TMPDIR/resolve-bad-cheap" run --separate-stderr run_dispatch standard @auto --effort medium --crew-id c1 42 "auto gate"
+  [ "$status" -eq 1 ]
+  [[ "$stderr" == *"dispatch: @auto refused — $gate @cheap (claude-haiku-5-high) fails a gate: model 'claude-haiku-5-high' is an effort-suffixed cursor id"*"; name a model"* ]]
+  _auto_state_unchanged
+  # The tier gate: deep does not admit @cheap.
+  _auto_trial_state plan=required premium cheap '.trials[0].tier = "deep"'
+  run --separate-stderr run_dispatch deep @auto --effort high --crew-id c1 42 "auto gate"
+  [ "$status" -eq 1 ]
+  [[ "$stderr" == *"dispatch: @auto refused — $gate @cheap (haiku) fails a gate: class @cheap (haiku) is not deep's row for --agent claude — deep admits @standard, @premium; expected "*"; name a model"* ]]
+  _auto_state_unchanged
+  # The sonnet cap.
+  _auto_trial_state plan=required cheap standard
+  run --separate-stderr run_dispatch standard @auto --effort xhigh --crew-id c1 42 "auto gate"
+  [ "$status" -eq 1 ]
+  [[ "$stderr" == *"dispatch: @auto refused — $gate @standard (sonnet) fails a gate: claude sonnet at xhigh is refused"*"; name a model"* ]]
+  _auto_state_unchanged
+  # The advisor pair: a haiku advisor pairs with a haiku lead, not a sonnet one.
+  run --separate-stderr run_dispatch standard @auto --effort medium --advisor haiku --crew-id c1 42 "auto gate"
+  [ "$status" -eq 1 ]
+  [[ "$stderr" == *"dispatch: @auto refused — $gate @standard (sonnet) fails a gate: --advisor haiku is not a pairing Claude Code allows for the lead model sonnet; name a model"* ]]
+  _auto_state_unchanged
+  # The pace rung: opus at medium burns more than sonnet.
+  budget_json_at claude 77 345600
+  _auto_trial_state plan=required standard premium
+  pace_escalation=1 run --separate-stderr run_dispatch standard @auto --effort medium --crew-id c1 42 "auto gate"
+  [ "$status" -eq 1 ]
+  [[ "$stderr" == *"dispatch: @auto refused — $gate @premium (opus) fails a gate: claude 7d is at 77%"*"the premium rung (claude premium: @premium → opus) is refused"*"; name a model"* ]]
+  _auto_state_unchanged
+  assert_no_code_mode_scaffold
+  run ! grep -qE '^(new-window|split-window)|issue edit|^trial assign' "$STUB_LOG"
+}
+
+@test "auto: a paused arm (class default moved) falls back to the tier class with a warning" {
+  stub_launch_bins
+  _auto_crew_stub
+  _auto_trial_state plan=required cheap premium '.trials[0].arm_models.premium = "claude-opus-5-4"'
+  DISPATCH_PROFILE=personal run --separate-stderr run_dispatch standard @auto --effort medium --crew-id c1 42 "auto paused"
+  [ "$status" -eq 0 ]
+  [[ "$stderr" == *"dispatch: warning: routing trial t-auto is paused for this dispatch — @premium now names opus, the trial recorded claude-opus-5-4; @auto uses the tier class"* ]]
+  jq -e 'select(.kind == "dispatch" and .branch == "feat/42-auto-paused") | .model == "sonnet" and (has("trial") | not)' \
+    "$TEST_REPO/.git/crew/events.jsonl"
+  _auto_state_unchanged
+}
+
+@test "auto: precheck never assigns" {
+  _auto_crew_stub
+  _auto_trial_state plan=required cheap premium
+  DISPATCH_PRECHECK=1 run --separate-stderr run_dispatch standard @auto --effort medium --crew-id c1 42 "auto precheck"
+  [ "$status" -eq 0 ]
+  [[ "$stderr" != *paused* ]]
+  grep -qx -- 'trial held feat/42-auto-precheck --ref #42' "$STUB_LOG"
+  grep -q '^trial match ' "$STUB_LOG"
+  run ! grep -qE '^trial (assign|commit|release)' "$STUB_LOG"
+  _auto_state_unchanged
+}
+
+@test "auto: bare roles take the tier class" {
+  stub_launch_bins
+  _auto_crew_stub
+  # Arm 0 is premium, so a role following the lead would name opus.
+  _auto_trial_state plan=required premium cheap
+  DISPATCH_PROFILE=personal run --separate-stderr run_dispatch standard @auto --roles plan-critic --effort medium --crew-id c1 42 "auto roles"
+  [ "$status" -eq 0 ]
+  task="$TEST_REPO/.dispatch-wt/feat-42-auto-roles/WORKER_TASK.md"
+  roles="$(sed -n 's/^crew_dir: //p' "$task")/artifacts/feat/42-auto-roles/roles.json"
+  jq -e '."plan-critic".agent == "claude" and ."plan-critic".model == "sonnet"' "$roles"
+  jq -e 'select(.kind == "dispatch" and .branch == "feat/42-auto-roles") | .model == "opus" or .model == "haiku"' \
+    "$TEST_REPO/.git/crew/events.jsonl"
+}
+
+@test "auto: early held refuses an issue branch that holds a committed token" {
+  stub_launch_bins
+  _auto_crew_stub
+  _auto_trial_state plan=provided cheap premium \
+    '.trials[0].state = "stopped" | .trials[0].committed = [{token: "r-0badc0de", branch: "feat/42-auto-held", arm: "cheap", draw: "0.12345", ts: 1}]'
+  DISPATCH_PROFILE=personal run --separate-stderr run_dispatch standard @auto --effort medium --crew-id c1 42 "auto held"
+  [ "$status" -eq 1 ]
+  [[ "$stderr" == *"dispatch: @auto refused — branch feat/42-auto-held or issue #42 already holds routing-trial token r-0badc0de; a branch or issue draws at most once; name a model"* ]]
+  run ! grep -qE 'issue edit|^trial match' "$STUB_LOG"
+  assert_no_code_mode_scaffold
+  _auto_state_unchanged
+}
+
+@test "auto: a retitled re-dispatch of the same issue is refused (the draw is keyed on the issue)" {
+  stub_launch_bins
+  _auto_crew_stub
+  _auto_trial_state plan=required cheap premium
+  (cd "$TEST_REPO" && "$CREW_REAL" trial assign t-auto --token r-00000042 --branch feat/42-old-title --ref '#42' \
+    --dispatch-cohort claude/standard/plan=required,spec_clean=false,profile=none,advisor=none \
+    --arm-models cheap=haiku,premium=opus >/dev/null && "$CREW_REAL" trial release r-00000042)
+  jq -e '.released | length == 1 and .[0].ref == "'"$(git -C "$TEST_REPO" rev-parse --path-format=absolute --git-common-dir)"' #42"' <<<"$(_auto_trial_entry)"
+  cp "$XDG_DATA_HOME/crew/model-route-state.json" "$BATS_TEST_TMPDIR/route-state.before"
+  DISPATCH_PROFILE=personal run --separate-stderr run_dispatch standard @auto --effort medium --crew-id c1 42 "a new title"
+  [ "$status" -eq 1 ]
+  [[ "$stderr" == *"dispatch: @auto refused — branch feat/42-a-new-title or issue #42 already holds routing-trial token r-00000042; a branch or issue draws at most once; name a model"* ]]
+  grep -qx "trial held feat/42-a-new-title --ref #42" "$STUB_LOG"
+  run ! grep -qE 'issue edit|^trial assign' "$STUB_LOG"
+  assert_no_code_mode_scaffold
+  _auto_state_unchanged
+}
+
+@test "auto: a minted issue keys the draw on its number" {
+  stub_launch_bins
+  _spec_lint_stub
+  _auto_crew_stub
+  _auto_trial_state plan=required cheap premium
+  mint_spec
+  cat >"$STUB_DIR/gh" <<'EOF'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >>"$STUB_LOG"
+case "$*" in
+issue\ create\ *) printf 'https://github.com/o/r/issues/77\n' ;;
+repo\ view\ *) printf '%s\n' "${STUB_DEFAULT_BRANCH:-main}" ;;
+esac
+exit 0
+EOF
+  chmod +x "$STUB_DIR/gh"
+  STUB_SPEC_LINT_JSON='{"errors":0,"warnings":0,"spec_paths":1,"findings":[]}' \
+    DISPATCH_PROFILE=personal run --separate-stderr run_dispatch standard @auto --effort medium --crew-id c1 "auto mint"
+  [ "$status" -eq 0 ]
+  grep -qx 'trial held feat/77-auto-mint --ref #77' "$STUB_LOG"
+  grep -q '^trial assign t-auto --token r-[0-9a-f]\{8\} --branch feat/77-auto-mint --ref #77 ' "$STUB_LOG"
+  jq -e '(.committed | length) == 1 and (.committed[0] | .branch == "feat/77-auto-mint" and (.ref | endswith(" #77")))' <<<"$(_auto_trial_entry)"
+}
+
+@test "auto: a Linear id keys the draw on the id" {
+  stub_launch_bins
+  _auto_crew_stub
+  _auto_trial_state plan=required cheap premium
+  DISPATCH_PROFILE=personal run --separate-stderr run_dispatch standard @auto --effort medium --crew-id c1 ENG-12 "linear title"
+  [ "$status" -eq 0 ]
+  grep -qx 'trial held eng-12-linear-title --ref ENG-12' "$STUB_LOG"
+  grep -q '^trial assign t-auto --token r-[0-9a-f]\{8\} --branch eng-12-linear-title --ref ENG-12 ' "$STUB_LOG"
+  jq -e '(.committed | length) == 1 and (.committed[0] | .branch == "eng-12-linear-title" and (.ref | endswith(" ENG-12")))' <<<"$(_auto_trial_entry)"
+}
+
+@test "auto: spec-lint runs before resolution and once" {
+  stub_launch_bins
+  _spec_lint_stub
+  _auto_crew_stub
+  _auto_trial_state spec_clean=true cheap premium
+  STUB_SPEC_LINT_JSON='{"errors":0,"warnings":0,"spec_paths":1,"findings":[]}' \
+    DISPATCH_PROFILE=personal DISPATCH_SPEC="$BATS_TEST_TMPDIR/spec.md" \
+    run --separate-stderr run_dispatch standard @auto --effort medium --crew-id c1 42 "auto lint"
+  [ "$status" -eq 0 ]
+  [ "$(grep -c '^spec-lint ' "$STUB_LOG")" -eq 1 ]
+  [ "$(grep -nE '^spec-lint ' "$STUB_LOG" | cut -d: -f1)" -lt "$(grep -n '^trial match ' "$STUB_LOG" | cut -d: -f1)" ]
+  grep -qx -- 'trial match --engine claude --tier standard --dispatch-cohort claude/standard/plan=required,spec_clean=true,profile=none,advisor=none' "$STUB_LOG"
+  jq -e 'select(.kind == "dispatch" and .branch == "feat/42-auto-lint") |
+    .spec_lint.spec_paths == 1 and .cohort == "claude/standard/plan=required,spec_clean=true,profile=none,advisor=none"' \
+    "$TEST_REPO/.git/crew/events.jsonl"
+  # A lint error still refuses, before any trial lookup.
+  : >"$STUB_LOG"
+  STUB_SPEC_LINT_RC=1 STUB_SPEC_LINT_OUT=$'error structure: no summary\nspec-lint: 1 error(s), 0 warning(s)' \
+    DISPATCH_SPEC="$BATS_TEST_TMPDIR/spec.md" run --separate-stderr run_dispatch standard @auto --effort medium --crew-id c1 43 "auto lint error"
+  [ "$status" -eq 1 ]
+  [[ "$stderr" == *"DISPATCH_SPEC failed spec-lint"* ]]
+  run ! grep -q '^trial match ' "$STUB_LOG"
+}
+
+@test "auto: DISPATCH_TRIAL is honoured only in a precheck with a committed token" {
+  _auto_crew_stub
+  _auto_trial_state plan=required cheap premium \
+    '.trials[0].committed = [{token: "r-0000c0de", branch: "feat/42-carried", arm: "cheap", draw: "0.12345", ts: 1}]'
+  DISPATCH_TRIAL='{"id":"t-auto","token":"r-0000c0de","arm":"cheap","draw":"0.12345","branch":"feat/42-carried"}' \
+    run --separate-stderr run_dispatch standard haiku --effort medium --crew-id c1 42 "carried"
+  [ "$status" -eq 1 ]
+  [[ "$stderr" == *"DISPATCH_TRIAL is carried only by dispatch resume's precheck"* ]]
+  DISPATCH_TRIAL='{"id":"t-auto","token":"r-0000c0de","arm":"cheap","draw":"0.12345","branch":"feat/42-carried"}' DISPATCH_PRECHECK=1 \
+    run --separate-stderr run_dispatch standard haiku --effort medium --crew-id c1 42 "carried"
+  [ "$status" -eq 0 ]
+  local bad
+  for bad in '{"token":"r-0000c0de","branch":"feat/42-other"}' '{"token":"r-ffffffff","branch":"feat/42-carried"}'; do
+    DISPATCH_TRIAL="$bad" DISPATCH_PRECHECK=1 run --separate-stderr run_dispatch standard haiku --effort medium --crew-id c1 42 "carried"
+    [ "$status" -eq 1 ]
+    [[ "$stderr" == *"no committed routing-trial token r-"*" for 'feat/42-"* ]]
+  done
+  for bad in 'not json' '{"token":"","branch":"feat/42-carried"}' '{"branch":"feat/42-carried"}'; do
+    DISPATCH_TRIAL="$bad" DISPATCH_PRECHECK=1 run --separate-stderr run_dispatch standard haiku --effort medium --crew-id c1 42 "carried"
+    [ "$status" -eq 1 ]
+    [[ "$stderr" == *"DISPATCH_TRIAL is not a JSON object with a token and a branch"* ]]
+  done
+  DISPATCH_TRIAL='{"token":"r-0000c0de\u001b[2J","branch":"feat/42-carried"}' DISPATCH_PRECHECK=1 \
+    run --separate-stderr run_dispatch standard haiku --effort medium --crew-id c1 42 "carried"
+  [ "$status" -eq 1 ]
+  [[ "$stderr" == *"dispatch: DISPATCH_TRIAL token is not r-<8 hex digits>"* ]]
+  [[ "$stderr" != *$'\e'* ]]
+  DISPATCH_TRIAL='{"token":"r-0000c0de","branch":"feat/42-carried\u001b[2J"}' DISPATCH_PRECHECK=1 \
+    run --separate-stderr run_dispatch standard haiku --effort medium --crew-id c1 42 "carried"
+  [ "$status" -eq 1 ]
+  [[ "$stderr" == *"dispatch: DISPATCH_TRIAL branch carries a control character"* ]]
+  [[ "$stderr" != *$'\e'* ]]
+  _auto_state_unchanged
+}
+
+# _auto_trial_entry — t-auto's state after the run: committed, reserved,
+# released, refused.
+_auto_trial_entry() {
+  jq -c '.trials[0] | {committed, reserved, released, refused}' "$XDG_DATA_HOME/crew/model-route-state.json"
+}
+
+# _auto_released_only — the run's draw was released: nothing committed or
+# reserved, one refused, and released holds the token dispatch handed assign.
+_auto_released_only() {
+  local tok
+  tok="$(sed -n 's/^trial assign t-auto --token \(r-[0-9a-f]\{8\}\) .*/\1/p' "$STUB_LOG")"
+  [ -n "$tok" ]
+  jq -e --arg tok "$tok" '.committed == [] and .reserved == [] and .refused == 1
+    and (.released | length == 1 and .[0].token == $tok and .[0].branch != "")' <<<"$(_auto_trial_entry)"
+}
+
+@test "auto: an active matching trial resolves to an arm, stamps the row and WORKER_TASK.md, and commits the token" {
+  stub_launch_bins
+  _auto_crew_stub
+  _auto_trial_state plan=provided cheap premium
+  DISPATCH_PROFILE=personal run --separate-stderr run_dispatch standard @auto --plan provided --effort medium --crew-id c1 42 "auto trial"
+  [ "$status" -eq 0 ]
+  row="$(jq -c 'select(.kind == "dispatch" and .branch == "feat/42-auto-trial")' "$TEST_REPO/.git/crew/events.jsonl")"
+  jq -e '.trial.id == "t-auto" and (.trial.token | type == "string" and length > 0)
+    and (.trial.arm | IN("cheap", "premium")) and (.trial.draw | test("^0\\.[0-9]{5}$"))
+    and .model == {cheap: "haiku", premium: "opus"}[.trial.arm] and .model_sigil == "@auto"' <<<"$row"
+  task="$TEST_REPO/.dispatch-wt/feat-42-auto-trial/WORKER_TASK.md"
+  [ "$(sed -n 's/^trial: //p' "$task" | jq -c .)" = "$(jq -c .trial <<<"$row")" ]
+  grep -qF -- "--model $(jq -r .model <<<"$row") --effort medium" <(launch_log)
+  jq -e --argjson row "$row" '.reserved == [] and .released == [] and .refused == 0 and (.committed | length) == 1
+    and (.committed[0] | .token == $row.trial.token and .branch == "feat/42-auto-trial"
+      and .arm == $row.trial.arm and .draw == $row.trial.draw and (.ref | endswith("/.git #42")))' <<<"$(_auto_trial_entry)"
+  [[ "$stderr" == *"dispatch: routing trial t-auto: arm @$(jq -r .trial.arm <<<"$row") (draw $(jq -r .trial.draw <<<"$row"))"* ]]
+}
+
+@test "auto: dispatch-lock contention after the draw releases the reservation under set -u" {
+  stub_launch_bins
+  _auto_crew_stub
+  _auto_trial_state plan=required cheap premium
+  lock="$(lock_path feat/42-auto-locked)"
+  mkdir -p "$(dirname "$lock")"
+  ln -s "$$" "$lock"
+  DISPATCH_PROFILE=personal run --separate-stderr run_dispatch standard @auto --effort medium --crew-id c1 42 "auto locked"
+  [ "$status" -eq 1 ]
+  [[ "$stderr" == *"another dispatch is already scaffolding feat/42-auto-locked"* ]]
+  grep -q '^trial assign t-auto ' "$STUB_LOG"
+  _auto_released_only
+  [ "$(readlink "$lock")" = "$$" ]
+}
+
+# _auto_signal_after_draw <signal> — an @auto dispatch that draws, then takes
+# <signal> at its worktree switch.
+_auto_signal_after_draw() {
+  stub_launch_bins
+  _auto_crew_stub
+  _auto_trial_state plan=required cheap premium
+  # SIGINT ignored at entry (a backgrounded bats job) cannot be trapped; see
+  # signal_mid_lock.
+  STUB_WT_KILL="$1" DISPATCH_PROFILE=personal run --separate-stderr \
+    env --default-signal=INT bash -euo pipefail "$DISPATCH" standard @auto --effort medium --crew-id c1 42 "auto signal"
+}
+
+@test "auto: TERM after the draw releases the reservation" {
+  _auto_signal_after_draw TERM
+  [ "$status" -eq 143 ]
+  grep -q '^trial assign t-auto ' "$STUB_LOG"
+  _auto_released_only
+  run ! compgen -G "$TEST_REPO/.git/crew/dispatch-*.lock"
+  assert_no_bus_row dispatch
+}
+
+@test "auto: INT after the draw releases the reservation" {
+  _auto_signal_after_draw INT
+  [ "$status" -eq 130 ]
+  grep -q '^trial assign t-auto ' "$STUB_LOG"
+  _auto_released_only
+  run ! compgen -G "$TEST_REPO/.git/crew/dispatch-*.lock"
+  assert_no_bus_row dispatch
+}
+
+@test "auto: TERM during crew trial assign releases the reservation" {
+  stub_launch_bins
+  _auto_crew_stub
+  _auto_trial_state plan=required cheap premium
+  # assign reserves for real, then TERMs dispatch before dispatch sees its
+  # output. The stub runs inside dispatch's command substitution: its parent
+  # is that subshell (a fork of dispatch, so the same cmdline) or, when bash
+  # execs the stub there, dispatch itself.
+  mv "$STUB_DIR/crew" "$STUB_DIR/crew-inner"
+  cat >"$STUB_DIR/crew" <<EOF
+#!/usr/bin/env bash
+[ "\${1:-}" = trial ] && [ "\${2:-}" = assign ] || exec "$STUB_DIR/crew-inner" "\$@"
+printf '%s\n' "\$*" >>"$STUB_LOG"
+out="\$("\$CREW_REAL" "\$@")" || exit
+cmdline() { tr '\0' ' ' <"/proc/\$1/cmdline"; }
+target=\$PPID
+grand="\$(ps -o ppid= -p "\$PPID" | tr -d ' ')"
+[ "\$(cmdline "\$grand")" != "\$(cmdline "\$PPID")" ] || target=\$grand
+[[ "\$(cmdline "\$target")" == *"$DISPATCH"* ]] || exit 1
+kill -TERM "\$target"
+printf '%s\n' "\$out"
+EOF
+  chmod +x "$STUB_DIR/crew"
+  DISPATCH_PROFILE=personal run --separate-stderr run_dispatch standard @auto --effort medium --crew-id c1 42 "auto assign term"
+  [ "$status" -eq 143 ]
+  _auto_released_only
+  [ ! -e "$TEST_REPO/.dispatch-wt/feat-42-auto-assign-term" ]
+  assert_no_bus_row dispatch
+}
+
+@test "auto: a garbled route-state falls back to the tier class with a warning" {
+  stub_launch_bins
+  _auto_crew_stub
+  mkdir -p "$XDG_DATA_HOME/crew"
+  printf '{nope' >"$XDG_DATA_HOME/crew/model-route-state.json"
+  DISPATCH_PROFILE=personal run --separate-stderr run_dispatch standard @auto --effort medium --crew-id c1 42 "auto garbled"
+  [ "$status" -eq 0 ]
+  [[ "$stderr" == *"crew: trial: route-state: "* ]]
+  grep -qx 'trial held feat/42-auto-garbled --ref #42' "$STUB_LOG"
+  grep -qF -- '--model sonnet --effort medium' <(launch_log)
+  jq -e 'select(.kind == "dispatch" and .branch == "feat/42-auto-garbled") | .model == "sonnet" and (has("trial") | not)' \
+    "$TEST_REPO/.git/crew/events.jsonl"
+  run ! grep -q '^trial assign' "$STUB_LOG"
+  [ "$(cat "$XDG_DATA_HOME/crew/model-route-state.json")" = '{nope' ]
+}
+
+@test "auto: a valid --advisor passes both arms and reaches the launch and cohort" {
+  stub_launch_bins
+  _auto_crew_stub
+  # opus pairs with both a haiku and a sonnet lead.
+  _auto_trial_state plan=required,advisor=opus cheap standard
+  DISPATCH_PROFILE=personal run --separate-stderr run_dispatch standard @auto --effort medium --advisor opus --crew-id c1 42 "auto advisor"
+  [ "$status" -eq 0 ]
+  row="$(jq -c 'select(.kind == "dispatch" and .branch == "feat/42-auto-advisor")' "$TEST_REPO/.git/crew/events.jsonl")"
+  jq -e '.trial.id == "t-auto" and .model == {cheap: "haiku", standard: "sonnet"}[.trial.arm]
+    and .advisor == "opus" and (.cohort | endswith(",advisor=opus"))' <<<"$row"
+  grep -qF -- "--model $(jq -r .model <<<"$row") --effort medium --advisor opus" <(launch_log)
+  jq -e --argjson row "$row" '.reserved == [] and .refused == 0 and .committed[0].token == $row.trial.token' <<<"$(_auto_trial_entry)"
+}
+
+# _auto_trial_fake — `crew trial` answers from a fake: match finds t-fake (its
+# arm_models the seed ids, so it is not paused), held finds nothing, assign
+# fails on a busy class lock under STUB_TRIAL_BUSY or else draws cheap under the
+# token it was handed, and commit fails.
+_auto_trial_fake() {
+  mv "$STUB_DIR/crew" "$STUB_DIR/crew-inner"
+  cat >"$STUB_DIR/crew" <<EOF
+#!/usr/bin/env bash
+[ "\${1:-}" = trial ] || exec "$STUB_DIR/crew-inner" "\$@"
+printf '%s\n' "\$*" >>"$STUB_LOG"
+case "\$2" in
+match) printf '%s\n' '{"id":"t-fake","arms":["cheap","standard"],"arm_models":{"cheap":"haiku","standard":"sonnet"}}' ;;
+held) exit 1 ;;
+assign)
+  if [ -n "\${STUB_TRIAL_BUSY:-}" ]; then
+    echo 'crew: trial: class lock is busy (/x/class-promote.lock) after 10s; nothing reserved' >&2
+    exit 1
+  fi
+  while [ "\$#" -gt 0 ] && [ "\$1" != --token ]; do shift; done
+  printf '{"id":"t-fake","token":"%s","arm":"cheap","draw":"0.12345"}\n' "\$2"
+  ;;
+commit) exit 1 ;;
+esac
+EOF
+  chmod +x "$STUB_DIR/crew"
+}
+
+@test "auto: a busy class lock refuses naming it, nothing reserved" {
+  stub_launch_bins
+  _auto_trial_fake
+  STUB_TRIAL_BUSY=1 DISPATCH_PROFILE=personal run --separate-stderr run_dispatch standard @auto --effort medium --crew-id c1 42 "auto busy"
+  [ "$status" -eq 1 ]
+  [[ "$stderr" == *"crew: trial: class lock is busy (/x/class-promote.lock) after 10s; nothing reserved"* ]]
+  [[ "$stderr" == *"dispatch: @auto refused — crew trial assign failed; name a model or retry"* ]]
+  [ ! -e "$TEST_REPO/.dispatch-wt/feat-42-auto-busy" ]
+  run ! grep -q '^new-window' "$STUB_LOG"
+  grep -q '^trial assign t-fake --token r-' "$STUB_LOG"
+  run ! grep -q '^trial release' "$STUB_LOG"
+}
+
+@test "auto: commit failure exits without releasing" {
+  stub_launch_bins
+  _auto_trial_fake
+  DISPATCH_PROFILE=personal run --separate-stderr run_dispatch standard @auto --effort medium --crew-id c1 42 "auto commit"
+  [ "$status" -eq 1 ]
+  tok="$(sed -n 's/^trial assign t-fake --token \(r-[0-9a-f]\{8\}\) .*/\1/p' "$STUB_LOG")"
+  [ -n "$tok" ]
+  [[ "$stderr" == *"dispatch: routing-trial commit failed for $tok — the row is written but not evidence; the reservation stays until it expires, so re-dispatch this branch with a named model"* ]]
+  grep -qx "trial commit $tok" "$STUB_LOG"
+  run ! grep -q '^trial release' "$STUB_LOG"
+  jq -e --arg tok "$tok" 'select(.kind == "dispatch" and .branch == "feat/42-auto-commit") | .model == "haiku" and .trial.token == $tok' \
+    "$TEST_REPO/.git/crew/events.jsonl"
+}
+
+@test "auto: a late held refuses a --pr branch that holds a token" {
+  stub_pr_bins auto-late
+  _auto_crew_stub
+  _auto_trial_state plan=provided cheap premium \
+    '.trials[0].state = "stopped" | .trials[0].committed = [{token: "r-0badc0de", branch: "auto-late", arm: "cheap", draw: "0.12345", ts: 1}]'
+  DISPATCH_PROFILE=personal run --separate-stderr run_dispatch standard @auto --effort medium --pr 99 --crew-id c1 "auto late"
+  [ "$status" -eq 1 ]
+  [[ "$stderr" == *"dispatch: @auto refused — branch auto-late already holds routing-trial token r-0badc0de; a branch draws at most once; name a model"* ]]
+  grep -qx 'trial held auto-late' "$STUB_LOG"
+  run ! grep -qE '^trial assign|^new-window' "$STUB_LOG"
+  [ ! -e "$TEST_REPO/.worktrees/auto-late" ]
+  _auto_state_unchanged
+}
+
 # task_profile_settings <json> — the user settings layer, for taskProfiles
 # overrides and additions.
 task_profile_settings() {
@@ -18727,6 +19510,99 @@ assert_no_code_mode_scaffold() {
   grep -q 'capture-pane .*-t %1' "$STUB_LOG"
   # let the 1s watch finish so no process outlives the test
   sleep 3
+}
+
+@test "advisor: --advisor opus on a sonnet lead reaches the launch line, the row and the cohort" {
+  stub_launch_bins
+  run run_dispatch standard sonnet --agent claude --effort medium --no-grid --crew-id c1 --advisor opus 42 "adv"
+  [ "$status" -eq 0 ]
+  line="$(grep -F 'claude --name iris ' <(launch_log))"
+  [[ "$line" == *"--effort medium --advisor opus "* ]]
+  jq -e 'select(.kind == "dispatch") | .advisor == "opus" and (.cohort | endswith(",advisor=opus"))' "$TEST_REPO/.git/crew/events.jsonl"
+}
+
+@test "advisor: without --advisor the launch line and row carry none and the cohort ends advisor=none" {
+  stub_launch_bins
+  run run_dispatch standard sonnet --agent claude --effort medium --no-grid --crew-id c1 42 "adv"
+  [ "$status" -eq 0 ]
+  run ! grep -q -- '--advisor' <(launch_log)
+  jq -e 'select(.kind == "dispatch") | (has("advisor") | not) and (.cohort | endswith(",advisor=none"))' "$TEST_REPO/.git/crew/events.jsonl"
+}
+
+@test "advisor: a deep grid dispatch gives only the lead the advisor" {
+  stub_launch_bins
+  DISPATCH_PROFILE=work run run_dispatch deep opus --agent claude --effort high --crew-id c1 --advisor opus 42 "adv grid"
+  [ "$status" -eq 0 ]
+  [ "$(launch_log | grep -c -- '--advisor opus')" -eq 1 ]
+}
+
+@test "advisor: advisor_pair_refusal follows Claude Code's pairing table" {
+  # shellcheck source=/dev/null
+  . "$BATS_TEST_DIRNAME/../adapters/core/launcher-common.sh"
+  local lead adv want got
+  local -A want_text=([no]="is not a pairing" [below]="ranks below" [unknown]="unknown advisor")
+  while read -r lead adv want; do
+    got="$(advisor_pair_refusal "$lead" "$adv")"
+    case "$want" in
+    ok) [ -z "$got" ] || { echo "$lead + $adv: want allowed, got: $got"; return 1; } ;;
+    *) [[ "$got" == *"${want_text[$want]}"* ]] || { echo "$lead + $adv: want '$want', got: $got"; return 1; } ;;
+    esac
+  done <<'TABLE'
+sonnet opus ok
+sonnet sonnet ok
+sonnet fable ok
+sonnet haiku no
+sonnet claude-opus-5 ok
+sonnet claude-opus-4-7 below
+sonnet claude-fable-5 ok
+sonnet claude-sonnet-5-5-20261001 ok
+sonnet claude-sonnet-5-4 below
+opus opus ok
+opus fable ok
+opus sonnet no
+opus claude-opus-5 ok
+opus claude-opus-5-5x;rm unknown
+opus claude-opus-07 unknown
+opus claude-opus-010 unknown
+opus claude-opus-5-5[1m] unknown
+haiku haiku ok
+haiku claude-opus-4-7 ok
+haiku claude-opus-4-6 below
+haiku claude-sonnet-5 ok
+haiku claude-sonnet-4-9 below
+claude-sonnet-4-5 opus no
+claude-sonnet-5-0 opus no
+claude-sonnet-4-5 fable no
+claude-haiku-4-5 sonnet no
+claude-opus-4-7 opus no
+claude-opus-5 opus ok
+claude-opus-5 fable ok
+claude-opus-5-5[1m] fable no
+claude-fable-5 opus no
+claude-fable-5-1 fable no
+fable fable no
+TABLE
+}
+
+@test "advisor: refused before scaffolding for pi, a below-rank pair, an unknown value and --host" {
+  stub_launch_bins
+  DISPATCH_PROFILE=personal DISPATCH_ENGINES="claude codex cursor pi" \
+    run --separate-stderr run_dispatch standard openrouter/deepseek/deepseek-v4-flash --agent pi --effort medium --no-grid --crew-id c1 --advisor opus "t"
+  [ "$status" -ne 0 ]
+  [[ "$stderr" == *"--advisor is claude-only"* ]]
+  assert_no_code_mode_scaffold
+  run --separate-stderr run_dispatch standard opus --agent claude --effort medium --no-grid --crew-id c1 --advisor sonnet "t"
+  [ "$status" -ne 0 ]
+  [[ "$stderr" == *"--advisor sonnet"* ]]
+  assert_no_code_mode_scaffold
+  run --separate-stderr run_dispatch standard sonnet --agent claude --effort medium --no-grid --crew-id c1 --advisor bogus "t"
+  [ "$status" -ne 0 ]
+  [[ "$stderr" == *"unknown advisor bogus"* ]]
+  assert_no_code_mode_scaffold
+  run --separate-stderr run_dispatch standard sonnet --agent claude --effort medium --no-grid --crew-id c1 --host h1 --advisor opus "t"
+  [ "$status" -ne 0 ]
+  [[ "$stderr" == *"--host cannot combine with --advisor"* ]]
+  assert_no_code_mode_scaffold
 }
 
 # _crew_dash_stub — a tmux-crew-dash on PATH that logs its argv; STUB_DASH_EXIT picks its exit code.

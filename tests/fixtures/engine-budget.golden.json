@@ -1,0 +1,99 @@
+{
+  "schema_version": 1,
+  "fetched_at": "2026-09-26T08:53:20Z",
+  "fetched_epoch": 1790000000,
+  "engines": {
+    "claude": {
+      "source": "oauth_usage",
+      "plan_type": null,
+      "credits_cover": true,
+      "windows": {
+        "5h": { "used_pct": 12.5, "resets_at": 1790010000 },
+        "7d": { "used_pct": 61, "resets_at": 1790400000 },
+        "7d_opus": { "used_pct": 20, "resets_at": 1790500000 },
+        "7d_sonnet": { "used_pct": 33.5, "resets_at": 1790500000 }
+      }
+    },
+    "codex": {
+      "source": "app-server",
+      "credits_cover": true,
+      "plan_type": "team",
+      "windows": {
+        "5h": { "used_pct": 42, "resets_at": 1790009000 },
+        "7d": {
+          "used_pct": 97,
+          "resets_at": 1790300000,
+          "reset_source": "month"
+        }
+      },
+      "limit_reached": {
+        "ordinary_usage_allowed": true,
+        "rate_limit_reached_type": "secondary",
+        "spend_control_reached": false,
+        "credits_unlimited": false,
+        "credits_balance": "12.34",
+        "individual_remaining_percent": 40,
+        "individual_resets_at": 1790300000
+      }
+    },
+    "cursor": {
+      "source": "usage_summary",
+      "plan_type": "enterprise",
+      "credits_cover": true,
+      "unlimited": false,
+      "windows": {
+        "month": {
+          "used_pct": 100,
+          "starts_at": 1788000000,
+          "resets_at": 1790592000
+        }
+      },
+      "limit_reached": {
+        "reason": "plan usage at 100%",
+        "resets_at": 1790592000
+      },
+      "spend": { "used_usd": 120, "limit_usd": 120 }
+    },
+    "pi": {
+      "source": "openrouter_key",
+      "spend_usd": 100,
+      "target_usd": 50,
+      "target_source": "config",
+      "elapsed_pct": 30,
+      "projected_month_end_usd": 333.33,
+      "key_limit_usd": 100,
+      "key_limit_remaining_usd": 0,
+      "limit_reset": "monthly",
+      "limit_reached": {
+        "reason": "OpenRouter key credit limit reached ($100 limit, 0 remaining)"
+      },
+      "starts_at": 1788220800,
+      "resets_at": 1790812800,
+      "windows": {
+        "month": {
+          "used_pct": 200,
+          "starts_at": 1788220800,
+          "resets_at": 1790812800
+        }
+      },
+      "anthropic": {
+        "balance_usd": 200,
+        "spent_usd": 150.5,
+        "spend_source": "cost_report",
+        "remaining_usd": 49.5,
+        "used_pct": 75.3,
+        "starts_at": 1788000000,
+        "resets_at": 1789000000,
+        "expired": true
+      },
+      "gemini": {
+        "target_usd": 20,
+        "spent_usd": 3.5,
+        "remaining_usd": 16.5,
+        "used_pct": 17.5,
+        "starts_at": 1788220800,
+        "resets_at": 1790812800
+      }
+    }
+  }
+}

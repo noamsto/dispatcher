@@ -43,6 +43,7 @@ EOF
 printf '%s\n' "$*" >>"$STUB_LOG"
 [ -z "${DISPATCH_CHROME_SELF:-}" ] || printf 'DISPATCH_CHROME_SELF=%s\n' "$DISPATCH_CHROME_SELF" >>"$STUB_LOG"
 [ -z "${DISPATCH_CLASS_SIGIL:-}" ] || printf 'DISPATCH_CLASS_SIGIL=%s\n' "$DISPATCH_CLASS_SIGIL" >>"$STUB_LOG"
+[ -z "${DISPATCH_TRIAL:-}" ] || printf 'DISPATCH_TRIAL=%s\n' "$DISPATCH_TRIAL" >>"$STUB_LOG"
 [ -n "${DISPATCH_PRECHECK:-}" ] || exit 0
 [ -z "${CREW_WORKER_ID:-}" ] || printf 'PRECHECK_CREW_WORKER_ID=%s\n' "$CREW_WORKER_ID" >>"$STUB_LOG"
 [ -z "${STUB_PRECHECK_FAIL:-}" ] || {
@@ -1182,6 +1183,71 @@ EOF
   [[ "$output" == *"ultra is codex-only"* ]]
   run grep -c send-keys "$STUB_LOG"
   [ "$status" -ne 0 ]
+}
+
+@test "resume carries the trial header to the precheck with the branch" {
+  setup_worker_wt
+  stub_tmux_with_pane_at_wt '@4' '%8' iris
+  sed -i '/^engine: /a trial: {"id":"t-1","token":"r-abc","arm":"cheap","draw":"0.41723"}' "$WT/WORKER_TASK.md"
+  cd "$WT"
+  run run_resume
+  [ "$status" -eq 0 ]
+  trial="$(sed -n 's/^DISPATCH_TRIAL=//p' "$STUB_LOG")"
+  [ "$(jq -r .token <<<"$trial")" = r-abc ]
+  [ "$(jq -r .branch <<<"$trial")" = "$(git branch --show-current)" ]
+}
+
+@test "resume without a trial header passes no DISPATCH_TRIAL" {
+  setup_worker_wt
+  stub_tmux_with_pane_at_wt '@4' '%8' iris
+  cd "$WT"
+  run run_resume
+  [ "$status" -eq 0 ]
+  grep -q 'resume precheck' "$STUB_LOG"
+  run ! grep -q '^DISPATCH_TRIAL=' "$STUB_LOG"
+}
+
+@test "resume reads the trial header only above the blank line, never from the task body" {
+  setup_worker_wt
+  stub_tmux_with_pane_at_wt '@4' '%8' iris
+  printf 'trial: x\n' >>"$WT/WORKER_TASK.md"
+  cd "$WT"
+  run run_resume
+  [ "$status" -eq 0 ]
+  grep -q 'resume precheck' "$STUB_LOG"
+  run ! grep -q '^DISPATCH_TRIAL=' "$STUB_LOG"
+}
+
+@test "resume refuses a trial header that is not JSON" {
+  setup_worker_wt
+  stub_tmux_with_pane_at_wt '@4' '%8' iris
+  sed -i '/^engine: /a trial: not-json' "$WT/WORKER_TASK.md"
+  cd "$WT"
+  run run_resume
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"the trial: header in WORKER_TASK.md is not JSON"* ]]
+  run ! grep -q 'resume precheck' "$STUB_LOG"
+}
+
+@test "resume refuses --model @auto" {
+  setup_worker_wt
+  stub_tmux_with_pane_at_wt '@4' '%8' iris
+  cd "$WT"
+  run run_resume --model @auto
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"@auto resolves only as dispatch's positional model"* ]]
+  run ! grep -q 'resume precheck' "$STUB_LOG"
+}
+
+@test "resume keeps the trial: header line" {
+  setup_worker_wt
+  stub_tmux_with_pane_at_wt '@4' '%8' iris
+  line='trial: {"id":"t-1","token":"r-abc","arm":"cheap","draw":"0.41723"}'
+  sed -i "/^engine: /a $line" "$WT/WORKER_TASK.md"
+  cd "$WT"
+  run run_resume
+  [ "$status" -eq 0 ]
+  grep -qxF "$line" "$WT/WORKER_TASK.md"
 }
 
 @test "refuses an mcp profile on a non-claude engine" {
@@ -4121,6 +4187,74 @@ _cm_wait_post() {
   [ "$(grep -c '^code_mode: true$' "$WT/WORKER_TASK.md")" -eq 1 ]
   [ "$(sed -n '/^$/q;/^code_mode:/p' "$WT/WORKER_TASK.md")" = "" ]
   tail -n 1 "$WT/WORKER_TASK.md" | grep -qx 'code_mode: true'
+}
+
+# The resume reads the advisor from the newest dispatch row, never the header.
+_advisor_dispatch_row() { # <advisor>
+  mkdir -p "$TEST_REPO/.git/crew"
+  jq -nc --arg a "$1" '{ts: 1, crew_id: "c1", kind: "dispatch", branch: "feat/7-a-thing", name: "iris", session: "s1-99", advisor: $a}' \
+    >>"$TEST_REPO/.git/crew/events.jsonl"
+}
+
+@test "advisor: claude resume relaunches with the recorded advisor and records it on the resume row" {
+  setup_worker_wt
+  stub_tmux_with_pane_at_wt '@4' '%8' iris
+  _advisor_dispatch_row opus
+  cd "$WT"
+  run run_resume
+  [ "$status" -eq 0 ]
+  line="$(grep -F 'claude --continue' <(launch_log))"
+  [[ "$line" == *"--effort medium --advisor opus "* ]]
+  [ "$(jq -r 'select(.kind == "resume") | .advisor' "$TEST_REPO/.git/crew/events.jsonl" | tail -1)" = opus ]
+}
+
+@test "advisor: resume drops the advisor when the escalated model no longer pairs" {
+  setup_worker_wt
+  stub_tmux_with_pane_at_wt '@4' '%8' iris
+  _advisor_dispatch_row sonnet
+  cd "$WT"
+  run --separate-stderr run_resume --model opus
+  [ "$status" -eq 0 ]
+  [[ "$stderr" == *"dropping --advisor 'sonnet'"* ]]
+  grep -qF 'claude --continue' <(launch_log)
+  run ! grep -q -- '--advisor' <(launch_log)
+  [ "$(jq -r 'select(.kind == "resume") | has("advisor")' "$TEST_REPO/.git/crew/events.jsonl" | tail -1)" = false ]
+}
+
+@test "advisor: --agent codex resume carries no advisor" {
+  setup_worker_wt
+  stub_tmux_with_pane_at_wt '@4' '%8' iris
+  _advisor_dispatch_row opus
+  cd "$WT"
+  DISPATCH_PROFILE=work run --separate-stderr run_resume --agent codex
+  [ "$status" -eq 0 ]
+  [[ "$stderr" == *"dropping --advisor 'opus' — the lead now runs codex"* ]]
+  grep -qF -- "--profile worker -m " <(launch_log)
+  run ! grep -q -- '--advisor' <(launch_log)
+  [ "$(jq -r 'select(.kind == "resume") | has("advisor")' "$TEST_REPO/.git/crew/events.jsonl" | tail -1)" = false ]
+}
+
+@test "advisor: a bus advisor with escape bytes is refused and never reaches the launch line" {
+  setup_worker_wt
+  stub_tmux_with_pane_at_wt '@4' '%8' iris
+  _advisor_dispatch_row $'opus\e[31m;touch /tmp/x'
+  cd "$WT"
+  run --separate-stderr run_resume
+  [ "$status" -ne 0 ]
+  [[ "$stderr" == *"advisor"*"is not a plain word"* ]]
+  run ! grep -qF 'claude --continue' <(launch_log)
+}
+
+@test "advisor: a bus advisor with a trailing suffix is dropped, not relaunched" {
+  setup_worker_wt
+  stub_tmux_with_pane_at_wt '@4' '%8' iris
+  _advisor_dispatch_row 'claude-opus-5-5[1m]'
+  cd "$WT"
+  run --separate-stderr run_resume
+  [ "$status" -eq 0 ]
+  [[ "$stderr" == *"dropping --advisor"* ]]
+  grep -qF 'claude --continue' <(launch_log)
+  run ! grep -q -- '--advisor' <(launch_log)
 }
 
 # _line_of <fixed string> — the first $STUB_LOG line number holding it.

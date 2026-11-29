@@ -146,4 +146,11 @@
                    elif ($s == "refused" or $s == "off") then {}
                    else {code_mode: "unknown"} end)
            end)
+        # Cohort features, each only when the dispatch row has it: a stored run
+        # from before they were recorded folds with the keys absent.
+        + ([ ["plan","task_profile","security_adjacent","model_sigil","spec_lint","cohort","trial","route","advisor"][] as $k
+             | select($d | has($k)) | {($k): $d[$k]} ] | add // {})
+        # Burn is class weight x wall clock from bus rows; it never sees token
+        # usage, so an advisor's consumption is not in it.
+        + (if $d | has("advisor") then {advisor_burn: "unmeasured"} else {} end)
   ]

@@ -26,7 +26,7 @@ func (o Options) passProbes(ctx context.Context, common string, windows func() m
 }
 
 type frame struct {
-	b     board
+	b     tree
 	slots slotState
 	live  int64
 }
@@ -116,7 +116,7 @@ func buildFrame(ctx context.Context, o Options, paths bus.Paths, cdir, crew stri
 	if withBudget {
 		lg.budget = o.disc.fleetBudget(ctx, at, o.Budget)
 	}
-	b, slots := buildBoard(ps, holds, queued, loadSlots(filepath.Join(cdir, fileSlots)), lg)
+	b, slots := buildTree(ps, holds, queued, loadSlots(filepath.Join(cdir, fileSlots)), lg, now)
 	return frame{b: b, slots: slots, live: live}, nil
 }
 
@@ -157,20 +157,20 @@ func (o Options) sourcePlanets(ctx context.Context, src source, crew string, now
 }
 
 // pass is `_rr_pass <crew> <cdir> <no_open> [role_rows]`: one render. Draw the
-// board at aspect when its svg changed, publish when written or when the
+// tree when its svg changed, publish when written or when the
 // recorded pane is not the one last published to, and return the live count.
 //
 // The reads that build the picture are fallible and return before anything is
 // written, so a malformed bus can never replace a good diagram. A refused `put`
 // stops the publish and still returns the count, because an error here would
 // freeze the daemon's quiet window.
-func pass(ctx context.Context, o Options, paths bus.Paths, cdir, crew string, noOpen bool, aspect float64, roleRows []string) (int64, error) {
+func pass(ctx context.Context, o Options, paths bus.Paths, cdir, crew string, noOpen bool, roleRows []string) (int64, error) {
 	fr, err := buildFrame(ctx, o, paths, cdir, crew, roleRows, true)
 	if err != nil {
 		return 0, err
 	}
 	live := fr.live
-	svg := renderBoardSVG(fr.b, layoutBoard(fr.b, aspect), headerInfo{crew: crew, strip: stripText(fr.b.counts)}, selection{})
+	svg := renderTreeSVG(fr.b, layoutTree(fr.b), headerInfo{crew: crew, strip: stripText(fr.b.counts)}, selection{})
 
 	t := target(paths.Common, crew, o.RosterDir, o.Clock.Now)
 	pane := record(cdir, filePane)
@@ -213,28 +213,6 @@ func dropLegacyLegend(diagram string) {
 	}
 }
 
-// viewer is the size of the carousel pane beside the recorded dispatcher pane;
-// ok is false when no pane is recorded or tmux cannot say.
-func (o Options) viewer(ctx context.Context, cdir string) (cols, rows int, ok bool) {
-	pane := record(cdir, filePane)
-	if !paneIDRe.MatchString(pane) {
-		return 0, 0, false
-	}
-	return o.Probes.ViewerSize(ctx, pane)
-}
-
-// defaultAspect is the board's shape when the viewer's size is unknown.
-const defaultAspect = 16.0 / 10
-
-// paneAspect is the pixel aspect of a cols x rows pane, a cell being taken as
-// twice as tall as it is wide.
-func paneAspect(cols, rows int, ok bool) float64 {
-	if !ok || cols <= 0 || rows <= 0 {
-		return defaultAspect
-	}
-	return float64(cols) / float64(2*rows)
-}
-
 // busSize is the loop's `rr_size=0; [ ! -f "$log" ] || rr_size=$(wc -c <"$log")`:
 // a bus that does not exist yet is a zero, not a missing signature part.
 func busSize(paths bus.Paths, crew string) int64 {
@@ -249,14 +227,13 @@ func busSize(paths bus.Paths, crew string) int64 {
 	return st.Size()
 }
 
-// loopSig is `rr_newsig="$rr_size|$(cat pane)|$rr_roles"` plus the board's
-// aspect: the bus's size, the recorded pane, the role rows and the viewer's
-// shape. A part of the diagram the bus never mentions — a role pane that
-// started, a dispatcher pane that moved, a resized viewer — changes it on its
+// loopSig is `rr_newsig="$rr_size|$(cat pane)|$rr_roles"`: the bus's size, the
+// recorded pane and the role rows. A part of the diagram the bus never mentions
+// — a role pane that started, a dispatcher pane that moved — changes it on its
 // own, and the size catches everything the bus can say. Repos joined besides
 // this one add their parts through joinedSig.
-func loopSig(size int64, cdir string, roleRows []string, aspect float64) string {
-	return fmt.Sprintf("%d|%s|%s|%g", size, record(cdir, filePane), joinRows(roleRows), aspect)
+func loopSig(size int64, cdir string, roleRows []string) string {
+	return fmt.Sprintf("%d|%s|%s", size, record(cdir, filePane), joinRows(roleRows))
 }
 
 func joinRows(rows []string) string {

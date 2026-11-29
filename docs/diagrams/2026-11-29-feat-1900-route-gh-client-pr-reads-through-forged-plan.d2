@@ -1,0 +1,11 @@
+direction: right
+callers: "crew callers"
+seam: "gh.Exec.Run\n(prRead + lookPath forged)" { style.bold: true }
+forged: "forged pr view|list\n(shared 30s cache)" { style.bold: true }
+gh: "gh binary"
+callers -> seam: Run
+seam -> forged: "pr view|list, forged on PATH\n+ --max-age 0 unless gh.Cached(ctx)" { style.bold: true }
+seam -> gh: "writes, api, issue,\nCombined, forged absent"
+forged -> gh: "unsupported/daemon down:\nexec fallback" { style.stroke-dash: 3 }
+cached: "gh.Cached(ctx): fleet, rate sweep\n(display only)" { style.bold: true }
+cached -> seam
