@@ -380,3 +380,41 @@ func TestTrialRefIgnoresOriginCase(t *testing.T) {
 		t.Errorf("status --json = %q (%v), want one committed ref acme/widget #5", out, err)
 	}
 }
+
+// TestTrialStatusCountsEachSettlement pins the per-arm counts of a running, a
+// merged, a failed and a superseded committed run against the ratings store.
+func TestTrialStatusCountsEachSettlement(t *testing.T) {
+	e, _, _ := classRepo(t)
+	t.Setenv("CREW_WORKER_ID", "")
+	seedTrialState(t)
+	routesPath, _ := trialStatePaths(t)
+	committed := `[{"token":"r-00000001","branch":"a","arm":"cheap","draw":"0.12345","ts":1},` +
+		`{"token":"r-00000002","branch":"b","arm":"cheap","draw":"0.12345","ts":1},` +
+		`{"token":"r-00000003","branch":"c","arm":"cheap","draw":"0.12345","ts":1},` +
+		`{"token":"r-00000004","branch":"d","arm":"cheap","draw":"0.12345","ts":1}]`
+	state, err := os.ReadFile(routesPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	withCommitted := strings.Replace(string(state), `"committed":[]`, `"committed":`+committed, 1)
+	if err := os.WriteFile(routesPath, []byte(withCommitted), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	store := `{"run_id":"a","engine":"claude","tier":"standard","owns_pr":true,"pr_state":"MERGED","terminal_state":"done","trial":{"token":"r-00000001"}}` + "\n" +
+		`{"run_id":"b","engine":"claude","tier":"standard","owns_pr":false,"terminal_state":"failed","trial":{"token":"r-00000002"}}` + "\n" +
+		`{"run_id":"c","engine":"claude","tier":"standard","owns_pr":false,"terminal_state":"done","window_end_ms":5,"trial":{"token":"r-00000003"}}` + "\n"
+	storePath := filepath.Join(os.Getenv("XDG_DATA_HOME"), "crew", "ratings.jsonl")
+	if err := os.WriteFile(storePath, []byte(store), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	code, out, errs := crewRun(t, e, "trial", "status", "t-1")
+	for _, want := range []string{
+		"cheap haiku: committed 4, settled 3, merged 1, superseded 1\n",
+		"standard sonnet: committed 0, settled 0, merged 0, superseded 0\n",
+	} {
+		if code != 0 || errs != "" || !strings.Contains(out, want) {
+			t.Errorf("status text = %d %q %q, want line %q", code, out, errs, want)
+		}
+	}
+}

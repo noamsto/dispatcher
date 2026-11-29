@@ -153,3 +153,27 @@ func TestClassCheckSkippedOnAnUnreadableStore(t *testing.T) {
 		t.Errorf("calls %d, stderr %q", len(rec.calls), errb.String())
 	}
 }
+
+func TestTrialReportAppendsAfterTheClassReport(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "ratings.jsonl")
+	if err := os.WriteFile(path, []byte(rowA+"\n"+rowB+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	run := func(o Options) string {
+		t.Helper()
+		var out, errb bytes.Buffer
+		o.StorePath, o.Git = path, fakeGit("https://github.com/acme/widgets.git", "/repo")
+		if code := Run(Request{Report: true}, bus.Paths{}, "/repo", &out, &errb, o); code != 0 {
+			t.Fatalf("exit %d, stderr: %s", code, errb.String())
+		}
+		return out.String()
+	}
+	plain := run(Options{})
+	withTrials := run(Options{TrialReport: func([]any) []string { return []string{"Routing trials:", "  t-1 claude standard"} }})
+	if want := strings.TrimSuffix(plain, "\n") + "\n\nRouting trials:\n  t-1 claude standard\n"; withTrials != want {
+		t.Errorf("report =\n%q\nwant\n%q", withTrials, want)
+	}
+	if empty := run(Options{TrialReport: func([]any) []string { return nil }}); empty != plain {
+		t.Errorf("an empty TrialReport changed the report:\n%q\nwant\n%q", empty, plain)
+	}
+}

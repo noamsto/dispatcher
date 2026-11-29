@@ -62,6 +62,7 @@ import (
 	"github.com/noamsto/dispatcher/crew/internal/rolewatch"
 	"github.com/noamsto/dispatcher/crew/internal/roster"
 	"github.com/noamsto/dispatcher/crew/internal/rosterrender"
+	"github.com/noamsto/dispatcher/crew/internal/routes"
 	"github.com/noamsto/dispatcher/crew/internal/sender"
 	"github.com/noamsto/dispatcher/crew/internal/sessions"
 	"github.com/noamsto/dispatcher/crew/internal/speclint"
@@ -1307,6 +1308,9 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, e env) in
 			ClassCheck: func(rows []any, w io.Writer) { ratingsCheck(rows, classEnv(ctx, e, cwd, paths), w) },
 			ClassReport: func(rows []any) []string {
 				return classes.ReportLines(rows, classEnv(ctx, e, cwd, paths))
+			},
+			TrialReport: func(rows []any) []string {
+				return routes.ReportLines(rows, classEnv(ctx, e, cwd, paths))
 			},
 		})
 	}
