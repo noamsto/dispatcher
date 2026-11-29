@@ -316,12 +316,32 @@ SH
 @test "forged: an event with an unchanged fingerprint does not emit" {
   seed
   unset PR_WATCH_CLOCK
-  stub_forged 'echo "{}"; exec sleep 30'
+  stub_forged '[ "$(wc -l <"$BATS_TEST_TMPDIR/forged.log")" -gt 1 ] || echo "{}"; exec sleep 30'
   run --separate-stderr run_pr_watch 42 --repo o/r --timeout 2 --interval 1
   [ "$status" -eq 0 ]
   [ -z "$output" ]
   [[ "$stderr" == *"park ended"* ]]
   [ "$(forged_calls)" -ge 1 ]
+  [ "$(forged_calls)" -le 5 ]
+}
+
+@test "forged: SIGTERM mid-park exits promptly and leaves no forged child" {
+  seed
+  unset PR_WATCH_CLOCK
+  stub_forged 'echo $$ >"$BATS_TEST_TMPDIR/forged.pid"; exec sleep 46'
+  export BATS_TEST_TMPDIR
+  bash -euo pipefail "$PR_WATCH" 42 --repo o/r --timeout 60 --interval 30 >/dev/null 2>&1 &
+  w=$!
+  for _ in 1 2 3 4 5 6 7 8 9 10; do
+    [ -s "$BATS_TEST_TMPDIR/forged.pid" ] && break
+    sleep 0.5
+  done
+  kill "$w"
+  t0=$SECONDS
+  wait "$w" || true
+  [ $((SECONDS - t0)) -lt 5 ]
+  run pgrep -f "[s]leep 46"
+  [ "$status" -ne 0 ]
 }
 
 @test "forged: a stream that exits at once falls back to sleeping, not a tight loop" {

@@ -213,7 +213,6 @@ _pw_reap() {
   [ -z "$_pw_fdir" ] || rm -rf -- "$_pw_fdir"
 }
 trap _pw_reap EXIT
-trap 'exit 143' INT TERM
 _pw_wait() {
   if [ -n "${PR_WATCH_CLOCK:-}" ] || ! command -v forged >/dev/null 2>&1; then
     _pw_sleep "$1"
@@ -227,13 +226,16 @@ _pw_wait() {
   mkfifo "$_pw_fdir/ev"
   timeout "$1" forged watch -R "$repo" --pr "$pr" >"$_pw_fdir/ev" 2>/dev/null &
   _pw_fpid=$!
-  ! read -r -t "$1" _ <"$_pw_fdir/ev" || got=1
+  local rrc=0
+  read -r -t "$1" _ <"$_pw_fdir/ev" || rrc=$?
+  [ "$rrc" -ne 0 ] || got=1
   kill "$_pw_fpid" 2>/dev/null || true
   wait "$_pw_fpid" || rc=$?
   _pw_fpid=""
   rm -rf -- "$_pw_fdir"
   _pw_fdir=""
   [ "$got" -eq 0 ] || return 0
+  [ "$rrc" -le 128 ] || return 0
   [ "$rc" -ne 124 ] || return 0
   rest=$(($1 - (SECONDS - began)))
   [ "$rest" -le 0 ] || _pw_sleep "$rest"
