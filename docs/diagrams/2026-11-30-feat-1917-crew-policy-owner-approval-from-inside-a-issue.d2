@@ -1,0 +1,24 @@
+direction: right
+
+owner: Owner {shape: person}
+session: Dispatcher session {
+  agent: agent shell\n(CREW_ID set)
+}
+term: Owner's own terminal
+
+set: "crew policy set <name> '<text>'\n(policy.Run \"set\")"
+guard: "OwnerRefusal\n(env markers, stdin TTY, crew pane)" {shape: diamond}
+write: "policy.Write\n<state>/crew/policy/<sha>/<name>.json"
+load: "policy.Load / List\n(show, list --brief, merge --policy)"
+handoff: "dispatcher.sh handoff prompt\n(list --brief)"
+
+owner -> session: "start a night shift"
+session.agent -> set: "refused" {style.stroke-dash: 4; style.stroke: "#c0392b"}
+owner -> term: "leave session,\npaste long command" {style.stroke: "#c0392b"}
+term -> set
+set -> guard
+guard -> write: pass
+write -> load
+load -> handoff
+
+gap: "missing: a way for the agent to type the text\nwhile only the owner can activate it" {shape: text; style.font-color: "#c0392b"}
