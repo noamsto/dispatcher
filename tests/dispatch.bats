@@ -18322,6 +18322,140 @@ _auto_state_unchanged() {
   _auto_state_unchanged
 }
 
+# _auto_route_state <jq filter> — a state whose only trial is on another
+# cohort, plus routes the filter adds. The dispatch cohort is plan=required,
+# spec_clean=false, profile=none, advisor=none.
+_auto_route_state() {
+  _auto_trial_state plan=provided cheap premium "$1"
+}
+
+@test "auto: a global route picks the class when no trial matches" {
+  stub_launch_bins
+  _auto_crew_stub
+  _auto_route_state '.routes = {
+    "claude/standard/plan=required,spec_clean=false": {default: "cheap", suspended: null},
+    "claude/standard/plan=required": {default: "premium", suspended: null},
+    "claude/standard/plan=provided": {default: "premium", suspended: null}}'
+  DISPATCH_PROFILE=personal run --separate-stderr run_dispatch standard @auto --effort medium --crew-id c1 42 "auto route"
+  [ "$status" -eq 0 ]
+  grep -qF -- '--model haiku --effort medium' <(launch_log)
+  jq -e 'select(.kind == "dispatch" and .branch == "feat/42-auto-route") |
+    .model == "haiku" and .model_sigil == "@auto" and (has("trial") | not) and
+    .route == {rule: "claude/standard/plan=required,spec_clean=false", source: "route"}' \
+    "$TEST_REPO/.git/crew/events.jsonl"
+  _auto_state_unchanged
+}
+
+@test "auto: the tier class row carries route source tier with no rule" {
+  stub_launch_bins
+  _auto_crew_stub
+  _auto_route_state '.'
+  DISPATCH_PROFILE=personal run --separate-stderr run_dispatch standard @auto --effort medium --crew-id c1 42 "auto tier"
+  [ "$status" -eq 0 ]
+  jq -e 'select(.kind == "dispatch" and .branch == "feat/42-auto-tier") | .model == "sonnet" and .route == {rule: null, source: "tier"}' \
+    "$TEST_REPO/.git/crew/events.jsonl"
+}
+
+@test "auto: a repo route beats a more specific global route" {
+  stub_launch_bins
+  _auto_crew_stub
+  git -C "$TEST_REPO" config "url.$TEST_REPO/origin.git".insteadOf "https://github.com/acme/widgets.git"
+  git -C "$TEST_REPO" remote set-url origin "https://github.com/acme/widgets.git"
+  seed_git_baseline
+  _auto_route_state '.routes = {"claude/standard/plan=required,spec_clean=false": {default: "premium", suspended: null}}
+    | .repo_routes = {"acme/widgets": {"claude/standard/plan=required": {default: "cheap", suspended: null}},
+        "acme/other": {"claude/standard/plan=required": {default: "premium", suspended: null}}}'
+  DISPATCH_PROFILE=personal run --separate-stderr run_dispatch standard @auto --effort medium --crew-id c1 42 "auto repo route"
+  [ "$status" -eq 0 ]
+  jq -e 'select(.kind == "dispatch" and .branch == "feat/42-auto-repo-route") |
+    .model == "haiku" and .route == {rule: "claude/standard/plan=required", source: "route"}' \
+    "$TEST_REPO/.git/crew/events.jsonl"
+}
+
+@test "auto: a suspended route is ignored" {
+  stub_launch_bins
+  _auto_crew_stub
+  _auto_route_state '.routes = {"claude/standard/plan=required": {default: "cheap", suspended: {ts: 1, why: "drift"}}}'
+  DISPATCH_PROFILE=personal run --separate-stderr run_dispatch standard @auto --effort medium --crew-id c1 42 "auto suspended"
+  [ "$status" -eq 0 ]
+  jq -e 'select(.kind == "dispatch" and .branch == "feat/42-auto-suspended") | .model == "sonnet" and .route == {rule: null, source: "tier"}' \
+    "$TEST_REPO/.git/crew/events.jsonl"
+}
+
+@test "auto: a route to an unknown class is ignored with a warning" {
+  stub_launch_bins
+  _auto_crew_stub
+  _auto_route_state '.routes = {"claude/standard/plan=required": {default: "huge", suspended: null}}'
+  DISPATCH_PROFILE=personal run --separate-stderr run_dispatch standard @auto --effort medium --crew-id c1 42 "auto not admitted"
+  [ "$status" -eq 0 ]
+  [[ "$stderr" == *"dispatch: warning: route claude/standard/plan=required names class @huge, which standard does not admit; skipped"* ]]
+  jq -e 'select(.kind == "dispatch" and .branch == "feat/42-auto-not-admitted") | .model == "sonnet" and .route == {rule: null, source: "tier"}' \
+    "$TEST_REPO/.git/crew/events.jsonl"
+}
+
+@test "auto: a real class outside the row's admits is skipped for the next route" {
+  stub_launch_bins
+  _auto_crew_stub
+  # deep admits standard and premium; cheap is a real class it does not admit.
+  _auto_route_state '.routes = {
+    "claude/deep/plan=required,spec_clean=false": {default: "cheap", suspended: null},
+    "claude/deep/plan=required": {default: "standard", suspended: null}}'
+  DISPATCH_PROFILE=personal run --separate-stderr run_dispatch deep @auto --effort medium --crew-id c1 42 "auto cheap skip"
+  [ "$status" -eq 0 ]
+  [[ "$stderr" == *"route claude/deep/plan=required,spec_clean=false names class @cheap, which deep does not admit; skipped"* ]]
+  jq -e 'select(.kind == "dispatch" and .branch == "feat/42-auto-cheap-skip") |
+    .model == "sonnet" and .route == {rule: "claude/deep/plan=required", source: "route"}' \
+    "$TEST_REPO/.git/crew/events.jsonl"
+}
+
+@test "auto: a reverted repo route (no default) falls through to the global route" {
+  stub_launch_bins
+  _auto_crew_stub
+  git -C "$TEST_REPO" config "url.$TEST_REPO/origin.git".insteadOf "https://github.com/acme/widgets.git"
+  git -C "$TEST_REPO" remote set-url origin "https://github.com/acme/widgets.git"
+  seed_git_baseline
+  _auto_route_state '.routes = {"claude/standard/plan=required": {default: "cheap", suspended: null}}
+    | .repo_routes = {"acme/widgets": {"claude/standard/plan=required": {history: [{ts: 1}], vetoed: ["premium"], suspended: null}}}'
+  DISPATCH_PROFILE=personal run --separate-stderr run_dispatch standard @auto --effort medium --crew-id c1 42 "auto reverted"
+  [ "$status" -eq 0 ]
+  jq -e 'select(.kind == "dispatch" and .branch == "feat/42-auto-reverted") |
+    .model == "haiku" and .route == {rule: "claude/standard/plan=required", source: "route"}' \
+    "$TEST_REPO/.git/crew/events.jsonl"
+}
+
+@test "auto: a mixed-case origin finds the lowercased repo route" {
+  stub_launch_bins
+  _auto_crew_stub
+  git -C "$TEST_REPO" remote set-url origin "git@github.com:NoamSto/Dispatcher.git"
+  seed_git_baseline
+  _auto_route_state '.repo_routes = {"noamsto/dispatcher": {"claude/standard/plan=required": {default: "cheap", suspended: null}}}'
+  DISPATCH_PROFILE=personal run --separate-stderr run_dispatch standard @auto --effort medium --crew-id c1 42 "auto mixed case"
+  [ "$status" -eq 0 ]
+  jq -e 'select(.kind == "dispatch" and .branch == "feat/42-auto-mixed-case") |
+    .model == "haiku" and .route == {rule: "claude/standard/plan=required", source: "route"}' \
+    "$TEST_REPO/.git/crew/events.jsonl"
+}
+
+@test "auto: a route key without a cohort part is ignored" {
+  stub_launch_bins
+  _auto_crew_stub
+  _auto_route_state '.routes = {"claude/standard/": {default: "cheap", suspended: null}, "claude/standard": {default: "cheap", suspended: null}}'
+  DISPATCH_PROFILE=personal run --separate-stderr run_dispatch standard @auto --effort medium --crew-id c1 42 "auto no cohort"
+  [ "$status" -eq 0 ]
+  jq -e 'select(.kind == "dispatch" and .branch == "feat/42-auto-no-cohort") | .model == "sonnet" and .route == {rule: null, source: "tier"}' \
+    "$TEST_REPO/.git/crew/events.jsonl"
+}
+
+@test "auto: a matching trial wins over a route" {
+  stub_launch_bins
+  _auto_crew_stub
+  _auto_trial_state plan=provided cheap premium '.routes = {"claude/standard/plan=provided": {default: "standard", suspended: null}}'
+  DISPATCH_PROFILE=personal run --separate-stderr run_dispatch standard @auto --plan provided --effort medium --crew-id c1 42 "auto trial wins"
+  [ "$status" -eq 0 ]
+  jq -e 'select(.kind == "dispatch" and .branch == "feat/42-auto-trial-wins") | (.model | IN("haiku", "opus")) and .trial.id == "t-auto" and .route == {rule: null, source: "trial"}' \
+    "$TEST_REPO/.git/crew/events.jsonl"
+}
+
 @test "auto: refusals before scaffolding" {
   stub_launch_bins
   _auto_crew_stub
@@ -18679,6 +18813,7 @@ EOF
   DISPATCH_PROFILE=personal run --separate-stderr run_dispatch standard @auto --effort medium --crew-id c1 42 "auto garbled"
   [ "$status" -eq 0 ]
   [[ "$stderr" == *"crew: trial: route-state: "* ]]
+  [[ "$stderr" == *"@auto skips the route lookup and uses the tier class"* ]]
   grep -qx 'trial held feat/42-auto-garbled --ref #42' "$STUB_LOG"
   grep -qF -- '--model sonnet --effort medium' <(launch_log)
   jq -e 'select(.kind == "dispatch" and .branch == "feat/42-auto-garbled") | .model == "sonnet" and (has("trial") | not)' \

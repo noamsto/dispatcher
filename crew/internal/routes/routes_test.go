@@ -286,7 +286,7 @@ func TestSavePreservesRoutes(t *testing.T) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(path, []byte(`{"trials":[],"routes":{"a":{"b":1}},"repo_routes":{"r":[2]}}`), 0o644); err != nil {
+	if err := os.WriteFile(path, []byte(`{"trials":[],"routes":{"claude/standard/plan=provided":{"default":"cheap","suspended":{"why":"x"},"baseline":null,"stale":false}},"repo_routes":{"o/r":{"claude/standard/spec_clean=true":{"default":"standard","baseline":null,"suspended":null,"stale":true}}}}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := Start(f.spec("plan=provided"), f.env); err != nil {
@@ -296,15 +296,38 @@ func TestSavePreservesRoutes(t *testing.T) {
 	if err := json.Unmarshal([]byte(f.bytes(path)), &doc); err != nil {
 		t.Fatal(err)
 	}
-	var routes, repoRoutes any
-	if err := json.Unmarshal(doc["routes"], &routes); err != nil {
+	st := f.load()
+	if r := st.Routes["claude/standard/plan=provided"]; r.Default != "cheap" || !r.suspended() || !strings.Contains(string(r.Suspended), `"why"`) {
+		t.Errorf("routes = %+v", st.Routes)
+	}
+	if r := st.RepoRoutes["o/r"]["claude/standard/spec_clean=true"]; r.Default != "standard" || r.suspended() || !r.Stale {
+		t.Errorf("repo_routes = %+v", st.RepoRoutes)
+	}
+}
+
+func TestLoadValidatesRoutes(t *testing.T) {
+	f := newFixture(t)
+	path := StatePath(f.env.Getenv)
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := json.Unmarshal(doc["repo_routes"], &repoRoutes); err != nil {
-		t.Fatal(err)
-	}
-	if routes.(map[string]any)["a"].(map[string]any)["b"] != float64(1) || repoRoutes.(map[string]any)["r"].([]any)[0] != float64(2) {
-		t.Errorf("routes = %s, repo_routes = %s", doc["routes"], doc["repo_routes"])
+	for name, doc := range map[string]string{
+		"unknown field":   `{"routes":{"claude/standard/plan=provided":{"default":"cheap","extra":1}}}`,
+		"bad key":         `{"routes":{"claude/standard":{"default":"cheap"}}}`,
+		"control char":    `{"routes":{"claude/standard/plan=provided":{"default":"che\u0007ap"}}}`,
+		"baseline source": `{"routes":{"claude/standard/plan=provided":{"default":"cheap","baseline":{"source":"x","loser_merge":1,"winner_rework":0}}}}`,
+		"repo not object": `{"repo_routes":{"o/r":[1]}}`,
+		"routes array":    `{"routes":[1]}`,
+	} {
+		if err := os.WriteFile(path, []byte(doc), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if _, warnings := Load(path); len(warnings) == 0 {
+			t.Errorf("%s: no warning", name)
+		}
+		if _, err := Start(f.spec("plan=provided"), f.env); !errors.Is(err, errUnusable) {
+			t.Errorf("%s: Start err = %v, want errUnusable", name, err)
+		}
 	}
 }
 

@@ -185,7 +185,12 @@ func Run(req Request, paths bus.Paths, cwd string, stdout, stderr io.Writer, o O
 	}
 	code := runSweep(paths, cwd, stderr, o)
 	if code == 0 && o.ClassCheck != nil {
-		o.ClassCheck(foldStore(storePath(o.StorePath, o.Getenv)), stderr)
+		rows, err := readFoldedStore(storePath(o.StorePath, o.Getenv))
+		if err != nil {
+			say(stderr, "crew rate: class/route check skipped: %v\n", err)
+			return code
+		}
+		o.ClassCheck(rows, stderr)
 	}
 	return code
 }
@@ -252,6 +257,14 @@ func readStore(store string) []any {
 		return []any{}
 	}
 	return list
+}
+
+// ReadStore is the deduped global ratings store, as `crew rate --advise` reads it.
+func ReadStore(getenv func(string) string) []any { return readStore(storePath("", getenv)) }
+
+// ReadStoreStrict is ReadStore that reports a store which does not decode.
+func ReadStoreStrict(getenv func(string) string) ([]any, error) {
+	return readFoldedStore(storePath("", getenv))
 }
 
 // storePath is the arm's `${XDG_DATA_HOME:-$HOME/.local/share}/crew/

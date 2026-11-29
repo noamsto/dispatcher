@@ -1293,8 +1293,18 @@ pattern-type|{"classes":{"claude":{"cheap":[7]}}}|classes.claude.cheap.0 must be
 requires-value|{"classes":{"claude":{"cheap":[{"glob":"x","requires":"other"}]}}}|classes.claude.cheap.0 must be a glob string or {glob, requires
 pi-glob-provider|{"classes":{"pi":{"standard":["*/foo"]}}}|classes.pi.standard.0 must be a pi pattern with a literal provider
 autopromote-type|{"classes":{"codex":{"autoPromote":"no"}}}|classes.codex.autoPromote must be a boolean
+autoroute-engine-type|{"classes":{"codex":{"autoRoute":"no"}}}|classes.codex.autoRoute must be a boolean
+autoroute-tier-type|{"classes":{"claude":{"tiers":{"standard":{"class":"standard","autoRoute":1}}}}}|classes.claude.tiers.standard.autoRoute must be a boolean
 ROWS
-  finish_rows 7
+  finish_rows 9
+}
+
+@test "classes autoRoute false resolves silently per engine and tier" {
+  user_settings '{"classes":{"codex":{"autoRoute":false},"claude":{"tiers":{"standard":{"class":"standard","autoRoute":false}}}}}'
+  run --separate-stderr "$CONFIG"
+  [ "$status" -eq 0 ]
+  [ -z "$stderr" ]
+  jq -e '.classes.codex.autoRoute == false and .classes.claude.tiers.standard.autoRoute == false' <<<"$output"
 }
 
 @test "classes.<engine>.autoPromote false resolves silently" {

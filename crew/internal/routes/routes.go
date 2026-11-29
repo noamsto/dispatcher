@@ -70,12 +70,13 @@ func (t Trial) open() bool {
 	return t.State == Active || t.State == Paused || t.State == Evaluating
 }
 
-// State is the whole file. Routes, RepoRoutes and Other (every other top-level
-// key) belong to other writers and round-trip untouched.
+// State is the whole file. Routes is keyed "<engine>/<tier>/<cohort>" and
+// RepoRoutes holds the same map per repo slug. Other (every other top-level
+// key) belongs to other writers and round-trips untouched.
 type State struct {
 	Trials     []Trial
-	Routes     json.RawMessage
-	RepoRoutes json.RawMessage
+	Routes     map[string]Route
+	RepoRoutes map[string]map[string]Route
 	Other      map[string]json.RawMessage
 }
 
@@ -105,7 +106,21 @@ func Load(path string) (st State, warnings []string) {
 		warn("%s is not a JSON object", path)
 		return State{}, warnings
 	}
-	st.Routes, st.RepoRoutes = top["routes"], top["repo_routes"]
+	st.Routes = parseRouteMap(top["routes"], "routes", warn)
+	if raw := top["repo_routes"]; len(raw) > 0 {
+		var repos map[string]json.RawMessage
+		if json.Unmarshal(raw, &repos) != nil {
+			warn("repo_routes is not an object")
+		}
+		for slug, v := range repos {
+			if m := parseRouteMap(v, "repo_routes "+strconv.Quote(slug), warn); m != nil {
+				if st.RepoRoutes == nil {
+					st.RepoRoutes = map[string]map[string]Route{}
+				}
+				st.RepoRoutes[slug] = m
+			}
+		}
+	}
 	for k, v := range top {
 		if k != "trials" && k != "routes" && k != "repo_routes" {
 			if st.Other == nil {
@@ -188,7 +203,14 @@ func Save(path string, st State) error {
 	if trials == nil {
 		trials = []Trial{}
 	}
-	doc := map[string]any{"trials": trials, "routes": orEmpty(st.Routes), "repo_routes": orEmpty(st.RepoRoutes)}
+	routes, repoRoutes := st.Routes, st.RepoRoutes
+	if routes == nil {
+		routes = map[string]Route{}
+	}
+	if repoRoutes == nil {
+		repoRoutes = map[string]map[string]Route{}
+	}
+	doc := map[string]any{"trials": trials, "routes": routes, "repo_routes": repoRoutes}
 	for k, v := range st.Other {
 		if _, known := doc[k]; !known {
 			doc[k] = v
@@ -199,13 +221,6 @@ func Save(path string, st State) error {
 		return err
 	}
 	return classes.WriteAtomic(path, append(data, '\n'), ".model-route-state.*")
-}
-
-func orEmpty(raw json.RawMessage) json.RawMessage {
-	if len(raw) == 0 {
-		return json.RawMessage("{}")
-	}
-	return raw
 }
 
 // StartSpec is `crew trial start`'s input. Repo is the resolved slug, "" for a

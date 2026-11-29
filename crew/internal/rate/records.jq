@@ -153,4 +153,7 @@
         # Burn is class weight x wall clock from bus rows; it never sees token
         # usage, so an advisor's consumption is not in it.
         + (if $d | has("advisor") then {advisor_burn: "unmeasured"} else {} end)
+        # A reaped trial run is closed for good; the trial fold settles on it.
+        + (if ($d | has("trial")) and ($ev | any(.kind=="status" and .body.state=="reaped"))
+           then {reaped: true} else {} end)
   ]
