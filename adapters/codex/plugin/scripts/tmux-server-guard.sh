@@ -852,7 +852,7 @@ dedupe() { # <limit> <value>...
 # of them, so counting lookups alone would not bound the run time.
 charge() { # <count>
   steps=$((steps + $1))
-  if ((steps > max_steps && !budget)); then budget=1; fi
+  if ((steps > max_steps && ! budget)); then budget=1; fi
 }
 
 # True when the line runs top to bottom (re_flow). A quote, backslash or `#`
@@ -899,7 +899,7 @@ lookup_var() { # <name>
   esac
   # A lookup scans every binding, so a long line charges for that.
   steps=$((steps + 1 + ${#bn[@]} / 16))
-  if ((steps > max_steps && !budget)); then budget=1; fi
+  if ((steps > max_steps && ! budget)); then budget=1; fi
   if ((budget)); then
     lv=("$unk")
     return 0
@@ -940,7 +940,7 @@ lookup_var() { # <name>
       *) pidx+=("$i") ;;
       esac
     done
-    if ((${#aidx[@]} && !mixed)) && is_straight; then
+    if ((${#aidx[@]} && ! mixed)) && is_straight; then
       # The base is the exported value, else the empty string an append starts
       # from; only the exported value is a candidate before the first binding.
       cur=("${out[0]-}")
@@ -956,7 +956,7 @@ lookup_var() { # <name>
           for c in "${cur[@]}"; do
             for e in "${exs[@]}"; do
               v=$c$e
-              if ((${#v} > max_len && !budget)); then budget=2; fi
+              if ((${#v} > max_len && ! budget)); then budget=2; fi
               nxt+=("$v")
             done
           done
@@ -1000,7 +1000,7 @@ lookup_var() { # <name>
         for c in ${out[@]+"${out[@]}"} ""; do
           for e in "${exs[@]}"; do
             v=$c$e
-            if ((${#v} > max_len && !budget)); then budget=2; fi
+            if ((${#v} > max_len && ! budget)); then budget=2; fi
             gen+=("${v:-$unk}")
           done
         done
@@ -1026,7 +1026,7 @@ lookup_var() { # <name>
   # Cached only when no cycle cut it short: a name read while an ancestor was
   # being visited may be missing that ancestor's values. Kept as offsets into
   # one flat array, since a value may hold any character, newline included.
-  if ((cyc == cyc0 && !budget)); then
+  if ((cyc == cyc0 && ! budget)); then
     memo_n+=("$1")
     memo_off+=("${#memo_flat[@]}")
     memo_cnt+=("${#out[@]}")
@@ -1047,7 +1047,7 @@ expand_word() { # <word>
   local s=$1 i=0 n=${#1} c inner name op lit='' a l cap
   local -a acc=('') vals next
   steps=$((steps + 1))
-  if ((steps > max_steps && !budget)); then budget=1; fi
+  if ((steps > max_steps && ! budget)); then budget=1; fi
   if ((budget)); then
     exs=("$unk")
     return 0
@@ -1149,7 +1149,7 @@ expand_word() { # <word>
       for l in "${vals[@]}"; do
         ((${#next[@]} < cap)) || break 2
         next+=("$a$lit$l")
-        if ((${#a} + ${#lit} + ${#l} > max_len && !budget)); then budget=2; fi
+        if ((${#a} + ${#lit} + ${#l} > max_len && ! budget)); then budget=2; fi
       done
     done
     lit=''
@@ -1229,7 +1229,7 @@ judge_target() { # <operand>
 flush_del() {
   local w opts=1 put=0 skip=0 paths=0
   [[ -n $in_del ]] || return 0
-  if ((!xdg_done)); then
+  if ((! xdg_done)); then
     xdg_done=1
     if [[ ${XDG_RUNTIME_DIR:-} == /* ]]; then
       norm_path "$XDG_RUNTIME_DIR"
