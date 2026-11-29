@@ -28,17 +28,14 @@
 #     way it is).
 #   codex  — `codex app-server --stdio` JSON-RPC account/rateLimits/read
 #     (experimental API; any failure -> null).
-#   cursor — `tmux-agent-usage-cursor --print` (tmux-og, noamsto/tmux-og#945 or
-#     later): the one Cursor usage probe, shared with tmux-og's status bar, so
-#     this script holds no token, account or usage-summary code. Found on PATH
-#     first, else via `tmux run-shell 'command -v ...'` against the running
-#     server (the wrapper puts it only on that server's PATH; resolved per
-#     call, as store paths change every generation). Its exit codes 2/3/4/5
-#     (no token / no account / fetch failed / unrecognised) map to the
-#     warnings in main; any other failure, or stdout that is not the contract
-#     JSON, is unrecognised. The entry carries spend {used_usd, limit_usd} when
-#     the plan reports dollars; credits_cover and limit_reached derive from the
-#     printed on-demand pools.
+#   cursor — cursor.com/api/usage-summary (cursor_usage below). Token: macOS
+#     keychain item cursor-access-token, else on Linux the accessToken in
+#     ${XDG_CONFIG_HOME:-~/.config}/cursor/auth.json. Account: cli-config.json
+#     authInfo, else the token's JWT `sub`. The token reaches curl only through
+#     a config on stdin and jq only on stdin. Exit codes 2/3/4/5 (no token / no
+#     account / fetch failed / unrecognised) map to the warnings in main. The
+#     entry carries spend {used_usd, limit_usd} when the plan reports dollars;
+#     credits_cover and limit_reached derive from the on-demand pools.
 #   pi     — GET /api/v1/key on OpenRouter (usage-priced, so there is no
 #     quota to probe — only a spend-vs-target check). Key resolution:
 #     DISPATCH_OPENROUTER_KEY_FILE's first line, exclusively when set (an
@@ -503,39 +500,94 @@ probe_codex() {
   ' <<<"$resp" 2>/dev/null
 }
 
-# _cursor_tool — print the absolute path of tmux-agent-usage-cursor; return 1
-# when it is nowhere. It is internal to the tmux-og wrapper, so outside a
-# tmux-og pane it is only on the PATH of the tmux server the wrapper started:
-# ask that server, per call, since store paths change every generation.
-_cursor_tool() {
-  local bin
-  bin=$(command -v tmux-agent-usage-cursor 2>/dev/null) || bin=""
-  if [[ -z $bin ]] && command -v tmux >/dev/null 2>&1; then
-    bin=$(timeout 10 tmux run-shell 'command -v tmux-agent-usage-cursor' 2>/dev/null </dev/null) || bin=""
-    bin=${bin%%$'\n'*}
+# cursor_usage — print the policy-free Cursor usage object (plan %, plan
+# dollars, raw pool %s, billing cycle, every on-demand pool); return 2 no
+# token, 3 no account, 4 fetch failed, 5 unrecognised response. Amounts from
+# usage-summary are cents. The token reaches curl only through a config on
+# stdin and jq only on stdin, and every call that sees auth state discards
+# stderr (jq errors can echo string values). Bounded by curl --max-time and
+# security's timeout, so callers need no outer timeout.
+cursor_usage() {
+  local conf token account resp
+  if [[ $(uname -s) == Darwin ]]; then
+    conf="$HOME/.cursor/cli-config.json"
+    token=$(timeout 10 security find-generic-password -s cursor-access-token -a cursor-user -w 2>/dev/null) || token=""
+  else
+    local dir="${XDG_CONFIG_HOME:-$HOME/.config}/cursor"
+    conf="$dir/cli-config.json"
+    token=$(jq -r '[.accessToken, .access_token, .token | strings | select(. != "")][0] // empty' "$dir/auth.json" 2>/dev/null) || token=""
   fi
-  [[ $bin == /* && -f $bin && -x $bin ]] || return 1
-  printf '%s' "$bin"
+  [[ $token =~ ^[A-Za-z0-9._-]+$ ]] || return 2
+
+  account=$(jq -r '[.authInfo.authId, .authInfo.userId | strings | select(. != "")][0] // empty' "$conf" 2>/dev/null) || account=""
+  if [[ -z $account ]]; then
+    account=$(jq -Rr '
+      split(".")[1] // empty
+      | gsub("-"; "+") | gsub("_"; "/")
+      | . + ("=" * ((4 - length % 4) % 4))
+      | @base64d | fromjson | .sub | strings' <<<"$token" 2>/dev/null) || account=""
+  fi
+  account="${account##*|}"
+  [[ $account =~ ^[A-Za-z0-9._-]+$ ]] || return 3
+
+  resp=$(curl -sf --max-time 15 -K - https://cursor.com/api/usage-summary 2>/dev/null <<<"header = \"Accept: application/json\"
+header = \"Cookie: WorkosCursorSessionToken=$account::$token\"") || return 4
+
+  # The team shape reports individualUsage.overall used/limit, the individual
+  # shape per-pool percentages (max of the two). The billing-cycle bounds are
+  # both kept or both dropped. A team plan without an individual limit has
+  # dollars but no percentage (used_pct null). A numeric on-demand limit <= 0
+  # passes through.
+  jq -ce '
+    def toepoch:
+      if type == "number" then (if . > 1e12 then . / 1000 else . end) | floor
+      elif type == "string" then (try (sub("\\.[0-9]+"; "") | sub("\\+00:00$"; "Z") | fromdateiso8601) catch null)
+      else null end;
+    def bounded: (.limit | type) == "number" and .limit > 0 and (.used | type) == "number";
+    def cents: if type == "number" then . / 100 else null end;
+    def od($scope): objects | {
+      scope: $scope,
+      enabled: (.enabled == true),
+      used_usd: (.used | cents),
+      limit_usd: (.limit | cents)
+    };
+    if type != "object" then error("not an object") else . end
+    | (.isUnlimited == true) as $unlimited
+    | ([.individualUsage.overall | objects][0]) as $o
+    | ([.individualUsage.overall | objects | select(bounded) | .used / .limit * 100][0]) as $overall
+    | ([.individualUsage.plan | objects | .autoPercentUsed | numbers][0]) as $auto
+    | ([.individualUsage.plan | objects | .apiPercentUsed | numbers][0]) as $api
+    | (if $overall != null then $overall else ([$auto, $api | numbers] | max) end) as $pct
+    | if $pct == null and ($unlimited | not) and (($o.used | type) != "number") then error("no usable percentage") else . end
+    | (.billingCycleStart | toepoch) as $s
+    | (.billingCycleEnd | toepoch) as $e
+    | (if $s != null and $e != null and $e > $s then [$s, $e] else [null, null] end) as [$starts, $resets]
+    | {
+      plan_type: (if (.membershipType | type) == "string" then .membershipType else null end),
+      unlimited: $unlimited,
+      cycle: {starts_at: $starts, resets_at: $resets},
+      plan: {
+        used_pct: $pct,
+        used_usd: ($o.used | cents),
+        limit_usd: (if ($o.limit | type) == "number" and $o.limit > 0 then $o.limit / 100 else null end)
+      },
+      pools: {auto_pct: $auto, api_pct: $api},
+      on_demand: [(.individualUsage.onDemand | od("individual")), (.teamUsage.onDemand | od("team"))]
+    }' <<<"$resp" 2>/dev/null || return 5
 }
 
-# probe_cursor — print the cursor engine object derived from
-# `tmux-agent-usage-cursor --print`; return 1 when the tool is not found, 2/3/4
-# when it reports no token / no account / a failed fetch (its own exit codes),
-# 5 for its unrecognised-response code or any other failure, including stdout
-# that is not the contract JSON. The tool owns the token, account and
-# usage-summary call; stdout is untrusted, so every field is type-checked here.
+# probe_cursor — print the cursor engine object derived from cursor_usage;
+# return 2/3/4 as cursor_usage does (no token / no account / failed fetch), 5
+# for its unrecognised-response code or any other failure. Its output is
+# re-validated here, so every field is type-checked.
 probe_cursor() {
-  local bin out rc=0
-  bin=$(_cursor_tool) || return 1
-  out=$(timeout 20 "$bin" --print 2>/dev/null </dev/null) || rc=$?
+  local out rc=0
+  out=$(cursor_usage </dev/null) || rc=$?
   case $rc in
   0) ;;
   2 | 3 | 4) return "$rc" ;;
-  124) return 4 ;;
   *) return 5 ;;
   esac
-  # An older tmux-og ignores --print and exits 0 with nothing on stdout.
-  [[ -n $out ]] || return 1
 
   # max(auto, api) errs toward refusing when the plan carries no percentage.
   # The cycle bounds are both kept or both dropped, so no half-sized window is
@@ -985,14 +1037,11 @@ main() {
     warn "codex quota unknown (no codex CLI or app-server call failed)"
   fi
   local cursor_probe rc
-  # shellcheck disable=SC2016 # literal backticks in the message
-  local cursor_missing_msg='cursor quota unknown — tmux-agent-usage-cursor not found (needs tmux-og with `--print`, noamsto/tmux-og#945 or later)'
   cursor_probe=$(probe_cursor) && rc=0 || rc=$?
   case $rc in
   0) cursor=$cursor_probe ;;
-  1) warn "$cursor_missing_msg" ;;
-  2) warn "cursor quota unknown — tmux-agent-usage-cursor found no Cursor access token" ;;
-  3) warn "cursor quota unknown — tmux-agent-usage-cursor found no Cursor account id" ;;
+  2) warn "cursor quota unknown — no Cursor access token (no Cursor CLI login on this host)" ;;
+  3) warn "cursor quota unknown — no Cursor account id" ;;
   4) warn "cursor quota unknown — usage-summary call failed (HTTP error, expired login, or timeout)" ;;
   *) warn "cursor quota unknown — usage-summary response not recognised" ;;
   esac
