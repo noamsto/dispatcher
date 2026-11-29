@@ -395,6 +395,17 @@ func TestRedactTokens(t *testing.T) {
 			n:    1,
 		},
 		{
+			name: "JWT-shaped host with a port kept",
+			in:   `["https://eyJx.attacker.com:443/u"]`,
+			want: `["https://eyJx.attacker.com:443/u"]`,
+		},
+		{
+			name: "JWT userinfo with a password before a host with a port redacted",
+			in:   `["https://eyJhbGciOi.eyJzdWIi.sig:pw@h.example:8443/x"]`,
+			want: `["https://[redacted]:pw@h.example:8443/x"]`,
+			n:    1,
+		},
+		{
 			name: "JWT after a literal escape redacted",
 			in:   `["line\\neyJhbGciOi.eyJzdWIi.sig"]`,
 			want: `["line\\n[redacted]"]`,

@@ -54,7 +54,7 @@ var (
 	}
 	journalJWTRe  = regexp.MustCompile(jwtBody)
 	shownJWTRe    = regexp.MustCompile(jwtStart + jwtBody)
-	jwtUserinfoRe = regexp.MustCompile(`(//)` + jwtBody + `([:@])`)
+	jwtUserinfoRe = regexp.MustCompile(`(//)` + jwtBody + `((?::[^/?#@\s]*)?@)`)
 	bearerRe      = regexp.MustCompile(`Bearer( |%20)[A-Za-z0-9._~+/=-]+`)
 	envLineRe     = regexp.MustCompile(`(?m)^([A-Z][A-Z0-9_]*(?:KEY|TOKEN|SECRET|PASSWORD)[A-Z0-9_]*)=.*$`)
 	emailRe       = regexp.MustCompile(`[^\s"@]+@[^\s"@]+\.[a-z]{2,}`)
