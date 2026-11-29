@@ -1355,9 +1355,10 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, e env) in
 	}
 	if sub == "merge" {
 		c := parsed.typed.Merge
-		return merge.Run(ctx, merge.Request{PR: c.PR, DryRun: c.DryRun, AllowNoCI: c.AllowNoCI, NoLedger: c.NoLedger, Crew: str(c.Crew), Policy: str(c.Policy)}, paths, stdout, stderr, merge.Options{
+		return merge.Run(ctx, merge.Request{PR: c.PR, DryRun: c.DryRun, AllowNoCI: c.AllowNoCI, NoLedger: c.NoLedger, NoWait: c.NoWait, Crew: str(c.Crew), Policy: str(c.Policy)}, paths, stdout, stderr, merge.Options{
 			GH: gh.Exec{}, Git: git.Exec{}, Dir: cwd,
-			Reply: reply.Options{Clock: clock.FromEnv(), Proc: e.proc, Sender: senderProbes(e.proc)},
+			Reply:     reply.Options{Clock: clock.FromEnv(), Proc: e.proc, Sender: senderProbes(e.proc)},
+			Mergeable: merge.MergeableWait{Every: 5 * time.Second, Bound: 60 * time.Second, Sleep: time.Sleep},
 			Policy: func(name string) (policy.Record, error) {
 				o := policy.DefaultOptions()
 				o.Sender = senderProbes(e.proc)

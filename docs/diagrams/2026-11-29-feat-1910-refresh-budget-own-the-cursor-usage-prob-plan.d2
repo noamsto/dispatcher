@@ -1,0 +1,13 @@
+direction: right
+rb: refresh-budget.sh {
+  main: main (warnings 2-5; exit 1 removed)
+  probe: probe_cursor (jq projection unchanged)
+  usage: cursor_usage (ported, new) {style.fill: "#d5f5e3"}
+  main -> probe
+  probe -> usage: bounded call
+}
+api: cursor.com/api/usage-summary
+auth: Cursor CLI login\n(Keychain / auth.json)
+rb.usage -> auth: token (never argv/env/stderr)
+rb.usage -> api: curl -K - (token on stdin)
+tog: tmux-og: no longer consulted {style.stroke-dash: 4}

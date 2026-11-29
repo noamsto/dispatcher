@@ -666,6 +666,7 @@ type mergeCmd struct {
 	DryRun    bool    `name:"dry-run"`
 	AllowNoCI bool    `name:"allow-no-ci"`
 	NoLedger  bool    `name:"no-ledger"`
+	NoWait    bool    `name:"no-wait"`
 	Crew      *string `name:"crew"`
 	Policy    *string `name:"policy"`
 	PR        string  `arg:"" optional:"" name:"pr"`

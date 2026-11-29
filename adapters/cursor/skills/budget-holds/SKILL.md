@@ -6,7 +6,7 @@ description: Use when a budget window is near full or a hold matures, to hold, r
 # budget-holds
 
 Reporting (from the budget section): Report month-to-date spend, target and projection from its `pi:` line in the one-line-per-engine summary.
-`null` (no `tmux-agent-usage-cursor`, no usable login, or a failed call; `refresh-budget` warns which) is unknown, not free: treat it as neutral, but route there the work you'd shed first, not last.
+`null` (no usable Cursor CLI login, or a failed or unrecognised usage-summary call; `refresh-budget` warns which) is unknown, not free: treat it as neutral, but route there the work you'd shed first, not last.
 
 - **pi is the cheap lane when claude's `7d` window runs ahead of pace, unless OpenRouter is ahead of its monthly pace.** `engines.pi.windows.month` (once a target is set) trips the same pace condition (the pace gate in the core protocol). While it is not ahead, pi is the default shed target for `standard` and `trivial` work (the engine lever's pi bullet); when both are ahead, shed tier or fan-out size, or hold. Size a pi fan-out off `projected_month_end_usd` vs `target_usd`, not just the pace flag. pi's pace gate refuses only its OpenRouter opus rung and `xhigh`/`max` effort (never tier-typical `high`) on the `month` window, and direct `anthropic/claude-opus-*` on the credit window (`engines.pi.anthropic`): this judgement and the ≥95% stop are its real spend control (direct ids: the credit's own admission check, not the 95% stop).
 
