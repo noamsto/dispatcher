@@ -18077,6 +18077,9 @@ _auto_state_unchanged() {
     [ "$status" -eq 1 ]
     [[ "$stderr" == *"dispatch: @auto is refused "*"${c#*|}"*"; name a model"* ]]
   done
+  DISPATCH_PROFILE=personal run --separate-stderr run_dispatch standard @auto --effort medium --crew-id c1 ENG-12 42 "auto refused"
+  [ "$status" -eq 1 ]
+  [[ "$stderr" == *"dispatch: @auto is refused with a Linear id beside a GitHub issue (the draw is keyed on one tracker ref); name a model"* ]]
   DISPATCH_TRIAL='{"token":"r-00000000","branch":"feat/42-auto-refused"}' DISPATCH_PRECHECK=1 \
     run --separate-stderr run_dispatch standard @auto --effort medium --crew-id c1 42 "auto refused"
   [ "$status" -eq 1 ]
@@ -18192,7 +18195,7 @@ EOF
   (cd "$TEST_REPO" && "$CREW_REAL" trial assign t-auto --token r-00000042 --branch feat/42-old-title --ref '#42' \
     --dispatch-cohort claude/standard/plan=required,spec_clean=false,profile=none,advisor=none \
     --arm-models cheap=haiku,premium=opus >/dev/null && "$CREW_REAL" trial release r-00000042)
-  jq -e '.released | length == 1 and .[0].ref == "'"$(git -C "$TEST_REPO" rev-parse --path-format=absolute --git-common-dir)"'#42"' <<<"$(_auto_trial_entry)"
+  jq -e '.released | length == 1 and .[0].ref == "'"$(git -C "$TEST_REPO" rev-parse --path-format=absolute --git-common-dir)"' #42"' <<<"$(_auto_trial_entry)"
   cp "$XDG_DATA_HOME/crew/model-route-state.json" "$BATS_TEST_TMPDIR/route-state.before"
   DISPATCH_PROFILE=personal run --separate-stderr run_dispatch standard @auto --effort medium --crew-id c1 42 "a new title"
   [ "$status" -eq 1 ]
@@ -18201,6 +18204,41 @@ EOF
   run ! grep -qE 'issue edit|^trial assign' "$STUB_LOG"
   assert_no_code_mode_scaffold
   _auto_state_unchanged
+}
+
+@test "auto: a minted issue keys the draw on its number" {
+  stub_launch_bins
+  _spec_lint_stub
+  _auto_crew_stub
+  _auto_trial_state plan=required cheap premium
+  mint_spec
+  cat >"$STUB_DIR/gh" <<'EOF'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >>"$STUB_LOG"
+case "$*" in
+issue\ create\ *) printf 'https://github.com/o/r/issues/77\n' ;;
+repo\ view\ *) printf '%s\n' "${STUB_DEFAULT_BRANCH:-main}" ;;
+esac
+exit 0
+EOF
+  chmod +x "$STUB_DIR/gh"
+  STUB_SPEC_LINT_JSON='{"errors":0,"warnings":0,"spec_paths":1,"findings":[]}' \
+    DISPATCH_PROFILE=personal run --separate-stderr run_dispatch standard @auto --effort medium --crew-id c1 "auto mint"
+  [ "$status" -eq 0 ]
+  grep -qx 'trial held feat/77-auto-mint --ref #77' "$STUB_LOG"
+  grep -q '^trial assign t-auto --token r-[0-9a-f]\{8\} --branch feat/77-auto-mint --ref #77 ' "$STUB_LOG"
+  jq -e '(.committed | length) == 1 and (.committed[0] | .branch == "feat/77-auto-mint" and (.ref | endswith(" #77")))' <<<"$(_auto_trial_entry)"
+}
+
+@test "auto: a Linear id keys the draw on the id" {
+  stub_launch_bins
+  _auto_crew_stub
+  _auto_trial_state plan=required cheap premium
+  DISPATCH_PROFILE=personal run --separate-stderr run_dispatch standard @auto --effort medium --crew-id c1 ENG-12 "linear title"
+  [ "$status" -eq 0 ]
+  grep -qx 'trial held eng-12-linear-title --ref ENG-12' "$STUB_LOG"
+  grep -q '^trial assign t-auto --token r-[0-9a-f]\{8\} --branch eng-12-linear-title --ref ENG-12 ' "$STUB_LOG"
+  jq -e '(.committed | length) == 1 and (.committed[0] | .branch == "eng-12-linear-title" and (.ref | endswith(" ENG-12")))' <<<"$(_auto_trial_entry)"
 }
 
 @test "auto: spec-lint runs before resolution and once" {
@@ -18242,7 +18280,7 @@ EOF
   for bad in '{"token":"r-0000c0de","branch":"feat/42-other"}' '{"token":"r-ffffffff","branch":"feat/42-carried"}'; do
     DISPATCH_TRIAL="$bad" DISPATCH_PRECHECK=1 run --separate-stderr run_dispatch standard haiku --effort medium --crew-id c1 42 "carried"
     [ "$status" -eq 1 ]
-    [[ "$stderr" == *"no committed routing-trial token"* ]]
+    [[ "$stderr" == *"no committed routing-trial token r-"*" for 'feat/42-"* ]]
   done
   for bad in 'not json' '{"token":"","branch":"feat/42-carried"}' '{"branch":"feat/42-carried"}'; do
     DISPATCH_TRIAL="$bad" DISPATCH_PRECHECK=1 run --separate-stderr run_dispatch standard haiku --effort medium --crew-id c1 42 "carried"
@@ -18293,7 +18331,7 @@ _auto_released_only() {
   grep -qF -- "--model $(jq -r .model <<<"$row") --effort medium" <(launch_log)
   jq -e --argjson row "$row" '.reserved == [] and .released == [] and .refused == 0 and (.committed | length) == 1
     and (.committed[0] | .token == $row.trial.token and .branch == "feat/42-auto-trial"
-      and .arm == $row.trial.arm and .draw == $row.trial.draw and (.ref | endswith("/.git#42")))' <<<"$(_auto_trial_entry)"
+      and .arm == $row.trial.arm and .draw == $row.trial.draw and (.ref | endswith("/.git #42")))' <<<"$(_auto_trial_entry)"
   [[ "$stderr" == *"dispatch: routing trial t-auto: arm @$(jq -r .trial.arm <<<"$row") (draw $(jq -r .trial.draw <<<"$row"))"* ]]
 }
 
@@ -18438,11 +18476,8 @@ EOF
   [[ "$stderr" == *"dispatch: @auto refused — crew trial assign failed; name a model or retry"* ]]
   [ ! -e "$TEST_REPO/.dispatch-wt/feat-42-auto-busy" ]
   run ! grep -q '^new-window' "$STUB_LOG"
-  # Assign may have saved before failing, so its token is released once.
-  tok="$(sed -n 's/^trial assign t-fake --token \(r-[0-9a-f]\{8\}\) .*/\1/p' "$STUB_LOG")"
-  [ -n "$tok" ]
-  [ "$(grep -c '^trial release' "$STUB_LOG")" -eq 1 ]
-  grep -qx "trial release $tok" "$STUB_LOG"
+  grep -q '^trial assign t-fake --token r-' "$STUB_LOG"
+  run ! grep -q '^trial release' "$STUB_LOG"
 }
 
 @test "auto: commit failure exits without releasing" {

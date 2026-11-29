@@ -3892,11 +3892,11 @@ if [ -n "${DISPATCH_TRIAL:-}" ]; then
   fi
   _crew_trial held "$trial_carry_branch" --token "$trial_carry_token"
   if [ "$trial_rc" = 1 ] && [ -z "$trial_err" ]; then
-    echo "dispatch: no committed routing-trial token $trial_carry_token for $trial_carry_branch — DISPATCH_TRIAL names a draw that does not count" >&2
+    echo "dispatch: no committed routing-trial token $trial_carry_token for ${trial_carry_branch@Q} — DISPATCH_TRIAL names a draw that does not count" >&2
     exit 1
   elif [ "$trial_rc" != 0 ]; then
     printf '%s\n' "$trial_err" >&2
-    echo "dispatch: could not check routing-trial token $trial_carry_token for $trial_carry_branch (crew trial held exit $trial_rc)" >&2
+    echo "dispatch: could not check routing-trial token $trial_carry_token for ${trial_carry_branch@Q} (crew trial held exit $trial_rc)" >&2
     exit 1
   fi
   unset DISPATCH_TRIAL
@@ -4084,6 +4084,7 @@ if [ -n "$auto" ]; then
   [ "$wire_side" != remote ] || auto_refused="on the remote half of a --host dispatch (local only in v1)"
   [ -z "$ignore_map" ] || auto_refused="with --ignore-map (the human's model decision names a model)"
   [ "$task_profile" != security ] || auto_refused="with --profile security (security work names its model)"
+  [ -z "$linear_id" ] || [ -z "$gh_issue" ] || auto_refused="with a Linear id beside a GitHub issue (the draw is keyed on one tracker ref)"
   if [ -n "$auto_refused" ]; then
     echo "dispatch: @auto is refused $auto_refused; name a model" >&2
     exit 1
@@ -4108,10 +4109,10 @@ if [ -n "$auto" ]; then
   # carries the title, so a retitled re-dispatch of an issue is a new branch.
   # A minted issue gets its ref once it has a number.
   if [ -z "$pr_number" ]; then
-    if [ -n "$linear_id" ]; then
-      auto_ref="$linear_id"
-    elif [ -n "$gh_issue" ]; then
+    if [ -n "$gh_issue" ]; then
       auto_ref="#$gh_issue"
+    elif [ -n "$linear_id" ]; then
+      auto_ref="$linear_id"
     fi
   fi
   # An issue branch is already known: a branch or issue draws at most once, so
@@ -5116,8 +5117,9 @@ if [ -n "$auto_trial" ]; then
   _crew_trial assign "$auto_tid" --token "$trial_token" --branch "$branch" ${auto_ref:+--ref "$auto_ref"} --dispatch-cohort "$auto_cohort" \
     --arm-models "${auto_arms[0]}=${auto_arm_ids[0]},${auto_arms[1]}=${auto_arm_ids[1]}"
   if [ "$trial_rc" != 0 ]; then
-    # Assign may have saved before it died; releasing an unknown token is a no-op.
-    crew trial release "$trial_token" >/dev/null 2>&1 || true
+    # Assign saves only on success, so only a signal can leave a saved
+    # reservation behind; any other failure saved nothing worth releasing.
+    [ "$trial_rc" -lt 128 ] || crew trial release "$trial_token" >/dev/null 2>&1 || true
     trial_token=""
     printf '%s\n' "$trial_err" >&2
     echo "dispatch: @auto refused — crew trial assign failed; name a model or retry" >&2

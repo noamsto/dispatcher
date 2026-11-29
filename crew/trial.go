@@ -20,7 +20,7 @@ import (
 var repoSlugRe = regexp.MustCompile(`^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$`)
 
 // trialRefRe is what dispatch passes as --ref: a GitHub issue or a Linear id.
-var trialRefRe = regexp.MustCompile(`^(#[0-9]+|[A-Z][A-Z0-9]*-[0-9]+)$`)
+var trialRefRe = regexp.MustCompile(`^(#[1-9][0-9]*|[A-Z][A-Z0-9]*-[1-9][0-9]*)$`)
 
 // exitTrialState is `crew trial held`'s status for an unreadable route-state,
 // apart from 1 (not held), so dispatch can fall back instead of refusing.
@@ -180,19 +180,20 @@ func runTrialMatch(ctx context.Context, c trialMatchCmd, env classes.Env, paths 
 	return 0
 }
 
-// originSlug is the origin's GitHub owner/repo slug, "" for none.
+// originSlug is the origin's GitHub owner/repo slug, lowercased because GitHub
+// matches both case-insensitively; "" for none.
 func originSlug(ctx context.Context, paths bus.Paths) string {
 	out, err := git.Origin(ctx, git.Exec{}, paths.Common)
 	if err != nil {
 		return ""
 	}
 	if slug := git.RepoSlug(strings.TrimSpace(out)); repoSlugRe.MatchString(slug) {
-		return slug
+		return strings.ToLower(slug)
 	}
 	return ""
 }
 
-// trialRef canonicalises a --ref to <repo><ref>, so the same issue number in
+// trialRef canonicalises a --ref to "<repo> <ref>", so the same issue number in
 // two repos is two refs. Without an origin slug the common git dir names the
 // repo: the state file is per machine. ok is false for a malformed ref.
 func trialRef(ctx context.Context, raw string, paths bus.Paths, stderr io.Writer) (ref string, ok bool) {
@@ -207,7 +208,9 @@ func trialRef(ctx context.Context, raw string, paths bus.Paths, stderr io.Writer
 	if repo == "" {
 		repo = paths.Common
 	}
-	return repo + raw, true
+	// The space keeps o/rE+NG-7 apart from o/r+ENG-7: neither a slug nor a ref
+	// contains one.
+	return repo + " " + raw, true
 }
 
 func runTrialAssign(ctx context.Context, c trialAssignCmd, env classes.Env, paths bus.Paths, stdout, stderr io.Writer) int {
