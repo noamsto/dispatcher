@@ -1,0 +1,22 @@
+direction: down
+
+gate: "claim gate\ndispatch.sh ~4620" { class: info }
+extra: "_claim_check_extra\n(--also-closes)" { class: info }
+evidence: "_claim_evidence <N>"
+lsr: "git ls-remote origin\nfeat/<N>-*"
+bus: "bus checks\ndispatch / claim rows"
+offhost: "_claim_offhost_evidence\nclaim index + peers"
+refuse: "refuse: already claimed\n(origin branch <b>)" { class: warn }
+human: "human removes label\nand deletes branch" { class: warn }
+proceed: "re-claim: label +\nclaim-issue rows" { class: good }
+
+gate -> evidence
+extra -> evidence
+evidence -> lsr
+lsr -> refuse: "any hit, even empty\n(no commits, no PR)" { class: warn }
+lsr -> bus: no hit
+bus -> refuse: live row
+bus -> offhost: none
+offhost -> refuse: live claim
+offhost -> proceed: none
+refuse -> human: protocol forbids\ndispatcher override

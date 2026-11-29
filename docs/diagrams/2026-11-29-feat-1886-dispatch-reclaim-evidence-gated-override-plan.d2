@@ -1,0 +1,27 @@
+direction: down
+
+gate: "claim gate\n+ _claim_check_extra" { class: info }
+lsr: "git ls-remote origin\nfeat/<N>-*"
+hit: "_claim_origin_hit (new)\nancestor of default? open PR?\npushed >= 24h ago?" { class: accent }
+bus: "bus checks\ndispatch / claim rows"
+offhost: "_claim_offhost_evidence\nclaim index + peers"
+decide: "_claim_decide (new)" { class: accent }
+refuse: "refuse: already claimed\n(names evidence)" { class: warn }
+hint: "refuse + hint:\nre-run with --reclaim" { class: warn }
+apply: "_reclaim_apply (new)\nlease delete + claim-override row" { class: good }
+proceed: "label + claim-issue rows\ncreate pushes its claim" { class: good }
+
+gate -> lsr
+lsr -> hit: each hit
+hit -> decide: "has work / young /\ncould not look"
+hit -> bus: all reclaimable
+lsr -> bus: no hit
+bus -> decide: live row
+bus -> offhost: none
+offhost -> decide
+decide -> refuse: hard evidence
+decide -> hint: "reclaimable only,\nno flag"
+decide -> apply: "reclaimable only,\n--reclaim"
+decide -> proceed: no evidence
+apply -> proceed { style.animated: true }
+apply -> refuse: "lease refused /\nunreachable"
