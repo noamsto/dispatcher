@@ -159,7 +159,7 @@ func Run(ctx context.Context, req Request, paths bus.Paths, stdout, stderr io.Wr
 		pass("policy: %s", provenance)
 	}
 
-	out, err := o.GH.Run(ctx, "pr", "view", req.PR, "--json", "state,isDraft,mergeable,headRefOid,baseRefName,url,statusCheckRollup")
+	out, err := o.GH.Run(gh.Live(ctx), "pr", "view", req.PR, "--json", "state,isDraft,mergeable,headRefOid,baseRefName,url,statusCheckRollup")
 	if err != nil {
 		return refuse("gh pr view failed: %v", err)
 	}

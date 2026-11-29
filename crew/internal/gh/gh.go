@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"os/exec"
+	"slices"
 	"strings"
 )
 
@@ -20,19 +21,66 @@ type Client interface {
 	Combined(ctx context.Context, args ...string) (string, error)
 }
 
-// Exec runs the gh on PATH.
-type Exec struct{}
-
-func (Exec) Run(ctx context.Context, args ...string) (string, error) {
-	return run(ctx, args, false)
+// Exec runs the gh on PATH. Run serves `pr view` and `pr list` from forged's
+// shared cache when forged is installed.
+type Exec struct {
+	// LookPath finds a binary; nil is exec.LookPath.
+	LookPath func(string) (string, error)
 }
 
+type liveKey struct{}
+
+// Live marks ctx as needing a read that is not served from forged's cache:
+// the caller acts on the result, so a 30s-old answer is not good enough.
+func Live(ctx context.Context) context.Context {
+	return context.WithValue(ctx, liveKey{}, true)
+}
+
+func (e Exec) Run(ctx context.Context, args ...string) (string, error) {
+	name := "gh"
+	if prRead(args) {
+		if _, err := e.lookPath("forged"); err == nil {
+			name = "forged"
+			args = append([]string{"pr"}, forgedArgs(ctx, args[1:])...)
+		}
+	}
+	return run(ctx, name, args, false)
+}
+
+// Combined never routes through forged: forged may print its own error ahead
+// of gh's, and callers parse this output.
 func (Exec) Combined(ctx context.Context, args ...string) (string, error) {
-	return run(ctx, args, true)
+	return run(ctx, "gh", args, true)
 }
 
-func run(ctx context.Context, args []string, merge bool) (string, error) {
-	cmd := exec.CommandContext(ctx, "gh", args...)
+func (e Exec) lookPath(name string) (string, error) {
+	if e.LookPath != nil {
+		return e.LookPath(name)
+	}
+	return exec.LookPath(name)
+}
+
+func prRead(args []string) bool {
+	return len(args) >= 2 && args[0] == "pr" && (args[1] == "view" || args[1] == "list")
+}
+
+// forgedArgs is the `pr` subcommand's arguments, with `--max-age 0` ahead of
+// any `--` separator when ctx is Live.
+func forgedArgs(ctx context.Context, args []string) []string {
+	if ctx.Value(liveKey{}) == nil {
+		return args
+	}
+	at := slices.Index(args, "--")
+	if at < 0 {
+		at = len(args)
+	}
+	out := slices.Clone(args[:at])
+	out = append(out, "--max-age", "0")
+	return append(out, args[at:]...)
+}
+
+func run(ctx context.Context, name string, args []string, merge bool) (string, error) {
+	cmd := exec.CommandContext(ctx, name, args...)
 	var buf bytes.Buffer
 	cmd.Stdout = &buf
 	if merge {

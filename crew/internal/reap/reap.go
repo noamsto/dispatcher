@@ -77,6 +77,7 @@ type run struct {
 // Run changes the process's working directory to the trusted cwd, as the arm
 // `cd`'d.
 func Run(ctx context.Context, req Request, paths bus.Paths, cwd string, stdout, stderr io.Writer, o Options) int {
+	ctx = gh.Live(ctx)
 	r := &run{flags: newFlags(req), paths: paths, reapCwd: cwd, p: o.Probes, o: o, stdout: stdout, stderr: stderr, clean: &cleaner{}}
 	if req.JSON {
 		r.keeps = req.keeps

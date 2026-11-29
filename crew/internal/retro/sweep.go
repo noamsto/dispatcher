@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/noamsto/dispatcher/crew/internal/bus"
+	"github.com/noamsto/dispatcher/crew/internal/gh"
 	"github.com/noamsto/dispatcher/crew/internal/ghissue"
 	"github.com/noamsto/dispatcher/crew/internal/invisible"
 )
@@ -550,7 +551,9 @@ func (s *sweepRun) fixTime(tr *tracker, n int, closed time.Time) (int64, string,
 		var m struct {
 			MergedAt string `json:"mergedAt"`
 		}
-		if err := tr.issues.Read(&m, "pr", "view", pr.URL, "--json", "mergedAt"); err != nil {
+		live := *tr.issues
+		live.Ctx = gh.Live(live.Ctx)
+		if err := live.Read(&m, "pr", "view", pr.URL, "--json", "mergedAt"); err != nil {
 			return 0, "", err
 		}
 		if t := ghissue.Stamp(m.MergedAt); t.After(latest) {

@@ -13,6 +13,7 @@ import (
 
 	"github.com/noamsto/dispatcher/crew/internal/bus"
 	"github.com/noamsto/dispatcher/crew/internal/clock"
+	"github.com/noamsto/dispatcher/crew/internal/gh"
 	"github.com/noamsto/dispatcher/crew/internal/gh/ghtest"
 	"github.com/noamsto/dispatcher/crew/internal/git/gittest"
 	"github.com/noamsto/dispatcher/crew/internal/marks"
@@ -518,5 +519,44 @@ func TestReleaseBodyWithoutPolicyIsUnchanged(t *testing.T) {
 	}
 	if !strings.Contains(string(data), "approved — PR #7 is merged; post done") || strings.Contains(stdout.String(), "standing policy") {
 		t.Errorf("stdout %q, bus %s", stdout.String(), data)
+	}
+}
+
+func TestGateReadsThroughForgedLive(t *testing.T) {
+	dir := t.TempDir()
+	paths := bus.Paths{Common: dir, Dir: dir, Log: filepath.Join(dir, "events.jsonl")}
+	if err := os.WriteFile(paths.Log, []byte(okRow+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	viewFile := filepath.Join(dir, "view.json")
+	if err := os.WriteFile(viewFile, []byte(view("OPEN", "false", "MERGEABLE", okRoll)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	log := filepath.Join(dir, "calls.log")
+	ghtest.Bins(t, map[string]string{
+		"forged": "echo \"forged $*\" >> " + log + "\nread -r v < " + viewFile + "\nprintf '%s\\n' \"$v\"\n",
+		"gh": "echo \"gh $*\" >> " + log + "\n" +
+			"case \"$*\" in\n" +
+			"*check-runs*) printf 'deploy\\tcompleted\\tfailure\\t" + jobURL + "2\\n' ;;\n" +
+			"*actions/jobs*) printf '\\t0\\n' ;;\n" +
+			"esac\n",
+	})
+	var stdout, stderr bytes.Buffer
+	code := merge.Run(context.Background(), merge.Request{PR: "7", DryRun: true}, paths, &stdout, &stderr, merge.Options{GH: gh.Exec{}, Git: &gittest.Fake{Func: func(string, []string) (string, error) { return "", nil }}, Dir: dir, Reply: reply.Options{Clock: clock.FromEnv()}})
+	if code != 0 {
+		t.Fatalf("code = %d, stderr %q", code, stderr.String())
+	}
+	raw, err := os.ReadFile(log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	calls := strings.Split(strings.TrimSpace(string(raw)), "\n")
+	want := []string{
+		"forged pr view 7 --json state,isDraft,mergeable,headRefOid,baseRefName,url,statusCheckRollup --max-age 0",
+		"gh api --paginate repos/{owner}/{repo}/commits/main/check-runs?per_page=100 --jq .check_runs[] | [.name, .status, .conclusion, .details_url] | @tsv",
+		"gh api repos/{owner}/{repo}/actions/jobs/2 --jq [.runner_name, (.steps | length)] | @tsv",
+	}
+	if strings.Join(calls, "\n") != strings.Join(want, "\n") {
+		t.Errorf("calls =\n%s\nwant\n%s", strings.Join(calls, "\n"), strings.Join(want, "\n"))
 	}
 }

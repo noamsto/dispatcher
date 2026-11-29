@@ -166,7 +166,7 @@ func Run(ctx context.Context, req Request, paths bus.Paths, stdout, stderr io.Wr
 	if err != nil {
 		return fail("%v", err)
 	}
-	r := &run{ctx: ctx, gh: o.GH, issues: ghissue.New(ctx, o.GH), stdout: stdout, stderr: stderr, pr: n}
+	r := &run{ctx: ctx, gh: o.GH, issues: ghissue.New(gh.Live(ctx), o.GH), stdout: stdout, stderr: stderr, pr: n}
 
 	var p struct {
 		Number int    `json:"number"`
