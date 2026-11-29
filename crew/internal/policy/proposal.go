@@ -20,7 +20,7 @@ import (
 // ProposalTTL is how long a proposal waits for the owner's accept.
 const ProposalTTL = time.Hour
 
-var idRE = regexp.MustCompile(`^[0-9a-f]{16}$`)
+var idRE = regexp.MustCompile(`^[0-9a-f]{32}$`)
 
 var (
 	// ErrNoProposal is wrapped by LoadProposal when the proposal does not exist.
@@ -46,7 +46,7 @@ type Proposal struct {
 // and text refuse control characters and repo is a path.
 func proposalID(p Proposal) string {
 	sum := sha256.Sum256([]byte(strings.Join([]string{p.Name, p.Text, p.Repo, p.From, p.At, p.Expires}, "\x00")))
-	return hex.EncodeToString(sum[:])[:16]
+	return hex.EncodeToString(sum[:])[:32]
 }
 
 // proposer is the session's self-reported crew marker, or "a terminal".
@@ -155,7 +155,7 @@ func prune(common, pdir string, o Options) {
 // why it cannot be accepted.
 func LoadProposal(common, id string, o Options) (Proposal, error) {
 	if !idRE.MatchString(id) {
-		return Proposal{}, fmt.Errorf("proposal id %q must be 16 lowercase hex characters", id)
+		return Proposal{}, fmt.Errorf("proposal id %q must be 32 lowercase hex characters", id)
 	}
 	pdir, dir, real, err := proposalsDir(common, o.Getenv)
 	if err != nil {

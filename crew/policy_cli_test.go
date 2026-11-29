@@ -114,7 +114,7 @@ func TestPolicyProposeAccept(t *testing.T) {
 	_, runPolicy := policyRun(t)
 	t.Setenv("CREW_ID", "c1")
 	out, errs, code := runPolicy("policy", "propose", "night", "merge when green")
-	m := regexp.MustCompile(`crew policy accept ([0-9a-f]{16})`).FindStringSubmatch(out)
+	m := regexp.MustCompile(`crew policy accept ([0-9a-f]{32})`).FindStringSubmatch(out)
 	if code != 0 || m == nil {
 		t.Fatalf("propose: code %d stdout %q stderr %q", code, out, errs)
 	}

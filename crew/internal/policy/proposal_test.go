@@ -63,9 +63,9 @@ func assertNoPolicy(t *testing.T, e *env, name string) {
 }
 
 func TestProposalIDVector(t *testing.T) {
-	p := Proposal{ID: "ffffffffffffffff", Name: "night", Text: "go", Repo: "/r", From: "a terminal", At: atStr, Expires: expStr}
+	p := Proposal{ID: "ffffffffffffffffffffffffffffffff", Name: "night", Text: "go", Repo: "/r", From: "a terminal", At: atStr, Expires: expStr}
 	// printf 'night\0go\0/r\0a terminal\0002026-11-19T01:02:03Z\0002026-11-19T02:02:03Z' | sha256sum
-	if got := proposalID(p); got != "71c6f718ebd2b983" {
+	if got := proposalID(p); got != "71c6f718ebd2b983fe8d258f0a9f3ba1" {
 		t.Fatalf("proposalID = %s", got)
 	}
 }
@@ -108,7 +108,7 @@ func TestProposeFromAgentShells(t *testing.T) {
 }
 
 func TestLoadProposalRefusals(t *testing.T) {
-	const other = "0123456789abcdef"
+	const other = "0123456789abcdef0123456789abcdef"
 	tests := []struct {
 		name   string
 		mutate func(t *testing.T, e *env, p Proposal) string // the id to load
@@ -190,11 +190,11 @@ func TestLoadProposalRefusals(t *testing.T) {
 			}
 			return p.ID
 		}, "has mode 0644; it must have no group or other permission bits", nil},
-		{"id XYZ", func(*testing.T, *env, Proposal) string { return "XYZ" }, `proposal id "XYZ" must be 16 lowercase hex characters`, nil},
-		{"id path", func(*testing.T, *env, Proposal) string { return "../x" }, `proposal id "../x" must be 16 lowercase hex characters`, nil},
-		{"id 15 hex", func(*testing.T, *env, Proposal) string { return other[:15] }, "must be 16 lowercase hex characters", nil},
-		{"id 17 hex", func(*testing.T, *env, Proposal) string { return other + "0" }, "must be 16 lowercase hex characters", nil},
-		{"id uppercase", func(*testing.T, *env, Proposal) string { return "0123456789ABCDEF" }, "must be 16 lowercase hex characters", nil},
+		{"id XYZ", func(*testing.T, *env, Proposal) string { return "XYZ" }, `proposal id "XYZ" must be 32 lowercase hex characters`, nil},
+		{"id path", func(*testing.T, *env, Proposal) string { return "../x" }, `proposal id "../x" must be 32 lowercase hex characters`, nil},
+		{"id 31 hex", func(*testing.T, *env, Proposal) string { return other[:31] }, "must be 32 lowercase hex characters", nil},
+		{"id 33 hex", func(*testing.T, *env, Proposal) string { return other + "0" }, "must be 32 lowercase hex characters", nil},
+		{"id uppercase", func(*testing.T, *env, Proposal) string { return "0123456789ABCDEF0123456789ABCDEF" }, "must be 32 lowercase hex characters", nil},
 		{"missing", func(*testing.T, *env, Proposal) string { return other }, "no such proposal " + other + " in this repo", ErrNoProposal},
 		{"clock at expires", func(_ *testing.T, e *env, p Proposal) string {
 			*e.clock() = time.Date(2026, 11, 19, 2, 2, 3, 0, time.UTC)
@@ -423,7 +423,7 @@ func TestAcceptExpiredDuringPrompt(t *testing.T) {
 }
 
 func TestAcceptRefusesTamperedAndExpired(t *testing.T) {
-	const missing = "0123456789abcdef"
+	const missing = "0123456789abcdef0123456789abcdef"
 	tests := []struct {
 		name   string
 		mutate func(t *testing.T, e *env, p Proposal) string
@@ -447,7 +447,7 @@ func TestAcceptRefusesTamperedAndExpired(t *testing.T) {
 			return "no proposal " + id + " in this repo — run crew policy accept from a checkout of the repo it was proposed in"
 		}},
 		{"bad id", func(*testing.T, *env, Proposal) string { return "../x" }, func(string) string {
-			return `cannot accept proposal ../x — proposal id "../x" must be 16 lowercase hex characters`
+			return `cannot accept proposal ../x — proposal id "../x" must be 32 lowercase hex characters`
 		}},
 	}
 	for _, tc := range tests {

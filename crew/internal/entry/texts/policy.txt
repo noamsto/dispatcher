@@ -26,13 +26,13 @@ common dir realpath. One <name>.json per policy; set of a name again replaces it
 
   <name>   1-32 characters: a-z, 0-9 and -, starting with a letter or digit
   <text>   The policy in your words, one argument; kept verbatim
-  <id>     accept: the proposal id propose printed, 16 lowercase hex characters
+  <id>     accept: the proposal id propose printed, 32 lowercase hex characters
   --json   show: the record as one JSON object; list: an array of records
   --brief  list: one line per policy in force, for a launcher prompt
 
   crew policy set night 'merge when green and reviewed; file nothing new'
   crew policy propose night 'merge when green and reviewed; file nothing new'
-  crew policy accept 0123456789abcdef
+  crew policy accept 0123456789abcdef0123456789abcdef
   crew policy show night
   crew policy list --brief
   crew policy clear night

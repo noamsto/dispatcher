@@ -422,7 +422,7 @@ func TestReadRefusals(t *testing.T) {
 }
 
 func TestLoadChannelValidation(t *testing.T) {
-	const id = "0123456789abcdef"
+	const id = "0123456789abcdef0123456789abcdef"
 	for _, tc := range []struct{ name, channel, proposal string }{
 		{"unknown channel", "popup", id},
 		{"accept with a bad id", ChannelAccept, "XYZ"},
