@@ -513,7 +513,7 @@ func checkLedger(ctx context.Context, req Request, url string, lines []string, p
 	if msg := ledger.Check(in); msg != "" {
 		return nil, refuse("the ledger of %s no longer validates: %s", found.From, msg)
 	}
-	if doc.tier == "" || doc.tier == "standard" || doc.tier == "deep" {
+	if doc.tier == "standard" || doc.tier == "deep" || doc.text == "" {
 		if msg := rereview.Check(lines, found.CrewID, found.From); msg != "" {
 			return nil, refuse("the re-review gate of %s no longer passes: %s", found.From, msg)
 		}
@@ -569,10 +569,10 @@ func taskDoc(ctx context.Context, from string, paths bus.Paths, o Options) (doc,
 	}
 	d := doc{text: string(b)}
 	for line := range strings.SplitSeq(d.text, "\n") {
-		if v, ok := strings.CutPrefix(line, "kind:"); ok {
+		if v, ok := strings.CutPrefix(line, "kind:"); ok && d.kind == "" {
 			d.kind = strings.Join(strings.Fields(v), "")
 		}
-		if v, ok := strings.CutPrefix(line, "tier:"); ok {
+		if v, ok := strings.CutPrefix(line, "tier:"); ok && d.tier == "" {
 			d.tier = strings.Join(strings.Fields(v), "")
 		}
 	}

@@ -223,16 +223,23 @@ func TestLedgerAgainstTaskDoc(t *testing.T) {
 
 func TestReReviewByTier(t *testing.T) {
 	for _, tc := range []struct {
-		tier string
+		name string
+		head string
 		code int
-	}{{"trivial", 0}, {"standard", 1}} {
-		t.Run(tc.tier, func(t *testing.T) {
+	}{
+		{"trivial", "tier: trivial\n", 0},
+		{"standard", "tier: standard\n", 1},
+		{"deep", "tier: deep\n", 1},
+		{"no tier header", "", 0},
+		{"first tier wins", "tier: standard\n## Notes\ntier: trivial\n", 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()
 			wt := filepath.Join(dir, "wt")
 			if err := os.Mkdir(wt, 0o755); err != nil {
 				t.Fatal(err)
 			}
-			if err := os.WriteFile(filepath.Join(wt, "WORKER_TASK.md"), []byte("tier: "+tc.tier+"\n## Acceptance\n- AC1: x\n"), 0o644); err != nil {
+			if err := os.WriteFile(filepath.Join(wt, "WORKER_TASK.md"), []byte(tc.head+"## Acceptance\n- AC1: x\n"), 0o644); err != nil {
 				t.Fatal(err)
 			}
 			paths := bus.Paths{Common: dir, Dir: dir, Log: filepath.Join(dir, "events.jsonl")}
