@@ -418,3 +418,19 @@ func TestTrialStatusCountsEachSettlement(t *testing.T) {
 		}
 	}
 }
+
+// TestTrialStatusRefusesCountsFromAnUnreadableStore keeps a corrupt ratings store
+// from printing zero counts for runs that did settle.
+func TestTrialStatusRefusesCountsFromAnUnreadableStore(t *testing.T) {
+	e, _, _ := classRepo(t)
+	t.Setenv("CREW_WORKER_ID", "")
+	seedTrialState(t)
+	storePath := filepath.Join(os.Getenv("XDG_DATA_HOME"), "crew", "ratings.jsonl")
+	if err := os.WriteFile(storePath, []byte("not json\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	code, out, errs := crewRun(t, e, "trial", "status", "t-1")
+	if code != exitFailure || !strings.Contains(errs, "ratings store unreadable") || !strings.HasPrefix(out, "routing trial t-1") || strings.Contains(out, "settled") {
+		t.Errorf("status = %d %q %q, want exit %d, the header, and no arm counts", code, out, errs, exitFailure)
+	}
+}
