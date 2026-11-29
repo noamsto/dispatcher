@@ -253,15 +253,37 @@ func TestRouteWritersRefuseInWorker(t *testing.T) {
 	}
 }
 
-func TestPromoteTierClassFirstRouteCanBeReverted(t *testing.T) {
+func TestPromoteTierClassFirstPushesNothing(t *testing.T) {
 	f := newFixture(t)
+	key := "claude/standard/" + routeCohort
 	if err := Promote("claude", "standard", routeCohort, "standard", "", nil, f.env); err != nil {
 		t.Fatal(err)
 	}
-	if err := Revert("claude", "standard", routeCohort, "", f.env); err != nil {
-		t.Fatalf("revert of a first route to the tier class: %v", err)
+	if r := f.load().Routes[key]; len(r.History) != 0 {
+		t.Fatalf("after promote to the tier class: %+v, want no history entry", r)
 	}
-	if r := f.load().Routes["claude/standard/"+routeCohort]; r.Default != "" {
-		t.Errorf("route still defaults to %q", r.Default)
+	if err := Revert("claude", "standard", routeCohort, "", f.env); err == nil || !strings.Contains(err.Error(), "no route change to revert") {
+		t.Fatalf("revert err = %v, want no route change to revert", err)
+	}
+	if r := f.load().Routes[key]; r.IsVetoed("standard") {
+		t.Errorf("route = %+v, want the tier class not vetoed", r)
+	}
+}
+
+func TestRevertOfLegacyNoOpEntryDoesNotVetoTierClass(t *testing.T) {
+	f := newFixture(t)
+	key := "claude/standard/" + routeCohort
+	route := Route{Entry: classes.Entry{Default: "standard", History: []classes.Change{{From: "standard", To: "standard", By: "promote"}}}}
+	if err := Save(StatePath(f.env.Getenv), State{Routes: map[string]Route{key: route}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := Revert("claude", "standard", routeCohort, "", f.env); err != nil {
+		t.Fatal(err)
+	}
+	if r := f.load().Routes[key]; r.IsVetoed("standard") || len(r.History) != 0 {
+		t.Errorf("route = %+v, want the tier class not vetoed and the no-op entry popped", r)
+	}
+	if body, _ := f.busRows()[0]["body"].(string); strings.Contains(body, "vetoed") {
+		t.Errorf("body = %q, want no veto note", body)
 	}
 }
