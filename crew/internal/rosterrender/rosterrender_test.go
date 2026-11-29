@@ -305,7 +305,7 @@ func TestPanePIDMatchesIsTheArmsShapeCheck(t *testing.T) {
 
 func TestReapedRowIsDone(t *testing.T) {
 	text, _, lg := emit(decodeOne(t, `{"rows":[{"branch":"feat/7-x","state":"reaped","name":"n","ts":1800000000000}],"holds":[],"roles":[]}`))
-	if lg.done != 1 || !strings.Contains(text, ">DONE 1<") {
+	if lg.done != 1 || !strings.Contains(text, ">1 done</text>") {
 		t.Errorf("reaped is not counted as done: %+v\n%s", lg, text)
 	}
 	if !strings.Contains(text, "n · #7") {

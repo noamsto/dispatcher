@@ -1,0 +1,394 @@
+package rosterrender
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"image/png"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+
+	"github.com/noamsto/dispatcher/crew/internal/drift"
+)
+
+var modeNames = map[treeMode]string{modeTree: "tree", modeRepos: "repos"}
+
+func TestTreeGolden(t *testing.T) {
+	for _, f := range treeFixtures {
+		for _, m := range []treeMode{modeTree, modeRepos} {
+			name := modeNames[m] + "-" + f.name
+			t.Run(name, func(t *testing.T) {
+				got, _, _ := f.renderAs(m, selection{})
+				path := filepath.Join("testdata", name+".svg")
+				if *update {
+					if err := os.WriteFile(path, []byte(got), 0o644); err != nil {
+						t.Fatal(err)
+					}
+				}
+				want, err := os.ReadFile(path)
+				if err != nil {
+					t.Fatalf("%v (run with -update)", err)
+				}
+				if got != string(want) {
+					t.Errorf("%s differs from the golden (run with -update to accept)", path)
+				}
+			})
+		}
+	}
+}
+
+func TestTreeSVGWellFormedWithEveryCard(t *testing.T) {
+	for name, render := range allTreeRenders() {
+		svg, _, g := render()
+		root := decodeSVG(t, svg)
+		if want := "0 0 " + fmtNum(g.W) + " " + fmtNum(g.H); root.attr("viewBox") != want {
+			t.Errorf("%s: viewBox = %q, want %q", name, root.attr("viewBox"), want)
+		}
+		groups := cardGroups(root)
+		for i := range g.cards {
+			if _, ok := groups["card-"+strconv.Itoa(i)]; !ok {
+				t.Errorf("%s: card %d not drawn", name, i)
+			}
+		}
+		if len(groups) != len(g.cards) {
+			t.Errorf("%s: %d card groups for %d cards", name, len(groups), len(g.cards))
+		}
+	}
+}
+
+// animates counts the animate elements of svg by attribute.
+func animates(t *testing.T, svg string) map[string]int {
+	t.Helper()
+	out := map[string]int{}
+	decodeSVG(t, svg).walk(func(n xnode) {
+		if n.XMLName.Local == "animate" {
+			out[n.attr("attributeName")]++
+		}
+	})
+	return out
+}
+
+func TestAnimationKinds(t *testing.T) {
+	w := func(branch, state string, age float64) planet { return crewWorker(branch, branch, state, agoMs(age)) }
+	var ps []planet
+	for i := range 3 {
+		ps = append(ps, w("feat/"+strconv.Itoa(10+i)+"-work", "working", 500+float64(i)))
+	}
+	for i := range 2 {
+		ps = append(ps, w("feat/"+strconv.Itoa(20+i)+"-block", "blocked", 500+float64(i)))
+	}
+	for i := range 2 {
+		ps = append(ps, w("feat/"+strconv.Itoa(30+i)+"-pr", "pr_open", 10+float64(i)))
+	}
+	stale := w("feat/40-stale", "working", 5)
+	stale.stale = true
+	staleBlocked := w("feat/41-stale", "blocked", 5)
+	staleBlocked.stale = true
+	ps = append(ps, stale, staleBlocked, w("feat/42-done", "done", 5), w("feat/43-failed", "failed", 5))
+
+	tr, lg := buildFixture(ps, nil, nil)
+	svg, _, _ := drawTree(tr, lg, selection{})
+	got := animates(t, svg)
+	want := map[string]int{"stroke-dashoffset": 3, "stroke-width": 2, "opacity": 2}
+	if fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Errorf("animations = %v, want %v", got, want)
+	}
+
+	for _, banned := range []string{"aeye-", "<filter", "foreignObject", "<script", "<style", "<animateTransform", "<set "} {
+		if strings.Contains(svg, banned) {
+			t.Errorf("svg contains %q", banned)
+		}
+	}
+	decodeSVG(t, svg).walk(func(n xnode) {
+		if n.XMLName.Local == "animate" && !slices.Contains([]string{"opacity", "stroke-dashoffset", "stroke-width", "stroke", "fill", "transform"}, n.attr("attributeName")) {
+			t.Errorf("animate of %q", n.attr("attributeName"))
+		}
+	})
+
+	recent := w("feat/50-recent", "working", 5)
+	tr, lg = buildFixture([]planet{recent}, nil, nil)
+	svg, _, _ = drawTree(tr, lg, selection{})
+	if got := animates(t, svg); got["stroke-dashoffset"] != 1 || got["opacity"] != 1 || len(got) != 2 {
+		t.Errorf("a recent working worker animates %v, want one flow and one glow", got)
+	}
+}
+
+func TestFirstFrameIsComplete(t *testing.T) {
+	svg, _, _ := treeFixtures[1].render(selection{})
+	root := decodeSVG(t, svg)
+	var flows, rings int
+	root.walk(func(n xnode) {
+		switch id := n.attr("id"); {
+		case strings.HasPrefix(id, "flow-"):
+			flows++
+			if n.attr("stroke-dasharray") == "" {
+				t.Errorf("%s has no static dashes", id)
+			}
+		case n.XMLName.Local == "rect" && len(n.Nodes) == 1 && n.Nodes[0].attr("attributeName") == "opacity":
+			rings++
+			if o, err := strconv.ParseFloat(n.attr("opacity"), 64); err != nil || o <= 0 {
+				t.Errorf("glow ring opacity %q", n.attr("opacity"))
+			}
+		}
+	})
+	if flows == 0 || rings == 0 {
+		t.Errorf("fixture b draws %d flows and %d glow rings", flows, rings)
+	}
+}
+
+func TestAnimationCapsNewestFirst(t *testing.T) {
+	var ps []planet
+	for i := range 11 {
+		ps = append(ps, crewWorker("feat/"+strconv.Itoa(100+i)+"-w", "w", "working", agoMs(1000+float64(i)*10)))
+	}
+	tr, lg := buildFixture(ps, nil, nil)
+	svg, _, g := drawTree(tr, lg, selection{})
+	if n := animates(t, svg)["stroke-dashoffset"]; n != maxAnimated {
+		t.Fatalf("%d flows, want %d", n, maxAnimated)
+	}
+	var flowing []string
+	decodeSVG(t, svg).walk(func(n xnode) {
+		if id, ok := strings.CutPrefix(n.attr("id"), "flow-"); ok {
+			i, _ := strconv.Atoi(id)
+			flowing = append(flowing, g.cards[i].n.p.branch)
+		}
+	})
+	slices.Sort(flowing)
+	var want []string
+	for i := range maxAnimated {
+		want = append(want, "feat/"+strconv.Itoa(100+i)+"-w")
+	}
+	if !slices.Equal(flowing, want) {
+		t.Errorf("flowing = %v, want the newest %v", flowing, want)
+	}
+
+	var pulsing, glowing []planet
+	for i := range 12 {
+		b := crewWorker("feat/"+strconv.Itoa(200+i)+"-b", "b", "blocked", agoMs(1000))
+		g := crewWorker("feat/"+strconv.Itoa(300+i)+"-g", "g", "pr_open", agoMs(5))
+		pulsing, glowing = append(pulsing, b), append(glowing, g)
+	}
+	tr, lg = buildFixture(append(pulsing, glowing...), nil, nil)
+	svg, _, _ = drawTree(tr, lg, selection{})
+	got := animates(t, svg)
+	if got["stroke-width"] != maxAnimated || got["opacity"] != maxAnimated {
+		t.Errorf("animations = %v, want %d pulses and %d glows", got, maxAnimated, maxAnimated)
+	}
+}
+
+func TestSVGCarriesEverySignal(t *testing.T) {
+	svg, _, _ := treeFixtures[1].render(selection{branch: "feat/1862-w2"})
+	for _, want := range []string{
+		`stroke="` + colSun + `" stroke-width="` + fmtNum(selectPen) + `"`, // selection ring
+		`fill="` + colWorking + `"/>`,                                      // ci pass badge
+		`stroke-dasharray="2 2"`,                                           // ci none badge
+		">round 2</text>",
+		">@strata</text>",
+		">reviewer</text>",
+		">stacked on #1901</text>",
+		">on #1901 · editing merge.go</text>",
+		">after #1881</text>",
+		">claude · 5h</text>",
+		">held</text>", ">queued</text>", ">queued and held</text>",
+		">claude 7d 88% · pi 5h 21%</text>",
+		">crew 1792528057-3929</text>",
+		">4 working</text>",
+		`opacity="0.55"`, // stale and done dimmed
+		`font-family="'Source Sans 3'"`,
+		">dispatcher</text>", ">10 workers · 3 waiting</text>",
+	} {
+		if !strings.Contains(svg, want) {
+			t.Errorf("fixture b lacks %s", want)
+		}
+	}
+	waiting, _, _ := treeFixtures[0].render(selection{})
+	if !strings.Contains(waiting, `stroke="`+colWaiting+`" stroke-width="`+fmtNum(waitPen)+`"`) {
+		t.Error("a worker blocked on a human has no waiting ring")
+	}
+}
+
+func TestHeaderSaysWhatIsNotDrawn(t *testing.T) {
+	tr, _ := buildTree([]planet{worker("a", "working")}, nil, nil, newSlotState(), legend{done: 3, working: 1}, fixtureNow)
+	tr.more, tr.hidden = 2, 1
+	svg, _, _ := drawTree(tr, legend{}, selection{})
+	if !strings.Contains(svg, ">crew 1792528057-3929 · +3 done earlier · +2 more queued · +1 not shown</text>") {
+		t.Errorf("header note missing:\n%s", svg[:900])
+	}
+}
+
+func TestSelection(t *testing.T) {
+	ring := `stroke="` + colSun + `" stroke-width="` + fmtNum(selectPen) + `"`
+	f := treeFixtures[2]
+	for _, tc := range []struct {
+		sel  selection
+		want int
+	}{
+		{selection{}, 0},
+		{selection{branch: "feat/1800-w0"}, 1},
+		{selection{branch: "feat/1800-w0", repo: labelMain}, 1},
+		{selection{branch: "feat/1800-w0", repo: labelTmux}, 0},
+	} {
+		svg, _, _ := f.render(tc.sel)
+		if got := strings.Count(svg, ring); got != tc.want {
+			t.Errorf("select %+v: %d rings, want %d", tc.sel, got, tc.want)
+		}
+	}
+}
+
+// hostileTree is every free-text field at its longest, full of markup.
+func hostileTree(n int, repos bool) treeFixture {
+	long := strings.Repeat(`<b>&"'W</b> `, 20)
+	w24 := strings.Repeat("W", 24)
+	return treeFixture{"hostile", func() (tree, legend) {
+		var ps []planet
+		for i := range n {
+			p := crewWorker("feat/"+strconv.Itoa(300+i)+"-h", w24, []string{"working", "blocked", "pr_open", "needs_human_review"}[i%4], agoMs(1000+float64(i)))
+			p.title, p.detail = long, long
+			p.issue, p.host = w24, w24
+			p.tier, p.engine, p.model = "WWWWWWWWWWWW", w24, w24
+			p.ci, p.rounds = "fail", 12
+			p.moons = []moon{{role: "WWWWWWWWWWWW", working: true}, {role: "reviewer"}, {role: "plan-critic"}, {role: "WWWWWWWWWWWW"}, {role: "a"}, {role: "b"}, {role: "c"}}
+			if repos && i%2 == 1 {
+				p.repo, p.repoLabel = "other", "other"
+			}
+			ps = append(ps, p)
+		}
+		return buildFixture(ps,
+			[]queuedHold{{id: w24, label: w24, engine: w24, window: w24}},
+			[]queuedTask{{id: w24, label: w24, repo: "r", after: []string{"300", "301"}}})
+	}}
+}
+
+func TestEscapesHostileText(t *testing.T) {
+	svg, _, _ := hostileTree(3, false).render(selection{})
+	decodeSVG(t, svg)
+	if strings.Contains(svg, "<b>") || strings.Contains(svg, `"'W`) {
+		t.Error("free text reached the svg unescaped")
+	}
+	if !strings.Contains(svg, "&lt;b&gt;&amp;&quot;&apos;W") {
+		t.Error("escaped free text missing")
+	}
+	if strings.Contains(svg, `id="card-<`) || strings.Contains(svg, "WWWWWWWWWWWW\"") {
+		t.Error("bus text reached an id or attribute")
+	}
+}
+
+// TestTextStaysInsideItsCard checks every text of a card against the card's box
+// with the same conservative width estimate the emitter cuts by.
+func TestTextStaysInsideItsCard(t *testing.T) {
+	const slack = 0.5
+	for _, n := range []int{1, 6, 13} {
+		for _, repos := range []bool{false, true} {
+			for _, mode := range []treeMode{modeTree, modeRepos} {
+				t.Run(fmt.Sprintf("%d/%v/%d", n, repos, mode), func(t *testing.T) {
+					svg, _, _ := hostileTree(n, repos).renderAs(mode, selection{})
+					root := decodeSVG(t, svg)
+					var boxes int
+					root.walk(func(g xnode) {
+						id := g.attr("id")
+						if g.XMLName.Local != "g" || !strings.HasPrefix(id, "card-") && !strings.HasPrefix(id, "wait-") {
+							return
+						}
+						boxes++
+						box := g.Nodes[0]
+						bx, by, bw, bh := box.num(t, "x"), box.num(t, "y"), box.num(t, "width"), box.num(t, "height")
+						g.walk(func(e xnode) {
+							if e.XMLName.Local != "text" {
+								return
+							}
+							x, y, w := e.num(t, "x"), e.num(t, "y"), textWidthAt(e.Text, e.num(t, "font-size"))
+							lo, hi := x, x+w
+							switch e.attr("text-anchor") {
+							case "end":
+								lo, hi = x-w, x
+							case "middle":
+								lo, hi = x-w/2, x+w/2
+							}
+							if lo < bx-slack || hi > bx+bw+slack || y < by || y > by+bh {
+								t.Errorf("%s: %q spans x %.1f..%.1f at y %.1f, card %.1f..%.1f x %.1f..%.1f", id, e.Text, lo, hi, y, bx, bx+bw, by, by+bh)
+							}
+						})
+					})
+					if boxes == 0 {
+						t.Error("no cards drawn")
+					}
+				})
+			}
+		}
+	}
+}
+
+func TestIdentityAndTierLinesWhole(t *testing.T) {
+	var ps []planet
+	for i := range 6 {
+		p := crewWorker("feat/"+strconv.Itoa(400+i)+"-w", "ember", "working", agoMs(1000))
+		p.issue, p.model = "1234", "claude-sonnet-5-5"
+		ps = append(ps, p)
+	}
+	for _, mode := range []treeMode{modeTree, modeRepos} {
+		tr, lg := buildFixture(ps, nil, nil)
+		tr.mode = mode
+		svg, _, _ := drawTree(tr, lg, selection{})
+		var texts []string
+		decodeSVG(t, svg).walk(func(n xnode) {
+			if n.XMLName.Local == "text" {
+				texts = append(texts, n.Text)
+			}
+		})
+		for _, p := range ps {
+			for _, want := range []string{cardHead(p), metaText(p)} {
+				if !slices.Contains(texts, want) {
+					t.Errorf("mode %d: %q is not drawn whole", mode, want)
+				}
+			}
+		}
+	}
+}
+
+func TestRendersThroughResvg(t *testing.T) {
+	resvg, err := exec.LookPath("resvg")
+	if err != nil {
+		drift.Missing(t, "resvg", err)
+	}
+	fonts := os.Getenv("AEYE_D2_FONT_DIR")
+	if fonts == "" {
+		drift.Missing(t, "AEYE_D2_FONT_DIR", errors.New("not set"))
+	}
+	for name, render := range allTreeRenders() {
+		t.Run(strings.ReplaceAll(name, "/", "-"), func(t *testing.T) {
+			svg, _, _ := render()
+			dir := t.TempDir()
+			in, out := filepath.Join(dir, "tree.svg"), filepath.Join(dir, "tree.png")
+			if err := os.WriteFile(in, []byte(svg), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			// The carousel's resvg: one font directory, no system fonts, no generic families.
+			cmd := exec.Command(resvg, "--skip-system-fonts", "--use-fonts-dir", fonts, "--font-family", diagramFont,
+				"--serif-family", diagramFont, "--sans-serif-family", diagramFont, in, out)
+			var stderr bytes.Buffer
+			cmd.Stderr = &stderr
+			if err := cmd.Run(); err != nil {
+				t.Fatalf("resvg: %v\n%s", err, stderr.String())
+			}
+			if s := strings.TrimSpace(stderr.String()); s != "" {
+				t.Errorf("resvg warned:\n%s", s)
+			}
+			data, err := os.ReadFile(out)
+			if err != nil {
+				t.Fatal(err)
+			}
+			img, err := png.Decode(bytes.NewReader(data))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if b := img.Bounds(); b.Dx() == 0 || b.Dy() == 0 {
+				t.Errorf("png is %v", b)
+			}
+		})
+	}
+}

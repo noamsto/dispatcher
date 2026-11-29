@@ -127,9 +127,9 @@ func TestBuildFrameBudgetStrip(t *testing.T) {
 	if !reflect.DeepEqual(fr.b.counts.engines, unknownEngines()) {
 		t.Errorf("engines = %+v, want all unknown without a cache file", fr.b.counts.engines)
 	}
-	if q := fr.b.lanes[0].cols[0]; q.class != classQueued || len(q.cards) != 1 {
-		t.Errorf("queued column = %+v, want the one hold", q)
-	} else if h := q.cards[0]; h.kind != kindHold || h.id != "h1" || h.name != "5" || h.engine != "claude" || h.window != "7d" {
+	if len(fr.b.waiting) != 1 {
+		t.Errorf("waiting = %+v, want the one hold", fr.b.waiting)
+	} else if h := fr.b.waiting[0]; h.kind != kindHold || h.id != "h1" || h.label != "5" || h.engine != "claude" || h.window != "7d" {
 		t.Errorf("hold card = %+v, want h1 for 5 on claude 7d", h)
 	}
 	if fr.b.counts.holds != 1 {
@@ -185,7 +185,7 @@ func TestPassDrawsTheFleetBudgetStrip(t *testing.T) {
 	if err := os.MkdirAll(cdir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := pass(t.Context(), l.opts, l.paths, cdir, l.crew, true, defaultAspect, nil); err != nil {
+	if _, err := pass(t.Context(), l.opts, l.paths, cdir, l.crew, true, nil); err != nil {
 		t.Fatal(err)
 	}
 	svg, err := os.ReadFile(filepath.Join(cdir, fileDrawn))
