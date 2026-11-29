@@ -71,6 +71,7 @@ import (
 	"github.com/noamsto/dispatcher/crew/internal/status"
 	"github.com/noamsto/dispatcher/crew/internal/stream"
 	"github.com/noamsto/dispatcher/crew/internal/style"
+	"github.com/noamsto/dispatcher/crew/internal/sup"
 	"github.com/noamsto/dispatcher/crew/internal/tmux"
 	"github.com/noamsto/dispatcher/crew/internal/watch"
 	"github.com/noamsto/dispatcher/crew/internal/where"
@@ -144,6 +145,10 @@ func routeHelp(sub string, args []string, stdout, stderr io.Writer) (int, bool) 
 		if isHelpFlag(arg(args, 2)) {
 			return entry.RunHelp([]string{"overseer"}, stdout, stderr), true
 		}
+	case "sup":
+		if isHelpFlag(arg(args, 1)) || isHelpFlag(arg(args, 2)) {
+			return entry.RunHelp([]string{"sup"}, stdout, stderr), true
+		}
 	case "migrate":
 		if isHelpFlag(arg(args, 2)) {
 			return entry.RunHelp([]string{"migrate"}, stdout, stderr), true
@@ -186,7 +191,7 @@ var subcommands = []string{
 	"git-guard", "help", "hold", "msg", "nudge", "queue", "policy",
 	"pr-watch", "reap", "reap-autosweep", "cleanup",
 	"relay", "reply", "role-watch", "stall-watch", "status", "stream", "watch",
-	"remote-run", "remote-exec", "dispatch-row", "peer-sync", "peer-claims", "decide", "decisions", "spec-lint", "followups", "class", "overseer", "migrate", "completion",
+	"remote-run", "remote-exec", "dispatch-row", "peer-sync", "peer-claims", "decide", "decisions", "spec-lint", "followups", "class", "overseer", "sup", "migrate", "completion",
 }
 
 // typedSubcommands are the subcommands whose argv root binds: every name but
@@ -202,7 +207,7 @@ var typedSubcommands = map[string]bool{
 	"git-guard": true, "git-baseline": true, "reap": true, "reap-autosweep": true, "cleanup": true,
 	"adopt": true, "index": true, "merge": true, "pr-watch": true, "role-watch": true, "stall-watch": true, "help": true,
 	"remote-run": true, "remote-exec": true, "dispatch-row": true, "peer-sync": true, "peer-claims": true, "decide": true, "decisions": true, "spec-lint": true,
-	"followups": true, "class": true, "overseer": true, "migrate": true, "completion": true,
+	"followups": true, "class": true, "overseer": true, "sup": true, "migrate": true, "completion": true,
 }
 
 // passthroughCmd is dash to kong: its name, then whatever words it wants, kept
@@ -274,6 +279,7 @@ type root struct {
 	Decisions   decisionsCmd   `cmd:"" name:"decisions" help:"List the decisions announced here and by peer hosts."`
 	Class       classCmd       `cmd:"" name:"class" help:"Revert or promote a model class default."`
 	Overseer    overseerCmd    `cmd:"" name:"overseer" help:"Post the overseer's message to a dispatcher."`
+	Sup         supCmd         `cmd:"" name:"sup" help:"Supervise a headless engine child."`
 	Migrate     migrateCmd     `cmd:"" name:"migrate" help:"Stop, snapshot and release a worker moving to another host."`
 
 	SpecLint specLintCmd `cmd:"" name:"spec-lint" help:"Lint a dispatcher task spec."`
@@ -404,6 +410,8 @@ func refusalKey(args []string) string {
 			return "policy " + args[1]
 		case args[0] == "overseer" && slices.Contains([]string{"msg", "status", "deliver", "trust"}, args[1]):
 			return "overseer " + args[1]
+		case args[0] == "sup" && slices.Contains([]string{"run", "status", "send", "interrupt", "show", "respond", "pause", "resume", "stop"}, args[1]):
+			return "sup " + args[1]
 		case args[0] == "migrate" && slices.Contains([]string{"stop", "snapshot", "mark"}, args[1]):
 			return "migrate " + args[1]
 		case args[0] == "index" && slices.Contains([]string{"add", "rebuild"}, args[1]):
@@ -807,6 +815,12 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, e env) in
 		if parsed.cmd == "index rebuild" {
 			return runIndexRebuild(ctx, stderr)
 		}
+	case "sup":
+		// Crew resolution happens inside sup, so it runs before Locate.
+		if parsed.refusal != nil {
+			return refuse(stderr, parsed.refusal)
+		}
+		return runSup(ctx, parsed, e, stdout, stderr)
 	case "overseer":
 		// It picks its own bus, so it runs before Locate and outside any repo.
 		if parsed.refusal != nil {
@@ -1979,4 +1993,48 @@ func probes(ctx context.Context, cwd string) roster.Probes {
 		Tmux:      tmux.Exec{},
 		Worktrees: func() (string, error) { return git.Worktrees(ctx, git.Exec{}, cwd, "") },
 	}
+}
+
+func runSup(ctx context.Context, parsed crewArgs, e env, stdout, stderr io.Writer) int {
+	c := parsed.typed.Sup
+	verb := strings.Fields(parsed.cmd)[1]
+	if verb == "run" {
+		r := c.Run
+		return sup.RunRun(ctx, sup.RunRequest{
+			Crew: r.Crew, Worker: r.Worker, Engine: r.Engine, Work: r.Work, Session: r.Session,
+			Resume: r.Resume, PromptFile: r.PromptFile, Argv: r.Argv,
+		}, stdout, stderr, sup.RunOptions{Proc: e.proc, Getwd: e.getwd})
+	}
+	req := sup.VerbRequest{Verb: verb}
+	switch verb {
+	case "status":
+		req.Crew, req.Worker = c.Status.Crew, c.Status.Worker
+	case "interrupt":
+		req.Crew, req.Worker = c.Interrupt.Crew, c.Interrupt.Worker
+	case "pause":
+		req.Crew, req.Worker = c.Pause.Crew, c.Pause.Worker
+	case "resume":
+		req.Crew, req.Worker = c.Resume.Crew, c.Resume.Worker
+	case "send":
+		s := c.Send
+		req.Crew, req.Worker, req.Text, req.Wait = s.Crew, s.Worker, s.Text, s.Wait != nil
+	case "show":
+		s := c.Show
+		req.Crew, req.Worker, req.Req = s.Crew, s.Worker, s.Req
+	case "respond":
+		r := c.Respond
+		req.Crew, req.Worker, req.Req, req.Verdict = r.Crew, r.Worker, r.Req, r.Verdict
+		req.Digest, req.Reason = r.Digest, r.Reason
+		if len(r.Answer) > 0 {
+			req.Answers = make(map[string]string, len(r.Answer))
+		}
+		for _, a := range r.Answer {
+			k, v, _ := strings.Cut(a, "=")
+			req.Answers[k] = v
+		}
+	case "stop":
+		s := c.Stop
+		req.Crew, req.Worker, req.Drain, req.Grace = s.Crew, s.Worker, s.Drain, s.Grace
+	}
+	return sup.RunVerb(ctx, req, stdout, stderr, sup.VerbOptions{Getwd: e.getwd})
 }

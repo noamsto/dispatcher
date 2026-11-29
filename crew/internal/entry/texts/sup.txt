@@ -1,0 +1,39 @@
+usage: crew sup <run|status|send|interrupt|show|respond|pause|resume|stop> ...
+
+Supervise one headless engine child (claude or pi) and talk to its supervisor.
+run holds the foreground until teardown; every other verb calls the running
+supervisor of <worker> over its control socket and prints the reply. Every
+permission request is denied by default and journalled. <worker> is a full or
+session-free worker id; --crew picks the crew when the caller's context does
+not name it.
+
+  run        --crew <id> --worker <id> --engine claude|pi --work <dir>
+             --session <uuid> [--resume] [--prompt-file <f>] -- <argv>...
+             The engine argv follows --, flags included, verbatim
+  status     <worker>: the supervisor's state
+  send       <worker> <text> [--wait]: type a message to the child
+  interrupt  <worker>: interrupt the child's turn
+  show       <worker> <req>: one pending request, with its digest
+  respond    <worker> <req> <verdict> [--digest d] [--reason r] [--answer k=v]...
+             verdict is allow_once, allow_session, deny or answer
+  pause      <worker>: hold decisions
+  resume     <worker>: release a pause
+  stop       <worker> [--drain] [--grace <duration>]: tear the supervisor down
+
+An allow verdict needs a human: pass the digest from show; the CLI prints the
+full input on /dev/tty and waits for a typed yes. Without a terminal it
+refuses with "no human confirmation" and calls nothing.
+
+Exits 0 on success, 1 on a refusal (the server's error on stderr), 64 on a
+usage error.
+
+  crew sup run --crew c1 --worker 'worker:feat/x#s1' --engine claude \
+    --work . --session 6f1c2b7e-0d3a-4c1e-9a55-2f0b8e4d7a10 -- claude -p
+  crew sup status 'worker:feat/x#s1'
+  crew sup send 'worker:feat/x#s1' 'continue' --wait
+  crew sup interrupt 'worker:feat/x#s1'
+  crew sup show 'worker:feat/x#s1' r1
+  crew sup respond 'worker:feat/x#s1' r1 deny --reason 'not needed'
+  crew sup pause 'worker:feat/x#s1'
+  crew sup resume 'worker:feat/x#s1'
+  crew sup stop 'worker:feat/x#s1' --drain

@@ -56,6 +56,7 @@ Remote hosts:
   decide          Announce a dispatcher decision to the peer hosts
   decisions       List decisions announced here and by peer hosts
   migrate         Stop, snapshot and release a worker moving to another host
+  sup             Supervise a headless engine child (not wired)
 
 Holds:
   hold            Park a queued dispatch on a quota window

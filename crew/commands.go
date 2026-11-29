@@ -487,6 +487,68 @@ type overseerMsgCmd struct {
 	Body string  `arg:"" optional:"" name:"body"`
 }
 
+type supCmd struct {
+	Run       supRunCmd     `cmd:"" name:"run" help:"Supervise one engine child in the foreground."`
+	Status    supVerbCmd    `cmd:"" name:"status" help:"Print a supervisor's state."`
+	Send      supSendCmd    `cmd:"" name:"send" help:"Send text to the engine child."`
+	Interrupt supVerbCmd    `cmd:"" name:"interrupt" help:"Interrupt the engine child's turn."`
+	Show      supShowCmd    `cmd:"" name:"show" help:"Show one pending request."`
+	Respond   supRespondCmd `cmd:"" name:"respond" help:"Answer one pending request."`
+	Pause     supVerbCmd    `cmd:"" name:"pause" help:"Hold the supervisor's decisions."`
+	Resume    supVerbCmd    `cmd:"" name:"resume" help:"Release a pause."`
+	Stop      supStopCmd    `cmd:"" name:"stop" help:"Tear the supervisor down."`
+}
+
+// supRunCmd takes the engine argv as its trailing positionals: kong ends flag
+// parsing at `--`, so flag-shaped words after it reach Argv verbatim.
+type supRunCmd struct {
+	Crew       string   `name:"crew"`
+	Worker     string   `name:"worker"`
+	Engine     string   `name:"engine"`
+	Work       string   `name:"work"`
+	Session    string   `name:"session"`
+	Resume     bool     `name:"resume"`
+	PromptFile string   `name:"prompt-file"`
+	Argv       []string `arg:"" optional:"" name:"argv"`
+}
+
+// The verbs' worker is optional only so a missing one reaches the usage
+// refusal instead of kong's own.
+type supVerbCmd struct {
+	Crew   string `name:"crew"`
+	Worker string `arg:"" optional:"" name:"worker"`
+}
+
+type supSendCmd struct {
+	Crew   string  `name:"crew"`
+	Wait   *string `name:"wait" type:"optwait"`
+	Worker string  `arg:"" optional:"" name:"worker"`
+	Text   string  `arg:"" optional:"" name:"text"`
+}
+
+type supShowCmd struct {
+	Crew   string `name:"crew"`
+	Worker string `arg:"" optional:"" name:"worker"`
+	Req    string `arg:"" optional:"" name:"req"`
+}
+
+type supRespondCmd struct {
+	Crew    string   `name:"crew"`
+	Digest  string   `name:"digest"`
+	Reason  string   `name:"reason"`
+	Answer  []string `name:"answer"`
+	Worker  string   `arg:"" optional:"" name:"worker"`
+	Req     string   `arg:"" optional:"" name:"req"`
+	Verdict string   `arg:"" optional:"" name:"verdict"`
+}
+
+type supStopCmd struct {
+	Crew   string        `name:"crew"`
+	Drain  bool          `name:"drain"`
+	Grace  time.Duration `name:"grace"`
+	Worker string        `arg:"" optional:"" name:"worker"`
+}
+
 type migrateCmd struct {
 	Stop     migrateStopCmd     `cmd:"" name:"stop" help:"Kill a worker's windows and wait for its engine to exit."`
 	Snapshot migrateSnapshotCmd `cmd:"" name:"snapshot" help:"Save a worker's uncommitted state as a patch."`
@@ -686,6 +748,7 @@ const (
 	migrateUsage      = "usage: crew migrate stop [--crew C] <branch> [--timeout S] | crew migrate snapshot [--crew C] <branch> | crew migrate mark [--crew C] <branch> --to-host H --mode coop|now --tip T --tree S --dir D [--patch P]"
 	specLintUsage     = "usage: crew spec-lint <file> [--issue N]... [--no-host-checks]"
 	indexUsage        = "usage: crew index add --crew <id> | crew index rebuild"
+	supUsage          = "usage: crew sup <run|status|send|interrupt|show|respond|pause|resume|stop> ... (crew sup --help)"
 )
 
 // wording is how one subcommand phrases the two grammar failures kong reports
@@ -800,6 +863,7 @@ var wordings = map[string]wording{
 	"overseer status":  {all: overseer.StatusUsage, code: exitFailure},
 	"overseer deliver": {all: overseer.DeliverUsage, code: exitFailure},
 	"overseer trust":   {all: overseer.TrustUsage, code: exitFailure},
+	"sup":              {all: supUsage, code: exitUsage},
 	"migrate":          {all: migrateUsage, code: exitFailure},
 	"index":            {all: indexUsage, code: exitFailure},
 	"index add":        {all: indexUsage, code: exitFailure},
@@ -1363,6 +1427,12 @@ func validate(sub string, r *root) *refusal {
 		c := r.Merge
 		if c.PR == "" || given(c.Crew) || given(c.Policy) {
 			return fail(merge.Usage)
+		}
+	case "sup respond":
+		for _, a := range r.Sup.Respond.Answer {
+			if k, _, ok := strings.Cut(a, "="); !ok || k == "" {
+				return &refusal{fmt.Sprintf("crew: sup respond: --answer %q is not k=v (%s)", a, supUsage), exitUsage}
+			}
 		}
 	case "overseer msg":
 		if c := r.Overseer.Msg; c.Repo == "" || c.Crew == "" || c.Body == "" || given(c.Host) {
