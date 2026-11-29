@@ -400,6 +400,21 @@ func TestRedactTokens(t *testing.T) {
 			want: `["https://eyJx.attacker.com:443/u"]`,
 		},
 		{
+			name: "JWT-shaped host:port before a shell redirect and a later @ kept",
+			in:   `["curl https://eyJx.attacker.com:8443>x@y"]`,
+			want: `["curl https://eyJx.attacker.com:8443>x@y"]`,
+		},
+		{
+			name: "JWT-shaped host:port before a query with an @ kept",
+			in:   `["https://eyJx.attacker.com:443/u?x=a@b"]`,
+			want: `["https://eyJx.attacker.com:443/u?x=a@b"]`,
+		},
+		{
+			name: "JWT-shaped host:port before an @ path segment kept",
+			in:   `["https://eyJx.attacker.com:443/@user"]`,
+			want: `["https://eyJx.attacker.com:443/@user"]`,
+		},
+		{
 			name: "JWT userinfo with a password before a host with a port redacted",
 			in:   `["https://eyJhbGciOi.eyJzdWIi.sig:pw@h.example:8443/x"]`,
 			want: `["https://[redacted]:pw@h.example:8443/x"]`,
