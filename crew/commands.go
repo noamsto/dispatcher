@@ -125,13 +125,36 @@ type retroCmd struct {
 // rateCmd.Root keeps every value whole (`sep:"none"`, so a comma stays in the
 // path) and binds an empty one, which validate refuses.
 type rateCmd struct {
-	Report   bool      `name:"report"`
-	JSON     bool      `name:"json"`
-	Pooled   bool      `name:"pooled"`
-	SweepAll bool      `name:"sweep-all"`
-	Root     []*string `name:"root" sep:"none"`
-	Advise   bool      `name:"advise"`
-	Args     []string  `arg:"" optional:""`
+	Report   bool       `name:"report"`
+	JSON     bool       `name:"json"`
+	Pooled   bool       `name:"pooled"`
+	SweepAll bool       `name:"sweep-all"`
+	Root     []*string  `name:"root" sep:"none"`
+	Advise   bool       `name:"advise"`
+	Cohort   cohortFlag `name:"cohort"`
+	Args     []string   `arg:"" optional:""`
+}
+
+// cohortFlag is --cohort: bare under --report, `--cohort k=v,...` under
+// --advise. It is a bool flag to kong, so a bare use takes no value; the filter
+// is taken here, from the next token when that token has an `=` (no engine or
+// tier does) or from `--cohort=k=v`.
+type cohortFlag struct {
+	Set    bool
+	Filter string
+}
+
+func (*cohortFlag) IsBool() bool { return true }
+
+func (c *cohortFlag) Decode(ctx *kong.DecodeContext) error {
+	c.Set = true
+	if t := ctx.Scan.Peek(); t.Type == kong.UntypedToken || t.Type == kong.PositionalArgumentToken || t.Type == kong.FlagValueToken {
+		if v, ok := t.Value.(string); ok && strings.Contains(v, "=") {
+			c.Filter = v
+			ctx.Scan.Pop()
+		}
+	}
+	return nil
 }
 
 // fleetTableCmd is bare `crew fleet`: the hidden default command, so the table's

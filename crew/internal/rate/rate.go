@@ -125,6 +125,10 @@ type Request struct {
 	// the engine and the tier.
 	Advise bool
 	Args   []string
+	// Cohort adds the cohort grouping level to --report; with --advise it asks
+	// for the CohortFilter's rows only.
+	Cohort       bool
+	CohortFilter string
 }
 
 // refusal is the mode-combination check, in the arm's order: --root without
@@ -138,7 +142,15 @@ func (r Request) refusal() string {
 		if r.SweepAll || r.Report || r.Pooled || len(r.Args) != 2 || slices.ContainsFunc(r.Args, invalidToken) {
 			return Usage
 		}
+		if r.Cohort {
+			_, why := parseCohortFilter(r.CohortFilter)
+			return why
+		}
 		return ""
+	case r.Cohort && (!r.Report || r.SweepAll || r.CohortFilter != ""):
+		return Usage
+	case r.CohortFilter != "":
+		return Usage
 	case r.SweepAll && (r.Report || r.JSON || r.Pooled):
 		return Usage
 	case (r.JSON || r.Pooled) && !r.Report:
@@ -189,6 +201,7 @@ func report(fl Request, cwd string, stdout, stderr io.Writer, o Options) int {
 		"want_json":    fl.JSON,
 		"current_repo": currentRepo,
 		"pooled":       fl.Pooled,
+		"cohort":       fl.Cohort,
 	})
 	if err != nil {
 		say(stderr, "crew: rate: %s: %v\n", store, err)

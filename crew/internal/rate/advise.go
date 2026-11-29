@@ -34,6 +34,54 @@ const (
 
 var classNames = [...]string{"measured", "repo-thin", "anecdote"}
 
+// cohortKeys are the cohort-key dimensions a filter may name (auto-routing §5.1).
+var cohortKeys = []string{"plan", "spec_clean", "profile"}
+
+// parseCohortFilter reads `k=v,k=v`; why is the whole stderr line when it is
+// not one, naming only the key or pair at fault.
+func parseCohortFilter(spec string) (filter map[string]string, why string) {
+	if spec == "" {
+		return nil, Usage
+	}
+	filter = map[string]string{}
+	for _, pair := range strings.Split(spec, ",") {
+		k, v, ok := strings.Cut(pair, "=")
+		if !ok || k == "" || v == "" {
+			return nil, fmt.Sprintf("crew: rate --cohort: %q is not key=value", pair)
+		}
+		if !slices.Contains(cohortKeys, k) {
+			return nil, fmt.Sprintf("crew: rate --cohort: unknown key %q (known: %s)", k, strings.Join(cohortKeys, ", "))
+		}
+		if _, dup := filter[k]; dup {
+			return nil, fmt.Sprintf("crew: rate --cohort: key %q given twice", k)
+		}
+		filter[k] = v
+	}
+	return filter, ""
+}
+
+// cohortMatches reports whether the row's recorded cohort carries every pair of
+// filter. A row with no cohort never matches.
+func cohortMatches(row any, filter map[string]string) bool {
+	c, _ := field(row, "cohort").(string)
+	parts := strings.Split(c, "/")
+	if len(parts) < 3 {
+		return false
+	}
+	have := map[string]string{}
+	for _, pair := range strings.Split(strings.Join(parts[2:], "/"), ",") {
+		if k, v, ok := strings.Cut(pair, "="); ok {
+			have[k] = v
+		}
+	}
+	for k, v := range filter {
+		if have[k] != v {
+			return false
+		}
+	}
+	return true
+}
+
 func invalidToken(s string) bool { return s == "" || strings.ContainsAny(s, " \t\n") }
 
 // adviseRow is one model's stats in this repo and pooled; repo is nil when the
@@ -66,6 +114,10 @@ func advise(req Request, cwd string, stdout, stderr io.Writer, o Options) int {
 	now := o.Clock.Now()
 	since := now.AddDate(0, 0, -adviseWindowDays)
 	repo := currentRepoScope(o.Git, cwd)
+	var cohort map[string]string
+	if req.Cohort {
+		cohort, _ = parseCohortFilter(req.CohortFilter)
+	}
 
 	var pooled, scoped []any
 	for _, row := range readStore(store) {
@@ -74,6 +126,9 @@ func advise(req Request, cwd string, stdout, stderr io.Writer, o Options) int {
 			continue
 		}
 		if cm := field(row, "code_mode"); cm != nil && cm != false {
+			continue
+		}
+		if cohort != nil && !cohortMatches(row, cohort) {
 			continue
 		}
 		pooled = append(pooled, row)
@@ -142,6 +197,7 @@ func modelStats(rows []any) (map[string]map[string]any, error) {
 		"want_json":    true,
 		"current_repo": "",
 		"pooled":       true,
+		"cohort":       false,
 	})
 	if err != nil {
 		return nil, err

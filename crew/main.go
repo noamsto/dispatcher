@@ -1937,7 +1937,7 @@ func rateRequest(c rateCmd) rate.Request {
 	for i, d := range c.Root {
 		roots[i] = *d
 	}
-	return rate.Request{Report: c.Report, JSON: c.JSON, Pooled: c.Pooled, SweepAll: c.SweepAll, Roots: roots, Advise: c.Advise, Args: c.Args}
+	return rate.Request{Report: c.Report, JSON: c.JSON, Pooled: c.Pooled, SweepAll: c.SweepAll, Roots: roots, Advise: c.Advise, Args: c.Args, Cohort: c.Cohort.Set, CohortFilter: c.Cohort.Filter}
 }
 
 // fold runs the subcommand's fold over the read events, or maps the read or
