@@ -59,6 +59,10 @@ func asFloat(v any) (float64, bool) {
 		return f, err == nil
 	case float64:
 		return x, true
+	case int:
+		return float64(x), true
+	case int64:
+		return float64(x), true
 	}
 	return 0, false
 }

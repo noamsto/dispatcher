@@ -22,7 +22,12 @@
         if ($r.owns_pr | not) then null
         elif ($p | has($k)) then $p[$k]
         else $s[$k] end)}) | from_entries) as $t2
-  | ($r + $t2 + {
+  # advisor.go measures from transcripts that may later vanish; an unmeasured
+  # re-fold must not erase what an earlier sweep measured.
+  | (if $r.advisor_burn == "unmeasured" and ($s.advisor_burn == "measured" or $s.advisor_burn == "partial")
+     then ($s | with_entries(select(.key | startswith("advisor_") or . == "cost_proxy")))
+     else {} end) as $adv
+  | ($r + $adv + $t2 + {
       merged: (if $t2.pr_state == null then null else ($t2.pr_state == "MERGED") end),
       time_to_merge_ms: (if $t2.merged_at_ms == null then null else ($t2.merged_at_ms - $r.t0_ms) end),
       last_query_ok: $p.last_query_ok,
