@@ -144,7 +144,7 @@
         # from before they were recorded folds with the keys absent.
         + ([ ["plan","task_profile","security_adjacent","model_sigil","spec_lint","cohort","trial","route","advisor"][] as $k
              | select($d | has($k)) | {($k): $d[$k]} ] | add // {})
-        # Advisor tokens are in neither the bus rows nor the transcript context
-        # sizes the burn path reads, so an advised run's burn omits them.
+        # Burn is class weight x wall clock from bus rows; it never sees token
+        # usage, so an advisor's consumption is not in it.
         + (if $d | has("advisor") then {advisor_burn: "unmeasured"} else {} end)
   ]

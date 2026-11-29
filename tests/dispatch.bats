@@ -18779,6 +18779,52 @@ assert_no_code_mode_scaffold() {
   [ "$(launch_log | grep -c -- '--advisor opus')" -eq 1 ]
 }
 
+@test "advisor: advisor_pair_refusal follows Claude Code's pairing table" {
+  # shellcheck source=/dev/null
+  . "$BATS_TEST_DIRNAME/../adapters/core/launcher-common.sh"
+  local lead adv want got
+  local -A want_text=([no]="is not a pairing" [below]="ranks below" [unknown]="unknown advisor")
+  while read -r lead adv want; do
+    got="$(advisor_pair_refusal "$lead" "$adv")"
+    case "$want" in
+    ok) [ -z "$got" ] || { echo "$lead + $adv: want allowed, got: $got"; return 1; } ;;
+    *) [[ "$got" == *"${want_text[$want]}"* ]] || { echo "$lead + $adv: want '$want', got: $got"; return 1; } ;;
+    esac
+  done <<'TABLE'
+sonnet opus ok
+sonnet sonnet ok
+sonnet fable ok
+sonnet haiku no
+sonnet claude-opus-5 ok
+sonnet claude-opus-4-7 below
+sonnet claude-fable-5 ok
+sonnet claude-sonnet-5-5-20261001 ok
+sonnet claude-sonnet-5-4 below
+opus opus ok
+opus fable ok
+opus sonnet no
+opus claude-opus-5 ok
+opus claude-opus-5-5x;rm unknown
+opus claude-opus-5-5[1m] unknown
+haiku haiku ok
+haiku claude-opus-4-7 ok
+haiku claude-opus-4-6 below
+haiku claude-sonnet-5 ok
+haiku claude-sonnet-4-9 below
+claude-sonnet-4-5 opus no
+claude-sonnet-5-0 opus no
+claude-sonnet-4-5 fable no
+claude-haiku-4-5 sonnet no
+claude-opus-4-7 opus no
+claude-opus-5 opus ok
+claude-opus-5 fable ok
+claude-opus-5-5[1m] fable no
+claude-fable-5 opus no
+claude-fable-5-1 fable no
+fable fable no
+TABLE
+}
+
 @test "advisor: refused before scaffolding for pi, a below-rank pair, an unknown value and --host" {
   stub_launch_bins
   DISPATCH_PROFILE=personal DISPATCH_ENGINES="claude codex cursor pi" \

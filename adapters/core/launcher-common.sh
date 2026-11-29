@@ -1494,15 +1494,15 @@ code_mode_optin_refusal() {
 }
 
 # _advisor_version <model> — print "<family> <major*100+minor>" for a claude
-# alias (the current version) or a claude-<family>-<major>-<minor> id; fail
-# otherwise.
+# alias (the current version) or a claude-<family>-<major>[-<minor>][-<date>]
+# id (a missing minor is 0); fail otherwise.
 _advisor_version() {
   case "$1" in
   fable) echo "fable 502" ;;
   opus | sonnet | haiku) echo "$1 505" ;;
   *)
-    [[ $1 =~ ^claude-(fable|opus|sonnet|haiku)-([0-9]+)-([0-9]{1,2})([^0-9]|$) ]] || return 1
-    echo "${BASH_REMATCH[1]} $((BASH_REMATCH[2] * 100 + 10#${BASH_REMATCH[3]}))"
+    [[ $1 =~ ^claude-(fable|opus|sonnet|haiku)-([0-9]+)(-([0-9]{1,2}))?(-[0-9]{8})?$ ]] || return 1
+    echo "${BASH_REMATCH[1]} $((BASH_REMATCH[2] * 100 + 10#${BASH_REMATCH[4]:-0}))"
     ;;
   esac
 }
@@ -1511,20 +1511,29 @@ _advisor_version() {
 # cannot pair <advisor> with <main-model> (an unknown advisor, or a pair its
 # table disallows), nothing when the pair is allowed.
 advisor_pair_refusal() {
-  local main="$1" advisor="$2" m_fam m_ver a_fam a_ver min=""
+  local main="$1" advisor="$2" m_fam m_ver a_fam a_ver m_min="" min=""
   if ! read -r a_fam a_ver < <(_advisor_version "$advisor"); then
     printf 'dispatch: unknown advisor %s (use fable, opus, sonnet, haiku or a claude-<family>-<major>-<minor> id)\n' "$advisor"
     return 0
   fi
-  [ "$a_fam" != fable ] || return 0
   if read -r m_fam m_ver < <(_advisor_version "$main"); then
+    case "$m_fam" in
+    sonnet | haiku) m_min=505 ;;
+    opus) m_min=500 ;;
+    esac
+    [ -z "$m_min" ] || [ "$m_ver" -ge "$m_min" ] || m_min=""
+  fi
+  if [ -n "$m_min" ]; then
+    if [ "$a_fam" = fable ]; then
+      return 0
+    fi
     case "$m_fam:$a_fam" in
     sonnet:opus) min=500 ;;
     sonnet:sonnet) min=505 ;;
     haiku:opus) min=407 ;;
     haiku:sonnet) min=500 ;;
     haiku:haiku) min=505 ;;
-    opus:opus) [ "$m_ver" -lt 500 ] || min=500 ;;
+    opus:opus) min=500 ;;
     esac
   fi
   if [ -z "$min" ]; then

@@ -533,12 +533,17 @@ fi
 # The advisor is carried from the same bus row. Whether it still pairs with the
 # lead model is checked once the model is resolved, below.
 advisor=""
-if [ -e "$crew_log" ] && [ "$agent" = claude ]; then
+if [ -e "$crew_log" ]; then
   advisor="$(jq -nrR --arg b "$branch" '[inputs | fromjson? | objects | select(.kind == "dispatch" and .branch == $b)] | (.[-1].advisor // "")' "$crew_log")" || {
     echo "dispatch resume: could not read $crew_log — dropping --advisor" >&2
     advisor=""
   }
 fi
+if [ -n "$advisor" ] && [ "$agent" != claude ]; then
+  echo "dispatch resume: dropping --advisor ${advisor@Q} — the lead now runs $agent" >&2
+  advisor=""
+fi
+[ -z "$advisor" ] || _require_safe advisor "$advisor" "$_model_re"
 
 # The launch tuple is what makes a resume faithful; without it we would be
 # guessing at a model and effort the first dispatch already decided.
@@ -623,7 +628,7 @@ fi
 if [ -n "$advisor" ]; then
   advisor_refusal="$(advisor_pair_refusal "$model" "$advisor")"
   if [ -n "$advisor_refusal" ]; then
-    echo "dispatch resume: dropping --advisor $advisor — ${advisor_refusal#dispatch: }" >&2
+    echo "dispatch resume: dropping --advisor ${advisor@Q} — ${advisor_refusal#dispatch: }" >&2
     advisor=""
   fi
 fi
