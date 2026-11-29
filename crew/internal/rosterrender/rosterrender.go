@@ -164,7 +164,7 @@ func Run(ctx context.Context, req Request, paths bus.Paths, o Options) int {
 	case c.once:
 		// `_rr_pass` with no role argument lists them itself.
 		roles := roleRows(o.rolePanes(ctx), paths.Dir, c.crew)
-		if _, err := pass(ctx, o, paths, cdir, c.crew, c.noOpen, paneAspect(o.viewer(ctx, cdir)), roles); err != nil {
+		if _, err := pass(ctx, o, paths, cdir, c.crew, c.noOpen, roles); err != nil {
 			say(o.Stderr, "crew: roster-render: %v\n", err)
 			return exitFailure
 		}
@@ -175,7 +175,7 @@ func Run(ctx context.Context, req Request, paths bus.Paths, o Options) int {
 }
 
 // mapOut is `--map`'s stdout: the image's size, where it is, and each worker card
-// in board reading order, which is the keyboard order.
+// in layout order, which is the keyboard order.
 type mapOut struct {
 	V       int         `json:"v"`
 	W       int         `json:"w"`
@@ -184,7 +184,7 @@ type mapOut struct {
 	Planets []mapPlanet `json:"planets"`
 }
 
-// runMap is one render of the crew's board to a PNG, with the worker cards' places
+// runMap is one render of the crew's tree to a PNG, with the worker cards' places
 // on stdout. It runs before the crew dir or the working directory is touched
 // and writes nothing but the PNG: no lock, no records, no publish, and the slot
 // sequence is read but not saved, so the daemon's own diagram keeps its places.
@@ -208,8 +208,8 @@ func runMap(ctx context.Context, c call, paths bus.Paths, o Options) int {
 	if err != nil {
 		return fail(err)
 	}
-	g := layoutBoard(fr.b, float64(c.pxW)/float64(c.pxH))
-	svg := renderBoardSVG(fr.b, g, headerInfo{crew: c.crew, strip: stripText(fr.b.counts)}, selection{branch: c.selectBranch, repo: c.selectRepo})
+	g := layoutTree(fr.b)
+	svg := renderTreeSVG(fr.b, g, headerInfo{crew: c.crew, strip: stripText(fr.b.counts)}, selection{branch: c.selectBranch, repo: c.selectRepo})
 	png, err := o.Probes.Resvg(ctx, []byte(svg), c.pxW, c.pxH)
 	if err != nil {
 		return fail(err)

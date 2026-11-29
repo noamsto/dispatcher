@@ -2,7 +2,6 @@ package rosterrender
 
 import (
 	"flag"
-	"slices"
 	"strings"
 	"testing"
 )
@@ -12,15 +11,17 @@ var update = flag.Bool("update", false, "rewrite the testdata goldens")
 // modelNow is the wall clock a hand-built model is read at.
 const modelNow = 1_800_000_000.0
 
-// emit draws a model's board as the pass would, with no slots yet.
-func emit(m map[string]any) (string, board, legend) {
+// emit draws a model as the pass would, with no slots yet.
+func emit(m map[string]any) (string, tree, legend) {
 	ps, lg := buildPlanets(m, modelNow)
-	b, _ := buildBoard(ps, buildHolds(m), buildQueued(m), newSlotState(), lg)
-	return renderBoardSVG(b, layoutBoard(b, defaultAspect), headerInfo{crew: "c", strip: stripText(lg)}, selection{}), b, lg
+	t, _ := buildTree(ps, buildHolds(m), buildQueued(m), newSlotState(), lg, modelNow)
+	return renderTreeSVG(t, layoutTree(t), headerInfo{crew: "c", strip: stripText(lg)}, selection{}), t, lg
 }
 
 // cardCount is how many cards a drawn svg holds, holds and queued tasks included.
-func cardCount(svg string) int { return strings.Count(svg, `<g id="card-`) }
+func cardCount(svg string) int {
+	return strings.Count(svg, `<g id="card-`) + strings.Count(svg, `<g id="wait-`)
+}
 
 // text is every text under n, in drawing order, joined by " | ".
 func (n xnode) text() string {
@@ -33,22 +34,32 @@ func (n xnode) text() string {
 	return strings.Join(parts, " | ")
 }
 
-// hasClass reports whether n or an element under it carries class.
-func (n xnode) hasClass(class string) bool {
-	found := false
+// animates counts the animate elements of attr at or under n.
+func (n xnode) animates(attr string) int {
+	count := 0
 	n.walk(func(c xnode) {
-		found = found || slices.Contains(strings.Fields(c.attr("class")), class)
+		if c.XMLName.Local == "animate" && c.attr("attributeName") == attr {
+			count++
+		}
 	})
-	return found
+	return count
 }
 
-// cardWith is the one card of a drawn svg whose text holds s, and its id.
+// cardWith is the one worker or waiting card of a drawn svg whose text holds s,
+// and its id.
 func cardWith(t *testing.T, svg, s string) (string, xnode) {
 	t.Helper()
 	var id string
 	var card xnode
 	n := 0
-	for k, g := range cardGroups(decodeSVG(t, svg)) {
+	root := decodeSVG(t, svg)
+	groups := cardGroups(root)
+	root.walk(func(g xnode) {
+		if id := g.attr("id"); g.XMLName.Local == "g" && strings.HasPrefix(id, "wait-") {
+			groups[id] = g
+		}
+	})
+	for k, g := range groups {
 		if strings.Contains(g.text(), s) {
 			id, card = k, g
 			n++
@@ -60,9 +71,9 @@ func cardWith(t *testing.T, svg, s string) (string, xnode) {
 	return id, card
 }
 
-// pulses reports whether the card holding s pulses.
+// pulses reports whether the card holding s pulses its border.
 func pulses(t *testing.T, svg, s string) bool {
 	t.Helper()
 	_, card := cardWith(t, svg, s)
-	return card.hasClass("aeye-pulse")
+	return card.animates("stroke-width") > 0
 }

@@ -3,10 +3,8 @@ package rosterrender
 import (
 	"bytes"
 	"context"
-	"io"
 	"os"
 	"path/filepath"
-	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -48,11 +46,6 @@ type loop struct {
 	publishes  []string
 	spawns     [][]string
 	spawnEnv   []string
-
-	// viewer is what ViewerSize answers: the carousel pane's cols and rows, or
-	// not ok while viewerOK is false.
-	viewer   [2]int
-	viewerOK bool
 }
 
 type hop struct {
@@ -95,11 +88,6 @@ func newLoop(t *testing.T) *loop {
 			},
 			AeyePublish: func(_ context.Context, file, pane string, open bool) error {
 				return l.recordPublish(file, pane, open)
-			},
-			ViewerSize: func(context.Context, string) (int, int, bool) {
-				l.mu.Lock()
-				defer l.mu.Unlock()
-				return l.viewer[0], l.viewer[1], l.viewerOK
 			},
 			InstalledCrew: func(string) string { return "" },
 			SpawnDetached: func(argv, env []string) error {
@@ -723,14 +711,14 @@ func TestPassWritesOnlyWhenTheDiagramChanges(t *testing.T) {
 	if err := os.MkdirAll(cdir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := pass(context.Background(), l.opts, l.paths, cdir, "c1", true, defaultAspect, nil); err != nil {
+	if _, err := pass(context.Background(), l.opts, l.paths, cdir, "c1", true, nil); err != nil {
 		t.Fatal(err)
 	}
 	first, before := l.published(), l.crewFiles(t)
 	if l.drawn() != first {
 		t.Errorf("the change record is not the drawn svg")
 	}
-	if _, err := pass(context.Background(), l.opts, l.paths, cdir, "c1", true, defaultAspect, nil); err != nil {
+	if _, err := pass(context.Background(), l.opts, l.paths, cdir, "c1", true, nil); err != nil {
 		t.Fatal(err)
 	}
 	// put replaces a file by rename, so a rewrite of the same bytes is a new file.
@@ -738,46 +726,5 @@ func TestPassWritesOnlyWhenTheDiagramChanges(t *testing.T) {
 		if !os.SameFile(st, before[path]) {
 			t.Errorf("an unchanged bus rewrote %s", path)
 		}
-	}
-
-	if _, err := pass(context.Background(), l.opts, l.paths, cdir, "c1", true, 0.5, nil); err != nil {
-		t.Fatal(err)
-	}
-	if got := l.published(); got == first || l.drawn() != got {
-		t.Errorf("a new aspect did not redraw the diagram")
-	}
-}
-
-// TestDaemonRedrawsWhenTheViewerIsResized: the viewer's shape is part of the
-// loop signature, so a resized carousel redraws before the backstop would.
-func TestDaemonRedrawsWhenTheViewerIsResized(t *testing.T) {
-	l := newLoop(t)
-	l.seed(t)
-	if err := os.MkdirAll(l.cdir(), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := put(filepath.Join(l.cdir(), filePane), "%1\n", io.Discard); err != nil {
-		t.Fatal(err)
-	}
-	l.viewer, l.viewerOK = [2]int{160, 50}, true
-	var heights []string
-	l.opts.Probes.Sleep = func(ctx context.Context, d time.Duration) error {
-		root := decodeSVG(t, l.published())
-		if h := root.attr("height"); len(heights) == 0 || heights[len(heights)-1] != h {
-			heights = append(heights, h)
-		}
-		l.mu.Lock()
-		if l.slept == 2 {
-			l.viewer = [2]int{80, 80}
-		}
-		l.mu.Unlock()
-		if l.slept >= 5 {
-			return context.Canceled
-		}
-		return l.sleep(ctx, d)
-	}
-	l.run("5")
-	if want := []string{"1000", "3200"}; !slices.Equal(heights, want) {
-		t.Errorf("diagram heights over the run = %v, want %v", heights, want)
 	}
 }

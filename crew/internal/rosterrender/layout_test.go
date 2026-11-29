@@ -25,17 +25,17 @@ func stackedWP(branch, class, base string) planet {
 	return p
 }
 
-// drawn is one redraw's sequence: every drawn worker in board order and the
-// repos in lane order.
+// drawn is one redraw's sequence: every drawn worker in layout order and the
+// repos in group order.
 type drawn struct {
 	order []slotEntry
 	lanes []string
 }
 
-// arrange is one redraw: the board built over prev, as its next slot state and
+// arrange is one redraw: the tree built over prev, as its next slot state and
 // what it drew.
 func arrange(prev slotState, ps []planet) (slotState, drawn) {
-	_, next := buildBoard(ps, nil, nil, prev, legend{})
+	_, next := buildTree(ps, nil, nil, prev, legend{}, fixtureNow)
 	d := drawn{order: next.Order}
 	for _, e := range next.Order {
 		if !slices.Contains(d.lanes, e.Repo) {

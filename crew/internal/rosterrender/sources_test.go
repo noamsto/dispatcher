@@ -98,33 +98,30 @@ func (l *loop) clockAt() *time.Time {
 	return &at
 }
 
-// workers is every worker card on the frame's board, in reading order.
-func (fr frame) workers() []boardCard {
-	var out []boardCard
-	for _, l := range fr.b.lanes {
-		for _, c := range l.cols {
-			for _, cd := range c.cards {
-				if cd.kind == kindPlanet {
-					out = append(out, cd)
-				}
-			}
-		}
+// workers is every drawn worker of the frame's tree, in layout order.
+func (fr frame) workers() []planet {
+	var out []planet
+	for _, n := range fr.b.workers() {
+		out = append(out, n.p)
 	}
 	return out
 }
 
-// lanes is the board's labelled lanes: none while the crew spans one repo.
-func (fr frame) lanes() []lane {
-	return slices.DeleteFunc(slices.Clone(fr.b.lanes), func(l lane) bool { return l.label == "" })
+// lanes is the tree's repo groups: none while the crew spans one repo.
+func (fr frame) lanes() []group {
+	if len(fr.b.groups) < 2 {
+		return nil
+	}
+	return fr.b.groups
 }
 
-func (fr frame) planet(repo, branch string) (boardCard, bool) {
+func (fr frame) planet(repo, branch string) (planet, bool) {
 	for _, p := range fr.workers() {
 		if p.repo == repo && p.branch == branch {
 			return p, true
 		}
 	}
-	return boardCard{}, false
+	return planet{}, false
 }
 
 func laneLabels(fr frame) []string {
@@ -437,7 +434,7 @@ func ciLoop(t *testing.T, urls map[string]string) (*loop, *ghtest.Fake, *time.Ti
 	return l, fake, l.clockAt()
 }
 
-func ciOf(t *testing.T, fr frame, repo, branch string) boardCard {
+func ciOf(t *testing.T, fr frame, repo, branch string) planet {
 	t.Helper()
 	p, ok := fr.planet(repo, branch)
 	if !ok {
@@ -542,7 +539,7 @@ func TestMapNeverAsksGitHubAndDrawsTheCachedState(t *testing.T) {
 	if got := ciOf(t, fr, l.paths.Common, "feat/ci-1").ci; got != "pass" {
 		t.Fatalf("cached ci = %q, want pass", got)
 	}
-	want := renderBoardSVG(fr.b, layoutBoard(fr.b, 1.5), headerInfo{crew: l.crew}, selection{})
+	want := renderTreeSVG(fr.b, layoutTree(fr.b), headerInfo{crew: l.crew}, selection{})
 	if len(svgs) != 1 || svgs[0] != want {
 		t.Errorf("--map did not draw the cached frame:\n%s", svgs)
 	}
@@ -557,12 +554,12 @@ func TestLiveCountSumsOverTheJoinedRepos(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	got, err := pass(t.Context(), l.opts, l.paths, cdir, l.crew, true, defaultAspect, nil)
+	got, err := pass(t.Context(), l.opts, l.paths, cdir, l.crew, true, nil)
 	if err != nil || got != 0 {
 		t.Fatalf("local alone: live = %d, %v, want 0", got, err)
 	}
 	l.opts.Discover = (&discoverStub{found: okRepos(alpha)}).discover
-	got, err = pass(t.Context(), l.opts, l.paths, cdir, l.crew, true, defaultAspect, nil)
+	got, err = pass(t.Context(), l.opts, l.paths, cdir, l.crew, true, nil)
 	if err != nil || got != 1 {
 		t.Errorf("with the second repo: live = %d, %v, want 1", got, err)
 	}
@@ -576,13 +573,13 @@ func TestTheLoopSignatureCoversEveryJoinedRepo(t *testing.T) {
 	sig := func(panes string) string {
 		t.Helper()
 		srcs := l.opts.sources(t.Context(), l.paths, l.crew)
-		return loopSig(busSize(l.paths, l.crew), cdir, roleRows(panes, l.paths.Dir, l.crew), defaultAspect) +
+		return loopSig(busSize(l.paths, l.crew), cdir, roleRows(panes, l.paths.Dir, l.crew)) +
 			joinedSig(srcs[1:], panes, l.crew)
 	}
 
 	// One repo: the signature is what it always was.
 	single := sig("")
-	if want := fmt.Sprintf("%d|%s|%s|%g", busSize(l.paths, l.crew), record(cdir, filePane), "", defaultAspect); single != want {
+	if want := fmt.Sprintf("%d|%s|%s", busSize(l.paths, l.crew), record(cdir, filePane), ""); single != want {
 		t.Errorf("single-source signature = %q, want %q", single, want)
 	}
 
@@ -689,7 +686,7 @@ func TestAnOldCacheDrawsNoBadge(t *testing.T) {
 	l, _, at := ciLoop(t, map[string]string{"feat/ci-5": ciURL(5)})
 	l.frame(t)
 	l.opts.Gh = nil
-	cached := func(age time.Duration) boardCard {
+	cached := func(age time.Duration) planet {
 		t.Helper()
 		*at = at.Add(age)
 		return ciOf(t, l.frame(t), l.paths.Common, "feat/ci-5")
@@ -901,7 +898,7 @@ func TestOnlyTheRenderersOwnBusPlanetsAreHome(t *testing.T) {
 			if len(fr.workers()) != 2 {
 				t.Fatalf("%d planets, want 2", len(fr.workers()))
 			}
-			geo := mapGeometry(fr.b, layoutBoard(fr.b, 1), 100, 100)
+			geo := mapGeometry(fr.b, layoutTree(fr.b), 100, 100)
 			if !homeOf(t, geo, "001") || homeOf(t, geo, "alpha") {
 				t.Errorf("home flags wrong: %+v", geo)
 			}
@@ -912,7 +909,7 @@ func TestOnlyTheRenderersOwnBusPlanetsAreHome(t *testing.T) {
 	l.seed(t, workerEvents("feat/1-a")...)
 	l.windows = "feat/1-a"
 	fr := l.frame(t)
-	for _, g := range mapGeometry(fr.b, layoutBoard(fr.b, 1), 100, 100) {
+	for _, g := range mapGeometry(fr.b, layoutTree(fr.b), 100, 100) {
 		if g.Home {
 			t.Errorf("single-repo planet flagged home: %+v", g)
 		}
@@ -926,13 +923,13 @@ func TestSelectRepoRingsOnlyThatLanesWorker(t *testing.T) {
 	l.opts.Discover = (&discoverStub{found: okRepos(alpha)}).discover
 	l.windows = "feat/1-a"
 	b := l.frame(t).b
-	g := layoutBoard(b, defaultAspect)
+	g := layoutTree(b)
 
 	for _, tc := range []struct {
 		repo string
 		want int
 	}{{"", 2}, {"alpha", 1}, {"001", 1}, {"nowhere", 0}} {
-		out := renderBoardSVG(b, g, headerInfo{}, selection{branch: "feat/1-a", repo: tc.repo})
+		out := renderTreeSVG(b, g, headerInfo{}, selection{branch: "feat/1-a", repo: tc.repo})
 		if n := strings.Count(out, selectRing); n != tc.want {
 			t.Errorf("select-repo %q: %d rings, want %d", tc.repo, n, tc.want)
 		}

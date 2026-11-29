@@ -196,7 +196,7 @@ const aeyePublishHelp = "Usage: aeye [command]\n\nCommands:\n  render <file>\n  
 // plants, one `--once`, and what reaches the published file — a card per drawn
 // worker headed codename and issue, a pulse on the blocked one, the stacked
 // marker that survives a re-dispatch naming no base, the role pane as a chip,
-// and a column per state with its count, the hold queued.
+// and a legend dot per state with its count, the hold queued.
 func TestOnceDrawsTheFixtureBus(t *testing.T) {
 	l := newLoop(t)
 	l.seedBus(t)
@@ -225,19 +225,19 @@ func TestOnceDrawsTheFixtureBus(t *testing.T) {
 	// One role pane is this crew's (the lead and the other crew's are not): an
 	// idle chip.
 	_, sage := cardWith(t, out, "sage · #1")
-	if sage.hasClass("aeye-glow") || !strings.Contains(sage.text(), "spec-critic") {
+	if sage.animates("opacity") != 0 || !strings.Contains(out, ">spec-critic</text>") {
 		t.Errorf("sage's role chip is wrong: %s", sage.text())
 	}
 	if strings.Contains(out, "other-role") || strings.Contains(sage.text(), "lead") {
 		t.Error("a pane that is not a role of this crew was drawn as a chip")
 	}
-	for _, want := range []string{"QUEUED 1", "WORKING 2", "BLOCKED 1", "DONE 1"} {
-		if !strings.Contains(out, ">"+want+"<") {
-			t.Errorf("no %q column", want)
+	for _, want := range []string{"1 held", "2 working", "1 blocked", "1 done"} {
+		if !strings.Contains(out, ">"+want+"</text>") {
+			t.Errorf("no %q legend", want)
 		}
 	}
-	if strings.Contains(out, "PR OPEN") {
-		t.Error("an empty column was drawn")
+	if strings.Contains(out, "PR open") {
+		t.Error("an empty state was in the legend")
 	}
 }
 
@@ -333,11 +333,8 @@ func TestHostileTextCannotBreakOutOfTheSVG(t *testing.T) {
 	if !regexp.MustCompile(`(?:\A|\| )[a-z][a-z0-9-]* · #1(?: \||\z)`).MatchString(card.text()) {
 		t.Errorf("the hostile codename was drawn as is: %s", card.text())
 	}
-	if _, rem := cardWith(t, out, "rem · #3"); !strings.Contains(rem.text(), "mbpevillabelx") {
+	if _, rem := cardWith(t, out, "rem · #3"); !strings.Contains(rem.text(), "@mbpevillabelx") {
 		t.Errorf("the remote host is not reduced to its safe characters: %s", rem.text())
-	}
-	if !strings.Contains(out, "<polygon") {
-		t.Error("the remote worker has no hexagon chip")
 	}
 	for _, want := range []string{"T&quot;itle", "go ${x}end"} {
 		if !strings.Contains(out, want) {
@@ -350,7 +347,7 @@ func TestHostileTextCannotBreakOutOfTheSVG(t *testing.T) {
 		}
 	}
 	// The file is well-formed and every id is a generated one.
-	id := regexp.MustCompile(`\Acard-\d+-\d+-\d+\z`)
+	id := regexp.MustCompile(`\A(?:card|wait|flow|row-conn)-\d+\z`)
 	decodeSVG(t, out).walk(func(n xnode) {
 		if v := n.attr("id"); v != "" && !id.MatchString(v) {
 			t.Errorf("id %q is not a generated one", v)
@@ -393,7 +390,7 @@ func TestStaleFinishedAndReapedRowsAreNotDrawn(t *testing.T) {
 		t.Fatalf("code = %d, stderr %q", code, stderr)
 	}
 	out := l.published()
-	for _, want := range []string{"sage · #1", "iris · #5", ">WORKING 2<"} {
+	for _, want := range []string{"sage · #1", "iris · #5", ">2 working</text>"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("no %q in\n%s", want, out)
 		}
@@ -401,8 +398,8 @@ func TestStaleFinishedAndReapedRowsAreNotDrawn(t *testing.T) {
 	if n := cardCount(out); n != 2 {
 		t.Errorf("%d cards drawn, want 2:\n%s", n, out)
 	}
-	if strings.Contains(out, "BLOCKED") || strings.Contains(out, "DONE") {
-		t.Errorf("a column for a row the cut dropped:\n%s", out)
+	if strings.Contains(out, "blocked") || strings.Contains(out, "done") {
+		t.Errorf("a legend dot for a row the cut dropped:\n%s", out)
 	}
 	for _, banned := range []string{"atlas", "nova", "ember"} {
 		if strings.Contains(out, banned) {
@@ -561,12 +558,12 @@ func TestAWorkerKeepsItsSlotAcrossPasses(t *testing.T) {
 	if want := []slotEntry{{Branch: "feat/1-a", Class: classWorking, Repo: repo}, {Branch: "feat/2-b", Class: classWorking, Repo: repo}}; !slices.Equal(first.Order, want) {
 		t.Fatalf("slots after the first pass = %+v, want %+v", first.Order, want)
 	}
-	if id, _ := cardWith(t, l.published(), "atlas · #2"); id != "card-0-0-1" {
+	if id, _ := cardWith(t, l.published(), "atlas · #2"); id != "card-1" {
 		t.Errorf("atlas is %s, want the second working card", id)
 	}
 
-	// atlas flips to blocked and moves ahead of sage in the sequence and to the
-	// blocked column on the board; sage keeps the first working card.
+	// atlas flips to blocked and moves ahead of sage in the sequence, and so
+	// to the first card.
 	l.appendBus(t, statusEvent("worker:feat/2-b#s1", 1791361500000, "blocked", "", "", ""))
 	if code, stderr := l.once(Request{}); code != exitOK {
 		t.Fatalf("code = %d, stderr %q", code, stderr)
@@ -575,7 +572,7 @@ func TestAWorkerKeepsItsSlotAcrossPasses(t *testing.T) {
 	if want := []slotEntry{{Branch: "feat/2-b", Class: classBlocked, Repo: repo}, {Branch: "feat/1-a", Class: classWorking, Repo: repo}}; !slices.Equal(second.Order, want) {
 		t.Errorf("slots after the flip = %+v, want %+v", second.Order, want)
 	}
-	for label, want := range map[string]string{"sage · #1": "card-0-0-0", "atlas · #2": "card-0-1-0"} {
+	for label, want := range map[string]string{"atlas · #2": "card-0", "sage · #1": "card-1"} {
 		if id, _ := cardWith(t, l.published(), label); id != want {
 			t.Errorf("%s is %s, want %s", label, id, want)
 		}
@@ -610,7 +607,7 @@ func TestARefusedWriteKeepsTheOldRecordsAndTheLiveCount(t *testing.T) {
 	}
 
 	l.appendBus(t, statusEvent("worker:feat/1-a#s1", 1791361600000, "blocked", "", "", ""))
-	n, err := pass(t.Context(), l.opts, l.paths, l.cdir(), l.crew, true, defaultAspect, nil)
+	n, err := pass(t.Context(), l.opts, l.paths, l.cdir(), l.crew, true, nil)
 	if err != nil {
 		t.Fatalf("a refused write is not a pass failure: %v", err)
 	}
