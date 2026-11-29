@@ -1313,6 +1313,9 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, e env) in
 			ClassReport: func(rows []any) []string {
 				return classes.ReportLines(rows, classEnv(ctx, e, cwd, paths))
 			},
+			TrialReport: func(rows []any) []string {
+				return routes.ReportLines(rows, classEnv(ctx, e, cwd, paths))
+			},
 			RouteReport: func([]any) []string {
 				return routes.RouteReportLines(classEnv(ctx, e, cwd, paths))
 			},

@@ -12,6 +12,7 @@ import (
 	"github.com/noamsto/dispatcher/crew/internal/bus"
 	"github.com/noamsto/dispatcher/crew/internal/classes"
 	"github.com/noamsto/dispatcher/crew/internal/git"
+	"github.com/noamsto/dispatcher/crew/internal/rate"
 	"github.com/noamsto/dispatcher/crew/internal/routes"
 )
 
@@ -128,6 +129,12 @@ func runTrial(ctx context.Context, parsed crewArgs, env classes.Env, paths bus.P
 		say(stdout, "%s\n", b)
 		return exit
 	}
+	rows, rowsErr := rate.ReadStoreStrict(env.WithDefaults().Getenv)
+	if rowsErr != nil {
+		say(stderr, "crew: trial: ratings store unreadable, per-arm counts unavailable: %v\n", rowsErr)
+		exit = exitFailure
+	}
+	now := env.WithDefaults().Now().UnixMilli()
 	for _, t := range trials {
 		scope := "all repos"
 		if t.Repo != nil {
@@ -140,6 +147,12 @@ func runTrial(ctx context.Context, parsed crewArgs, env classes.Env, paths bus.P
 		say(stdout, "routing trial %s  %s  %s %s  cohort %s  %s  arms %s  started %s  committed %d  refused %d\n",
 			t.ID, t.State, t.Engine, t.Tier, t.Cohort, scope, strings.Join(arms, ","),
 			time.UnixMilli(t.StartedTS).UTC().Format(time.RFC3339), len(t.Committed), t.Refused)
+		if rowsErr != nil {
+			continue
+		}
+		for _, a := range routes.Tally(t, rows, now) {
+			say(stdout, "  %s\n", a.Line())
+		}
 	}
 	return exit
 }
