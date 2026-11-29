@@ -1,0 +1,22 @@
+title: "#1862 after: both completion channels are received into err and checked"
+bw: dash/internal/buswatch/buswatch_test.go {
+  sel: "case err := <-closeDone:  [changed]"
+  chk: "if err != nil { t.Fatalf(Close returned error: %v) }  [new]"
+  timeout: "case <-time.After(3s): t.Fatal(Close did not return)"
+}
+wa: dash/watch_test.go {
+  sel2: "case err := <-done:  [changed]"
+  chk2: "if err != nil { t.Error(runWatch returned error after cancel: %v) }  [new]"
+  timeout2: "case <-time.After(readTimeout): t.Error(did not return after cancel)"
+}
+rw: dash/watch.go {
+  runwatch: "runWatch: ctx.Done() -> nil  (unchanged, defines the expected value)"
+}
+gate: "CI lint step: go vet + golangci-lint run ./... (crew, dash)"
+go: "go test ./internal/buswatch/ . (dash)"
+rw.runwatch -> wa.chk2: "expected shutdown result is nil"
+bw.sel -> bw.chk: "err received, not dropped"
+wa.sel2 -> wa.chk2: "err received, not dropped"
+bw.chk -> gate: "errcheck satisfied"
+wa.chk2 -> gate: "errcheck satisfied"
+gate -> go: "then targeted Go tests"
