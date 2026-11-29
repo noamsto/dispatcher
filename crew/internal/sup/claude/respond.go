@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/url"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -107,11 +108,15 @@ func allow(input json.RawMessage) map[string]any {
 func ruleContent(r *event.Request) (content string, ok bool) {
 	switch {
 	case r.Tool == "WebFetch":
-		if r.Detail.Domain != "" {
-			return "domain:" + r.Detail.Domain, true
+		host := r.Detail.Domain
+		if host == "" {
+			if u, err := url.Parse(r.Detail.URL); err == nil {
+				host = u.Hostname()
+			}
 		}
-		if u, err := url.Parse(r.Detail.URL); err == nil && u.Hostname() != "" {
-			return "domain:" + u.Hostname(), true
+		// A wildcard or other glob byte would widen the grant past one domain.
+		if host = strings.ToLower(host); domainName.MatchString(host) {
+			return "domain:" + host, true
 		}
 	case fileTools[r.Tool]:
 		p := r.Detail.Path
@@ -135,6 +140,8 @@ func ruleContent(r *event.Request) (content string, ok bool) {
 	}
 	return "", false
 }
+
+var domainName = regexp.MustCompile(`^[a-z0-9.-]+$`)
 
 var fileTools = map[string]bool{
 	"Write": true, "Edit": true, "MultiEdit": true, "NotebookEdit": true, "Read": true,

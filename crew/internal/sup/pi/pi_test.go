@@ -6,9 +6,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -18,8 +20,16 @@ import (
 )
 
 func TestMain(m *testing.M) {
-	if os.Getenv("CREW_PI_FAKE") == "1" {
+	switch os.Getenv("CREW_PI_FAKE") {
+	case "1":
 		fakeChild()
+		return
+	case "exit3":
+		_, _ = io.Copy(io.Discard, os.Stdin)
+		os.Exit(3)
+	case "bigerr":
+		_, _ = os.Stderr.WriteString(strings.Repeat("x", 9<<20) + "\n")
+		fmt.Println(`{"type":"agent_start"}`)
 		return
 	}
 	os.Exit(m.Run())
@@ -468,5 +478,70 @@ func TestCancelReturnsCleanExit(t *testing.T) {
 		}
 	case <-time.After(graceWait / 2):
 		t.Fatal("child still running after ctx cancel")
+	}
+}
+
+func startFake(t *testing.T, mode string) event.Engine {
+	t.Helper()
+	opts := fakeOptions(t)
+	opts.Env = []string{"CREW_PI_FAKE=" + mode}
+	eng, err := New(opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := eng.Start(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = eng.Kill(); _ = eng.Wait() })
+	return eng
+}
+
+// A descendant of the engine must not reach its control channel by reopening
+// the engine's stdio through /proc.
+func TestStdioNotReopenable(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("needs /proc")
+	}
+	eng := startFake(t, "1")
+	for fd, flag := range map[int]int{0: os.O_WRONLY, 1: os.O_RDONLY} {
+		p := fmt.Sprintf("/proc/%d/fd/%d", eng.Pid(), fd)
+		if f, err := os.OpenFile(p, flag, 0); err == nil {
+			_ = f.Close()
+			t.Errorf("reopened %s", p)
+		}
+	}
+}
+
+func TestCloseReturnsChildExitError(t *testing.T) {
+	eng := startFake(t, "exit3")
+	closed := make(chan error, 1)
+	go func() { closed <- eng.Close() }()
+	select {
+	case err := <-closed:
+		if err == nil || err.Error() != "exit status 3" {
+			t.Fatalf("Close = %v, want exit status 3", err)
+		}
+	case <-time.After(graceWait / 2):
+		t.Fatal("Close did not return after the child exited")
+	}
+}
+
+func TestLongStderrLineDoesNotWedge(t *testing.T) {
+	eng := startFake(t, "bigerr")
+	var turnStart bool
+	timeout := time.After(20 * time.Second)
+	for {
+		select {
+		case ev, ok := <-eng.Events():
+			if !ok {
+				if !turnStart {
+					t.Error("stdout frame after the long stderr line never arrived")
+				}
+				return
+			}
+			turnStart = turnStart || ev.Kind == event.KindTurnStart
+		case <-timeout:
+			t.Fatal("child wedged writing a long stderr line")
+		}
 	}
 }

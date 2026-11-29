@@ -19,6 +19,8 @@ import (
 	"syscall"
 	"time"
 
+	"golang.org/x/sys/unix"
+
 	"github.com/noamsto/dispatcher/crew/internal/sup/event"
 )
 
@@ -107,10 +109,23 @@ func (e *engine) Start(ctx context.Context) error {
 	e.cmd.Dir = e.opts.Work
 	e.cmd.ExtraFiles = e.opts.Inherit
 	e.cmd.Env = event.ChildEnv(os.Environ(), e.opts.Env)
-	stdin, err := e.cmd.StdinPipe()
+	stdin, childIn, err := stdioPair("pi-stdin")
 	if err != nil {
 		return err
 	}
+	defer func() { _ = childIn.Close() }()
+	stdout, childOut, err := stdioPair("pi-stdout")
+	if err != nil {
+		_ = stdin.Close()
+		return err
+	}
+	defer func() { _ = childOut.Close() }()
+	fail := func(err error) error {
+		_ = stdin.Close()
+		_ = stdout.Close()
+		return err
+	}
+	e.cmd.Stdin, e.cmd.Stdout = childIn, childOut
 	// Cancelling ctx ends the child with EOF on stdin, then SIGKILL once the
 	// grace runs out. No abort frame: a write could block and stall the kill.
 	// ErrProcessDone keeps Wait from reporting the cancellation as an error
@@ -120,25 +135,22 @@ func (e *engine) Start(ctx context.Context) error {
 		return os.ErrProcessDone
 	}
 	e.cmd.WaitDelay = graceWait
-	stdout, err := e.cmd.StdoutPipe()
-	if err != nil {
-		return err
-	}
 	stderr, err := e.cmd.StderrPipe()
 	if err != nil {
-		return err
+		return fail(err)
 	}
 	e.stdin = stdin
 	if err := e.cmd.Start(); err != nil {
-		return err
+		return fail(err)
 	}
 	var wg sync.WaitGroup
 	wg.Add(2)
-	go func() { defer wg.Done(); e.readStdout(stdout) }()
+	go func() { defer wg.Done(); e.readStdout(stdout); _ = stdout.Close() }()
 	go func() { defer wg.Done(); e.readStderr(stderr) }()
 	go func() {
 		wg.Wait()
 		err := e.cmd.Wait()
+		e.closeStdin()
 		e.mu.Lock()
 		e.waitErr = err
 		e.mu.Unlock()
@@ -191,6 +203,8 @@ func (e *engine) readStderr(r io.Reader) {
 	for sc.Scan() {
 		e.note(map[string]string{"stderr": sc.Text()})
 	}
+	// Keep draining past an over-long line, or the child blocks on a full pipe.
+	_, _ = io.Copy(io.Discard, r)
 }
 
 func (e *engine) note(v map[string]string) {
@@ -361,10 +375,10 @@ func (e *engine) Close() error {
 	e.closeStdin()
 	select {
 	case <-e.done:
-		return nil
 	case <-time.After(graceWait):
-		return e.Kill()
+		_ = e.Kill()
 	}
+	return e.Wait()
 }
 
 func (e *engine) waitFor(cond func() bool, d time.Duration) {
@@ -394,4 +408,31 @@ func (e *engine) Wait() error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	return e.waitErr
+}
+
+// stdioPair returns a connected AF_UNIX stream pair: a non-blocking parent end
+// and a blocking end for the child's stdin or stdout. Unlike a pipe, a socket
+// cannot be reopened through /proc/<pid>/fd, so the engine's descendants can
+// neither forge nor steal control frames.
+func stdioPair(name string) (parent, child *os.File, err error) {
+	// SOCK_CLOEXEC is Linux-only; ForkLock keeps a concurrent fork from
+	// inheriting the fds before they are marked close-on-exec.
+	syscall.ForkLock.RLock()
+	fds, err := unix.Socketpair(unix.AF_UNIX, unix.SOCK_STREAM, 0)
+	if err == nil {
+		unix.CloseOnExec(fds[0])
+		unix.CloseOnExec(fds[1])
+	}
+	syscall.ForkLock.RUnlock()
+	if err != nil {
+		return nil, nil, err
+	}
+	// Non-blocking makes the parent end pollable, so closing it wakes a
+	// writer blocked on a child that stopped reading.
+	if err := unix.SetNonblock(fds[0], true); err != nil {
+		_ = unix.Close(fds[0])
+		_ = unix.Close(fds[1])
+		return nil, nil, err
+	}
+	return os.NewFile(uintptr(fds[0]), name), os.NewFile(uintptr(fds[1]), name), nil
 }

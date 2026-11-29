@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -31,6 +32,13 @@ func TestMain(m *testing.M) {
 		return
 	case "eof0":
 		_, _ = io.Copy(io.Discard, os.Stdin)
+		return
+	case "noread":
+		time.Sleep(time.Hour)
+		return
+	case "bigerr":
+		_, _ = os.Stderr.WriteString(strings.Repeat("x", 9<<20) + "\n")
+		fmt.Println(`{"type":"result","subtype":"success","result":"after stderr"}`)
 		return
 	}
 	os.Exit(m.Run())
@@ -680,6 +688,113 @@ func TestAppliedVerdict(t *testing.T) {
 	for _, tc := range tests {
 		if got := a.AppliedVerdict(tc.req, event.Decision{Verdict: tc.in}); got != tc.want {
 			t.Errorf("%s %s applied %s, want %s", tc.req.Tool, tc.in, got, tc.want)
+		}
+	}
+}
+
+func startFake(t *testing.T, mode string, frames event.FrameLog) event.Engine {
+	t.Helper()
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	eng, err := New(event.Options{Argv: []string{exe}, SessionID: "sess-x", Work: t.TempDir(), Env: []string{fakeEnv + "=" + mode}, Frames: frames})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := eng.Start(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = eng.Kill(); _ = eng.Wait() })
+	return eng
+}
+
+// A descendant of the engine must not reach its control channel by reopening
+// the engine's stdio through /proc.
+func TestStdioNotReopenable(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("needs /proc")
+	}
+	eng := startFake(t, "eof0", nil)
+	for fd, flag := range map[int]int{0: os.O_WRONLY, 1: os.O_RDONLY} {
+		p := fmt.Sprintf("/proc/%d/fd/%d", eng.Pid(), fd)
+		if f, err := os.OpenFile(p, flag, 0); err == nil {
+			_ = f.Close()
+			t.Errorf("reopened %s", p)
+		}
+	}
+}
+
+func TestCloseNotStalledByBlockedWrite(t *testing.T) {
+	old := closeGrace
+	closeGrace = 300 * time.Millisecond
+	t.Cleanup(func() { closeGrace = old })
+	frames := &frameRecorder{}
+	eng := startFake(t, "noread", frames)
+	go func() { _ = eng.Send(strings.Repeat("y", 4<<20)) }()
+	for !slices.Contains(frames.dirs(), "out") {
+		time.Sleep(10 * time.Millisecond)
+	}
+	time.Sleep(100 * time.Millisecond)
+	closed := make(chan struct{})
+	go func() { _ = eng.Close(); close(closed) }()
+	select {
+	case <-closed:
+	case <-time.After(5 * time.Second):
+		_ = eng.Kill()
+		<-closed
+		t.Fatal("Close stalled behind a blocked stdin write")
+	}
+}
+
+func TestLongStderrLineDoesNotWedge(t *testing.T) {
+	eng := startFake(t, "bigerr", nil)
+	var turnEnd bool
+	timeout := time.After(20 * time.Second)
+	for {
+		select {
+		case ev, ok := <-eng.Events():
+			if !ok {
+				if !turnEnd {
+					t.Error("stdout frame after the long stderr line never arrived")
+				}
+				return
+			}
+			turnEnd = turnEnd || ev.Kind == event.KindTurnEnd
+		case <-timeout:
+			t.Fatal("child wedged writing a long stderr line")
+		}
+	}
+}
+
+func TestWebRuleDomainValidated(t *testing.T) {
+	tests := []struct{ domain, url, want string }{
+		{"*", "", ""},
+		{"*.com", "", ""},
+		{"a?b.com", "", ""},
+		{"EXAMPLE.com", "", "domain:example.com"},
+		{"", "https://*.com/x", ""},
+		{"", "https://EXAMPLE.org/x", "domain:example.org"},
+	}
+	eng, err := New(event.Options{Argv: []string{"claude"}, SessionID: "s"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	applied := eng.(interface {
+		AppliedVerdict(*event.Request, event.Decision) event.Verdict
+	})
+	for _, tc := range tests {
+		r := &event.Request{Tool: "WebFetch", Detail: event.Detail{Kind: "web", Domain: tc.domain, URL: tc.url}}
+		got, ok := ruleContent(r)
+		if got != tc.want || ok != (tc.want != "") {
+			t.Errorf("ruleContent(%q,%q) = %q,%v want %q", tc.domain, tc.url, got, ok, tc.want)
+		}
+		wantV := event.Verdict("allow_once")
+		if tc.want != "" {
+			wantV = "allow_session"
+		}
+		if v := applied.AppliedVerdict(r, event.Decision{Verdict: "allow_session"}); v != wantV {
+			t.Errorf("AppliedVerdict(%q,%q) = %s want %s", tc.domain, tc.url, v, wantV)
 		}
 	}
 }
