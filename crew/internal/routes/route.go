@@ -178,6 +178,7 @@ func Promote(engine, tier, cohort, class, repo string, rows []any, env classes.E
 		if r.Default != class {
 			r.Push(classes.Change{From: from, To: class, TS: now, By: "promote"})
 		}
+		r.Unveto(class)
 		r.Default, r.Trial, r.Suspended, r.Stale = class, "", nil, false
 		m[key] = r
 		return fmt.Sprintf("route %s %s %s%s: %s → %s (promote); %s; undo: crew route revert %s %s %s",

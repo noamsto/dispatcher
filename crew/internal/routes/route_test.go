@@ -140,6 +140,22 @@ func TestPromoteClearsVetoAndSuspension(t *testing.T) {
 	}
 }
 
+func TestPromoteToCurrentDefaultClearsVeto(t *testing.T) {
+	f := newFixture(t)
+	key := "claude/standard/" + routeCohort
+	route := Route{Entry: classes.Entry{Default: "cheap", Vetoed: []string{"cheap"}}}
+	if err := Save(StatePath(f.env.Getenv), State{Routes: map[string]Route{key: route}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := Promote("claude", "standard", routeCohort, "cheap", "", nil, f.env); err != nil {
+		t.Fatal(err)
+	}
+	r := f.load().Routes[key]
+	if r.IsVetoed("cheap") || r.Default != "cheap" || len(r.History) != 0 {
+		t.Errorf("route = %+v, want cheap unvetoed with no history entry", r)
+	}
+}
+
 func TestPromoteRepoScope(t *testing.T) {
 	f := newFixture(t)
 	if err := Promote("claude", "standard", routeCohort, "cheap", "o/r", nil, f.env); err != nil {
