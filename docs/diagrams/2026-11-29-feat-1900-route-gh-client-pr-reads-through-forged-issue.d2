@@ -1,0 +1,8 @@
+direction: right
+callers: "crew callers\n(fleet, reap, merge, stack, …)"
+seam: "gh.Exec.Run / Combined\n(crew/internal/gh/gh.go)"
+gh: "gh binary"
+callers -> seam: Client.Run(pr view …)
+seam -> gh: every call, uncached
+gh -> github: "one API call per crew command" { style.stroke-dash: 3 }
+github: GitHub API
