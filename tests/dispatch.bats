@@ -4649,7 +4649,7 @@ EOF
   [ "$status" -eq 0 ]
   jq -e 'select(.kind == "dispatch" and .branch == "feat/44-security-row") |
     .security_adjacent == true and .model_sigil == "@premium" and .task_profile == "security" and
-    .cohort == "claude/deep/plan=required,spec_clean=true,profile=security" and
+    .cohort == "claude/deep/plan=required,spec_clean=true,profile=security,advisor=none" and
     .spec_lint.spec_paths == 2 and .spec_lint.host_by_category.runnable == 1 and .spec_lint.content_skipped == false' \
     "$TEST_REPO/.git/crew/events.jsonl"
 }
@@ -4660,7 +4660,7 @@ EOF
   [ "$status" -eq 0 ]
   jq -e 'select(.kind == "dispatch" and .branch == "feat/45-explicit-row") |
     .security_adjacent == false and .model_sigil == null and (has("spec_lint") | not) and
-    (.cohort | endswith("/trivial/plan=required,spec_clean=false,profile=none"))' \
+    (.cohort | endswith("/trivial/plan=required,spec_clean=false,profile=none,advisor=none"))' \
     "$TEST_REPO/.git/crew/events.jsonl"
 }
 
@@ -18753,6 +18753,51 @@ assert_no_code_mode_scaffold() {
   grep -q 'capture-pane .*-t %1' "$STUB_LOG"
   # let the 1s watch finish so no process outlives the test
   sleep 3
+}
+
+@test "advisor: --advisor opus on a sonnet lead reaches the launch line, the row and the cohort" {
+  stub_launch_bins
+  run run_dispatch standard sonnet --agent claude --effort medium --no-grid --crew-id c1 --advisor opus 42 "adv"
+  [ "$status" -eq 0 ]
+  line="$(grep -F 'claude --name iris ' <(launch_log))"
+  [[ "$line" == *"--effort medium --advisor opus "* ]]
+  jq -e 'select(.kind == "dispatch") | .advisor == "opus" and (.cohort | endswith(",advisor=opus"))' "$TEST_REPO/.git/crew/events.jsonl"
+}
+
+@test "advisor: without --advisor the launch line and row carry none and the cohort ends advisor=none" {
+  stub_launch_bins
+  run run_dispatch standard sonnet --agent claude --effort medium --no-grid --crew-id c1 42 "adv"
+  [ "$status" -eq 0 ]
+  run ! grep -q -- '--advisor' <(launch_log)
+  jq -e 'select(.kind == "dispatch") | (has("advisor") | not) and (.cohort | endswith(",advisor=none"))' "$TEST_REPO/.git/crew/events.jsonl"
+}
+
+@test "advisor: a deep grid dispatch gives only the lead the advisor" {
+  stub_launch_bins
+  DISPATCH_PROFILE=work run run_dispatch deep opus --agent claude --effort high --crew-id c1 --advisor opus 42 "adv grid"
+  [ "$status" -eq 0 ]
+  [ "$(launch_log | grep -c -- '--advisor opus')" -eq 1 ]
+}
+
+@test "advisor: refused before scaffolding for pi, a below-rank pair, an unknown value and --host" {
+  stub_launch_bins
+  DISPATCH_PROFILE=personal DISPATCH_ENGINES="claude codex cursor pi" \
+    run --separate-stderr run_dispatch standard openrouter/deepseek/deepseek-v4-flash --agent pi --effort medium --no-grid --crew-id c1 --advisor opus "t"
+  [ "$status" -ne 0 ]
+  [[ "$stderr" == *"--advisor is claude-only"* ]]
+  assert_no_code_mode_scaffold
+  run --separate-stderr run_dispatch standard opus --agent claude --effort medium --no-grid --crew-id c1 --advisor sonnet "t"
+  [ "$status" -ne 0 ]
+  [[ "$stderr" == *"--advisor sonnet"* ]]
+  assert_no_code_mode_scaffold
+  run --separate-stderr run_dispatch standard sonnet --agent claude --effort medium --no-grid --crew-id c1 --advisor bogus "t"
+  [ "$status" -ne 0 ]
+  [[ "$stderr" == *"unknown advisor bogus"* ]]
+  assert_no_code_mode_scaffold
+  run --separate-stderr run_dispatch standard sonnet --agent claude --effort medium --no-grid --crew-id c1 --host h1 --advisor opus "t"
+  [ "$status" -ne 0 ]
+  [[ "$stderr" == *"--host cannot combine with --advisor"* ]]
+  assert_no_code_mode_scaffold
 }
 
 # _crew_dash_stub — a tmux-crew-dash on PATH that logs its argv; STUB_DASH_EXIT picks its exit code.
