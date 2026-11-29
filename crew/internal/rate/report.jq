@@ -1,10 +1,10 @@
 # The `rate --report` render fold from adapters/core/crew.sh (before the #890 Go
 # port), run through gojq by internal/jqrun. The slurped ratings array is `.` —
 # jqrun's input is the array itself, so the deduped store goes over as its
-# elements — and the three flags arrive as $want_json/$current_repo/$pooled,
+# elements — and the flags arrive as $want_json/$current_repo/$pooled/$cohort,
 # the arm's `--argjson`/`--arg` pair.
 #
-# Verbatim apart from the header: no jqrun patch is needed. The table branch
+# Verbatim apart from the header and the optional cohort level: no jqrun patch is needed. The table branch
 # already ended in a `join("\n")` and `--json` emits one value, so the program
 # produces exactly one value on every path (the retro/report precedent), and it
 # reads no `now`.

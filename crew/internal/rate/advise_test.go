@@ -554,7 +554,7 @@ func TestAdviseCohortRefusals(t *testing.T) {
 		{"unknown key", Request{Advise: true, Cohort: true, CohortFilter: "colour=red", Args: args}, `crew: rate --cohort: unknown key "colour" (known: plan, spec_clean, profile)`},
 		{"not a pair", Request{Advise: true, Cohort: true, CohortFilter: "plan", Args: args}, `crew: rate --cohort: "plan" is not key=value`},
 		{"repeated key", Request{Advise: true, Cohort: true, CohortFilter: "plan=a,plan=b", Args: args}, `crew: rate --cohort: key "plan" given twice`},
-		{"bare under advise", Request{Advise: true, Cohort: true, Args: args}, Usage},
+		{"bare under advise", Request{Advise: true, Cohort: true, Args: args}, "crew: rate --cohort needs k=v,... under --advise"},
 		{"filter without advise or report", Request{Cohort: true, CohortFilter: "plan=provided"}, Usage},
 		{"filter under report", Request{Report: true, Cohort: true, CohortFilter: "plan=provided"}, Usage},
 		{"bare without report", Request{Cohort: true}, Usage},
@@ -563,5 +563,14 @@ func TestAdviseCohortRefusals(t *testing.T) {
 		if code != 1 || out != "" || errb != tc.want+"\n" {
 			t.Errorf("%s: code %d, stdout %q, stderr %q", tc.name, code, out, errb)
 		}
+	}
+}
+
+func TestAdviseCohortNoMatchSaysSoAndNamesTheFilter(t *testing.T) {
+	out, errb, code := runAdvise(t, adviseFixture(), Request{
+		Advise: true, Cohort: true, CohortFilter: "plan=provided", Args: []string{"claude", "standard"},
+	})
+	if code != 0 || errb != "" || !strings.Contains(out, "match cohort plan=provided") || strings.Contains(out, "no ratings yet") {
+		t.Errorf("code %d, stdout %q, stderr %q", code, out, errb)
 	}
 }

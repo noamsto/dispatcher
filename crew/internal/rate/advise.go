@@ -115,8 +115,10 @@ func advise(req Request, cwd string, stdout, stderr io.Writer, o Options) int {
 	since := now.AddDate(0, 0, -adviseWindowDays)
 	repo := currentRepoScope(o.Git, cwd)
 	var cohort map[string]string
+	filterSpec := ""
 	if req.Cohort {
 		cohort, _ = parseCohortFilter(req.CohortFilter)
+		filterSpec = req.CohortFilter
 	}
 
 	var pooled, scoped []any
@@ -181,13 +183,17 @@ func advise(req Request, cwd string, stdout, stderr io.Writer, o Options) int {
 	})
 
 	if req.JSON {
-		return adviseJSON(rows, engine, tier, repo, since, stdout, stderr)
+		return adviseJSON(rows, engine, tier, repo, since, filterSpec, stdout, stderr)
+	}
+	if len(rows) == 0 && cohort != nil {
+		say(stdout, "no %s %s runs in the last %d days match cohort %s (rows recorded before cohorts never match) — pick by task fit\n", engine, tier, adviseWindowDays, filterSpec)
+		return 0
 	}
 	if len(rows) == 0 {
 		say(stdout, "no ratings yet for %s %s (store: %s) — pick by task fit\n", engine, tier, store)
 		return 0
 	}
-	say(stdout, "%s", adviseText(rows, engine, tier, repo, since, o.Style))
+	say(stdout, "%s", adviseText(rows, engine, tier, repo, since, filterSpec, o.Style))
 	return 0
 }
 
@@ -212,7 +218,7 @@ func modelStats(rows []any) (map[string]map[string]any, error) {
 	return byModel, nil
 }
 
-func adviseJSON(rows []adviseRow, engine, tier, repo string, since time.Time, stdout, stderr io.Writer) int {
+func adviseJSON(rows []adviseRow, engine, tier, repo string, since time.Time, cohort string, stdout, stderr io.Writer) int {
 	models := make([]any, len(rows))
 	for i, r := range rows {
 		var scoped any
@@ -236,11 +242,15 @@ func adviseJSON(rows []adviseRow, engine, tier, repo string, since time.Time, st
 			"repo": scoped, "pooled": r.pooled,
 		}
 	}
-	err := encode(stdout, map[string]any{
+	doc := map[string]any{
 		"engine": engine, "tier": tier, "repo": repo,
 		"window_days": adviseWindowDays, "since": since.Format(time.DateOnly),
 		"models": models,
-	}, true)
+	}
+	if cohort != "" {
+		doc["cohort"] = cohort
+	}
+	err := encode(stdout, doc, true)
 	if err != nil {
 		say(stderr, "crew: rate: %v\n", err)
 		return exitFailure
@@ -248,9 +258,12 @@ func adviseJSON(rows []adviseRow, engine, tier, repo string, since time.Time, st
 	return 0
 }
 
-func adviseText(rows []adviseRow, engine, tier, repo string, since time.Time, st style.Style) string {
+func adviseText(rows []adviseRow, engine, tier, repo string, since time.Time, cohort string, st style.Style) string {
 	var b strings.Builder
 	title := fmt.Sprintf("Model advice for %s %s — last %d days, since %s — repo %s", engine, tier, adviseWindowDays, since.Format(time.DateOnly), repo)
+	if cohort != "" {
+		title += " — cohort " + cohort
+	}
 	b.WriteString(st.Bold(title) + "\n")
 	sc := newAdviseScales(rows)
 	anecdotes, marked := false, false

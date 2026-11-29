@@ -143,6 +143,9 @@ func (r Request) refusal() string {
 			return Usage
 		}
 		if r.Cohort {
+			if r.CohortFilter == "" {
+				return "crew: rate --cohort needs k=v,... under --advise"
+			}
 			_, why := parseCohortFilter(r.CohortFilter)
 			return why
 		}
