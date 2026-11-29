@@ -18426,6 +18426,7 @@ _auto_route_state() {
 @test "auto: a mixed-case origin finds the lowercased repo route" {
   stub_launch_bins
   _auto_crew_stub
+  git -C "$TEST_REPO" config "url.$TEST_REPO/origin.git".insteadOf "git@github.com:NoamSto/Dispatcher.git"
   git -C "$TEST_REPO" remote set-url origin "git@github.com:NoamSto/Dispatcher.git"
   seed_git_baseline
   _auto_route_state '.repo_routes = {"noamsto/dispatcher": {"claude/standard/plan=required": {default: "cheap", suspended: null}}}'
