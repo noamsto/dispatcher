@@ -336,12 +336,17 @@ SH
     [ -s "$BATS_TEST_TMPDIR/forged.pid" ] && break
     sleep 0.5
   done
+  [ -s "$BATS_TEST_TMPDIR/forged.pid" ]
   kill "$w"
   t0=$SECONDS
   wait "$w" || true
   [ $((SECONDS - t0)) -lt 5 ]
-  run pgrep -f "[s]leep 46"
-  [ "$status" -ne 0 ]
+  p=$(cat "$BATS_TEST_TMPDIR/forged.pid")
+  for _ in 1 2 3 4 5 6 7 8 9 10; do
+    kill -0 "$p" 2>/dev/null || break
+    sleep 0.2
+  done
+  ! kill -0 "$p" 2>/dev/null
 }
 
 @test "forged: a stream that exits at once falls back to sleeping, not a tight loop" {
