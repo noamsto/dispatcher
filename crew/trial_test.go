@@ -155,6 +155,23 @@ func TestTrialStartRepoRefusesCredentialedOrigin(t *testing.T) {
 	}
 }
 
+func TestTrialStartRepoLowercasesTheSlug(t *testing.T) {
+	e, _, _ := classRepo(t)
+	t.Setenv("CREW_WORKER_ID", "")
+	repo, _ := e.getwd()
+	if out, err := exec.Command("git", "-C", repo, "remote", "add", "origin", "https://github.com/ACME/Widget").CombinedOutput(); err != nil {
+		t.Fatalf("git remote add: %v: %s", err, out)
+	}
+	if code, out, errs := crewRun(t, e, "trial", "start", "claude", "standard", "--cohort", trialCohort, "--arms", "cheap,standard", "--repo"); code != 0 || errs != "" {
+		t.Fatalf("trial start: %d %q %q", code, out, errs)
+	}
+	_, out, _ := crewRun(t, e, "trial", "status", "--json")
+	var status []struct{ Repo string }
+	if err := json.Unmarshal([]byte(out), &status); err != nil || len(status) != 1 || status[0].Repo != "acme/widget" {
+		t.Errorf("status --json = %q (%v), want repo acme/widget", out, err)
+	}
+}
+
 const (
 	seedCohort    = "claude/standard/plan=provided,spec_clean=true,profile=none,advisor=none"
 	seedArmModels = "cheap=haiku,standard=sonnet"

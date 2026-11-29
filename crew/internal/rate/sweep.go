@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"maps"
 	"os"
 	"path/filepath"
@@ -447,26 +448,39 @@ func (s *sweep) patch(prog string, gh any, vars map[string]any) (map[string]any,
 // foldStore is the arm's `jq -s -c "$store_fold" "$store" 2>/dev/null || true`
 // and `:-[]`: a missing, empty, torn or unusable store folds to [].
 func foldStore(store string) []any {
-	data, err := os.ReadFile(store)
+	rows, err := readFoldedStore(store)
 	if err != nil {
 		return []any{}
 	}
+	return rows
+}
+
+// readFoldedStore is foldStore that says when the store did not decode. A
+// missing store is no error: it holds no rows.
+func readFoldedStore(store string) ([]any, error) {
+	data, err := os.ReadFile(store)
+	if errors.Is(err, fs.ErrNotExist) {
+		return []any{}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
 	rows, err := decodeAll(bytes.NewReader(data))
 	if err != nil {
-		return []any{}
+		return nil, err
 	}
 	if rows == nil {
 		rows = []any{}
 	}
 	folded, err := jqrun.RunAny(dedupeProgram, rows, 0, nil)
 	if err != nil {
-		return []any{}
+		return nil, err
 	}
 	out, ok := folded.([]any)
 	if !ok {
-		return []any{}
+		return nil, fmt.Errorf("store fold produced %T, want an array", folded)
 	}
-	return out
+	return out, nil
 }
 
 // appendBatch is the arm's `dd bs=1048576 iflag=fullblock >>"$store"`: the

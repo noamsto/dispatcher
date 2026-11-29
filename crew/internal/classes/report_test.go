@@ -195,7 +195,7 @@ func TestReportLinesWouldPromote(t *testing.T) {
 func TestGuardrailsReworkTiePrecision(t *testing.T) {
 	tr := Stats{N: 6, ReworkN: 6, ReworkSum: 0.18}
 	ir := Stats{N: 6, ReworkN: 6, ReworkSum: 0.01}
-	got := guardrails(tr, ir)
+	got := Guardrails(tr, ir)
 	if !slices.Contains(got, "rework 0.03 > incumbent 0.00167") {
 		t.Errorf("guardrails = %q, want rework reason distinguishable at 1 dp ties", got)
 	}
@@ -219,7 +219,7 @@ func TestReportLinesNoWouldPromoteWhenNotJudged(t *testing.T) {
 func TestGuardrailsReworkTieNeedsFourDigits(t *testing.T) {
 	tr := Stats{N: 1, ReworkN: 1, ReworkSum: 0.3333}
 	ir := Stats{N: 1, ReworkN: 1, ReworkSum: 0.3332}
-	if !slices.Contains(guardrails(tr, ir), "rework 0.3333 > incumbent 0.3332") {
-		t.Errorf("guardrails = %q", guardrails(tr, ir))
+	if !slices.Contains(Guardrails(tr, ir), "rework 0.3333 > incumbent 0.3332") {
+		t.Errorf("guardrails = %q", Guardrails(tr, ir))
 	}
 }

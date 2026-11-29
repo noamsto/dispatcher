@@ -72,6 +72,7 @@ Maintenance:
   cleanup         Review and clean up the stale worktrees reap keeps
   class           Revert or promote a model class default
   trial           Declare, stop or list routing trials
+  route           Promote or revert a cohort's routed class
   git-baseline    List or accept the exec-capable git-config baseline
   stack           Read or record stacked cut points; plan a stack rebase
   spec-lint       Lint a dispatcher task spec before dispatching it

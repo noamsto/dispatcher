@@ -243,7 +243,7 @@ func verdict(s Settings, r Resolver, st State, stats map[Key]*Stats, results map
 			continue
 		}
 		qualified = append(qualified, c.Model)
-		why[c.Model] = numbers(c.T, c.I)
+		why[c.Model] = Numbers(c.T, c.I)
 	}
 	switch {
 	case len(qualified) == 0:
@@ -261,7 +261,7 @@ func verdict(s Settings, r Resolver, st State, stats map[Key]*Stats, results map
 // where it has enough runs to judge and the incumbent has runs to compare.
 func numericFailure(cands []Candidate, model string) bool {
 	for _, c := range cands {
-		if c.Model == model && c.T.N >= minRuns && c.I.N > 0 && len(guardrails(c.T, c.I)) > 0 {
+		if c.Model == model && c.T.N >= minRuns && c.I.N > 0 && len(Guardrails(c.T, c.I)) > 0 {
 			return true
 		}
 	}
@@ -329,7 +329,7 @@ func candidates(r Resolver, st State, stats map[Key]*Stats, res Result, engine, 
 			c.Reasons = append(c.Reasons, fmt.Sprintf("runs %d < %d", c.T.N, minRuns))
 		}
 		if inc.N > 0 {
-			c.Reasons = append(c.Reasons, guardrails(c.T, inc)...)
+			c.Reasons = append(c.Reasons, Guardrails(c.T, inc)...)
 		}
 		c.HeadOnly = len(c.Reasons) == 1 && c.Reasons[0] == headReason
 		out = append(out, c)
@@ -337,8 +337,8 @@ func candidates(r Resolver, st State, stats map[Key]*Stats, res Result, engine, 
 	return out, omitted, nil
 }
 
-// guardrails are D5's numeric checks of trial t against incumbent i.
-func guardrails(t, i Stats) []string {
+// Guardrails are D5's numeric checks of trial t against incumbent i.
+func Guardrails(t, i Stats) []string {
 	var out []string
 	tm, _ := t.MergeRate()
 	im, _ := i.MergeRate()
@@ -381,8 +381,8 @@ func reworkPair(tr, ir float64) (string, string) {
 	return a, b
 }
 
-// numbers is the clause an auto promotion records: the evidence that passed.
-func numbers(t, i Stats) string {
+// Numbers is the clause an auto promotion records: the evidence that passed.
+func Numbers(t, i Stats) string {
 	tm, _ := t.MergeRate()
 	im, _ := i.MergeRate()
 	tr, _ := t.Rework()

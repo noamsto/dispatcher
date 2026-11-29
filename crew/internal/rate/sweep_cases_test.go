@@ -644,3 +644,32 @@ func TestSweepFlagsAdvisorBurnUnmeasured(t *testing.T) {
 		}
 	}
 }
+
+// A reaped trial run carries reaped: true; a reaped run with no trial stamp, and
+// a trial run that was never reaped, carry no such key.
+func TestSweepFlagsReapedOnlyOnTrialRows(t *testing.T) {
+	f := newSweepFixture(t)
+	f.event(`{"ts":1000,"crew_id":"c1","kind":"dispatch","branch":"reaped-trial","engine":"claude","model":"claude-sonnet-5-5","tier":"standard","effort":"medium","trial":{"id":"t-1","arm":"cheap","token":"r-00000001"},"title":"t"}`)
+	f.status("worker:reaped-trial", 1500, "working")
+	f.status("worker:reaped-trial", 1600, "reaped")
+	f.event(`{"ts":2000,"crew_id":"c1","kind":"dispatch","branch":"live-trial","engine":"claude","model":"claude-sonnet-5-5","tier":"standard","effort":"medium","trial":{"id":"t-1","arm":"cheap","token":"r-00000002"},"title":"t"}`)
+	f.status("worker:live-trial", 2500, "working")
+	f.dispatchAs("reaped-plain", 3000, "claude", "sonnet", "standard", "medium")
+	f.status("worker:reaped-plain", 3500, "working")
+	f.status("worker:reaped-plain", 3600, "reaped")
+	f.sweep()
+
+	if got := f.row("reaped-trial")["reaped"]; got != true {
+		t.Errorf("reaped-trial reaped = %v, want true", got)
+	}
+	for _, b := range []string{"live-trial", "reaped-plain"} {
+		if v, ok := f.row(b)["reaped"]; ok {
+			t.Errorf("%s carries reaped = %v", b, v)
+		}
+	}
+	before := len(f.rows())
+	f.sweep()
+	if after := len(f.rows()); after != before {
+		t.Errorf("second sweep appended %d rows, want none", after-before)
+	}
+}

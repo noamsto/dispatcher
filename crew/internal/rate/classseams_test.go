@@ -135,3 +135,21 @@ func TestClassReportAppendsToTheTextReportOnly(t *testing.T) {
 		t.Errorf("--json changed with ClassReport set:\n%q\nwant\n%q", gotJSON, plainJSON)
 	}
 }
+
+func TestClassCheckSkippedOnAnUnreadableStore(t *testing.T) {
+	f := settledFixture(t)
+	if err := os.MkdirAll(filepath.Dir(f.store), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(f.store, []byte("{not json\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	rec := &classCheckRecorder{}
+	o := f.options()
+	o.ClassCheck = rec.check
+	var out, errb bytes.Buffer
+	Run(Request{}, f.paths, "/repo", &out, &errb, o)
+	if len(rec.calls) != 0 || !strings.Contains(errb.String(), "crew rate: class/route check skipped:") {
+		t.Errorf("calls %d, stderr %q", len(rec.calls), errb.String())
+	}
+}

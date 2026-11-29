@@ -44,13 +44,13 @@ func runTrial(ctx context.Context, parsed crewArgs, env classes.Env, paths bus.P
 				say(stderr, "crew: trial: %v\n", err)
 				return exitFailure
 			}
-			if spec.Repo = git.RepoSlug(strings.TrimSpace(out)); !repoSlugRe.MatchString(spec.Repo) {
+			if spec.Repo = strings.ToLower(git.RepoSlug(strings.TrimSpace(out))); !repoSlugRe.MatchString(spec.Repo) {
 				say(stderr, "crew: trial: --repo needs an origin remote that is a GitHub owner/repo slug\n")
 				return exitFailure
 			}
 		}
 		t, err := routes.Start(spec, env)
-		if code, failed := trialFailure(err, stderr); failed {
+		if code, failed := cmdFailure("trial", err, stderr); failed {
 			return code
 		}
 		say(stdout, "routing trial %s started (stop: crew trial stop %s)\n", t.ID, t.ID)
@@ -58,7 +58,7 @@ func runTrial(ctx context.Context, parsed crewArgs, env classes.Env, paths bus.P
 	case "stop":
 		id := parsed.typed.Trial.Stop.ID
 		_, err := routes.Stop(id, env)
-		if code, failed := trialFailure(err, stderr); failed {
+		if code, failed := cmdFailure("trial", err, stderr); failed {
 			return code
 		}
 		say(stdout, "routing trial %s stopped\n", id)
@@ -254,20 +254,20 @@ func runTrialAssign(ctx context.Context, c trialAssignCmd, env classes.Env, path
 	return 0
 }
 
-// trialFailure reports err on stderr; failed is false for no error and for an
-// announcement that failed after the save, which only warns.
-func trialFailure(err error, stderr io.Writer) (code int, failed bool) {
+// cmdFailure reports err on stderr as crew's cmd command; failed is false for
+// no error and for an announcement that failed after the save, which only warns.
+func cmdFailure(cmd string, err error, stderr io.Writer) (code int, failed bool) {
 	if err == nil {
 		return 0, false
 	}
 	if ae := (*routes.AnnounceError)(nil); errors.As(err, &ae) {
-		say(stderr, "crew: trial: warning: %v\n", err)
+		say(stderr, "crew: %s: warning: %v\n", cmd, err)
 		return 0, false
 	}
 	if bus.IsRefusal(err) {
 		say(stderr, "crew: %v\n", err)
 		return exitFailure, true
 	}
-	say(stderr, "crew: trial: %v\n", err)
+	say(stderr, "crew: %s: %v\n", cmd, err)
 	return exitFailure, true
 }
