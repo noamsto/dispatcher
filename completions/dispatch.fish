@@ -60,6 +60,7 @@ complete -c dispatch -n 'not __fish_seen_subcommand_from resume migrate' -l owne
 complete -c dispatch -n 'not __fish_seen_subcommand_from resume migrate' -l ignore-budget -d 'Spend past the quota stop'
 complete -c dispatch -n 'not __fish_seen_subcommand_from resume migrate' -l fleet-hold -r -f -d 'The fleet hold this dispatch takes'
 complete -c dispatch -n 'not __fish_seen_subcommand_from resume migrate' -l ignore-map -d 'Skip the tier-map model refusals'
+complete -c dispatch -n 'not __fish_seen_subcommand_from resume migrate' -l reclaim -r -f -d 'Override a claim held only by empty origin branches'
 complete -c dispatch -n 'not __fish_seen_subcommand_from resume migrate' -l engines -d 'List enabled and installed engines'
 complete -c dispatch -n 'not __fish_seen_subcommand_from resume migrate' -l in-budget -d 'With --engines: only affordable ones'
 complete -c dispatch -n 'not __fish_seen_subcommand_from resume migrate' -l models -d 'Show the tier map per engine'
