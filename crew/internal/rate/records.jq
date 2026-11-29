@@ -151,7 +151,8 @@
         + ([ ["plan","task_profile","security_adjacent","model_sigil","spec_lint","cohort","trial","route","advisor"][] as $k
              | select($d | has($k)) | {($k): $d[$k]} ] | add // {})
         # Burn is class weight x wall clock from bus rows; it never sees token
-        # usage, so an advisor's consumption is not in it.
+        # usage, so an advisor's consumption is not in it. The sweep's Go side
+        # (advisor.go) replaces "unmeasured" from the run's transcript.
         + (if $d | has("advisor") then {advisor_burn: "unmeasured"} else {} end)
         # A reaped trial run is closed for good; the trial fold settles on it.
         + (if ($d | has("trial")) and ($ev | any(.kind=="status" and .body.state=="reaped"))

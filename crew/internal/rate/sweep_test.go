@@ -33,6 +33,7 @@ type fixture struct {
 	git        func(args string) (string, bool)
 	config     string
 	optionsNow func() time.Time
+	env        map[string]string
 }
 
 func newFixture(t *testing.T) *fixture {
@@ -120,7 +121,7 @@ func (f *fixture) options() Options {
 			if key == "DISPATCH_CONFIG_BIN" {
 				return "dispatch-config"
 			}
-			return ""
+			return f.env[key]
 		},
 		Clock: clock.Clock{Now: func() time.Time {
 			if f.optionsNow != nil {

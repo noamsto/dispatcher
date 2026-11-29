@@ -1,4 +1,4 @@
-# The arm's merge-forward fold, verbatim from adapters/core/crew.sh, against a
+# The arm's merge-forward fold, from adapters/core/crew.sh (the advisor carry-forward exists only in the Go sweep), against a
 # FRESH store read: the window-1 snapshot decided which calls to skip, and
 # carrying values forward from it would drop a t2 upgrade another sweep
 # landed while this one was on the network. $records, $stored and $patches
@@ -22,7 +22,17 @@
         if ($r.owns_pr | not) then null
         elif ($p | has($k)) then $p[$k]
         else $s[$k] end)}) | from_entries) as $t2
-  | ($r + $t2 + {
+  # advisor.go measures from transcripts that may later vanish; an unmeasured
+  # re-fold must not erase what an earlier sweep measured.
+  # Only a "measured" row folded the advisor's share into cost_proxy, so only
+  # it restores that, on top of the fresh base.
+  | (if $r.advisor_burn == "unmeasured" and ($s.advisor_burn == "measured" or $s.advisor_burn == "partial")
+     then ($s | with_entries(select(.key | startswith("advisor_"))))
+          + (if $s.advisor_burn == "measured" and $r.cost_proxy != null
+             then {cost_proxy: ($r.cost_proxy + ($s.advisor_cost_proxy // 0))}
+             else {} end)
+     else {} end) as $adv
+  | ($r + $adv + $t2 + {
       merged: (if $t2.pr_state == null then null else ($t2.pr_state == "MERGED") end),
       time_to_merge_ms: (if $t2.merged_at_ms == null then null else ($t2.merged_at_ms - $r.t0_ms) end),
       last_query_ok: $p.last_query_ok,
