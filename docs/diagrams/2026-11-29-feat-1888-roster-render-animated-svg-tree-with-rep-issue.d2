@@ -1,0 +1,12 @@
+direction: right
+bus: crew bus rows {shape: cylinder}
+model: "model.jq + sources.go\nbuildPlanets (planets.go)"
+board: "board.go buildBoard\nQUEUED|WORKING|BLOCKED|PR OPEN|DONE columns"
+layout: "boardlayout.go\nlayoutBoard(aspect)"
+svg: "boardsvg.go renderBoardSVG\naeye-flow/pulse/glow class hooks"
+aeye: "aeye viewer\n(static frame until SMIL)"
+map: "mapgeom.go --map\n(dash Map tab)"
+bus -> model -> board -> layout -> svg -> aeye
+layout -> map
+gap: "no tree, no repo level,\nstate-board only" {style.stroke-dash: 4}
+board -> gap

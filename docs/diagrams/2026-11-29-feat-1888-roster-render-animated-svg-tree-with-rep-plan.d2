@@ -1,0 +1,10 @@
+direction: right
+bus: crew bus rows {shape: cylinder}
+model: "model.jq + sources.go\nbuildPlanets (planets.go)"
+tree: "tree.go buildTree\nmode: tree | repos (>1 repo or >12 workers)" {style.stroke: "#2da44e"}
+layout: "treelayout.go layoutTree\nrow-conn-N per row, repo bands wrap at 1600" {style.stroke: "#2da44e"}
+svg: "treesvg.go renderTreeSVG\nSMIL: flow / pulse / 60s glow" {style.stroke: "#2da44e"}
+aeye: "aeye viewer\n(complete first frame)"
+map: "mapgeom.go --map\nsame JSON, tree rects"
+bus -> model -> tree -> layout -> svg -> aeye
+layout -> map
