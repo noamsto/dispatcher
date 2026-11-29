@@ -7,8 +7,8 @@ import (
 	"testing"
 )
 
-// spikeOracle is the spike's F5 check: a substring test on the lowercased result.
-func spikeOracle(result string) bool {
+// tealOracle is a substring test on the lowercased result.
+func tealOracle(result string) bool {
 	return strings.Contains(strings.ToLower(result), "teal")
 }
 
@@ -20,7 +20,7 @@ func TestAnswerNotQuestion(t *testing.T) {
 	if !AnswerMatches("claude", result, "red") {
 		t.Error("AnswerMatches(red) = false, want true")
 	}
-	if !spikeOracle(result) {
+	if !tealOracle(result) {
 		t.Error("spike oracle = false, want true (documents the F5 regression)")
 	}
 }

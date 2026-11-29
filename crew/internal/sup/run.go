@@ -123,7 +123,6 @@ type Run struct {
 	mu       sync.Mutex
 	events   []event.Event
 	cursor   int
-	last     time.Time
 	notify   chan struct{}
 	finished bool
 	done     chan struct{}
@@ -181,7 +180,6 @@ func (r *Run) record(ev event.Event) {
 	r.Mon.Observe(ev)
 	r.mu.Lock()
 	r.events = append(r.events, ev)
-	r.last = time.Now()
 	r.wake()
 	r.mu.Unlock()
 	r.row(string(ev.Kind), "", eventFields(ev))
@@ -413,13 +411,6 @@ func (r *Run) EventsSince(mark int) []event.Event {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return append([]event.Event(nil), r.events[min(mark, len(r.events)):]...)
-}
-
-// LastEvent is when the latest event was recorded; zero before the first.
-func (r *Run) LastEvent() time.Time {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	return r.last
 }
 
 // Mark is an index into the event history for TextSince.

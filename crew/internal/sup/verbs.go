@@ -412,7 +412,7 @@ type verdictApplier interface {
 	AppliedVerdict(*event.Request, event.Decision) event.Verdict
 }
 
-// verdictFits is SPEC G6's class table: a plan approval is an allow, and
+// verdictFits is the class table: a plan approval is an allow, and
 // answer fits only a question.
 func verdictFits(c event.Class, v event.Verdict) bool {
 	switch c {
@@ -426,8 +426,8 @@ func verdictFits(c event.Class, v event.Verdict) bool {
 	return false
 }
 
-// respond settles an escalation with a human's decision. Refusals run in SPEC
-// G6's order; every call is journaled with its peer, every refusal too.
+// respond settles an escalation with a human's decision. Refusals run in a
+// fixed order; every call is journaled with its peer, every refusal too.
 func (s *server) respond(req Request, p peer.Placement) Reply {
 	row := func(kind string, f map[string]any) { _ = s.journal.Row(kind, s.sessionID(), req.Req, f) }
 	row("peer", peerFields(p, req.Verb))

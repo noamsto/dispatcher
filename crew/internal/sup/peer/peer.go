@@ -15,7 +15,7 @@ import (
 	"github.com/noamsto/dispatcher/crew/internal/proc"
 )
 
-// chainBound is the ancestry walk's depth limit (SPEC G6).
+// chainBound is the ancestry walk's depth limit.
 const chainBound = 64
 
 // ErrUID is a peer running under another uid; it is refused for every verb.

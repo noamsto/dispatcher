@@ -283,7 +283,7 @@ func (s *server) serve(ctx context.Context) error {
 	return err
 }
 
-// start runs SPEC G7's start order from session.json on; the locks are held.
+// start runs the start order from session.json on; the locks are held.
 func (s *server) start() error {
 	if err := s.persist("", false); err != nil {
 		return err
@@ -445,7 +445,7 @@ func (s *server) persist(sid string, ended bool) error {
 	return WriteSession(s.dir, s.sess)
 }
 
-// teardown is SPEC G7's order: stopping, open requests denied, child stopped,
+// teardown runs in this order: stopping, open requests denied, child stopped,
 // session.lock released, socket and sup.json removed, session.json ended,
 // stop journaled, exited posted, sup.lock closed last.
 func (s *server) teardown(c stopCause) error {

@@ -86,9 +86,6 @@ func TestRunTurnCollectsText(t *testing.T) {
 	if got := x.r.TextSince(mark); got != "echo:hi" {
 		t.Fatalf("text = %q", got)
 	}
-	if x.r.LastEvent().IsZero() {
-		t.Fatal("LastEvent not set")
-	}
 }
 
 func TestRunJournalsEvents(t *testing.T) {

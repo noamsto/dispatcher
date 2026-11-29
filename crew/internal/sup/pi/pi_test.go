@@ -469,7 +469,7 @@ func TestTurnEndError(t *testing.T) {
 	}
 }
 
-// F4: a cancelled start ctx closes stdin; a child that exits 0 on EOF must
+// A cancelled start ctx closes stdin; a child that exits 0 on EOF must
 // not surface the cancellation as a Wait error.
 func TestCancelReturnsCleanExit(t *testing.T) {
 	eng, err := New(fakeOptions(t))
