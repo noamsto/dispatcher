@@ -57,9 +57,9 @@ type Trial struct {
 	MaxDays   int               `json:"max_days"`
 	StartedTS int64             `json:"started_ts"`
 	State     string            `json:"state"`
-	Committed []json.RawMessage `json:"committed"`
+	Committed []Assignment      `json:"committed"`
 	Refused   int               `json:"refused"`
-	Reserved  []json.RawMessage `json:"reserved"`
+	Reserved  []Assignment      `json:"reserved"`
 }
 
 // open reports whether the trial still claims its cohort.
@@ -248,7 +248,7 @@ func Start(spec StartSpec, env classes.Env) (Trial, error) {
 		trial = Trial{
 			ID: newID(st.Trials, now/1000), Engine: spec.Engine, Tier: spec.Tier, Cohort: cohort, Repo: repo,
 			Arms: arms, ArmModels: models, PerArm: perArm, MaxDays: maxDays, StartedTS: now, State: Active,
-			Committed: []json.RawMessage{}, Reserved: []json.RawMessage{},
+			Committed: []Assignment{}, Reserved: []Assignment{},
 		}
 		st.Trials = append(st.Trials, trial)
 		scope := "all repos"

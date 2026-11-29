@@ -64,6 +64,8 @@ func TestTrialRefusesAWorker(t *testing.T) {
 		{"trial", "start", "claude", "standard", "--cohort", trialCohort, "--arms", "cheap,standard"},
 		{"trial", "stop", "t-1"},
 		{"trial", "status"},
+		{"trial", "held", "feat/x"},
+		{"trial", "assign", "t-1", "--branch", "feat/x", "--cohort", trialCohort, "--arm-models", "cheap=haiku,standard=sonnet"},
 	} {
 		code, out, errs := crewRun(t, e, args...)
 		if code != exitFailure || out != "" || errs != "crew: trial: refusing to run with CREW_WORKER_ID set\n" {
@@ -150,5 +152,105 @@ func TestTrialStartRepoRefusesCredentialedOrigin(t *testing.T) {
 	routesPath, _ := trialStatePaths(t)
 	if _, err := os.Stat(routesPath); !os.IsNotExist(err) {
 		t.Errorf("route state written for a refused --repo: %v", err)
+	}
+}
+
+const (
+	seedCohort    = "claude/standard/plan=provided,spec_clean=true,profile=none,advisor=none"
+	seedArmModels = "cheap=haiku,standard=sonnet"
+)
+
+func seedTrialState(t *testing.T) {
+	t.Helper()
+	routesPath, _ := trialStatePaths(t)
+	if err := os.MkdirAll(filepath.Dir(routesPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	doc := `{"trials":[{"id":"t-1","engine":"claude","tier":"standard","cohort":"plan=provided","repo":null,` +
+		`"arms":["cheap","standard"],"arm_models":{"cheap":"haiku","standard":"sonnet"},"per_arm":5,"max_days":14,` +
+		`"started_ts":1,"state":"active","committed":[],"refused":0,"reserved":[]}],"routes":{},"repo_routes":{}}`
+	if err := os.WriteFile(routesPath, []byte(doc), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestTrialAssignmentLifecycle(t *testing.T) {
+	e, _, _ := classRepo(t)
+	t.Setenv("CREW_WORKER_ID", "")
+	seedTrialState(t)
+
+	code, out, errs := crewRun(t, e, "trial", "match", "--engine", "claude", "--tier", "standard", "--cohort", seedCohort)
+	var m struct {
+		ID        string            `json:"id"`
+		Arms      []string          `json:"arms"`
+		ArmModels map[string]string `json:"arm_models"`
+	}
+	if err := json.Unmarshal([]byte(out), &m); code != 0 || err != nil || errs != "" || m.ID != "t-1" || len(m.Arms) != 2 || m.ArmModels["cheap"] != "haiku" {
+		t.Fatalf("match: %d %q %q %v", code, out, errs, err)
+	}
+
+	code, out, errs = crewRun(t, e, "trial", "match", "--engine", "claude", "--tier", "trivial", "--cohort", seedCohort)
+	if code != 0 || out != "" || errs != "" {
+		t.Errorf("match miss: %d %q %q", code, out, errs)
+	}
+
+	code, out, errs = crewRun(t, e, "trial", "assign", "t-1", "--branch", "feat/x", "--cohort", seedCohort, "--arm-models", seedArmModels)
+	var a struct{ ID, Token, Arm, Draw string }
+	if err := json.Unmarshal([]byte(out), &a); code != 0 || err != nil || errs != "" || a.ID != "t-1" || a.Token == "" || (a.Arm != "cheap" && a.Arm != "standard") || a.Draw == "" {
+		t.Fatalf("assign: %d %q %q %v", code, out, errs, err)
+	}
+
+	if code, out, errs = crewRun(t, e, "trial", "held", "feat/x"); code != 0 || out != a.Token+"\n" || errs != "" {
+		t.Errorf("held reserved: %d %q %q", code, out, errs)
+	}
+	if code, out, errs = crewRun(t, e, "trial", "commit", a.Token); code != 0 || out != "" || errs != "" {
+		t.Fatalf("commit: %d %q %q", code, out, errs)
+	}
+	if code, out, errs = crewRun(t, e, "trial", "held", "feat/x", "--token", a.Token); code != 0 || out != a.Token+"\n" || errs != "" {
+		t.Errorf("held committed: %d %q %q", code, out, errs)
+	}
+	if code, out, errs = crewRun(t, e, "trial", "held", "feat/other"); code != exitFailure || out != "" || errs != "" {
+		t.Errorf("held other: %d %q %q", code, out, errs)
+	}
+	if code, out, errs = crewRun(t, e, "trial", "release", a.Token); code != 0 || out != "" || errs != "" {
+		t.Errorf("release committed: %d %q %q", code, out, errs)
+	}
+	if code, _, _ = crewRun(t, e, "trial", "held", "feat/x", "--token", a.Token); code != 0 {
+		t.Errorf("release dropped a committed token: %d", code)
+	}
+	if code, out, errs = crewRun(t, e, "trial", "commit", a.Token); code != exitFailure || out != "" || !strings.HasPrefix(errs, "crew: trial: ") {
+		t.Errorf("second commit: %d %q %q", code, out, errs)
+	}
+}
+
+func TestTrialAssignRefusesMalformedArmModels(t *testing.T) {
+	e, _, _ := classRepo(t)
+	t.Setenv("CREW_WORKER_ID", "")
+	seedTrialState(t)
+	for _, am := range []string{"", "cheap=haiku", "cheap=haiku,standard", "a=1,b=2,c=3", "=x,y=z"} {
+		code, out, errs := crewRun(t, e, "trial", "assign", "t-1", "--branch", "feat/x", "--cohort", seedCohort, "--arm-models", am)
+		if code != exitUsage || out != "" || errs != "crew: trial: --arm-models takes a=model,b=model\n" {
+			t.Errorf("%q: %d %q %q", am, code, out, errs)
+		}
+	}
+}
+
+func TestTrialGarbledStateMatchAndHeld(t *testing.T) {
+	e, _, _ := classRepo(t)
+	t.Setenv("CREW_WORKER_ID", "")
+	routesPath, _ := trialStatePaths(t)
+	if err := os.MkdirAll(filepath.Dir(routesPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(routesPath, []byte(`{"trials":[{"id":"t-1"},`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	code, out, errs := crewRun(t, e, "trial", "match", "--engine", "claude", "--tier", "standard", "--cohort", seedCohort)
+	if code != 0 || out != "" || !strings.HasPrefix(errs, "crew: trial: ") {
+		t.Errorf("match: %d %q %q", code, out, errs)
+	}
+	code, out, errs = crewRun(t, e, "trial", "held", "feat/x")
+	if code != exitUsage || out != "" || !strings.HasPrefix(errs, "crew: trial: ") {
+		t.Errorf("held: %d %q %q", code, out, errs)
 	}
 }

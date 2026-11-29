@@ -111,7 +111,7 @@ func TestFishPositionalSetsNameRealCommands(t *testing.T) {
 // bool on another. __crew_words skips the word after any value flag of that
 // name, so the bool side loses a word only if it has positionals or children.
 // `where --dir` takes no target, so the word it loses is never one.
-var fishValueCollisions = map[string]bool{"quiet": true, "dir": true, "repo": true}
+var fishValueCollisions = map[string]bool{"quiet": true, "dir": true, "repo": true, "cohort": true}
 
 // TestFishFlagKindsAgree fails on a new flag-name collision, so the generated
 // __crew_words cannot silently drop a word; it also fails once an exception stops

@@ -54,6 +54,36 @@ func runTrial(ctx context.Context, parsed crewArgs, env classes.Env, paths bus.P
 		}
 		say(stdout, "routing trial %s stopped\n", id)
 		return 0
+	case "match":
+		return runTrialMatch(ctx, parsed.typed.Trial.Match, env, paths, stdout, stderr)
+	case "assign":
+		return runTrialAssign(parsed.typed.Trial.Assign, env, stdout, stderr)
+	case "commit":
+		if _, err := routes.Commit(parsed.typed.Trial.Commit.Token, env); err != nil {
+			say(stderr, "crew: trial: %v\n", err)
+			return exitFailure
+		}
+		return 0
+	case "release":
+		if err := routes.Release(parsed.typed.Trial.Release.Token, env); err != nil {
+			say(stderr, "crew: trial: %v\n", err)
+			return exitFailure
+		}
+		return 0
+	case "held":
+		c := parsed.typed.Trial.Held
+		token, held, warnings := routes.Held(c.Branch, c.Token, env)
+		if len(warnings) > 0 {
+			for _, w := range warnings {
+				say(stderr, "crew: trial: %s\n", w)
+			}
+			return exitUsage
+		}
+		if !held {
+			return exitFailure
+		}
+		say(stdout, "%s\n", token)
+		return 0
 	}
 	c := parsed.typed.Trial.Status
 	trials, warnings, err := routes.Status(c.ID, env)
@@ -94,6 +124,68 @@ func runTrial(ctx context.Context, parsed crewArgs, env classes.Env, paths bus.P
 			time.UnixMilli(t.StartedTS).UTC().Format(time.RFC3339), len(t.Committed), t.Refused)
 	}
 	return exit
+}
+
+// runTrialMatch always exits 0: a dispatch without a matching trial, or with
+// unreadable state, proceeds untouched.
+func runTrialMatch(ctx context.Context, c trialMatchCmd, env classes.Env, paths bus.Paths, stdout, stderr io.Writer) int {
+	repo := ""
+	if out, err := git.Origin(ctx, git.Exec{}, paths.Common); err == nil {
+		if slug := git.RepoSlug(strings.TrimSpace(out)); repoSlugRe.MatchString(slug) {
+			repo = slug
+		}
+	}
+	t, ok, warnings := routes.Match(c.Engine, c.Tier, c.Cohort, repo, env)
+	for _, w := range warnings {
+		say(stderr, "crew: trial: %s\n", w)
+	}
+	if !ok {
+		return 0
+	}
+	b, err := json.Marshal(struct {
+		ID        string            `json:"id"`
+		Arms      []string          `json:"arms"`
+		ArmModels map[string]string `json:"arm_models"`
+	}{t.ID, t.Arms, t.ArmModels})
+	if err != nil {
+		say(stderr, "crew: trial: %v\n", err)
+		return 0
+	}
+	say(stdout, "%s\n", b)
+	return 0
+}
+
+func runTrialAssign(c trialAssignCmd, env classes.Env, stdout, stderr io.Writer) int {
+	armModels := map[string]string{}
+	for _, pair := range strings.Split(c.ArmModels, ",") {
+		k, v, ok := strings.Cut(pair, "=")
+		if !ok || k == "" || v == "" {
+			armModels = nil
+			break
+		}
+		armModels[k] = v
+	}
+	if len(armModels) != 2 {
+		say(stderr, "crew: trial: --arm-models takes a=model,b=model\n")
+		return exitUsage
+	}
+	a, err := routes.Assign(c.ID, c.Branch, c.Cohort, armModels, env)
+	if err != nil {
+		say(stderr, "crew: trial: %v\n", err)
+		return exitFailure
+	}
+	b, err := json.Marshal(struct {
+		ID    string `json:"id"`
+		Token string `json:"token"`
+		Arm   string `json:"arm"`
+		Draw  string `json:"draw"`
+	}{c.ID, a.Token, a.Arm, a.Draw})
+	if err != nil {
+		say(stderr, "crew: trial: %v\n", err)
+		return exitFailure
+	}
+	say(stdout, "%s\n", b)
+	return 0
 }
 
 // trialFailure reports err on stderr; failed is false for no error and for an

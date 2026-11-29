@@ -484,6 +484,38 @@ type trialCmd struct {
 	Start  trialStartCmd  `cmd:"" name:"start" help:"Declare a routing trial of two classes on a cohort."`
 	Stop   trialStopCmd   `cmd:"" name:"stop" help:"End a routing trial."`
 	Status trialStatusCmd `cmd:"" name:"status" help:"List routing trials."`
+
+	Match   trialMatchCmd   `cmd:"" name:"match" hidden:""`
+	Assign  trialAssignCmd  `cmd:"" name:"assign" hidden:""`
+	Commit  trialCommitCmd  `cmd:"" name:"commit" hidden:""`
+	Release trialReleaseCmd `cmd:"" name:"release" hidden:""`
+	Held    trialHeldCmd    `cmd:"" name:"held" hidden:""`
+}
+
+type trialMatchCmd struct {
+	Engine string `name:"engine"`
+	Tier   string `name:"tier"`
+	Cohort string `name:"cohort"`
+}
+
+type trialAssignCmd struct {
+	ID        string `arg:"" name:"id"`
+	Branch    string `name:"branch"`
+	Cohort    string `name:"cohort"`
+	ArmModels string `name:"arm-models"`
+}
+
+type trialCommitCmd struct {
+	Token string `arg:"" name:"token"`
+}
+
+type trialReleaseCmd struct {
+	Token string `arg:"" name:"token"`
+}
+
+type trialHeldCmd struct {
+	Branch string `arg:"" name:"branch"`
+	Token  string `name:"token"`
 }
 
 type trialStartCmd struct {
