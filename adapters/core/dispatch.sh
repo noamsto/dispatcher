@@ -496,9 +496,8 @@ _age_text() {
 
 # _claim_default_tip — print `<default-branch> <oid>` from a fresh fetch of
 # origin's default branch, or return 1. Fetched, never read from a local ref:
-# the oid comes from the fetch's own porcelain output (as the create arm does,
-# #695), so a concurrent fetch moving the remote-tracking ref cannot change
-# what is compared.
+# the oid comes from the fetch's own porcelain output (#695), so a concurrent
+# fetch moving the remote-tracking ref cannot change what is compared.
 _claim_default_tip() {
   local tmp name bound line flag new ref oid="" rc=0
   local -a argv
@@ -1077,7 +1076,7 @@ _claim_check_extra() {
 # labelled <issue>. Runs in the main shell: it exits on a refusal and appends
 # to $claim_notes and $reclaim_queue. Only output whose every line is
 # `reclaimable …` is overridable, and only with --reclaim; anything else is
-# hard evidence and refuses as before.
+# hard evidence and refuses.
 _claim_decide() {
   local n="$1" ev="$2" line all=1 desc="" min oid age def b
   if [ -z "$ev" ]; then
