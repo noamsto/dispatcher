@@ -23,6 +23,8 @@ type advisorUsage struct {
 	advisorModel                     string
 	cost                             map[string]float64 // last cost-state, model id -> USD
 	leadModels                       map[string]bool    // every model the main transcript's assistant turns ran on
+	hasCost                          bool               // the transcript carried a cost-state line
+	mixed                            bool               // the advisor model changed within the session
 }
 
 type transcriptLine struct {
@@ -95,11 +97,16 @@ func (u *advisorUsage) absorb(line []byte, seen map[string]bool) {
 			u.calls++
 			u.inputTokens += it.InputTokens
 			u.outputTokens += it.OutputTokens
-			if u.advisorModel == "" {
+			switch {
+			case it.Model == "":
+			case u.advisorModel == "":
 				u.advisorModel = it.Model
+			case u.advisorModel != it.Model:
+				u.mixed = true
 			}
 		}
 	case "cost-state":
+		u.hasCost = true
 		u.cost = map[string]float64{}
 		for model, mu := range l.ModelUsage {
 			u.cost[model] = mu.CostUSD
@@ -232,6 +239,9 @@ func pool(sessions []advisorUsage, subagents map[string]bool, subagentsUnknown b
 		run.calls += u.calls
 		run.inputTokens += u.inputTokens
 		run.outputTokens += u.outputTokens
+		if !u.hasCost || u.mixed {
+			attributable = false
+		}
 		switch {
 		case u.advisorModel == "":
 		case run.advisorModel == "":

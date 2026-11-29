@@ -159,6 +159,37 @@ func TestAdvisorUsageSameModelIsPartial(t *testing.T) {
 	}
 }
 
+func TestAdvisorUsageSessionWithoutCostStateIsPartial(t *testing.T) {
+	a := newAdvisorSweep(t)
+	a.advised("b", 1000, "sid-1", "opus")
+	a.event(`{"ts":1500,"crew_id":"c1","kind":"resume","branch":"b","engine_session":"sid-2"}`)
+	a.status("worker:b", 2000, "done")
+	a.transcript("sid-1", advisorIter(100, 10),
+		costState(map[string]float64{"claude-sonnet-5-5": 2, "claude-opus-5-5": 1}))
+	a.transcript("sid-2", advisorIter(50, 5))
+	a.sweep()
+
+	row := a.row("b")
+	if row["advisor_burn"] != "partial" || row["advisor_cost_usd"] != nil || advNum(t, row, "advisor_input_tokens") != 150 || advNum(t, row, "cost_proxy") != 2000 {
+		t.Errorf("row = %v", row)
+	}
+}
+
+func TestAdvisorUsageMixedAdvisorModelIsPartial(t *testing.T) {
+	a := newAdvisorSweep(t)
+	a.advised("b", 1000, "sid-1", "opus")
+	a.status("worker:b", 2000, "done")
+	a.transcript("sid-1", advisorIter(100, 10),
+		strings.Replace(advisorIter(50, 5), "claude-opus-5-5", "claude-opus-4-1", 1),
+		costState(map[string]float64{"claude-sonnet-5-5": 2, "claude-opus-5-5": 1}))
+	a.sweep()
+
+	row := a.row("b")
+	if row["advisor_burn"] != "partial" || row["advisor_cost_usd"] != nil || advNum(t, row, "advisor_input_tokens") != 150 || advNum(t, row, "cost_proxy") != 2000 {
+		t.Errorf("row = %v", row)
+	}
+}
+
 func TestAdvisorUsageSessionsAcrossRows(t *testing.T) {
 	a := newAdvisorSweep(t)
 	a.advised("b", 1000, "sid-1", "opus")
