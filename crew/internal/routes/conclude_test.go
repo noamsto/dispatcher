@@ -414,3 +414,16 @@ func TestPromoteSameClassThenRevertLeavesTheRoute(t *testing.T) {
 		t.Errorf("after revert: %+v, want no default and cheap vetoed", r)
 	}
 }
+
+func TestConcludedTierClassRouteCanBeReverted(t *testing.T) {
+	f := newFixture(t)
+	if got := f.burnTrial([2]string{"cheap", "standard"}, [2]float64{1.2, 1.0}); got != "standard" {
+		t.Fatalf("winner = %s, want standard", got)
+	}
+	if err := Revert("claude", "standard", routeCohort, "", f.env); err != nil {
+		t.Fatalf("revert of a concluded tier-class route: %v", err)
+	}
+	if r := f.load().Routes["claude/standard/"+routeCohort]; r.Default != "" || len(r.History) != 0 {
+		t.Errorf("route after revert = %+v", r)
+	}
+}
