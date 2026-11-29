@@ -21,6 +21,8 @@ type Candidate struct {
 	Keep
 	// Codename is the branch's recorded codename, "" when none.
 	Codename string
+	// Tmux is the codename's tmux colour ("colourN"), "" when none.
+	Tmux string
 	// State is the latest status state, StatusTS its ts in ms (0 unknown).
 	State    string
 	StatusTS int64
@@ -66,6 +68,7 @@ func Candidates(ctx context.Context, paths bus.Paths, cwd string, stderr io.Writ
 		// A non-stale tip-past keep is listed only for a finished worker.
 		if id, ok := identity.Recorded(raws, k.Branch); ok {
 			c.Codename = id.Name
+			c.Tmux = id.Tmux
 		}
 		row, ok := rows[k.Branch]
 		if !k.Stale && (!ok || !slices.Contains(terminalStates, any(row.state))) {

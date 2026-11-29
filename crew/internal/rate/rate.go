@@ -30,6 +30,7 @@ import (
 	"github.com/noamsto/dispatcher/crew/internal/gh"
 	"github.com/noamsto/dispatcher/crew/internal/git"
 	"github.com/noamsto/dispatcher/crew/internal/jqrun"
+	"github.com/noamsto/dispatcher/crew/internal/style"
 )
 
 //go:embed report.jq
@@ -73,6 +74,9 @@ type Options struct {
 	ClassCheck func(rows []any, stderr io.Writer)
 	// ClassReport returns the lines appended to the text --report; nil adds none.
 	ClassReport func(rows []any) []string
+	// Style colours the text --report and --advise; the zero Style leaves them
+	// byte-identical.
+	Style style.Style
 }
 
 // withDefaults fills the seams a caller left nil.
@@ -202,6 +206,7 @@ func report(fl Request, cwd string, stdout, stderr io.Writer, o Options) int {
 		return 0
 	}
 	s, _ := out.(string)
+	s = styleReport(o.Style, s)
 	if o.ClassReport != nil {
 		if lines := o.ClassReport(list); len(lines) > 0 {
 			s += "\n\n" + strings.Join(lines, "\n")

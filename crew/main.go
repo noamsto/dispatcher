@@ -70,6 +70,7 @@ import (
 	"github.com/noamsto/dispatcher/crew/internal/stall/probe"
 	"github.com/noamsto/dispatcher/crew/internal/status"
 	"github.com/noamsto/dispatcher/crew/internal/stream"
+	"github.com/noamsto/dispatcher/crew/internal/style"
 	"github.com/noamsto/dispatcher/crew/internal/tmux"
 	"github.com/noamsto/dispatcher/crew/internal/watch"
 	"github.com/noamsto/dispatcher/crew/internal/where"
@@ -792,9 +793,11 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, e env) in
 		}
 		c := parsed.typed.Cleanup
 		cwd, _ := e.getwd()
+		co := cleanupOptions(ctx, e)
+		co.Style = style.Detect(os.Getenv, stdout)
 		return cleanup.Run(ctx, cleanup.Request{
 			Fleet: c.Fleet, List: c.List, JSON: c.JSON, PruneArchive: c.PruneArchive, Auto: c.Auto, DryRun: c.DryRun, Repo: str(c.Repo), OlderThan: str(c.OlderThan),
-		}, cwd, stdout, stderr, cleanupOptions(ctx, e))
+		}, cwd, stdout, stderr, co)
 	case "index":
 		// rebuild is machine-wide, so it runs before Locate and outside any
 		// repo; add falls through to the repo-optional gate below.
@@ -1258,6 +1261,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, e env) in
 	// rate's two repo-keyed modes: the sweep of this repo, and the store rollup.
 	if sub == "rate" {
 		return rate.Run(rateRequest(parsed.typed.Rate), paths, cwd, stdout, stderr, rate.Options{
+			Style:      style.Detect(os.Getenv, stdout),
 			ClassCheck: func(rows []any, w io.Writer) { classes.Check(rows, classEnv(ctx, e, cwd, paths), w) },
 			ClassReport: func(rows []any) []string {
 				return classes.ReportLines(rows, classEnv(ctx, e, cwd, paths))
