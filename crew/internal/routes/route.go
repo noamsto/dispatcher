@@ -208,6 +208,7 @@ func Revert(engine, tier, cohort, repo string, env classes.Env) error {
 		r.Default = ""
 		if n > 1 {
 			r.Default = last.From
+			r.Unveto(last.From)
 		}
 		if !r.IsVetoed(last.To) {
 			r.Vetoed = append(r.Vetoed, last.To)

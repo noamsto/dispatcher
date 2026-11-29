@@ -140,6 +140,33 @@ func TestPromoteClearsVetoAndSuspension(t *testing.T) {
 	}
 }
 
+func TestPromoteRevertRestoredDefaultIsNotVetoed(t *testing.T) {
+	f := newFixture(t)
+	key := "claude/standard/" + routeCohort
+	for _, class := range []string{"cheap", "standard", "cheap"} {
+		if err := Promote("claude", "standard", routeCohort, class, "", nil, f.env); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for range 2 {
+		if err := Revert("claude", "standard", routeCohort, "", f.env); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if r := f.load().Routes[key]; r.Default != "cheap" || r.IsVetoed("cheap") {
+		t.Fatalf("after two reverts: %+v, want cheap as default and not vetoed", r)
+	}
+	tr, rows := f.cheapWins(5)
+	st := f.load()
+	st.Trials = []Trial{tr}
+	if err := Save(StatePath(f.env.Getenv), st); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.conclude(rows); strings.Contains(got, "vetoed") {
+		t.Errorf("conclude = %q, want a later cheap win not blocked by a veto", got)
+	}
+}
+
 func TestPromoteToCurrentDefaultClearsVeto(t *testing.T) {
 	f := newFixture(t)
 	key := "claude/standard/" + routeCohort
