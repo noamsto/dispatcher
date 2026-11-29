@@ -251,16 +251,20 @@ EOF
   chmod +x "$STUB_DIR/tmux"
 }
 
-# write_cursor_shims — cursor_usage's host edges, inert by default: a `uname`
-# answering Darwin to -s only when SHIM_UNAME_DARWIN is set (everything else
-# execs the real binary, so a macOS dev host never takes the Darwin branch),
-# and a `security` that logs its call and fails unless a test opts in with a
-# token, so no test ever reaches a real keychain.
+# write_cursor_shims — cursor_usage's host edges, pinned so every host takes the
+# branch the test chose: a `uname` answering -s with Darwin when SHIM_UNAME_DARWIN
+# is set and Linux otherwise (everything else execs the real binary), and a
+# `security` that logs its call and fails unless a test opts in with a token,
+# so no test ever reaches a real keychain.
 write_cursor_shims() {
   cat >"$STUB_DIR/uname" <<EOS
 #!/usr/bin/env bash
-if [[ -n "\${SHIM_UNAME_DARWIN:-}" && "\$#" -eq 1 && "\$1" == "-s" ]]; then
-  printf 'Darwin\n'
+if [[ "\$#" -eq 1 && "\$1" == "-s" ]]; then
+  if [[ -n "\${SHIM_UNAME_DARWIN:-}" ]]; then
+    printf 'Darwin\n'
+  else
+    printf 'Linux\n'
+  fi
   exit 0
 fi
 exec "$REAL_UNAME" "\$@"
@@ -1170,6 +1174,7 @@ ROWS
     windows: {month: {used_pct: 63.5, starts_at: $s, resets_at: $r}}, limit_reached: null}' "$cache"
   [ "$status" -eq 0 ]
   grep -q "cursor_cookie_on_stdin=yes" "$STUB_LOG"
+  [ -f "$cache" ]
   run ! grep -q SENTINELCURSORTOKEN "$cache"
   run ! grep -q SENTINELCURSORTOKEN "$STUB_LOG"
   run ! grep -q '^security' "$STUB_LOG"
