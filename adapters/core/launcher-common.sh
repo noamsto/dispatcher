@@ -645,6 +645,10 @@ _class_sigil() {
   local c="${3#@}" t out
   case "$c" in
   cheap | standard | premium) ;;
+  auto)
+    echo "dispatch: @auto resolves only as dispatch's positional model (a routing-trial arm or the tier's class); name a model or a class sigil here" >&2
+    return 1
+    ;;
   *)
     echo "dispatch: unknown model class '$3' — a class sigil is @cheap, @standard or @premium" >&2
     return 1
@@ -666,6 +670,11 @@ _class_sigil() {
     return 1
   fi
   printf '%s\n' "$out"
+}
+
+# _tier_class <agent> <tier> — the tier row's class (classes.<agent>.tiers.<tier>.class), or nothing.
+_tier_class() {
+  jq -r --arg a "$1" --arg t "$2" '.classes[$a].tiers[$t].class // empty' <<<"$settings"
 }
 
 # _worker_protocol_files <agent> — the worker protocol files a lead of <agent>

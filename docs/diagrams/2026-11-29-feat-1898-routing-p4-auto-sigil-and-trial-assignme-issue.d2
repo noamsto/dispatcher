@@ -1,0 +1,20 @@
+direction: down
+
+positional: "positional model\n(dispatch.sh)"
+sigil: "_class_sigil\n@cheap|@standard|@premium only\n(launcher-common.sh)"
+gates: "model_gate → tier gate\n→ sonnet cap → advisor\n→ budget_stop → pace"
+precheck: "DISPATCH_PRECHECK exit"
+lint: "_spec_lint\n(sets spec_clean)"
+lock: "dispatch_lock\n+ _dispatch_cleanup trap"
+row: "dispatch row\n(cohort, model_sigil)"
+state: "model-route-state.json\ntrials (P3)" {shape: cylinder}
+missing: "no @auto, no assign,\nno reserve/commit/release" {class: warn}
+
+positional -> sigil: "@class"
+sigil -> gates: resolved id
+gates -> precheck
+precheck -> lint
+lint -> lock: "branch known"
+lock -> row
+state -> missing: "nothing reads trials"
+missing -> positional: "@auto refused\n'unknown model class'" {class: warn}

@@ -31,7 +31,9 @@ come before the title; put -- before a title that starts with a dash.
 Task shape
   tier                    Positional: trivial | standard | deep — sets review rigor
   model                   Positional: the model id or alias the engine runs, or @cheap,
-                          @standard or @premium: that class's current default (dispatch --models)
+                          @standard or @premium: that class's current default (dispatch --models),
+                          or @auto: a routing-trial arm when an active trial matches the cohort,
+                          else the tier's class (claude, local only)
   --effort E              low | medium | high | xhigh | max | ultra (required unless --profile fills it)
   --profile NAME          Fill the tier, engine, class and effort left unset from the taskProfiles
                           setting (dispatch --profiles); explicit values win; with no model,
@@ -67,8 +69,8 @@ Remote host
   --host NAME             Run the worker on settings host NAME (hosts.NAME), followed from here
                           (refused with --add-dir, --attach, --base, --status, --lazy, --profile, and the env
                           overrides DISPATCH_PRECHECK, DISPATCH_IGNORE_RUNG, DISPATCH_SKIP_MODEL_CHECK,
-                          DISPATCH_SHAPE, DISPATCH_CLAUDE_CONNECTORS, DISPATCH_CLASS_SIGIL;
-                          DISPATCH_DRAFT_PR=1 travels as --draft)
+                          DISPATCH_SHAPE, DISPATCH_CLAUDE_CONNECTORS, DISPATCH_CLASS_SIGIL,
+                          DISPATCH_TRIAL; DISPATCH_DRAFT_PR=1 travels as --draft)
 
 Base and PR
   --base REF              Branch to base the worktree on, for a stacked layer
@@ -3178,6 +3180,18 @@ _remote_dup_holder() {
     "$index")
 }
 
+# _crew_trial <subcommand> [args...] — run `crew trial`, setting trial_out,
+# trial_err and trial_rc. Never fails: held's exit 1 is its normal "not held",
+# and every caller branches on the status itself.
+_crew_trial() {
+  local errf
+  errf="$(mktemp)"
+  trial_rc=0
+  trial_out="$(crew trial "$@" 2>"$errf")" || trial_rc=$?
+  trial_err="$(<"$errf")"
+  rm -f "$errf"
+}
+
 # _spec_lint [crew spec-lint flags...] — lint $DISPATCH_SPEC before anything is
 # created; lint errors refuse the dispatch. Sets spec_lint_row (the summary the
 # dispatch row carries) and spec_clean (the cohort's spec dimension).
@@ -3242,7 +3256,7 @@ _dispatch_remote() {
   [ -z "$advisor" ] || refused=--advisor
   # Env overrides of this run's gates or launch: the remote dispatch never sees
   # this environment, so it would silently run without them.
-  for v in DISPATCH_PRECHECK DISPATCH_IGNORE_RUNG DISPATCH_SKIP_MODEL_CHECK DISPATCH_SHAPE DISPATCH_CLAUDE_CONNECTORS DISPATCH_CLASS_SIGIL; do
+  for v in DISPATCH_PRECHECK DISPATCH_IGNORE_RUNG DISPATCH_SKIP_MODEL_CHECK DISPATCH_SHAPE DISPATCH_CLAUDE_CONNECTORS DISPATCH_CLASS_SIGIL DISPATCH_TRIAL; do
     [ -z "${!v:-}" ] || refused=$v
   done
   [ -z "$refused" ] || {
@@ -4010,6 +4024,11 @@ if [ -n "${DISPATCH_MIGRATE_DIR:-}" ] && [ -n "$remote_host" ]; then
   exit 1
 fi
 
+if [ "$model" = @auto ] && [ -n "$remote_host" ]; then
+  echo "dispatch: @auto is refused with --host (local only in v1); name a model" >&2
+  exit 1
+fi
+
 # dispatch --host: nothing local happens until the remote confirms the worker.
 if [ -n "$remote_host" ]; then
   _dispatch_remote "$@"
@@ -4034,8 +4053,21 @@ profile="$(jq -r '.profile // "personal"' <<<"$settings")"
 # DISPATCH_CLASS_SIGIL carries the sigil from a caller that already resolved
 # it (dispatch resume's precheck) beside the resolved id, so the id it checks
 # is the one it launches and only admission and refusal text see the class.
+# @auto resolves below, once the cohort is known; until then model_sigil is
+# empty and model stays the literal @auto.
 model_sigil=""
-if [[ $model == @* ]]; then
+auto="" auto_trial="" auto_ref="" auto_tier_model="" auto_cohort="" auto_lint_done="" trial_token="" trial_stamp="" dispatch_lock=""
+if [ "$model" = @auto ]; then
+  auto_refused=""
+  [ "$agent" = claude ] || auto_refused="--agent $agent (routing trials are claude-only)"
+  [ -z "${DISPATCH_TRIAL:-}" ] || auto_refused="DISPATCH_TRIAL (only dispatch resume's precheck carries a trial, beside a resolved model)"
+  [ -z "${DISPATCH_CLASS_SIGIL:-}" ] || auto_refused="DISPATCH_CLASS_SIGIL (it carries a resolved class, never @auto)"
+  if [ -n "$auto_refused" ]; then
+    echo "dispatch: @auto is refused with $auto_refused; name a model" >&2
+    exit 1
+  fi
+  auto=1
+elif [[ $model == @* ]]; then
   model_sigil="$model"
   model="$(_class_sigil "$agent" "$tier" "$model_sigil")" || exit 1
 elif [ -n "${DISPATCH_CLASS_SIGIL:-}" ]; then
@@ -4046,6 +4078,38 @@ elif [ -n "${DISPATCH_CLASS_SIGIL:-}" ]; then
     exit 1
     ;;
   esac
+fi
+# A resumed trial run's precheck carries its assignment: the gates pass only
+# while that token is still committed for that branch, so a resume never
+# re-runs a run whose draw no longer counts.
+if [ -n "${DISPATCH_TRIAL:-}" ]; then
+  if [ -z "${DISPATCH_PRECHECK:-}" ]; then
+    echo "dispatch: DISPATCH_TRIAL is carried only by dispatch resume's precheck" >&2
+    exit 1
+  fi
+  if ! trial_carry_token="$(jq -er '.token | strings | select(. != "")' <<<"$DISPATCH_TRIAL" 2>/dev/null)" ||
+    ! trial_carry_branch="$(jq -er '.branch | strings | select(. != "")' <<<"$DISPATCH_TRIAL" 2>/dev/null)"; then
+    echo "dispatch: DISPATCH_TRIAL is not a JSON object with a token and a branch" >&2
+    exit 1
+  fi
+  if ! [[ $trial_carry_token =~ ^r-[0-9a-f]{8}$ ]]; then
+    echo "dispatch: DISPATCH_TRIAL token is not r-<8 hex digits>" >&2
+    exit 1
+  fi
+  if [[ $trial_carry_branch == *[[:cntrl:]]* ]]; then
+    echo "dispatch: DISPATCH_TRIAL branch carries a control character" >&2
+    exit 1
+  fi
+  _crew_trial held "$trial_carry_branch" --token "$trial_carry_token"
+  if [ "$trial_rc" = 1 ] && [ -z "$trial_err" ]; then
+    echo "dispatch: no committed routing-trial token $trial_carry_token for ${trial_carry_branch@Q} — DISPATCH_TRIAL names a draw that does not count" >&2
+    exit 1
+  elif [ "$trial_rc" != 0 ]; then
+    printf '%s\n' "$trial_err" >&2
+    echo "dispatch: could not check routing-trial token $trial_carry_token for ${trial_carry_branch@Q} (crew trial held exit $trial_rc)" >&2
+    exit 1
+  fi
+  unset DISPATCH_TRIAL
 fi
 unset DISPATCH_CLASS_SIGIL
 local_entry=""
@@ -4179,10 +4243,33 @@ model_gate() {
   fi
 }
 
-model_gate
+# _auto_arm_gates <@class> <id> — the lead gates one routing-trial arm must
+# pass before @auto draws: the model gate, the tier gate (class admission, then
+# the row or a catalogued class match; never an escalation lift), the sonnet
+# cap, the advisor pair and the pace rung. A subshell, so a gate's exit 1
+# refuses only this check; its message is the last line on stderr.
+_auto_arm_gates() (
+  pace_escalation=""
+  model="$2"
+  model_gate
+  admits="$(jq -r --arg a "$agent" --arg t "$tier" '.classes[$a].tiers[$t] // {} | (.admits // [.class // empty]) | map("@" + .) | join(", ")' <<<"$settings")"
+  if [[ ", $admits, " != *", $1, "* ]] || ! { _model_in_row "$agent" "$tier" "$2" || _model_class_admitted "$agent" "$tier" "$2"; }; then
+    echo "dispatch: class $1 ($2) is not $tier's row for --agent $agent — $tier admits ${admits:-no class}; expected $(_row_expected "$agent" "$tier")" >&2
+    exit 1
+  fi
+  refuse_claude_sonnet_cap "$agent" "$2" "$effort"
+  if [ -n "$advisor" ]; then
+    r="$(advisor_pair_refusal "$2" "$advisor")"
+    [ -z "$r" ] || {
+      echo "$r" >&2
+      exit 1
+    }
+  fi
+  pace_rule_target "$agent" "$2" "$effort" lead "$1"
+)
 
 # Pre-compute the branch and crew log for escalation checks (normally
-# computed after this gate). At this point $* is the title.
+# computed after the model gate). At this point $* is the title.
 # A Linear id overrides the issue-derived branch at the identity step below, so
 # it has no failed history under the issue's branch name — no escalation.
 # The log resolves from the trusted checkout in a subshell, never from a
@@ -4196,6 +4283,117 @@ else
   _escalation_branch=""
   _escalation_crew_log=""
 fi
+
+# @auto (claude, local): the lead's class is a routing-trial arm when an active
+# trial matches this dispatch's cohort, else the tier row's class. Both arms
+# must clear every model-dependent gate before anything is drawn, so the
+# provisional arm 0 below never changes a refusal and the draw (at the
+# assignment point, once the branch is final) may switch to either arm.
+if [ -n "$auto" ]; then
+  auto_refused=""
+  [ "$wire_side" != remote ] || auto_refused="on the remote half of a --host dispatch (local only in v1)"
+  [ -z "$ignore_map" ] || auto_refused="with --ignore-map (the human's model decision names a model)"
+  [ "$task_profile" != security ] || auto_refused="with --profile security (security work names its model)"
+  [ -z "$linear_id" ] || [ -z "$gh_issue" ] || auto_refused="with a Linear id beside a GitHub issue (the draw is keyed on one tracker ref)"
+  if [ -n "$auto_refused" ]; then
+    echo "dispatch: @auto is refused $auto_refused; name a model" >&2
+    exit 1
+  fi
+  # The cohort's spec dimension needs the lint now. It runs from the trusted
+  # checkout in a subshell, so this shell's cwd stays the caller's.
+  if [ -n "${DISPATCH_SPEC:-}" ]; then
+    [[ $DISPATCH_SPEC == /* ]] || DISPATCH_SPEC="$PWD/$DISPATCH_SPEC"
+    auto_lint="$(
+      _wt_trusted_cwd "$(git rev-parse --path-format=absolute --git-common-dir)" >/dev/null || exit 1
+      _spec_lint
+      printf '%s\n%s\n' "$spec_clean" "$spec_lint_row"
+    )" || exit 1
+    {
+      read -r spec_clean
+      read -r spec_lint_row || true
+    } <<<"$auto_lint"
+    auto_lint_done=1
+  fi
+  auto_cohort="claude/$tier/plan=$plan_val,spec_clean=${spec_clean:-false},profile=${task_profile:-none},advisor=${advisor:-none}"
+  # The draw is keyed on the tracker ref as well as the branch: the branch
+  # carries the title, so a retitled re-dispatch of an issue is a new branch.
+  # A minted issue gets its ref once it has a number.
+  if [ -z "$pr_number" ]; then
+    if [ -n "$gh_issue" ]; then
+      auto_ref="#$gh_issue"
+    elif [ -n "$linear_id" ]; then
+      auto_ref="$linear_id"
+    fi
+  fi
+  # An issue branch is already known: a branch or issue draws at most once, so
+  # one holding a token is refused before any claim. Other branches are
+  # checked at the assignment point.
+  if [ -n "$_escalation_branch" ]; then
+    _crew_trial held "$_escalation_branch" ${auto_ref:+--ref "$auto_ref"}
+    if [ "$trial_rc" = 0 ]; then
+      echo "dispatch: @auto refused — branch $_escalation_branch${auto_ref:+ or issue $auto_ref} already holds routing-trial token $trial_out; a branch${auto_ref:+ or issue} draws at most once; name a model" >&2
+      exit 1
+    elif [ "$trial_rc" = 2 ]; then
+      printf '%s\n' "$trial_err" >&2
+    elif [ "$trial_rc" != 1 ] || [ -n "$trial_err" ]; then
+      printf '%s\n' "$trial_err" >&2
+      echo "dispatch: @auto refused — could not check whether $_escalation_branch holds a routing-trial token (crew trial held exit $trial_rc); name a model" >&2
+      exit 1
+    fi
+  fi
+  # Escalation names its model: no out-of-row lift, stamp or pace exemption.
+  _escalation_branch="" _escalation_crew_log=""
+  auto_tier_class="$(_tier_class claude "$tier")"
+  if [ -z "$auto_tier_class" ]; then
+    echo "dispatch: @auto refused — tier $tier has no claude class (classes.claude.tiers.$tier.class); name a model" >&2
+    exit 1
+  fi
+  auto_tier_model="$(_class_sigil claude "$tier" "@$auto_tier_class")" || exit 1
+  _crew_trial match --engine claude --tier "$tier" --dispatch-cohort "$auto_cohort"
+  if [ "$trial_rc" != 0 ]; then
+    printf '%s\n' "$trial_err" >&2
+    echo "dispatch: @auto refused — crew trial match failed (exit $trial_rc); name a model" >&2
+    exit 1
+  fi
+  [ -z "$trial_err" ] || printf '%s\n' "$trial_err" >&2
+  auto_trial=""
+  [ -z "$trial_out" ] || auto_trial="$(jq -c 'walk(if type == "string" then gsub("[[:cntrl:]\\p{Cf}]"; "") else . end)' <<<"$trial_out")"
+  if [ -n "$auto_trial" ]; then
+    auto_tid="$(jq -r '.id' <<<"$auto_trial")"
+    mapfile -t auto_arms < <(jq -r '.arms[]' <<<"$auto_trial")
+    auto_arm_ids=()
+    for auto_arm in "${auto_arms[@]}"; do
+      auto_arm_id="$(_class_sigil claude "$tier" "@$auto_arm")" || {
+        echo "dispatch: @auto refused — routing trial $auto_tid arm @$auto_arm names no claude model; name a model" >&2
+        exit 1
+      }
+      auto_arm_ids+=("$auto_arm_id")
+      # The trial measures the ids it recorded; a promoted class default
+      # would launch another model under the same arm.
+      auto_arm_rec="$(jq -r --arg a "$auto_arm" '.arm_models[$a] // ""' <<<"$auto_trial")"
+      if [ "$auto_arm_id" != "$auto_arm_rec" ]; then
+        echo "dispatch: warning: routing trial $auto_tid is paused for this dispatch — @$auto_arm now names $auto_arm_id, the trial recorded ${auto_arm_rec:-none}; @auto uses the tier class" >&2
+        auto_trial=""
+        break
+      fi
+    done
+  fi
+  if [ -n "$auto_trial" ]; then
+    for i in "${!auto_arms[@]}"; do
+      if ! auto_err="$(_auto_arm_gates "@${auto_arms[$i]}" "${auto_arm_ids[$i]}" 2>&1 >/dev/null)"; then
+        [[ $auto_err != *$'\n'* ]] || printf '%s\n' "${auto_err%$'\n'*}" >&2
+        auto_err="${auto_err##*$'\n'}"
+        echo "dispatch: @auto refused — routing trial $auto_tid arm @${auto_arms[$i]} (${auto_arm_ids[$i]}) fails a gate: ${auto_err#dispatch: }; name a model" >&2
+        exit 1
+      fi
+    done
+    model="${auto_arm_ids[0]}" model_sigil="@${auto_arms[0]}"
+  else
+    model="$auto_tier_model" model_sigil="@$auto_tier_class"
+  fi
+fi
+
+model_gate
 
 # Tier↔model gate (#89). Enforces tier-appropriateness on top of
 # the dispatchability gate above — see dispatch-orchestration.md
@@ -4425,7 +4623,8 @@ if [ -n "$grid_roles" ]; then
       }
     done
     role_agent="$agent"
-    role_model="$model"
+    # Under @auto a bare role takes the tier's class, never the drawn arm.
+    role_model="${auto_tier_model:-$model}"
     # A local lead's bare roles take the tier's hosted pi rung, off its slot.
     if [ -n "$local_entry" ] && [ -z "$rest" ]; then
       role_model="$(jq -r --arg t "$tier" '.modelMap.pi[$t].default' <<<"$settings")"
@@ -4658,8 +4857,9 @@ if [ -n "${DISPATCH_SPEC:-}" ] && [[ $DISPATCH_SPEC != /* ]]; then
 fi
 _wt_trusted_cwd "${crew_dir%/crew}" || exit 1
 _crew_log_init || exit 1
-# The remote half of a --host dispatch was already linted on the caller.
-[ -n "${DISPATCH_EMIT_ROW:-}" ] || _spec_lint
+# The remote half of a --host dispatch was already linted on the caller, and
+# @auto linted before resolving its cohort.
+[ -n "${DISPATCH_EMIT_ROW:-}" ] || [ -n "$auto_lint_done" ] || _spec_lint
 # A dispatch started over ssh on macOS cannot read the login keychain where gh
 # keeps its token; refuse before the first gh call (a numeric --base's
 # `gh pr view`, then the claim's label read).
@@ -5011,6 +5211,7 @@ else
     # assigned first so the claim record below can carry it (#73).
     branch="feat/$num-$slug"
     closes="Closes #$num"
+    [ -z "$auto" ] || auto_ref="#$num"
     _ensure_dispatched_label
     # Row before label, as on the existing-issue path above (and inert the same
     # way if the label write fails; see #322).
@@ -5069,6 +5270,82 @@ if [ -n "$migrate_dir" ] && { [ "$branch" != "$mig_branch" ] || [ "$switch_mode"
   exit 1
 fi
 
+# _ident_lock_release — drop the codename lock and break mutex this process
+# holds. Each flag clears before its link goes, so a repeat call finds nothing
+# left to remove.
+_ident_lock_release() {
+  if [ -n "$ident_break_held" ]; then
+    ident_break_held=""
+    rm -f "$ident_break"
+  fi
+  if [ -n "$ident_locked" ]; then
+    ident_locked=""
+    rm -f "$ident_lock"
+  fi
+}
+# A routing-trial reservation goes first: the token clears before release, so
+# a signal during cleanup never releases it twice.
+_dispatch_cleanup() {
+  if [ -n "$trial_token" ]; then
+    local t="$trial_token"
+    trial_token=""
+    crew trial release "$t" >/dev/null || echo "dispatch: warning: could not release routing-trial reservation $t; it expires within the hour" >&2
+  fi
+  rm -f "$dispatch_lock" "${claude_json_lock:-}"
+  _ident_lock_release
+}
+
+# @auto draws here: the branch is final and every model-dependent gate has run,
+# so what can still fail is arm-independent, and the cleanup handler releases
+# the reservation on any exit before the dispatch row commits it.
+if [ -n "$auto" ]; then
+  _crew_trial held "$branch" ${auto_ref:+--ref "$auto_ref"}
+  if [ "$trial_rc" = 0 ]; then
+    echo "dispatch: @auto refused — branch $branch${auto_ref:+ or issue $auto_ref} already holds routing-trial token $trial_out; a branch${auto_ref:+ or issue} draws at most once; name a model" >&2
+    exit 1
+  elif [ "$trial_rc" = 2 ]; then
+    printf '%s\n' "$trial_err" >&2
+  elif [ "$trial_rc" != 1 ] || [ -n "$trial_err" ]; then
+    printf '%s\n' "$trial_err" >&2
+    echo "dispatch: @auto refused — could not check whether $branch holds a routing-trial token (crew trial held exit $trial_rc); name a model" >&2
+    exit 1
+  fi
+fi
+if [ -n "$auto_trial" ]; then
+  # The handler runs before the locks below exist: it must find nothing of
+  # theirs to remove.
+  dispatch_lock="" ident_locked="" ident_break_held="" claude_json_lock=""
+  trap _dispatch_cleanup EXIT
+  trap '_dispatch_cleanup; exit 130' INT
+  trap '_dispatch_cleanup; exit 143' TERM
+  trap '_dispatch_cleanup; exit 129' HUP
+  # The token is minted here, not by assign, so a signal that lands while
+  # assign runs still finds it to release.
+  trial_token="r-$(od -An -N4 -tx1 /dev/urandom | tr -d ' \n')"
+  _crew_trial assign "$auto_tid" --token "$trial_token" --branch "$branch" ${auto_ref:+--ref "$auto_ref"} --dispatch-cohort "$auto_cohort" \
+    --arm-models "${auto_arms[0]}=${auto_arm_ids[0]},${auto_arms[1]}=${auto_arm_ids[1]}"
+  if [ "$trial_rc" != 0 ]; then
+    # Assign saves only on success, so only a signal can leave a saved
+    # reservation behind; any other failure saved nothing worth releasing.
+    [ "$trial_rc" -lt 128 ] || crew trial release "$trial_token" >/dev/null 2>&1 || true
+    trial_token=""
+    printf '%s\n' "$trial_err" >&2
+    echo "dispatch: @auto refused — crew trial assign failed; name a model or retry" >&2
+    exit 1
+  fi
+  trial_stamp="$(jq -c --arg t "$trial_token" 'select(.token == $t) | {id, token, arm, draw}' <<<"$trial_out" 2>/dev/null)" || trial_stamp=""
+  auto_arm="$(jq -r '.arm | strings' <<<"${trial_stamp:-null}")"
+  auto_pick=""
+  for i in "${!auto_arms[@]}"; do
+    [ "${auto_arms[$i]}" != "$auto_arm" ] || auto_pick=$i
+  done
+  if [ -z "$trial_stamp" ] || [ -z "$auto_pick" ]; then
+    echo "dispatch: @auto refused — crew trial assign printed no usable assignment for trial $auto_tid: $trial_out; name a model" >&2
+    exit 1
+  fi
+  model="${auto_arm_ids[$auto_pick]}" model_sigil="@$auto_arm"
+fi
+
 # Serialize the gate's check-then-act (occupancy read -> switch -> open window)
 # across concurrent dispatches on ONE branch; ungated, two racers both see an
 # empty worktree and both open a window — the stacking #17 forbids. `ln -s` is an
@@ -5079,16 +5356,19 @@ fi
 # two dispatches proceed — the very stacking this prevents. It refuses instead,
 # which the EXIT/signal trap makes rare: every exit short of SIGKILL clears it.
 # cksum keys the file so a branch name with a `/` can't fold onto another's (#24).
-dispatch_lock="$crew_dir/dispatch-$(printf '%s' "$branch" | cksum | cut -d' ' -f1).lock"
-if ! ln -s "$$" "$dispatch_lock" 2>/dev/null; then
-  held=$(readlink "$dispatch_lock" 2>/dev/null || true)
+# dispatch_lock names the lock only once this process holds it, so an @auto
+# cleanup handler already installed never removes another dispatch's lock.
+dispatch_lock_path="$crew_dir/dispatch-$(printf '%s' "$branch" | cksum | cut -d' ' -f1).lock"
+if ! ln -s "$$" "$dispatch_lock_path" 2>/dev/null; then
+  held=$(readlink "$dispatch_lock_path" 2>/dev/null || true)
   if [ -n "$held" ] && kill -0 "$held" 2>/dev/null; then
     echo "dispatch: another dispatch is already scaffolding $branch (pid $held) — wait for it or retry" >&2
   else
-    echo "dispatch: a stale dispatch lock for $branch remains from a hard-killed dispatch — remove $dispatch_lock and retry" >&2
+    echo "dispatch: a stale dispatch lock for $branch remains from a hard-killed dispatch — remove $dispatch_lock_path and retry" >&2
   fi
   exit 1
 fi
+dispatch_lock="$dispatch_lock_path"
 
 # The codename lock (identity.lock) is mandatory: a dispatch that cannot take it
 # within 300 tries 0.1 s apart (30 s) refuses. It covers local work only, so
@@ -5182,23 +5462,6 @@ _ident_lock_acquire() {
   return 1
 }
 
-# _ident_lock_release — drop the codename lock and break mutex this process
-# holds. Each flag clears before its link goes, so a repeat call finds nothing
-# left to remove.
-_ident_lock_release() {
-  if [ -n "$ident_break_held" ]; then
-    ident_break_held=""
-    rm -f "$ident_break"
-  fi
-  if [ -n "$ident_locked" ]; then
-    ident_locked=""
-    rm -f "$ident_lock"
-  fi
-}
-_dispatch_cleanup() {
-  rm -f "$dispatch_lock" "${claude_json_lock:-}"
-  _ident_lock_release
-}
 trap _dispatch_cleanup EXIT
 trap '_dispatch_cleanup; exit 130' INT
 trap '_dispatch_cleanup; exit 143' TERM
@@ -5657,6 +5920,9 @@ if [ "$switch_mode" = create ] && [ -n "$base_flag" ]; then
   row_base_oid="$create_base_oid"
 fi
 cohort="$agent/$tier/plan=$plan_val,spec_clean=${spec_clean:-false},profile=${task_profile:-none},advisor=${advisor:-none}"
+# The row keeps the typed @auto for the opt-out audit; the gates read the class.
+row_sigil="$model_sigil"
+[ -z "$auto" ] || row_sigil=@auto
 line=$(jq -nc --arg crew "$crew_id" --arg branch "$branch" --arg session "$session" \
   --arg worker "$worker_id" --arg engine_session "$lead_sid" \
   --arg engine "$agent" --arg model "$model" --arg tier "$tier" --arg effort "$effort" \
@@ -5676,8 +5942,9 @@ line=$(jq -nc --arg crew "$crew_id" --arg branch "$branch" --arg session "$sessi
   --arg pushed_oid "$pushed_oid" \
   --arg task_profile "$task_profile" \
   --argjson security_adjacent "$([ "$task_profile" = security ] && echo true || echo false)" \
-  --arg model_sigil "$model_sigil" --arg cohort "$cohort" --argjson spec_lint "${spec_lint_row:-null}" \
+  --arg model_sigil "$row_sigil" --arg cohort "$cohort" --argjson spec_lint "${spec_lint_row:-null}" \
   --arg migrated_from "$mig_from" --arg engine_context "$engine_context" --arg engine_context_why "$engine_context_why" \
+  --argjson trial "${trial_stamp:-null}" \
   '{ts:(now*1000|floor), crew_id:$crew, kind:"dispatch", repo:$repo, branch:$branch, session:$session, worker_id:$worker, engine:$engine, model:$model, tier:$tier, effort:$effort, shape:$shape, task_kind:$task_kind, host:$host, title:$title, plan:$plan, resume:$resume, owner_auth:$owner_auth, engine_session:(if $engine_session == "" then null else $engine_session end), window_id:null} + $ident
    + if $escalated_from != "" then {escalated_from:$escalated_from} else {} end
    + if $base != "" then {base:$base, base_oid:(if $base_oid == "" then null else $base_oid end)} else {} end
@@ -5691,8 +5958,24 @@ line=$(jq -nc --arg crew "$crew_id" --arg branch "$branch" --arg session "$sessi
    + {security_adjacent:$security_adjacent, model_sigil:(if $model_sigil == "" then null else $model_sigil end), cohort:$cohort}
    + if $spec_lint != null then {spec_lint:$spec_lint} else {} end
    + if $migrated_from != "" then {migrated_from:$migrated_from, engine_context:$engine_context} else {} end
-   + if $engine_context_why != "" then {engine_context_why:$engine_context_why} else {} end')
+   + if $engine_context_why != "" then {engine_context_why:$engine_context_why} else {} end
+   + if $trial != null then {trial:$trial} else {} end')
 _crew_append "$line"
+# The row is written, so the draw now counts: commit it. A failed commit keeps
+# the reservation (it expires within the hour) rather than releasing a draw the
+# crew log already shows.
+if [ -n "$trial_token" ]; then
+  _crew_trial commit "$trial_token"
+  if [ "$trial_rc" != 0 ]; then
+    t="$trial_token"
+    trial_token=""
+    printf '%s\n' "$trial_err" >&2
+    echo "dispatch: routing-trial commit failed for $t — the row is written but not evidence; the reservation stays until it expires, so re-dispatch this branch with a named model" >&2
+    exit 1
+  fi
+  trial_token=""
+  echo "dispatch: routing trial $(jq -r .id <<<"$trial_stamp"): arm @$auto_arm (draw $(jq -r .draw <<<"$trial_stamp"))" >&2
+fi
 # The repo index is the only way a repo finds a layout-2 crew that ran here. It
 # follows the dispatch row because a rebuild keys on rows that carry a repo,
 # which a claim row does not.
@@ -5908,6 +6191,7 @@ task_dispatcher_host="${DISPATCH_ORIGIN_HOST:-}"
     "$tier" "$kind" "$draft" "$agent" "$model" "$effort"
   [ -z "$task_profile" ] || printf 'task_profile: %s\n' "$task_profile"
   [ -z "$code_mode" ] || printf 'code_mode: true\n'
+  [ -z "$trial_stamp" ] || printf 'trial: %s\n' "$trial_stamp"
   [ -n "${escalated_from:-}" ] && printf 'escalated_from: %s\n' "$escalated_from"
   printf 'mcp: %s\nchrome: %s\nplan: %s\ntitle: %s\n%s\n' \
     "$mcp_profile" "$([ -n "$chrome" ] && echo true || echo false)" "$plan_val" "$title" "$closes"
