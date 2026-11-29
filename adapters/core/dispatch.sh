@@ -496,9 +496,9 @@ _age_text() {
 
 # _claim_default_tip — print `<default-branch> <oid>` from a fresh fetch of
 # origin's default branch, or return 1. Fetched, never read from a local ref:
-# workers share the refs and can rewrite refs/remotes/origin/* (#695), so the
-# oid comes from the fetch's own porcelain output as _wt_fetch_origin_branch
-# parses it.
+# the oid comes from the fetch's own porcelain output (as the create arm does,
+# #695), so a concurrent fetch moving the remote-tracking ref cannot change
+# what is compared.
 _claim_default_tip() {
   local tmp name bound line flag new ref oid="" rc=0
   local -a argv
@@ -1102,7 +1102,7 @@ _claim_decide() {
     exit 1
   fi
   while read -r _ oid age def b; do
-    desc+="${desc:+; }origin branch $b is empty: no commits beyond $def, no open PR, last pushed $(_age_text "$age") ago"
+    desc+="${desc:+; }origin branch $(_evidence_text "$b") is empty: no commits beyond $def, no open PR, last pushed $(_age_text "$age") ago"
   done <<<"$ev"
   if [ -z "$reclaim_reason" ]; then
     echo "dispatch: issue #$n is already claimed (carries the 'dispatched' label; $desc) — no work is at risk; re-run with --reclaim \"<reason>\" to override it." >&2
@@ -1134,7 +1134,7 @@ _reclaim_apply() {
       push -q --no-verify --force-with-lease="refs/heads/$b:$oid" origin ":refs/heads/$b" 2>/dev/null &
     _wait_bounded "$!" "$bound" || rc=$?
     if [ "$rc" -ne 0 ]; then
-      echo "dispatch: --reclaim: could not delete origin branch $b for issue #$n (it moved after the check, or origin is unreachable) — nothing was labelled; re-run to re-check." >&2
+      echo "dispatch: --reclaim: could not delete origin branch $(_evidence_text "$b") for issue #$n (it moved after the check, or origin is unreachable) — nothing was labelled; re-run to re-check." >&2
       exit 1
     fi
     line=$(jq -nc --arg crew "$crew_id" --arg issue "$n" --arg branch "$branch" --arg reason "$reclaim_reason" --arg pid "$$" --arg repo "$(_crew_repo)" \
