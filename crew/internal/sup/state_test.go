@@ -130,13 +130,21 @@ func TestSocketPathTooLongRefused(t *testing.T) {
 
 func TestSocketPathOwnerSeam(t *testing.T) {
 	isolate(t)
+	// /tmp, not TMPDIR: a long sandbox TMPDIR would trip the socket-path length cap first.
+	cache, err := os.MkdirTemp("/tmp", "sc")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(cache) })
+	t.Setenv("XDG_CACHE_HOME", cache)
 	old := currentUID
 	t.Cleanup(func() { currentUID = old })
 	currentUID = func() int { return os.Getuid() + 1 }
 	// XDG_RUNTIME_DIR is not "ours" now, so the cache fallback is taken and its
 	// own owner check then refuses.
-	if _, err := SocketPath("/crew", "k"); err == nil {
-		t.Fatal("owner mismatch accepted")
+	_, err = SocketPath("/crew", "k")
+	if err == nil || !strings.Contains(err.Error(), "not owned by uid") {
+		t.Fatalf("want owner refusal, got %v", err)
 	}
 }
 
