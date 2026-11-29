@@ -2549,3 +2549,77 @@ cr_assert_fell_back() {
   [[ "$stderr" == *"gemini budget skipped"* ]]
   jq -e '.engines.pi == null' "$XDG_DATA_HOME/crew/engine-budget.json"
 }
+
+# #1887: engine-budget.json is a versioned contract (docs/engine-budget-schema.md).
+# schema_json validates a cache file against the checked-in schema.
+schema_json() {
+  check-jsonschema --schemafile "$BATS_TEST_DIRNAME/../docs/engine-budget.schema.json" "$@"
+}
+
+@test "engine-budget schema: golden fixtures validate" {
+  run schema_json "$BATS_TEST_DIRNAME/fixtures/engine-budget.golden.json" \
+    "$BATS_TEST_DIRNAME/fixtures/engine-budget.nulls.golden.json" \
+    "$BATS_TEST_DIRNAME/fixtures/engine-budget.edges.golden.json"
+  [ "$status" -eq 0 ]
+}
+
+@test "engine-budget schema: an extra field, a wrong version or a missing version is rejected" {
+  local golden="$BATS_TEST_DIRNAME/fixtures/engine-budget.golden.json" bad="$BATS_TEST_TMPDIR/bad.json"
+  jq '.engines.claude.surprise = 1' "$golden" >"$bad"
+  run schema_json "$bad"
+  [ "$status" -ne 0 ]
+  jq '.schema_version = 2' "$golden" >"$bad"
+  run schema_json "$bad"
+  [ "$status" -ne 0 ]
+  jq 'del(.schema_version)' "$golden" >"$bad"
+  run schema_json "$bad"
+  [ "$status" -ne 0 ]
+}
+
+@test "engine-budget schema: a stubbed refresh run writes a schema-valid cache at version 1" {
+  or_key_fixture 40
+  cursor_print '{
+    "plan_type": "enterprise", "unlimited": false,
+    "cycle": {"starts_at": 1788000000, "resets_at": 1790592000},
+    "plan": {"used_pct": 25, "used_usd": 30, "limit_usd": 120},
+    "pools": {"auto_pct": null, "api_pct": null},
+    "on_demand": [{"scope": "team", "enabled": true, "used_usd": 5, "limit_usd": 50}]
+  }'
+  credit_fixture
+  credit_grant
+  GEMINI_API_KEY=test-key DISPATCH_GEMINI_MONTHLY_USD=20 SHIM_NOW=$CREDIT_NOW \
+    DISPATCH_OPENROUTER_MONTHLY_USD=50 OPENROUTER_API_KEY=sk-or-v1-SENTINELKEY123 \
+    run --separate-stderr bash "$SCRIPT"
+  [ "$status" -eq 0 ]
+  cache="$XDG_DATA_HOME/crew/engine-budget.json"
+  jq -e '.engines | all(.[]; . != null) and (.pi | has("anthropic") and has("gemini") and has("windows"))' "$cache"
+  run jq '.schema_version' "$cache"
+  [ "$output" = "1" ]
+  run schema_json "$cache"
+  [ "$status" -eq 0 ]
+}
+
+@test "engine-budget schema: the gate predicates read the same with and without schema_version" {
+  local golden="$BATS_TEST_DIRNAME/fixtures/engine-budget.golden.json"
+  local bare="$BATS_TEST_TMPDIR/bare.json" now e
+  now=$(jq '.fetched_epoch' "$golden")
+  jq 'del(.schema_version)' "$golden" >"$bare"
+  # shellcheck disable=SC1091
+  source "$BATS_TEST_DIRNAME/../adapters/core/budget-gate.sh"
+  run _budget_windows "$golden" codex "$now"
+  [ "$status" -eq 0 ]
+  [[ "$output" == 7d$'\t'97$'\t'* ]]
+  with=$output
+  run _budget_windows "$bare" codex "$now"
+  [ "$status" -eq 0 ]
+  [ "$output" = "$with" ]
+  for e in codex cursor pi; do
+    run _budget_limit "$golden" "$e" "$now"
+    [ "$status" -eq 0 ]
+    [ -n "$output" ]
+    with=$output
+    run _budget_limit "$bare" "$e" "$now"
+    [ "$status" -eq 0 ]
+    [ "$output" = "$with" ]
+  done
+}

@@ -519,6 +519,9 @@
               # over the shipped completion files.
               pkgs.fish
               pkgs.jq
+              # check-jsonschema: tests/refresh-budget.bats validates the
+              # engine-budget.json cache against docs/engine-budget.schema.json.
+              pkgs.check-jsonschema
               # yq-go: tests/adapters.bats parses generated codex skill
               # frontmatter to prove it is valid YAML. Without it here the test
               # silently uses whatever yq leaks in from the user profile and
