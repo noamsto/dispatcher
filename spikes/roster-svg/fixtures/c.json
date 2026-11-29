@@ -1,0 +1,386 @@
+{
+  "crew": "1792609524-3929",
+  "strip": [
+    {
+      "engine": "claude",
+      "window": "5h",
+      "pct": 78
+    },
+    {
+      "engine": "claude",
+      "window": "7d",
+      "pct": 55
+    },
+    {
+      "engine": "pi",
+      "window": "5h",
+      "pct": 21
+    }
+  ],
+  "budget": {
+    "weight": 19,
+    "max": 20
+  },
+  "workers": [
+    {
+      "repo": "noamsto/dispatcher",
+      "branch": "feat/1800-crew-status-port-to-go",
+      "codename": "cobalt",
+      "color": "#f5c2e7",
+      "issue": "#1800",
+      "title": "crew status: port to Go",
+      "state": "working",
+      "tier": "standard",
+      "engine": "claude",
+      "model": "sonnet",
+      "activity": "editing files",
+      "changed_ago_s": 900,
+      "roles": [
+        {
+          "name": "plan-critic",
+          "engine": "claude",
+          "state": "done"
+        },
+        {
+          "name": "reviewer",
+          "engine": "claude",
+          "state": "working"
+        }
+      ]
+    },
+    {
+      "repo": "noamsto/dispatcher",
+      "branch": "feat/1803-fix-watchdog-prompt-detection",
+      "codename": "amber",
+      "color": "#cba6f7",
+      "issue": "#1803",
+      "title": "fix watchdog prompt detection",
+      "state": "pr_open",
+      "tier": "trivial",
+      "engine": "claude",
+      "model": "haiku",
+      "ci": "pending",
+      "rounds": 1,
+      "activity": "running targeted bats",
+      "changed_ago_s": 21
+    },
+    {
+      "repo": "noamsto/dispatcher",
+      "branch": "feat/1806-bats-shard-slow-suites",
+      "codename": "jade",
+      "color": "#fab387",
+      "issue": "#1806",
+      "title": "bats: shard slow suites",
+      "state": "working",
+      "tier": "deep",
+      "engine": "claude",
+      "model": "opus",
+      "rounds": 2,
+      "activity": "reading logs",
+      "changed_ago_s": 1040
+    },
+    {
+      "repo": "noamsto/dispatcher",
+      "branch": "feat/1809-roster-show-budget-strip",
+      "codename": "onyx",
+      "color": "#f9e2af",
+      "issue": "#1809",
+      "title": "roster: show budget strip",
+      "state": "blocked",
+      "tier": "standard",
+      "engine": "pi",
+      "model": "qwen3.6",
+      "host": "strata",
+      "base": "feat/1806-bats-shard-slow-suites",
+      "activity": "writing tests",
+      "changed_ago_s": 1110
+    },
+    {
+      "repo": "noamsto/dispatcher",
+      "branch": "feat/1812-overseer-capacity-notice-parsing",
+      "codename": "coral",
+      "color": "#94e2d5",
+      "issue": "#1812",
+      "title": "overseer: capacity notice parsing",
+      "state": "pr_open",
+      "tier": "standard",
+      "engine": "claude",
+      "model": "sonnet",
+      "ci": "pending",
+      "rounds": 1,
+      "activity": "rebasing on main",
+      "changed_ago_s": 1180
+    },
+    {
+      "repo": "noamsto/dispatcher",
+      "branch": "feat/1815-stacked-link-and-rebase-layers",
+      "codename": "indigo",
+      "color": "#89dceb",
+      "issue": "#1815",
+      "title": "stacked: link and rebase layers",
+      "state": "done",
+      "tier": "trivial",
+      "engine": "claude",
+      "model": "haiku",
+      "ci": "fail",
+      "rounds": 2,
+      "activity": "editing files",
+      "changed_ago_s": 1250
+    },
+    {
+      "repo": "noamsto/dispatcher",
+      "branch": "feat/1818-local-lane-slot-pinning-probe",
+      "codename": "ruby",
+      "color": "#74c7ec",
+      "issue": "#1818",
+      "title": "local lane: slot pinning probe",
+      "state": "working",
+      "tier": "deep",
+      "engine": "claude",
+      "model": "opus",
+      "activity": "running targeted bats",
+      "changed_ago_s": 1320
+    },
+    {
+      "repo": "noamsto/dispatcher",
+      "branch": "feat/1821-retro-summarise-batch-cost",
+      "codename": "topaz",
+      "color": "#89b4fa",
+      "issue": "#1821",
+      "title": "retro: summarise batch cost",
+      "state": "failed",
+      "tier": "standard",
+      "engine": "pi",
+      "model": "qwen3.6",
+      "host": "strata",
+      "ci": "fail",
+      "rounds": 1,
+      "activity": "reading logs",
+      "changed_ago_s": 27,
+      "roles": [
+        {
+          "name": "plan-critic",
+          "engine": "claude",
+          "state": "done"
+        },
+        {
+          "name": "reviewer",
+          "engine": "claude",
+          "state": "working"
+        }
+      ]
+    },
+    {
+      "repo": "noamsto/dispatcher",
+      "branch": "feat/1824-docs-crew-roster-render-options",
+      "codename": "ivory",
+      "color": "#b4befe",
+      "issue": "#1824",
+      "title": "docs: crew roster-render options",
+      "state": "pr_open",
+      "tier": "standard",
+      "engine": "claude",
+      "model": "sonnet",
+      "ci": "fail",
+      "rounds": 2,
+      "activity": "writing tests",
+      "changed_ago_s": 1460
+    },
+    {
+      "repo": "noamsto/dispatcher",
+      "branch": "feat/1827-dash-keyboard-focus-ring",
+      "codename": "slate",
+      "color": "#f2cdcd",
+      "issue": "#1827",
+      "title": "dash: keyboard focus ring",
+      "state": "working",
+      "tier": "trivial",
+      "engine": "claude",
+      "model": "haiku",
+      "activity": "rebasing on main",
+      "changed_ago_s": 1530
+    },
+    {
+      "repo": "noamsto/tmux-og",
+      "branch": "feat/1830-pane-injection-steps",
+      "codename": "olive",
+      "color": "#a6e3a1",
+      "issue": "#1830",
+      "title": "pane injection steps",
+      "state": "working",
+      "tier": "deep",
+      "engine": "claude",
+      "model": "opus",
+      "rounds": 1,
+      "activity": "editing files",
+      "changed_ago_s": 1600
+    },
+    {
+      "repo": "noamsto/tmux-og",
+      "branch": "feat/1833-policy-list-json-output",
+      "codename": "saffron",
+      "color": "#eba0ac",
+      "issue": "#1833",
+      "title": "policy list: JSON output",
+      "state": "pr_open",
+      "tier": "standard",
+      "engine": "pi",
+      "model": "qwen3.6",
+      "host": "strata",
+      "ci": "fail",
+      "rounds": 2,
+      "activity": "running targeted bats",
+      "changed_ago_s": 1670
+    },
+    {
+      "repo": "noamsto/tmux-og",
+      "branch": "feat/1836-crew-status-port-to-go",
+      "codename": "cedar",
+      "color": "#f5e0dc",
+      "issue": "#1836",
+      "title": "crew status: port to Go",
+      "state": "working",
+      "tier": "standard",
+      "engine": "claude",
+      "model": "sonnet",
+      "activity": "reading logs",
+      "changed_ago_s": 1740
+    },
+    {
+      "repo": "noamsto/tmux-og",
+      "branch": "feat/1839-fix-watchdog-prompt-detection",
+      "codename": "willow",
+      "color": "#f38ba8",
+      "issue": "#1839",
+      "title": "fix watchdog prompt detection",
+      "state": "blocked",
+      "tier": "trivial",
+      "engine": "claude",
+      "model": "haiku",
+      "base": "feat/1836-crew-status-port-to-go",
+      "rounds": 1,
+      "activity": "writing tests",
+      "changed_ago_s": 33
+    },
+    {
+      "repo": "noamsto/tmux-og",
+      "branch": "feat/1842-bats-shard-slow-suites",
+      "codename": "quartz",
+      "color": "#f5c2e7",
+      "issue": "#1842",
+      "title": "bats: shard slow suites",
+      "state": "pr_open",
+      "tier": "deep",
+      "engine": "claude",
+      "model": "opus",
+      "ci": "fail",
+      "rounds": 2,
+      "activity": "rebasing on main",
+      "changed_ago_s": 1880,
+      "roles": [
+        {
+          "name": "plan-critic",
+          "engine": "claude",
+          "state": "done"
+        },
+        {
+          "name": "reviewer",
+          "engine": "claude",
+          "state": "working"
+        }
+      ]
+    },
+    {
+      "repo": "noamsto/tmux-og",
+      "branch": "feat/1845-roster-show-budget-strip",
+      "codename": "ember",
+      "color": "#cba6f7",
+      "issue": "#1845",
+      "title": "roster: show budget strip",
+      "state": "done",
+      "tier": "standard",
+      "engine": "pi",
+      "model": "qwen3.6",
+      "host": "strata",
+      "ci": "pass",
+      "activity": "editing files",
+      "changed_ago_s": 1950
+    },
+    {
+      "repo": "noamsto/tmux-og",
+      "branch": "feat/1848-overseer-capacity-notice-parsing",
+      "codename": "fern",
+      "color": "#fab387",
+      "issue": "#1848",
+      "title": "overseer: capacity notice parsing",
+      "state": "working",
+      "tier": "standard",
+      "engine": "claude",
+      "model": "sonnet",
+      "rounds": 1,
+      "activity": "running targeted bats",
+      "changed_ago_s": 2020
+    },
+    {
+      "repo": "noamsto/tmux-og",
+      "branch": "feat/1851-stacked-link-and-rebase-layers",
+      "codename": "opal",
+      "color": "#f9e2af",
+      "issue": "#1851",
+      "title": "stacked: link and rebase layers",
+      "state": "failed",
+      "tier": "trivial",
+      "engine": "claude",
+      "model": "haiku",
+      "ci": "fail",
+      "rounds": 2,
+      "activity": "reading logs",
+      "changed_ago_s": 2090
+    },
+    {
+      "repo": "noamsto/tmux-og",
+      "branch": "feat/1854-local-lane-slot-pinning-probe",
+      "codename": "sable",
+      "color": "#94e2d5",
+      "issue": "#1854",
+      "title": "local lane: slot pinning probe",
+      "state": "pr_open",
+      "tier": "deep",
+      "engine": "claude",
+      "model": "opus",
+      "ci": "pass",
+      "activity": "writing tests",
+      "changed_ago_s": 2160
+    },
+    {
+      "repo": "noamsto/tmux-og",
+      "branch": "feat/1857-retro-summarise-batch-cost",
+      "codename": "linen",
+      "color": "#89dceb",
+      "issue": "#1857",
+      "title": "retro: summarise batch cost",
+      "state": "working",
+      "tier": "standard",
+      "engine": "pi",
+      "model": "qwen3.6",
+      "host": "strata",
+      "rounds": 1,
+      "activity": "rebasing on main",
+      "changed_ago_s": 39
+    }
+  ],
+  "holds": [
+    {
+      "id": "#1890",
+      "title": "migrate roster to go templates",
+      "window": "claude 5h"
+    }
+  ],
+  "queued": [
+    {
+      "id": "#1893",
+      "title": "retro: summarise batch cost",
+      "after": ["#1800"]
+    }
+  ]
+}
