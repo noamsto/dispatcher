@@ -34,10 +34,14 @@ type PathRule struct {
 // A percent-escape also counts as a boundary: "token%3Dsk-..." is a URL-encoded "token=sk-...".
 const wordStart = `(^|[^A-Za-z0-9_]|%[0-9A-Fa-f]{2})`
 
-// jwtStart is wordStart minus the starts of a URL host: a JWT's dots let it
-// swallow a whole hostname, and show must never hide where a request goes. So
-// "//", "@" and "." do not start one, while a lone "/" (a URL path) still does.
-const jwtStart = `(^/?|[^A-Za-z0-9_/@.]|[^/]/|%[0-9A-Fa-f]{2})`
+// jwtStart keeps a URL host visible in show: a JWT's dots let it swallow a
+// whole hostname, so "//", "@" and "." do not start one, while a lone "/" (a
+// URL path) and a literal escape such as "\n" still do. A JWT-shaped host
+// elsewhere can still be redacted; the redaction count and the confirmation
+// warning cover that case.
+const jwtStart = `(^/?|[^A-Za-z0-9_/@.]|[^/]/|\\[nrt]|%[0-9A-Fa-f]{2})`
+
+const jwtBody = `eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+`
 
 var (
 	secretValueRes = []*regexp.Regexp{
@@ -47,12 +51,14 @@ var (
 		regexp.MustCompile(wordStart + `gh[pousr]_[A-Za-z0-9]{20,}`),
 		regexp.MustCompile(wordStart + `github_pat_[A-Za-z0-9_]+`),
 		regexp.MustCompile(wordStart + `AIza[0-9A-Za-z_-]{30,}`),
-		regexp.MustCompile(jwtStart + `eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+`),
 	}
-	bearerRe    = regexp.MustCompile(`Bearer( |%20)[A-Za-z0-9._~+/=-]+`)
-	envLineRe   = regexp.MustCompile(`(?m)^([A-Z][A-Z0-9_]*(?:KEY|TOKEN|SECRET|PASSWORD)[A-Z0-9_]*)=.*$`)
-	emailRe     = regexp.MustCompile(`[^\s"@]+@[^\s"@]+\.[a-z]{2,}`)
-	secretKeyRe = regexp.MustCompile(`(?i)(api[-_]?key|token|secret|authorization|password|cookie|credential)`)
+	journalJWTRe  = regexp.MustCompile(jwtBody)
+	shownJWTRe    = regexp.MustCompile(jwtStart + jwtBody)
+	jwtUserinfoRe = regexp.MustCompile(`(//)` + jwtBody + `([:@])`)
+	bearerRe      = regexp.MustCompile(`Bearer( |%20)[A-Za-z0-9._~+/=-]+`)
+	envLineRe     = regexp.MustCompile(`(?m)^([A-Z][A-Z0-9_]*(?:KEY|TOKEN|SECRET|PASSWORD)[A-Z0-9_]*)=.*$`)
+	emailRe       = regexp.MustCompile(`[^\s"@]+@[^\s"@]+\.[a-z]{2,}`)
+	secretKeyRe   = regexp.MustCompile(`(?i)(api[-_]?key|token|secret|authorization|password|cookie|credential)`)
 
 	currentUser = sync.OnceValues(user.Current)
 	hostRe      = sync.OnceValue(func() *regexp.Regexp {
@@ -116,7 +122,7 @@ func (*Scrubber) RedactTokens(raw json.RawMessage) (json.RawMessage, int, error)
 		if err := json.Unmarshal(lit, &s); err != nil {
 			return nil, 0, fmt.Errorf("redact: %w", err)
 		}
-		red, n := redactTokens(s)
+		red, n := redactTokens(s, redactShownJWT)
 		if n == 0 {
 			out = append(out, lit...)
 			continue
@@ -131,15 +137,39 @@ func (*Scrubber) RedactTokens(raw json.RawMessage) (json.RawMessage, int, error)
 	return out, total, nil
 }
 
-// redactTokens returns s with its secret token spans replaced and their count.
-func redactTokens(s string) (string, int) {
+// redactTokens returns s with its secret token spans replaced and their count;
+// jwt replaces and counts the JWT spans.
+func redactTokens(s string, jwt func(string) (string, int)) (string, int) {
 	n := 0
 	for _, re := range secretValueRes {
 		n += len(re.FindAllStringIndex(s, -1))
 		s = re.ReplaceAllString(s, "${1}[redacted]")
 	}
-	n += len(bearerRe.FindAllStringIndex(s, -1))
+	s, m := jwt(s)
+	n += m + len(bearerRe.FindAllStringIndex(s, -1))
 	return bearerRe.ReplaceAllString(s, "Bearer${1}[redacted]"), n
+}
+
+// redactJournalJWT matches a JWT anywhere: over-redacting the journal is the
+// safe failure.
+func redactJournalJWT(s string) (string, int) {
+	return journalJWTRe.ReplaceAllLiteralString(s, "[redacted]"), len(journalJWTRe.FindAllStringIndex(s, -1))
+}
+
+// redactShownJWT also redacts a JWT used as URL userinfo, and repeats the
+// anchored rule because a JWT in the next path segment needs the byte before
+// its "/", which the previous match consumed.
+func redactShownJWT(s string) (string, int) {
+	n := len(jwtUserinfoRe.FindAllStringIndex(s, -1))
+	s = jwtUserinfoRe.ReplaceAllString(s, "${1}[redacted]${2}")
+	for {
+		m := len(shownJWTRe.FindAllStringIndex(s, -1))
+		if m == 0 {
+			return s, n
+		}
+		n += m
+		s = shownJWTRe.ReplaceAllString(s, "${1}[redacted]")
+	}
 }
 
 // pathRules returns the rules with empty prefixes dropped and the rest cleaned
@@ -226,7 +256,7 @@ func (p pass) walk(v any) any {
 }
 
 func (p pass) str(s string) string {
-	s, _ = redactTokens(p.paths.replace(s))
+	s, _ = redactTokens(p.paths.replace(s), redactJournalJWT)
 	s = envLineRe.ReplaceAllString(s, "${1}=[redacted]")
 	s = emailRe.ReplaceAllLiteralString(s, "[email]")
 	if p.host != nil {

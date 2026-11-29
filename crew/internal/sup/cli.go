@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"time"
 
 	"github.com/noamsto/dispatcher/crew/internal/bus"
@@ -300,6 +301,9 @@ func printReply(w io.Writer, verb string, r Reply) {
 		field("tool", r.Show.Tool)
 		field("engine_id", r.Show.EngineID)
 		field("digest", r.Show.Digest)
+		if r.Show.Redacted > 0 {
+			field("redacted", strconv.Itoa(r.Show.Redacted))
+		}
 		field("input", string(r.Show.Input))
 		return
 	case "send":

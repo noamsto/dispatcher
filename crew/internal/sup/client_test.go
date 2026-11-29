@@ -519,3 +519,19 @@ func TestBusPosterSkipsWhenNewestOwnStatusTerminal(t *testing.T) {
 		}
 	}
 }
+
+func TestPrintShowRedactedCount(t *testing.T) {
+	for _, n := range []int{0, 2} {
+		var buf bytes.Buffer
+		printReply(&buf, "show", Reply{OK: true, Show: &Show{Class: "permission", Tool: "Bash",
+			Input: json.RawMessage(`{"command":"true"}`), EngineID: "r1", Digest: shownDigest, Redacted: n}})
+		out := buf.String()
+		line := strings.Index(out, "redacted: 2\n")
+		switch {
+		case n == 0 && strings.Contains(out, "redacted:"):
+			t.Fatalf("printed a redacted line with no redactions: %q", out)
+		case n == 2 && (line < strings.Index(out, "digest:") || line > strings.Index(out, "input:")):
+			t.Fatalf("want redacted: 2 between digest and input: %q", out)
+		}
+	}
+}

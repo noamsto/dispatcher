@@ -6,6 +6,7 @@ import (
 	"os/user"
 	"reflect"
 	"regexp"
+	"strings"
 	"testing"
 )
 
@@ -277,6 +278,35 @@ func TestPathRuleTrailingSlashMatches(t *testing.T) {
 	}
 }
 
+// The journal redacts a JWT wherever it sits, including the spots show keeps.
+// A userinfo JWT may go to the email rule instead, so only its absence counts.
+func TestScrubRedactsJWTAnywhere(t *testing.T) {
+	const jwt = "eyJhbGciOi.eyJzdWIi.sig"
+	for name, in := range map[string]string{
+		"after a dot":               "a." + jwt,
+		"inside a word":             "tok_" + jwt,
+		"after a double slash":      "https://h//" + jwt,
+		"after a literal escape":    `line\n` + jwt,
+		"consecutive path segments": "/cb/" + jwt + "/" + jwt,
+		"userinfo":                  "https://" + jwt + "@api.example.com/x",
+		"userinfo with a password":  "https://" + jwt + ":p@h.example/x",
+	} {
+		t.Run(name, func(t *testing.T) {
+			raw, err := json.Marshal(map[string]string{"m": in})
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, err := (&Scrubber{}).Scrub(raw)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if strings.Contains(string(got), "eyJ") {
+				t.Fatalf("Scrub(%q) = %s, want every JWT redacted", in, got)
+			}
+		})
+	}
+}
+
 func TestRedactTokens(t *testing.T) {
 	s := Scrubber{Paths: []PathRule{{Prefix: "/w/work", Placeholder: "$WORK"}}}
 	tests := []struct {
@@ -340,6 +370,35 @@ func TestRedactTokens(t *testing.T) {
 			name: "JWT-shaped host after userinfo or a subdomain kept",
 			in:   `["https://u:p@eyJx.attacker.com/u","https://a.eyJx.attacker.com/u"]`,
 			want: `["https://u:p@eyJx.attacker.com/u","https://a.eyJx.attacker.com/u"]`,
+		},
+		{
+			name: "JWT after a dot or inside a word kept",
+			in:   `["a.eyJhbGciOi.eyJzdWIi.sig","tok_eyJhbGciOi.eyJzdWIi.sig"]`,
+			want: `["a.eyJhbGciOi.eyJzdWIi.sig","tok_eyJhbGciOi.eyJzdWIi.sig"]`,
+		},
+		{
+			name: "JWTs in consecutive path segments both redacted",
+			in:   `["https://x.example/cb/eyJhbGciOi.eyJzdWIi.sig/eyJhbGciOi.eyJzdWIi.sig"]`,
+			want: `["https://x.example/cb/[redacted]/[redacted]"]`,
+			n:    2,
+		},
+		{
+			name: "JWT as URL userinfo redacted",
+			in:   `["https://eyJhbGciOi.eyJzdWIi.sig@api.example.com/x"]`,
+			want: `["https://[redacted]@api.example.com/x"]`,
+			n:    1,
+		},
+		{
+			name: "JWT as URL userinfo with a password redacted",
+			in:   `["https://eyJhbGciOi.eyJzdWIi.sig:p@h.example/x"]`,
+			want: `["https://[redacted]:p@h.example/x"]`,
+			n:    1,
+		},
+		{
+			name: "JWT after a literal escape redacted",
+			in:   `["line\\neyJhbGciOi.eyJzdWIi.sig"]`,
+			want: `["line\\n[redacted]"]`,
+			n:    1,
 		},
 	}
 	for _, tt := range tests {
