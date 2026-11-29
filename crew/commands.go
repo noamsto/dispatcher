@@ -480,6 +480,31 @@ type classPromoteCmd struct {
 	ID     string `arg:"" name:"id"`
 }
 
+type trialCmd struct {
+	Start  trialStartCmd  `cmd:"" name:"start" help:"Declare a routing trial of two classes on a cohort."`
+	Stop   trialStopCmd   `cmd:"" name:"stop" help:"End a routing trial."`
+	Status trialStatusCmd `cmd:"" name:"status" help:"List routing trials."`
+}
+
+type trialStartCmd struct {
+	Engine  string     `arg:"" name:"engine"`
+	Tier    string     `arg:"" name:"tier"`
+	Cohort  cohortFlag `name:"cohort"`
+	Arms    string     `name:"arms"`
+	PerArm  int        `name:"per-arm"`
+	MaxDays int        `name:"max-days"`
+	Repo    bool       `name:"repo"`
+}
+
+type trialStopCmd struct {
+	ID string `arg:"" name:"id"`
+}
+
+type trialStatusCmd struct {
+	ID   string `arg:"" optional:"" name:"id"`
+	JSON bool   `name:"json"`
+}
+
 type overseerCmd struct {
 	Msg     overseerMsgCmd     `cmd:"" name:"msg" help:"Post the overseer's message to a dispatcher."`
 	Status  overseerStatusCmd  `cmd:"" name:"status" help:"Answer a federated overseer's status pull (run over ssh)."`
@@ -707,6 +732,7 @@ const (
 	decideUsage       = `usage: crew decide "<text>"`
 	decisionsUsage    = "usage: crew decisions [--json] [--since <ms|duration> | --all]"
 	classUsage        = "usage: crew class revert <engine> <class> | crew class promote <engine> <class> <id>"
+	trialUsage        = "usage: crew trial start <engine> <tier> --cohort k=v,... --arms <class>,<class> [--per-arm N] [--max-days D] [--repo] | crew trial stop <id> | crew trial status [<id>] [--json]"
 	migrateUsage      = "usage: crew migrate stop [--crew C] <branch> [--timeout S] | crew migrate snapshot [--crew C] <branch> | crew migrate mark [--crew C] <branch> --to-host H --mode coop|now --tip T --tree S --dir D [--patch P]"
 	specLintUsage     = "usage: crew spec-lint <file> [--issue N]... [--no-host-checks]"
 	indexUsage        = "usage: crew index add --crew <id> | crew index rebuild"
@@ -786,6 +812,7 @@ var wordings = map[string]wording{
 	},
 	"hold":  {all: hold.Usage, code: exitFailure},
 	"class": {all: classUsage, code: exitFailure},
+	"trial": {all: trialUsage, code: exitFailure},
 	"hold add": {
 		unknownFlag: func(f string) string { return fmt.Sprintf("crew: hold add: unknown arg '%s'", f) },
 		extra:       func(w string) string { return fmt.Sprintf("crew: hold add: unknown arg '%s'", w) },

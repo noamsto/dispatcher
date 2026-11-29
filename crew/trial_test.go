@@ -1,0 +1,154 @@
+package main
+
+import (
+	"encoding/json"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"testing"
+)
+
+const trialCohort = "plan=provided,spec_clean=true"
+
+var trialIDRe = regexp.MustCompile(`routing trial (t-\d+) started`)
+
+func trialStatePaths(t *testing.T) (routesPath, classPath string) {
+	t.Helper()
+	dir := filepath.Join(os.Getenv("XDG_DATA_HOME"), "crew")
+	return filepath.Join(dir, "model-route-state.json"), filepath.Join(dir, "model-class-state.json")
+}
+
+func startTrial(t *testing.T, e env, arms string) string {
+	t.Helper()
+	code, out, errs := crewRun(t, e, "trial", "start", "claude", "standard", "--cohort", trialCohort, "--arms", arms)
+	m := trialIDRe.FindStringSubmatch(out)
+	if code != 0 || m == nil || errs != "" {
+		t.Fatalf("trial start: %d %q %q", code, out, errs)
+	}
+	return m[1]
+}
+
+func TestTrialStartWritesRouteStateOnly(t *testing.T) {
+	e, _, _ := classRepo(t)
+	t.Setenv("CREW_WORKER_ID", "")
+	id := startTrial(t, e, "@cheap,@standard")
+	routesPath, classPath := trialStatePaths(t)
+	b, err := os.ReadFile(routesPath)
+	if err != nil || !strings.Contains(string(b), id) {
+		t.Fatalf("route state %s: %v", b, err)
+	}
+	if _, err := os.Stat(classPath); !os.IsNotExist(err) {
+		t.Errorf("class state written by a routing trial: %v", err)
+	}
+}
+
+func TestTrialStartRefusesBadCohortKey(t *testing.T) {
+	e, _, _ := classRepo(t)
+	t.Setenv("CREW_WORKER_ID", "")
+	code, out, errs := crewRun(t, e, "trial", "start", "claude", "standard", "--cohort", "color=red", "--arms", "cheap,standard")
+	if code == 0 || out != "" || !strings.HasPrefix(errs, "crew: trial: ") || !strings.Contains(errs, "unknown key") {
+		t.Errorf("%d %q %q", code, out, errs)
+	}
+	routesPath, _ := trialStatePaths(t)
+	if _, err := os.Stat(routesPath); !os.IsNotExist(err) {
+		t.Errorf("route state written for a refused start: %v", err)
+	}
+}
+
+func TestTrialRefusesAWorker(t *testing.T) {
+	e, _, _ := classRepo(t)
+	t.Setenv("CREW_WORKER_ID", "worker:x")
+	for _, args := range [][]string{
+		{"trial", "start", "claude", "standard", "--cohort", trialCohort, "--arms", "cheap,standard"},
+		{"trial", "stop", "t-1"},
+		{"trial", "status"},
+	} {
+		code, out, errs := crewRun(t, e, args...)
+		if code != exitFailure || out != "" || errs != "crew: trial: refusing to run with CREW_WORKER_ID set\n" {
+			t.Errorf("crew %v: %d %q %q", args, code, out, errs)
+		}
+	}
+	routesPath, _ := trialStatePaths(t)
+	if _, err := os.Stat(routesPath); !os.IsNotExist(err) {
+		t.Errorf("route state written for a worker: %v", err)
+	}
+}
+
+func TestTrialStatusJSON(t *testing.T) {
+	e, _, _ := classRepo(t)
+	t.Setenv("CREW_WORKER_ID", "")
+	if code, out, errs := crewRun(t, e, "trial", "status", "--json"); code != 0 || out != "[]\n" || errs != "" {
+		t.Fatalf("empty status: %d %q %q", code, out, errs)
+	}
+	id := startTrial(t, e, "cheap,standard")
+	code, out, errs := crewRun(t, e, "trial", "status", "--json")
+	var trials []struct {
+		ID, State string
+	}
+	if err := json.Unmarshal([]byte(out), &trials); code != 0 || err != nil || errs != "" || len(trials) != 1 || trials[0].ID != id || trials[0].State != "active" {
+		t.Fatalf("status --json: %d %q %q %v", code, out, errs, err)
+	}
+	code, out, errs = crewRun(t, e, "trial", "status", id)
+	if code != 0 || errs != "" || !strings.HasPrefix(out, "routing trial "+id+"  active") {
+		t.Errorf("status text: %d %q %q", code, out, errs)
+	}
+}
+
+func TestTrialStatusUnknownID(t *testing.T) {
+	e, _, _ := classRepo(t)
+	t.Setenv("CREW_WORKER_ID", "")
+	code, out, errs := crewRun(t, e, "trial", "status", "t-0")
+	if code == 0 || out != "" || !strings.Contains(errs, "no routing trial") {
+		t.Errorf("%d %q %q", code, out, errs)
+	}
+}
+
+func TestTrialStopChangesState(t *testing.T) {
+	e, _, _ := classRepo(t)
+	t.Setenv("CREW_WORKER_ID", "")
+	id := startTrial(t, e, "cheap,standard")
+	if code, out, errs := crewRun(t, e, "trial", "stop", id); code != 0 || !strings.Contains(out, "routing trial "+id+" stopped") || errs != "" {
+		t.Fatalf("stop: %d %q %q", code, out, errs)
+	}
+	_, out, _ := crewRun(t, e, "trial", "status", "--json")
+	if strings.Contains(out, `"state":"active"`) {
+		t.Errorf("trial still active: %s", out)
+	}
+	_, classPath := trialStatePaths(t)
+	if _, err := os.Stat(classPath); !os.IsNotExist(err) {
+		t.Errorf("class state written by trial stop: %v", err)
+	}
+}
+
+func TestTrialStatusGarbledStateFails(t *testing.T) {
+	e, _, _ := classRepo(t)
+	t.Setenv("CREW_WORKER_ID", "")
+	routesPath, _ := trialStatePaths(t)
+	if err := os.WriteFile(routesPath, []byte(`{"trials":[{"id":"t-1"},`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	code, out, errs := crewRun(t, e, "trial", "status", "--json")
+	if code != exitFailure || out != "[]\n" || !strings.Contains(errs, "route-state") {
+		t.Errorf("%d %q %q", code, out, errs)
+	}
+}
+
+func TestTrialStartRepoRefusesCredentialedOrigin(t *testing.T) {
+	e, _, _ := classRepo(t)
+	t.Setenv("CREW_WORKER_ID", "")
+	repo, _ := e.getwd()
+	const token = "s3cr3tT0ken"
+	if out, err := exec.Command("git", "-C", repo, "remote", "add", "origin", "https://user:"+token+"@github.com/o/r").CombinedOutput(); err != nil {
+		t.Fatalf("git remote add: %v: %s", err, out)
+	}
+	code, out, errs := crewRun(t, e, "trial", "start", "claude", "standard", "--cohort", trialCohort, "--arms", "cheap,standard", "--repo")
+	if code != exitFailure || out != "" || !strings.Contains(errs, "--repo") || strings.Contains(errs, token) {
+		t.Errorf("%d %q %q", code, out, errs)
+	}
+	routesPath, _ := trialStatePaths(t)
+	if _, err := os.Stat(routesPath); !os.IsNotExist(err) {
+		t.Errorf("route state written for a refused --repo: %v", err)
+	}
+}
