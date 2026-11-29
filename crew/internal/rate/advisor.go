@@ -6,9 +6,12 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
+	"strings"
 )
 
 var sessionIDPattern = regexp.MustCompile(`^[A-Za-z0-9-]+$`)
@@ -18,11 +21,14 @@ type advisorUsage struct {
 	calls, inputTokens, outputTokens int
 	advisorModel                     string
 	cost                             map[string]float64 // last cost-state, model id -> USD
+	advisorShared                    bool               // a subagent ran on the advisor's model
 }
 
 type transcriptLine struct {
-	Type    string `json:"type"`
-	Message struct {
+	Type      string `json:"type"`
+	RequestID string `json:"requestId"`
+	Message   struct {
+		ID    string `json:"id"`
 		Usage struct {
 			Iterations []struct {
 				Type         string `json:"type"`
@@ -47,11 +53,12 @@ func readAdvisorUsage(path string) (advisorUsage, bool) {
 	defer func() { _ = f.Close() }()
 
 	u := advisorUsage{cost: map[string]float64{}}
+	seen := map[string]bool{}
 	r := bufio.NewReader(f)
 	for {
 		line, err := r.ReadBytes('\n')
 		if bytes.Contains(line, []byte("advisor_message")) || bytes.Contains(line, []byte(`"cost-state"`)) {
-			u.absorb(line)
+			u.absorb(line, seen)
 		}
 		if errors.Is(err, io.EOF) {
 			return u, true
@@ -62,13 +69,20 @@ func readAdvisorUsage(path string) (advisorUsage, bool) {
 	}
 }
 
-func (u *advisorUsage) absorb(line []byte) {
+// absorb counts each (message id, request id) once: claude writes one line per
+// content block and every line repeats the message's usage.
+func (u *advisorUsage) absorb(line []byte, seen map[string]bool) {
 	var l transcriptLine
 	if json.Unmarshal(line, &l) != nil {
 		return
 	}
 	switch l.Type {
 	case "assistant":
+		key := l.Message.ID + "/" + l.RequestID
+		if seen[key] {
+			return
+		}
+		seen[key] = true
 		for _, it := range l.Message.Usage.Iterations {
 			if it.Type != "advisor_message" {
 				continue
@@ -86,6 +100,40 @@ func (u *advisorUsage) absorb(line []byte) {
 			u.cost[model] = mu.CostUSD
 		}
 	}
+}
+
+type subagentLine struct {
+	Type    string `json:"type"`
+	Message struct {
+		Model string `json:"model"`
+	} `json:"message"`
+}
+
+// subagentModels is the set of models the session's subagents ran on, from
+// <projectdir>/<sid>/subagents/*.jsonl.
+func subagentModels(transcript string) map[string]bool {
+	dir := filepath.Join(strings.TrimSuffix(transcript, ".jsonl"), "subagents")
+	files, _ := filepath.Glob(filepath.Join(dir, "*.jsonl"))
+	models := map[string]bool{}
+	for _, p := range files {
+		f, err := os.Open(p)
+		if err != nil {
+			continue
+		}
+		r := bufio.NewReader(f)
+		for {
+			line, err := r.ReadBytes('\n')
+			var l subagentLine
+			if json.Unmarshal(line, &l) == nil && l.Type == "assistant" && l.Message.Model != "" {
+				models[l.Message.Model] = true
+			}
+			if err != nil {
+				break
+			}
+		}
+		_ = f.Close()
+	}
+	return models
 }
 
 // findTranscript looks for <root>/<project>/<sid>.jsonl; the sid comes off the
@@ -154,6 +202,7 @@ func measureAdvisor(records any, raws []any, getenv func(string) string) {
 		var total advisorUsage
 		total.cost = map[string]float64{}
 		readable := false
+		subagents := map[string]bool{}
 		for _, sid := range runSessions(rec, raws) {
 			path, ok := findTranscript(root, sid)
 			if !ok {
@@ -164,6 +213,7 @@ func measureAdvisor(records any, raws []any, getenv func(string) string) {
 				continue
 			}
 			readable = true
+			maps.Copy(subagents, subagentModels(path))
 			total.calls += u.calls
 			total.inputTokens += u.inputTokens
 			total.outputTokens += u.outputTokens
@@ -175,6 +225,7 @@ func measureAdvisor(records any, raws []any, getenv func(string) string) {
 			}
 		}
 		if readable {
+			total.advisorShared = subagents[total.advisorModel]
 			applyAdvisorUsage(rec, total)
 		}
 	}
@@ -198,12 +249,14 @@ func applyAdvisorUsage(rec map[string]any, u advisorUsage) {
 	// holds an alias, which never matches a full id.
 	advisorUSD, ok := u.cost[u.advisorModel]
 	leadUSD := 0.0
-	for m, c := range u.cost {
+	for _, m := range slices.Sorted(maps.Keys(u.cost)) {
 		if m != u.advisorModel {
-			leadUSD += c
+			leadUSD += u.cost[m]
 		}
 	}
-	if !ok || leadUSD <= 0 {
+	// The cost-state is session-wide: subagent spend on the advisor's model
+	// would be billed to the advisor.
+	if !ok || leadUSD <= 0 || u.advisorShared {
 		return
 	}
 	rec["advisor_cost_usd"] = advisorUSD
@@ -213,6 +266,8 @@ func applyAdvisorUsage(rec map[string]any, u advisorUsage) {
 	}
 	// Scale the advisor's USD into the proxy's class-weighted unit by the
 	// lead's proxy-per-USD from the same transcript.
-	rec["cost_proxy"] = proxy + advisorUSD*proxy/leadUSD
+	share := advisorUSD * proxy / leadUSD
+	rec["advisor_cost_proxy"] = share
+	rec["cost_proxy"] = proxy + share
 	rec["advisor_burn"] = "measured"
 }

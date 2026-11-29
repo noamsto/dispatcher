@@ -24,8 +24,13 @@
         else $s[$k] end)}) | from_entries) as $t2
   # advisor.go measures from transcripts that may later vanish; an unmeasured
   # re-fold must not erase what an earlier sweep measured.
+  # Only a "measured" row folded the advisor's share into cost_proxy, so only
+  # it restores that, on top of the fresh base.
   | (if $r.advisor_burn == "unmeasured" and ($s.advisor_burn == "measured" or $s.advisor_burn == "partial")
-     then ($s | with_entries(select(.key | startswith("advisor_") or . == "cost_proxy")))
+     then ($s | with_entries(select(.key | startswith("advisor_"))))
+          + (if $s.advisor_burn == "measured" and $r.cost_proxy != null
+             then {cost_proxy: ($r.cost_proxy + ($s.advisor_cost_proxy // 0))}
+             else {} end)
      else {} end) as $adv
   | ($r + $adv + $t2 + {
       merged: (if $t2.pr_state == null then null else ($t2.pr_state == "MERGED") end),

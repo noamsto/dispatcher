@@ -8,8 +8,15 @@ import (
 	"testing"
 )
 
+var advisorMsgSeq int
+
 func advisorIter(in, out int) string {
-	return fmt.Sprintf(`{"type":"assistant","message":{"role":"assistant","usage":{"input_tokens":3,"iterations":[{"type":"message","model":"claude-sonnet-5-5","input_tokens":3,"output_tokens":9},{"type":"advisor_message","model":"claude-opus-5-5","input_tokens":%d,"output_tokens":%d}]}}}`, in, out)
+	advisorMsgSeq++
+	return advisorMsg(fmt.Sprintf("msg_%d", advisorMsgSeq), in, out)
+}
+
+func advisorMsg(id string, in, out int) string {
+	return fmt.Sprintf(`{"type":"assistant","requestId":"req_`+id+`","message":{"id":%q,"role":"assistant","usage":{"input_tokens":3,"iterations":[{"type":"message","model":"claude-sonnet-5-5","input_tokens":3,"output_tokens":9},{"type":"advisor_message","model":"claude-opus-5-5","input_tokens":%d,"output_tokens":%d}]}}}`, id, in, out)
 }
 
 func costState(usd map[string]float64) string {
@@ -215,5 +222,74 @@ func TestAdvisorUsageRefusesTraversalSession(t *testing.T) {
 	a.sweep()
 	if got := a.row("b")["advisor_burn"]; got != "unmeasured" {
 		t.Errorf("advisor_burn = %v", got)
+	}
+}
+
+func TestAdvisorUsageCountsEachMessageOnce(t *testing.T) {
+	a := newAdvisorSweep(t)
+	a.advised("b", 1000, "sid-1", "opus")
+	a.status("worker:b", 2000, "done")
+	line := advisorMsg("m1", 100, 10)
+	a.transcript("sid-1", line, line, line, advisorMsg("m2", 5, 1))
+	a.sweep()
+
+	row := a.row("b")
+	if advNum(t, row, "advisor_calls") != 2 || advNum(t, row, "advisor_input_tokens") != 105 || advNum(t, row, "advisor_output_tokens") != 11 {
+		t.Errorf("row = %v", row)
+	}
+}
+
+func TestAdvisorUsageSubagentOnAdvisorModelIsPartial(t *testing.T) {
+	a := newAdvisorSweep(t)
+	a.advised("b", 1000, "sid-1", "opus")
+	a.status("worker:b", 2000, "done")
+	p := a.transcript("sid-1", advisorIter(100, 10),
+		costState(map[string]float64{"claude-sonnet-5-5": 2, "claude-opus-5-5": 1}))
+	sub := filepath.Join(strings.TrimSuffix(p, ".jsonl"), "subagents")
+	if err := os.MkdirAll(sub, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(sub, "agent-1.jsonl"),
+		[]byte(`{"type":"assistant","message":{"model":"claude-opus-5-5"}}`+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	a.sweep()
+
+	row := a.row("b")
+	if row["advisor_burn"] != "partial" || row["advisor_cost_usd"] != nil || advNum(t, row, "advisor_input_tokens") != 100 || advNum(t, row, "cost_proxy") != 2000 {
+		t.Errorf("row = %v", row)
+	}
+}
+
+func TestAdvisorCarryForwardProxy(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		costs map[string]float64
+		burn  string
+		want  float64
+	}{
+		{"partial keeps the fresh proxy", map[string]float64{"claude-opus-5-5": 1}, "partial", 4000},
+		{"measured adds the stored share to the fresh base", map[string]float64{"claude-sonnet-5-5": 2, "claude-opus-5-5": 1}, "measured", 5000},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a := newAdvisorSweep(t)
+			a.advised("b", 1000, "sid-1", "opus")
+			a.status("worker:b", 2000, "done")
+			p := a.transcript("sid-1", advisorIter(100, 10), costState(tc.costs))
+			a.sweep()
+			if got := a.row("b"); got["advisor_burn"] != tc.burn {
+				t.Fatalf("first row = %v", got)
+			}
+			if err := os.Remove(p); err != nil {
+				t.Fatal(err)
+			}
+			a.status("worker:b", 3000, "done")
+			a.sweep()
+
+			row := a.row("b")
+			if row["advisor_burn"] != tc.burn || advNum(t, row, "cost_proxy") != tc.want {
+				t.Errorf("row = %v, want cost_proxy %v", row, tc.want)
+			}
+		})
 	}
 }
