@@ -1,0 +1,20 @@
+direction: right
+rb: refresh-budget.sh {
+  main: main (warnings 1-5)
+  probe: probe_cursor
+  tool: _cursor_tool
+  main -> probe
+  probe -> tool: locate
+}
+tog: tmux-og (dropping usage display) {
+  path: PATH lookup
+  rs: tmux run-shell command -v
+  script: tmux-agent-usage-cursor --print {style.stroke: "#c0392b"}
+}
+api: cursor.com/api/usage-summary
+auth: Cursor CLI login\n(Keychain / auth.json)
+rb.tool -> tog.path
+rb.tool -> tog.rs: fallback
+rb.probe -> tog.script: exec, exit 2/3/4/5
+tog.script -> auth: token
+tog.script -> api: curl -K -
