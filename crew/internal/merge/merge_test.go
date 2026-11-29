@@ -221,6 +221,37 @@ func TestLedgerAgainstTaskDoc(t *testing.T) {
 	}
 }
 
+func TestReReviewByTier(t *testing.T) {
+	for _, tc := range []struct {
+		tier string
+		code int
+	}{{"trivial", 0}, {"standard", 1}} {
+		t.Run(tc.tier, func(t *testing.T) {
+			dir := t.TempDir()
+			wt := filepath.Join(dir, "wt")
+			if err := os.Mkdir(wt, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(wt, "WORKER_TASK.md"), []byte("tier: "+tc.tier+"\n## Acceptance\n- AC1: x\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			paths := bus.Paths{Common: dir, Dir: dir, Log: filepath.Join(dir, "events.jsonl")}
+			if err := os.WriteFile(paths.Log, []byte(okRow+"\n"+fixedSeam+"\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			g := &ghtest.Fake{Out: map[string]string{viewIn: view("OPEN", "false", "MERGEABLE", okRoll), runsIn: okRuns, mergeG: "merged"}}
+			gt := &gittest.Fake{Func: func(string, []string) (string, error) {
+				return "worktree " + wt + "\nHEAD x\nbranch refs/heads/feat/x\n", nil
+			}}
+			var stdout, stderr bytes.Buffer
+			code := merge.Run(context.Background(), merge.Request{PR: "7"}, paths, &stdout, &stderr, merge.Options{GH: g, Git: gt, Dir: dir, Reply: reply.Options{Clock: clock.FromEnv()}})
+			if code != tc.code {
+				t.Errorf("code %d stderr %q, want %d", code, stderr.String(), tc.code)
+			}
+		})
+	}
+}
+
 func TestTaskDocEdges(t *testing.T) {
 	dir := t.TempDir()
 	wt := filepath.Join(dir, "wt")

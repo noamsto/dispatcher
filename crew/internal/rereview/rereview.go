@@ -30,10 +30,23 @@ type seam struct {
 	Seam       string          `json:"seam"`
 	ReviewMode json.RawMessage `json:"review_mode"`
 	Tag        json.RawMessage `json:"tag"`
-	ReviewHigh int             `json:"review_high"`
-	MediumFix  int             `json:"medium_fixed"`
-	Head       string          `json:"head"`
-	Rereview   bool            `json:"rereview"`
+	ReviewHigh json.RawMessage `json:"review_high"`
+	MediumFix  json.RawMessage `json:"medium_fixed"`
+	Head       json.RawMessage `json:"head"`
+	Rereview   json.RawMessage `json:"rereview"`
+}
+
+// fixed reports a fix count that is anything but absent, null or a literal 0,
+// so a malformed count is refused rather than read as no fixes.
+func fixed(count json.RawMessage) bool {
+	c := string(count)
+	return c != "" && c != "null" && c != "0"
+}
+
+func (s seam) head() string {
+	var h string
+	_ = json.Unmarshal(s.Head, &h)
+	return h
 }
 
 // Check returns "" when the branch's review seams leave no fix round without a
@@ -47,11 +60,12 @@ func Check(log []string, crew, from string) string {
 		if !ok {
 			continue
 		}
-		if pending && s.Rereview && s.Head != "" && s.Head != head {
+		h := s.head()
+		if pending && string(s.Rereview) == "true" && h != "" && h != head {
 			pending = false
 		}
-		if s.ReviewHigh > 0 || s.MediumFix > 0 {
-			pending, head = true, s.Head
+		if fixed(s.ReviewHigh) || fixed(s.MediumFix) {
+			pending, head = true, h
 		}
 	}
 	if !pending || ledger.Waived(log, crew, from, "re-review") {

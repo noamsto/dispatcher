@@ -513,16 +513,18 @@ func checkLedger(ctx context.Context, req Request, url string, lines []string, p
 	if msg := ledger.Check(in); msg != "" {
 		return nil, refuse("the ledger of %s no longer validates: %s", found.From, msg)
 	}
-	if msg := rereview.Check(lines, found.CrewID, found.From); msg != "" {
-		return nil, refuse("the re-review gate of %s no longer passes: %s", found.From, msg)
+	if doc.tier == "" || doc.tier == "standard" || doc.tier == "deep" {
+		if msg := rereview.Check(lines, found.CrewID, found.From); msg != "" {
+			return nil, refuse("the re-review gate of %s no longer passes: %s", found.From, msg)
+		}
 	}
 	pass("ledger: %s validates", found.From)
 	return found, 0
 }
 
 type doc struct {
-	text, kind string
-	unreadable bool
+	text, kind, tier string
+	unreadable       bool
 }
 
 // taskDoc is the WORKER_TASK.md of the worker's branch when its worktree still
@@ -569,7 +571,9 @@ func taskDoc(ctx context.Context, from string, paths bus.Paths, o Options) (doc,
 	for line := range strings.SplitSeq(d.text, "\n") {
 		if v, ok := strings.CutPrefix(line, "kind:"); ok {
 			d.kind = strings.Join(strings.Fields(v), "")
-			break
+		}
+		if v, ok := strings.CutPrefix(line, "tier:"); ok {
+			d.tier = strings.Join(strings.Fields(v), "")
 		}
 	}
 	return d, nil
