@@ -116,7 +116,10 @@ func TestWatcherCloseUnblocksReaderAndExits(t *testing.T) {
 	}()
 
 	select {
-	case <-closeDone:
+	case err := <-closeDone:
+		if err != nil {
+			t.Fatalf("Close returned error: %v", err)
+		}
 	case <-time.After(3 * time.Second):
 		t.Fatal("Close did not return within 3s")
 	}

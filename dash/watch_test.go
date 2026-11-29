@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -46,7 +47,12 @@ func startWatch(t *testing.T, changes <-chan struct{}, collect func(context.Cont
 		cancel()
 		_ = pr.Close()
 		select {
-		case <-done:
+		case err := <-done:
+			// The cleanup closes the read half, so an encode still in flight
+			// when cancel lands can return io.ErrClosedPipe.
+			if err != nil && !errors.Is(err, io.ErrClosedPipe) {
+				t.Errorf("runWatch returned error after cancel: %v", err)
+			}
 		case <-time.After(readTimeout):
 			t.Error("runWatch did not return after cancel")
 		}

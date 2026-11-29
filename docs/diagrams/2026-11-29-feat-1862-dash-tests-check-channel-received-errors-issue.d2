@@ -1,0 +1,24 @@
+title: "#1862 dash tests receive an error from a completion channel and drop it (errcheck)"
+ci: .github/workflows/ci.yml {
+  lint: "lint job: go vet + golangci-lint run ./... (v2 default set incl. errcheck)"
+}
+bw: dash/internal/buswatch/buswatch_test.go {
+  ch: "closeDone chan error  <- w.Close()"
+  sel: "select { case <-closeDone: } (line 119)"
+  claim: "test only asserts Close returned"
+}
+wa: dash/watch_test.go {
+  ch2: "done chan error  <- runWatch(ctx, pw, ...)"
+  sel2: "select { case <-done: } in t.Cleanup (line 49)"
+  claim2: "test only asserts runWatch returned"
+}
+rw: dash/watch.go {
+  runwatch: "runWatch returns nil on ctx.Done(); returns collect/Encode errors otherwise"
+}
+ci.lint -> bw.sel: "119:7 Error return value is not checked"
+ci.lint -> wa.sel2: "49:8 Error return value is not checked"
+bw.ch -> bw.sel: "carries Close()'s error"
+bw.sel -> bw.claim: "value discarded: a failing Close passes"
+wa.ch2 -> wa.sel2: "carries runWatch()'s error"
+wa.sel2 -> wa.claim2: "value discarded: a real collect/encode failure passes"
+rw.runwatch -> wa.ch2: "what lands in the channel"
