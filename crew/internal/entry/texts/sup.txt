@@ -9,7 +9,10 @@ not name it.
 
   run        --crew <id> --worker <id> --engine claude|pi --work <dir>
              --session <uuid> [--resume] [--prompt-file <f>] -- <argv>...
-             The engine argv follows --, flags included, verbatim
+             The engine argv follows --, flags included, verbatim. The supervisor
+             sets -p/--print, the stream-json flags, --verbose, --permission-prompt-tool,
+             --session-id and --resume (claude), and --mode and --session-id (pi) itself,
+             and refuses an argv that already carries one.
   status     <worker>: the supervisor's state
   send       <worker> <text> [--wait]: type a message to the child
   interrupt  <worker>: interrupt the child's turn
@@ -28,7 +31,7 @@ Exits 0 on success, 1 on a refusal (the server's error on stderr), 64 on a
 usage error.
 
   crew sup run --crew c1 --worker 'worker:feat/x#s1' --engine claude \
-    --work . --session 6f1c2b7e-0d3a-4c1e-9a55-2f0b8e4d7a10 -- claude -p
+    --work . --session 6f1c2b7e-0d3a-4c1e-9a55-2f0b8e4d7a10 -- claude --model sonnet
   crew sup status 'worker:feat/x#s1'
   crew sup send 'worker:feat/x#s1' 'continue' --wait
   crew sup interrupt 'worker:feat/x#s1'

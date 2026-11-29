@@ -376,6 +376,7 @@ func TestTTYDenyAndAnswerSkipConfirmation(t *testing.T) {
 }
 
 func TestRunRunValidation(t *testing.T) {
+	isolate(t)
 	dir := t.TempDir()
 	ok := RunRequest{
 		Crew: "c1", Worker: "worker:feat/x#s1", Engine: "claude", Work: dir,

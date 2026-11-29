@@ -116,6 +116,6 @@ T16	adapters/core/directive-delivery.sh	if [[ -f $S/crew/crews/$crew/meta.json ]
 SP1	crew/internal/sup/policy.go	Verdict: event.Verdict("deny"),	1	Verdict: event.Verdict("allow_once"),	crew/internal/sup/run_test.go	^TestDefaultDenyJournalled$	default deny: got verdict
 SP2	crew/internal/sup/verbs.go	if p.Descendant || p.Err != nil {	1	if false {	crew/internal/sup/verbs_test.go	^TestRespondPeerRefused$	descendant respond applied, want peer refused
 SP3	crew/internal/sup/verbs.go	if !known {	1	if false && !known {	crew/internal/sup/verbs_test.go	^TestRespondUnknownID$	unknown id applied, want unknown request
-SP4	crew/internal/proc/chain.go	return nil, fmt.Errorf("proc chain: pid %d parent unreadable", cur)	1	break	crew/internal/proc/chain_test.go	^TestChainFailedParentRefuses$	chain accepted a failed Parent read
+SP4	crew/internal/proc/chain.go	return nil, fmt.Errorf("proc chain: pid %d parent unreadable", cur)	1	return chain, nil	crew/internal/proc/chain_test.go	^TestChainFailedParentRefuses$	chain accepted a failed Parent read
 SP5	crew/internal/sup/verbs.go	case allow && subtle.ConstantTimeCompare([]byte(req.Digest), []byte(digest(e.Req))) != 1:	1	case false:	crew/internal/sup/verbs_test.go	^TestRespondDigestMismatch$	stale digest applied, want digest mismatch
 SP6	crew/internal/sup/verbs.go	case allow && (!req.Confirmed || !p.TTY):	1	case false:	crew/internal/sup/verbs_test.go	^TestRespondNoHumanConfirmation$	unconfirmed allow applied, want no human confirmation
