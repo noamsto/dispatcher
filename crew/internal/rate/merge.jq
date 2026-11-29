@@ -1,4 +1,4 @@
-# The arm's merge-forward fold, verbatim from adapters/core/crew.sh, against a
+# The arm's merge-forward fold, from adapters/core/crew.sh (the advisor carry-forward exists only in the Go sweep), against a
 # FRESH store read: the window-1 snapshot decided which calls to skip, and
 # carrying values forward from it would drop a t2 upgrade another sweep
 # landed while this one was on the network. $records, $stored and $patches
