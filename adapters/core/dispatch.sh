@@ -3846,7 +3846,7 @@ profile="$(jq -r '.profile // "personal"' <<<"$settings")"
 # @auto resolves below, once the cohort is known; until then model_sigil is
 # empty and model stays the literal @auto.
 model_sigil=""
-auto="" auto_trial="" auto_tier_model="" auto_cohort="" auto_lint_done=""
+auto="" auto_trial="" auto_tier_model="" auto_cohort="" auto_lint_done="" trial_token="" trial_stamp="" dispatch_lock=""
 if [ "$model" = @auto ]; then
   auto_refused=""
   [ "$agent" = claude ] || auto_refused="--agent $agent (routing trials are claude-only)"
@@ -5041,6 +5041,76 @@ if [ -n "$migrate_dir" ] && { [ "$branch" != "$mig_branch" ] || [ "$switch_mode"
   exit 1
 fi
 
+# _ident_lock_release — drop the codename lock and break mutex this process
+# holds. Each flag clears before its link goes, so a repeat call finds nothing
+# left to remove.
+_ident_lock_release() {
+  if [ -n "$ident_break_held" ]; then
+    ident_break_held=""
+    rm -f "$ident_break"
+  fi
+  if [ -n "$ident_locked" ]; then
+    ident_locked=""
+    rm -f "$ident_lock"
+  fi
+}
+# A routing-trial reservation goes first: the token clears before release, so
+# a signal during cleanup never releases it twice.
+_dispatch_cleanup() {
+  if [ -n "$trial_token" ]; then
+    local t="$trial_token"
+    trial_token=""
+    crew trial release "$t" >/dev/null || echo "dispatch: warning: could not release routing-trial reservation $t; it expires within the hour" >&2
+  fi
+  rm -f "$dispatch_lock" "${claude_json_lock:-}"
+  _ident_lock_release
+}
+
+# @auto draws here: the branch is final and every model-dependent gate has run,
+# so what can still fail is arm-independent, and the cleanup handler releases
+# the reservation on any exit before the dispatch row commits it.
+if [ -n "$auto" ]; then
+  _crew_trial held "$branch"
+  if [ "$trial_rc" = 0 ]; then
+    echo "dispatch: @auto refused — branch $branch already holds routing-trial token $trial_out; a branch draws at most once; name a model" >&2
+    exit 1
+  elif [ "$trial_rc" = 2 ]; then
+    printf '%s\n' "$trial_err" >&2
+  elif [ "$trial_rc" != 1 ] || [ -n "$trial_err" ]; then
+    printf '%s\n' "$trial_err" >&2
+    echo "dispatch: @auto refused — could not check whether $branch holds a routing-trial token (crew trial held exit $trial_rc); name a model" >&2
+    exit 1
+  fi
+fi
+if [ -n "$auto_trial" ]; then
+  # The handler runs before the locks below exist: it must find nothing of
+  # theirs to remove.
+  dispatch_lock="" ident_locked="" ident_break_held=""
+  trap _dispatch_cleanup EXIT
+  trap '_dispatch_cleanup; exit 130' INT
+  trap '_dispatch_cleanup; exit 143' TERM
+  trap '_dispatch_cleanup; exit 129' HUP
+  _crew_trial assign "$auto_tid" --branch "$branch" --cohort "$auto_cohort" \
+    --arm-models "${auto_arms[0]}=${auto_arm_ids[0]},${auto_arms[1]}=${auto_arm_ids[1]}"
+  if [ "$trial_rc" != 0 ]; then
+    printf '%s\n' "$trial_err" >&2
+    echo "dispatch: @auto refused — crew trial assign failed; nothing was reserved; name a model or retry" >&2
+    exit 1
+  fi
+  trial_stamp="$(jq -c '{id, token, arm, draw}' <<<"$trial_out" 2>/dev/null)" || trial_stamp=""
+  trial_token="$(jq -r '.token | strings' <<<"${trial_stamp:-null}")"
+  auto_arm="$(jq -r '.arm | strings' <<<"${trial_stamp:-null}")"
+  auto_pick=""
+  for i in "${!auto_arms[@]}"; do
+    [ "${auto_arms[$i]}" != "$auto_arm" ] || auto_pick=$i
+  done
+  if [ -z "$trial_token" ] || [ -z "$auto_pick" ]; then
+    echo "dispatch: @auto refused — crew trial assign printed no usable assignment for trial $auto_tid: $trial_out; name a model" >&2
+    exit 1
+  fi
+  model="${auto_arm_ids[$auto_pick]}" model_sigil="@$auto_arm"
+fi
+
 # Serialize the gate's check-then-act (occupancy read -> switch -> open window)
 # across concurrent dispatches on ONE branch; ungated, two racers both see an
 # empty worktree and both open a window — the stacking #17 forbids. `ln -s` is an
@@ -5051,16 +5121,19 @@ fi
 # two dispatches proceed — the very stacking this prevents. It refuses instead,
 # which the EXIT/signal trap makes rare: every exit short of SIGKILL clears it.
 # cksum keys the file so a branch name with a `/` can't fold onto another's (#24).
-dispatch_lock="$crew_dir/dispatch-$(printf '%s' "$branch" | cksum | cut -d' ' -f1).lock"
-if ! ln -s "$$" "$dispatch_lock" 2>/dev/null; then
-  held=$(readlink "$dispatch_lock" 2>/dev/null || true)
+# dispatch_lock names the lock only once this process holds it, so an @auto
+# cleanup handler already installed never removes another dispatch's lock.
+dispatch_lock_path="$crew_dir/dispatch-$(printf '%s' "$branch" | cksum | cut -d' ' -f1).lock"
+if ! ln -s "$$" "$dispatch_lock_path" 2>/dev/null; then
+  held=$(readlink "$dispatch_lock_path" 2>/dev/null || true)
   if [ -n "$held" ] && kill -0 "$held" 2>/dev/null; then
     echo "dispatch: another dispatch is already scaffolding $branch (pid $held) — wait for it or retry" >&2
   else
-    echo "dispatch: a stale dispatch lock for $branch remains from a hard-killed dispatch — remove $dispatch_lock and retry" >&2
+    echo "dispatch: a stale dispatch lock for $branch remains from a hard-killed dispatch — remove $dispatch_lock_path and retry" >&2
   fi
   exit 1
 fi
+dispatch_lock="$dispatch_lock_path"
 
 # The codename lock (identity.lock) is mandatory: a dispatch that cannot take it
 # within 300 tries 0.1 s apart (30 s) refuses. It covers local work only, so
@@ -5154,23 +5227,6 @@ _ident_lock_acquire() {
   return 1
 }
 
-# _ident_lock_release — drop the codename lock and break mutex this process
-# holds. Each flag clears before its link goes, so a repeat call finds nothing
-# left to remove.
-_ident_lock_release() {
-  if [ -n "$ident_break_held" ]; then
-    ident_break_held=""
-    rm -f "$ident_break"
-  fi
-  if [ -n "$ident_locked" ]; then
-    ident_locked=""
-    rm -f "$ident_lock"
-  fi
-}
-_dispatch_cleanup() {
-  rm -f "$dispatch_lock" "${claude_json_lock:-}"
-  _ident_lock_release
-}
 trap _dispatch_cleanup EXIT
 trap '_dispatch_cleanup; exit 130' INT
 trap '_dispatch_cleanup; exit 143' TERM
@@ -5653,6 +5709,7 @@ line=$(jq -nc --arg crew "$crew_id" --arg branch "$branch" --arg session "$sessi
   --argjson security_adjacent "$([ "$task_profile" = security ] && echo true || echo false)" \
   --arg model_sigil "$row_sigil" --arg cohort "$cohort" --argjson spec_lint "${spec_lint_row:-null}" \
   --arg migrated_from "$mig_from" --arg engine_context "$engine_context" --arg engine_context_why "$engine_context_why" \
+  --argjson trial "${trial_stamp:-null}" \
   '{ts:(now*1000|floor), crew_id:$crew, kind:"dispatch", repo:$repo, branch:$branch, session:$session, worker_id:$worker, engine:$engine, model:$model, tier:$tier, effort:$effort, shape:$shape, task_kind:$task_kind, host:$host, title:$title, plan:$plan, resume:$resume, owner_auth:$owner_auth, engine_session:(if $engine_session == "" then null else $engine_session end), window_id:null} + $ident
    + if $escalated_from != "" then {escalated_from:$escalated_from} else {} end
    + if $base != "" then {base:$base, base_oid:(if $base_oid == "" then null else $base_oid end)} else {} end
@@ -5666,8 +5723,24 @@ line=$(jq -nc --arg crew "$crew_id" --arg branch "$branch" --arg session "$sessi
    + {security_adjacent:$security_adjacent, model_sigil:(if $model_sigil == "" then null else $model_sigil end), cohort:$cohort}
    + if $spec_lint != null then {spec_lint:$spec_lint} else {} end
    + if $migrated_from != "" then {migrated_from:$migrated_from, engine_context:$engine_context} else {} end
-   + if $engine_context_why != "" then {engine_context_why:$engine_context_why} else {} end')
+   + if $engine_context_why != "" then {engine_context_why:$engine_context_why} else {} end
+   + if $trial != null then {trial:$trial} else {} end')
 _crew_append "$line"
+# The row is written, so the draw now counts: commit it. A failed commit keeps
+# the reservation (it expires within the hour) rather than releasing a draw the
+# crew log already shows.
+if [ -n "$trial_token" ]; then
+  _crew_trial commit "$trial_token"
+  if [ "$trial_rc" != 0 ]; then
+    t="$trial_token"
+    trial_token=""
+    printf '%s\n' "$trial_err" >&2
+    echo "dispatch: routing-trial commit failed for $t — the row is written but not evidence; the reservation stays until it expires, so re-dispatch this branch with a named model" >&2
+    exit 1
+  fi
+  trial_token=""
+  echo "dispatch: routing trial $(jq -r .id <<<"$trial_stamp"): arm @$auto_arm (draw $(jq -r .draw <<<"$trial_stamp"))" >&2
+fi
 # The repo index is the only way a repo finds a layout-2 crew that ran here. It
 # follows the dispatch row because a rebuild keys on rows that carry a repo,
 # which a claim row does not.
@@ -5883,6 +5956,7 @@ task_dispatcher_host="${DISPATCH_ORIGIN_HOST:-}"
     "$tier" "$kind" "$draft" "$agent" "$model" "$effort"
   [ -z "$task_profile" ] || printf 'task_profile: %s\n' "$task_profile"
   [ -z "$code_mode" ] || printf 'code_mode: true\n'
+  [ -z "$trial_stamp" ] || printf 'trial: %s\n' "$trial_stamp"
   [ -n "${escalated_from:-}" ] && printf 'escalated_from: %s\n' "$escalated_from"
   printf 'mcp: %s\nchrome: %s\nplan: %s\ntitle: %s\n%s\n' \
     "$mcp_profile" "$([ -n "$chrome" ] && echo true || echo false)" "$plan_val" "$title" "$closes"

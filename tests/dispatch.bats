@@ -94,6 +94,8 @@ EOF
   cat >"$STUB_DIR/wt" <<'EOF'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >>"$STUB_LOG"
+# dispatch runs `wt switch` in its own shell, so the parent is dispatch.
+[ -z "${STUB_WT_KILL:-}" ] || [ "$1" != switch ] || kill -"$STUB_WT_KILL" "$PPID"
 if [ "$1" = switch ]; then
   br="" base=""
   shift
@@ -18229,6 +18231,138 @@ EOF
     [ "$status" -eq 1 ]
     [[ "$stderr" == *"DISPATCH_TRIAL is not a JSON object with a token and a branch"* ]]
   done
+  _auto_state_unchanged
+}
+
+# _auto_trial_entry — t-auto's state after the run: committed, reserved, refused.
+_auto_trial_entry() {
+  jq -c '.trials[0] | {committed, reserved, refused}' "$XDG_DATA_HOME/crew/model-route-state.json"
+}
+
+@test "auto: an active matching trial resolves to an arm, stamps the row and WORKER_TASK.md, and commits the token" {
+  stub_launch_bins
+  _auto_crew_stub
+  _auto_trial_state plan=provided cheap premium
+  DISPATCH_PROFILE=personal run --separate-stderr run_dispatch standard @auto --plan provided --effort medium --crew-id c1 42 "auto trial"
+  [ "$status" -eq 0 ]
+  row="$(jq -c 'select(.kind == "dispatch" and .branch == "feat/42-auto-trial")' "$TEST_REPO/.git/crew/events.jsonl")"
+  jq -e '.trial.id == "t-auto" and (.trial.token | type == "string" and length > 0)
+    and (.trial.arm | IN("cheap", "premium")) and (.trial.draw | test("^0\\.[0-9]{5}$"))
+    and .model == {cheap: "haiku", premium: "opus"}[.trial.arm] and .model_sigil == "@auto"' <<<"$row"
+  task="$TEST_REPO/.dispatch-wt/feat-42-auto-trial/WORKER_TASK.md"
+  [ "$(sed -n 's/^trial: //p' "$task" | jq -c .)" = "$(jq -c .trial <<<"$row")" ]
+  grep -qF -- "--model $(jq -r .model <<<"$row") --effort medium" <(launch_log)
+  jq -e --argjson row "$row" '.reserved == [] and .refused == 0 and (.committed | length) == 1
+    and (.committed[0] | .token == $row.trial.token and .branch == "feat/42-auto-trial"
+      and .arm == $row.trial.arm and .draw == $row.trial.draw)' <<<"$(_auto_trial_entry)"
+  [[ "$stderr" == *"dispatch: routing trial t-auto: arm @$(jq -r .trial.arm <<<"$row") (draw $(jq -r .trial.draw <<<"$row"))"* ]]
+}
+
+@test "auto: dispatch-lock contention after the draw releases the reservation under set -u" {
+  stub_launch_bins
+  _auto_crew_stub
+  _auto_trial_state plan=required cheap premium
+  lock="$(lock_path feat/42-auto-locked)"
+  mkdir -p "$(dirname "$lock")"
+  ln -s "$$" "$lock"
+  DISPATCH_PROFILE=personal run --separate-stderr run_dispatch standard @auto --effort medium --crew-id c1 42 "auto locked"
+  [ "$status" -eq 1 ]
+  [[ "$stderr" == *"another dispatch is already scaffolding feat/42-auto-locked"* ]]
+  grep -q '^trial assign t-auto ' "$STUB_LOG"
+  [ "$(_auto_trial_entry)" = '{"committed":[],"reserved":[],"refused":1}' ]
+  [ "$(readlink "$lock")" = "$$" ]
+}
+
+# _auto_signal_after_draw <signal> — an @auto dispatch that draws, then takes
+# <signal> at its worktree switch.
+_auto_signal_after_draw() {
+  stub_launch_bins
+  _auto_crew_stub
+  _auto_trial_state plan=required cheap premium
+  # SIGINT ignored at entry (a backgrounded bats job) cannot be trapped; see
+  # signal_mid_lock.
+  STUB_WT_KILL="$1" DISPATCH_PROFILE=personal run --separate-stderr \
+    env --default-signal=INT bash -euo pipefail "$DISPATCH" standard @auto --effort medium --crew-id c1 42 "auto signal"
+}
+
+@test "auto: TERM after the draw releases the reservation" {
+  _auto_signal_after_draw TERM
+  [ "$status" -eq 143 ]
+  grep -q '^trial assign t-auto ' "$STUB_LOG"
+  [ "$(_auto_trial_entry)" = '{"committed":[],"reserved":[],"refused":1}' ]
+  run ! compgen -G "$TEST_REPO/.git/crew/dispatch-*.lock"
+  assert_no_bus_row dispatch
+}
+
+@test "auto: INT after the draw releases the reservation" {
+  _auto_signal_after_draw INT
+  [ "$status" -eq 130 ]
+  grep -q '^trial assign t-auto ' "$STUB_LOG"
+  [ "$(_auto_trial_entry)" = '{"committed":[],"reserved":[],"refused":1}' ]
+  run ! compgen -G "$TEST_REPO/.git/crew/dispatch-*.lock"
+  assert_no_bus_row dispatch
+}
+
+# _auto_trial_fake — `crew trial` answers from a fake: match finds t-fake (its
+# arm_models the seed ids, so it is not paused), held finds nothing, assign
+# fails on a busy class lock under STUB_TRIAL_BUSY or else draws cheap, and
+# commit fails.
+_auto_trial_fake() {
+  mv "$STUB_DIR/crew" "$STUB_DIR/crew-inner"
+  cat >"$STUB_DIR/crew" <<EOF
+#!/usr/bin/env bash
+[ "\${1:-}" = trial ] || exec "$STUB_DIR/crew-inner" "\$@"
+printf '%s\n' "\$*" >>"$STUB_LOG"
+case "\$2" in
+match) printf '%s\n' '{"id":"t-fake","arms":["cheap","standard"],"arm_models":{"cheap":"haiku","standard":"sonnet"}}' ;;
+held) exit 1 ;;
+assign)
+  if [ -n "\${STUB_TRIAL_BUSY:-}" ]; then
+    echo 'crew: trial: class lock is busy (/x/class-promote.lock) after 10s; nothing reserved' >&2
+    exit 1
+  fi
+  printf '%s\n' '{"id":"t-fake","token":"r-0000fa6e","arm":"cheap","draw":"0.12345"}'
+  ;;
+commit) exit 1 ;;
+esac
+EOF
+  chmod +x "$STUB_DIR/crew"
+}
+
+@test "auto: a busy class lock refuses naming it, nothing reserved" {
+  stub_launch_bins
+  _auto_trial_fake
+  STUB_TRIAL_BUSY=1 DISPATCH_PROFILE=personal run --separate-stderr run_dispatch standard @auto --effort medium --crew-id c1 42 "auto busy"
+  [ "$status" -eq 1 ]
+  [[ "$stderr" == *"crew: trial: class lock is busy (/x/class-promote.lock) after 10s; nothing reserved"* ]]
+  [[ "$stderr" == *"dispatch: @auto refused — crew trial assign failed; nothing was reserved; name a model or retry"* ]]
+  [ ! -e "$TEST_REPO/.dispatch-wt/feat-42-auto-busy" ]
+  run ! grep -qE '^new-window|^trial release' "$STUB_LOG"
+}
+
+@test "auto: commit failure exits without releasing" {
+  stub_launch_bins
+  _auto_trial_fake
+  DISPATCH_PROFILE=personal run --separate-stderr run_dispatch standard @auto --effort medium --crew-id c1 42 "auto commit"
+  [ "$status" -eq 1 ]
+  [[ "$stderr" == *"dispatch: routing-trial commit failed for r-0000fa6e — the row is written but not evidence; the reservation stays until it expires, so re-dispatch this branch with a named model"* ]]
+  grep -qx 'trial commit r-0000fa6e' "$STUB_LOG"
+  run ! grep -q '^trial release' "$STUB_LOG"
+  jq -e 'select(.kind == "dispatch" and .branch == "feat/42-auto-commit") | .model == "haiku" and .trial.token == "r-0000fa6e"' \
+    "$TEST_REPO/.git/crew/events.jsonl"
+}
+
+@test "auto: a late held refuses a --pr branch that holds a token" {
+  stub_pr_bins auto-late
+  _auto_crew_stub
+  _auto_trial_state plan=provided cheap premium \
+    '.trials[0].state = "stopped" | .trials[0].committed = [{token: "r-0badc0de", branch: "auto-late", arm: "cheap", draw: "0.12345", ts: 1}]'
+  DISPATCH_PROFILE=personal run --separate-stderr run_dispatch standard @auto --effort medium --pr 99 --crew-id c1 "auto late"
+  [ "$status" -eq 1 ]
+  [[ "$stderr" == *"dispatch: @auto refused — branch auto-late already holds routing-trial token r-0badc0de; a branch draws at most once; name a model"* ]]
+  grep -qx 'trial held auto-late' "$STUB_LOG"
+  run ! grep -qE '^trial assign|^new-window' "$STUB_LOG"
+  [ ! -e "$TEST_REPO/.worktrees/auto-late" ]
   _auto_state_unchanged
 }
 
