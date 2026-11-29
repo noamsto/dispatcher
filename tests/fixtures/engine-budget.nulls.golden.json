@@ -1,0 +1,44 @@
+{
+  "schema_version": 1,
+  "fetched_at": "2026-09-26T08:53:20Z",
+  "fetched_epoch": 1790000000,
+  "engines": {
+    "claude": {
+      "source": "statusline_cache",
+      "plan_type": null,
+      "credits_cover": null,
+      "windows": {
+        "5h": { "used_pct": 55, "resets_at": null }
+      }
+    },
+    "codex": null,
+    "cursor": {
+      "source": "usage_summary",
+      "plan_type": null,
+      "credits_cover": false,
+      "unlimited": true,
+      "windows": {},
+      "limit_reached": null
+    },
+    "pi": {
+      "anthropic": {
+        "balance_usd": 200,
+        "spent_usd": 10,
+        "spend_source": "sessions",
+        "remaining_usd": 190,
+        "used_pct": 5,
+        "starts_at": 1788000000,
+        "resets_at": 1795000000,
+        "expired": false
+      },
+      "gemini": {
+        "target_usd": 20,
+        "spent_usd": 0,
+        "remaining_usd": 20,
+        "used_pct": 0,
+        "starts_at": 1788220800,
+        "resets_at": 1790812800
+      }
+    }
+  }
+}

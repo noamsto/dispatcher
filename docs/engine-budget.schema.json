@@ -1,0 +1,248 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/noamsto/dispatcher/blob/main/docs/engine-budget.schema.json",
+  "title": "engine-budget.json",
+  "description": "The engine usage cache written by adapters/core/refresh-budget.sh. Producer-strict: unknown keys fail here so a new field must be documented. Consumers must ignore unknown keys. See docs/engine-budget-schema.md.",
+  "x-contract-version": 1,
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "fetched_at", "fetched_epoch", "engines"],
+  "properties": {
+    "schema_version": { "const": 1 },
+    "fetched_at": { "type": "string" },
+    "fetched_epoch": { "type": "integer" },
+    "engines": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["claude", "codex", "cursor", "pi"],
+      "properties": {
+        "claude": {
+          "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/claude" }]
+        },
+        "codex": { "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/codex" }] },
+        "cursor": {
+          "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/cursor" }]
+        },
+        "pi": { "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/pi" }] }
+      }
+    }
+  },
+  "$defs": {
+    "epoch": { "type": "integer" },
+    "epochOrNull": { "type": ["integer", "null"] },
+    "usd": { "type": "number" },
+    "usdOrNull": { "type": ["number", "null"] },
+    "window": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["used_pct", "resets_at"],
+      "properties": {
+        "used_pct": { "type": "number" },
+        "resets_at": { "$ref": "#/$defs/epochOrNull" },
+        "starts_at": { "$ref": "#/$defs/epochOrNull" },
+        "reset_source": { "const": "month" }
+      }
+    },
+    "windows": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "5h": { "$ref": "#/$defs/window" },
+        "1d": { "$ref": "#/$defs/window" },
+        "7d": { "$ref": "#/$defs/window" },
+        "7d_opus": { "$ref": "#/$defs/window" },
+        "7d_sonnet": { "$ref": "#/$defs/window" },
+        "other": { "$ref": "#/$defs/window" },
+        "unknown": { "$ref": "#/$defs/window" },
+        "month": { "$ref": "#/$defs/window" }
+      }
+    },
+    "claude": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["source", "plan_type", "credits_cover", "windows"],
+      "properties": {
+        "source": {
+          "enum": ["oauth_usage", "statusline_cache", "pane_scrape"]
+        },
+        "plan_type": { "type": "null" },
+        "credits_cover": { "type": ["boolean", "null"] },
+        "windows": { "$ref": "#/$defs/windows" }
+      }
+    },
+    "codex": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "source",
+        "credits_cover",
+        "plan_type",
+        "windows",
+        "limit_reached"
+      ],
+      "properties": {
+        "source": { "const": "app-server" },
+        "credits_cover": { "type": "boolean" },
+        "plan_type": { "type": ["string", "null"] },
+        "windows": { "$ref": "#/$defs/windows" },
+        "limit_reached": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "ordinary_usage_allowed",
+            "rate_limit_reached_type",
+            "spend_control_reached",
+            "credits_unlimited",
+            "credits_balance",
+            "individual_remaining_percent",
+            "individual_resets_at"
+          ],
+          "properties": {
+            "ordinary_usage_allowed": { "type": ["boolean", "null"] },
+            "rate_limit_reached_type": { "type": ["string", "null"] },
+            "spend_control_reached": { "type": ["boolean", "null"] },
+            "credits_unlimited": { "type": ["boolean", "null"] },
+            "credits_balance": { "type": ["string", "number", "null"] },
+            "individual_remaining_percent": { "type": ["number", "null"] },
+            "individual_resets_at": { "$ref": "#/$defs/epochOrNull" }
+          }
+        }
+      }
+    },
+    "cursor": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "source",
+        "plan_type",
+        "credits_cover",
+        "unlimited",
+        "windows",
+        "limit_reached"
+      ],
+      "properties": {
+        "source": { "const": "usage_summary" },
+        "plan_type": { "type": ["string", "null"] },
+        "credits_cover": { "type": "boolean" },
+        "unlimited": { "type": "boolean" },
+        "windows": { "$ref": "#/$defs/windows" },
+        "limit_reached": {
+          "oneOf": [
+            { "type": "null" },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["reason", "resets_at"],
+              "properties": {
+                "reason": { "type": "string" },
+                "resets_at": { "$ref": "#/$defs/epochOrNull" }
+              }
+            }
+          ]
+        },
+        "spend": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["used_usd", "limit_usd"],
+          "properties": {
+            "used_usd": { "$ref": "#/$defs/usd" },
+            "limit_usd": { "$ref": "#/$defs/usd" }
+          }
+        }
+      }
+    },
+    "anthropic": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "balance_usd",
+        "spent_usd",
+        "spend_source",
+        "remaining_usd",
+        "used_pct",
+        "starts_at",
+        "resets_at",
+        "expired"
+      ],
+      "properties": {
+        "balance_usd": { "$ref": "#/$defs/usd" },
+        "spent_usd": { "$ref": "#/$defs/usd" },
+        "spend_source": { "enum": ["cost_report", "sessions"] },
+        "remaining_usd": { "$ref": "#/$defs/usd" },
+        "used_pct": { "type": "number" },
+        "starts_at": { "$ref": "#/$defs/epoch" },
+        "resets_at": { "$ref": "#/$defs/epoch" },
+        "expired": { "type": "boolean" }
+      }
+    },
+    "gemini": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "target_usd",
+        "spent_usd",
+        "remaining_usd",
+        "used_pct",
+        "starts_at",
+        "resets_at"
+      ],
+      "properties": {
+        "target_usd": { "$ref": "#/$defs/usd" },
+        "spent_usd": { "$ref": "#/$defs/usd" },
+        "remaining_usd": { "$ref": "#/$defs/usd" },
+        "used_pct": { "type": "number" },
+        "starts_at": { "$ref": "#/$defs/epoch" },
+        "resets_at": { "$ref": "#/$defs/epoch" }
+      }
+    },
+    "pi": {
+      "description": "OpenRouter fields appear only when the key probe succeeded; otherwise the object holds just anthropic and/or gemini.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "source": { "const": "openrouter_key" },
+        "spend_usd": { "$ref": "#/$defs/usd" },
+        "target_usd": { "$ref": "#/$defs/usdOrNull" },
+        "target_source": { "enum": ["config", "key_limit", null] },
+        "elapsed_pct": { "type": "number" },
+        "projected_month_end_usd": { "$ref": "#/$defs/usdOrNull" },
+        "key_limit_usd": { "$ref": "#/$defs/usdOrNull" },
+        "key_limit_remaining_usd": { "$ref": "#/$defs/usdOrNull" },
+        "limit_reset": { "type": ["string", "null"] },
+        "limit_reached": {
+          "oneOf": [
+            { "type": "null" },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["reason"],
+              "properties": { "reason": { "type": "string" } }
+            }
+          ]
+        },
+        "starts_at": { "$ref": "#/$defs/epoch" },
+        "resets_at": { "$ref": "#/$defs/epoch" },
+        "windows": { "$ref": "#/$defs/windows" },
+        "anthropic": { "$ref": "#/$defs/anthropic" },
+        "gemini": { "$ref": "#/$defs/gemini" }
+      },
+      "if": { "required": ["source"] },
+      "then": {
+        "required": [
+          "spend_usd",
+          "target_usd",
+          "target_source",
+          "elapsed_pct",
+          "projected_month_end_usd",
+          "key_limit_usd",
+          "key_limit_remaining_usd",
+          "limit_reset",
+          "limit_reached",
+          "starts_at",
+          "resets_at",
+          "windows"
+        ]
+      }
+    }
+  }
+}
