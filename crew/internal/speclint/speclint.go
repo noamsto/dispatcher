@@ -11,6 +11,7 @@ package speclint
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"os"
@@ -34,11 +35,12 @@ const (
 
 // Request is one spec-lint run: the spec file, the issue numbers (digits only)
 // the premise check looks for, and whether the host the worker will run on is
-// not this one, which skips the runnable check.
+// not this one, which skips the runnable check. JSON adds the report on stdout.
 type Request struct {
 	File         string
 	Issues       []string
 	NoHostChecks bool
+	JSON         bool
 }
 
 // Options are the seams: git, the executable lookup (name or repo-relative
@@ -54,14 +56,28 @@ func DefaultOptions() Options {
 	return Options{Git: git.Exec{}, LookPath: lookPath, GOOS: runtime.GOOS}
 }
 
-// Finding is one line of output: `<level> <check>: <message>`.
+// Finding is one line of output: `<level> <check>: <message>`. Host marks a
+// finding about the machine the spec is linted on (origin refs, PATH, platform)
+// rather than the spec. SkipsContent marks a host finding after which a content
+// check never ran, so the spec went unjudged there.
 type Finding struct {
-	Level   string
-	Check   string
-	Message string
+	Level        string `json:"level"`
+	Check        string `json:"check"`
+	Message      string `json:"message"`
+	Host         bool   `json:"host"`
+	SkipsContent bool   `json:"skips_content"`
 }
 
 func (f Finding) String() string { return f.Level + " " + f.Check + ": " + f.Message }
+
+// report is the --json output: the human summary's counts, the spec's distinct
+// repo paths and every finding.
+type report struct {
+	Errors    int       `json:"errors"`
+	Warnings  int       `json:"warnings"`
+	SpecPaths int       `json:"spec_paths"`
+	Findings  []Finding `json:"findings"`
+}
 
 var issueRe = regexp.MustCompile(`^#?([0-9]+)$`)
 
@@ -74,16 +90,18 @@ func ParseIssue(s string) (string, bool) {
 	return m[1], true
 }
 
-// Run lints req.File and prints the findings and a summary line to stderr. It
-// exits 1 when any finding is an error, 0 otherwise, and 2 for an unreadable file.
-func Run(ctx context.Context, req Request, cwd string, stderr io.Writer, o Options) int {
+// Run lints req.File and prints the findings and a summary line to stderr, and
+// with req.JSON the report to stdout. It exits 1 when any finding is an error,
+// 0 otherwise, and 2 for an unreadable file.
+func Run(ctx context.Context, req Request, cwd string, stdout, stderr io.Writer, o Options) int {
 	spec, err := os.ReadFile(req.File)
 	if err != nil {
 		_, _ = fmt.Fprintf(stderr, "crew: spec-lint: %v\n", err)
 		return exitUsage
 	}
+	findings := Lint(ctx, spec, req, cwd, o)
 	var errs, warns int
-	for _, f := range Lint(ctx, spec, req, cwd, o) {
+	for _, f := range findings {
 		_, _ = fmt.Fprintln(stderr, f)
 		if f.Level == "error" {
 			errs++
@@ -92,10 +110,30 @@ func Run(ctx context.Context, req Request, cwd string, stderr io.Writer, o Optio
 		}
 	}
 	_, _ = fmt.Fprintf(stderr, "spec-lint: %d error(s), %d warning(s)\n", errs, warns)
+	if req.JSON {
+		rep := report{Errors: errs, Warnings: warns, SpecPaths: SpecPaths(spec), Findings: findings}
+		if err := json.NewEncoder(stdout).Encode(rep); err != nil {
+			_, _ = fmt.Fprintf(stderr, "crew: spec-lint: %v\n", err)
+		}
+	}
 	if errs > 0 {
 		return exitErrors
 	}
 	return 0
+}
+
+// SpecPaths counts the distinct repo paths spec names in code spans: the
+// candidates the path check judges, whether or not they are tracked.
+func SpecPaths(spec []byte) int {
+	seen := map[string]bool{}
+	for _, l := range parse(string(spec)) {
+		for _, s := range l.span {
+			if p, ok := pathCandidate(s); ok {
+				seen[p] = true
+			}
+		}
+	}
+	return len(seen)
 }
 
 var (
@@ -145,12 +183,12 @@ func Lint(ctx context.Context, spec []byte, req Request, cwd string, o Options) 
 	ref := defaultRef(ctx, o.Git, top)
 	var files map[string]bool
 	if ref == "" {
-		out = append(out, Finding{"warn", "premise", "no origin default branch; premise, path and CI checks skipped"})
+		out = append(out, Finding{Level: "warn", Check: "premise", Message: "no origin default branch; premise, path and CI checks skipped", Host: true, SkipsContent: true})
 	} else {
 		out = append(out, premise(ctx, o.Git, top, ref, req.Issues)...)
 		var err error
 		if files, err = tree(ctx, o.Git, top, ref); err != nil {
-			out = append(out, Finding{"warn", "path", fmt.Sprintf("cannot list %s: %s; path and CI command checks skipped", ref, firstLine(err))})
+			out = append(out, Finding{Level: "warn", Check: "path", Message: fmt.Sprintf("cannot list %s: %s; path and CI command checks skipped", ref, firstLine(err)), Host: true, SkipsContent: true})
 		} else {
 			out = append(out, paths(ref, files, lines)...)
 		}
@@ -202,17 +240,17 @@ func structureFindings(lines []line) ([]item, []Finding) {
 		}
 	}
 	if !summary {
-		out = append(out, Finding{"error", "structure", `no summary paragraph before the first "## " heading`})
+		out = append(out, Finding{Level: "error", Check: "structure", Message: `no summary paragraph before the first "## " heading`})
 	}
 	acceptance := slices.IndexFunc(lines, func(l line) bool {
 		return strings.HasPrefix(l.text, "## ") && isAcceptance(l.text)
 	})
 	if acceptance < 0 {
-		return nil, append(out, Finding{"error", "structure", `no "## Acceptance" section`})
+		return nil, append(out, Finding{Level: "error", Check: "structure", Message: `no "## Acceptance" section`})
 	}
 	items := acceptanceItems(lines[acceptance+1:])
 	if len(items) == 0 {
-		out = append(out, Finding{"error", "structure", "Acceptance section has no list items"})
+		out = append(out, Finding{Level: "error", Check: "structure", Message: "Acceptance section has no list items"})
 	}
 	return items, out
 }
@@ -269,7 +307,7 @@ func premise(ctx context.Context, g git.Client, top, ref string, issues []string
 	for _, n := range issues {
 		commits, err := g.Run(ctx, top, "log", ref, "--format=%h %s", "-E", "-i", "--grep="+mentionPattern(n))
 		if err != nil {
-			out = append(out, Finding{"warn", "premise", fmt.Sprintf("cannot search %s for #%s: %s", ref, n, firstLine(err))})
+			out = append(out, Finding{Level: "warn", Check: "premise", Message: fmt.Sprintf("cannot search %s for #%s: %s", ref, n, firstLine(err)), Host: true})
 			continue
 		}
 		commits = strings.TrimSpace(commits)
@@ -297,7 +335,7 @@ func premise(ctx context.Context, g git.Client, top, ref string, issues []string
 			}
 			shown = append(shown, row)
 		}
-		out = append(out, Finding{"warn", "premise", fmt.Sprintf("#%s is already referenced on %s: %s%s", n, ref, strings.Join(shown, "; "), closeNote)})
+		out = append(out, Finding{Level: "warn", Check: "premise", Message: fmt.Sprintf("#%s is already referenced on %s: %s%s", n, ref, strings.Join(shown, "; "), closeNote)})
 	}
 	return out
 }
@@ -349,7 +387,7 @@ func paths(ref string, files map[string]bool, lines []line) []Finding {
 				continue
 			}
 			seen[p] = true
-			out = append(out, Finding{"warn", "path", fmt.Sprintf(`%s is not on %s (say "new" on its line if the spec creates it)`, p, ref)})
+			out = append(out, Finding{Level: "warn", Check: "path", Message: fmt.Sprintf(`%s is not on %s (say "new" on its line if the spec creates it)`, p, ref)})
 		}
 	}
 	return out
@@ -395,11 +433,11 @@ func runnable(top string, items []item, o Options) []Finding {
 				continue
 			}
 			if tool, bad := foreignTool(tokens, o.GOOS); bad {
-				out = append(out, Finding{"warn", "runnable", fmt.Sprintf("%s: %q is a %s tool; this host is %s", it.label, tool, osName(platformTools[tool]), o.GOOS)})
+				out = append(out, Finding{Level: "warn", Check: "runnable", Message: fmt.Sprintf("%s: %q is a %s tool; this host is %s", it.label, tool, osName(platformTools[tool]), o.GOOS), Host: true})
 				continue
 			}
 			if name := tokens[0]; !builtins[name] && !o.LookPath(top, name) {
-				out = append(out, Finding{"warn", "runnable", fmt.Sprintf("%s: %q is not on PATH here", it.label, name)})
+				out = append(out, Finding{Level: "warn", Check: "runnable", Message: fmt.Sprintf("%s: %q is not on PATH here", it.label, name), Host: true})
 			}
 		}
 	}
@@ -469,7 +507,7 @@ func ci(ctx context.Context, g git.Client, top, ref string, files map[string]boo
 		}
 		if len(cmds) == 0 {
 			if !statusRe.MatchString(it.text) {
-				out = append(out, Finding{"warn", "ci", it.label + " mentions CI without naming its exact command in backticks"})
+				out = append(out, Finding{Level: "warn", Check: "ci", Message: it.label + " mentions CI without naming its exact command in backticks"})
 			}
 			continue
 		}
@@ -480,7 +518,7 @@ func ci(ctx context.Context, g git.Client, top, ref string, files map[string]boo
 			loaded = true
 			c, err := workflowCorpus(ctx, g, top, ref, files)
 			if err != nil {
-				out = append(out, Finding{"warn", "ci", fmt.Sprintf("cannot read workflows on %s: %s", ref, firstLine(err))})
+				out = append(out, Finding{Level: "warn", Check: "ci", Message: fmt.Sprintf("cannot read workflows on %s: %s", ref, firstLine(err)), Host: true})
 			}
 			corpus = c
 		}
@@ -494,7 +532,7 @@ func ci(ctx context.Context, g git.Client, top, ref string, files map[string]boo
 					continue
 				}
 				if !strings.Contains(corpus, part) {
-					out = append(out, Finding{"warn", "ci", fmt.Sprintf("%s: %q is not run by .github/workflows on %s", it.label, part, ref)})
+					out = append(out, Finding{Level: "warn", Check: "ci", Message: fmt.Sprintf("%s: %q is not run by .github/workflows on %s", it.label, part, ref)})
 				}
 			}
 		}

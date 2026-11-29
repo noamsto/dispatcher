@@ -1146,7 +1146,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, e env) in
 		for i, n := range c.Issue {
 			issues[i], _ = speclint.ParseIssue(n)
 		}
-		return speclint.Run(ctx, speclint.Request{File: c.File, Issues: issues, NoHostChecks: c.NoHostChecks}, cwd, stderr, speclint.DefaultOptions())
+		return speclint.Run(ctx, speclint.Request{File: c.File, Issues: issues, NoHostChecks: c.NoHostChecks, JSON: c.JSON}, cwd, stdout, stderr, speclint.DefaultOptions())
 	}
 
 	// stream runs for as long as the lane lives and prints one protocol line at

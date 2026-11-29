@@ -4595,6 +4595,7 @@ pi-agent-dir) exec "$CREW_REAL" pi-agent-dir ;;
 fleet) exec "$CREW_REAL" "$@" ;;
 spec-lint)
   [ -z "${STUB_SPEC_LINT_OUT:-}" ] || printf '%s\n' "$STUB_SPEC_LINT_OUT" >&2
+  [ -z "${STUB_SPEC_LINT_JSON:-}" ] || printf '%s\n' "$STUB_SPEC_LINT_JSON"
   exit "${STUB_SPEC_LINT_RC:-0}"
   ;;
 esac
@@ -4638,6 +4639,31 @@ EOF
   [ -f "$TEST_REPO/.dispatch-wt/feat-42-lint-me/WORKER_TASK.md" ]
 }
 
+@test "spec-lint: the dispatch row carries the lint summary, the security flag, the sigil and the cohort" {
+  stub_launch_bins
+  _spec_lint_stub
+  STUB_SPEC_LINT_RC=0 STUB_SPEC_LINT_OUT=$'warn runnable: item 1: "x" is not on PATH here\nspec-lint: 0 error(s), 1 warning(s)' \
+    STUB_SPEC_LINT_JSON='{"errors":0,"warnings":1,"spec_paths":2,"findings":[{"level":"warn","check":"runnable","message":"item 1: \"x\" is not on PATH here","host":true,"skips_content":false}]}' \
+    DISPATCH_SPEC="$BATS_TEST_TMPDIR/spec.md" \
+    run --separate-stderr run_dispatch --profile security --crew-id c1 44 "security row"
+  [ "$status" -eq 0 ]
+  jq -e 'select(.kind == "dispatch" and .branch == "feat/44-security-row") |
+    .security_adjacent == true and .model_sigil == "@premium" and .task_profile == "security" and
+    .cohort == "claude/deep/plan=required,spec_clean=true,profile=security" and
+    .spec_lint.spec_paths == 2 and .spec_lint.host_by_category.runnable == 1 and .spec_lint.content_skipped == false' \
+    "$TEST_REPO/.git/crew/events.jsonl"
+}
+
+@test "spec-lint: an explicit model with no spec records no sigil, no lint summary and spec_clean=false" {
+  stub_launch_bins
+  run --separate-stderr run_dispatch trivial haiku --effort low --crew-id c1 45 "explicit row"
+  [ "$status" -eq 0 ]
+  jq -e 'select(.kind == "dispatch" and .branch == "feat/45-explicit-row") |
+    .security_adjacent == false and .model_sigil == null and (has("spec_lint") | not) and
+    (.cohort | endswith("/trivial/plan=required,spec_clean=false,profile=none"))' \
+    "$TEST_REPO/.git/crew/events.jsonl"
+}
+
 @test "spec-lint: exit 1 without a summary line is a lint that could not run, not an error" {
   stub_launch_bins
   _spec_lint_stub
@@ -4663,7 +4689,7 @@ EOF
   DISPATCH_PROFILE=personal DISPATCH_SPEC="$BATS_TEST_TMPDIR/spec.md" \
     run run_dispatch standard sonnet --effort medium --crew-id c1 42 --also-closes 7 --also-closes 8 "lint me"
   [ "$status" -eq 0 ]
-  grep -qE "^spec-lint $BATS_TEST_TMPDIR/spec.md --issue 42 --issue 7 --issue 8\$" "$STUB_LOG"
+  grep -qE "^spec-lint $BATS_TEST_TMPDIR/spec.md --issue 42 --issue 7 --issue 8 --json\$" "$STUB_LOG"
 }
 
 @test "spec-lint: dispatch --host refuses on lint errors before any remote-run" {
