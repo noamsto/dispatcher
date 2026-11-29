@@ -1,3 +1,5 @@
+// Package transcript scrubs engine frames and journal rows before they reach
+// disk, and redacts secret tokens from what a human is shown.
 package transcript
 
 import (
@@ -7,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"os/user"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -80,11 +83,62 @@ func (s *Scrubber) Scrub(raw json.RawMessage) (json.RawMessage, error) {
 	return marshal(p.walk(reduceFrame(v)))
 }
 
-// pathRules returns the rules with empty prefixes dropped, longest prefix first.
+// RedactTokens returns raw with only the secret token spans inside its string
+// literals replaced: no paths, keys, env lines, emails or frame shapes are
+// touched, so a human reading it sees the input a digest of raw binds. A
+// literal without a token keeps its exact bytes. Invalid JSON is refused.
+func (*Scrubber) RedactTokens(raw json.RawMessage) (json.RawMessage, error) {
+	if !json.Valid(raw) {
+		return nil, fmt.Errorf("redact: invalid JSON")
+	}
+	out := make([]byte, 0, len(raw))
+	for i := 0; i < len(raw); {
+		if raw[i] != '"' {
+			out = append(out, raw[i])
+			i++
+			continue
+		}
+		end := i + 1
+		for raw[end] != '"' {
+			if raw[end] == '\\' {
+				end++
+			}
+			end++
+		}
+		lit := raw[i : end+1]
+		i = end + 1
+		var s string
+		if err := json.Unmarshal(lit, &s); err != nil {
+			return nil, fmt.Errorf("redact: %w", err)
+		}
+		red := redactTokens(s)
+		if red == s {
+			out = append(out, lit...)
+			continue
+		}
+		enc, err := marshal(red)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, enc...)
+	}
+	return out, nil
+}
+
+func redactTokens(s string) string {
+	for _, re := range secretValueRes {
+		s = re.ReplaceAllString(s, "${1}[redacted]")
+	}
+	return bearerRe.ReplaceAllString(s, "Bearer${1}[redacted]")
+}
+
+// pathRules returns the rules with empty prefixes dropped and the rest cleaned
+// (a trailing slash would never meet the boundary check), longest prefix first.
 func (s *Scrubber) pathRules() pathRules {
 	var rules pathRules
 	for _, r := range s.Paths {
 		if r.Prefix != "" {
+			r.Prefix = filepath.Clean(r.Prefix)
 			rules = append(rules, r)
 		}
 	}
@@ -162,12 +216,8 @@ func (p pass) walk(v any) any {
 }
 
 func (p pass) str(s string) string {
-	s = p.paths.replace(s)
-	for _, re := range secretValueRes {
-		s = re.ReplaceAllString(s, "${1}[redacted]")
-	}
+	s = redactTokens(p.paths.replace(s))
 	s = envLineRe.ReplaceAllString(s, "${1}=[redacted]")
-	s = bearerRe.ReplaceAllString(s, "Bearer${1}[redacted]")
 	s = emailRe.ReplaceAllLiteralString(s, "[email]")
 	if p.host != nil {
 		s = p.host.ReplaceAllLiteralString(s, "$HOST")

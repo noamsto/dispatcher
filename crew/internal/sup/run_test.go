@@ -1,6 +1,7 @@
 package sup
 
 import (
+	"encoding/json"
 	"errors"
 	"path/filepath"
 	"regexp"
@@ -439,5 +440,72 @@ func TestRunShutdown(t *testing.T) {
 	y.f.setStuck(false)
 	if err == nil || !strings.Contains(err.Error(), "event stream still open") {
 		t.Fatalf("stuck shutdown err = %v", err)
+	}
+}
+
+func TestSharedTableAcrossRuns(t *testing.T) {
+	table := newEscalations()
+	share := func(r *Run, _ *fakeEngine) { r.Table = table }
+	x := startRun(t, escalateAll, share)
+	old := x.escalated(t, 1)
+	if err := x.f.Close(); err != nil {
+		t.Fatal(err)
+	}
+	<-x.r.Done()
+
+	y := startRun(t, escalateAll, share)
+	if l, ok := y.r.Lookup(old.ID); !ok || l.State != EscExpired {
+		t.Fatalf("run 2 lookup of run 1 id = %+v, %v", l, ok)
+	}
+	_, err := y.r.Settle(old.ID, event.Decision{Verdict: "allow_once"})
+	var se *SettledError
+	if !errors.As(err, &se) || se.State != EscExpired || !strings.HasPrefix(err.Error(), "expired (at ") {
+		t.Fatalf("run 2 settle of run 1 id err = %v", err)
+	}
+
+	cur := y.escalated(t, 1)
+	if cur.ID == old.ID {
+		t.Fatalf("id reused across runs: %s", cur.ID)
+	}
+	x.r.ExpireAll(ReasonStopping)
+	if l, _ := y.r.Lookup(cur.ID); l.State != EscPending {
+		t.Fatalf("run 1 ExpireAll touched run 2's entry: %+v", l)
+	}
+	if p := y.r.Pending(); len(p) != 1 || p[0].ID != cur.ID {
+		t.Fatalf("run 2 pending = %+v", p)
+	}
+	if len(y.f.decisions()) != 0 {
+		t.Fatalf("run 2 engine answered by run 1 ExpireAll: %v", y.f.decisions())
+	}
+	if _, err := y.r.Settle(cur.ID, event.Decision{Verdict: "deny", Reason: "no"}); err != nil {
+		t.Fatal(err)
+	}
+	if d := y.f.decisions(); len(d) != 1 || d[0].Reason != "no" {
+		t.Fatalf("run 2 engine got %+v", d)
+	}
+}
+
+func TestRunEventsDropRawAndEventsSince(t *testing.T) {
+	x := startRun(t, nil, nil)
+	if _, err := x.r.Turn("one", 2*time.Second); err != nil {
+		t.Fatal(err)
+	}
+	mark := x.r.Mark()
+	x.f.emit(event.Event{Kind: event.KindText, Text: "raw", Raw: json.RawMessage(`{"big":"frame"}`)})
+	eventually(t, "raw event", func() bool { return x.r.Mark() == mark+1 })
+	for _, ev := range x.r.Events() {
+		if ev.Raw != nil {
+			t.Fatalf("event kept Raw: %+v", ev)
+		}
+	}
+	tail := x.r.EventsSince(mark)
+	if len(tail) != 1 || tail[0].Text != "raw" {
+		t.Fatalf("EventsSince(mark) = %+v", tail)
+	}
+	if got := x.r.EventsSince(0); len(got) != mark+1 {
+		t.Fatalf("EventsSince(0) = %d events, want %d", len(got), mark+1)
+	}
+	if got := x.r.EventsSince(mark + 5); len(got) != 0 {
+		t.Fatalf("EventsSince past the end = %+v", got)
 	}
 }

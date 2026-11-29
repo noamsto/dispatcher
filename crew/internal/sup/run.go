@@ -81,7 +81,32 @@ func (e *SettledError) Error() string {
 
 type escEntry struct {
 	Escalation
+	run   *Run // the run whose engine asked; the answer goes through it
 	timer *time.Timer
+}
+
+// escalations is the table of issued ids. A server shares one across the Runs
+// of a supervisor's life, so an id from an exited run still reports expired
+// and an id is never issued twice.
+type escalations struct {
+	mu    sync.Mutex
+	table map[string]*escEntry
+}
+
+func newEscalations() *escalations {
+	return &escalations{table: map[string]*escEntry{}}
+}
+
+// newID returns an unused 8-hex id; callers hold t.mu.
+func (t *escalations) newID() string {
+	for {
+		var b [4]byte
+		_, _ = rand.Read(b[:]) // crypto/rand.Read never fails
+		id := hex.EncodeToString(b[:])
+		if _, taken := t.table[id]; !taken {
+			return id
+		}
+	}
 }
 
 // Run owns one started engine. Every event is recorded and journaled; engine
@@ -93,6 +118,7 @@ type Run struct {
 	Journal *Journal          // required
 	Mon     *liveness.Monitor // optional; Start creates one with no silence limit
 	Budget  time.Duration     // escalation hold; zero selects DefaultBudget
+	Table   *escalations      // optional, shared across runs; Start creates one
 
 	mu       sync.Mutex
 	events   []event.Event
@@ -102,8 +128,7 @@ type Run struct {
 	finished bool
 	done     chan struct{}
 
-	tmu      sync.Mutex
-	table    map[string]*escEntry
+	// Guarded by Table.mu.
 	npending int
 	closed   bool // the event stream ended: new escalations expire at once
 }
@@ -121,7 +146,9 @@ func (r *Run) Start(ctx context.Context) error {
 	}
 	r.notify = make(chan struct{})
 	r.done = make(chan struct{})
-	r.table = map[string]*escEntry{}
+	if r.Table == nil {
+		r.Table = newEscalations()
+	}
 	if err := r.Engine.Start(ctx); err != nil {
 		return err
 	}
@@ -137,9 +164,9 @@ func (r *Run) pump() {
 			go r.decide(ev.Req)
 		}
 	}
-	r.tmu.Lock()
+	r.Table.mu.Lock()
 	r.closed = true
-	r.tmu.Unlock()
+	r.Table.mu.Unlock()
 	r.ExpireAll(ReasonChildGone)
 	r.mu.Lock()
 	r.finished = true
@@ -147,7 +174,10 @@ func (r *Run) pump() {
 	r.mu.Unlock()
 }
 
+// record keeps ev for the run's life, so the raw frame, which nothing reads
+// back, is dropped first.
 func (r *Run) record(ev event.Event) {
+	ev.Raw = nil
 	r.Mon.Observe(ev)
 	r.mu.Lock()
 	r.events = append(r.events, ev)
@@ -245,19 +275,20 @@ func decisionFields(req *event.Request, d event.Decision, source string) map[str
 }
 
 func (r *Run) escalate(req *event.Request, reason string) {
-	r.tmu.Lock()
-	id := r.newID()
-	e := &escEntry{Escalation: Escalation{
+	t := r.Table
+	t.mu.Lock()
+	id := t.newID()
+	e := &escEntry{run: r, Escalation: Escalation{
 		ID: id, Req: req, Class: req.Class, Reason: reason, Issued: time.Now(), State: EscPending,
 	}}
-	r.table[id] = e
+	t.table[id] = e
 	r.npending++
 	closed := r.closed
 	if !closed {
 		e.timer = time.AfterFunc(r.Budget, func() { r.expire(id, ReasonBudget) })
 	}
 	r.Mon.SetPending(r.npending)
-	r.tmu.Unlock()
+	t.mu.Unlock()
 
 	r.row("escalate", id, map[string]any{
 		"engine_id": req.ID, "class": req.Class, "tool": req.Tool, "input": req.Input, "reason": reason,
@@ -267,23 +298,13 @@ func (r *Run) escalate(req *event.Request, reason string) {
 	}
 }
 
-// newID returns an unused 8-hex id; callers hold r.tmu.
-func (r *Run) newID() string {
-	for {
-		var b [4]byte
-		_, _ = rand.Read(b[:]) // crypto/rand.Read never fails
-		id := hex.EncodeToString(b[:])
-		if _, taken := r.table[id]; !taken {
-			return id
-		}
-	}
-}
-
-// claim moves a pending escalation to st with verdict d, exactly once.
+// claim moves a pending escalation to st with verdict d, exactly once. The
+// entry may belong to another run sharing the table; its own run is updated.
 func (r *Run) claim(id string, st EscState, d event.Decision) (*escEntry, error) {
-	r.tmu.Lock()
-	defer r.tmu.Unlock()
-	e, ok := r.table[id]
+	t := r.Table
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	e, ok := t.table[id]
 	if !ok {
 		return nil, ErrUnknownRequest
 	}
@@ -294,15 +315,15 @@ func (r *Run) claim(id string, st EscState, d event.Decision) (*escEntry, error)
 		e.timer.Stop()
 	}
 	e.State, e.Verdict, e.SettleReason, e.Settled = st, d.Verdict, d.Reason, time.Now()
-	r.npending--
-	r.Mon.SetPending(r.npending)
+	e.run.npending--
+	e.run.Mon.SetPending(e.run.npending)
 	return e, nil
 }
 
 // applied records the decision the engine was actually sent and snapshots e.
 func (r *Run) applied(e *escEntry, d event.Decision) Escalation {
-	r.tmu.Lock()
-	defer r.tmu.Unlock()
+	r.Table.mu.Lock()
+	defer r.Table.mu.Unlock()
 	e.Verdict, e.SettleReason = d.Verdict, d.Reason
 	return e.Escalation
 }
@@ -318,7 +339,7 @@ func (r *Run) Settle(id string, d event.Decision) (Escalation, error) {
 	if err != nil {
 		return Escalation{}, err
 	}
-	sent, err := r.deliver(e.Req, id, d, "")
+	sent, err := e.run.deliver(e.Req, id, d, "")
 	return r.applied(e, sent), err
 }
 
@@ -328,60 +349,67 @@ func (r *Run) expire(id, reason string) {
 	if err != nil {
 		return
 	}
-	r.row("expired", id, map[string]any{
+	e.run.row("expired", id, map[string]any{
 		"engine_id": e.Req.ID, "class": e.Class, "tool": e.Req.Tool, "verdict": d.Verdict, "reason": reason,
 	})
-	sent, _ := r.deliver(e.Req, id, d, "")
+	sent, _ := e.run.deliver(e.Req, id, d, "")
 	r.applied(e, sent)
 }
 
-// ExpireAll denies every pending escalation with reason and journals each as
-// expired; interrupt, pause, stop and child exit call it before the child stops.
+// ExpireAll denies every pending escalation of this run with reason and
+// journals each as expired; interrupt, pause, stop and child exit call it
+// before the child stops. Other runs' entries in a shared table are untouched.
 func (r *Run) ExpireAll(reason string) {
-	r.tmu.Lock()
 	var ids []string
-	for id, e := range r.table {
-		if e.State == EscPending {
-			ids = append(ids, id)
-		}
+	for _, e := range r.pending() {
+		ids = append(ids, e.ID)
 	}
-	r.tmu.Unlock()
 	for _, id := range ids {
 		r.expire(id, reason)
 	}
 }
 
-// Lookup returns the escalation issued as id.
+// Lookup returns the escalation issued as id, by this or any run sharing the table.
 func (r *Run) Lookup(id string) (Escalation, bool) {
-	r.tmu.Lock()
-	defer r.tmu.Unlock()
-	e, ok := r.table[id]
+	r.Table.mu.Lock()
+	defer r.Table.mu.Unlock()
+	e, ok := r.Table.table[id]
 	if !ok {
 		return Escalation{}, false
 	}
 	return e.Escalation, true
 }
 
-// Pending lists the pending escalations, oldest first.
+// Pending lists this run's pending escalations, oldest first.
 func (r *Run) Pending() []Escalation {
-	r.tmu.Lock()
-	var out []Escalation
-	for _, e := range r.table {
-		if e.State == EscPending {
-			out = append(out, e.Escalation)
-		}
-	}
-	r.tmu.Unlock()
+	out := r.pending()
 	slices.SortFunc(out, func(a, b Escalation) int {
 		return cmp.Or(a.Issued.Compare(b.Issued), strings.Compare(a.ID, b.ID))
 	})
 	return out
 }
 
+func (r *Run) pending() []Escalation {
+	r.Table.mu.Lock()
+	defer r.Table.mu.Unlock()
+	var out []Escalation
+	for _, e := range r.Table.table {
+		if e.run == r && e.State == EscPending {
+			out = append(out, e.Escalation)
+		}
+	}
+	return out
+}
+
 func (r *Run) Events() []event.Event {
+	return r.EventsSince(0)
+}
+
+// EventsSince copies the events recorded at or after mark.
+func (r *Run) EventsSince(mark int) []event.Event {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return append([]event.Event(nil), r.events...)
+	return append([]event.Event(nil), r.events[min(mark, len(r.events)):]...)
 }
 
 // LastEvent is when the latest event was recorded; zero before the first.

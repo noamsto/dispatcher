@@ -4,9 +4,11 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -184,5 +186,85 @@ func TestJournalRefusesSymlink(t *testing.T) {
 	}
 	if _, err := OpenJournal(dir, "w", &transcript.Scrubber{}, 0); err == nil {
 		t.Fatal("symlink journal opened")
+	}
+}
+
+func TestJournalFramesLogsChildLogRows(t *testing.T) {
+	j, dir := openTestJournal(t, 0)
+	fl := j.Frames(func() string { return "sess-f" })
+	fl.Log("in", json.RawMessage(`{"type":"assistant"}`))
+	fl.Log("out", json.RawMessage(`{"type":"control_response"}`))
+	fl.Log("stderr", json.RawMessage(`"warn: /work/tree/x sk-ant-abcdef123456"`))
+	fl.Log("note", json.RawMessage(`{"stderr":"boom"}`))
+	fl.Log("stderr", json.RawMessage(strconv.Quote(strings.Repeat("z", 3*clipBytes))))
+	rows := readRows(t, filepath.Join(dir, JournalFile))
+	if len(rows) != 3 {
+		t.Fatalf("rows = %v, want 3 (in/out skipped)", rows)
+	}
+	for _, r := range rows {
+		if r["kind"] != "child_log" || r["session"] != "sess-f" {
+			t.Fatalf("row = %v", r)
+		}
+	}
+	if rows[0]["dir"] != "stderr" || rows[0]["text"] != "warn: $WORK/x [redacted]" {
+		t.Fatalf("stderr row not scrubbed: %v", rows[0])
+	}
+	if f, _ := rows[1]["frame"].(map[string]any); rows[1]["dir"] != "note" || f["stderr"] != "boom" {
+		t.Fatalf("note row = %v", rows[1])
+	}
+	if s, _ := rows[2]["text"].(string); !strings.HasSuffix(s, "[clipped]") || len(s) > clipBytes+32 {
+		t.Fatalf("long stderr not clipped: %d bytes", len(s))
+	}
+}
+
+func TestJournalSurvivesRenameFailure(t *testing.T) {
+	j, dir := openTestJournal(t, 300)
+	j.rename = func(string, string) error { return errors.New("rename broke") }
+	for i := range 10 {
+		if err := j.Row("text", "s", "", map[string]any{"text": fmt.Sprintf("row-%02d", i)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if j.Err() == nil || !strings.Contains(j.Err().Error(), "rename broke") {
+		t.Fatalf("Err = %v", j.Err())
+	}
+	if n := len(readRows(t, filepath.Join(dir, JournalFile))); n != 10 || j.Dropped() != 0 {
+		t.Fatalf("rows = %d dropped = %d, want 10 and 0", n, j.Dropped())
+	}
+	j.rename = os.Rename
+	if err := j.Row("text", "s", "", map[string]any{"text": "after"}); err != nil {
+		t.Fatal(err)
+	}
+	if cur := readRows(t, filepath.Join(dir, JournalFile)); len(cur) != 1 || cur[0]["text"] != "after" {
+		t.Fatalf("rotation did not resume: %v", cur)
+	}
+}
+
+func TestJournalSurvivesReopenFailure(t *testing.T) {
+	j, dir := openTestJournal(t, 300)
+	for i := range 3 {
+		if err := j.Row("text", "s", "", map[string]any{"text": fmt.Sprintf("row-%02d", i)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	fail := errors.New("open broke")
+	j.openFile = func(string, int, os.FileMode) (*os.File, error) { return nil, fail }
+	for range 3 {
+		if err := j.Row("text", "s", "", map[string]any{"text": strings.Repeat("x", 200)}); err == nil {
+			t.Fatal("row written with no file")
+		}
+	}
+	if !errors.Is(j.Err(), fail) || j.Dropped() != 3 {
+		t.Fatalf("Err = %v dropped = %d", j.Err(), j.Dropped())
+	}
+	j.openFile = os.OpenFile
+	if err := j.Row("text", "s", "", map[string]any{"text": "back"}); err != nil {
+		t.Fatal(err)
+	}
+	if cur := readRows(t, filepath.Join(dir, JournalFile)); len(cur) != 1 || cur[0]["text"] != "back" {
+		t.Fatalf("journal did not reopen: %v", cur)
+	}
+	if !errors.Is(j.Err(), fail) {
+		t.Fatalf("first error not kept: %v", j.Err())
 	}
 }
