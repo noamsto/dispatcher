@@ -407,11 +407,10 @@ type policyAcceptCmd struct {
 }
 
 type policyCmd struct {
-	Set   policySetCmd   `cmd:"" name:"set"`
-	Clear policyClearCmd `cmd:"" name:"clear"`
-	Show  policyShowCmd  `cmd:"" name:"show"`
-	List  policyListCmd  `cmd:"" name:"list"`
-
+	Set     policySetCmd     `cmd:"" name:"set"`
+	Clear   policyClearCmd   `cmd:"" name:"clear"`
+	Show    policyShowCmd    `cmd:"" name:"show"`
+	List    policyListCmd    `cmd:"" name:"list"`
 	Propose policyProposeCmd `cmd:"" name:"propose"`
 	Accept  policyAcceptCmd  `cmd:"" name:"accept"`
 }
