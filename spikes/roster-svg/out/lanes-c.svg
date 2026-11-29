@@ -71,10 +71,10 @@
 <circle cx="317" cy="414" r="5" fill="#89dceb"/>
 <text x="329" y="419" font-size="14.5" fill="#89dceb" font-weight="700">indigo</text>
 <text x="329" y="436" font-size="11" fill="#6c7086">done</text>
-<rect x="748" y="407" width="40" height="16" rx="8" fill="#1e1e2e" stroke="#f38ba8" stroke-width="1.2"/>
-<text x="754" y="419" font-size="10.5" fill="#f38ba8" font-weight="700">CI fail</text>
+<rect x="741" y="407" width="47" height="16" rx="8" fill="#1e1e2e" stroke="#a6e3a1" stroke-width="1.2"/>
+<text x="747" y="419" font-size="10.5" fill="#a6e3a1" font-weight="700">CI pass</text>
 <text x="440" y="419" font-size="13" fill="#cdd6f4">#1815 stacked: link and rebase layers</text>
-<text x="440" y="436" font-size="11" fill="#a6adc8">trivial · claude/haiku · r2 · editing files</text>
+<text x="440" y="436" font-size="11" fill="#a6adc8">trivial · claude/haiku · r2 · merged</text>
 <path d="M236,483 H300" fill="none" stroke="#585b70" stroke-width="1.6"/>
 <path d="M236,483 H300" fill="none" stroke="#a6e3a1" stroke-width="3" stroke-dasharray="0.01 12" stroke-linecap="round">
 <animate attributeName="stroke-dashoffset" values="0;-12" dur="0.9s" repeatCount="indefinite"/>
@@ -172,8 +172,8 @@
 <text x="476" y="916" font-size="11" fill="#a6adc8">trivial · claude/haiku · r1 · writing tests</text>
 <path d="M236,963 H300" fill="none" stroke="#585b70" stroke-width="1.6"/>
 <rect x="300" y="940" width="500" height="46" rx="9" fill="#313244" stroke="#89b4fa" stroke-width="4"/>
-<circle cx="317" cy="954" r="5" fill="#f5c2e7"/>
-<text x="329" y="959" font-size="14.5" fill="#f5c2e7" font-weight="700">quartz</text>
+<circle cx="317" cy="954" r="5" fill="#e6c3ff"/>
+<text x="329" y="959" font-size="14.5" fill="#e6c3ff" font-weight="700">quartz</text>
 <text x="329" y="976" font-size="11" fill="#89b4fa">PR open</text>
 <rect x="748" y="947" width="40" height="16" rx="8" fill="#1e1e2e" stroke="#f38ba8" stroke-width="1.2"/>
 <text x="754" y="959" font-size="10.5" fill="#f38ba8" font-weight="700">CI fail</text>
@@ -188,29 +188,29 @@
 <text x="972" y="967" font-size="11.5" fill="#a6adc8">reviewer · claude</text>
 <path d="M236,1023 H300" fill="none" stroke="#585b70" stroke-width="1.6"/>
 <rect x="300" y="1000" width="500" height="46" rx="9" fill="#313244" stroke="#45475a" stroke-width="3"/>
-<circle cx="317" cy="1014" r="5" fill="#cba6f7"/>
-<text x="329" y="1019" font-size="14.5" fill="#cba6f7" font-weight="700">ember</text>
+<circle cx="317" cy="1014" r="5" fill="#c6f6d5"/>
+<text x="329" y="1019" font-size="14.5" fill="#c6f6d5" font-weight="700">ember</text>
 <text x="329" y="1036" font-size="11" fill="#6c7086">done</text>
 <rect x="741" y="1007" width="47" height="16" rx="8" fill="#1e1e2e" stroke="#a6e3a1" stroke-width="1.2"/>
 <text x="747" y="1019" font-size="10.5" fill="#a6e3a1" font-weight="700">CI pass</text>
 <rect x="739" y="1024" width="49" height="16" rx="8" fill="#cba6f7"/>
 <text x="745" y="1036" font-size="10.5" fill="#1e1e2e" font-weight="700">@strata</text>
 <text x="440" y="1019" font-size="13" fill="#cdd6f4">#1845 roster: show budget strip</text>
-<text x="440" y="1036" font-size="11" fill="#a6adc8">standard · pi/qwen3.6 · editing files</text>
+<text x="440" y="1036" font-size="11" fill="#a6adc8">standard · pi/qwen3.6 · merged</text>
 <path d="M236,1083 H300" fill="none" stroke="#585b70" stroke-width="1.6"/>
 <path d="M236,1083 H300" fill="none" stroke="#a6e3a1" stroke-width="3" stroke-dasharray="0.01 12" stroke-linecap="round">
 <animate attributeName="stroke-dashoffset" values="0;-12" dur="0.9s" repeatCount="indefinite"/>
 </path>
 <rect x="300" y="1060" width="500" height="46" rx="9" fill="#313244" stroke="#a6e3a1" stroke-width="3"/>
-<circle cx="317" cy="1074" r="5" fill="#fab387"/>
-<text x="329" y="1079" font-size="14.5" fill="#fab387" font-weight="700">fern</text>
+<circle cx="317" cy="1074" r="5" fill="#ffd6a5"/>
+<text x="329" y="1079" font-size="14.5" fill="#ffd6a5" font-weight="700">fern</text>
 <text x="329" y="1096" font-size="11" fill="#a6e3a1">working</text>
 <text x="440" y="1079" font-size="13" fill="#cdd6f4">#1848 overseer: capacity notice parsing</text>
 <text x="440" y="1096" font-size="11" fill="#a6adc8">standard · claude/sonnet · r1 · running targeted bats</text>
 <path d="M236,1143 H300" fill="none" stroke="#7f4a5a" stroke-width="1.6"/>
 <rect x="300" y="1120" width="500" height="46" rx="9" fill="#313244" stroke="#7f4a5a" stroke-width="2"/>
-<circle cx="317" cy="1134" r="5" fill="#f9e2af"/>
-<text x="329" y="1139" font-size="14.5" fill="#f9e2af" font-weight="700">opal</text>
+<circle cx="317" cy="1134" r="5" fill="#bde0fe"/>
+<text x="329" y="1139" font-size="14.5" fill="#bde0fe" font-weight="700">opal</text>
 <text x="329" y="1156" font-size="11" fill="#eba0ac">failed</text>
 <rect x="748" y="1127" width="40" height="16" rx="8" fill="#1e1e2e" stroke="#f38ba8" stroke-width="1.2"/>
 <text x="754" y="1139" font-size="10.5" fill="#f38ba8" font-weight="700">CI fail</text>
@@ -218,8 +218,8 @@
 <text x="440" y="1156" font-size="11" fill="#a6adc8">trivial · claude/haiku · r2 · reading logs</text>
 <path d="M236,1203 H300" fill="none" stroke="#585b70" stroke-width="1.6"/>
 <rect x="300" y="1180" width="500" height="46" rx="9" fill="#313244" stroke="#89b4fa" stroke-width="4"/>
-<circle cx="317" cy="1194" r="5" fill="#94e2d5"/>
-<text x="329" y="1199" font-size="14.5" fill="#94e2d5" font-weight="700">sable</text>
+<circle cx="317" cy="1194" r="5" fill="#ffc8dd"/>
+<text x="329" y="1199" font-size="14.5" fill="#ffc8dd" font-weight="700">sable</text>
 <text x="329" y="1216" font-size="11" fill="#89b4fa">PR open</text>
 <rect x="741" y="1187" width="47" height="16" rx="8" fill="#1e1e2e" stroke="#a6e3a1" stroke-width="1.2"/>
 <text x="747" y="1199" font-size="10.5" fill="#a6e3a1" font-weight="700">CI pass</text>
@@ -233,8 +233,8 @@
 <animate attributeName="opacity" values="0.85;0.15;0.85" dur="1.8s" repeatCount="indefinite"/>
 </rect>
 <rect x="300" y="1240" width="500" height="46" rx="9" fill="#313244" stroke="#a6e3a1" stroke-width="3"/>
-<circle cx="317" cy="1254" r="5" fill="#89dceb"/>
-<text x="329" y="1259" font-size="14.5" fill="#89dceb" font-weight="700">linen</text>
+<circle cx="317" cy="1254" r="5" fill="#d0f4de"/>
+<text x="329" y="1259" font-size="14.5" fill="#d0f4de" font-weight="700">linen</text>
 <text x="329" y="1276" font-size="11" fill="#a6e3a1">working</text>
 <rect x="739" y="1264" width="49" height="16" rx="8" fill="#cba6f7"/>
 <text x="745" y="1276" font-size="10.5" fill="#1e1e2e" font-weight="700">@strata</text>

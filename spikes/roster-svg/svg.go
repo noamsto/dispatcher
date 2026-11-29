@@ -106,9 +106,9 @@ func animate(attr, values, dur string) string {
 }
 
 func (c *canvas) rect(x, y, w, h, rx int, fill, stroke string, sw float64, extra string, anims ...string) {
-	attrs := fmt.Sprintf(`x="%d" y="%d" width="%d" height="%d" rx="%d" fill="%s"`, x, y, w, h, rx, fill)
+	attrs := fmt.Sprintf(`x="%d" y="%d" width="%d" height="%d" rx="%d" fill="%s"`, x, y, w, h, rx, esc(fill))
 	if stroke != "" {
-		attrs += fmt.Sprintf(` stroke="%s" stroke-width="%g"`, stroke, sw)
+		attrs += fmt.Sprintf(` stroke="%s" stroke-width="%g"`, esc(stroke), sw)
 	}
 	if extra != "" {
 		attrs += " " + extra
@@ -117,11 +117,11 @@ func (c *canvas) rect(x, y, w, h, rx int, fill, stroke string, sw float64, extra
 }
 
 func (c *canvas) circle(cx, cy, r int, fill string) {
-	c.el("circle", fmt.Sprintf(`cx="%d" cy="%d" r="%d" fill="%s"`, cx, cy, r, fill))
+	c.el("circle", fmt.Sprintf(`cx="%d" cy="%d" r="%d" fill="%s"`, cx, cy, r, esc(fill)))
 }
 
 func (c *canvas) text(x, y int, size float64, fill, s string, extra ...string) {
-	attrs := fmt.Sprintf(`x="%d" y="%d" font-size="%g" fill="%s"`, x, y, size, fill)
+	attrs := fmt.Sprintf(`x="%d" y="%d" font-size="%g" fill="%s"`, x, y, size, esc(fill))
 	for _, e := range extra {
 		attrs += " " + e
 	}

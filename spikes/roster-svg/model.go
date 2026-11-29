@@ -4,7 +4,28 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"regexp"
+	"slices"
 )
+
+var colorRe = regexp.MustCompile(`^#[0-9a-fA-F]{6}$`)
+
+func (s *Snapshot) validate() error {
+	for _, w := range s.Workers {
+		if !colorRe.MatchString(w.Color) {
+			return fmt.Errorf("worker %q: bad color %q", w.Codename, w.Color)
+		}
+		if !slices.Contains(stateOrder, w.State) {
+			return fmt.Errorf("worker %q: unknown state %q", w.Codename, w.State)
+		}
+		switch w.CI {
+		case "", "pass", "fail", "pending", "run":
+		default:
+			return fmt.Errorf("worker %q: unknown ci %q", w.Codename, w.CI)
+		}
+	}
+	return nil
+}
 
 // Snapshot is the roster data a diagram shows, shaped after `crew roster`.
 type Snapshot struct {
@@ -84,6 +105,9 @@ func Load(path string) (*Snapshot, error) {
 	dec.DisallowUnknownFields()
 	var s Snapshot
 	if err := dec.Decode(&s); err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
+	if err := s.validate(); err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
 	return &s, nil

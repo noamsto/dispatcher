@@ -180,3 +180,118 @@ func TestRendersWithResvg(t *testing.T) {
 		}
 	})
 }
+
+func parseXML(t *testing.T, svg string) []xml.Token {
+	t.Helper()
+	dec := xml.NewDecoder(strings.NewReader(svg))
+	var toks []xml.Token
+	for {
+		tok, err := dec.Token()
+		if err == io.EOF {
+			return toks
+		}
+		if err != nil {
+			t.Fatalf("invalid XML: %v", err)
+		}
+		toks = append(toks, xml.CopyToken(tok))
+	}
+}
+
+func TestEmptySnapshot(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "empty.json")
+	if err := os.WriteFile(path, []byte(`{"crew":"x","strip":[],"workers":[]}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	s, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, d := range directionNames {
+		svg, err := render(d, s)
+		if err != nil {
+			t.Fatalf("%s: %v", d, err)
+		}
+		parseXML(t, svg)
+	}
+}
+
+func TestLoadRejectsBadValues(t *testing.T) {
+	good := `{"repo":"r","branch":"b","codename":"c","color":"#aabbcc","issue":"#1","title":"t","state":"working","tier":"standard","engine":"claude","model":"m","changed_ago_s":1`
+	cases := map[string]string{
+		"color": strings.Replace(good, "#aabbcc", `#"><x/>`, 1) + "}",
+		"state": strings.Replace(good, `"working"`, `"asleep"`, 1) + "}",
+		"ci":    good + `,"ci":"green"}`,
+	}
+	for name, w := range cases {
+		path := filepath.Join(t.TempDir(), name+".json")
+		if err := os.WriteFile(path, []byte(`{"crew":"x","strip":[],"workers":[`+w+`]}`), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := Load(path); err == nil {
+			t.Errorf("%s: Load accepted bad value", name)
+		}
+	}
+}
+
+func TestEscapedTitleRoundTrips(t *testing.T) {
+	const title = `a & <b> "c"`
+	s := fixtureA()
+	s.Workers[0].Title = title
+	for _, d := range directionNames {
+		svg, err := render(d, s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := s.Workers[0].Issue + " " + title
+		found, inText := false, false
+		for _, tok := range parseXML(t, svg) {
+			switch v := tok.(type) {
+			case xml.StartElement:
+				inText = v.Name.Local == "text"
+			case xml.EndElement:
+				inText = false
+			case xml.CharData:
+				if inText && string(v) == want {
+					found = true
+				}
+			}
+		}
+		if !found {
+			t.Errorf("%s: decoded title %q not found", d, want)
+		}
+	}
+}
+
+func TestAnimationCounts(t *testing.T) {
+	eachRender(t, func(t *testing.T, _, _ string, s *Snapshot, svg string) {
+		got := map[string]int{}
+		for _, tok := range parseXML(t, svg) {
+			if se, ok := tok.(xml.StartElement); ok && se.Name.Local == "animate" {
+				for _, a := range se.Attr {
+					if a.Name.Local == "attributeName" {
+						got[a.Value]++
+					}
+				}
+			}
+		}
+		flows, blocked, fresh := 0, 0, 0
+		for _, r := range forest(s) {
+			if r.wk.State == "working" {
+				flows++
+			}
+		}
+		for _, w := range s.Workers {
+			if w.State == "blocked" {
+				blocked++
+			}
+			if w.ChangedAgoS >= 0 && w.ChangedAgoS < 60 {
+				fresh++
+			}
+		}
+		for attr, want := range map[string]int{"stroke-dashoffset": flows, "stroke-width": blocked, "opacity": fresh} {
+			if got[attr] != want {
+				t.Errorf("%s animations = %d, want %d", attr, got[attr], want)
+			}
+		}
+	})
+}

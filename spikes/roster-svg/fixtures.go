@@ -11,6 +11,7 @@ import (
 var accents = []string{
 	"#f5c2e7", "#cba6f7", "#fab387", "#f9e2af", "#94e2d5", "#89dceb", "#74c7ec",
 	"#89b4fa", "#b4befe", "#f2cdcd", "#a6e3a1", "#eba0ac", "#f5e0dc", "#f38ba8",
+	"#e6c3ff", "#c6f6d5", "#ffd6a5", "#bde0fe", "#ffc8dd", "#d0f4de",
 }
 
 var codenames = []string{
@@ -138,6 +139,9 @@ func fixtureC() *Snapshot {
 			w.CI = ci[i%len(ci)]
 			if w.State == "failed" {
 				w.CI = "fail"
+			}
+			if w.State == "done" {
+				w.CI, w.Activity = "pass", "merged"
 			}
 		}
 		w.Rounds = i % 3

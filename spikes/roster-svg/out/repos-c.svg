@@ -80,8 +80,8 @@
 <text x="317" y="497" font-size="14.5" fill="#89dceb" font-weight="700">indigo</text>
 <text x="488" y="497" font-size="11" fill="#6c7086" text-anchor="end">done</text>
 <text x="300" y="515" font-size="12" fill="#cdd6f4">#1815 stacked: link and rebase lay…</text>
-<rect x="448" y="520" width="40" height="16" rx="8" fill="#1e1e2e" stroke="#f38ba8" stroke-width="1.2"/>
-<text x="454" y="532" font-size="10.5" fill="#f38ba8" font-weight="700">CI fail</text>
+<rect x="441" y="520" width="47" height="16" rx="8" fill="#1e1e2e" stroke="#a6e3a1" stroke-width="1.2"/>
+<text x="447" y="532" font-size="10.5" fill="#a6e3a1" font-weight="700">CI pass</text>
 <text x="300" y="532" font-size="10.5" fill="#a6adc8">trivial · claude/haiku · r2</text>
 <rect x="516" y="476" width="212" height="68" rx="9" fill="#313244" stroke="#a6e3a1" stroke-width="4"/>
 <circle cx="533" cy="492" r="5" fill="#74c7ec"/>
@@ -184,8 +184,8 @@
 <text x="804" y="515" font-size="12" fill="#cdd6f4">#1839 fix watchdog prompt detecti…</text>
 <text x="804" y="532" font-size="10.5" fill="#a6adc8">trivial · claude/haiku · r1</text>
 <rect x="1020" y="378" width="212" height="68" rx="9" fill="#313244" stroke="#89b4fa" stroke-width="4"/>
-<circle cx="1037" cy="394" r="5" fill="#f5c2e7"/>
-<text x="1049" y="399" font-size="14.5" fill="#f5c2e7" font-weight="700">quartz</text>
+<circle cx="1037" cy="394" r="5" fill="#e6c3ff"/>
+<text x="1049" y="399" font-size="14.5" fill="#e6c3ff" font-weight="700">quartz</text>
 <text x="1220" y="399" font-size="11" fill="#89b4fa" text-anchor="end">PR open</text>
 <text x="1032" y="417" font-size="12" fill="#cdd6f4">#1842 bats: shard slow suites</text>
 <rect x="1180" y="422" width="40" height="16" rx="8" fill="#1e1e2e" stroke="#f38ba8" stroke-width="1.2"/>
@@ -205,8 +205,8 @@
 <animate attributeName="stroke-dashoffset" values="0;-12" dur="0.9s" repeatCount="indefinite"/>
 </path>
 <rect x="792" y="588" width="212" height="68" rx="9" fill="#313244" stroke="#45475a" stroke-width="3"/>
-<circle cx="809" cy="604" r="5" fill="#cba6f7"/>
-<text x="821" y="609" font-size="14.5" fill="#cba6f7" font-weight="700">ember</text>
+<circle cx="809" cy="604" r="5" fill="#c6f6d5"/>
+<text x="821" y="609" font-size="14.5" fill="#c6f6d5" font-weight="700">ember</text>
 <text x="992" y="609" font-size="11" fill="#6c7086" text-anchor="end">done</text>
 <text x="804" y="627" font-size="12" fill="#cdd6f4">#1845 roster: show budget strip</text>
 <rect x="945" y="632" width="47" height="16" rx="8" fill="#1e1e2e" stroke="#a6e3a1" stroke-width="1.2"/>
@@ -215,8 +215,8 @@
 <rect x="804" y="580" width="49" height="16" rx="8" fill="#cba6f7"/>
 <text x="810" y="592" font-size="10.5" fill="#1e1e2e" font-weight="700">@strata</text>
 <rect x="1020" y="588" width="212" height="68" rx="9" fill="#313244" stroke="#a6e3a1" stroke-width="3"/>
-<circle cx="1037" cy="604" r="5" fill="#fab387"/>
-<text x="1049" y="609" font-size="14.5" fill="#fab387" font-weight="700">fern</text>
+<circle cx="1037" cy="604" r="5" fill="#ffd6a5"/>
+<text x="1049" y="609" font-size="14.5" fill="#ffd6a5" font-weight="700">fern</text>
 <text x="1220" y="609" font-size="11" fill="#a6e3a1" text-anchor="end">working</text>
 <text x="1032" y="627" font-size="12" fill="#cdd6f4">#1848 overseer: capacity notice p…</text>
 <text x="1032" y="644" font-size="10.5" fill="#a6adc8">standard · claude/sonnet · r1</text>
@@ -225,16 +225,16 @@
 <path d="M776,678 H898 V700" fill="none" stroke="#7f4a5a" stroke-width="1.6"/>
 <path d="M776,678 H1126 V700" fill="none" stroke="#585b70" stroke-width="1.6"/>
 <rect x="792" y="700" width="212" height="68" rx="9" fill="#313244" stroke="#7f4a5a" stroke-width="2"/>
-<circle cx="809" cy="716" r="5" fill="#f9e2af"/>
-<text x="821" y="721" font-size="14.5" fill="#f9e2af" font-weight="700">opal</text>
+<circle cx="809" cy="716" r="5" fill="#bde0fe"/>
+<text x="821" y="721" font-size="14.5" fill="#bde0fe" font-weight="700">opal</text>
 <text x="992" y="721" font-size="11" fill="#eba0ac" text-anchor="end">failed</text>
 <text x="804" y="739" font-size="12" fill="#cdd6f4">#1851 stacked: link and rebase lay…</text>
 <rect x="952" y="744" width="40" height="16" rx="8" fill="#1e1e2e" stroke="#f38ba8" stroke-width="1.2"/>
 <text x="958" y="756" font-size="10.5" fill="#f38ba8" font-weight="700">CI fail</text>
 <text x="804" y="756" font-size="10.5" fill="#a6adc8">trivial · claude/haiku · r2</text>
 <rect x="1020" y="700" width="212" height="68" rx="9" fill="#313244" stroke="#89b4fa" stroke-width="4"/>
-<circle cx="1037" cy="716" r="5" fill="#94e2d5"/>
-<text x="1049" y="721" font-size="14.5" fill="#94e2d5" font-weight="700">sable</text>
+<circle cx="1037" cy="716" r="5" fill="#ffc8dd"/>
+<text x="1049" y="721" font-size="14.5" fill="#ffc8dd" font-weight="700">sable</text>
 <text x="1220" y="721" font-size="11" fill="#89b4fa" text-anchor="end">PR open</text>
 <text x="1032" y="739" font-size="12" fill="#cdd6f4">#1854 local lane: slot pinning probe</text>
 <rect x="1173" y="744" width="47" height="16" rx="8" fill="#1e1e2e" stroke="#a6e3a1" stroke-width="1.2"/>
@@ -250,8 +250,8 @@
 <animate attributeName="opacity" values="0.85;0.15;0.85" dur="1.8s" repeatCount="indefinite"/>
 </rect>
 <rect x="792" y="812" width="212" height="68" rx="9" fill="#313244" stroke="#a6e3a1" stroke-width="3"/>
-<circle cx="809" cy="828" r="5" fill="#89dceb"/>
-<text x="821" y="833" font-size="14.5" fill="#89dceb" font-weight="700">linen</text>
+<circle cx="809" cy="828" r="5" fill="#d0f4de"/>
+<text x="821" y="833" font-size="14.5" fill="#d0f4de" font-weight="700">linen</text>
 <text x="992" y="833" font-size="11" fill="#a6e3a1" text-anchor="end">working</text>
 <text x="804" y="851" font-size="12" fill="#cdd6f4">#1857 retro: summarise batch cost</text>
 <text x="804" y="868" font-size="10.5" fill="#a6adc8">standard · pi/qwen3.6 · r1</text>

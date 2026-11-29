@@ -467,5 +467,9 @@ func render(dir string, s *Snapshot) (string, error) {
 	if !ok {
 		return "", fmt.Errorf("unknown direction %q (want tree|lanes|repos)", dir)
 	}
+	if len(s.Workers)+len(s.Holds)+len(s.Queued) == 0 {
+		var hdr, body canvas
+		return assemble(header(&hdr, s), &hdr, &body), nil
+	}
 	return f(s), nil
 }
