@@ -265,18 +265,6 @@ func TestScrub(t *testing.T) {
 	}
 }
 
-func TestSecretsOnlyKeepsPathsAndRedactsSecrets(t *testing.T) {
-	s := Scrubber{Paths: []PathRule{{Prefix: "/w/work", Placeholder: "$WORK"}}}
-	got, err := s.SecretsOnly().Scrub(json.RawMessage(`{"p":"/w/work/x sk-ant-api03-AAAA","token":"t"}`))
-	if err != nil {
-		t.Fatal(err)
-	}
-	assertSameJSON(t, got, `{"p":"/w/work/x [redacted]","token":"[redacted]"}`)
-	if len(s.Paths) != 1 {
-		t.Fatal("SecretsOnly mutated the receiver")
-	}
-}
-
 func TestPathRuleTrailingSlashMatches(t *testing.T) {
 	s := Scrubber{Paths: []PathRule{{Prefix: "/home/u/wt/", Placeholder: "$WORK"}}}
 	got, err := s.Scrub(json.RawMessage(`{"p":"/home/u/wt/x","q":"/home/u/wt"}`))

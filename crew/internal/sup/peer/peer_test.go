@@ -27,17 +27,19 @@ func (p *fakePin) Alive() bool  { return p.alive }
 func (p *fakePin) Close() error { p.closed = true; return nil }
 
 type fakeSource struct {
-	pid, uid int
-	pin      Pin
-	credErr  error
-	pgid     int
-	tty      bool
-	ttyErr   error
+	pid, uid    int
+	pin         Pin
+	pinOptional bool // like darwin, which has no pidfd
+	credErr     error
+	pgid        int
+	tty         bool
+	ttyErr      error
 }
 
 func (s fakeSource) Creds(*net.UnixConn) (int, int, Pin, error) {
 	return s.pid, s.uid, s.pin, s.credErr
 }
+func (s fakeSource) RequiresPin() bool            { return !s.pinOptional }
 func (s fakeSource) PGID(int) (int, error)        { return s.pgid, nil }
 func (s fakeSource) HasTTY(int) (bool, error)     { return s.tty, s.ttyErr }
 func live() (*fakePin, fakeSource)                { p := &fakePin{alive: true}; return p, src(p) }
@@ -106,7 +108,11 @@ func TestPlaceOtherUID(t *testing.T) {
 
 func TestPlaceCredsError(t *testing.T) {
 	s := fakeSource{credErr: errors.New("boom")}
-	wantErr(t, Place(table(nil), s, nil, self, childGrp, false), "credentials")
+	got := Place(table(nil), s, nil, self, childGrp, false)
+	wantErr(t, got, "credentials")
+	if !errors.Is(got.Err, ErrUID) {
+		t.Fatalf("Err = %v, want ErrUID: an unread uid is refused for every verb", got.Err)
+	}
 }
 
 func TestPlaceDescendantViaChain(t *testing.T) {
@@ -200,6 +206,16 @@ func TestPlacePin(t *testing.T) {
 			t.Fatalf("%s pin on a non-decision verb: Err = %v, want nil", name, got.Err)
 		}
 	}
+}
+
+func TestPlaceNoPinWhereNoneRequired(t *testing.T) {
+	s := src(nil)
+	s.pinOptional = true
+	if got := Place(table(map[int]int{peerPID: 1}), s, nil, self, childGrp, true); got.Err != nil {
+		t.Fatalf("decision verb without a pin on a source that has none: Err = %v, want placed", got.Err)
+	}
+	s.pin = &fakePin{}
+	wantErr(t, Place(table(map[int]int{peerPID: 1}), s, nil, self, childGrp, true), "peer exited")
 }
 
 func TestPlaceTTYErrorReadsNone(t *testing.T) {

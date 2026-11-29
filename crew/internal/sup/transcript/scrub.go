@@ -23,9 +23,6 @@ type Scrubber struct {
 	Paths []PathRule
 }
 
-// SecretsOnly returns a Scrubber that redacts secrets and identity but rewrites no paths.
-func (*Scrubber) SecretsOnly() *Scrubber { return &Scrubber{} }
-
 // PathRule maps an absolute directory prefix to the placeholder written in its place.
 type PathRule struct {
 	Prefix      string

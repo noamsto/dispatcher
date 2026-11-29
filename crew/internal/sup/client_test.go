@@ -257,10 +257,14 @@ func TestClientCallStampsVersion(t *testing.T) {
 
 func TestRunVerbStatusPrintsReply(t *testing.T) {
 	f := newClientFixture(t, func(Request) Reply {
-		return Reply{OK: true, State: "idle", Engine: "claude", Pending: []Pending{{Req: "r1", Class: "permission", Tool: "Bash", AgeS: 3}}}
+		return Reply{
+			OK: true, State: "idle", Engine: "claude", JournalDropped: 2, JournalError: "journal: disk full",
+			Pending: []Pending{{Req: "r1", Class: "permission", Tool: "Bash", AgeS: 3}},
+		}
 	})
 	code, stdout, _ := f.verb(t, VerbRequest{Verb: "status"}, VerbOptions{})
-	if code != 0 || !strings.Contains(stdout, "state: idle") || !strings.Contains(stdout, "pending: r1 permission Bash") {
+	if code != 0 || !strings.Contains(stdout, "state: idle") || !strings.Contains(stdout, "pending: r1 permission Bash") ||
+		!strings.Contains(stdout, "journal_dropped: 2\n") || !strings.Contains(stdout, "journal_error: journal: disk full\n") {
 		t.Fatalf("code %d stdout %q", code, stdout)
 	}
 }

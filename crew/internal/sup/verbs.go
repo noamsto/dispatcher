@@ -31,14 +31,23 @@ func decisionVerb(verb string) bool {
 	return verb == "resume" || verb == "respond"
 }
 
-// handle places the peer, refuses another uid for every verb, then runs the verb.
+// handle places the peer, refuses another uid for every verb, then runs the
+// verb; a decision verb's refusal here is journaled with its peer too.
 func (s *server) handle(c *net.UnixConn, req Request) Reply {
 	p := peer.Place(s.cfg.Proc, s.cfg.Peers, c, s.self, s.childPGID(), decisionVerb(req.Verb))
+	refuse := func(msg string) Reply {
+		if decisionVerb(req.Verb) {
+			f := peerFields(p, req.Verb)
+			f["error"] = msg
+			_ = s.journal.Row("refused", s.sessionID(), req.Req, f)
+		}
+		return refused(msg)
+	}
 	if errors.Is(p.Err, peer.ErrUID) {
-		return refused("peer refused: uid")
+		return refuse("peer refused: uid")
 	}
 	if req.V != ProtocolV {
-		return refused("unsupported protocol version")
+		return refuse("unsupported protocol version")
 	}
 	switch req.Verb {
 	case "status":
@@ -70,9 +79,13 @@ func (s *server) status() Reply {
 	s.mu.Unlock()
 	rep := Reply{
 		OK: true, State: state, Turn: string(liveness.StatusIdle), Engine: s.cfg.Engine,
-		SessionID:   s.sessionID(),
-		Work:        scrubText(s.workScrub, s.cfg.Opts.Work),
-		JournalAgeS: int(s.journal.NewestAge().Seconds()),
+		SessionID:      s.sessionID(),
+		Work:           scrubText(s.workScrub, s.cfg.Opts.Work),
+		JournalAgeS:    int(s.journal.NewestAge().Seconds()),
+		JournalDropped: s.journal.Dropped(),
+	}
+	if err := s.journal.Err(); err != nil {
+		rep.JournalError = scrubText(s.scrub, err.Error())
 	}
 	if run == nil {
 		return rep
@@ -194,14 +207,13 @@ func (s *server) waitTurnEnd(run *Run, mark int, timeout time.Duration, idleOK b
 	}
 	for {
 		done := closed(run.Done())
-		if n := run.Mark(); n > mark {
-			for _, ev := range run.Events()[mark:n] {
-				if ev.Kind == event.KindTurnEnd {
-					return ev, nil
-				}
+		evs := run.EventsSince(mark)
+		for _, ev := range evs {
+			if ev.Kind == event.KindTurnEnd {
+				return ev, nil
 			}
-			mark = n
 		}
+		mark += len(evs)
 		if done {
 			return event.Event{}, ErrExited
 		}
@@ -378,14 +390,14 @@ func digest(r *event.Request) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// show reports a held request in full, secrets scrubbed but paths kept, so a
-// human judges what an allow would approve.
+// show reports a held request in full, only secret token spans redacted, so a
+// human judges exactly what the digest binds an allow to.
 func (s *server) show(req Request) Reply {
 	e, ok := s.current().Lookup(req.Req)
 	if !ok {
 		return refused("unknown request")
 	}
-	in, err := s.scrub.SecretsOnly().Scrub(e.Req.Input)
+	in, err := s.scrub.RedactTokens(e.Req.Input)
 	if err != nil {
 		return refused("show: " + err.Error())
 	}
@@ -427,6 +439,12 @@ func (s *server) respond(req Request, p peer.Placement) Reply {
 	}
 	if p.Descendant || p.Err != nil {
 		return refuse("peer refused")
+	}
+	s.mu.Lock()
+	stopping := s.stopping
+	s.mu.Unlock()
+	if stopping {
+		return refuse("respond: supervisor stopping")
 	}
 	run := s.current()
 	e, known := run.Lookup(req.Req)

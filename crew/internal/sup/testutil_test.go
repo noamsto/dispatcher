@@ -2,6 +2,7 @@ package sup
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"sync"
@@ -13,8 +14,8 @@ import (
 
 // fakeEngine answers each Send with TurnStart, then by message: "ask" raises a
 // permission request (r1, r2, ...) and holds the turn until Respond, "weird"
-// raises an unknown_request, "hold" stays open; anything else emits Text
-// "echo:<msg>" and TurnEnd.
+// raises an unknown_request, "hold" stays open, "log" logs a stderr frame;
+// anything else emits Text "echo:<msg>" and TurnEnd.
 type fakeEngine struct {
 	opts   event.Options
 	events chan event.Event
@@ -79,6 +80,12 @@ func (f *fakeEngine) Send(text string) error {
 			Detail: event.Detail{Kind: "bash", Command: "touch x"},
 			Input:  []byte(`{"command":"touch x"}`),
 		}})
+	case "log":
+		// Logged under f.mu, as adapters log frames under their own locks.
+		if f.opts.Frames != nil {
+			f.opts.Frames.Log("stderr", json.RawMessage(`"boom on stderr"`))
+		}
+		f.emitLocked(event.Event{Kind: event.KindTurnEnd})
 	case "weird":
 		f.emitLocked(event.Event{Kind: event.KindUnknownRequest, Text: "hook_callback"})
 		f.emitLocked(event.Event{Kind: event.KindTurnEnd})

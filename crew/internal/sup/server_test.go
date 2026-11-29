@@ -15,6 +15,8 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -92,18 +94,24 @@ func (p testPin) Close() error { return nil }
 // testSource is the peer every test connection presents: pid testPeerPID,
 // our uid, a live pin, its own process group.
 type testSource struct {
-	mu   sync.Mutex
-	uid  int
-	pgid int
-	dead bool
-	tty  bool
+	mu      sync.Mutex
+	uid     int
+	pgid    int
+	dead    bool
+	tty     bool
+	credErr error
 }
 
 func (s *testSource) Creds(*net.UnixConn) (int, int, peer.Pin, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.credErr != nil {
+		return 0, 0, nil, s.credErr
+	}
 	return testPeerPID, s.uid, testPin{alive: !s.dead}, nil
 }
+
+func (s *testSource) RequiresPin() bool { return true }
 
 func (s *testSource) PGID(int) (int, error) {
 	s.mu.Lock()
@@ -387,6 +395,18 @@ func (h *supHarness) session(t *testing.T) Session {
 	return s
 }
 
+const forkedID = "0f0e0d0c-0b0a-4908-8706-050403020100"
+
+// fork has engine i report id in an init, as an adapter does when the child
+// forks its session, and waits until status names it.
+func (h *supHarness) fork(t *testing.T, i int, id string) {
+	t.Helper()
+	f := h.fake(i)
+	f.setSession(id)
+	f.emit(event.Event{Kind: event.KindInit, SessionID: id})
+	eventually(t, "session "+id, func() bool { return h.call(t, Request{Verb: "status"}).SessionID == id })
+}
+
 func wantPerm(t *testing.T, path string, perm os.FileMode) os.FileInfo {
 	t.Helper()
 	fi, err := os.Lstat(path)
@@ -663,15 +683,53 @@ func TestVerbVersionAndUnknown(t *testing.T) {
 	h := startHarness(t, nil)
 	h.refusedWith(t, Request{V: 2, Verb: "status"}, "unsupported protocol version")
 	h.refusedWith(t, Request{Verb: "bogus"}, `unknown verb "bogus"`)
+	if rows := h.rows(t, "refused"); len(rows) != 0 {
+		t.Fatalf("non-decision refusals journaled %v", rows)
+	}
+	h.refusedWith(t, Request{V: 2, Verb: "respond", Req: "deadbeef"}, "unsupported protocol version")
+	rows := h.rows(t, "refused")
+	if len(rows) != 1 || rows[0]["verb"] != "respond" || rows[0]["req"] != "deadbeef" ||
+		rows[0]["error"] != "unsupported protocol version" || rows[0]["peer_pid"] != float64(testPeerPID) {
+		t.Fatalf("refused rows = %v", rows)
+	}
+}
+
+// wantUIDRefusedRows checks one refused row per decision verb, naming the uid.
+func (h *supHarness) wantUIDRefusedRows(t *testing.T, verbs ...string) {
+	t.Helper()
+	rows := h.rows(t, "refused")
+	if len(rows) != len(verbs) {
+		t.Fatalf("refused rows = %v, want one per decision verb %v", rows, verbs)
+	}
+	for i, verb := range verbs {
+		if rows[i]["verb"] != verb || rows[i]["error"] != "peer refused: uid" ||
+			!strings.HasPrefix(rows[i]["check"].(string), "refused: ") || !strings.Contains(rows[i]["check"].(string), "uid") {
+			t.Fatalf("refused row %d = %v, want %s refused for its uid", i, rows[i], verb)
+		}
+	}
 }
 
 func TestVerbOtherUIDRefused(t *testing.T) {
 	h := startHarness(t, nil)
 	h.src.set(func(s *testSource) { s.uid = os.Getuid() + 1 })
-	for _, verb := range []string{"status", "send", "interrupt", "pause", "resume", "stop", "bogus"} {
+	for _, verb := range []string{"status", "send", "interrupt", "pause", "resume", "respond", "stop", "bogus"} {
 		h.refusedWith(t, Request{Verb: verb, Text: "x"}, "peer refused: uid")
 	}
+	h.wantUIDRefusedRows(t, "resume", "respond")
 	h.src.set(func(s *testSource) { s.uid = os.Getuid() })
+	if rep := h.ok(t, Request{Verb: "status"}); rep.State != stateRunning {
+		t.Fatalf("state after refusals = %q", rep.State)
+	}
+}
+
+func TestVerbCredentialsErrorRefused(t *testing.T) {
+	h := startHarness(t, nil)
+	h.src.set(func(s *testSource) { s.credErr = errors.New("getsockopt broke") })
+	for _, verb := range []string{"status", "send", "show", "resume", "respond", "stop"} {
+		h.refusedWith(t, Request{Verb: verb, Text: "x"}, "peer refused: uid")
+	}
+	h.wantUIDRefusedRows(t, "resume", "respond")
+	h.src.set(func(s *testSource) { s.credErr = nil })
 	if rep := h.ok(t, Request{Verb: "status"}); rep.State != stateRunning {
 		t.Fatalf("state after refusals = %q", rep.State)
 	}
@@ -770,16 +828,16 @@ func TestPauseResume(t *testing.T) {
 	h := startHarness(t, func(c *Config) { c.Policy = escalateAll })
 	h.ok(t, Request{Verb: "send", Text: "ask"})
 	eventually(t, "pending", func() bool { return len(h.call(t, Request{Verb: "status"}).Pending) == 1 })
-	h.fake(0).setSession("forked-2")
+	h.fork(t, 0, forkedID)
 
 	rep := h.ok(t, Request{Verb: "pause"})
-	if rep.State != statePaused || rep.SessionID != "forked-2" || rep.Token != "" {
+	if rep.State != statePaused || rep.SessionID != forkedID || rep.Token != "" {
 		t.Fatalf("pause = %+v", rep)
 	}
 	if rows := h.rows(t, "expired"); len(rows) != 1 || rows[0]["reason"] != ReasonPaused {
 		t.Fatalf("expired rows = %v", rows)
 	}
-	if s := h.session(t); s.SessionID != "forked-2" || s.LaunchSessionID != "sess-1" {
+	if s := h.session(t); s.SessionID != forkedID || s.LaunchSessionID != "sess-1" {
 		t.Fatalf("session.json = %+v", s)
 	}
 	wantFree(t, filepath.Join(h.dir, SessionLockFile))
@@ -795,11 +853,11 @@ func TestPauseResume(t *testing.T) {
 	}
 
 	rep = h.ok(t, Request{Verb: "resume"})
-	if rep.State != stateRunning || rep.SessionID != "forked-2" {
+	if rep.State != stateRunning || rep.SessionID != forkedID {
 		t.Fatalf("resume = %+v", rep)
 	}
 	o := h.opt(1)
-	if !o.Resume || o.SessionID != "forked-2" || len(o.Inherit) != 1 {
+	if !o.Resume || o.SessionID != forkedID || len(o.Inherit) != 1 {
 		t.Fatalf("resume options = %+v", o)
 	}
 	if rep := h.ok(t, Request{Verb: "send", Text: "two", Wait: true}); rep.Text != "echo:two" {
@@ -902,5 +960,143 @@ func TestStopDrainWaitsForTurnEnd(t *testing.T) {
 	}
 	if err := h.wait(t); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// TestChildSessionIDMustBeUUID: the child's init id becomes --resume and
+// session.json, so an id that is not a UUID is kept out of both.
+func TestChildSessionIDMustBeUUID(t *testing.T) {
+	h := startHarness(t, nil)
+	const bad = "--permission-mode=x"
+	f := h.fake(0)
+	f.setSession(bad)
+	f.emit(event.Event{Kind: event.KindInit, SessionID: bad})
+	eventually(t, "rejection row", func() bool { return len(h.rows(t, "error")) == 1 })
+	if rows := h.rows(t, "error"); !strings.Contains(rows[0]["text"].(string), "not a UUID") {
+		t.Fatalf("error rows = %v", rows)
+	}
+	if s := h.session(t); s.SessionID != "sess-1" {
+		t.Fatalf("session.json session = %q, want the last good id", s.SessionID)
+	}
+	if rep := h.ok(t, Request{Verb: "pause"}); rep.SessionID != "sess-1" {
+		t.Fatalf("pause = %+v", rep)
+	}
+	h.ok(t, Request{Verb: "resume"})
+	if o := h.opt(1); o.SessionID != "sess-1" {
+		t.Fatalf("resumed on %q, want sess-1", o.SessionID)
+	}
+	h.fork(t, 1, forkedID)
+	if s := h.session(t); s.SessionID != forkedID {
+		t.Fatalf("session.json session = %q after a valid fork", s.SessionID)
+	}
+}
+
+func TestStopRowErrorOnFailedCleanTeardown(t *testing.T) {
+	h := startHarness(t, nil)
+	// A non-empty dir where sup.json was: removing it fails after the child stopped.
+	sj := filepath.Join(h.dir, SupFile)
+	if err := os.Remove(sj); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(sj, "pin"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	h.refusedWith(t, Request{Verb: "stop"}, "stop: ")
+	if err := h.wait(t); err == nil {
+		t.Fatal("Serve = nil after a failed removal")
+	}
+	stop := h.rows(t, "stop")
+	if len(stop) != 1 || stop[0]["clean"] != true {
+		t.Fatalf("stop rows = %v, want one clean stop", stop)
+	}
+	if e, _ := stop[0]["error"].(string); !strings.Contains(e, "$SUP/"+SupFile) {
+		t.Fatalf("stop row error = %q, want the failed removal", e)
+	}
+}
+
+// flakyListener fails its first accept, like EMFILE under fd pressure.
+type flakyListener struct {
+	*net.UnixListener
+	failed atomic.Bool
+}
+
+func (l *flakyListener) AcceptUnix() (*net.UnixConn, error) {
+	if !l.failed.Swap(true) {
+		return nil, &net.OpError{Op: "accept", Net: "unix", Err: syscall.EMFILE}
+	}
+	return l.UnixListener.AcceptUnix()
+}
+
+func TestAcceptRetriesAfterError(t *testing.T) {
+	h := startHarness(t, func(c *Config) {
+		c.wrapListener = func(ln *net.UnixListener) listener { return &flakyListener{UnixListener: ln} }
+	})
+	h.ok(t, Request{Verb: "status"})
+	rows := h.rows(t, "error")
+	if len(rows) != 1 || !strings.Contains(rows[0]["text"].(string), "accept: ") {
+		t.Fatalf("error rows = %v, want the failed accept", rows)
+	}
+}
+
+func TestEngineFramesJournaled(t *testing.T) {
+	h := startHarness(t, nil)
+	h.ok(t, Request{Verb: "send", Text: "log", Wait: true})
+	rows := h.rows(t, "child_log")
+	if len(rows) != 1 || rows[0]["dir"] != "stderr" || rows[0]["text"] != "boom on stderr" || rows[0]["session"] != "sess-1" {
+		t.Fatalf("child_log rows = %v", rows)
+	}
+}
+
+func TestJournalHealthReported(t *testing.T) {
+	h := newHarness(t, func(c *Config) { c.JournalCap = 1 })
+	if err := PrepareDir(h.dir); err != nil {
+		t.Fatal(err)
+	}
+	// Every row past the first rotates, and a non-empty dir blocks the rename.
+	if err := os.MkdirAll(filepath.Join(h.dir, JournalPrevFile, "pin"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	h.start(t)
+	eventually(t, "a failed rotation", func() bool { return h.call(t, Request{Verb: "status"}).JournalError != "" })
+	if rep := h.ok(t, Request{Verb: "status"}); !strings.Contains(rep.JournalError, JournalPrevFile) || rep.JournalDropped != 0 {
+		t.Fatalf("status journal health = %q dropped %d", rep.JournalError, rep.JournalDropped)
+	}
+	h.ok(t, Request{Verb: "stop"})
+	if err := h.wait(t); err != nil {
+		t.Fatal(err)
+	}
+	stop := h.rows(t, "stop")
+	if e, _ := stop[0]["journal_error"].(string); len(stop) != 1 || !strings.Contains(e, JournalPrevFile) {
+		t.Fatalf("stop rows = %v, want the journal error", stop)
+	}
+}
+
+// TestReaperSkipsChildrenTheSupervisorWaitsOn: the reaper may wait only on
+// adopted orphans, never on a child os/exec waits on itself.
+func TestReaperSkipsChildrenTheSupervisorWaitsOn(t *testing.T) {
+	spawn := func(ownGroup bool) int {
+		cmd := exec.Command(os.Args[0], "-test.run=^$")
+		cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: ownGroup}
+		if err := cmd.Start(); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = cmd.Wait() })
+		return cmd.Process.Pid
+	}
+	sameGroup, otherGroup, engine := spawn(false), spawn(true), spawn(true)
+	s := &server{}
+	if !s.waitsOn(sameGroup) {
+		t.Error("a child in the supervisor's own group is reapable")
+	}
+	if s.waitsOn(otherGroup) {
+		t.Error("an orphan-like child in another group is skipped")
+	}
+	s.run = &Run{Engine: &tap{Engine: &fakeEngine{pid: engine}}}
+	if !s.waitsOn(engine) {
+		t.Error("the engine child is reapable")
+	}
+	s.launching = true
+	if !s.waitsOn(otherGroup) {
+		t.Error("a child is reapable while a launch has not recorded its pid")
 	}
 }

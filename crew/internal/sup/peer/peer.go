@@ -38,6 +38,7 @@ type Source interface {
 	Creds(c *net.UnixConn) (pid, uid int, pin Pin, err error) // pin nil when the OS has none
 	PGID(pid int) (int, error)
 	HasTTY(pid int) (bool, error)
+	RequiresPin() bool // false where the OS has no pin, so a nil pin is expected
 }
 
 // Pin holds the peer process itself, so a recycled pid cannot stand in for it.
@@ -52,8 +53,8 @@ type OS struct{}
 var _ Source = OS{}
 
 // Place reads c's peer and walks its ancestry. Pin checks apply only to a
-// decisionVerb; a pin, when the Source returns one, is closed before Place
-// returns.
+// decisionVerb, and a missing pin only where the Source requires one; a pin,
+// when the Source returns one, is closed before Place returns.
 func Place(t proc.Table, src Source, c *net.UnixConn, self, childPGID int, decisionVerb bool) Placement {
 	pid, uid, pin, err := src.Creds(c)
 	if pin != nil {
@@ -61,7 +62,8 @@ func Place(t proc.Table, src Source, c *net.UnixConn, self, childPGID int, decis
 	}
 	p := Placement{UID: uid, PID: pid}
 	if err != nil {
-		p.Err = fmt.Errorf("credentials: %w", err)
+		// An unread uid is refused like another uid: for every verb.
+		p.Err = fmt.Errorf("credentials: %w: %w", ErrUID, err)
 		return p
 	}
 	if uid != os.Getuid() {
@@ -100,11 +102,10 @@ func Place(t proc.Table, src Source, c *net.UnixConn, self, childPGID int, decis
 	if !decisionVerb {
 		return p
 	}
-	if pin == nil {
+	switch {
+	case pin == nil && src.RequiresPin():
 		p.Err = errors.New("no pidfd")
-		return p
-	}
-	if !pin.Alive() {
+	case pin != nil && !pin.Alive():
 		p.Err = errors.New("peer exited")
 	}
 	return p

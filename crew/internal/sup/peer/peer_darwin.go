@@ -34,6 +34,9 @@ func (OS) Creds(c *net.UnixConn) (pid, uid int, pin Pin, err error) {
 	return pid, int(cred.Uid), nil, nil
 }
 
+// RequiresPin is false: darwin has no pidfd, and the start-token check stands in.
+func (OS) RequiresPin() bool { return false }
+
 func (OS) PGID(pid int) (int, error) { return unix.Getpgid(pid) }
 
 // HasTTY is `ps -o tty= -p <pid>` naming a terminal; "??" or empty is none.

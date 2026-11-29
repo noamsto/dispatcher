@@ -43,6 +43,9 @@ func (OS) Creds(c *net.UnixConn) (pid, uid int, pin Pin, err error) {
 	return int(cred.Pid), int(cred.Uid), pin, nil
 }
 
+// RequiresPin: linux has pidfds, so a peer without one is refused decision verbs.
+func (OS) RequiresPin() bool { return true }
+
 type pidfdPin int
 
 func (p pidfdPin) Alive() bool  { return unix.PidfdSendSignal(int(p), 0, nil, 0) == nil }

@@ -319,6 +319,10 @@ func printReply(w io.Writer, verb string, r Reply) {
 		if r.JournalAgeS > 0 {
 			say(w, "journal_age_s: %d\n", r.JournalAgeS)
 		}
+		if r.JournalDropped > 0 {
+			say(w, "journal_dropped: %d\n", r.JournalDropped)
+		}
+		field("journal_error", r.JournalError)
 		for _, p := range r.Pending {
 			say(w, "pending: %s %s %s age=%ds %s\n", p.Req, p.Class, p.Tool, p.AgeS, p.Summary)
 		}
