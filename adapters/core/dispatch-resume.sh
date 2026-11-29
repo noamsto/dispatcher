@@ -703,7 +703,15 @@ else
   fi
 fi
 if [ -z "$rearm_roles" ]; then
-  DISPATCH_CHROME_SELF="$_crew_dir_real"$'\x1f'"$branch" DISPATCH_CLASS_SIGIL="$model_sigil" DISPATCH_PRECHECK=1 dispatch "$tier" "$model" "${precheck[@]}" "resume precheck" || exit 1
+  trial_hdr="$(sed -n 's/^trial: //p' "$task_doc" | head -1)"
+  trial_env=""
+  if [ -n "$trial_hdr" ]; then
+    trial_env="$(jq -ec --arg b "$branch" '. + {branch: $b}' <<<"$trial_hdr")" || {
+      echo "dispatch resume: the trial: header in WORKER_TASK.md is not JSON — fix or remove it" >&2
+      exit 1
+    }
+  fi
+  env ${trial_env:+DISPATCH_TRIAL="$trial_env"} DISPATCH_CHROME_SELF="$_crew_dir_real"$'\x1f'"$branch" DISPATCH_CLASS_SIGIL="$model_sigil" DISPATCH_PRECHECK=1 dispatch "$tier" "$model" "${precheck[@]}" "resume precheck" || exit 1
 fi
 
 # _args_have <argv line> <token>... — true when every token appears in the line

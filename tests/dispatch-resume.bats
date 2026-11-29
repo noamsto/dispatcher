@@ -43,6 +43,7 @@ EOF
 printf '%s\n' "$*" >>"$STUB_LOG"
 [ -z "${DISPATCH_CHROME_SELF:-}" ] || printf 'DISPATCH_CHROME_SELF=%s\n' "$DISPATCH_CHROME_SELF" >>"$STUB_LOG"
 [ -z "${DISPATCH_CLASS_SIGIL:-}" ] || printf 'DISPATCH_CLASS_SIGIL=%s\n' "$DISPATCH_CLASS_SIGIL" >>"$STUB_LOG"
+[ -z "${DISPATCH_TRIAL:-}" ] || printf 'DISPATCH_TRIAL=%s\n' "$DISPATCH_TRIAL" >>"$STUB_LOG"
 [ -n "${DISPATCH_PRECHECK:-}" ] || exit 0
 [ -z "${CREW_WORKER_ID:-}" ] || printf 'PRECHECK_CREW_WORKER_ID=%s\n' "$CREW_WORKER_ID" >>"$STUB_LOG"
 [ -z "${STUB_PRECHECK_FAIL:-}" ] || {
@@ -1182,6 +1183,60 @@ EOF
   [[ "$output" == *"ultra is codex-only"* ]]
   run grep -c send-keys "$STUB_LOG"
   [ "$status" -ne 0 ]
+}
+
+@test "resume carries the trial header to the precheck with the branch" {
+  setup_worker_wt
+  stub_tmux_with_pane_at_wt '@4' '%8' iris
+  sed -i '/^engine: /a trial: {"id":"t-1","token":"r-abc","arm":"cheap","draw":"0.41723"}' "$WT/WORKER_TASK.md"
+  cd "$WT"
+  run run_resume
+  [ "$status" -eq 0 ]
+  trial="$(sed -n 's/^DISPATCH_TRIAL=//p' "$STUB_LOG")"
+  [ "$(jq -r .token <<<"$trial")" = r-abc ]
+  [ "$(jq -r .branch <<<"$trial")" = "$(git branch --show-current)" ]
+}
+
+@test "resume without a trial header passes no DISPATCH_TRIAL" {
+  setup_worker_wt
+  stub_tmux_with_pane_at_wt '@4' '%8' iris
+  cd "$WT"
+  run run_resume
+  [ "$status" -eq 0 ]
+  grep -q 'resume precheck' "$STUB_LOG"
+  run ! grep -q '^DISPATCH_TRIAL=' "$STUB_LOG"
+}
+
+@test "resume refuses a trial header that is not JSON" {
+  setup_worker_wt
+  stub_tmux_with_pane_at_wt '@4' '%8' iris
+  sed -i '/^engine: /a trial: not-json' "$WT/WORKER_TASK.md"
+  cd "$WT"
+  run run_resume
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"the trial: header in WORKER_TASK.md is not JSON"* ]]
+  run ! grep -q 'resume precheck' "$STUB_LOG"
+}
+
+@test "resume refuses --model @auto" {
+  setup_worker_wt
+  stub_tmux_with_pane_at_wt '@4' '%8' iris
+  cd "$WT"
+  run run_resume --model @auto
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"@auto resolves only as dispatch's positional model"* ]]
+  run ! grep -q 'resume precheck' "$STUB_LOG"
+}
+
+@test "resume keeps the trial: header line" {
+  setup_worker_wt
+  stub_tmux_with_pane_at_wt '@4' '%8' iris
+  line='trial: {"id":"t-1","token":"r-abc","arm":"cheap","draw":"0.41723"}'
+  sed -i "/^engine: /a $line" "$WT/WORKER_TASK.md"
+  cd "$WT"
+  run run_resume
+  [ "$status" -eq 0 ]
+  grep -qxF "$line" "$WT/WORKER_TASK.md"
 }
 
 @test "refuses an mcp profile on a non-claude engine" {
