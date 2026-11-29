@@ -257,3 +257,62 @@ func TestReportSplitsCodeModeRunsIntoTheirOwnGroup(t *testing.T) {
 		t.Errorf("want an ordinary group, an opus+cm group, then an opus+cm? group, got %q in:\n%s", rows, got)
 	}
 }
+
+// withCohort stamps a recorded cohort key on a row; an empty cohort leaves the
+// row as one swept before cohorts were recorded.
+func withCohort(row, cohort string) string {
+	if cohort == "" {
+		return row
+	}
+	return strings.Replace(row, "{", fmt.Sprintf(`{"cohort":%q,`, "claude/standard/"+cohort), 1)
+}
+
+func TestReportCohortGroupsByCohortAndBucketsMissingAsUnknown(t *testing.T) {
+	const full = "plan=provided,spec_clean=true,profile=none"
+	store := storeOf(
+		withCohort(mergedRow("acme/widgets", "c1", "claude", "haiku", "standard", "medium"), full),
+		withCohort(mergedRow("acme/widgets", "c2", "claude", "haiku", "standard", "medium"), full),
+		withCohort(mergedRow("acme/widgets", "c3", "claude", "haiku", "standard", "medium"), "plan=none,spec_clean=false,profile=none"),
+		mergedRow("acme/widgets", "c4", "claude", "haiku", "standard", "medium"),
+	)
+	out := reportOut(t, store, Request{Cohort: true})
+	header := strings.Fields(strings.Split(out, "\n")[0])
+	if strings.Join(header[:4], " ") != "engine model tier cohort" {
+		t.Errorf("header = %v", header)
+	}
+	for _, want := range []string{full, "plan=none,spec_clean=false,profile=none", "unknown"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("report lacks cohort %q:\n%s", want, out)
+		}
+	}
+	if got := strings.Fields(lineWithPrefix(t, out, "claude  haiku  standard  "+full))[4]; got != "2!" {
+		t.Errorf("full cohort n = %q, want 2!", got)
+	}
+	if got := strings.Fields(lineWithPrefix(t, out, "claude  haiku  standard  unknown"))[4]; got != "1!" {
+		t.Errorf("unknown cohort n = %q, want 1!", got)
+	}
+}
+
+func TestReportCohortJSONCarriesCohortKeyOnlyWhenAsked(t *testing.T) {
+	store := storeOf(
+		withCohort(mergedRow("acme/widgets", "c1", "claude", "haiku", "standard", "medium"), "plan=provided,spec_clean=true,profile=none"),
+		mergedRow("acme/widgets", "c2", "claude", "haiku", "standard", "medium"),
+	)
+	var with, without []map[string]any
+	if err := json.Unmarshal([]byte(reportOut(t, store, Request{JSON: true, Cohort: true})), &with); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal([]byte(reportOut(t, store, Request{JSON: true})), &without); err != nil {
+		t.Fatal(err)
+	}
+	got := map[any]bool{}
+	for _, g := range with {
+		got[g["cohort"]] = true
+	}
+	if len(with) != 2 || !got["plan=provided,spec_clean=true,profile=none"] || !got["unknown"] {
+		t.Errorf("--cohort groups = %v", with)
+	}
+	if _, has := without[0]["cohort"]; has || len(without) != 1 {
+		t.Errorf("plain groups = %v", without)
+	}
+}

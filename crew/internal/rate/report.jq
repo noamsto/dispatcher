@@ -1,10 +1,10 @@
 # The `rate --report` render fold from adapters/core/crew.sh (before the #890 Go
 # port), run through gojq by internal/jqrun. The slurped ratings array is `.` —
 # jqrun's input is the array itself, so the deduped store goes over as its
-# elements — and the three flags arrive as $want_json/$current_repo/$pooled,
+# elements — and the flags arrive as $want_json/$current_repo/$pooled/$cohort,
 # the arm's `--argjson`/`--arg` pair.
 #
-# Verbatim apart from the header: no jqrun patch is needed. The table branch
+# Verbatim apart from the header and the optional cohort level: no jqrun patch is needed. The table branch
 # already ended in a `join("\n")` and `--json` emits one value, so the program
 # produces exactly one value on every path (the retro/report precedent), and it
 # reads no `now`.
@@ -108,9 +108,17 @@
           | ([""] + [$ct_header_line] + $ct_body_lines + ["* = tier-typical effort rung"])
         end;
 
+      # The cohort key's feature part ("plan=provided,spec_clean=true,profile=none"),
+      # or "unknown" for a row recorded before cohorts or with no usable one.
+      def cohort_of:
+        if (.cohort | type) == "string" and ((.cohort | split("/") | length) >= 3)
+        then (.cohort | split("/") | .[2:] | join("/"))
+        else "unknown" end;
+      def with_cohort(a; c): if $cohort then (a | .[:3] + [c] + .[3:]) else a end;
+
       def stats:
         $recs
-        | group_by([.engine, .model, .tier, (.code_mode // false)])
+        | group_by([.engine, .model, .tier, (.code_mode // false)] + (if $cohort then [cohort_of] else [] end))
         | map(
             . as $g
             | ($g | nrows) as $n
@@ -119,6 +127,7 @@
                 engine: $g[0].engine,
                 model: ($g[0].code_mode // false | if . == true then "+cm" elif . == "unknown" then "+cm?" else "" end | $g[0].model + .),
                 tier: $g[0].tier,
+                cohort: ($g[0] | cohort_of),
                 n: agg($ncount; $ncount; $ncount),
                 inc: ($g | map(select(.outcome == "incomplete")) | length),
                 run: ($g | map(select(.outcome == "running")) | length),
@@ -183,15 +192,15 @@
                 )
               }
           )
-        | sort_by([.engine, .model, .tier]);
+        | sort_by([.engine, .model, .tier] + (if $cohort then [.cohort] else [] end));
 
-      ["engine","model","tier","n","inc","run","pend","pr%","merge%","ttpr","ttmerge","rework","high","rounds","blocked","ci1","notes","rev","cost"] as $headers
-      | [true,true,true,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false] as $left
-      | stats as $groups
+      with_cohort(["engine","model","tier","n","inc","run","pend","pr%","merge%","ttpr","ttmerge","rework","high","rounds","blocked","ci1","notes","rev","cost"]; "cohort") as $headers
+      | with_cohort([true,true,true,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false]; true) as $left
+      | (stats | map(if $cohort then . else del(.cohort) end)) as $groups
       | if $want_json then $groups
         else
           ($groups | map(
-              [
+              . as $g | [
                 .engine, .model, .tier,
                 render_agg(.n.k; .n.n; (.n.value|tostring)),
                 (.inc|tostring), (.run|tostring), (.pend|tostring),
@@ -207,7 +216,7 @@
                 render_agg(.notes.k; .notes.n; (.notes.value|fmt1)),
                 (.rev|tostring),
                 render_agg(.cost_hours.k; .cost_hours.n; (.cost_hours.value|fmt1))
-              ]
+              ] | with_cohort(.; $g.cohort)
             )) as $rows
           | ([$headers] + $rows) as $all
           | ($headers | length) as $ncols

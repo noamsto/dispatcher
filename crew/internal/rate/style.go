@@ -100,9 +100,13 @@ func styleReport(st style.Style, s string) string {
 	}
 
 	tierCol := col("tier")
+	cohortCol := col("cohort")
 	group := func(i int) string {
 		if tierCol < 0 {
 			return ""
+		}
+		if cohortCol >= 0 {
+			return body[i][tierCol].text + "/" + body[i][cohortCol].text
 		}
 		return body[i][tierCol].text
 	}
