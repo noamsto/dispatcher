@@ -100,7 +100,7 @@ func Check(in Input) string {
 		if iid == "" {
 			return refuse("a waived(dispatcher) item needs its acceptance id (e.g. AC3 waived(dispatcher)) so the dispatcher's waiver can name it.")
 		}
-		if in.Log != nil && waived(in.Log, in.Crew, in.From, iid) {
+		if in.Log != nil && Waived(in.Log, in.Crew, in.From, iid) {
 			continue
 		}
 		return refuse("waived(dispatcher) needs a dispatcher waiver on the bus: a crew reply to this session (" + in.From + ") that names the item ('" + iid + `') in a waive phrase, e.g. "waive ` + iid + `"; a negation ("will not waive") does not count (a reply sent to an earlier session does not carry over). Block and ask the dispatcher to waive the item; do not write the waiver yourself.`)
@@ -739,12 +739,12 @@ func items(d string) []item {
 // tostring grows a line up to 6x (DEL prints as \u007f).
 const maxBody = 1 << 20
 
-// waived is the arm's waiver jq program: a `msg` from dispatcher:<crew> to this
+// Waived is the arm's waiver jq program: a `msg` from dispatcher:<crew> to this
 // exact session whose body (ASCII-lowercased, split into clauses) has a clause
 // with a waive word, the id as a token, and no negation before a waive word.
 // An argument holding invalid UTF-8 never waives: jq repairs it, folding a
 // truncated sequence into one U+FFFD, and refusing is the fail-safe side.
-func waived(log []string, crew, from, id string) bool {
+func Waived(log []string, crew, from, id string) bool {
 	if !utf8.ValidString(crew) || !utf8.ValidString(from) || !utf8.ValidString(id) {
 		return false
 	}

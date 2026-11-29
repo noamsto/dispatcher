@@ -26,6 +26,7 @@ import (
 	"github.com/noamsto/dispatcher/crew/internal/marks"
 	"github.com/noamsto/dispatcher/crew/internal/policy"
 	"github.com/noamsto/dispatcher/crew/internal/reply"
+	"github.com/noamsto/dispatcher/crew/internal/rereview"
 	"github.com/noamsto/dispatcher/crew/internal/sender"
 	"github.com/noamsto/dispatcher/crew/internal/sessions"
 	"github.com/noamsto/dispatcher/crew/internal/unread"
@@ -511,6 +512,9 @@ func checkLedger(ctx context.Context, req Request, url string, lines []string, p
 	}
 	if msg := ledger.Check(in); msg != "" {
 		return nil, refuse("the ledger of %s no longer validates: %s", found.From, msg)
+	}
+	if msg := rereview.Check(lines, found.CrewID, found.From); msg != "" {
+		return nil, refuse("the re-review gate of %s no longer passes: %s", found.From, msg)
 	}
 	pass("ledger: %s validates", found.From)
 	return found, 0

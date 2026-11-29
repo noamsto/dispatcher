@@ -16,6 +16,7 @@ import (
 	"github.com/noamsto/dispatcher/crew/internal/jsonval"
 	"github.com/noamsto/dispatcher/crew/internal/ledger"
 	"github.com/noamsto/dispatcher/crew/internal/marks"
+	"github.com/noamsto/dispatcher/crew/internal/rereview"
 	"github.com/noamsto/dispatcher/crew/internal/spill"
 	"github.com/noamsto/dispatcher/crew/internal/unread"
 )
@@ -105,6 +106,9 @@ func (g gate) check(ctx context.Context) string {
 		case !posted:
 			return s.refusal
 		}
+	}
+	if text := rereview.Check(log.lines, g.crew, g.from); text != "" {
+		return fmt.Sprintf("crew: refusing %s for %s session %s — %s", g.state, doc.tier, g.from, text)
 	}
 	return ""
 }

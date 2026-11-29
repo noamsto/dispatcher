@@ -8,6 +8,7 @@ import (
 
 	"github.com/noamsto/dispatcher/crew/internal/jqrun"
 	"github.com/noamsto/dispatcher/crew/internal/ledger"
+	"github.com/noamsto/dispatcher/crew/internal/rereview"
 )
 
 // gateCase is one `crew status` call against a seeded bus. A non-empty ledger is
@@ -691,6 +692,21 @@ func TestLedgerSkippedForDoneReviewKindAndRole(t *testing.T) {
 	}
 }
 
+func rereviewCases() []gateCase {
+	refused := "crew: refusing pr_open for standard session " + worker + " — " + rereview.Refusal("c1") + "\n"
+	fixed := msgRow(worker, "review:c1", `{"seam":"review","review_mode":"full","review_high":1,"head":"aaa"}`)
+	again := msgRow(worker, "review:c1", `{"seam":"review","review_mode":"downgraded","rereview":true,"head":"bbb"}`)
+	waiver := msgRow("dispatcher:c1", worker, "waive re-review")
+	return []gateCase{
+		openRefuse("fixed HIGH with no re-review is refused", standardDoc, refused, fixed, deslopSeam),
+		openPass("re-review on a new head passes", standardDoc, fixed, again, deslopSeam),
+		openPass("dispatcher waiver passes", standardDoc, fixed, deslopSeam, waiver),
+		openPass("no fixes needs no re-review", standardDoc, reviewSeam, deslopSeam),
+		{name: "done is refused too", doc: standardDoc, rows: []string{fixed, deslopSeam}, state: "done", code: 1,
+			stderr: strings.Replace(refused, "pr_open", "done", 1)},
+	}
+}
+
 func TestGateCases(t *testing.T) {
 	groups := []struct {
 		name  string
@@ -700,6 +716,7 @@ func TestGateCases(t *testing.T) {
 		{"pi", piCases()},
 		{"deslop", deslopCases()},
 		{"plan", planCases()},
+		{"rereview", rereviewCases()},
 		{"ledger", ledgerCases()},
 		{"truth", ledgerTruthCases()},
 	}
