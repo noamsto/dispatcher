@@ -86,6 +86,8 @@ Overrides
   --ignore-budget         Spend past the quota stop and the machine fan-out cap (a human's decision)
   --fleet-hold ID         The fleet hold this dispatch takes (`crew hold add --fleet`); admission lets the queue's due hold through, then `crew hold release ID`
   --ignore-map            Skip the tier-map model refusals (a human's model call)
+  --reclaim REASON        Override a claim whose only evidence is empty origin feat/<N>-* branches
+                          (no commits beyond the default branch, no open PR, pushed >= 24h ago; deletes them)
   DISPATCH_SPEC=FILE      Task body to inline into WORKER_TASK.md
   DISPATCH_SKIP_SPEC_LINT=1  Dispatch despite `crew spec-lint` errors in DISPATCH_SPEC
   DISPATCH_IGNORE_RUNG=M  Lift the premium-rung refusal for model or effort M
@@ -468,13 +470,133 @@ _push_new_branch() {
   pushed_oid="$oid"
 }
 
-# Print one line naming the first sign that a `dispatched` claim on <issue> is
-# still live, or nothing when it is stale (#304). Always returns 0 and signals
-# only via stdout: the caller runs it under `set -e`, and every failure to look
-# is itself evidence — an unreachable origin or unreadable bus reads as live.
+# _bounded_out <file> <cmd…> — run <cmd> with stdout to <file>, bounded by wall
+# clock like the claim's ls-remote: a stalled gh or fetch must not hang the
+# claim gate. Returns the command's status, or 1 when killed.
+_bounded_out() {
+  local file="$1"
+  shift
+  "$@" >"$file" 2>/dev/null &
+  _wait_bounded "$!" "${DISPATCH_CLAIM_LS_REMOTE_TIMEOUT_S:-20}"
+}
+
+# _age_text <seconds> — a short human age. Days only from two days up, so the
+# default 86400 threshold reads as the 24h the usage text names.
+_age_text() {
+  local s="$1"
+  [ "$s" -ge 0 ] || s=0
+  if [ "$s" -ge 172800 ]; then
+    printf '%sd' "$((s / 86400))"
+  elif [ "$s" -ge 3600 ]; then
+    printf '%sh' "$((s / 3600))"
+  else
+    printf '%sm' "$((s / 60))"
+  fi
+}
+
+# _claim_default_tip — print `<default-branch> <oid>` from a fresh fetch of
+# origin's default branch, or return 1. Fetched, never read from a local ref:
+# workers share the refs and can rewrite refs/remotes/origin/* (#695), so the
+# oid comes from the fetch's own porcelain output as _wt_fetch_origin_branch
+# parses it.
+_claim_default_tip() {
+  local tmp name bound line flag new ref oid="" rc=0
+  local -a argv
+  bound="${DISPATCH_CLAIM_LS_REMOTE_TIMEOUT_S:-20}"
+  tmp="$(mktemp "${TMPDIR:-/tmp}/dispatch-claim.XXXXXX")" || return 1
+  _bounded_out "$tmp" gh repo view --json defaultBranchRef --jq .defaultBranchRef.name || rc=$?
+  name="$(cat "$tmp")"
+  if [ "$rc" -ne 0 ] || [ -z "$name" ] || [ "$name" = null ] || ! _wt_plain_branch_name "$name"; then
+    rm -f "$tmp"
+    return 1
+  fi
+  _wt_common_argv "${crew_dir%/crew}" argv
+  _bounded_out "$tmp" env GIT_TERMINAL_PROMPT=0 \
+    "${argv[@]}" -c http.lowSpeedLimit=1 -c "http.lowSpeedTime=$bound" \
+    fetch --porcelain -v --no-recurse-submodules origin "+refs/heads/$name:refs/remotes/origin/$name" || rc=$?
+  if [ "$rc" -ne 0 ]; then
+    rm -f "$tmp"
+    return 1
+  fi
+  while IFS= read -r line; do
+    flag=${line:0:1}
+    read -r _ new ref <<<"${line:2}"
+    [ "$ref" = "refs/remotes/origin/$name" ] || continue
+    case $flag in ' ' | + | '*' | = | t) oid=$new ;; esac
+  done <"$tmp"
+  rm -f "$tmp"
+  [ -n "$oid" ] || return 1
+  "${argv[@]}" cat-file -e "$oid^{commit}" 2>/dev/null || return 1
+  printf '%s %s\n' "$name" "$oid"
+}
+
+# _claim_origin_hit <default> <default-oid> <oid> <branch> — classify one origin
+# feat/<N>-* branch at <oid> as one line: `reclaimable <oid> <age_s> <default>
+# <branch>` when it holds no work (an ancestor of the default tip), has no open
+# PR and was last pushed at least DISPATCH_RECLAIM_MIN_AGE_S ago; otherwise
+# `origin branch <branch> (<why>)`. Every failure to look is a why, never
+# reclaimable.
+_claim_origin_hit() {
+  local def="$1" def_oid="$2" oid="$3" b="$4" why="" tmp="" rc=0 prs ts age min
+  local -a argv
+  _wt_common_argv "${crew_dir%/crew}" argv
+  if [ "$b" = "$def" ]; then
+    why="is the default branch"
+  elif [ -z "$def_oid" ]; then
+    why="could not compare with the default branch"
+  elif ! "${argv[@]}" cat-file -e "$oid^{commit}" 2>/dev/null; then
+    why="has commits not on $def"
+  else
+    "${argv[@]}" merge-base --is-ancestor "$oid" "$def_oid" 2>/dev/null || rc=$?
+    case "$rc" in
+    0) ;;
+    1) why="has commits not on $def" ;;
+    *) why="could not compare with $def" ;;
+    esac
+  fi
+  if [ -z "$why" ]; then
+    if ! tmp="$(mktemp "${TMPDIR:-/tmp}/dispatch-claim.XXXXXX")"; then
+      why="could not check for an open PR"
+    elif ! _bounded_out "$tmp" gh pr list --state open --head "$b" --json number ||
+      ! prs="$(jq -rs 'if length == 1 and (.[0] | type) == "array" then (.[0] | map(.number | tostring) | join(", #")) else error("not an array") end' "$tmp" 2>/dev/null)"; then
+      why="could not check for an open PR"
+    elif [ -n "$prs" ]; then
+      why="open PR #$prs"
+    fi
+  fi
+  if [ -z "$why" ]; then
+    min="${DISPATCH_RECLAIM_MIN_AGE_S:-86400}"
+    if ! [[ $min =~ ^[0-9]+$ ]]; then
+      why="DISPATCH_RECLAIM_MIN_AGE_S is not a whole number of seconds"
+    elif ! _bounded_out "$tmp" gh api "repos/{owner}/{repo}/activity?ref=refs/heads/$b&per_page=1" ||
+      ! ts="$(jq -rs '.[0][0].timestamp | fromdateiso8601 | floor' "$tmp" 2>/dev/null)" ||
+      ! [[ $ts =~ ^[0-9]+$ ]]; then
+      why="push age unknown"
+    else
+      min=$((10#$min))
+      age=$(($(date +%s) - 10#$ts))
+      [ "$age" -ge "$min" ] ||
+        why="empty, but last pushed $(_age_text "$age") ago (under $(_age_text "$min"): a worker elsewhere may not have pushed its first commit)"
+    fi
+  fi
+  [ -z "$tmp" ] || rm -f "$tmp"
+  if [ -n "$why" ]; then
+    echo "origin branch $(_evidence_text "$b") ($why)"
+    return 0
+  fi
+  echo "reclaimable $oid $age $def $b"
+}
+
+# Print the first sign that a `dispatched` claim on <issue> is still live, or
+# nothing when it is stale (#304). Always returns 0 and signals only via stdout:
+# the caller runs it under `set -e`, and every failure to look is itself
+# evidence — an unreachable origin or unreadable bus reads as live. Hard
+# evidence is one line not starting with `reclaimable `; when the only evidence
+# is empty, old-enough origin branches, it is one `reclaimable <oid> <age_s>
+# <default> <branch>` line per branch (_claim_origin_hit) for _claim_decide.
 # Local branches are the caller's business, not checked here.
 _claim_evidence() {
-  local issue="$1" out rc events="$crew_log" bound outf
+  local issue="$1" out rc events="$crew_log" bound outf reclaim="" def="" def_oid="" hit oid ref
   local -a lsr
   # Bound the remote probe by wall clock (#321). Stock macOS ships no coreutils
   # `timeout`, so the old `timeout 20` guard simply vanished there and a stalled
@@ -508,12 +630,23 @@ _claim_evidence() {
     return 0
   fi
   if [ -n "$out" ]; then
-    out="${out%%$'\n'*}"
-    echo "origin branch $(_evidence_text "${out##*refs/heads/}")"
-    return 0
+    read -r def def_oid < <(_claim_default_tip) || true
+    while IFS=$'\t' read -r oid ref; do
+      hit="$(_claim_origin_hit "$def" "$def_oid" "$oid" "${ref#refs/heads/}")"
+      case "$hit" in
+      "reclaimable "*) reclaim+="$hit"$'\n' ;;
+      *)
+        # An empty hit (the classifier died) still names the branch: fail closed.
+        echo "${hit:-origin branch $(_evidence_text "${ref#refs/heads/}")}"
+        return 0
+        ;;
+      esac
+    done <<<"$out"
   fi
+  # Off-host claims are hard evidence, so they win over reclaimable branches.
   if [ ! -f "$events" ]; then
-    _claim_offhost_evidence "$issue"
+    out="$(_claim_offhost_evidence "$issue")"
+    if [ -n "$out" ]; then echo "$out"; else printf '%s' "$reclaim"; fi
     return 0
   fi
   # `fromjson? | objects` skips torn and non-object lines instead of failing
@@ -565,7 +698,8 @@ _claim_evidence() {
       return 0
     fi
   done <<<"$pids"
-  _claim_offhost_evidence "$issue"
+  out="$(_claim_offhost_evidence "$issue")"
+  if [ -n "$out" ]; then echo "$out"; else printf '%s' "$reclaim"; fi
   return 0
 }
 
@@ -936,11 +1070,78 @@ _claim_check_extra() {
     return 0
   fi
   evidence="$(_claim_evidence "$n")"
-  if [ -n "$evidence" ]; then
-    echo "dispatch: issue #$n is already claimed (carries the 'dispatched' label; $evidence) — another crew is on it." >&2
+  _claim_decide "$n" "$evidence"
+}
+
+# _claim_decide <issue> <evidence> — act on _claim_evidence's output for a
+# labelled <issue>. Runs in the main shell: it exits on a refusal and appends
+# to $claim_notes and $reclaim_queue. Only output whose every line is
+# `reclaimable …` is overridable, and only with --reclaim; anything else is
+# hard evidence and refuses as before.
+_claim_decide() {
+  local n="$1" ev="$2" line all=1 desc="" min oid age def b
+  if [ -z "$ev" ]; then
+    claim_notes+=("dispatch: issue #$n carries a stale 'dispatched' claim (no branch, remote branch or dispatch row for feat/$n-*) — re-claiming.")
+    return 0
+  fi
+  while IFS= read -r line; do
+    [[ $line == "reclaimable "* ]] || all=""
+  done <<<"$ev"
+  if [ -z "$all" ]; then
+    if [ -z "$reclaim_reason" ]; then
+      echo "dispatch: issue #$n is already claimed (carries the 'dispatched' label; ${ev%%$'\n'*}) — another crew is on it." >&2
+      exit 1
+    fi
+    min="${DISPATCH_RECLAIM_MIN_AGE_S:-86400}"
+    if [[ $min =~ ^[0-9]+$ ]]; then
+      min="$(_age_text "$((10#$min))")"
+    else
+      min=DISPATCH_RECLAIM_MIN_AGE_S
+    fi
+    echo "dispatch: issue #$n is already claimed (carries the 'dispatched' label; ${ev%%$'\n'*}) — another crew is on it. --reclaim overrides only empty origin branches with no open PR, last pushed at least $min ago; this claim is the human's call." >&2
     exit 1
   fi
-  claim_notes+=("dispatch: issue #$n carries a stale 'dispatched' claim (no branch, remote branch or dispatch row for feat/$n-*) — re-claiming.")
+  while read -r _ oid age def b; do
+    desc+="${desc:+; }origin branch $b is empty: no commits beyond $def, no open PR, last pushed $(_age_text "$age") ago"
+  done <<<"$ev"
+  if [ -z "$reclaim_reason" ]; then
+    echo "dispatch: issue #$n is already claimed (carries the 'dispatched' label; $desc) — no work is at risk; re-run with --reclaim \"<reason>\" to override it." >&2
+    exit 1
+  fi
+  while read -r _ oid age def b; do
+    reclaim_queue+=("$n $oid $age $b")
+  done <<<"$ev"
+  claim_notes+=("dispatch: issue #$n: --reclaim overrides a stale claim ($desc) — deleting the empty origin branch; reason: $(_evidence_text "$reclaim_reason")")
+}
+
+# _reclaim_apply — delete every origin branch _claim_decide queued, after the
+# whole bundle passed its checks and before anything is labelled. The lease
+# pins the oid proven an ancestor of the default tip: a branch that gained a
+# commit since the check is refused, never deleted. One claim-override row per
+# deleted branch.
+_reclaim_apply() {
+  local entry n oid age b bound rc line
+  local -a argv
+  [ "${#reclaim_queue[@]}" -gt 0 ] || return 0
+  bound="${DISPATCH_CLAIM_LS_REMOTE_TIMEOUT_S:-20}"
+  _wt_cfg_guard "${crew_dir%/crew}" || exit 1
+  _wt_common_argv "${crew_dir%/crew}" argv
+  for entry in "${reclaim_queue[@]}"; do
+    read -r n oid age b <<<"$entry"
+    rc=0
+    GIT_TERMINAL_PROMPT=0 \
+      "${argv[@]}" -c hook.pre-push.enabled=false -c http.lowSpeedLimit=1 -c "http.lowSpeedTime=$bound" \
+      push -q --no-verify --force-with-lease="refs/heads/$b:$oid" origin ":refs/heads/$b" 2>/dev/null &
+    _wait_bounded "$!" "$bound" || rc=$?
+    if [ "$rc" -ne 0 ]; then
+      echo "dispatch: --reclaim: could not delete origin branch $b for issue #$n (it moved after the check, or origin is unreachable) — nothing was labelled; re-run to re-check." >&2
+      exit 1
+    fi
+    line=$(jq -nc --arg crew "$crew_id" --arg issue "$n" --arg branch "$branch" --arg reason "$reclaim_reason" --arg pid "$$" --arg repo "$(_crew_repo)" \
+      --arg ob "$b" --arg oid "$oid" --arg age "$age" \
+      '{ts:(now*1000|floor), crew_id:$crew, kind:"claim-override", issue:$issue, branch:$branch, reason:$reason, by:("dispatcher:" + $crew), pid:($pid|tonumber), repo:$repo, overridden:{branch:$ob, oid:$oid, age_s:($age|tonumber), deleted:true}}')
+    _crew_append "$line"
+  done
 }
 
 # _home_relative_path <path> — abbreviate a true $HOME prefix to ~, so a
@@ -3325,6 +3526,7 @@ pr_body=""
 parent_issue=""
 also_closes_raw=()
 also_closes=()
+reclaim_queue=()
 # Set by --also-closes none: the empty bundle is explicit, so the dispatch row
 # records also_closes:[].
 also_closes_explicit_empty=false
@@ -3350,6 +3552,7 @@ plan_val="required"
 ignore_budget=""
 fleet_hold=""
 ignore_map=""
+reclaim_reason=""
 remote_host=""
 host_fwd_args=()
 draft=false
@@ -3558,6 +3761,14 @@ while [ $# -gt 0 ]; do
   --ignore-map)
     ignore_map=1
     shift
+    ;;
+  --reclaim)
+    [ -n "${2:-}" ] || {
+      echo "dispatch: --reclaim needs a reason" >&2
+      exit 1
+    }
+    reclaim_reason="$2"
+    shift 2
     ;;
   *)
     if [[ $1 =~ ^[A-Z]{2,}-[0-9]+$ ]]; then
@@ -4640,16 +4851,13 @@ if [ -n "$gh_issue" ]; then
       # create pushes the new branch, so a crew in another clone is visible
       # unless that push failed.
       claim_evidence="$(_claim_evidence "$gh_issue")"
-      if [ -n "$claim_evidence" ]; then
-        echo "dispatch: issue #$gh_issue is already claimed (carries the 'dispatched' label; $claim_evidence) — another crew is on it." >&2
-        exit 1
-      fi
-      claim_notes+=("dispatch: issue #$gh_issue carries a stale 'dispatched' claim (no branch, remote branch or dispatch row for feat/$gh_issue-*) — re-claiming.")
+      _claim_decide "$gh_issue" "$claim_evidence"
     fi
   fi
   for claim_n in ${also_closes[@]+"${also_closes[@]}"}; do
     _claim_check_extra "$claim_n"
   done
+  _reclaim_apply
   [ "${#claim_notes[@]}" -eq 0 ] || printf '%s\n' "${claim_notes[@]}" >&2
   # The exemption skips the refusal only. --add-label is idempotent and runs on
   # both paths, which is what makes a reap-driven resume->create downgrade below
@@ -4692,6 +4900,7 @@ if [ -n "$gh_issue" ]; then
     [ -n "${claim_had_label[$claim_i]}" ] || claim_added+=("$claim_n")
   done
 fi
+[ -z "$reclaim_reason" ] || [ "${#reclaim_queue[@]}" -gt 0 ] || echo "dispatch: --reclaim: nothing to override" >&2
 
 # Reclaim workers whose PR already landed, before adding another one. Cheapest
 # possible cleanup schedule: no daemon, no timer, and it runs exactly when the

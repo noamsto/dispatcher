@@ -9432,6 +9432,11 @@ issue\ create\ *)
   printf 'https://github.com/o/r/issues/%s\n' "$num"
   ;;
 repo\ view\ *) printf '%s\n' "${STUB_DEFAULT_BRANCH:-main}" ;;
+pr\ list\ *) if [ -f "$STUB_DIR/gh_prs.json" ]; then cat "$STUB_DIR/gh_prs.json"; else printf '[]\n'; fi ;;
+api\ *activity*)
+  [ ! -f "$STUB_DIR/on_activity.sh" ] || bash "$STUB_DIR/on_activity.sh"
+  [ ! -f "$STUB_DIR/gh_activity.json" ] || cat "$STUB_DIR/gh_activity.json"
+  ;;
 esac
 exit 0
 EOF
@@ -10568,6 +10573,22 @@ assert_claim_refused() { # <evidence-substring>
   run ! grep -q 'new-window' "$STUB_LOG"
 }
 
+# An origin branch holding exactly main, last pushed <hours> ago per the stubbed
+# repository activity API (gh_activity.json); write it after stub_gh_claim.
+stale_origin_branch() { # <branch> [hours=48]
+  local hours="${2:-48}"
+  git -C "$TEST_REPO" push -q origin "main:refs/heads/$1"
+  jq -nc --argjson h "$hours" '[{activity_type:"push", timestamp:(((now|floor) - $h*3600) | todateiso8601)}]' >"$STUB_DIR/gh_activity.json"
+}
+
+origin_has() { # <branch>
+  git --git-dir="$TEST_REPO/origin.git" show-ref --verify --quiet "refs/heads/$1"
+}
+
+claim_override_rows() {
+  jq -c 'select(.kind=="claim-override")' "$TEST_REPO/.git/crew/events.jsonl"
+}
+
 # Spawn a process that looks like the dispatch shell that writes a claim row:
 # its command line names the harness, so the shape bound reads it as a possible
 # claimant. `exec -a` sets argv[0] while bash blocks on a fifo held open by its
@@ -10635,6 +10656,173 @@ ROWS
     printf '%s\n' "${failures[@]}" >&2
     return 1
   fi
+}
+
+@test "claim: an empty, old origin branch is refused with a --reclaim hint" {
+  stub_launch_bins
+  stub_gh_claim dispatched ""
+  stale_origin_branch feat/42-stale
+  DISPATCH_PROFILE=personal run run_dispatch standard sonnet --effort medium --crew-id c1 42 "Do a thing"
+  [[ "$output" == *"no commits beyond main"* ]]
+  [[ "$output" == *"no open PR"* ]]
+  [[ "$output" == *'--reclaim "<reason>"'* ]]
+  assert_claim_refused "origin branch feat/42-stale is empty"
+  origin_has feat/42-stale
+}
+
+@test "claim: --reclaim overrides an empty, old sibling origin branch" {
+  stub_launch_bins
+  stub_gh_claim dispatched ""
+  stale_origin_branch feat/42-stale
+  local main_oid
+  main_oid="$(git -C "$TEST_REPO" rev-parse main)"
+  DISPATCH_PROFILE=personal run run_dispatch standard sonnet --effort medium --crew-id c1 --reclaim "stale since 11-25" 42 "Do a thing"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"--reclaim overrides a stale claim"* ]]
+  grep -q 'issue edit 42 --add-label dispatched' "$STUB_LOG"
+  run ! origin_has feat/42-stale
+  origin_has feat/42-do-a-thing
+  [ "$(claim_override_rows | wc -l)" -eq 1 ]
+  run claim_override_rows
+  [ "$(jq -r '.issue' <<<"$output")" = 42 ]
+  [ "$(jq -r '.reason' <<<"$output")" = "stale since 11-25" ]
+  [ "$(jq -r '.overridden.branch' <<<"$output")" = feat/42-stale ]
+  [ "$(jq -r '.overridden.oid' <<<"$output")" = "$main_oid" ]
+  [ "$(jq -r '.overridden.deleted' <<<"$output")" = true ]
+  [ "$(jq -r '.by' <<<"$output")" = "dispatcher:c1" ]
+}
+
+@test "claim: --reclaim over a same-named empty branch lets the create push its claim" {
+  stub_launch_bins
+  stub_gh_claim dispatched ""
+  stale_origin_branch feat/42-do-a-thing
+  DISPATCH_PROFILE=personal run run_dispatch standard sonnet --effort medium --crew-id c1 --reclaim r 42 "Do a thing"
+  [ "$status" -eq 0 ]
+  [[ "$output" != *"could not push"* ]]
+  run jq -r 'select(.kind=="dispatch") | .pushed_oid' "$TEST_REPO/.git/crew/events.jsonl"
+  [ -n "$output" ]
+  [ "$output" != null ]
+}
+
+@test "claim: --reclaim still refuses live evidence" {
+  stub_launch_bins
+  local -a failures=()
+  local bus note frag why row_output extra
+  bus="$TEST_REPO/.git/crew/events.jsonl"
+  for note in unique-commit open-pr young unknown-age dispatch-row; do
+    : >"$STUB_LOG"
+    mkdir -p "$(dirname "$bus")"
+    : >"$bus"
+    rm -f "$STUB_DIR/gh_prs.json" "$STUB_DIR/gh_activity.json"
+    git --git-dir="$TEST_REPO/origin.git" update-ref -d refs/heads/feat/42-stale
+    stub_gh_claim dispatched ""
+    case "$note" in
+      unique-commit)
+        stale_origin_branch feat/42-stale
+        extra="$(git -C "$TEST_REPO" commit-tree -p main -m extra 'main^{tree}')"
+        git -C "$TEST_REPO" push -q -f origin "$extra:refs/heads/feat/42-stale"
+        frag="has commits not on main"
+        ;;
+      open-pr)
+        stale_origin_branch feat/42-stale
+        printf '[{"number":7}]' >"$STUB_DIR/gh_prs.json"
+        frag="open PR #7"
+        ;;
+      young)
+        stale_origin_branch feat/42-stale 1
+        frag="under 24h"
+        ;;
+      unknown-age)
+        git -C "$TEST_REPO" push -q origin main:refs/heads/feat/42-stale
+        frag="push age unknown"
+        ;;
+      dispatch-row)
+        stale_origin_branch feat/42-stale
+        seed_claim_row '{"ts":1,"crew_id":"c0","kind":"dispatch","branch":"feat/42-stale"}'
+        frag="dispatch row for feat/42-stale"
+        ;;
+    esac
+    DISPATCH_PROFILE=personal run run_dispatch standard sonnet --effort medium --crew-id c1 --reclaim r 42 "Do a thing"
+    row_output=$output
+    why=
+    [ "$status" -eq 1 ] || why="status=$status"
+    [[ "$row_output" == *"already claimed"* ]] || why="${why:+$why; }missing [already claimed]"
+    [[ "$row_output" == *"$frag"* ]] || why="${why:+$why; }missing [$frag]"
+    [[ "$row_output" == *"--reclaim overrides only empty origin branches"* ]] || why="${why:+$why; }missing [--reclaim overrides only]"
+    ! grep -q 'add-label' "$STUB_LOG" || why="${why:+$why; }add-label present"
+    ! grep -q 'new-window' "$STUB_LOG" || why="${why:+$why; }new-window present"
+    origin_has feat/42-stale || why="${why:+$why; }stale branch deleted"
+    [ -z "$why" ] || failures+=("$note: $why")
+  done
+  if [ "${#failures[@]}" -gt 0 ]; then
+    printf '%s\n' "${failures[@]}" >&2
+    return 1
+  fi
+}
+
+@test "claim: --reclaim refuses when origin is unreachable" {
+  git -C "$TEST_REPO" remote add origin /nonexistent
+  stub_gh_claim dispatched ""
+  DISPATCH_PROFILE=personal run run_dispatch standard sonnet --effort medium --crew-id c1 --reclaim r 42 "title"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"already claimed"* ]]
+  [[ "$output" == *"origin unreachable"* ]]
+  [[ "$output" == *"--reclaim overrides only"* ]]
+  run ! grep -q 'switch' "$STUB_LOG"
+  run ! grep -q 'new-window' "$STUB_LOG"
+}
+
+@test "claim: --reclaim refuses a branch that moves between the check and the delete" {
+  stub_launch_bins
+  stub_gh_claim dispatched ""
+  stale_origin_branch feat/42-stale
+  local moved
+  moved="$(git -C "$TEST_REPO" commit-tree -p main -m moved 'main^{tree}')"
+  printf 'git -C %q push -q -f origin %q\n' "$TEST_REPO" "$moved:refs/heads/feat/42-stale" >"$STUB_DIR/on_activity.sh"
+  DISPATCH_PROFILE=personal run run_dispatch standard sonnet --effort medium --crew-id c1 --reclaim r 42 "Do a thing"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"could not delete origin branch feat/42-stale"* ]]
+  run ! grep -q 'add-label' "$STUB_LOG"
+  [ "$(git --git-dir="$TEST_REPO/origin.git" rev-parse refs/heads/feat/42-stale)" = "$moved" ]
+  [ -z "$(claim_override_rows)" ]
+}
+
+@test "claim: DISPATCH_RECLAIM_MIN_AGE_S sets the age threshold" {
+  stub_launch_bins
+  stub_gh_claim dispatched ""
+  stale_origin_branch feat/42-stale 3
+  DISPATCH_PROFILE=personal run run_dispatch standard sonnet --effort medium --crew-id c1 --reclaim r 42 "Do a thing"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"under 24h"* ]]
+  origin_has feat/42-stale
+  : >"$STUB_LOG"
+  DISPATCH_RECLAIM_MIN_AGE_S=3600 DISPATCH_PROFILE=personal run run_dispatch standard sonnet --effort medium --crew-id c1 --reclaim r 42 "Do a thing"
+  [ "$status" -eq 0 ]
+  run ! origin_has feat/42-stale
+  reclaim_branch_a
+  git -C "$TEST_REPO" push -q origin main:refs/heads/feat/42-stale
+  : >"$STUB_LOG"
+  DISPATCH_RECLAIM_MIN_AGE_S=soon DISPATCH_PROFILE=personal run run_dispatch standard sonnet --effort medium --crew-id c1 --reclaim r 42 "Do a thing"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"DISPATCH_RECLAIM_MIN_AGE_S"* ]]
+}
+
+@test "claim: --reclaim needs a reason" {
+  stub_launch_bins
+  stub_gh_claim dispatched ""
+  DISPATCH_PROFILE=personal run run_dispatch standard sonnet --effort medium --crew-id c1 --reclaim '' 42 "Do a thing"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"--reclaim needs a reason"* ]]
+  run ! grep -q . "$STUB_LOG"
+}
+
+@test "claim: --reclaim with nothing to override says so and proceeds" {
+  stub_launch_bins
+  stub_gh_claim "" ""
+  DISPATCH_PROFILE=personal run run_dispatch standard sonnet --effort medium --crew-id c1 --reclaim r 42 "Do a thing"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"--reclaim: nothing to override"* ]]
+  [ -z "$(claim_override_rows)" ]
 }
 
 # Reap writes a `reaped` status under the dispatch row's worker id and reclaims
@@ -16017,6 +16205,11 @@ issue\ edit\ *)
     exit 1
   fi
   ;;
+pr\ list\ *) if [ -f "$STUB_DIR/gh_prs.json" ]; then cat "$STUB_DIR/gh_prs.json"; else printf '[]\n'; fi ;;
+api\ *activity*)
+  [ ! -f "$STUB_DIR/on_activity.sh" ] || bash "$STUB_DIR/on_activity.sh"
+  [ ! -f "$STUB_DIR/gh_activity.json" ] || cat "$STUB_DIR/gh_activity.json"
+  ;;
 esac
 exit 0
 EOF
@@ -16138,6 +16331,26 @@ also_closes_log() {
   run ! grep -q 'switch' "$STUB_LOG"
   run ! grep -q 'new-window' "$STUB_LOG"
   [ ! -d "$TEST_REPO/.dispatch-wt" ]
+}
+
+@test "also-closes: --reclaim overrides an extra's empty origin branch" {
+  stub_launch_bins
+  stub_gh_multi
+  printf 'dispatched' >"$STUB_DIR/labels_43"
+  git -C "$TEST_REPO" push -q origin main:refs/heads/feat/43-old
+  jq -nc '[{activity_type:"push", timestamp:(((now|floor) - 48*3600) | todateiso8601)}]' >"$STUB_DIR/gh_activity.json"
+  DISPATCH_PROFILE=personal run run_dispatch standard sonnet --effort medium --crew-id c1 42 --also-closes 43 "title"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"#43"* ]]
+  [[ "$output" == *"is empty"* ]]
+  [[ "$output" == *"--reclaim"* ]]
+  run ! grep -q 'add-label' "$STUB_LOG"
+  : >"$STUB_LOG"
+  DISPATCH_PROFILE=personal run run_dispatch standard sonnet --effort medium --crew-id c1 --reclaim r 42 --also-closes 43 "title"
+  [ "$status" -eq 0 ]
+  run ! origin_has feat/43-old
+  [ "$(claim_override_rows | jq -r '.issue')" = 43 ]
+  grep -q 'issue edit 43 --add-label dispatched' "$STUB_LOG"
 }
 
 @test "also-closes: a failed claim rolls back the labels this run added" {
