@@ -140,6 +140,62 @@ func TestPromoteClearsVetoAndSuspension(t *testing.T) {
 	}
 }
 
+func TestPromoteRevertRestoredDefaultIsNotVetoed(t *testing.T) {
+	f := newFixture(t)
+	key := "claude/standard/" + routeCohort
+	tr, rows := f.cheapWins(5)
+	for _, class := range []string{"cheap", "standard", "cheap"} {
+		if err := Promote("claude", "standard", routeCohort, class, "", nil, f.env); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for range 2 {
+		if err := Revert("claude", "standard", routeCohort, "", f.env); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if r := f.load().Routes[key]; r.Default != "cheap" || r.IsVetoed("cheap") {
+		t.Fatalf("after two reverts: %+v, want cheap as default and not vetoed", r)
+	}
+	if got := f.conclude(rows); strings.Contains(got, "vetoed") || f.trialState(tr.ID) != Concluded {
+		t.Errorf("conclude = %q, trial = %s, want a later cheap win applied", got, f.trialState(tr.ID))
+	}
+}
+
+func TestRevertToTierClassUnvetoesIt(t *testing.T) {
+	f := newFixture(t)
+	key := "claude/standard/" + routeCohort
+	for _, class := range []string{"cheap", "standard"} {
+		if err := Promote("claude", "standard", routeCohort, class, "", nil, f.env); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for range 2 {
+		if err := Revert("claude", "standard", routeCohort, "", f.env); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if r := f.load().Routes[key]; r.Default != "" || r.IsVetoed("standard") || !r.IsVetoed("cheap") {
+		t.Errorf("route = %+v, want the tier class standard unvetoed", r)
+	}
+}
+
+func TestPromoteToCurrentDefaultClearsVeto(t *testing.T) {
+	f := newFixture(t)
+	key := "claude/standard/" + routeCohort
+	route := Route{Entry: classes.Entry{Default: "cheap", Vetoed: []string{"cheap"}}}
+	if err := Save(StatePath(f.env.Getenv), State{Routes: map[string]Route{key: route}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := Promote("claude", "standard", routeCohort, "cheap", "", nil, f.env); err != nil {
+		t.Fatal(err)
+	}
+	r := f.load().Routes[key]
+	if r.IsVetoed("cheap") || r.Default != "cheap" || len(r.History) != 0 {
+		t.Errorf("route = %+v, want cheap unvetoed with no history entry", r)
+	}
+}
+
 func TestPromoteRepoScope(t *testing.T) {
 	f := newFixture(t)
 	if err := Promote("claude", "standard", routeCohort, "cheap", "o/r", nil, f.env); err != nil {

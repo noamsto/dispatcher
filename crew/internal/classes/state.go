@@ -338,7 +338,12 @@ func (e *Entry) Push(c Change) {
 	if n := len(e.History); n > HistoryKeep {
 		e.History = slices.Clone(e.History[n-HistoryKeep:])
 	}
-	e.Vetoed = slices.DeleteFunc(e.Vetoed, func(id string) bool { return id == c.To })
+	e.Unveto(c.To)
+}
+
+// Unveto lifts the veto on id, so a later trial may route there again.
+func (e *Entry) Unveto(id string) {
+	e.Vetoed = slices.DeleteFunc(e.Vetoed, func(v string) bool { return v == id })
 }
 
 // IsVetoed reports whether id was rejected for this class.
