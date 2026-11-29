@@ -46,6 +46,7 @@ func setup(t *testing.T) *env {
 		Hostname: func() (string, error) { return "h1", nil },
 		Now:      func() time.Time { return time.Date(2026, 11, 19, 1, 2, 3, 0, time.UTC) },
 		UID:      os.Getuid,
+		Stdin:    strings.NewReader("yes\n"),
 		Sender: sender.Probes{
 			Tmux: &tmuxtest.Fake{Out: map[string]string{"list-panes": ""}},
 			Proc: proctest.New(nil, map[int]int{os.Getpid(): 200, 200: 100, 100: 1}),
@@ -213,30 +214,22 @@ func TestOwnerRefusals(t *testing.T) {
 		{"DISPATCHER_HANDOFF_DIR", "a dispatcher"},
 	}
 	for _, m := range markers {
-		for _, action := range []string{"set", "clear"} {
+		for _, action := range []string{"set", "clear", "accept"} {
 			t.Run(m.name+" "+action, func(t *testing.T) {
 				e := setup(t)
 				e.vars[m.name] = "x"
-				code, _, stderr := e.run(t, Request{Action: action, Name: "night", Text: "go"})
-				want := "crew: policy: " + m.name + " is set, so this is " + m.kind + " session, and only the repo owner writes a standing policy; unset it if your own shell exported it\n"
-				if code != 1 || stderr != want {
-					t.Fatalf("= %d %q, want %q", code, stderr, want)
-				}
-				assertNothingWritten(t, e)
+				refuse(t, e, action, "crew: policy: "+m.name+" is set, so this is "+m.kind+" session, and only the repo owner writes a standing policy; unset it if your own shell exported it\n")
 			})
 		}
 	}
 
-	t.Run("no tty", func(t *testing.T) {
-		e := setup(t)
-		e.o.IsTTY = func() bool { return false }
-		code, _, stderr := e.run(t, Request{Action: "set", Name: "night", Text: "go"})
-		want := "crew: policy: stdin is not a terminal: writing a standing policy needs your own terminal (not an agent's shell tool or Claude Code's ! prefix)\n"
-		if code != 1 || stderr != want {
-			t.Fatalf("= %d %q", code, stderr)
-		}
-		assertNothingWritten(t, e)
-	})
+	for _, action := range []string{"set", "accept"} {
+		t.Run("no tty "+action, func(t *testing.T) {
+			e := setup(t)
+			e.o.IsTTY = func() bool { return false }
+			refuse(t, e, action, "crew: policy: stdin is not a terminal: writing a standing policy needs your own terminal (not an agent's shell tool or Claude Code's ! prefix)\n")
+		})
+	}
 
 	stamped := []struct{ name, row, desc string }{
 		{"lead pane", "100\x1ffeat/x\x1flead\x1fc1\x1f@1\x1f%1\n", "pane %1 is stamped as the lead of feat/x"},
@@ -244,16 +237,13 @@ func TestOwnerRefusals(t *testing.T) {
 		{"overseer pane", "100\x1f\x1foverseer\x1f\x1f@1\x1f%1\n", "pane %1 is stamped as the overseer's"},
 	}
 	for _, s := range stamped {
-		t.Run(s.name, func(t *testing.T) {
-			e := setup(t)
-			e.o.Sender.Tmux = &tmuxtest.Fake{Out: map[string]string{"list-panes": s.row}}
-			code, _, stderr := e.run(t, Request{Action: "set", Name: "night", Text: "go"})
-			want := "crew: policy: this is a crew pane (" + s.desc + "), and only the repo owner writes a standing policy, from their own terminal\n"
-			if code != 1 || stderr != want {
-				t.Fatalf("= %d %q", code, stderr)
-			}
-			assertNothingWritten(t, e)
-		})
+		for _, action := range []string{"set", "accept"} {
+			t.Run(s.name+" "+action, func(t *testing.T) {
+				e := setup(t)
+				e.o.Sender.Tmux = &tmuxtest.Fake{Out: map[string]string{"list-panes": s.row}}
+				refuse(t, e, action, "crew: policy: this is a crew pane ("+s.desc+"), and only the repo owner writes a standing policy, from their own terminal\n")
+			})
+		}
 	}
 
 	t.Run("unstamped pane allowed", func(t *testing.T) {
@@ -261,6 +251,33 @@ func TestOwnerRefusals(t *testing.T) {
 		e.o.Sender.Tmux = &tmuxtest.Fake{Out: map[string]string{"list-panes": "100\x1f\x1f\x1f\x1f@1\x1f%1\n"}}
 		e.set(t, "night", "go")
 	})
+}
+
+// refuse runs action under e's refusal and checks it printed only want and
+// wrote nothing. accept proposes first, so its proposal must survive with no
+// policy in force.
+func refuse(t *testing.T, e *env, action, want string) {
+	t.Helper()
+	req := Request{Action: action, Name: "night", Text: "go"}
+	var file string
+	if action == "accept" {
+		req.ID = e.propose(t, "night", "go").ID
+		file = e.pfile(t, req.ID)
+	}
+	code, stdout, stderr := e.run(t, req)
+	if code != 1 || stdout != "" || stderr != want {
+		t.Fatalf("= %d %q %q, want %q", code, stdout, stderr, want)
+	}
+	if action != "accept" {
+		assertNothingWritten(t, e)
+		return
+	}
+	if _, err := os.Lstat(file); err != nil {
+		t.Fatalf("the refused accept removed the proposal: %v", err)
+	}
+	if _, err := Load(e.common, "night", e.o); !errors.Is(err, ErrMissing) {
+		t.Fatalf("Load after a refused accept = %v, want ErrMissing", err)
+	}
 }
 
 func assertNothingWritten(t *testing.T, e *env) {
@@ -401,6 +418,34 @@ func TestReadRefusals(t *testing.T) {
 				t.Fatalf("show = %d %q", code, stderr)
 			}
 		})
+	}
+}
+
+func TestLoadChannelValidation(t *testing.T) {
+	const id = "0123456789abcdef0123456789abcdef"
+	for _, tc := range []struct{ name, channel, proposal string }{
+		{"unknown channel", "popup", id},
+		{"accept with a bad id", ChannelAccept, "XYZ"},
+		{"accept without an id", ChannelAccept, ""},
+		{"proposal without channel", "", id},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := setup(t)
+			rec := e.record(t, "night")
+			rec["channel"], rec["proposal"] = tc.channel, tc.proposal
+			e.writeRaw(t, "night", mustJSON(t, rec))
+			want := "the record's channel " + strconv.Quote(tc.channel) + " and proposal " + strconv.Quote(tc.proposal) + " are not a known confirmation channel"
+			if _, err := Load(e.common, "night", e.o); err == nil || err.Error() != want {
+				t.Fatalf("Load err = %v, want %q", err, want)
+			}
+		})
+	}
+	e := setup(t)
+	rec := e.record(t, "night")
+	rec["channel"], rec["proposal"] = ChannelAccept, id
+	e.writeRaw(t, "night", mustJSON(t, rec))
+	if r, err := Load(e.common, "night", e.o); err != nil || r.Channel != ChannelAccept || r.Proposal != id {
+		t.Fatalf("Load accept record = %+v, %v", r, err)
 	}
 }
 

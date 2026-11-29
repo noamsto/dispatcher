@@ -1,25 +1,38 @@
 usage: crew policy set <name> <text>
+       crew policy propose <name> <text>
+       crew policy accept <id>
        crew policy clear <name>
        crew policy show <name> [--json]
        crew policy list [--json | --brief]
 
 A standing policy is the repo owner's own words, kept for an unattended
-dispatcher to act on while they are away (skill standing-policy). set and clear
-are the owner's alone: they refuse a worker, role, overseer, launcher or
-crew-pane session, and any session without a terminal on stdin. show and list
+dispatcher to act on while they are away (skill standing-policy). set, accept
+and clear are the owner's alone: they refuse a worker, role, overseer, launcher
+or crew-pane session, and any session without a terminal on stdin. show and list
 are open to anyone and only report a policy that is in force: a record that is
 not the owner's own, not for this repo or not a plain file is refused with its
 reason, and list names it on stderr.
-A record lives in ${XDG_STATE_HOME:-$HOME/.local/state}/crew/policy/<id>/,
-outside the repo and its bus, where <id> is the sha256 of the repo's git common
-dir realpath. One <name>.json per policy; set of a name again replaces it.
+propose is open to any session, an agent's included, so an agent can put the
+owner's words in front of them without writing them itself. It stores a pending
+proposal under .../policy/<repo-id>/proposals/, valid one hour and never in
+force, and prints its <id> and a paste-ready accept line. accept shows the
+proposal's full text (and the policy it replaces, if any), asks the owner to
+type yes, then stores it; its provenance line names the channel and the
+proposal id. list shows pending proposals in their own "not in force" section;
+--json and --brief never do.
+A record lives in ${XDG_STATE_HOME:-$HOME/.local/state}/crew/policy/<repo-id>/,
+outside the repo and its bus, where <repo-id> is the sha256 of the repo's git
+common dir realpath. One <name>.json per policy; set of a name again replaces it.
 
   <name>   1-32 characters: a-z, 0-9 and -, starting with a letter or digit
   <text>   The policy in your words, one argument; kept verbatim
+  <id>     accept: the proposal id propose printed, 32 lowercase hex characters
   --json   show: the record as one JSON object; list: an array of records
   --brief  list: one line per policy in force, for a launcher prompt
 
   crew policy set night 'merge when green and reviewed; file nothing new'
+  crew policy propose night 'merge when green and reviewed; file nothing new'
+  crew policy accept 0123456789abcdef0123456789abcdef
   crew policy show night
   crew policy list --brief
   crew policy clear night

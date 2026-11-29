@@ -1307,7 +1307,7 @@ _handoff_prompt() {
   [ -z "$perr" ] || rm -f "$perr"
   if [ -n "$policy" ]; then
     echo "dispatcher: standing policy in force: ${policy//$'\n'/; }" >&2
-    policy_block=" Standing policy in force — the repo owner's own words, written from their own terminal with crew policy set, verbatim: ${policy//$'\n'/; }. Load the standing-policy skill (DISPATCHER_PROTOCOL.md \"Rare-path skills\") and act on it only as it allows: only what it names, never force-push, deploy, close issues or PRs by hand, or an owner-auth class."
+    policy_block=" Standing policy in force — the repo owner's own words, written from their own terminal with crew policy set or crew policy accept, verbatim: ${policy//$'\n'/; }. Load the standing-policy skill (DISPATCHER_PROTOCOL.md \"Rare-path skills\") and act on it only as it allows: only what it names, never force-push, deploy, close issues or PRs by hand, or an owner-auth class."
   fi
   # pi's park blocks its turn, so parking first would hold up steps 2-5.
   if [ "$agent" = pi ]; then

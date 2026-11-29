@@ -397,11 +397,22 @@ type policyListCmd struct {
 	Brief bool `name:"brief"`
 }
 
+type policyProposeCmd struct {
+	Name string `arg:"" optional:"" name:"name"`
+	Text string `arg:"" optional:"" name:"text"`
+}
+
+type policyAcceptCmd struct {
+	ID string `arg:"" optional:"" name:"id"`
+}
+
 type policyCmd struct {
-	Set   policySetCmd   `cmd:"" name:"set"`
-	Clear policyClearCmd `cmd:"" name:"clear"`
-	Show  policyShowCmd  `cmd:"" name:"show"`
-	List  policyListCmd  `cmd:"" name:"list"`
+	Set     policySetCmd     `cmd:"" name:"set"`
+	Clear   policyClearCmd   `cmd:"" name:"clear"`
+	Show    policyShowCmd    `cmd:"" name:"show"`
+	List    policyListCmd    `cmd:"" name:"list"`
+	Propose policyProposeCmd `cmd:"" name:"propose"`
+	Accept  policyAcceptCmd  `cmd:"" name:"accept"`
 }
 
 type nudgeCmd struct {
@@ -953,13 +964,15 @@ var wordings = map[string]wording{
 		},
 		code: exitFailure,
 	},
-	"queue list":   {all: queue.ListUsage, code: exitFailure},
-	"queue drop":   {all: queue.DropUsage, code: exitFailure},
-	"policy":       {all: policy.Usage, code: exitFailure},
-	"policy set":   {all: policy.SetUsage, code: exitFailure},
-	"policy clear": {all: policy.ClearUsage, code: exitFailure},
-	"policy show":  {all: policy.ShowUsage, code: exitFailure},
-	"policy list":  {all: policy.ListUsage, code: exitFailure},
+	"queue list":     {all: queue.ListUsage, code: exitFailure},
+	"queue drop":     {all: queue.DropUsage, code: exitFailure},
+	"policy":         {all: policy.Usage, code: exitFailure},
+	"policy set":     {all: policy.SetUsage, code: exitFailure},
+	"policy clear":   {all: policy.ClearUsage, code: exitFailure},
+	"policy show":    {all: policy.ShowUsage, code: exitFailure},
+	"policy list":    {all: policy.ListUsage, code: exitFailure},
+	"policy propose": {all: policy.ProposeUsage, code: exitFailure},
+	"policy accept":  {all: policy.AcceptUsage, code: exitFailure},
 	"nudge": {
 		unknownFlag: func(f string) string {
 			return fmt.Sprintf("crew: nudge: unknown flag '%s' (usage: %s)", f, nudge.Usage)
@@ -1458,6 +1471,14 @@ func validate(sub string, r *root) *refusal {
 	case "policy list":
 		if c := r.Policy.List; c.JSON && c.Brief {
 			return fail(policy.ListUsage)
+		}
+	case "policy propose":
+		if c := r.Policy.Propose; c.Name == "" || c.Text == "" {
+			return fail(policy.ProposeUsage)
+		}
+	case "policy accept":
+		if r.Policy.Accept.ID == "" {
+			return fail(policy.AcceptUsage)
 		}
 	case "rate":
 		if !r.Rate.Advise && len(r.Rate.Args) > 0 {

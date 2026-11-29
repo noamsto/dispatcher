@@ -9,6 +9,7 @@
 package policy
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"crypto/sha256"
@@ -45,7 +46,14 @@ type Record struct {
 	UID  int    `json:"uid"`
 	TTY  string `json:"tty"`
 	At   string `json:"at"`
+	// Channel and Proposal are empty for a set record; an accept record names
+	// the proposal the owner confirmed.
+	Channel  string `json:"channel,omitempty"`
+	Proposal string `json:"proposal,omitempty"`
 }
+
+// ChannelAccept is the Channel of a record written by crew policy accept.
+const ChannelAccept = "accept"
 
 // Options are the probes the policy reads; DefaultOptions is the live set.
 type Options struct {
@@ -56,6 +64,7 @@ type Options struct {
 	Hostname func() (string, error)
 	Now      func() time.Time
 	UID      func() int
+	Stdin    io.Reader
 	Sender   sender.Probes
 }
 
@@ -76,6 +85,7 @@ func DefaultOptions() Options {
 		Hostname: os.Hostname,
 		Now:      func() time.Time { return time.Now().UTC() },
 		UID:      os.Getuid,
+		Stdin:    os.Stdin,
 	}
 }
 
@@ -92,12 +102,14 @@ func ttyName() string {
 
 const (
 	// Usage is what a bare or unknown action prints.
-	Usage = "crew: policy set|clear|show|list"
+	Usage = "crew: policy set|clear|show|list|propose|accept"
 	// SetUsage and its siblings are the action's line for a grammar error.
-	SetUsage   = "crew: policy set <name> <text>"
-	ClearUsage = "crew: policy clear <name>"
-	ShowUsage  = "crew: policy show <name> [--json]"
-	ListUsage  = "crew: policy list [--json | --brief]"
+	SetUsage     = "crew: policy set <name> <text>"
+	ClearUsage   = "crew: policy clear <name>"
+	ShowUsage    = "crew: policy show <name> [--json]"
+	ListUsage    = "crew: policy list [--json | --brief]"
+	ProposeUsage = "crew: policy propose <name> <text>"
+	AcceptUsage  = "crew: policy accept <id>"
 )
 
 // ErrMissing is wrapped by Load and Clear when the policy does not exist.
@@ -186,30 +198,14 @@ func Load(common, name string, o Options) (Record, error) {
 		return Record{}, err
 	}
 	err = checkDir(dir)
-	var fi fs.FileInfo
+	var data []byte
+	var owner int
 	if err == nil {
-		fi, err = os.Lstat(file)
+		data, owner, err = readOwned(file, o.UID())
 	}
 	if errors.Is(err, fs.ErrNotExist) {
 		return Record{}, fmt.Errorf("%w %s in this repo", ErrMissing, name)
 	}
-	if err != nil {
-		return Record{}, err
-	}
-	if fi.Mode()&fs.ModeSymlink != 0 {
-		return Record{}, errors.New("the file " + file + " is a symlink")
-	}
-	if !fi.Mode().IsRegular() {
-		return Record{}, errors.New("the file " + file + " is not a regular file")
-	}
-	owner := int(fi.Sys().(*syscall.Stat_t).Uid)
-	if uid := o.UID(); owner != uid {
-		return Record{}, fmt.Errorf("the file %s is owned by uid %d, not this uid %d", file, owner, uid)
-	}
-	if perm := fi.Mode().Perm(); perm&0o077 != 0 {
-		return Record{}, fmt.Errorf("the file %s has mode %#o; it must have no group or other permission bits", file, perm)
-	}
-	data, err := os.ReadFile(file)
 	if err != nil {
 		return Record{}, err
 	}
@@ -240,7 +236,40 @@ func Load(common, name string, o Options) (Record, error) {
 	if _, err := time.Parse(time.RFC3339, r.At); err != nil {
 		return Record{}, fmt.Errorf("the record's at %q is not an RFC 3339 time", r.At)
 	}
+	switch {
+	case r.Channel == "" && r.Proposal == "":
+	case r.Channel == ChannelAccept && idRE.MatchString(r.Proposal):
+	default:
+		return Record{}, fmt.Errorf("the record's channel %q and proposal %q are not a known confirmation channel", r.Channel, r.Proposal)
+	}
 	return r, nil
+}
+
+// readOwned reads file when it is a regular file of this uid with no group or
+// other permission bits, and returns its owner. A failed Lstat is returned
+// unwrapped, so a missing file stays fs.ErrNotExist.
+func readOwned(file string, uid int) (data []byte, owner int, err error) {
+	fi, err := os.Lstat(file)
+	if err != nil {
+		return nil, 0, err
+	}
+	if fi.Mode()&fs.ModeSymlink != 0 {
+		return nil, 0, errors.New("the file " + file + " is a symlink")
+	}
+	if !fi.Mode().IsRegular() {
+		return nil, 0, errors.New("the file " + file + " is not a regular file")
+	}
+	owner = int(fi.Sys().(*syscall.Stat_t).Uid)
+	if owner != uid {
+		return nil, 0, fmt.Errorf("the file %s is owned by uid %d, not this uid %d", file, owner, uid)
+	}
+	if perm := fi.Mode().Perm(); perm&0o077 != 0 {
+		return nil, 0, fmt.Errorf("the file %s has mode %#o; it must have no group or other permission bits", file, perm)
+	}
+	if data, err = os.ReadFile(file); err != nil {
+		return nil, 0, err
+	}
+	return data, owner, nil
 }
 
 // List is every policy of common's repo by name: the in-force records, and a
@@ -314,10 +343,10 @@ func Write(common string, rec Record, o Options) error {
 	return nil
 }
 
-func writeTemp(tmp *os.File, rec Record) error {
+func writeTemp(tmp *os.File, v any) error {
 	err := tmp.Chmod(0o600)
 	if err == nil {
-		err = json.NewEncoder(tmp).Encode(rec)
+		err = json.NewEncoder(tmp).Encode(v)
 	}
 	if err == nil {
 		err = tmp.Sync()
@@ -376,9 +405,10 @@ func OwnerRefusal(ctx context.Context, o Options) string {
 
 // Request is one `crew policy` invocation.
 type Request struct {
-	Action string // set, clear, show or list
+	Action string // set, clear, show, list, propose or accept
 	Name   string
 	Text   string
+	ID     string
 	JSON   bool
 	Brief  bool
 }
@@ -445,9 +475,10 @@ func Run(ctx context.Context, req Request, common string, stdout, stderr io.Writ
 			return encode(stdout, stderr, in)
 		case req.Brief:
 			for _, r := range in {
-				say(stdout, "'%s' set by %s@%s from %s at %s: \"%s\"\n",
-					oneLine(r.Name), oneLine(r.By), oneLine(r.Host), oneLine(r.TTY), oneLine(r.At), oneLine(r.Text))
+				say(stdout, "'%s' set by %s@%s from %s at %s%s: \"%s\"\n",
+					oneLine(r.Name), oneLine(r.By), oneLine(r.Host), oneLine(r.TTY), oneLine(r.At), via(r), oneLine(r.Text))
 			}
+			return 0
 		case len(in) == 0:
 			say(stdout, "no standing policy in this repo\n")
 		default:
@@ -455,9 +486,83 @@ func Run(ctx context.Context, req Request, common string, stdout, stderr io.Writ
 				printRecord(stdout, r)
 			}
 		}
+		pending, refused, err := Proposals(common, o)
+		if err != nil {
+			return fail(oneLine(err.Error()))
+		}
+		for _, line := range refused {
+			say(stderr, "crew: policy: %s\n", line)
+		}
+		for _, p := range pending {
+			say(stdout, "pending proposal %s for policy %s — not in force; proposed from %s (self-reported); expires at %s; verbatim:\n  %s\n  the owner activates it from their own terminal: crew policy accept %s\n",
+				oneLine(p.ID), oneLine(p.Name), oneLine(p.From), oneLine(p.Expires), oneLine(p.Text), oneLine(p.ID))
+		}
 		return 0
+	case "propose":
+		p, err := Propose(common, req.Name, req.Text, o)
+		if err != nil {
+			return fail("cannot propose standing policy " + oneLine(req.Name) + " — " + oneLine(err.Error()))
+		}
+		say(stdout, "proposed standing policy %s as proposal %s — not in force; proposed from %s (self-reported); expires at %s; verbatim:\n  %s\n"+
+			"The repo owner activates it from their own terminal, outside every crew session and pane, in a checkout of the repo whose git dir is %s:\n  crew policy accept %s\n",
+			oneLine(p.Name), oneLine(p.ID), oneLine(p.From), oneLine(p.Expires), oneLine(p.Text), oneLine(p.Repo), oneLine(p.ID))
+		return 0
+	case "accept":
+		return accept(ctx, req.ID, common, stdout, stderr, o)
 	}
 	return fail("unknown action " + oneLine(req.Action))
+}
+
+// accept activates proposal id after the owner reads it and types yes. The
+// record carries the text read once before the prompt, so a proposal file
+// swapped while the owner reads cannot change what is stored.
+func accept(ctx context.Context, id, common string, stdout, stderr io.Writer, o Options) int {
+	fail := func(msg string) int {
+		say(stderr, "crew: policy: %s\n", msg)
+		return 1
+	}
+	if reason := OwnerRefusal(ctx, o); reason != "" {
+		return fail(reason)
+	}
+	p, err := LoadProposal(common, id, o)
+	if errors.Is(err, ErrNoProposal) {
+		return fail("no proposal " + oneLine(id) + " in this repo — run crew policy accept from a checkout of the repo it was proposed in")
+	}
+	if err != nil {
+		return fail("cannot accept proposal " + oneLine(id) + " — " + oneLine(err.Error()))
+	}
+	say(stdout, "proposal %s for standing policy %s, proposed from %s (self-reported) at %s, expires at %s, verbatim:\n  %s\n",
+		p.ID, oneLine(p.Name), oneLine(p.From), oneLine(p.At), oneLine(p.Expires), oneLine(p.Text))
+	if cur, err := Load(common, p.Name, o); err == nil {
+		say(stdout, "it replaces the policy in force, verbatim:\n  %s\n", oneLine(cur.Text))
+	}
+	say(stdout, "Activate standing policy %s? Type yes to confirm: ", oneLine(p.Name))
+	line, _ := bufio.NewReader(o.Stdin).ReadString('\n')
+	if strings.TrimSpace(line) != "yes" {
+		return fail("not activated — proposal " + p.ID + " stays pending until " + oneLine(p.Expires))
+	}
+	// LoadProposal refused any Expires that is not RFC 3339.
+	expires, _ := time.Parse(time.RFC3339, p.Expires)
+	if !o.Now().Before(expires) {
+		return fail("cannot accept proposal " + p.ID + " — " + ErrExpired.Error() + " at " + oneLine(p.Expires))
+	}
+	rec, err := stamp(common, p.Name, p.Text, o)
+	if err == nil {
+		rec.Channel, rec.Proposal = ChannelAccept, p.ID
+		err = Write(common, rec, o)
+	}
+	if err != nil {
+		return fail("cannot accept proposal " + p.ID + " — " + oneLine(err.Error()))
+	}
+	pdir, _, _, err := proposalsDir(common, o.Getenv)
+	if err == nil {
+		err = os.Remove(filepath.Join(pdir, p.ID+".json"))
+	}
+	if err != nil {
+		say(stderr, "crew: policy: activated, but could not remove proposal %s — %s\n", p.ID, oneLine(err.Error()))
+	}
+	printRecord(stdout, rec)
+	return 0
 }
 
 // stamp is the record the owner's set writes: their words with provenance.
@@ -481,8 +586,17 @@ func stamp(common, name, text string, o Options) (Record, error) {
 }
 
 func printRecord(w io.Writer, r Record) {
-	say(w, "policy %s — set by %s@%s from %s at %s, verbatim:\n  %s\n",
-		oneLine(r.Name), oneLine(r.By), oneLine(r.Host), oneLine(r.TTY), oneLine(r.At), oneLine(r.Text))
+	say(w, "policy %s — set by %s@%s from %s at %s%s, verbatim:\n  %s\n",
+		oneLine(r.Name), oneLine(r.By), oneLine(r.Host), oneLine(r.TTY), oneLine(r.At), via(r), oneLine(r.Text))
+}
+
+// via is a record's confirmation channel for its provenance line; a set
+// record has none.
+func via(r Record) string {
+	if r.Channel != ChannelAccept {
+		return ""
+	}
+	return " via crew policy accept of proposal " + oneLine(r.Proposal)
 }
 
 func encode(stdout, stderr io.Writer, v any) int {

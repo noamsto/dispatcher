@@ -1,0 +1,32 @@
+direction: right
+
+owner: Owner {shape: person}
+session: Dispatcher session {
+  agent: agent shell\n(CREW_ID set)
+}
+term: Owner's own terminal
+
+propose: "NEW crew policy propose <name> '<text>'\n(no owner check)" {style.fill: "#d5f5e3"}
+pending: "NEW proposals/<id>.json\nid = sha256(name,text,repo,from,at,expires)[:32]\nTTL 1h" {shape: cylinder; style.fill: "#d5f5e3"}
+accept: "NEW crew policy accept <id>" {style.fill: "#d5f5e3"}
+guard: "OwnerRefusal\n(same check as set)" {shape: diamond}
+verify: "NEW LoadProposal: read once,\nhash, repo, TTL, expiry" {style.fill: "#d5f5e3"}
+confirm: "NEW show full text,\nowner types yes" {style.fill: "#d5f5e3"}
+write: "policy.Write\nrecord + channel: accept, proposal: <id>" {style.fill: "#fdebd0"}
+load: "show / list --brief / merge --policy\n(in force only)"
+list: "list (plain): CHANGED\npending section, not in force" {style.fill: "#fdebd0"}
+
+owner -> session: "start a night shift"
+session.agent -> propose
+propose -> pending
+session.agent -> owner: "run: crew policy accept <id>"
+owner -> term
+term -> accept
+accept -> guard
+guard -> verify: pass
+pending -> verify: "single read"
+verify -> confirm
+confirm -> write: yes
+write -> load
+pending -> list
+session.agent -> accept: "refused" {style.stroke-dash: 4; style.stroke: "#c0392b"}
