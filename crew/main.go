@@ -62,6 +62,7 @@ import (
 	"github.com/noamsto/dispatcher/crew/internal/rolewatch"
 	"github.com/noamsto/dispatcher/crew/internal/roster"
 	"github.com/noamsto/dispatcher/crew/internal/rosterrender"
+	"github.com/noamsto/dispatcher/crew/internal/routes"
 	"github.com/noamsto/dispatcher/crew/internal/sender"
 	"github.com/noamsto/dispatcher/crew/internal/sessions"
 	"github.com/noamsto/dispatcher/crew/internal/speclint"
@@ -1153,12 +1154,17 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, e env) in
 	}
 	if sub == "class" {
 		ce := classEnv(ctx, e, cwd, paths)
+		before := routes.ClassDefaults(ce)
+		var code int
 		if strings.Fields(parsed.cmd)[1] == "revert" {
 			c := parsed.typed.Class.Revert
-			return classes.Revert(c.Engine, c.Class, ce, stderr)
+			code = classes.Revert(c.Engine, c.Class, ce, stderr)
+		} else {
+			c := parsed.typed.Class.Promote
+			code = classes.Promote(c.Engine, c.Class, c.ID, ce, stderr)
 		}
-		c := parsed.typed.Class.Promote
-		return classes.Promote(c.Engine, c.Class, c.ID, ce, stderr)
+		routes.MarkStale(before, ce, stderr)
+		return code
 	}
 	if sub == "trial" {
 		return runTrial(ctx, parsed, classEnv(ctx, e, cwd, paths), paths, stdout, stderr)
@@ -1307,6 +1313,9 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, e env) in
 			ClassCheck: func(rows []any, w io.Writer) { ratingsCheck(rows, classEnv(ctx, e, cwd, paths), w) },
 			ClassReport: func(rows []any) []string {
 				return classes.ReportLines(rows, classEnv(ctx, e, cwd, paths))
+			},
+			RouteReport: func([]any) []string {
+				return routes.RouteReportLines(classEnv(ctx, e, cwd, paths))
 			},
 		})
 	}

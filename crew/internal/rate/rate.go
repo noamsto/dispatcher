@@ -74,6 +74,9 @@ type Options struct {
 	ClassCheck func(rows []any, stderr io.Writer)
 	// ClassReport returns the lines appended to the text --report; nil adds none.
 	ClassReport func(rows []any) []string
+	// RouteReport returns the lines appended to the text --report after
+	// ClassReport's; nil adds none.
+	RouteReport func(rows []any) []string
 	// Style colours the text --report and --advise; the zero Style leaves them
 	// byte-identical.
 	Style style.Style
@@ -228,8 +231,11 @@ func report(fl Request, cwd string, stdout, stderr io.Writer, o Options) int {
 	}
 	s, _ := out.(string)
 	s = styleReport(o.Style, s)
-	if o.ClassReport != nil {
-		if lines := o.ClassReport(list); len(lines) > 0 {
+	for _, section := range []func([]any) []string{o.ClassReport, o.RouteReport} {
+		if section == nil {
+			continue
+		}
+		if lines := section(list); len(lines) > 0 {
 			s += "\n\n" + strings.Join(lines, "\n")
 		}
 	}
