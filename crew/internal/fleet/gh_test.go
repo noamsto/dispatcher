@@ -7,6 +7,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -345,5 +347,24 @@ func TestStatusGhNeverFailsTheCommand(t *testing.T) {
 	f.opts.Gh = nil
 	if code := Status(t.Context(), StatusRequest{GH: true, JSON: true}, io.Discard, io.Discard, f.opts); code != 0 {
 		t.Errorf("exit %d with no gh", code)
+	}
+}
+
+func TestFetchPRViewIsCached(t *testing.T) {
+	dir := t.TempDir()
+	log := filepath.Join(dir, "calls.log")
+	ghtest.Bins(t, map[string]string{
+		"forged": "echo \"$*\" >> " + log + "\necho '{}'\n",
+		"gh":     "exit 1\n",
+	})
+	if _, err := fetchPRView(context.Background(), gh.Exec{}, prURL(1), "acme/alpha", time.Minute); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.TrimSpace(string(raw)); !strings.HasPrefix(got, "pr view "+prURL(1)) || strings.Contains(got, "--max-age") {
+		t.Errorf("forged argv = %q, want a plain pr view with no --max-age", got)
 	}
 }
