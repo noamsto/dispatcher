@@ -256,7 +256,13 @@ func TestTTYNr(t *testing.T) {
 
 // TestOSCredsSelf reads this process's own credentials over a real socket.
 func TestOSCredsSelf(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "s")
+	// sun_path is capped at 100 bytes; t.TempDir under a long test name or sandbox TMPDIR overflows it.
+	dir, err := os.MkdirTemp("/tmp", "peer")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	path := filepath.Join(dir, "s")
 	l, err := net.ListenUnix("unix", &net.UnixAddr{Name: path, Net: "unix"})
 	if err != nil {
 		t.Fatal(err)

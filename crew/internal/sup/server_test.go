@@ -197,16 +197,6 @@ type supHarness struct {
 func newHarness(t *testing.T, mod func(*Config)) *supHarness {
 	t.Helper()
 	home, _ := isolate(t)
-	// sun_path is short; t.TempDir under a long test name can overflow it.
-	run, err := os.MkdirTemp("", "sup")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.RemoveAll(run) })
-	if err := os.Chmod(run, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("XDG_RUNTIME_DIR", run)
 
 	work := filepath.Join(home, "work")
 	if err := os.Mkdir(work, 0o700); err != nil {

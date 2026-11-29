@@ -60,13 +60,6 @@ type clientFixture struct {
 func newClientFixture(t *testing.T, handle func(Request) Reply) *clientFixture {
 	t.Helper()
 	home, _ := isolate(t)
-	// sun_path is short; t.TempDir under a long test name can overflow it.
-	run, err := os.MkdirTemp("", "sup")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.RemoveAll(run) })
-	t.Setenv("XDG_RUNTIME_DIR", run)
 
 	repo := filepath.Join(home, "repo")
 	if out, err := exec.Command("git", "init", "-q", repo).CombinedOutput(); err != nil {

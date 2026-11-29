@@ -10,7 +10,12 @@ import (
 func isolate(t *testing.T) (home, run string) {
 	t.Helper()
 	home = t.TempDir()
-	run = t.TempDir()
+	// sun_path is capped at 100 bytes; t.TempDir under a long test name or sandbox TMPDIR overflows it.
+	run, err := os.MkdirTemp("/tmp", "sup")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(run) })
 	if err := os.Chmod(run, 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -72,7 +77,7 @@ func TestSocketPathFallbackWhenRuntimeOpen(t *testing.T) {
 		t.Fatal(err)
 	}
 	// t.TempDir under a nix-shell TMPDIR pushes the socket path past the 100-byte cap.
-	cache, err := os.MkdirTemp("", "sc")
+	cache, err := os.MkdirTemp("/tmp", "sc")
 	if err != nil {
 		t.Fatal(err)
 	}

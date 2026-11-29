@@ -366,17 +366,7 @@ type e2eFx struct {
 
 func newE2E(t *testing.T) *e2eFx {
 	t.Helper()
-	home, _ := isolate(t)
-	// sun_path is short; t.TempDir under a long test name can overflow it.
-	run, err := os.MkdirTemp("", "sup")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.RemoveAll(run) })
-	if err := os.Chmod(run, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("XDG_RUNTIME_DIR", run)
+	home, run := isolate(t)
 	for _, k := range []string{"GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "CREW_ID"} {
 		t.Setenv(k, "")
 		if err := os.Unsetenv(k); err != nil {
