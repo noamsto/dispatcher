@@ -11,9 +11,7 @@ import (
 	"github.com/noamsto/dispatcher/crew/internal/routes"
 )
 
-// ratingsCheck is what a default-mode ratings sweep runs on its folded rows:
-// the class promotion check, then the routing trial conclusions, route drift,
-// and the stale marks a class promotion leaves behind.
+// ratingsCheck is what a default-mode ratings sweep runs on its folded rows.
 func ratingsCheck(rows []any, env classes.Env, stderr io.Writer) {
 	classes.Check(rows, env, stderr)
 	routes.Conclude(rows, env, stderr)

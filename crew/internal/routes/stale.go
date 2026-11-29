@@ -43,11 +43,9 @@ func seenDefaults(st State) (seen map[string]string, known bool) {
 	return seen, true
 }
 
-// MarkStale marks stale each route whose beaten class, the class it displaced,
-// has had its default moved since the last check. The route keeps applying; its
-// report line and a msg propose a re-trial. The seen defaults advance only once
-// every mark has landed, so a check stopped by a busy lock is redone by the next
-// one, and a class moved by any caller is caught.
+// MarkStale marks stale each route whose beaten class has had its default moved
+// since the last check. The route keeps applying. The seen defaults advance only
+// once every mark has landed, so a check that stopped early is redone.
 func MarkStale(env classes.Env, stderr io.Writer) {
 	env = env.WithDefaults()
 	if !sweepable(env) {
