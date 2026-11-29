@@ -11,8 +11,7 @@ import (
 	"github.com/noamsto/dispatcher/crew/internal/queue"
 )
 
-// classQueued is the board's first column: holds and filed tasks, which have
-// no worker yet.
+// classQueued is the class of holds and filed tasks, which have no worker yet.
 const classQueued = "queued"
 
 type cardKind int
@@ -68,7 +67,7 @@ type rect struct{ x, y, w, h float64 }
 
 const (
 	// The waiting ring and the selection ring stand off the card's edge; both
-	// stay inside half of cardGap so neighbouring cards' rings never touch.
+	// stay inside half of the card gaps so neighbouring cards' rings never touch.
 	waitOut   = 3.0
 	waitPen   = 1.5
 	selectOut = 6.0

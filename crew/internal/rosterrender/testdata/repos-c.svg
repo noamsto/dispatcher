@@ -303,7 +303,7 @@
 <text x="1328" y="391" font-size="13" fill="#6c7086" font-weight="700">queued</text>
 <text x="1516" y="391" font-size="12" fill="#cdd6f4" text-anchor="end" font-weight="700">q1</text>
 <text x="1328" y="409" font-size="12" fill="#cdd6f4">#1893</text>
-<text x="1328" y="425" font-size="10.5" fill="#a6adc8">after #1800</text>
+<text x="1328" y="425" font-size="10.5" fill="#a6adc8">dispatcher · after #1800</text>
 </g>
 <rect x="0" y="0" width="1600" height="72" rx="0" fill="#313244"/>
 <text x="30" y="33" font-size="22" fill="#cdd6f4" font-weight="700">crew 1792528057-3929</text>

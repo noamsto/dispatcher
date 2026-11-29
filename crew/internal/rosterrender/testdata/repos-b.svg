@@ -156,14 +156,14 @@
 <text x="1270" y="287" font-size="13" fill="#6c7086" font-weight="700">queued</text>
 <text x="1458" y="287" font-size="12" fill="#cdd6f4" text-anchor="end" font-weight="700">q1</text>
 <text x="1270" y="305" font-size="12" fill="#cdd6f4">#1893</text>
-<text x="1270" y="321" font-size="10.5" fill="#a6adc8">after #1881</text>
+<text x="1270" y="321" font-size="10.5" fill="#a6adc8">dispatcher · after #1881</text>
 </g>
 <g id="wait-2">
 <rect x="1030" y="370" width="212" height="60" rx="9" fill="#181825" stroke="#6c7086" stroke-width="2" stroke-dasharray="6 4"/>
 <text x="1042" y="391" font-size="13" fill="#6c7086" font-weight="700">queued</text>
 <text x="1230" y="391" font-size="12" fill="#cdd6f4" text-anchor="end" font-weight="700">q2</text>
 <text x="1042" y="409" font-size="12" fill="#cdd6f4">#1894</text>
-<text x="1042" y="425" font-size="10.5" fill="#a6adc8">waiting for a free slot</text>
+<text x="1042" y="425" font-size="10.5" fill="#a6adc8">dispatcher · waiting for a free slot</text>
 </g>
 <rect x="0" y="0" width="1600" height="72" rx="0" fill="#313244"/>
 <text x="30" y="33" font-size="22" fill="#cdd6f4" font-weight="700">crew 1792528057-3929</text>

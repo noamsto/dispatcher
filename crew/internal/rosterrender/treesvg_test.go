@@ -392,3 +392,25 @@ func TestRendersThroughResvg(t *testing.T) {
 		})
 	}
 }
+
+func TestQueuedTasksNameTheirRepoInReposMode(t *testing.T) {
+	f := treeFixtures[1]
+	svg, tr, _ := f.renderAs(modeRepos, selection{})
+	found := false
+	for _, w := range tr.waiting {
+		if w.kind != kindTask || w.repoLabel == "" {
+			continue
+		}
+		found = true
+		if !strings.Contains(svg, escText(w.repoLabel+" · ")) {
+			t.Errorf("queued task %s does not name its repo %q", w.id, w.repoLabel)
+		}
+	}
+	if !found {
+		t.Fatal("fixture has no queued task with a repo label")
+	}
+	treeSVG, _, _ := f.renderAs(modeTree, selection{})
+	if strings.Contains(treeSVG, escText(tr.waiting[len(tr.waiting)-1].repoLabel+" · waiting")) {
+		t.Error("tree mode prefixes the repo on a single-repo crew")
+	}
+}

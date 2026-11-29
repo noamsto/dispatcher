@@ -58,7 +58,7 @@ func renderTreeSVG(t tree, g treeGeom, hdr headerInfo, sel selection) string {
 		writeWorker(&s, i, c, selected)
 	}
 	for i, w := range g.waits {
-		writeWait(&s, i, w)
+		writeWait(&s, i, w, t.mode == modeRepos)
 	}
 	writeTreeHeader(&s, t, g.hdr, hdr)
 	s.WriteString("</svg>\n")
@@ -281,7 +281,7 @@ func writeWorker(s *strings.Builder, idx int, c treeCardGeom, selected bool) {
 	}
 }
 
-func writeWait(s *strings.Builder, idx int, w waitGeom) {
+func writeWait(s *strings.Builder, idx int, w waitGeom, withRepo bool) {
 	n, r := w.w, w.r
 	col, word := colDim, "queued"
 	if n.kind == kindHold {
@@ -305,6 +305,9 @@ func writeWait(s *strings.Builder, idx int, w waitGeom) {
 		note = n.on
 	case n.kind == kindTask:
 		note = "waiting for a free slot"
+	}
+	if withRepo && n.kind == kindTask && n.repoLabel != "" {
+		note = n.repoLabel + " · " + note
 	}
 	svgText(s, r.x+12, r.y+55, 10.5, colLegend, "", "", truncAt(note, r.w-24, 10.5))
 	s.WriteString("</g>\n")

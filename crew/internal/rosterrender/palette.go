@@ -42,7 +42,7 @@ const flowDash = ` stroke-dasharray="0.01 12" stroke-linecap="round"`
 
 // maxAnimated caps each animated class. Motion should mark what is live and
 // recent; past about eight elements it turns into noise and costs per-frame
-// render time. The column headers carry the totals.
+// render time. The header legend and group counts carry the totals.
 const maxAnimated = 8
 
 // planetKey is a planet's identity: a branch name can recur in another repo.
