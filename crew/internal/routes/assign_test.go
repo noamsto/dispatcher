@@ -150,7 +150,7 @@ func TestAssignHappyPath(t *testing.T) {
 		f := newFixture(t)
 		f.seed(trialFor("t-1", "plan=provided"))
 		withRand(t, tc.n)
-		a, err := Assign("t-1", "feat/x", "r-deadbeef", dispatchCohort, testModels, f.env)
+		a, err := Assign("t-1", "feat/x", "r-deadbeef", "", dispatchCohort, testModels, f.env)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -208,12 +208,15 @@ func TestAssignRefusals(t *testing.T) {
 		{"released", "t-held", "feat/released", "r-00000001", dispatchCohort, testModels, "r-0000000a"},
 		{"token in use", "t-held", "feat/x", "r-0000000a", dispatchCohort, testModels, "already in use"},
 		{"malformed token", "t-held", "feat/x", "r-xyz", dispatchCohort, testModels, "not r-<8 hex digits>"},
+		{"empty branch", "t-held", "", "r-00000001", dispatchCohort, testModels, "refusing to record"},
+		{"bidi branch", "t-held", "feat/\u202ex", "r-00000001", dispatchCohort, testModels, "refusing to record"},
+		{"zero-width branch", "t-held", "feat/\u200bx", "r-00000001", dispatchCohort, testModels, "refusing to record"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newFixture(t)
 			f.seed(stopped, paused, held)
 			before := f.bytes(StatePath(f.env.Getenv))
-			_, err := Assign(tc.id, tc.branch, tc.token, tc.cohort, tc.models, f.env)
+			_, err := Assign(tc.id, tc.branch, tc.token, "", tc.cohort, tc.models, f.env)
 			if err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Errorf("err = %v, want %q", err, tc.want)
 			}
@@ -236,12 +239,12 @@ func TestAssignDropsStaleReservations(t *testing.T) {
 	for _, tc := range []struct {
 		branch string
 		ok     bool
-	}{{"feat/old", false}, {"feat/future", false}, {"feat/skewed", true}} {
-		if _, ok, _ := Held(tc.branch, "", f.env); ok != tc.ok {
+	}{{"feat/old", true}, {"feat/future", true}, {"feat/skewed", true}} {
+		if _, ok, _ := Held(tc.branch, "", "", f.env); ok != tc.ok {
 			t.Errorf("Held(%s) = %v, want %v", tc.branch, ok, tc.ok)
 		}
 	}
-	a, err := Assign("t-1", "feat/x", "r-00000004", dispatchCohort, testModels, f.env)
+	a, err := Assign("t-1", "feat/x", "r-00000004", "", dispatchCohort, testModels, f.env)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -251,7 +254,7 @@ func TestAssignDropsStaleReservations(t *testing.T) {
 		t.Errorf("trial = %+v", got)
 	}
 	for _, branch := range []string{"feat/old", "feat/future"} {
-		if _, err := Assign("t-1", branch, "r-00000005", dispatchCohort, testModels, f.env); err == nil || !strings.Contains(err.Error(), "already holds") {
+		if _, err := Assign("t-1", branch, "r-00000005", "", dispatchCohort, testModels, f.env); err == nil || !strings.Contains(err.Error(), "already holds") {
 			t.Errorf("redraw of dropped %s: err = %v", branch, err)
 		}
 	}
@@ -265,7 +268,7 @@ func TestLockBusy(t *testing.T) {
 	before := f.bytes(StatePath(f.env.Getenv))
 	f.holdLock()
 	lockDir := filepath.Join(classes.DataDir(f.env.Getenv), classes.LockName)
-	_, errA := Assign("t-1", "feat/x", "r-00000002", dispatchCohort, testModels, f.env)
+	_, errA := Assign("t-1", "feat/x", "r-00000002", "", dispatchCohort, testModels, f.env)
 	_, errC := Commit("r-00000001", f.env)
 	errR := Release("r-00000001", f.env)
 	for _, tc := range []struct {
@@ -297,7 +300,7 @@ func TestAssignWaitsForTheLock(t *testing.T) {
 		lock.Release(dir)
 		close(released)
 	}()
-	a, err := Assign("t-1", "feat/x", "r-00000001", dispatchCohort, testModels, f.env)
+	a, err := Assign("t-1", "feat/x", "r-00000001", "", dispatchCohort, testModels, f.env)
 	<-released
 	if err != nil {
 		t.Fatal(err)
@@ -310,7 +313,7 @@ func TestAssignWaitsForTheLock(t *testing.T) {
 func TestCommit(t *testing.T) {
 	f := newFixture(t)
 	f.seed(trialFor("t-1", "plan=provided"))
-	a, err := Assign("t-1", "feat/x", "r-00000001", dispatchCohort, testModels, f.env)
+	a, err := Assign("t-1", "feat/x", "r-00000001", "", dispatchCohort, testModels, f.env)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -334,7 +337,7 @@ func TestCommit(t *testing.T) {
 func TestRelease(t *testing.T) {
 	f := newFixture(t)
 	f.seed(trialFor("t-1", "plan=provided"))
-	a, err := Assign("t-1", "feat/x", "r-00000001", dispatchCohort, testModels, f.env)
+	a, err := Assign("t-1", "feat/x", "r-00000001", "", dispatchCohort, testModels, f.env)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -345,17 +348,17 @@ func TestRelease(t *testing.T) {
 	if len(got.Reserved) != 0 || got.Refused != 1 || len(got.Released) != 1 || got.Released[0] != a {
 		t.Errorf("trial = %+v", got)
 	}
-	if tok, ok, _ := Held("feat/x", "", f.env); !ok || tok != a.Token {
+	if tok, ok, _ := Held("feat/x", "", "", f.env); !ok || tok != a.Token {
 		t.Errorf("released branch Held = %q %v, want %s", tok, ok, a.Token)
 	}
-	if _, ok, _ := Held("feat/x", a.Token, f.env); ok {
+	if _, ok, _ := Held("feat/x", a.Token, "", f.env); ok {
 		t.Error("a released token passed the committed-only check")
 	}
-	if _, err := Assign("t-1", "feat/x", "r-00000002", dispatchCohort, testModels, f.env); err == nil || !strings.Contains(err.Error(), "already holds routing-trial token "+a.Token) {
+	if _, err := Assign("t-1", "feat/x", "r-00000002", "", dispatchCohort, testModels, f.env); err == nil || !strings.Contains(err.Error(), "already holds routing-trial token "+a.Token) {
 		t.Errorf("redraw after release: err = %v", err)
 	}
 
-	b, err := Assign("t-1", "feat/y", "r-00000003", dispatchCohort, testModels, f.env)
+	b, err := Assign("t-1", "feat/y", "r-00000003", "", dispatchCohort, testModels, f.env)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -396,13 +399,91 @@ func TestHeld(t *testing.T) {
 		{"feat/live", "r-00000001", "", false},
 		{"feat/released", "", "r-0000000a", true},
 		{"feat/released", "r-0000000a", "", false},
-		{"feat/stale", "", "", false},
+		{"feat/stale", "", "r-00000002", true},
 		{"feat/none", "", "", false},
 	} {
-		got, ok, warnings := Held(tc.branch, tc.token, f.env)
+		got, ok, warnings := Held(tc.branch, tc.token, "", f.env)
 		if got != tc.want || ok != tc.ok || len(warnings) > 0 {
 			t.Errorf("Held(%q, %q) = %q %v %v, want %q %v", tc.branch, tc.token, got, ok, warnings, tc.want, tc.ok)
 		}
+	}
+}
+
+func withRef(a Assignment, ref string) Assignment {
+	a.Ref = ref
+	return a
+}
+
+func TestHeldByRef(t *testing.T) {
+	f := newFixture(t)
+	now := f.env.Now().UnixMilli()
+	tr := trialFor("t-1", "plan=provided")
+	tr.Committed = []Assignment{withRef(entry("r-0000000c", "feat/1-c", now), "o/r#1")}
+	tr.Reserved = []Assignment{withRef(entry("r-00000002", "feat/2-stale", now-2*time.Hour.Milliseconds()), "o/r#2")}
+	other := trialFor("t-2", "plan=required")
+	other.Released = []Assignment{withRef(entry("r-0000000a", "feat/3-r", now), "o/r#3")}
+	f.seed(tr, other)
+	for _, tc := range []struct {
+		branch, token, ref, want string
+		ok                       bool
+	}{
+		{"feat/1-new", "", "o/r#1", "r-0000000c", true},
+		{"feat/2-new", "", "o/r#2", "r-00000002", true},
+		{"feat/3-new", "", "o/r#3", "r-0000000a", true},
+		{"feat/1-new", "", "", "", false},
+		{"feat/1-new", "", "x/y#1", "", false},
+		{"feat/1-c", "", "o/r#9", "r-0000000c", true},
+		{"feat/1-new", "r-0000000c", "o/r#1", "", false},
+		{"feat/1-c", "r-0000000c", "o/r#9", "r-0000000c", true},
+	} {
+		got, ok, warnings := Held(tc.branch, tc.token, tc.ref, f.env)
+		if got != tc.want || ok != tc.ok || len(warnings) > 0 {
+			t.Errorf("Held(%q, %q, %q) = %q %v %v, want %q %v", tc.branch, tc.token, tc.ref, got, ok, warnings, tc.want, tc.ok)
+		}
+	}
+}
+
+func TestAssignByRef(t *testing.T) {
+	now := newFixture(t).env.Now().UnixMilli()
+	for _, tc := range []struct {
+		name string
+		seed func(tr *Trial)
+	}{
+		{"committed", func(tr *Trial) {
+			tr.Committed = []Assignment{withRef(entry("r-0000000c", "feat/42-old", now), "o/r#42")}
+		}},
+		{"reserved", func(tr *Trial) {
+			tr.Reserved = []Assignment{withRef(entry("r-0000000c", "feat/42-old", now), "o/r#42")}
+		}},
+		{"stale reservation", func(tr *Trial) {
+			tr.Reserved = []Assignment{withRef(entry("r-0000000c", "feat/42-old", now-2*time.Hour.Milliseconds()), "o/r#42")}
+		}},
+		{"released", func(tr *Trial) {
+			tr.Released = []Assignment{withRef(entry("r-0000000c", "feat/42-old", now), "o/r#42")}
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newFixture(t)
+			tr := trialFor("t-1", "plan=provided")
+			tc.seed(&tr)
+			f.seed(tr)
+			_, err := Assign("t-1", "feat/42-new", "r-00000001", "o/r#42", dispatchCohort, testModels, f.env)
+			if err == nil || !strings.Contains(err.Error(), "o/r#42 already holds routing-trial token r-0000000c") {
+				t.Fatalf("err = %v", err)
+			}
+			if _, err := Assign("t-1", "feat/42-new", "r-00000001", "", dispatchCohort, testModels, f.env); err != nil {
+				t.Errorf("no ref, new branch: %v", err)
+			}
+		})
+	}
+	f := newFixture(t)
+	f.seed(trialFor("t-1", "plan=provided"))
+	a, err := Assign("t-1", "feat/7-x", "r-00000001", "o/r#7", dispatchCohort, testModels, f.env)
+	if err != nil || a.Ref != "o/r#7" {
+		t.Fatalf("assign = %+v %v", a, err)
+	}
+	if got := f.load().Trials[0].Reserved; len(got) != 1 || got[0].Ref != "o/r#7" {
+		t.Errorf("reserved = %+v", got)
 	}
 }
 
@@ -419,6 +500,8 @@ func TestLoadValidatesEntries(t *testing.T) {
 		{"empty branch", func(tr *Trial, a Assignment) { a.Branch = ""; tr.Committed = []Assignment{a} }, "committed entry 0: branch"},
 		{"control branch", func(tr *Trial, a Assignment) { a.Branch = "feat/x\x1b[2J"; tr.Committed = []Assignment{a} }, "committed entry 0: branch"},
 		{"format branch", func(tr *Trial, a Assignment) { a.Branch = "feat/\u202ex"; tr.Reserved = []Assignment{a} }, "reserved entry 0: branch"},
+		{"control ref", func(tr *Trial, a Assignment) { a.Ref = "o/r#4\x1b[2J"; tr.Committed = []Assignment{a} }, "committed entry 0: ref"},
+		{"format ref", func(tr *Trial, a Assignment) { a.Ref = "o/r#\u200b4"; tr.Released = []Assignment{a} }, "released entry 0: ref"},
 		{"draw", func(tr *Trial, a Assignment) { a.Draw = "0.1"; tr.Committed = []Assignment{a} }, "committed entry 0: draw"},
 		{"draw one", func(tr *Trial, a Assignment) { a.Draw = "1.00000"; tr.Committed = []Assignment{a} }, "committed entry 0: draw"},
 		{"ts", func(tr *Trial, a Assignment) { a.TS = 0; tr.Released = []Assignment{a} }, "released entry 0: ts"},
@@ -449,7 +532,7 @@ func TestAssignmentWritersRefuseInWorker(t *testing.T) {
 	f.seed(trialFor("t-1", "plan=provided"))
 	f.vars["CREW_WORKER_ID"] = "w1"
 	before := f.bytes(StatePath(f.env.Getenv))
-	_, errA := Assign("t-1", "feat/x", "r-00000001", dispatchCohort, testModels, f.env)
+	_, errA := Assign("t-1", "feat/x", "r-00000001", "", dispatchCohort, testModels, f.env)
 	_, errC := Commit("r-00000001", f.env)
 	errR := Release("r-00000001", f.env)
 	for name, err := range map[string]error{"assign": errA, "commit": errC, "release": errR} {

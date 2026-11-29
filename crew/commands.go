@@ -504,6 +504,7 @@ type trialAssignCmd struct {
 	Token     string `name:"token"`
 	Cohort    string `name:"dispatch-cohort"`
 	ArmModels string `name:"arm-models"`
+	Ref       string `name:"ref"`
 }
 
 type trialCommitCmd struct {
@@ -517,6 +518,7 @@ type trialReleaseCmd struct {
 type trialHeldCmd struct {
 	Branch string `arg:"" name:"branch"`
 	Token  string `name:"token"`
+	Ref    string `name:"ref"`
 }
 
 type trialStartCmd struct {

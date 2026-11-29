@@ -3846,7 +3846,7 @@ profile="$(jq -r '.profile // "personal"' <<<"$settings")"
 # @auto resolves below, once the cohort is known; until then model_sigil is
 # empty and model stays the literal @auto.
 model_sigil=""
-auto="" auto_trial="" auto_tier_model="" auto_cohort="" auto_lint_done="" trial_token="" trial_stamp="" dispatch_lock=""
+auto="" auto_trial="" auto_ref="" auto_tier_model="" auto_cohort="" auto_lint_done="" trial_token="" trial_stamp="" dispatch_lock=""
 if [ "$model" = @auto ]; then
   auto_refused=""
   [ "$agent" = claude ] || auto_refused="--agent $agent (routing trials are claude-only)"
@@ -3880,6 +3880,14 @@ if [ -n "${DISPATCH_TRIAL:-}" ]; then
   if ! trial_carry_token="$(jq -er '.token | strings | select(. != "")' <<<"$DISPATCH_TRIAL" 2>/dev/null)" ||
     ! trial_carry_branch="$(jq -er '.branch | strings | select(. != "")' <<<"$DISPATCH_TRIAL" 2>/dev/null)"; then
     echo "dispatch: DISPATCH_TRIAL is not a JSON object with a token and a branch" >&2
+    exit 1
+  fi
+  if ! [[ $trial_carry_token =~ ^r-[0-9a-f]{8}$ ]]; then
+    echo "dispatch: DISPATCH_TRIAL token is not r-<8 hex digits>" >&2
+    exit 1
+  fi
+  if [[ $trial_carry_branch == *[[:cntrl:]]* ]]; then
+    echo "dispatch: DISPATCH_TRIAL branch carries a control character" >&2
     exit 1
   fi
   _crew_trial held "$trial_carry_branch" --token "$trial_carry_token"
@@ -4096,13 +4104,23 @@ if [ -n "$auto" ]; then
     auto_lint_done=1
   fi
   auto_cohort="claude/$tier/plan=$plan_val,spec_clean=${spec_clean:-false},profile=${task_profile:-none},advisor=${advisor:-none}"
-  # An issue branch is already known: a branch draws at most once, so one
-  # holding a token is refused before any claim. Other branches are checked
-  # at the assignment point.
+  # The draw is keyed on the tracker ref as well as the branch: the branch
+  # carries the title, so a retitled re-dispatch of an issue is a new branch.
+  # A minted issue gets its ref once it has a number.
+  if [ -z "$pr_number" ]; then
+    if [ -n "$linear_id" ]; then
+      auto_ref="$linear_id"
+    elif [ -n "$gh_issue" ]; then
+      auto_ref="#$gh_issue"
+    fi
+  fi
+  # An issue branch is already known: a branch or issue draws at most once, so
+  # one holding a token is refused before any claim. Other branches are
+  # checked at the assignment point.
   if [ -n "$_escalation_branch" ]; then
-    _crew_trial held "$_escalation_branch"
+    _crew_trial held "$_escalation_branch" ${auto_ref:+--ref "$auto_ref"}
     if [ "$trial_rc" = 0 ]; then
-      echo "dispatch: @auto refused — branch $_escalation_branch already holds routing-trial token $trial_out; a branch draws at most once; name a model" >&2
+      echo "dispatch: @auto refused — branch $_escalation_branch${auto_ref:+ or issue $auto_ref} already holds routing-trial token $trial_out; a branch${auto_ref:+ or issue} draws at most once; name a model" >&2
       exit 1
     elif [ "$trial_rc" = 2 ]; then
       printf '%s\n' "$trial_err" >&2
@@ -4984,6 +5002,7 @@ else
     # assigned first so the claim record below can carry it (#73).
     branch="feat/$num-$slug"
     closes="Closes #$num"
+    [ -z "$auto" ] || auto_ref="#$num"
     _ensure_dispatched_label
     # Row before label, as on the existing-issue path above (and inert the same
     # way if the label write fails; see #322).
@@ -5071,9 +5090,9 @@ _dispatch_cleanup() {
 # so what can still fail is arm-independent, and the cleanup handler releases
 # the reservation on any exit before the dispatch row commits it.
 if [ -n "$auto" ]; then
-  _crew_trial held "$branch"
+  _crew_trial held "$branch" ${auto_ref:+--ref "$auto_ref"}
   if [ "$trial_rc" = 0 ]; then
-    echo "dispatch: @auto refused — branch $branch already holds routing-trial token $trial_out; a branch draws at most once; name a model" >&2
+    echo "dispatch: @auto refused — branch $branch${auto_ref:+ or issue $auto_ref} already holds routing-trial token $trial_out; a branch${auto_ref:+ or issue} draws at most once; name a model" >&2
     exit 1
   elif [ "$trial_rc" = 2 ]; then
     printf '%s\n' "$trial_err" >&2
@@ -5094,12 +5113,14 @@ if [ -n "$auto_trial" ]; then
   # The token is minted here, not by assign, so a signal that lands while
   # assign runs still finds it to release.
   trial_token="r-$(od -An -N4 -tx1 /dev/urandom | tr -d ' \n')"
-  _crew_trial assign "$auto_tid" --token "$trial_token" --branch "$branch" --dispatch-cohort "$auto_cohort" \
+  _crew_trial assign "$auto_tid" --token "$trial_token" --branch "$branch" ${auto_ref:+--ref "$auto_ref"} --dispatch-cohort "$auto_cohort" \
     --arm-models "${auto_arms[0]}=${auto_arm_ids[0]},${auto_arms[1]}=${auto_arm_ids[1]}"
   if [ "$trial_rc" != 0 ]; then
+    # Assign may have saved before it died; releasing an unknown token is a no-op.
+    crew trial release "$trial_token" >/dev/null 2>&1 || true
     trial_token=""
     printf '%s\n' "$trial_err" >&2
-    echo "dispatch: @auto refused — crew trial assign failed; nothing was reserved; name a model or retry" >&2
+    echo "dispatch: @auto refused — crew trial assign failed; name a model or retry" >&2
     exit 1
   fi
   trial_stamp="$(jq -c --arg t "$trial_token" 'select(.token == $t) | {id, token, arm, draw}' <<<"$trial_out" 2>/dev/null)" || trial_stamp=""

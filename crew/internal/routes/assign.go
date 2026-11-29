@@ -41,13 +41,21 @@ var (
 
 // Assignment is one drawn arm for a branch. A reserved one has not yet been
 // confirmed by a scaffolded row; a committed one has; a released one was given
-// up or dropped as stale, and still counts as the branch's draw.
+// up or dropped as stale, and still counts as the branch's draw. Ref is the
+// canonical tracker ref the branch was dispatched for, if any: a retitled
+// re-dispatch of the same issue lands on a new branch but the same ref.
 type Assignment struct {
 	Token  string `json:"token"`
 	Branch string `json:"branch"`
+	Ref    string `json:"ref,omitempty"`
 	Arm    string `json:"arm"`
 	Draw   string `json:"draw"`
 	TS     int64  `json:"ts"`
+}
+
+// drew reports whether a is the draw of branch, or of ref when ref is set.
+func (a Assignment) drew(branch, ref string) bool {
+	return a.Branch == branch || (ref != "" && a.Ref == ref)
 }
 
 func acquireWait(lockDir string, wait time.Duration) bool {
@@ -137,31 +145,26 @@ func Match(engine, tier, cohort, repo string, env classes.Env) (Trial, bool, []s
 }
 
 // Held reports whether branch has drawn. With a token, only a committed entry
-// carrying that token on that branch counts; without one, any committed or
-// released entry, or a live reservation, does. It returns the token found.
-func Held(branch, token string, env classes.Env) (string, bool, []string) {
+// carrying that token on that branch counts, and ref is ignored; without one,
+// any entry on the branch or carrying ref does, a stale reservation included.
+// It returns the token found.
+func Held(branch, token, ref string, env classes.Env) (string, bool, []string) {
 	env = env.WithDefaults()
 	st, warnings := Load(StatePath(env.Getenv))
 	if len(warnings) > 0 {
 		return "", false, warnings
 	}
-	now := env.Now().UnixMilli()
 	for _, t := range st.Trials {
-		for _, a := range t.Committed {
-			if a.Branch == branch && (token == "" || a.Token == token) {
-				return a.Token, true, nil
-			}
-		}
 		if token != "" {
+			for _, a := range t.Committed {
+				if a.Branch == branch && a.Token == token {
+					return a.Token, true, nil
+				}
+			}
 			continue
 		}
-		for _, a := range t.Released {
-			if a.Branch == branch {
-				return a.Token, true, nil
-			}
-		}
-		for _, a := range t.Reserved {
-			if a.Branch == branch && live(a, now) {
+		for _, a := range slices.Concat(t.Committed, t.Released, t.Reserved) {
+			if a.drew(branch, ref) {
 				return a.Token, true, nil
 			}
 		}
@@ -194,8 +197,9 @@ func armFor(arms []string, n int) string {
 // Assign draws an arm for branch and reserves it under token, which the caller
 // mints so it can release the reservation even if it never sees this return.
 // Reservations that are no longer live move to released first, counted as
-// refused. A branch with any draw on record is refused: it draws at most once.
-func Assign(id, branch, token, cohort string, armModels map[string]string, env classes.Env) (Assignment, error) {
+// refused. A branch, or a ref, with any draw on record is refused: each draws
+// at most once. ref is the canonical tracker ref, "" for none.
+func Assign(id, branch, token, ref, cohort string, armModels map[string]string, env classes.Env) (Assignment, error) {
 	if !tokenRe.MatchString(token) {
 		return Assignment{}, fmt.Errorf("token %q is not r-<8 hex digits>", token)
 	}
@@ -231,6 +235,9 @@ func Assign(id, branch, token, cohort string, armModels map[string]string, env c
 				if a.Branch == branch {
 					return false, fmt.Errorf("branch %s already holds routing-trial token %s", branch, a.Token)
 				}
+				if a.drew(branch, ref) {
+					return false, fmt.Errorf("%s already holds routing-trial token %s (branch %s)", ref, a.Token, a.Branch)
+				}
 				if a.Token == token {
 					return false, fmt.Errorf("routing-trial token %s is already in use", token)
 				}
@@ -240,7 +247,12 @@ func Assign(id, branch, token, cohort string, armModels map[string]string, env c
 		if err != nil {
 			return false, err
 		}
-		out = Assignment{Token: token, Branch: branch, Arm: armFor(t.Arms, n), Draw: fmt.Sprintf("%.5f", float64(n)/drawScale), TS: now}
+		out = Assignment{Token: token, Branch: branch, Ref: ref, Arm: armFor(t.Arms, n), Draw: fmt.Sprintf("%.5f", float64(n)/drawScale), TS: now}
+		// Load refuses a trial over one invalid entry, and every writer then
+		// refuses the file, so never save one.
+		if why := out.invalid(t.Arms); why != "" {
+			return false, fmt.Errorf("refusing to record a routing-trial draw: %s", why)
+		}
 		t.Reserved = append(t.Reserved, out)
 		return true, nil
 	})

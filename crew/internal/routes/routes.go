@@ -168,8 +168,10 @@ func (a Assignment) invalid(arms []string) string {
 		return "token " + strconv.Quote(a.Token) + " is not r-<8 hex digits>"
 	case !slices.Contains(arms, a.Arm):
 		return "arm " + strconv.Quote(a.Arm) + " is not one of the trial's arms"
-	case a.Branch == "" || strings.ContainsFunc(a.Branch, func(r rune) bool { return unicode.IsControl(r) || unicode.In(r, unicode.Cf) }):
+	case a.Branch == "" || strings.ContainsFunc(a.Branch, unprintable):
 		return "branch is empty or carries a control or format character"
+	case strings.ContainsFunc(a.Ref, unprintable):
+		return "ref carries a control or format character"
 	case !drawRe.MatchString(a.Draw):
 		return "draw " + strconv.Quote(a.Draw) + " is not 0.<5 digits>"
 	case a.TS <= 0:
@@ -177,6 +179,8 @@ func (a Assignment) invalid(arms []string) string {
 	}
 	return ""
 }
+
+func unprintable(r rune) bool { return unicode.IsControl(r) || unicode.In(r, unicode.Cf) }
 
 // Save writes st atomically.
 func Save(path string, st State) error {

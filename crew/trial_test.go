@@ -271,3 +271,68 @@ func TestTrialGarbledStateMatchAndHeld(t *testing.T) {
 		t.Errorf("held: %d %q %q", code, out, errs)
 	}
 }
+
+func TestTrialRefIsCanonicalAndKeysTheDraw(t *testing.T) {
+	e, _, _ := classRepo(t)
+	t.Setenv("CREW_WORKER_ID", "")
+	seedTrialState(t)
+	repo, _ := e.getwd()
+	assign := func(branch, token, ref string) (int, string, string) {
+		return crewRun(t, e, "trial", "assign", "t-1", "--branch", branch, "--token", token, "--ref", ref, "--dispatch-cohort", seedCohort, "--arm-models", seedArmModels)
+	}
+	committedRefs := func() []string {
+		t.Helper()
+		_, out, _ := crewRun(t, e, "trial", "status", "--json")
+		var status []struct{ Committed []struct{ Ref string } }
+		if err := json.Unmarshal([]byte(out), &status); err != nil || len(status) != 1 {
+			t.Fatalf("status --json: %q %v", out, err)
+		}
+		var refs []string
+		for _, a := range status[0].Committed {
+			refs = append(refs, a.Ref)
+		}
+		return refs
+	}
+
+	if code, out, errs := assign("feat/7-a", "r-00000007", "ENG-7"); code != 0 || errs != "" {
+		t.Fatalf("assign without origin: %d %q %q", code, out, errs)
+	}
+	if code, _, errs := crewRun(t, e, "trial", "commit", "r-00000007"); code != 0 || errs != "" {
+		t.Fatalf("commit: %d %q", code, errs)
+	}
+	if refs := committedRefs(); len(refs) != 1 || !strings.HasPrefix(refs[0], "/") || !strings.HasSuffix(refs[0], "/.git"+"ENG-7") {
+		t.Errorf("ref without an origin = %q, want <common git dir>ENG-7", refs)
+	}
+
+	if out, err := exec.Command("git", "-C", repo, "remote", "add", "origin", "https://github.com/o/r.git").CombinedOutput(); err != nil {
+		t.Fatalf("git remote add: %v: %s", err, out)
+	}
+	if code, out, errs := assign("feat/42-old-title", "r-00000042", "#42"); code != 0 || errs != "" {
+		t.Fatalf("assign: %d %q %q", code, out, errs)
+	}
+	if code, _, errs := crewRun(t, e, "trial", "commit", "r-00000042"); code != 0 || errs != "" {
+		t.Fatalf("commit: %d %q", code, errs)
+	}
+	if refs := committedRefs(); len(refs) != 2 || refs[1] != "o/r#42" {
+		t.Errorf("refs = %q, want o/r#42 second", refs)
+	}
+	if code, out, errs := crewRun(t, e, "trial", "held", "feat/42-new-title", "--ref", "#42"); code != 0 || out != "r-00000042\n" || errs != "" {
+		t.Errorf("held by ref: %d %q %q", code, out, errs)
+	}
+	if code, out, errs := crewRun(t, e, "trial", "held", "feat/42-new-title"); code != exitFailure || out != "" || errs != "" {
+		t.Errorf("held without ref: %d %q %q", code, out, errs)
+	}
+	if code, out, errs := assign("feat/42-new-title", "r-00000043", "#42"); code != exitFailure || out != "" || !strings.Contains(errs, "o/r#42 already holds routing-trial token r-00000042") {
+		t.Errorf("assign on a held ref: %d %q %q", code, out, errs)
+	}
+
+	const usage = "crew: trial: --ref takes #<issue number> or a Linear id like ENG-123\n"
+	for _, ref := range []string{"42", "#", "#4a", "eng-1", "ENG-", "-1", "o/r#42", "#42\n", "ENG-1 x"} {
+		if code, out, errs := assign("feat/x", "r-00000099", ref); code != exitUsage || out != "" || errs != usage {
+			t.Errorf("assign --ref %q: %d %q %q", ref, code, out, errs)
+		}
+		if code, out, errs := crewRun(t, e, "trial", "held", "feat/x", "--ref", ref); code != exitUsage || out != "" || errs != usage {
+			t.Errorf("held --ref %q: %d %q %q", ref, code, out, errs)
+		}
+	}
+}

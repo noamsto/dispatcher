@@ -19,6 +19,9 @@ import (
 // origin, so a token never reaches the state file or the bus.
 var repoSlugRe = regexp.MustCompile(`^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$`)
 
+// trialRefRe is what dispatch passes as --ref: a GitHub issue or a Linear id.
+var trialRefRe = regexp.MustCompile(`^(#[0-9]+|[A-Z][A-Z0-9]*-[0-9]+)$`)
+
 // exitTrialState is `crew trial held`'s status for an unreadable route-state,
 // apart from 1 (not held), so dispatch can fall back instead of refusing.
 const exitTrialState = 2
@@ -63,7 +66,7 @@ func runTrial(ctx context.Context, parsed crewArgs, env classes.Env, paths bus.P
 	case "match":
 		return runTrialMatch(ctx, parsed.typed.Trial.Match, env, paths, stdout, stderr)
 	case "assign":
-		return runTrialAssign(parsed.typed.Trial.Assign, env, stdout, stderr)
+		return runTrialAssign(ctx, parsed.typed.Trial.Assign, env, paths, stdout, stderr)
 	case "commit":
 		if _, err := routes.Commit(parsed.typed.Trial.Commit.Token, env); err != nil {
 			say(stderr, "crew: trial: %v\n", err)
@@ -78,7 +81,11 @@ func runTrial(ctx context.Context, parsed crewArgs, env classes.Env, paths bus.P
 		return 0
 	case "held":
 		c := parsed.typed.Trial.Held
-		token, held, warnings := routes.Held(c.Branch, c.Token, env)
+		ref, ok := trialRef(ctx, c.Ref, paths, stderr)
+		if !ok {
+			return exitUsage
+		}
+		token, held, warnings := routes.Held(c.Branch, c.Token, ref, env)
 		if len(warnings) > 0 {
 			for _, w := range warnings {
 				say(stderr, "crew: trial: %s\n", w)
@@ -153,13 +160,7 @@ type reservedView struct {
 // runTrialMatch always exits 0: a dispatch without a matching trial, or with
 // unreadable state, proceeds untouched.
 func runTrialMatch(ctx context.Context, c trialMatchCmd, env classes.Env, paths bus.Paths, stdout, stderr io.Writer) int {
-	repo := ""
-	if out, err := git.Origin(ctx, git.Exec{}, paths.Common); err == nil {
-		if slug := git.RepoSlug(strings.TrimSpace(out)); repoSlugRe.MatchString(slug) {
-			repo = slug
-		}
-	}
-	t, ok, warnings := routes.Match(c.Engine, c.Tier, c.Cohort, repo, env)
+	t, ok, warnings := routes.Match(c.Engine, c.Tier, c.Cohort, originSlug(ctx, paths), env)
 	for _, w := range warnings {
 		say(stderr, "crew: trial: %s\n", w)
 	}
@@ -179,7 +180,37 @@ func runTrialMatch(ctx context.Context, c trialMatchCmd, env classes.Env, paths 
 	return 0
 }
 
-func runTrialAssign(c trialAssignCmd, env classes.Env, stdout, stderr io.Writer) int {
+// originSlug is the origin's GitHub owner/repo slug, "" for none.
+func originSlug(ctx context.Context, paths bus.Paths) string {
+	out, err := git.Origin(ctx, git.Exec{}, paths.Common)
+	if err != nil {
+		return ""
+	}
+	if slug := git.RepoSlug(strings.TrimSpace(out)); repoSlugRe.MatchString(slug) {
+		return slug
+	}
+	return ""
+}
+
+// trialRef canonicalises a --ref to <repo><ref>, so the same issue number in
+// two repos is two refs. Without an origin slug the common git dir names the
+// repo: the state file is per machine. ok is false for a malformed ref.
+func trialRef(ctx context.Context, raw string, paths bus.Paths, stderr io.Writer) (ref string, ok bool) {
+	if raw == "" {
+		return "", true
+	}
+	if !trialRefRe.MatchString(raw) {
+		say(stderr, "crew: trial: --ref takes #<issue number> or a Linear id like ENG-123\n")
+		return "", false
+	}
+	repo := originSlug(ctx, paths)
+	if repo == "" {
+		repo = paths.Common
+	}
+	return repo + raw, true
+}
+
+func runTrialAssign(ctx context.Context, c trialAssignCmd, env classes.Env, paths bus.Paths, stdout, stderr io.Writer) int {
 	armModels := map[string]string{}
 	for _, pair := range strings.Split(c.ArmModels, ",") {
 		k, v, ok := strings.Cut(pair, "=")
@@ -197,7 +228,11 @@ func runTrialAssign(c trialAssignCmd, env classes.Env, stdout, stderr io.Writer)
 		say(stderr, "crew: trial: --token is required\n")
 		return exitUsage
 	}
-	a, err := routes.Assign(c.ID, c.Branch, c.Token, c.Cohort, armModels, env)
+	ref, ok := trialRef(ctx, c.Ref, paths, stderr)
+	if !ok {
+		return exitUsage
+	}
+	a, err := routes.Assign(c.ID, c.Branch, c.Token, ref, c.Cohort, armModels, env)
 	if err != nil {
 		say(stderr, "crew: trial: %v\n", err)
 		return exitFailure

@@ -18126,7 +18126,7 @@ EOF
   # The pace rung: opus at medium burns more than sonnet.
   budget_json_at claude 77 345600
   _auto_trial_state plan=required standard premium
-  run --separate-stderr run_dispatch standard @auto --effort medium --crew-id c1 42 "auto gate"
+  pace_escalation=1 run --separate-stderr run_dispatch standard @auto --effort medium --crew-id c1 42 "auto gate"
   [ "$status" -eq 1 ]
   [[ "$stderr" == *"dispatch: @auto refused — $gate @premium (opus) fails a gate: claude 7d is at 77%"*"the premium rung (claude premium: @premium → opus) is refused"*"; name a model"* ]]
   _auto_state_unchanged
@@ -18152,7 +18152,7 @@ EOF
   DISPATCH_PRECHECK=1 run --separate-stderr run_dispatch standard @auto --effort medium --crew-id c1 42 "auto precheck"
   [ "$status" -eq 0 ]
   [[ "$stderr" != *paused* ]]
-  grep -qx -- 'trial held feat/42-auto-precheck' "$STUB_LOG"
+  grep -qx -- 'trial held feat/42-auto-precheck --ref #42' "$STUB_LOG"
   grep -q '^trial match ' "$STUB_LOG"
   run ! grep -qE '^trial (assign|commit|release)' "$STUB_LOG"
   _auto_state_unchanged
@@ -18179,8 +18179,26 @@ EOF
     '.trials[0].state = "stopped" | .trials[0].committed = [{token: "r-0badc0de", branch: "feat/42-auto-held", arm: "cheap", draw: "0.12345", ts: 1}]'
   DISPATCH_PROFILE=personal run --separate-stderr run_dispatch standard @auto --effort medium --crew-id c1 42 "auto held"
   [ "$status" -eq 1 ]
-  [[ "$stderr" == *"dispatch: @auto refused — branch feat/42-auto-held already holds routing-trial token r-0badc0de; a branch draws at most once; name a model"* ]]
+  [[ "$stderr" == *"dispatch: @auto refused — branch feat/42-auto-held or issue #42 already holds routing-trial token r-0badc0de; a branch or issue draws at most once; name a model"* ]]
   run ! grep -qE 'issue edit|^trial match' "$STUB_LOG"
+  assert_no_code_mode_scaffold
+  _auto_state_unchanged
+}
+
+@test "auto: a retitled re-dispatch of the same issue is refused (the draw is keyed on the issue)" {
+  stub_launch_bins
+  _auto_crew_stub
+  _auto_trial_state plan=required cheap premium
+  (cd "$TEST_REPO" && "$CREW_REAL" trial assign t-auto --token r-00000042 --branch feat/42-old-title --ref '#42' \
+    --dispatch-cohort claude/standard/plan=required,spec_clean=false,profile=none,advisor=none \
+    --arm-models cheap=haiku,premium=opus >/dev/null && "$CREW_REAL" trial release r-00000042)
+  jq -e '.released | length == 1 and .[0].ref == "'"$(git -C "$TEST_REPO" rev-parse --path-format=absolute --git-common-dir)"'#42"' <<<"$(_auto_trial_entry)"
+  cp "$XDG_DATA_HOME/crew/model-route-state.json" "$BATS_TEST_TMPDIR/route-state.before"
+  DISPATCH_PROFILE=personal run --separate-stderr run_dispatch standard @auto --effort medium --crew-id c1 42 "a new title"
+  [ "$status" -eq 1 ]
+  [[ "$stderr" == *"dispatch: @auto refused — branch feat/42-a-new-title or issue #42 already holds routing-trial token r-00000042; a branch or issue draws at most once; name a model"* ]]
+  grep -qx "trial held feat/42-a-new-title --ref #42" "$STUB_LOG"
+  run ! grep -qE 'issue edit|^trial assign' "$STUB_LOG"
   assert_no_code_mode_scaffold
   _auto_state_unchanged
 }
@@ -18231,6 +18249,16 @@ EOF
     [ "$status" -eq 1 ]
     [[ "$stderr" == *"DISPATCH_TRIAL is not a JSON object with a token and a branch"* ]]
   done
+  DISPATCH_TRIAL='{"token":"r-0000c0de\u001b[2J","branch":"feat/42-carried"}' DISPATCH_PRECHECK=1 \
+    run --separate-stderr run_dispatch standard haiku --effort medium --crew-id c1 42 "carried"
+  [ "$status" -eq 1 ]
+  [[ "$stderr" == *"dispatch: DISPATCH_TRIAL token is not r-<8 hex digits>"* ]]
+  [[ "$stderr" != *$'\e'* ]]
+  DISPATCH_TRIAL='{"token":"r-0000c0de","branch":"feat/42-carried\u001b[2J"}' DISPATCH_PRECHECK=1 \
+    run --separate-stderr run_dispatch standard haiku --effort medium --crew-id c1 42 "carried"
+  [ "$status" -eq 1 ]
+  [[ "$stderr" == *"dispatch: DISPATCH_TRIAL branch carries a control character"* ]]
+  [[ "$stderr" != *$'\e'* ]]
   _auto_state_unchanged
 }
 
@@ -18265,7 +18293,7 @@ _auto_released_only() {
   grep -qF -- "--model $(jq -r .model <<<"$row") --effort medium" <(launch_log)
   jq -e --argjson row "$row" '.reserved == [] and .released == [] and .refused == 0 and (.committed | length) == 1
     and (.committed[0] | .token == $row.trial.token and .branch == "feat/42-auto-trial"
-      and .arm == $row.trial.arm and .draw == $row.trial.draw)' <<<"$(_auto_trial_entry)"
+      and .arm == $row.trial.arm and .draw == $row.trial.draw and (.ref | endswith("/.git#42")))' <<<"$(_auto_trial_entry)"
   [[ "$stderr" == *"dispatch: routing trial t-auto: arm @$(jq -r .trial.arm <<<"$row") (draw $(jq -r .trial.draw <<<"$row"))"* ]]
 }
 
@@ -18352,7 +18380,7 @@ EOF
   DISPATCH_PROFILE=personal run --separate-stderr run_dispatch standard @auto --effort medium --crew-id c1 42 "auto garbled"
   [ "$status" -eq 0 ]
   [[ "$stderr" == *"crew: trial: route-state: "* ]]
-  grep -qx 'trial held feat/42-auto-garbled' "$STUB_LOG"
+  grep -qx 'trial held feat/42-auto-garbled --ref #42' "$STUB_LOG"
   grep -qF -- '--model sonnet --effort medium' <(launch_log)
   jq -e 'select(.kind == "dispatch" and .branch == "feat/42-auto-garbled") | .model == "sonnet" and (has("trial") | not)' \
     "$TEST_REPO/.git/crew/events.jsonl"
@@ -18392,7 +18420,7 @@ assign)
     echo 'crew: trial: class lock is busy (/x/class-promote.lock) after 10s; nothing reserved' >&2
     exit 1
   fi
-  while [ "\$1" != --token ]; do shift; done
+  while [ "\$#" -gt 0 ] && [ "\$1" != --token ]; do shift; done
   printf '{"id":"t-fake","token":"%s","arm":"cheap","draw":"0.12345"}\n' "\$2"
   ;;
 commit) exit 1 ;;
@@ -18407,9 +18435,14 @@ EOF
   STUB_TRIAL_BUSY=1 DISPATCH_PROFILE=personal run --separate-stderr run_dispatch standard @auto --effort medium --crew-id c1 42 "auto busy"
   [ "$status" -eq 1 ]
   [[ "$stderr" == *"crew: trial: class lock is busy (/x/class-promote.lock) after 10s; nothing reserved"* ]]
-  [[ "$stderr" == *"dispatch: @auto refused — crew trial assign failed; nothing was reserved; name a model or retry"* ]]
+  [[ "$stderr" == *"dispatch: @auto refused — crew trial assign failed; name a model or retry"* ]]
   [ ! -e "$TEST_REPO/.dispatch-wt/feat-42-auto-busy" ]
-  run ! grep -qE '^new-window|^trial release' "$STUB_LOG"
+  run ! grep -q '^new-window' "$STUB_LOG"
+  # Assign may have saved before failing, so its token is released once.
+  tok="$(sed -n 's/^trial assign t-fake --token \(r-[0-9a-f]\{8\}\) .*/\1/p' "$STUB_LOG")"
+  [ -n "$tok" ]
+  [ "$(grep -c '^trial release' "$STUB_LOG")" -eq 1 ]
+  grep -qx "trial release $tok" "$STUB_LOG"
 }
 
 @test "auto: commit failure exits without releasing" {
