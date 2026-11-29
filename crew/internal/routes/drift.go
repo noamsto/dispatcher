@@ -110,7 +110,7 @@ func Drift(rows []any, env classes.Env, stderr io.Writer) {
 			if r.Baseline == nil || r.suspended() || r.Default == "" {
 				return "", errNoChange
 			}
-			why := driftWhy(*r.Baseline, routedRuns(*st, rows, ref))
+			why := driftWhy(*r.Baseline, routedRuns(*st, rows, ref, r.Since))
 			if why == "" {
 				return "", errNoChange
 			}
@@ -125,18 +125,20 @@ func Drift(rows []any, env classes.Env, stderr io.Writer) {
 	}
 }
 
-// routedRuns are the rated runs stamped with ref's route, newest first. A global
-// route's runs exclude any repo that has its own route under the same key, since
-// that route answered them.
-func routedRuns(st State, rows []any, ref routeRef) []map[string]any {
+// routedRuns are the rated runs stamped with ref's route, started at or after
+// since, newest first. A global route's runs exclude any repo that has its own
+// route under the same key, since that route answered them. Route state keys
+// hold lowercased repo slugs, so the row's slug is lowercased to match.
+func routedRuns(st State, rows []any, ref routeRef, since int64) []map[string]any {
 	var runs []map[string]any
 	for _, r := range rows {
 		row, _ := r.(map[string]any)
 		route, _ := row["route"].(map[string]any)
-		if rule, _ := route["rule"].(string); rule != ref.key || !classes.Rated(row) {
+		if rule, _ := route["rule"].(string); rule != ref.key || !classes.Rated(row) || t0Of(row) < float64(since) {
 			continue
 		}
 		repo, _ := row["repo"].(string)
+		repo = strings.ToLower(repo)
 		if ref.repo != "" && repo != ref.repo {
 			continue
 		}

@@ -4,10 +4,12 @@ import (
 	"bytes"
 	"encoding/json"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/noamsto/dispatcher/crew/internal/classes"
+	"github.com/noamsto/dispatcher/crew/internal/lock"
 )
 
 const driftKey = "claude/standard/" + routeCohort
@@ -125,6 +127,18 @@ func TestDriftWithoutBaselineNeverSuspends(t *testing.T) {
 	}
 }
 
+func TestDriftIgnoresRunsBeforeTheRoutesSince(t *testing.T) {
+	f := newFixture(t)
+	r := trialRoute(Baseline{Source: "trial", LoserMerge: 1})
+	r.Since = f.env.Now().UnixMilli() + 1 // a re-promote after the bad runs
+	f.saveRoutes(State{Routes: map[string]Route{driftKey: r}})
+
+	f.drift(f.routedRuns(5, 0, 0))
+	if got := f.load().Routes[driftKey]; got.suspended() {
+		t.Errorf("runs from before the route's since judged it: %+v", got)
+	}
+}
+
 func TestDriftNeedsAFullWindow(t *testing.T) {
 	f := newFixture(t)
 	f.saveRoutes(State{Routes: map[string]Route{driftKey: trialRoute(Baseline{Source: "trial", LoserMerge: 1})}})
@@ -153,7 +167,7 @@ func TestDriftGlobalRouteIgnoresRunsAnsweredByRepoRoute(t *testing.T) {
 	})
 	var rows []any
 	for i := range 5 {
-		rows = append(rows, f.routedRun(i, false, 0, "o/r", driftKey))
+		rows = append(rows, f.routedRun(i, false, 0, "O/R", driftKey)) // the sweep keeps the origin's case
 	}
 
 	f.drift(rows)
@@ -169,11 +183,11 @@ func TestDriftGlobalRouteIgnoresRunsAnsweredByRepoRoute(t *testing.T) {
 func TestMarkStaleWhenTheBeatenClassMoves(t *testing.T) {
 	f := newFixture(t)
 	f.saveRoutes(State{Routes: map[string]Route{driftKey: {Entry: classes.Entry{Default: "cheap"}, Baseline: &Baseline{Source: "advise"}}}})
-	before := map[string]string{}
+	MarkStale(f.env, &bytes.Buffer{}) // the first check only records the defaults it sees
 	f.setClassDefault("claude", "standard", "premium")
 
 	var stderr bytes.Buffer
-	MarkStale(before, f.env, &stderr)
+	MarkStale(f.env, &stderr)
 	if r := f.load().Routes[driftKey]; !r.Stale {
 		t.Fatalf("route not marked stale when its tier class moved: %+v", r)
 	}
@@ -189,13 +203,34 @@ func TestMarkStaleWhenTheBeatenClassMoves(t *testing.T) {
 	}
 }
 
+func TestMarkStaleRetriesAfterBusyLock(t *testing.T) {
+	f := newFixture(t)
+	f.saveRoutes(State{Routes: map[string]Route{driftKey: {Entry: classes.Entry{Default: "cheap"}, Baseline: &Baseline{Source: "advise"}}}})
+	MarkStale(f.env, &bytes.Buffer{})
+	f.setClassDefault("claude", "standard", "premium")
+
+	f.holdLock()
+	var stderr bytes.Buffer
+	MarkStale(f.env, &stderr)
+	if r := f.load().Routes[driftKey]; r.Stale || !strings.Contains(stderr.String(), "busy") {
+		t.Fatalf("busy lock: stale = %v, stderr = %q", r.Stale, stderr.String())
+	}
+
+	lock.Release(filepath.Join(classes.DataDir(f.env.Getenv), classes.LockName))
+	MarkStale(f.env, &bytes.Buffer{})
+	if r := f.load().Routes[driftKey]; !r.Stale {
+		t.Errorf("the lost mark was not retried after the lock freed: %+v", r)
+	}
+}
+
 func TestMarkStaleIgnoresTheWinningClass(t *testing.T) {
 	f := newFixture(t)
 	tr := trialFor("t-1", routeCohort)
 	f.saveRoutes(State{Trials: []Trial{tr}, Routes: map[string]Route{driftKey: {Entry: classes.Entry{Default: "cheap"}, Trial: "t-1"}}})
+	MarkStale(f.env, &bytes.Buffer{})
 	f.setClassDefault("claude", "cheap", "premium")
 
-	MarkStale(map[string]string{}, f.env, &bytes.Buffer{})
+	MarkStale(f.env, &bytes.Buffer{})
 	if r := f.load().Routes[driftKey]; r.Stale {
 		t.Errorf("a promotion of the winning class marked the route stale: %+v", r)
 	}
@@ -205,9 +240,10 @@ func TestMarkStaleTrialRouteBeatenByItsLoser(t *testing.T) {
 	f := newFixture(t)
 	tr := trialFor("t-1", routeCohort)
 	f.saveRoutes(State{Trials: []Trial{tr}, Routes: map[string]Route{driftKey: {Entry: classes.Entry{Default: "cheap"}, Trial: "t-1"}}})
+	MarkStale(f.env, &bytes.Buffer{})
 	f.setClassDefault("claude", "standard", "premium")
 
-	MarkStale(map[string]string{}, f.env, &bytes.Buffer{})
+	MarkStale(f.env, &bytes.Buffer{})
 	if r := f.load().Routes[driftKey]; !r.Stale {
 		t.Errorf("a promotion of the beaten arm did not mark the trial route stale: %+v", r)
 	}

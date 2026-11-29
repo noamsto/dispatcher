@@ -15,11 +15,10 @@ import (
 // the class promotion check, then the routing trial conclusions, route drift,
 // and the stale marks a class promotion leaves behind.
 func ratingsCheck(rows []any, env classes.Env, stderr io.Writer) {
-	before := routes.ClassDefaults(env)
 	classes.Check(rows, env, stderr)
 	routes.Conclude(rows, env, stderr)
 	routes.Drift(rows, env, stderr)
-	routes.MarkStale(before, env, stderr)
+	routes.MarkStale(env, stderr)
 }
 
 // runRoute runs `crew route promote|revert`. A bus announcement that fails

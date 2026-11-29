@@ -1,16 +1,21 @@
 package routes
 
 import (
+	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"strings"
 
 	"github.com/noamsto/dispatcher/crew/internal/classes"
 )
 
-// ClassDefaults is each class's default as class-state holds it, keyed
-// "<engine>/<class>". Take it before a class change and pass it to MarkStale.
-func ClassDefaults(env classes.Env) map[string]string {
+// seenKey is the state key holding the class defaults the last stale check saw.
+const seenKey = "class_defaults"
+
+// classDefaults is each class's default as class-state holds it, keyed
+// "<engine>/<class>".
+func classDefaults(env classes.Env) map[string]string {
 	st, _, _ := classes.Load(classes.StatePath(env.WithDefaults().Getenv))
 	out := map[string]string{}
 	for engine, classesOf := range st {
@@ -23,44 +28,88 @@ func ClassDefaults(env classes.Env) map[string]string {
 	return out
 }
 
+// seenDefaults is the class defaults the last stale check saw; known is false
+// before any check has run on this state file.
+func seenDefaults(st State) (seen map[string]string, known bool) {
+	raw, ok := st.Other[seenKey]
+	if !ok || json.Unmarshal(raw, &seen) != nil {
+		return nil, false
+	}
+	return seen, true
+}
+
 // MarkStale marks stale each route whose beaten class, the class it displaced,
-// has had its default moved since before (a ClassDefaults snapshot). The route
-// keeps applying; its report line and a msg propose a re-trial.
-func MarkStale(before map[string]string, env classes.Env, stderr io.Writer) {
+// has had its default moved since the last check. The route keeps applying; its
+// report line and a msg propose a re-trial. The seen defaults advance only once
+// every mark has landed, so a check stopped by a busy lock is redone by the next
+// one, and a class moved by any caller is caught.
+func MarkStale(env classes.Env, stderr io.Writer) {
 	env = env.WithDefaults()
-	changed := movedClasses(before, ClassDefaults(env))
-	if len(changed) == 0 || !sweepable(env) {
+	if !sweepable(env) {
 		return
 	}
 	st, ok := loadSweep(env, stderr)
 	if !ok {
 		return
 	}
-	for _, ref := range st.refs() {
-		err := mutate(env, func(st *State, _ int64) (string, error) {
-			m := st.scope(ref.repo)
-			r := m[ref.key]
-			if r.Stale || r.Default == "" {
-				return "", errNoChange
+	current := classDefaults(env)
+	seen, known := seenDefaults(st)
+	if known && maps.Equal(seen, current) {
+		return
+	}
+	if known {
+		changed := movedClasses(seen, current)
+		for _, ref := range st.refs() {
+			err := mutate(env, func(st *State, _ int64) (string, error) {
+				return markStale(st, ref, changed, env)
+			})
+			if reportSweep(err, stderr, ref) {
+				return
 			}
-			s, err := env.LoadSettings()
-			if err != nil {
-				return "", err
-			}
-			beaten, ok := beatenClass(*st, ref, r, s)
-			if !ok || !changed[engineOf(ref.key)+"/"+beaten] {
-				return "", errNoChange
-			}
-			r.Stale = true
-			m[ref.key] = r
-			parts := strings.SplitN(ref.key, "/", 3)
-			return fmt.Sprintf("route %s: stale: @%s was promoted since this route replaced it; re-trial: crew trial start %s %s --cohort %s --arms %s,%s",
-				routeLabel(ref), classes.CleanID(beaten),
-				parts[0], parts[1], classes.CleanID(parts[2]), classes.CleanID(r.Default), classes.CleanID(beaten)), nil
-		})
-		if reportSweep(err, stderr, ref) {
-			return
 		}
+	}
+	rememberDefaults(env, stderr, current)
+}
+
+// markStale marks ref stale when its beaten class is in changed.
+func markStale(st *State, ref routeRef, changed map[string]bool, env classes.Env) (string, error) {
+	m := st.scope(ref.repo)
+	r := m[ref.key]
+	if r.Stale || r.Default == "" {
+		return "", errNoChange
+	}
+	s, err := env.LoadSettings()
+	if err != nil {
+		return "", err
+	}
+	beaten, ok := beatenClass(*st, ref, r, s)
+	if !ok || !changed[engineOf(ref.key)+"/"+beaten] {
+		return "", errNoChange
+	}
+	r.Stale = true
+	m[ref.key] = r
+	parts := strings.SplitN(ref.key, "/", 3)
+	return fmt.Sprintf("route %s: stale: @%s was promoted since this route replaced it; re-trial: crew trial start %s %s --cohort %s --arms %s,%s",
+		routeLabel(ref), classes.CleanID(beaten),
+		parts[0], parts[1], classes.CleanID(parts[2]), classes.CleanID(r.Default), classes.CleanID(beaten)), nil
+}
+
+// rememberDefaults saves current as the defaults the next check diffs against.
+func rememberDefaults(env classes.Env, stderr io.Writer, current map[string]string) {
+	data, err := json.Marshal(current)
+	if err != nil {
+		say(stderr, "crew rate: route stale check: %v\n", err)
+		return
+	}
+	err = mutate(env, func(st *State, _ int64) (string, error) {
+		if st.Other == nil {
+			st.Other = map[string]json.RawMessage{}
+		}
+		st.Other[seenKey] = data
+		return "", nil
+	})
+	if err != nil {
+		say(stderr, "crew rate: route stale check: %v\n", err)
 	}
 }
 

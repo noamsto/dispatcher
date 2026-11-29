@@ -37,6 +37,9 @@ type Route struct {
 	Baseline  *Baseline       `json:"baseline"`
 	Suspended json.RawMessage `json:"suspended"`
 	Stale     bool            `json:"stale"`
+	// Since is when the default was last set; drift judges only runs started at
+	// or after it, so a re-promote does not inherit the runs that suspended it.
+	Since int64 `json:"since,omitempty"`
 }
 
 func (r Route) suspended() bool {
@@ -179,7 +182,7 @@ func Promote(engine, tier, cohort, class, repo string, rows []any, env classes.E
 			r.Push(classes.Change{From: from, To: class, TS: now, By: "promote"})
 		}
 		r.Unveto(class)
-		r.Default, r.Trial, r.Suspended, r.Stale = class, "", nil, false
+		r.Default, r.Trial, r.Suspended, r.Stale, r.Since = class, "", nil, false, now
 		m[key] = r
 		return fmt.Sprintf("route %s %s %s%s: %s → %s (promote); %s; undo: crew route revert %s %s %s",
 			engine, tier, cohort, repoNote(repo), classes.CleanID(from), classes.CleanID(class), baseline, engine, tier, cohort), nil
@@ -195,7 +198,7 @@ func Revert(engine, tier, cohort, repo string, env classes.Env) error {
 	if err != nil {
 		return err
 	}
-	return mutate(env, func(st *State, _ int64) (string, error) {
+	return mutate(env, func(st *State, now int64) (string, error) {
 		key := routeKey(engine, tier, cohort)
 		m := st.scope(repo)
 		r := m[key]
@@ -213,7 +216,7 @@ func Revert(engine, tier, cohort, repo string, env classes.Env) error {
 		if last.From != last.To && !r.IsVetoed(last.To) {
 			r.Vetoed = append(r.Vetoed, last.To)
 		}
-		r.Trial, r.Baseline, r.Suspended = "", nil, nil
+		r.Trial, r.Baseline, r.Suspended, r.Since = "", nil, nil, now
 		m[key] = r
 		to := classes.CleanID(last.To)
 		veto := ""
