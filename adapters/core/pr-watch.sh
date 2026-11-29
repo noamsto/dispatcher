@@ -11,6 +11,10 @@
 # human at a shell gets identical behaviour. `crew pr-watch` is a thin bus bridge
 # layered on top; bus integration is opt-in, never the substrate.
 #
+# With `forged` on PATH, its change stream wakes the loop early; --interval is
+# then only the backstop period, and the sole mechanism when forged is missing or
+# its stream fails. An event is a hint to re-poll, never a change by itself.
+#
 # The shebang + `set -euo pipefail` are prepended by writeShellApplication, so
 # this file is only the body.
 
@@ -199,6 +203,42 @@ _pw_sleep() {
   printf '%s\n' "$(($(_pw_now_ms) + s * 1000))" >"$PR_WATCH_CLOCK"
 }
 
+# Wait up to $1 seconds, returning early on the first forged event. A stream
+# that dies for any reason but its own timeout is replaced by a plain sleep for
+# the remainder, so a broken forged never becomes a busy loop.
+_pw_fdir=""
+_pw_fpid=""
+_pw_reap() {
+  [ -z "$_pw_fpid" ] || kill "$_pw_fpid" 2>/dev/null || true
+  [ -z "$_pw_fdir" ] || rm -rf -- "$_pw_fdir"
+}
+trap _pw_reap EXIT
+trap 'exit 143' INT TERM
+_pw_wait() {
+  if [ -n "${PR_WATCH_CLOCK:-}" ] || ! command -v forged >/dev/null 2>&1; then
+    _pw_sleep "$1"
+    return
+  fi
+  local began=$SECONDS got=0 rc=0 rest left
+  left=$(((deadline - $(_pw_now_ms) + 999) / 1000))
+  [ "$left" -ge 1 ] || return 0
+  [ "$left" -ge "$1" ] || set -- "$left"
+  _pw_fdir=$(mktemp -d)
+  mkfifo "$_pw_fdir/ev"
+  timeout "$1" forged watch -R "$repo" --pr "$pr" >"$_pw_fdir/ev" 2>/dev/null &
+  _pw_fpid=$!
+  ! read -r -t "$1" _ <"$_pw_fdir/ev" || got=1
+  kill "$_pw_fpid" 2>/dev/null || true
+  wait "$_pw_fpid" || rc=$?
+  _pw_fpid=""
+  rm -rf -- "$_pw_fdir"
+  _pw_fdir=""
+  [ "$got" -eq 0 ] || return 0
+  [ "$rc" -ne 124 ] || return 0
+  rest=$(($1 - (SECONDS - began)))
+  [ "$rest" -le 0 ] || _pw_sleep "$rest"
+}
+
 start=$(_pw_now_ms)
 deadline=$((start + timeout * 1000))
 while :; do
@@ -226,7 +266,7 @@ while :; do
     echo "pr-watch: park ended after ${timeout}s — PR $pr unchanged" >&2
     exit 0
   }
-  _pw_sleep "$interval"
+  _pw_wait "$interval"
   if next=$(_poll); then
     cur="$next"
     _settle
