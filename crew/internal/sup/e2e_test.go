@@ -760,8 +760,7 @@ func TestRunSecondSupervisorRefused(t *testing.T) {
 		}
 	case <-time.After(20 * time.Second):
 		_ = cmd.Process.Kill()
-		<-done
-		t.Fatal("second supervisor did not exit")
+		t.Fatalf("second supervisor did not exit (killed: %v)", <-done)
 	}
 	if !strings.Contains(stderr.String(), "supervisor running") {
 		t.Errorf("second supervisor stderr %q, want supervisor running", stderr.String())
