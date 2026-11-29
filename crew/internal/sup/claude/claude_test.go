@@ -562,6 +562,7 @@ loop:
 			case event.KindTurnEnd:
 				result = ev.Text
 				_ = eng.Close()
+			case event.KindInit, event.KindTurnStart, event.KindText, event.KindToolStart, event.KindToolResult, event.KindPermission, event.KindRetry, event.KindError, event.KindExit:
 			}
 		case <-timeout:
 			t.Fatal("child blocked: no reply to unsupported control_request")
