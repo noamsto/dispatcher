@@ -8,8 +8,11 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/noamsto/dispatcher/crew/internal/bus"
 	"github.com/noamsto/dispatcher/crew/internal/clock"
@@ -558,5 +561,74 @@ func TestGateReadsThroughForgedFresh(t *testing.T) {
 	}
 	if strings.Join(calls, "\n") != strings.Join(want, "\n") {
 		t.Errorf("calls =\n%s\nwant\n%s", strings.Join(calls, "\n"), strings.Join(want, "\n"))
+	}
+}
+
+func TestMergeableWait(t *testing.T) {
+	const every, bound = 5 * time.Second, 60 * time.Second
+	tests := []struct {
+		name    string
+		prState string
+		draft   bool
+		states  []string // the mergeable state of the nth read; the last repeats
+		req     merge.Request
+		code    int
+		stderr  string
+		merged  bool
+		reads   int
+		sleeps  int
+	}{
+		{name: "unknown twice then mergeable merges", states: []string{"UNKNOWN", "UNKNOWN", "MERGEABLE"}, merged: true, reads: 3, sleeps: 2},
+		{name: "unknown past the bound refuses", states: []string{"UNKNOWN"}, code: 1, stderr: "still computing mergeability; retry", reads: 13, sleeps: 12},
+		{name: "no-wait refuses on the first unknown", states: []string{"UNKNOWN"}, req: merge.Request{NoWait: true}, code: 1, stderr: "still computing mergeability; retry", reads: 1},
+		{name: "closed PR is not waited on", prState: "CLOSED", states: []string{"UNKNOWN"}, code: 1, stderr: "closed, not OPEN", reads: 1},
+		{name: "draft PR is not waited on", draft: true, states: []string{"UNKNOWN"}, code: 1, stderr: "PR is a draft", reads: 1},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			paths := bus.Paths{Common: dir, Dir: dir, Log: filepath.Join(dir, "events.jsonl")}
+			if err := os.WriteFile(paths.Log, []byte(okRow+"\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			state := cmp.Or(tt.prState, "OPEN")
+			var reads, sleeps int
+			g := &ghtest.Fake{Func: func(args []string) (string, error) {
+				switch strings.Join(args, " ") {
+				case viewIn:
+					m := tt.states[min(reads, len(tt.states)-1)]
+					reads++
+					return view(state, strconv.FormatBool(tt.draft), m, okRoll), nil
+				case runsIn:
+					return okRuns, nil
+				case mergeG:
+					return "merged", nil
+				}
+				return "", fmt.Errorf("no answer for %v", args)
+			}}
+			git := &gittest.Fake{Func: func(string, []string) (string, error) { return "", nil }}
+			wait := merge.MergeableWait{Every: every, Bound: bound, Sleep: func(d time.Duration) {
+				sleeps++
+				if d != every {
+					t.Errorf("slept %v, want %v", d, every)
+				}
+			}}
+			req := tt.req
+			req.PR = "7"
+			var stdout, stderr bytes.Buffer
+			code := merge.Run(context.Background(), req, paths, &stdout, &stderr, merge.Options{GH: g, Git: git, Dir: dir, Reply: reply.Options{Clock: clock.FromEnv()}, Mergeable: wait})
+			if code != tt.code {
+				t.Errorf("code = %d, want %d (stderr %q)", code, tt.code, stderr.String())
+			}
+			if !strings.Contains(stderr.String(), tt.stderr) || (tt.stderr == "" && stderr.Len() != 0) {
+				t.Errorf("stderr = %q, want it to contain %q", stderr.String(), tt.stderr)
+			}
+			if merged := slices.Contains(g.Calls(), mergeG); merged != tt.merged {
+				t.Errorf("merged = %v, want %v", merged, tt.merged)
+			}
+			if reads != tt.reads || sleeps != tt.sleeps {
+				t.Errorf("reads, sleeps = %d, %d; want %d, %d", reads, sleeps, tt.reads, tt.sleeps)
+			}
+		})
 	}
 }
