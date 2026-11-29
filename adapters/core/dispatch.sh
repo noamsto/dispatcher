@@ -2977,16 +2977,31 @@ _remote_dup_holder() {
 }
 
 # _spec_lint [crew spec-lint flags...] — lint $DISPATCH_SPEC before anything is
-# created; lint errors refuse the dispatch.
+# created; lint errors refuse the dispatch. Sets spec_lint_row (the summary the
+# dispatch row carries) and spec_clean (the cohort's spec dimension).
 _spec_lint() {
   [ -n "${DISPATCH_SPEC:-}" ] || return 0
   local -a issue_args=()
-  local n out verdict rc=0
+  local n out verdict rc=0 report
   for n in "${gh_issue:-}" ${also_closes[@]+"${also_closes[@]}"}; do
     case "$n" in '' | *[!0-9]*) continue ;; esac
     issue_args+=(--issue "$n")
   done
-  out="$(crew spec-lint "$DISPATCH_SPEC" ${issue_args[@]+"${issue_args[@]}"} "$@" 2>&1)" || rc=$?
+  report=$(mktemp)
+  out="$(crew spec-lint "$DISPATCH_SPEC" ${issue_args[@]+"${issue_args[@]}"} --json "$@" 2>&1 >"$report")" || rc=$?
+  spec_lint_row=""
+  spec_clean=false
+  if spec_lint_row=$(jq -ec '(.findings // []) as $f
+    | {ran: true,
+       by_category: ($f | map(select(.host | not)) | reduce .[] as $x ({structure: 0, premise: 0, path: 0, ci: 0}; .[$x.check] += 1)),
+       host_by_category: ($f | map(select(.host)) | reduce .[] as $x ({premise: 0, path: 0, runnable: 0, ci: 0}; .[$x.check] += 1)),
+       content_skipped: any($f[]; .skips_content),
+       spec_paths}' "$report" 2>/dev/null); then
+    spec_clean=$(jq -r '(.by_category | add) == 0 and (.content_skipped | not)' <<<"$spec_lint_row")
+  else
+    spec_lint_row=""
+  fi
+  rm -f "$report"
   # Exit 1 is lint errors only when the summary line says so.
   verdict=failed
   [ "$rc" != 0 ] || verdict=ok
@@ -3205,6 +3220,10 @@ _dispatch_remote() {
     fi
   fi
   _remote_row_valid "$row" || _remote_unfollowable
+  # The remote skips the lint, so its row carries the controller's summary.
+  row=$(jq -c --argjson sl "${spec_lint_row:-null}" --arg sc "${spec_clean:-false}" \
+    '(if $sl == null then . else . + {spec_lint: $sl} end)
+     | .cohort = "\(.engine)/\(.tier)/plan=\(.plan),spec_clean=\($sc),profile=\(.task_profile // "none")"' <<<"$row")
   _remote_finish "$row"
 }
 
@@ -5406,6 +5425,7 @@ row_base_oid=""
 if [ "$switch_mode" = create ] && [ -n "$base_flag" ]; then
   row_base_oid="$create_base_oid"
 fi
+cohort="$agent/$tier/plan=$plan_val,spec_clean=${spec_clean:-false},profile=${task_profile:-none}"
 line=$(jq -nc --arg crew "$crew_id" --arg branch "$branch" --arg session "$session" \
   --arg worker "$worker_id" --arg engine_session "$lead_sid" \
   --arg engine "$agent" --arg model "$model" --arg tier "$tier" --arg effort "$effort" \
@@ -5423,6 +5443,8 @@ line=$(jq -nc --arg crew "$crew_id" --arg branch "$branch" --arg session "$sessi
   --argjson fresh_seams "$fresh_seams" \
   --arg pushed_oid "$pushed_oid" \
   --arg task_profile "$task_profile" \
+  --argjson security_adjacent "$([ "$task_profile" = security ] && echo true || echo false)" \
+  --arg model_sigil "$model_sigil" --arg cohort "$cohort" --argjson spec_lint "${spec_lint_row:-null}" \
   --arg migrated_from "$mig_from" --arg engine_context "$engine_context" --arg engine_context_why "$engine_context_why" \
   '{ts:(now*1000|floor), crew_id:$crew, kind:"dispatch", repo:$repo, branch:$branch, session:$session, worker_id:$worker, engine:$engine, model:$model, tier:$tier, effort:$effort, shape:$shape, task_kind:$task_kind, host:$host, title:$title, plan:$plan, resume:$resume, owner_auth:$owner_auth, engine_session:(if $engine_session == "" then null else $engine_session end), window_id:null} + $ident
    + if $escalated_from != "" then {escalated_from:$escalated_from} else {} end
@@ -5433,6 +5455,8 @@ line=$(jq -nc --arg crew "$crew_id" --arg branch "$branch" --arg session "$sessi
    + if $fresh_seams then {fresh_seams:true} else {} end
    + if $pushed_oid != "" then {pushed_oid:$pushed_oid} else {} end
    + if $task_profile != "" then {task_profile:$task_profile} else {} end
+   + {security_adjacent:$security_adjacent, model_sigil:(if $model_sigil == "" then null else $model_sigil end), cohort:$cohort}
+   + if $spec_lint != null then {spec_lint:$spec_lint} else {} end
    + if $migrated_from != "" then {migrated_from:$migrated_from, engine_context:$engine_context} else {} end
    + if $engine_context_why != "" then {engine_context_why:$engine_context_why} else {} end')
 _crew_append "$line"

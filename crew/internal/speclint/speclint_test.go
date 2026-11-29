@@ -3,7 +3,9 @@ package speclint
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -324,7 +326,7 @@ func TestRunExit(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var stderr bytes.Buffer
-			code := Run(context.Background(), Request{File: tc.file}, "/repo", &stderr, o)
+			code := Run(context.Background(), Request{File: tc.file}, "/repo", io.Discard, &stderr, o)
 			if code != tc.code {
 				t.Errorf("exit %d, want %d (stderr %q)", code, tc.code, stderr.String())
 			}
@@ -335,5 +337,75 @@ func TestRunExit(t *testing.T) {
 				t.Errorf("stderr %q", stderr.String())
 			}
 		})
+	}
+}
+
+// Only a host finding that skips a content check is marked skips_content; the
+// content findings and the host findings that skip nothing are not.
+func TestFindingHostSplit(t *testing.T) {
+	spec := head + "- `mytool x`\n- AC2: `nix flake check`\n- touches `crew/missing.go`\n"
+	for _, tc := range []struct {
+		name string
+		w    world
+		look []string
+		want map[string][2]bool // "check: message prefix" -> {host, skipsContent}
+	}{
+		{name: "no origin default branch", w: world{noRef: true},
+			want: map[string][2]bool{"premise: no origin default branch": {true, true}}},
+		{name: "unlistable tree", w: world{tree: []string{"a.go"}, lsErr: true},
+			want: map[string][2]bool{"path: cannot list": {true, true}}},
+		{name: "tool not on PATH", w: world{tree: []string{"a.go"}},
+			want: map[string][2]bool{
+				`runnable: item 1: "mytool" is not on PATH here`: {true, false},
+				"path: crew/missing.go is not on":                {false, false},
+			}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			o := Options{Git: tc.w.git(), LookPath: lookIn(tc.look...), GOOS: "linux"}
+			seen := map[string][2]bool{}
+			for _, f := range Lint(context.Background(), []byte(spec), Request{}, "/repo", o) {
+				seen[f.Check+": "+f.Message] = [2]bool{f.Host, f.SkipsContent}
+			}
+			for key, want := range tc.want {
+				var got [2]bool
+				var found bool
+				for k, v := range seen {
+					if strings.HasPrefix(k, key) {
+						got, found = v, true
+					}
+				}
+				if !found || got != want {
+					t.Errorf("%s: got %v (found %v), want %v in %v", key, got, found, want, seen)
+				}
+			}
+		})
+	}
+}
+
+func TestRunJSON(t *testing.T) {
+	dir := t.TempDir()
+	p := filepath.Join(dir, "spec.md")
+	if err := os.WriteFile(p, []byte("# T\n\n## Acceptance\n- one\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	o := Options{Git: world{tree: []string{"a.go"}}.git(), LookPath: lookIn(), GOOS: "linux"}
+	var stdout, stderr bytes.Buffer
+	code := Run(context.Background(), Request{File: p, JSON: true}, "/repo", &stdout, &stderr, o)
+	if code != exitErrors {
+		t.Fatalf("exit %d, want %d (stderr %q)", code, exitErrors, stderr.String())
+	}
+	var got report
+	if err := json.Unmarshal(stdout.Bytes(), &got); err != nil {
+		t.Fatalf("stdout %q: %v", stdout.String(), err)
+	}
+	if got.Errors != 1 || got.Warnings != 0 || len(got.Findings) != 1 || got.Findings[0].Check != "structure" || got.Findings[0].Host {
+		t.Errorf("report = %+v", got)
+	}
+}
+
+func TestSpecPathsCountsDistinctCandidates(t *testing.T) {
+	spec := head + "- `crew/a.go` and `crew/a.go:12`\n- `crew/b.go` and `main`\n"
+	if got := SpecPaths([]byte(spec)); got != 2 {
+		t.Errorf("SpecPaths = %d, want 2", got)
 	}
 }

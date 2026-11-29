@@ -525,6 +525,7 @@ type decisionsCmd struct {
 type specLintCmd struct {
 	Issue        []string `name:"issue" sep:"none"`
 	NoHostChecks bool     `name:"no-host-checks"`
+	JSON         bool     `name:"json"`
 	File         string   `arg:"" optional:"" name:"file"`
 }
 
