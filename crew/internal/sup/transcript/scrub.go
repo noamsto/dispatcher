@@ -34,6 +34,11 @@ type PathRule struct {
 // A percent-escape also counts as a boundary: "token%3Dsk-..." is a URL-encoded "token=sk-...".
 const wordStart = `(^|[^A-Za-z0-9_]|%[0-9A-Fa-f]{2})`
 
+// jwtStart is wordStart minus the starts of a URL host: a JWT's dots let it
+// swallow a whole hostname, and show must never hide where a request goes. So
+// "//", "@" and "." do not start one, while a lone "/" (a URL path) still does.
+const jwtStart = `(^/?|[^A-Za-z0-9_/@.]|[^/]/|%[0-9A-Fa-f]{2})`
+
 var (
 	secretValueRes = []*regexp.Regexp{
 		regexp.MustCompile(wordStart + `sk-ant-[A-Za-z0-9_-]+`),
@@ -42,7 +47,7 @@ var (
 		regexp.MustCompile(wordStart + `gh[pousr]_[A-Za-z0-9]{20,}`),
 		regexp.MustCompile(wordStart + `github_pat_[A-Za-z0-9_]+`),
 		regexp.MustCompile(wordStart + `AIza[0-9A-Za-z_-]{30,}`),
-		regexp.MustCompile(`eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+`),
+		regexp.MustCompile(jwtStart + `eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+`),
 	}
 	bearerRe    = regexp.MustCompile(`Bearer( |%20)[A-Za-z0-9._~+/=-]+`)
 	envLineRe   = regexp.MustCompile(`(?m)^([A-Z][A-Z0-9_]*(?:KEY|TOKEN|SECRET|PASSWORD)[A-Z0-9_]*)=.*$`)
@@ -83,11 +88,14 @@ func (s *Scrubber) Scrub(raw json.RawMessage) (json.RawMessage, error) {
 // RedactTokens returns raw with only the secret token spans inside its string
 // literals replaced: no paths, keys, env lines, emails or frame shapes are
 // touched, so a human reading it sees the input a digest of raw binds. A
-// literal without a token keeps its exact bytes. Invalid JSON is refused.
-func (*Scrubber) RedactTokens(raw json.RawMessage) (json.RawMessage, error) {
+// literal without a token keeps its exact bytes. It also returns how many
+// spans it redacted, since a redaction can hide part of what will run.
+// Invalid JSON is refused.
+func (*Scrubber) RedactTokens(raw json.RawMessage) (json.RawMessage, int, error) {
 	if !json.Valid(raw) {
-		return nil, fmt.Errorf("redact: invalid JSON")
+		return nil, 0, fmt.Errorf("redact: invalid JSON")
 	}
+	total := 0
 	out := make([]byte, 0, len(raw))
 	for i := 0; i < len(raw); {
 		if raw[i] != '"' {
@@ -106,27 +114,32 @@ func (*Scrubber) RedactTokens(raw json.RawMessage) (json.RawMessage, error) {
 		i = end + 1
 		var s string
 		if err := json.Unmarshal(lit, &s); err != nil {
-			return nil, fmt.Errorf("redact: %w", err)
+			return nil, 0, fmt.Errorf("redact: %w", err)
 		}
-		red := redactTokens(s)
-		if red == s {
+		red, n := redactTokens(s)
+		if n == 0 {
 			out = append(out, lit...)
 			continue
 		}
+		total += n
 		enc, err := marshal(red)
 		if err != nil {
-			return nil, err
+			return nil, 0, err
 		}
 		out = append(out, enc...)
 	}
-	return out, nil
+	return out, total, nil
 }
 
-func redactTokens(s string) string {
+// redactTokens returns s with its secret token spans replaced and their count.
+func redactTokens(s string) (string, int) {
+	n := 0
 	for _, re := range secretValueRes {
+		n += len(re.FindAllStringIndex(s, -1))
 		s = re.ReplaceAllString(s, "${1}[redacted]")
 	}
-	return bearerRe.ReplaceAllString(s, "Bearer${1}[redacted]")
+	n += len(bearerRe.FindAllStringIndex(s, -1))
+	return bearerRe.ReplaceAllString(s, "Bearer${1}[redacted]"), n
 }
 
 // pathRules returns the rules with empty prefixes dropped and the rest cleaned
@@ -213,7 +226,7 @@ func (p pass) walk(v any) any {
 }
 
 func (p pass) str(s string) string {
-	s = redactTokens(p.paths.replace(s))
+	s, _ = redactTokens(p.paths.replace(s))
 	s = envLineRe.ReplaceAllString(s, "${1}=[redacted]")
 	s = emailRe.ReplaceAllLiteralString(s, "[email]")
 	if p.host != nil {

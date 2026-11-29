@@ -37,7 +37,7 @@ func TestMain(m *testing.M) {
 		time.Sleep(time.Hour)
 		return
 	case "bigerr":
-		_, _ = os.Stderr.WriteString(strings.Repeat("x", 9<<20) + "\n")
+		_, _ = os.Stderr.WriteString(strings.Repeat("x", 9<<20) + "\nafter-long-line\n")
 		fmt.Println(`{"type":"result","subtype":"success","result":"after stderr"}`)
 		return
 	}
@@ -105,20 +105,35 @@ func fakeElicitChild() {
 }
 
 type frameRecorder struct {
-	mu   sync.Mutex
-	list []string
+	mu     sync.Mutex
+	list   []string
+	frames []string
 }
 
-func (f *frameRecorder) Log(dir string, _ json.RawMessage) {
+func (f *frameRecorder) Log(dir string, frame json.RawMessage) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.list = append(f.list, dir)
+	f.frames = append(f.frames, string(frame))
 }
 
 func (f *frameRecorder) dirs() []string {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return slices.Clone(f.list)
+}
+
+// logged returns the frames logged under dir.
+func (f *frameRecorder) logged(dir string) []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var out []string
+	for i, d := range f.list {
+		if d == dir {
+			out = append(out, f.frames[i])
+		}
+	}
+	return out
 }
 
 func decodeFile(t *testing.T, name string) []event.Event {
@@ -748,7 +763,8 @@ func TestCloseNotStalledByBlockedWrite(t *testing.T) {
 }
 
 func TestLongStderrLineDoesNotWedge(t *testing.T) {
-	eng := startFake(t, "bigerr", nil)
+	frames := &frameRecorder{}
+	eng := startFake(t, "bigerr", frames)
 	var turnEnd bool
 	timeout := time.After(20 * time.Second)
 	for {
@@ -757,6 +773,9 @@ func TestLongStderrLineDoesNotWedge(t *testing.T) {
 			if !ok {
 				if !turnEnd {
 					t.Error("stdout frame after the long stderr line never arrived")
+				}
+				if got := frames.logged("stderr"); len(got) != 2 || !strings.HasSuffix(got[0], `[clipped]"`) || got[1] != `"after-long-line"` {
+					t.Errorf("stderr frames %d (notes %q), want the clipped line then after-long-line", len(got), frames.logged("stderr_error"))
 				}
 				return
 			}

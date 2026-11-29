@@ -317,6 +317,30 @@ func TestTTYConfirmedSendsConfirmed(t *testing.T) {
 	if !strings.Contains(shown, `{"command":"ls"}`) || !strings.Contains(shown, shownDigest) {
 		t.Fatalf("tty did not show input and digest: %q", shown)
 	}
+	if strings.Contains(shown, "redacted below") {
+		t.Fatalf("tty warned of redactions when none were made: %q", shown)
+	}
+}
+
+func TestTTYWarnsOfRedactedSpans(t *testing.T) {
+	var applied bool
+	f := newClientFixture(t, func(r Request) Reply {
+		if r.Verb == "show" {
+			return Reply{OK: true, Show: &Show{Class: "permission", Tool: "Bash", Input: json.RawMessage(`{"command":"curl -H 'Authorization: Bearer [redacted]'"}`),
+				EngineID: "r1", Digest: shownDigest, Redacted: 1}}
+		}
+		return showHandler(&applied)(r)
+	})
+	tty := &fakeTTY{in: strings.NewReader("yes\n")}
+	code, _, stderr := f.verb(t, respondAllow(shownDigest), VerbOptions{TTY: ttyOf(tty)})
+	if code != 0 || !applied {
+		t.Fatalf("code %d applied %v stderr %q", code, applied, stderr)
+	}
+	shown := tty.out.String()
+	warn := strings.Index(shown, "1 secret-shaped span(s) are redacted below")
+	if warn < 0 || warn > strings.Index(shown, "input:") {
+		t.Fatalf("tty did not warn of the redacted span before the input: %q", shown)
+	}
 }
 
 func TestTTYOpenErrorRefusesWithoutRespond(t *testing.T) {

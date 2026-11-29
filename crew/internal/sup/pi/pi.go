@@ -197,14 +197,46 @@ func (e *engine) readStdout(r io.Reader) {
 	}
 }
 
+const stderrLineMax = 4 << 20
+
+// readStderr notes every stderr line until EOF. An over-long line is clipped,
+// not fatal, so a crash trace after it is still noted and the child never
+// blocks on a full pipe.
 func (e *engine) readStderr(r io.Reader) {
-	sc := bufio.NewScanner(r)
-	sc.Buffer(make([]byte, 64<<10), 4<<20)
-	for sc.Scan() {
-		e.note(map[string]string{"stderr": sc.Text()})
+	br := bufio.NewReaderSize(r, 64<<10)
+	for {
+		line, clipped, err := readLine(br, stderrLineMax)
+		if clipped {
+			line += "…[clipped]"
+		}
+		if err == nil || line != "" {
+			e.note(map[string]string{"stderr": line})
+		}
+		if err != nil {
+			if err != io.EOF {
+				e.note(map[string]string{"stderr_error": err.Error()})
+			}
+			return
+		}
 	}
-	// Keep draining past an over-long line, or the child blocks on a full pipe.
-	_, _ = io.Copy(io.Discard, r)
+}
+
+// readLine reads one line without its newline, keeping at most limit bytes of
+// it; the rest of a longer line is read and dropped, and clipped reports that.
+func readLine(br *bufio.Reader, limit int) (line string, clipped bool, err error) {
+	var b []byte
+	for {
+		frag, err := br.ReadSlice('\n')
+		if err == nil {
+			frag = frag[:len(frag)-1]
+		}
+		keep := min(len(frag), limit-len(b))
+		b = append(b, frag[:keep]...)
+		clipped = clipped || keep < len(frag)
+		if err != bufio.ErrBufferFull {
+			return string(b), clipped, err
+		}
+	}
 }
 
 func (e *engine) note(v map[string]string) {

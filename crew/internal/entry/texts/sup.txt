@@ -24,8 +24,9 @@ not name it.
   stop       <worker> [--drain] [--grace <duration>]: tear the supervisor down
 
 An allow verdict needs a human: pass the digest from show; the CLI prints the
-full input on /dev/tty and waits for a typed yes. Without a terminal it
-refuses with "no human confirmation" and calls nothing.
+full input on /dev/tty and waits for a typed yes. Secret-shaped spans are
+redacted there, with a warning above the input whenever any are. Without a
+terminal it refuses with "no human confirmation" and calls nothing.
 
 Exits 0 on success, 1 on a refusal (the server's error on stderr), 64 on a
 usage error.

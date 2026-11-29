@@ -133,8 +133,13 @@ func confirmAllow(ctx context.Context, sock string, req Request, tty TTYOpener) 
 		return Reply{}, fmt.Errorf("%w: no terminal: %v", errNoConfirm, err)
 	}
 	defer func() { _ = t.Close() }()
-	if _, err := fmt.Fprintf(t, "%s %s (%s)\ninput: %s\ndigest: %s\ntype yes to %s: ",
-		shown.Show.Class, shown.Show.Tool, req.Req, shown.Show.Input, shown.Show.Digest, req.Verdict); err != nil {
+	var warn string
+	if n := shown.Show.Redacted; n > 0 {
+		warn = fmt.Sprintf("warning: %d secret-shaped span(s) are redacted below; the redacted text may hide part of what will run"+
+			" — inspect the request yourself before typing yes\n", n)
+	}
+	if _, err := fmt.Fprintf(t, "%s %s (%s)\n%sinput: %s\ndigest: %s\ntype yes to %s: ",
+		shown.Show.Class, shown.Show.Tool, req.Req, warn, shown.Show.Input, shown.Show.Digest, req.Verdict); err != nil {
 		return Reply{}, fmt.Errorf("%w: %v", errNoConfirm, err)
 	}
 	line, err := bufio.NewReader(t).ReadString('\n')

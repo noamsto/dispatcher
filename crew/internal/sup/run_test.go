@@ -250,6 +250,30 @@ func TestEscalationExpiry(t *testing.T) {
 	}
 }
 
+// TestClosedEntryDropsRun: the shared table outlives a Run, so a settled or
+// expired entry must not keep its Run (events, engine) or budget timer alive.
+func TestClosedEntryDropsRun(t *testing.T) {
+	x := startRun(t, escalateAll, nil)
+	released := func(id string) bool {
+		x.r.Table.mu.Lock()
+		defer x.r.Table.mu.Unlock()
+		e := x.r.Table.table[id]
+		return e.run == nil && e.timer == nil
+	}
+	settled := x.escalated(t, 1)
+	if _, err := x.r.Settle(settled.ID, event.Decision{Verdict: "deny", Reason: "no"}); err != nil {
+		t.Fatal(err)
+	}
+	if !released(settled.ID) {
+		t.Fatal("settled entry still holds its run")
+	}
+	expired := x.escalated(t, 1)
+	x.r.ExpireAll(ReasonPaused)
+	if !released(expired.ID) {
+		t.Fatal("expired entry still holds its run")
+	}
+}
+
 func TestExpireAll(t *testing.T) {
 	x := startRun(t, escalateAll, nil)
 	a := x.escalated(t, 1)

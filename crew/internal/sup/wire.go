@@ -58,4 +58,5 @@ type Show struct {
 	Input    json.RawMessage `json:"input"`
 	EngineID string          `json:"engine_id"`
 	Digest   string          `json:"digest"`
+	Redacted int             `json:"redacted,omitempty"` // secret token spans hidden from Input
 }

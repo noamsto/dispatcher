@@ -321,10 +321,13 @@ func (r *Run) claim(id string, st EscState, d event.Decision) (*escEntry, error)
 }
 
 // applied records the decision the engine was actually sent and snapshots e.
+// The table outlives runs, so the closed entry lets go of its run and timer
+// (whose callback holds the run too).
 func (r *Run) applied(e *escEntry, d event.Decision) Escalation {
 	r.Table.mu.Lock()
 	defer r.Table.mu.Unlock()
 	e.Verdict, e.SettleReason = d.Verdict, d.Reason
+	e.run, e.timer = nil, nil
 	return e.Escalation
 }
 

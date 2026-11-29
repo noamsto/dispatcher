@@ -28,7 +28,7 @@ func TestMain(m *testing.M) {
 		_, _ = io.Copy(io.Discard, os.Stdin)
 		os.Exit(3)
 	case "bigerr":
-		_, _ = os.Stderr.WriteString(strings.Repeat("x", 9<<20) + "\n")
+		_, _ = os.Stderr.WriteString(strings.Repeat("x", 9<<20) + "\nafter-long-line\n")
 		fmt.Println(`{"type":"agent_start"}`)
 		return
 	}
@@ -281,14 +281,26 @@ func TestArgsRefusesOwnedFlags(t *testing.T) {
 }
 
 type frameRec struct {
-	mu   sync.Mutex
-	dirs []string
+	mu    sync.Mutex
+	dirs  []string
+	notes []map[string]string
 }
 
-func (f *frameRec) Log(dir string, _ json.RawMessage) {
+func (f *frameRec) Log(dir string, frame json.RawMessage) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.dirs = append(f.dirs, dir)
+	if dir == "note" {
+		var m map[string]string
+		_ = json.Unmarshal(frame, &m)
+		f.notes = append(f.notes, m)
+	}
+}
+
+func (f *frameRec) noted() []map[string]string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]map[string]string(nil), f.notes...)
 }
 
 func fakeOptions(t *testing.T) event.Options {
@@ -481,10 +493,13 @@ func TestCancelReturnsCleanExit(t *testing.T) {
 	}
 }
 
-func startFake(t *testing.T, mode string) event.Engine {
+func startFake(t *testing.T, mode string, setup ...func(*event.Options)) event.Engine {
 	t.Helper()
 	opts := fakeOptions(t)
 	opts.Env = []string{"CREW_PI_FAKE=" + mode}
+	for _, f := range setup {
+		f(&opts)
+	}
 	eng, err := New(opts)
 	if err != nil {
 		t.Fatal(err)
@@ -527,7 +542,8 @@ func TestCloseReturnsChildExitError(t *testing.T) {
 }
 
 func TestLongStderrLineDoesNotWedge(t *testing.T) {
-	eng := startFake(t, "bigerr")
+	rec := &frameRec{}
+	eng := startFake(t, "bigerr", func(o *event.Options) { o.Frames = rec })
 	var turnStart bool
 	timeout := time.After(20 * time.Second)
 	for {
@@ -536,6 +552,15 @@ func TestLongStderrLineDoesNotWedge(t *testing.T) {
 			if !ok {
 				if !turnStart {
 					t.Error("stdout frame after the long stderr line never arrived")
+				}
+				var stderr []string
+				for _, n := range rec.noted() {
+					if s, ok := n["stderr"]; ok {
+						stderr = append(stderr, s)
+					}
+				}
+				if len(stderr) != 2 || !strings.HasSuffix(stderr[0], "[clipped]") || stderr[1] != "after-long-line" {
+					t.Errorf("stderr notes %d, want the clipped line then after-long-line", len(stderr))
 				}
 				return
 			}

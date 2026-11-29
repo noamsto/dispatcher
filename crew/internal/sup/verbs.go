@@ -397,12 +397,12 @@ func (s *server) show(req Request) Reply {
 	if !ok {
 		return refused("unknown request")
 	}
-	in, err := s.scrub.RedactTokens(e.Req.Input)
+	in, n, err := s.scrub.RedactTokens(e.Req.Input)
 	if err != nil {
 		return refused("show: " + err.Error())
 	}
 	return Reply{OK: true, Show: &Show{
-		Class: string(e.Class), Tool: e.Req.Tool, Input: in, EngineID: e.Req.ID, Digest: digest(e.Req),
+		Class: string(e.Class), Tool: e.Req.Tool, Input: in, EngineID: e.Req.ID, Digest: digest(e.Req), Redacted: n,
 	}}
 }
 
