@@ -1,0 +1,524 @@
+package sup
+
+import (
+	"crypto/rand"
+	"crypto/sha256"
+	"crypto/subtle"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net"
+	"path/filepath"
+	"time"
+
+	"github.com/noamsto/dispatcher/crew/internal/sup/event"
+	"github.com/noamsto/dispatcher/crew/internal/sup/liveness"
+	"github.com/noamsto/dispatcher/crew/internal/sup/lock"
+	"github.com/noamsto/dispatcher/crew/internal/sup/peer"
+	"github.com/noamsto/dispatcher/crew/internal/sup/transcript"
+)
+
+// turnPoll is how often a verb waiting for turn_end re-reads the history.
+const turnPoll = 10 * time.Millisecond
+
+func refused(msg string) Reply { return Reply{Error: msg} }
+
+// decisionVerb reports the verbs that can settle or resume work: their peer
+// must be pinned and placed outside the child's tree, and every call is
+// journaled with the peer.
+func decisionVerb(verb string) bool {
+	return verb == "resume" || verb == "respond"
+}
+
+// handle places the peer, refuses another uid for every verb, then runs the
+// verb; a decision verb's refusal here is journaled with its peer too.
+func (s *server) handle(c *net.UnixConn, req Request) Reply {
+	p := peer.Place(s.cfg.Proc, s.cfg.Peers, c, s.self, s.childPGID(), decisionVerb(req.Verb))
+	refuse := func(msg string) Reply {
+		if decisionVerb(req.Verb) {
+			f := peerFields(p, req.Verb)
+			f["error"] = msg
+			_ = s.journal.Row("refused", s.sessionID(), req.Req, f)
+		}
+		return refused(msg)
+	}
+	if errors.Is(p.Err, peer.ErrUID) {
+		return refuse("peer refused: uid")
+	}
+	if req.V != ProtocolV {
+		return refuse("unsupported protocol version")
+	}
+	switch req.Verb {
+	case "status":
+		return s.status()
+	case "send":
+		return s.send(req, p)
+	case "interrupt":
+		return s.interrupt()
+	case "pause":
+		return s.pause(req.Takeover)
+	case "resume":
+		return s.resume(req, p)
+	case "stop":
+		return s.stop(req)
+	case "show":
+		return s.show(req)
+	case "respond":
+		return s.respond(req, p)
+	}
+	return refused(fmt.Sprintf("unknown verb %q", req.Verb))
+}
+
+func (s *server) status() Reply {
+	s.mu.Lock()
+	run, state := s.run, s.state
+	if s.stopping {
+		state = stateStopping
+	}
+	s.mu.Unlock()
+	rep := Reply{
+		OK: true, State: state, Turn: string(liveness.StatusIdle), Engine: s.cfg.Engine,
+		SessionID:      s.sessionID(),
+		Work:           scrubText(s.workScrub, s.cfg.Opts.Work),
+		JournalAgeS:    int(s.journal.NewestAge().Seconds()),
+		JournalDropped: s.journal.Dropped(),
+	}
+	if err := s.journal.Err(); err != nil {
+		rep.JournalError = scrubText(s.scrub, err.Error())
+	}
+	if run == nil {
+		return rep
+	}
+	if state == stateRunning {
+		rep.Turn = turn(run.Mon.Status())
+	}
+	now := time.Now()
+	for _, e := range run.Pending() {
+		rep.Pending = append(rep.Pending, Pending{
+			Req: e.ID, Class: string(e.Class), Tool: e.Req.Tool,
+			Summary: scrubText(s.scrub, clip(summary(e.Req))),
+			AgeS:    int(now.Sub(e.Issued).Seconds()),
+		})
+	}
+	return rep
+}
+
+func turn(st liveness.Status) string {
+	switch st {
+	case liveness.StatusActive, liveness.StatusStale:
+		return string(st)
+	case liveness.StatusIdle, liveness.StatusExited:
+	}
+	return string(liveness.StatusIdle)
+}
+
+func turnOpen(run *Run) bool {
+	st := run.Mon.Status()
+	return st == liveness.StatusActive || st == liveness.StatusStale
+}
+
+func summary(r *event.Request) string {
+	for _, v := range []string{r.Detail.Command, r.Detail.Path, r.Detail.URL, r.Detail.Domain, r.Detail.Server} {
+		if v != "" {
+			return v
+		}
+	}
+	return r.Tool
+}
+
+// scrubText passes one string through sc; an unscrubbable string is dropped
+// rather than shown raw.
+func scrubText(sc *transcript.Scrubber, text string) string {
+	raw, err := json.Marshal(text)
+	if err != nil {
+		return ""
+	}
+	out, err := sc.Scrub(raw)
+	if err != nil {
+		return ""
+	}
+	var v string
+	if json.Unmarshal(out, &v) != nil {
+		return ""
+	}
+	return v
+}
+
+// running returns the live run, or why work cannot be sent to it now.
+func (s *server) running() (*Run, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	switch {
+	case s.stopping:
+		return nil, errors.New("supervisor stopping")
+	case s.state == statePaused:
+		return nil, errors.New("session paused")
+	case s.state == stateTakeover:
+		return nil, errors.New("takeover open")
+	}
+	return s.run, nil
+}
+
+func (s *server) send(req Request, p peer.Placement) Reply {
+	origin := "cli"
+	if p.Err != nil || p.Descendant {
+		origin = "child"
+	}
+	run, err := s.running()
+	if err != nil {
+		return refused("send: " + err.Error())
+	}
+	delivered := "between-turn"
+	if turnOpen(run) {
+		delivered = "mid-turn"
+	}
+	mark := run.Mark()
+	if err := run.Send(req.Text); err != nil {
+		return refused("send: " + err.Error())
+	}
+	rep := Reply{OK: true, Delivered: delivered, Origin: origin}
+	if !req.Wait {
+		return rep
+	}
+	end, err := s.waitTurnEnd(run, mark, 0, false)
+	rep.Text = run.TextSince(mark)
+	switch {
+	case err != nil:
+		rep.OK, rep.Error = false, "send: "+err.Error()
+	case end.IsError:
+		rep.OK, rep.Error = false, "send: turn ended in error: "+end.Text
+	}
+	return rep
+}
+
+// waitTurnEnd waits for a turn_end recorded at or after mark or, with idleOK,
+// for the turn to be closed already; timeout 0 waits until the run ends. It
+// polls the history instead of Run.WaitFor, whose shared cursor would let
+// concurrent waiters consume each other's turn_end.
+func (s *server) waitTurnEnd(run *Run, mark int, timeout time.Duration, idleOK bool) (event.Event, error) {
+	tick := time.NewTicker(turnPoll)
+	defer tick.Stop()
+	var deadline <-chan time.Time
+	if timeout > 0 {
+		t := time.NewTimer(timeout)
+		defer t.Stop()
+		deadline = t.C
+	}
+	for {
+		done := closed(run.Done())
+		evs := run.EventsSince(mark)
+		for _, ev := range evs {
+			if ev.Kind == event.KindTurnEnd {
+				return ev, nil
+			}
+		}
+		mark += len(evs)
+		if done {
+			return event.Event{}, ErrExited
+		}
+		if idleOK && !turnOpen(run) {
+			return event.Event{}, nil
+		}
+		select {
+		case <-tick.C:
+		case <-run.Done():
+		case <-deadline:
+			return event.Event{}, ErrTimeout
+		case <-s.finished:
+			return event.Event{}, ErrExited
+		}
+	}
+}
+
+func (s *server) interrupt() Reply {
+	s.mu.Lock()
+	run, state, stopping := s.run, s.state, s.stopping
+	s.mu.Unlock()
+	if stopping {
+		return refused("interrupt: supervisor stopping")
+	}
+	if state != stateRunning || !turnOpen(run) {
+		return Reply{OK: true, Turn: string(liveness.StatusIdle)}
+	}
+	mark := run.Mark()
+	if err := run.Interrupt(); err != nil {
+		return refused("interrupt: " + err.Error())
+	}
+	if _, err := s.waitTurnEnd(run, mark, s.cfg.Grace, true); err != nil {
+		return refused("interrupt: no turn_end: " + err.Error())
+	}
+	return Reply{OK: true, Turn: turn(run.Mon.Status())}
+}
+
+// pause stops the child and releases session.lock; sup.lock stays held.
+func (s *server) pause(takeover bool) Reply {
+	s.cmdMu.Lock()
+	defer s.cmdMu.Unlock()
+	s.mu.Lock()
+	run, state, stopping := s.run, s.state, s.stopping
+	s.mu.Unlock()
+	switch {
+	case stopping:
+		return refused("pause: supervisor stopping")
+	case state == statePaused:
+		return refused("already paused")
+	case state == stateTakeover:
+		return refused("takeover open")
+	}
+
+	run.ExpireAll(ReasonPaused)
+	if turnOpen(run) {
+		mark := run.Mark()
+		if run.Engine.Interrupt() == nil {
+			_, _ = s.waitTurnEnd(run, mark, s.cfg.Grace, true)
+		}
+	}
+	s.mu.Lock()
+	s.planned = true
+	s.mu.Unlock()
+	var note string
+	if err := run.Shutdown(s.cfg.Grace); err != nil {
+		if !closed(run.Done()) {
+			// The child may still be writing the session: keep session.lock.
+			s.mu.Lock()
+			s.planned = false
+			s.mu.Unlock()
+			return refused("pause: child not stopped: " + err.Error())
+		}
+		note = "child exited with error: " + err.Error()
+	}
+
+	sid := run.Engine.SessionID()
+	perr := s.persist(sid, false)
+	s.mu.Lock()
+	sl := s.sessLock
+	s.sessLock = nil
+	s.state = statePaused
+	if takeover {
+		s.state, s.token = stateTakeover, newToken()
+	}
+	rep := Reply{OK: true, State: s.state, SessionID: sid, Token: s.token, Text: note}
+	s.mu.Unlock()
+	if err := errors.Join(perr, sl.Release()); err != nil {
+		rep.OK, rep.Error = false, "pause: "+err.Error()
+	}
+	return rep
+}
+
+func newToken() string {
+	var b [8]byte
+	_, _ = rand.Read(b[:]) // crypto/rand.Read never fails
+	return hex.EncodeToString(b[:])
+}
+
+// resume relaunches the child on the latest session id. It is decision-changing:
+// every call is journaled with its peer, and every refusal too.
+func (s *server) resume(req Request, p peer.Placement) Reply {
+	s.row("peer", peerFields(p, req.Verb))
+	refuse := func(msg string) Reply {
+		f := peerFields(p, req.Verb)
+		f["error"] = msg
+		s.row("refused", f)
+		return refused(msg)
+	}
+	if p.Err != nil || p.Descendant {
+		return refuse("peer refused")
+	}
+	s.cmdMu.Lock()
+	defer s.cmdMu.Unlock()
+	s.mu.Lock()
+	state, stopping, token := s.state, s.stopping, s.token
+	s.mu.Unlock()
+	switch {
+	case stopping:
+		return refuse("resume: supervisor stopping")
+	case state == stateRunning:
+		return refuse("not paused")
+	case state == stateTakeover && subtle.ConstantTimeCompare([]byte(req.AfterTakeover), []byte(token)) != 1:
+		return refuse("takeover token mismatch")
+	}
+	sl, err := lock.Acquire(filepath.Join(s.dir, SessionLockFile))
+	if errors.Is(err, lock.ErrHeld) {
+		return refuse("session busy")
+	}
+	if err != nil {
+		return refuse(fmt.Sprintf("%s: %v", SessionLockFile, err))
+	}
+	s.mu.Lock()
+	s.sessLock = sl
+	s.mu.Unlock()
+	sid := s.sessionID()
+	run, err := s.launch(sid, true)
+	if err != nil {
+		s.mu.Lock()
+		s.sessLock = nil
+		s.mu.Unlock()
+		return refuse(errors.Join(fmt.Errorf("resume: %w", err), sl.Release()).Error())
+	}
+	rep := Reply{OK: true, State: stateRunning, SessionID: run.Engine.SessionID()}
+	if err := s.persist(sid, false); err != nil {
+		rep.OK, rep.Error = false, "resume: "+err.Error()
+	}
+	return rep
+}
+
+// peerFields is the peer identity every decision-changing call journals.
+func peerFields(p peer.Placement, verb string) map[string]any {
+	check := "ok"
+	switch {
+	case p.Err != nil:
+		check = "refused: " + p.Err.Error()
+	case p.Descendant:
+		check = "refused: descendant"
+	}
+	return map[string]any{
+		"verb": verb, "peer_pid": p.PID, "peer_start": p.Start, "peer_comm": p.Comm, "peer_args": p.Args,
+		"peer_tty": p.TTY, "descendant": p.Descendant, "check": check,
+	}
+}
+
+func (s *server) current() *Run {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.run
+}
+
+// digest binds an allow to the exact request show printed.
+func digest(r *event.Request) string {
+	sum := sha256.Sum256([]byte(r.ID + "\x00" + r.Tool + "\x00" + string(r.Input)))
+	return hex.EncodeToString(sum[:])
+}
+
+// show reports a held request in full, only secret token spans redacted, so a
+// human judges exactly what the digest binds an allow to.
+func (s *server) show(req Request) Reply {
+	e, ok := s.current().Lookup(req.Req)
+	if !ok {
+		return refused("unknown request")
+	}
+	in, n, err := s.scrub.RedactTokens(e.Req.Input)
+	if err != nil {
+		return refused("show: " + err.Error())
+	}
+	return Reply{OK: true, Show: &Show{
+		Class: string(e.Class), Tool: e.Req.Tool, Input: in, EngineID: e.Req.ID, Digest: digest(e.Req), Redacted: n,
+	}}
+}
+
+// verdictApplier is an engine that may apply a verdict other than the one
+// requested: claude downgrades an allow_session it cannot scope.
+type verdictApplier interface {
+	AppliedVerdict(*event.Request, event.Decision) event.Verdict
+}
+
+// verdictFits is the class table: a plan approval is an allow, and
+// answer fits only a question.
+func verdictFits(c event.Class, v event.Verdict) bool {
+	switch c {
+	case event.ClassPermission:
+		return v == "allow_once" || v == "allow_session" || v == "deny"
+	case event.ClassQuestion:
+		return v == "answer" || v == "deny"
+	case event.ClassPlan:
+		return v == "allow_once" || v == "deny"
+	}
+	return false
+}
+
+// respond settles an escalation with a human's decision. Refusals run in a
+// fixed order; every call is journaled with its peer, every refusal too.
+func (s *server) respond(req Request, p peer.Placement) Reply {
+	row := func(kind string, f map[string]any) { _ = s.journal.Row(kind, s.sessionID(), req.Req, f) }
+	row("peer", peerFields(p, req.Verb))
+	refuse := func(msg string) Reply {
+		f := peerFields(p, req.Verb)
+		f["error"] = msg
+		row("refused", f)
+		return refused(msg)
+	}
+	if p.Descendant || p.Err != nil {
+		return refuse("peer refused")
+	}
+	s.mu.Lock()
+	stopping := s.stopping
+	s.mu.Unlock()
+	if stopping {
+		return refuse("respond: supervisor stopping")
+	}
+	run := s.current()
+	e, known := run.Lookup(req.Req)
+	if !known {
+		return refuse("unknown request")
+	}
+	if e.State != EscPending {
+		return refuse((&SettledError{State: e.State, Verdict: e.Verdict, At: e.Settled}).Error())
+	}
+	d := event.Decision{Verdict: event.Verdict(req.Verdict), Reason: req.Reason, Answers: req.Answers}
+	allow := d.Verdict == "allow_once" || d.Verdict == "allow_session"
+	switch {
+	case !verdictFits(e.Class, d.Verdict):
+		return refuse("verdict not valid for this class")
+	case d.Verdict == "deny" && d.Reason == "":
+		return refuse("reason required")
+	case allow && subtle.ConstantTimeCompare([]byte(req.Digest), []byte(digest(e.Req))) != 1:
+		return refuse("digest mismatch")
+	case allow && (!req.Confirmed || !p.TTY):
+		return refuse("no human confirmation")
+	}
+	if err := run.Policy.Recheck(e.Req, d); err != nil {
+		return refuse("policy: " + err.Error())
+	}
+
+	applied := d.Verdict
+	eng := run.Engine
+	if t, ok := eng.(*tap); ok {
+		eng = t.Engine
+	}
+	if a, ok := eng.(verdictApplier); ok {
+		applied = a.AppliedVerdict(e.Req, d)
+	}
+	esc, err := run.Settle(req.Req, d)
+	if esc.ID == "" {
+		// Answered or expired since the checks above.
+		return refuse(err.Error())
+	}
+	f := peerFields(p, req.Verb)
+	f["engine_id"], f["class"], f["tool"] = e.Req.ID, e.Class, e.Req.Tool
+	f["verdict"], f["reason"] = d.Verdict, d.Reason
+	if len(d.Answers) > 0 {
+		f["answers"] = d.Answers
+	}
+	rep := Reply{OK: true, Applied: string(applied)}
+	if err != nil {
+		// The engine respond failed and the request was denied instead.
+		rep = Reply{Error: "respond: " + err.Error(), Applied: string(esc.Verdict)}
+		f["error"] = err.Error()
+	}
+	f["applied"] = rep.Applied
+	row("answer", f)
+	return rep
+}
+
+// stop tears down, after the open turn ends when draining, and replies once
+// teardown is complete.
+func (s *server) stop(req Request) Reply {
+	grace := s.cfg.Grace
+	if req.GraceMS > 0 {
+		grace = time.Duration(req.GraceMS) * time.Millisecond
+	}
+	if req.Drain {
+		s.mu.Lock()
+		run, state, stopping := s.run, s.state, s.stopping
+		s.mu.Unlock()
+		if !stopping && state == stateRunning && turnOpen(run) {
+			_, _ = s.waitTurnEnd(run, run.Mark(), grace, true)
+		}
+	}
+	s.requestStop(stopCause{reason: "stop verb", grace: grace})
+	<-s.finished
+	if s.result != nil {
+		return refused("stop: " + s.result.Error())
+	}
+	return Reply{OK: true, State: stateStopping}
+}

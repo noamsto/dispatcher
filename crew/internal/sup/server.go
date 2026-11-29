@@ -1,0 +1,648 @@
+package sup
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+
+	"github.com/noamsto/dispatcher/crew/internal/bus"
+	"github.com/noamsto/dispatcher/crew/internal/proc"
+	"github.com/noamsto/dispatcher/crew/internal/sup/event"
+	"github.com/noamsto/dispatcher/crew/internal/sup/lock"
+	"github.com/noamsto/dispatcher/crew/internal/sup/peer"
+	"github.com/noamsto/dispatcher/crew/internal/sup/transcript"
+)
+
+// Lock files inside a supervisor dir.
+const (
+	SupLockFile     = "sup.lock"
+	SessionLockFile = "session.lock"
+)
+
+const (
+	// DefaultGrace is how long a gracefully stopped child gets before SIGKILL.
+	DefaultGrace = 15 * time.Second
+	// DefaultHeartbeat is the journal heartbeat interval.
+	DefaultHeartbeat = 30 * time.Second
+
+	postTimeout      = 10 * time.Second
+	maxRequest       = 1 << 20
+	acceptBackoffMin = 5 * time.Millisecond
+	acceptBackoffMax = time.Second
+)
+
+// Supervisor states as status reports them.
+const (
+	stateRunning  = "running"
+	statePaused   = "paused"
+	stateTakeover = "takeover"
+	stateStopping = "stopping"
+)
+
+// Config is one supervisor: its worker, the engine child it launches and the
+// seams tests replace.
+type Config struct {
+	Crew       bus.Crew
+	Worker     string // worker:<branch>[#s<n>] or role:<branch>:<role>
+	Engine     string
+	Opts       event.Options // the first launch; Inherit is replaced by session.lock
+	PromptFile string        // sent as the first user message when set
+	Policy     Policy        // nil denies every request
+	Poster     Poster        // nil posts nothing
+	Factory    func(event.Options) (event.Engine, error)
+	Peers      peer.Source
+	Proc       proc.Table
+	Grace      time.Duration // zero selects DefaultGrace
+	Budget     time.Duration // zero selects DefaultBudget
+	Heartbeat  time.Duration // zero selects DefaultHeartbeat
+	JournalCap int64         // zero selects DefaultJournalCap
+
+	wrapListener func(*net.UnixListener) listener // test seam; nil serves the socket as bound
+}
+
+// listener is the accept side of the control socket.
+type listener interface {
+	AcceptUnix() (*net.UnixConn, error)
+	Close() error
+}
+
+type stopCause struct {
+	reason string
+	grace  time.Duration
+	child  bool // the child exited on its own
+}
+
+type server struct {
+	cfg       Config
+	dir       string
+	sock      string
+	self      int
+	selfStart string
+	journal   *Journal
+	table     *escalations         // shared by every run, so ids outlive a pause
+	scrub     *transcript.Scrubber // journal rules: work, sup, crew and home dirs
+	workScrub *transcript.Scrubber // home only, so status still names the work dir
+	supLock   *lock.Lock
+	ln        listener
+	childCtx  context.Context
+	stopHB    func()
+
+	cmdMu sync.Mutex // serialises pause, resume and teardown
+
+	mu        sync.Mutex
+	run       *Run
+	sessLock  *lock.Lock
+	state     string
+	token     string
+	planned   bool // the current child is being stopped on purpose
+	launching bool // a child may be running whose pid run does not hold yet
+	stopping  bool
+	closing   bool
+	reading   map[*net.UnixConn]struct{}
+
+	sessMu sync.Mutex
+	sess   Session
+
+	stopOnce sync.Once
+	stopCh   chan stopCause
+	finished chan struct{}
+	result   error
+	conns    sync.WaitGroup
+}
+
+// Serve runs the supervisor until ctx ends, SIGTERM, SIGHUP or SIGINT
+// arrives, a client sends stop, or the child exits on its own, then tears
+// down. It returns nil when the child was stopped (a non-zero exit status
+// included) and an error when it could not be stopped or the supervisor could
+// not start.
+func (c Config) Serve(ctx context.Context) error {
+	if c.Grace <= 0 {
+		c.Grace = DefaultGrace
+	}
+	if c.Heartbeat <= 0 {
+		c.Heartbeat = DefaultHeartbeat
+	}
+	key, err := WorkerKey(c.Worker)
+	if err != nil {
+		return err
+	}
+	if err := peer.SetSubreaper(); err != nil {
+		return fmt.Errorf("subreaper: %w", err)
+	}
+	dir := SupDir(c.Crew.Dir, key)
+	if err := PrepareDir(dir); err != nil {
+		return err
+	}
+	supLock, err := lock.Acquire(filepath.Join(dir, SupLockFile))
+	if errors.Is(err, lock.ErrHeld) {
+		if sj, rerr := ReadSupJSON(dir); rerr == nil {
+			return fmt.Errorf("supervisor running (pid %d)", sj.PID)
+		}
+		return errors.New("supervisor running")
+	}
+	if err != nil {
+		return fmt.Errorf("%s: %w", SupLockFile, err)
+	}
+	s, err := c.open(dir, key, supLock)
+	if err != nil {
+		return errors.Join(err, supLock.Release())
+	}
+	return s.serve(ctx)
+}
+
+// open takes session.lock and everything else that must exist before the
+// child starts.
+func (c Config) open(dir, key string, supLock *lock.Lock) (*server, error) {
+	sessLock, err := lock.Acquire(filepath.Join(dir, SessionLockFile))
+	if errors.Is(err, lock.ErrHeld) {
+		return nil, errors.New("session busy")
+	}
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", SessionLockFile, err)
+	}
+	fail := func(err error) (*server, error) { return nil, errors.Join(err, sessLock.Release()) }
+	sock, err := SocketPath(c.Crew.Dir, key)
+	if err != nil {
+		return fail(err)
+	}
+	self := os.Getpid()
+	start, ok := c.Proc.Start(self)
+	if !ok {
+		return fail(errors.New("own start token unreadable"))
+	}
+	home := os.Getenv("HOME")
+	if !filepath.IsAbs(home) {
+		home = ""
+	}
+	scrub := &transcript.Scrubber{Paths: []transcript.PathRule{
+		{Prefix: c.Opts.Work, Placeholder: "$WORK"},
+		{Prefix: dir, Placeholder: "$SUP"},
+		{Prefix: c.Crew.Dir, Placeholder: "$CREW"},
+		{Prefix: home, Placeholder: "$HOME"},
+	}}
+	j, err := OpenJournal(dir, c.Worker, scrub, c.JournalCap)
+	if err != nil {
+		return fail(err)
+	}
+	host, _ := os.Hostname()
+	var bin string
+	if len(c.Opts.Argv) > 0 {
+		bin = c.Opts.Argv[0]
+	}
+	return &server{
+		cfg: c, dir: dir, sock: sock, self: self, selfStart: start,
+		journal:   j,
+		table:     newEscalations(),
+		scrub:     scrub,
+		workScrub: &transcript.Scrubber{Paths: []transcript.PathRule{{Prefix: home, Placeholder: "$HOME"}}},
+		supLock:   supLock,
+		sessLock:  sessLock,
+		reading:   map[*net.UnixConn]struct{}{},
+		stopCh:    make(chan stopCause, 1),
+		finished:  make(chan struct{}),
+		stopHB:    func() {},
+		sess: Session{
+			Engine: c.Engine, Worker: c.Worker,
+			LaunchSessionID: c.Opts.SessionID, SessionID: c.Opts.SessionID,
+			Work: c.Opts.Work, Bin: bin,
+			Model: flagValue(c.Opts.Argv, "--model"), Effort: flagValue(c.Opts.Argv, "--effort"),
+			Argv: c.Opts.Argv, GatePath: c.Opts.GatePath,
+			Sup: SupRecord{PID: self, Host: host, Start: start},
+		},
+	}, nil
+}
+
+// flagValue is the last value of flag in argv, in `--flag v` or `--flag=v` form.
+func flagValue(argv []string, flag string) string {
+	var v string
+	for i, a := range argv {
+		if a == flag && i+1 < len(argv) {
+			v = argv[i+1]
+		} else if rest, ok := strings.CutPrefix(a, flag+"="); ok {
+			v = rest
+		}
+	}
+	return v
+}
+
+func (s *server) serve(ctx context.Context) error {
+	sigs := make(chan os.Signal, 1)
+	signal.Notify(sigs, syscall.SIGTERM, syscall.SIGHUP, syscall.SIGINT)
+	defer signal.Stop(sigs)
+
+	// The child outlives ctx: teardown stops it in order, and cancelling its
+	// context afterwards only reaps a child teardown could not stop.
+	childCtx, cancelChild := context.WithCancel(context.WithoutCancel(ctx))
+	defer cancelChild()
+	s.childCtx = childCtx
+	startReaper(childCtx, s.waitsOn)
+
+	if err := s.start(); err != nil {
+		return errors.Join(err, s.teardown(stopCause{reason: "start failed: " + err.Error(), grace: s.cfg.Grace}))
+	}
+	hbCtx, cancelHB := context.WithCancel(childCtx)
+	hbDone := make(chan struct{})
+	go func() {
+		defer close(hbDone)
+		s.journal.Heartbeat(hbCtx, s.cfg.Heartbeat)
+	}()
+	s.stopHB = func() {
+		cancelHB()
+		<-hbDone
+	}
+	acceptDone := make(chan struct{})
+	go func() {
+		defer close(acceptDone)
+		s.accept()
+	}()
+
+	var cause stopCause
+	select {
+	case <-ctx.Done():
+		cause = stopCause{reason: "context: " + context.Cause(ctx).Error()}
+	case sig := <-sigs:
+		cause = stopCause{reason: "signal: " + sig.String()}
+	case cause = <-s.stopCh:
+	}
+	if cause.grace <= 0 {
+		cause.grace = s.cfg.Grace
+	}
+	err := s.teardown(cause)
+	<-acceptDone
+	s.conns.Wait()
+	return err
+}
+
+// start runs the start order from session.json on; the locks are held.
+func (s *server) start() error {
+	if err := s.persist("", false); err != nil {
+		return err
+	}
+	run, err := s.launch(s.cfg.Opts.SessionID, s.cfg.Opts.Resume)
+	if err != nil {
+		return err
+	}
+	if s.cfg.PromptFile != "" {
+		b, err := os.ReadFile(s.cfg.PromptFile)
+		if err != nil {
+			return err
+		}
+		if err := run.Send(string(b)); err != nil {
+			return fmt.Errorf("prompt: %w", err)
+		}
+	}
+	// A stale socket here is our own: only the sup.lock holder binds this path.
+	if err := os.Remove(s.sock); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	ln, err := net.ListenUnix("unix", &net.UnixAddr{Name: s.sock, Net: "unix"})
+	if err != nil {
+		return err
+	}
+	s.ln = ln
+	if s.cfg.wrapListener != nil {
+		s.ln = s.cfg.wrapListener(ln)
+	}
+	if err := os.Chmod(s.sock, 0o600); err != nil {
+		return err
+	}
+	if err := WriteSupJSON(s.dir, SupJSON{PID: s.self, Start: s.selfStart, Socket: s.sock}); err != nil {
+		return err
+	}
+	s.row("start", map[string]any{
+		"engine": s.cfg.Engine, "pid": s.self, "child_pid": run.Engine.Pid(), "resume": s.cfg.Opts.Resume,
+	})
+	return nil
+}
+
+// launch starts a child on sid holding session.lock; callers hold cmdMu or
+// have not started serving yet.
+func (s *server) launch(sid string, resume bool) (*Run, error) {
+	s.mu.Lock()
+	sl := s.sessLock
+	s.launching = true
+	s.mu.Unlock()
+	defer func() {
+		s.mu.Lock()
+		s.launching = false
+		s.mu.Unlock()
+	}()
+	o := s.cfg.Opts
+	o.SessionID, o.Resume = sid, resume
+	o.Inherit = []*os.File{sl.File()}
+	o.Frames = s.journal.Frames(s.sessionID)
+	eng, err := s.cfg.Factory(o)
+	if err != nil {
+		return nil, err
+	}
+	run := &Run{
+		Engine:  &tap{Engine: eng, ch: make(chan event.Event), seen: s.sessionSeen, sid: s.sessionID},
+		Policy:  s.cfg.Policy,
+		Journal: s.journal,
+		Budget:  s.cfg.Budget,
+		Table:   s.table,
+	}
+	if err := run.Start(s.childCtx); err != nil {
+		return nil, err
+	}
+	s.mu.Lock()
+	s.run, s.state, s.token, s.planned = run, stateRunning, "", false
+	s.mu.Unlock()
+	go s.watch(run)
+	return run, nil
+}
+
+// tap forwards the engine's events, reporting each init's session id so
+// session.json follows a session the child forked. SessionID is the
+// supervisor's validated id, never the child's raw report.
+type tap struct {
+	event.Engine
+	ch   chan event.Event
+	seen func(string)
+	sid  func() string
+}
+
+func (t *tap) SessionID() string { return t.sid() }
+
+func (t *tap) Start(ctx context.Context) error {
+	if err := t.Engine.Start(ctx); err != nil {
+		return err
+	}
+	go func() {
+		defer close(t.ch)
+		for ev := range t.Engine.Events() {
+			if ev.Kind == event.KindInit && ev.SessionID != "" {
+				t.seen(ev.SessionID)
+			}
+			t.ch <- ev
+		}
+	}()
+	return nil
+}
+
+func (t *tap) Events() <-chan event.Event { return t.ch }
+
+// watch tears down when run's child exits without pause or teardown asking.
+func (s *server) watch(run *Run) {
+	<-run.Done()
+	s.mu.Lock()
+	unplanned := s.run == run && !s.planned
+	s.mu.Unlock()
+	if unplanned {
+		s.requestStop(stopCause{reason: "child exited", child: true})
+	}
+}
+
+func (s *server) requestStop(c stopCause) {
+	s.stopOnce.Do(func() {
+		s.mu.Lock()
+		s.stopping = true
+		s.mu.Unlock()
+		s.stopCh <- c
+	})
+}
+
+// sessionSeen takes a new child-reported session id only in the UUID shape
+// RunRun accepts: it becomes the value of --resume or --session-id.
+func (s *server) sessionSeen(id string) {
+	s.sessMu.Lock()
+	if id == s.sess.SessionID {
+		s.sessMu.Unlock()
+		return
+	}
+	if !sessionUUID.MatchString(id) {
+		s.sessMu.Unlock()
+		s.row("error", map[string]any{"text": "child session id is not a UUID, kept the last one: " + clip(id)})
+		return
+	}
+	s.sess.SessionID = id
+	err := WriteSession(s.dir, s.sess)
+	s.sessMu.Unlock()
+	if err != nil {
+		s.row("error", map[string]any{"text": "session.json: " + err.Error()})
+	}
+}
+
+// persist writes session.json with sid as the latest session id (empty keeps
+// the last one) and the supervisor record's ended mark.
+func (s *server) persist(sid string, ended bool) error {
+	s.sessMu.Lock()
+	defer s.sessMu.Unlock()
+	if sid != "" {
+		s.sess.SessionID = sid
+	}
+	s.sess.Sup.Ended = ended
+	return WriteSession(s.dir, s.sess)
+}
+
+// teardown runs in this order: stopping, open requests denied, child stopped,
+// session.lock released, socket and sup.json removed, session.json ended,
+// stop journaled, exited posted, sup.lock closed last.
+func (s *server) teardown(c stopCause) error {
+	s.mu.Lock()
+	s.stopping = true
+	s.mu.Unlock()
+	s.cmdMu.Lock()
+	defer s.cmdMu.Unlock()
+
+	s.mu.Lock()
+	run, running := s.run, s.state == stateRunning
+	s.state, s.planned = stateStopping, true
+	s.mu.Unlock()
+
+	var err error
+	var childErr string
+	if run != nil && running {
+		reason := ReasonStopping
+		if c.child {
+			reason = ReasonChildGone
+		}
+		run.ExpireAll(reason)
+		serr := run.Shutdown(c.grace)
+		if !closed(run.Done()) {
+			err = fmt.Errorf("child not stopped: %w", serr)
+		} else if serr != nil {
+			childErr = serr.Error()
+		}
+	}
+	clean := err == nil
+
+	s.mu.Lock()
+	sl := s.sessLock
+	s.sessLock = nil
+	s.mu.Unlock()
+	if sl != nil {
+		err = errors.Join(err, sl.Release())
+	}
+
+	s.mu.Lock()
+	s.closing = true
+	for conn := range s.reading {
+		_ = conn.SetReadDeadline(time.Now())
+	}
+	s.mu.Unlock()
+	if s.ln != nil {
+		_ = s.ln.Close()
+	}
+	err = errors.Join(err, removeIfExists(s.sock), removeIfExists(filepath.Join(s.dir, SupFile)))
+
+	var sid string
+	if run != nil {
+		sid = run.Engine.SessionID()
+	}
+	err = errors.Join(err, s.persist(sid, clean))
+
+	fields := map[string]any{"reason": c.reason, "clean": clean}
+	if childErr != "" {
+		fields["child_error"] = childErr
+	}
+	if err != nil {
+		fields["error"] = err.Error()
+	}
+	if n := s.journal.Dropped(); n > 0 {
+		fields["journal_dropped"] = n
+	}
+	if jerr := s.journal.Err(); jerr != nil {
+		fields["journal_error"] = jerr.Error()
+	}
+	s.row("stop", fields)
+
+	if s.cfg.Poster != nil && strings.HasPrefix(s.cfg.Worker, "worker:") {
+		pctx, cancel := context.WithTimeout(context.WithoutCancel(s.childCtx), postTimeout)
+		if perr := s.cfg.Poster.Exited(pctx); perr != nil {
+			s.row("error", map[string]any{"text": "exited post: " + perr.Error()})
+		}
+		cancel()
+	}
+
+	s.stopHB()
+	err = errors.Join(err, s.journal.Close(), s.supLock.Release())
+	s.result = err
+	close(s.finished)
+	return err
+}
+
+func removeIfExists(path string) error {
+	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return nil
+}
+
+func closed(ch <-chan struct{}) bool {
+	select {
+	case <-ch:
+		return true
+	default:
+		return false
+	}
+}
+
+// accept serves connections until teardown closes the listener. A failed
+// accept (EMFILE, ECONNABORTED) is journaled and retried with a backoff.
+func (s *server) accept() {
+	var backoff time.Duration
+	for {
+		c, err := s.ln.AcceptUnix()
+		if err == nil {
+			backoff = 0
+			s.conns.Add(1)
+			go s.serveConn(c)
+			continue
+		}
+		s.mu.Lock()
+		closing := s.closing
+		s.mu.Unlock()
+		if closing || errors.Is(err, net.ErrClosed) {
+			return
+		}
+		backoff = min(max(2*backoff, acceptBackoffMin), acceptBackoffMax)
+		s.row("error", map[string]any{"text": fmt.Sprintf("accept: %v (retry in %v)", err, backoff)})
+		time.Sleep(backoff)
+	}
+}
+
+// serveConn reads one request line, answers one reply line and closes.
+func (s *server) serveConn(c *net.UnixConn) {
+	defer s.conns.Done()
+	defer func() { _ = c.Close() }()
+	var rep Reply
+	req, err := s.readRequest(c)
+	if err != nil {
+		rep = refused("bad request: " + err.Error())
+	} else {
+		rep = s.handle(c, req)
+	}
+	rep.V = ProtocolV
+	_ = json.NewEncoder(c).Encode(rep)
+}
+
+// readRequest decodes the request line; teardown unblocks a peer that never
+// sends one by expiring the read.
+func (s *server) readRequest(c *net.UnixConn) (Request, error) {
+	var req Request
+	s.mu.Lock()
+	if s.closing {
+		s.mu.Unlock()
+		return req, errors.New("supervisor stopping")
+	}
+	s.reading[c] = struct{}{}
+	s.mu.Unlock()
+	defer func() {
+		s.mu.Lock()
+		delete(s.reading, c)
+		s.mu.Unlock()
+	}()
+	err := json.NewDecoder(io.LimitReader(c, maxRequest)).Decode(&req)
+	return req, err
+}
+
+func (s *server) row(kind string, fields map[string]any) {
+	_ = s.journal.Row(kind, s.sessionID(), "", fields)
+}
+
+// sessionID is the latest valid child-reported session id. It takes only
+// sessMu, which is never held while waiting on an engine, so adapters may
+// call it through Frames under their own locks.
+func (s *server) sessionID() string {
+	s.sessMu.Lock()
+	defer s.sessMu.Unlock()
+	return s.sess.SessionID
+}
+
+// waitsOn reports the children something in this process waits on itself, which
+// the reaper must skip: the engine child, any child while a launch has not
+// recorded its pid yet, and children in our own process group. The engine runs
+// in its own session, so no orphan from its tree can be in our group; only a
+// child this process started without Setsid is.
+func (s *server) waitsOn(pid int) bool {
+	s.mu.Lock()
+	own := s.launching || s.run != nil && s.run.Engine.Pid() == pid
+	s.mu.Unlock()
+	if own {
+		return true
+	}
+	pgid, err := syscall.Getpgid(pid)
+	return err != nil || pgid == syscall.Getpgrp()
+}
+
+// childPGID is the last child's process group (Setsid makes it the child's
+// pid); a dead child's group still marks its leftover descendants.
+func (s *server) childPGID() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.run == nil {
+		return 0
+	}
+	return s.run.Engine.Pid()
+}

@@ -1,0 +1,37 @@
+direction: right
+title: "P1a: crew sup core ships dark (new pieces in green)" {near: top-center; shape: text; style.font-size: 20}
+classes: {new: {style.fill: "#d4f7dc"; style.stroke: "#2b8a3e"}}
+
+cli: "crew sup run / status|send|interrupt|show|respond|pause|resume|stop\ncrew/main.go + commands.go + texts/sup.txt" {class: new}
+sup: "crew/internal/sup" {
+  class: new
+  server: "server.go + verbs.go\nlifecycle, socket, every §3.7 verb" {class: new}
+  run: "run.go + policy.go\nDenyAll, escalation table, req ids, expiry" {class: new}
+  state: "state.go\nworker key, sup dir, socket path,\nsession.json, sup.json" {class: new}
+  journal: "journal.go\nscrubbed rows, rotation, heartbeat" {class: new}
+  client: "client.go + cli.go\nsup.json checks, tty confirm seam" {class: new}
+}
+adapters: "adapters" {
+  class: new
+  event: "sup/event (K1)" {class: new}
+  claude: "sup/claude (K2)\nF2 fixed, Bash session→once, F4 fixed" {class: new}
+  pi: "sup/pi (K3)\nF4 fixed, plan class" {class: new}
+}
+lock: "sup/lock (K8)\n+ inode check" {class: new}
+scrub: "sup/transcript (K9)\nF3 fixed, secrets-only" {class: new}
+peer: "sup/peer + proc.Chain\nSO_PEERCRED, pidfd, fail-closed walk" {class: new}
+parity: "sup/parity\nF5 answer-only oracle" {class: new}
+bus: "crew bus (existing)\nexited row only"
+dispatch: "dispatch (unchanged: nothing calls crew sup)" {style.stroke-dash: 4}
+
+cli -> sup.server
+cli -> sup.client
+sup.server -> sup.run
+sup.server -> sup.state
+sup.server -> lock: "sup.lock, session.lock"
+sup.server -> peer: "respond/resume/send"
+sup.run -> adapters.claude
+sup.run -> adapters.pi
+sup.run -> sup.journal
+sup.journal -> scrub
+sup.server -> bus: "exited (lead only)"

@@ -1,0 +1,59 @@
+package main
+
+import (
+	"strings"
+	"testing"
+)
+
+func TestSupHelp(t *testing.T) {
+	for _, args := range [][]string{
+		{"sup", "--help"}, {"sup", "-h"}, {"sup", "status", "--help"}, {"sup", "run", "-h"}, {"sup", "bogus", "--help"},
+	} {
+		code, out, errs := crewRun(t, noCwdEnv, args...)
+		if code != 0 || !strings.HasPrefix(out, "usage: crew sup <run|status|send|interrupt|show|respond|pause|resume|stop> ...") || errs != "" {
+			t.Errorf("crew %v = %d %q %q, want the sup screen", args, code, out, errs)
+		}
+	}
+}
+
+func TestSupRunMissingFlagsIsUsage(t *testing.T) {
+	code, _, errs := crewRun(t, noCwdEnv, "sup", "run")
+	if code != exitUsage || !strings.Contains(errs, "crew: sup run: --crew is required") {
+		t.Fatalf("crew sup run = %d %q, want exit %d naming --crew", code, errs, exitUsage)
+	}
+}
+
+func TestSupVerbWithoutWorkerIsUsage(t *testing.T) {
+	code, _, errs := crewRun(t, noCwdEnv, "sup", "status")
+	if code != exitUsage || !strings.Contains(errs, "a worker id is required") {
+		t.Fatalf("crew sup status = %d %q, want exit %d", code, errs, exitUsage)
+	}
+}
+
+func TestSupRefusesUnknownVerbAndBadAnswer(t *testing.T) {
+	for _, args := range [][]string{
+		{"sup", "bogus"},
+		{"sup"},
+		{"sup", "respond", "w", "r1", "answer", "--answer", "novalue"},
+	} {
+		code, _, errs := crewRun(t, noCwdEnv, args...)
+		if code != exitUsage || !strings.Contains(errs, "usage: crew sup <run|") {
+			t.Errorf("crew %v = %d %q, want usage refusal exit %d", args, code, errs, exitUsage)
+		}
+	}
+}
+
+func TestSupRunArgvKeepsFlagsAfterDashDash(t *testing.T) {
+	var r root
+	var capture passthroughCmd
+	p, err := newCrewParser(&r, &capture)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.Parse([]string{"sup", "run", "--crew", "c", "--", "claude", "-p", "--model=x", "--crew", "y"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(r.Sup.Run.Argv, " "); got != "claude -p --model=x --crew y" || r.Sup.Run.Crew != "c" {
+		t.Fatalf("argv %q crew %q", got, r.Sup.Run.Crew)
+	}
+}

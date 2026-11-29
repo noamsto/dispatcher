@@ -113,3 +113,9 @@ SB4	adapters/core/dispatch.sh	elif [ -n "$branch_existed" ]; then	1	elif false; 
 L2A	crew/internal/bus/resolve.go	if isFile(metaPath(ArchiveDir(p.State, id))) {	1	if false {	crew/internal/bus/resolve_test.go	^TestPathsCrewClassification$	crew arch is archived
 L2I	crew/internal/bus/resolve.go	if IndexListed(p.State, id) {	1	if false {	crew/internal/bus/resolve_test.go	^TestPathsCrewClassification$	crew gone is listed in the repo index
 T16	adapters/core/directive-delivery.sh	if [[ -f $S/crew/crews/$crew/meta.json ]]; then	1	if false; then	tests/directive-delivery.bats	^delivery: a directive in a layout-2 crew.s log is delivered, cursor stays in the crew dir	"body":"layout two"
+SP1	crew/internal/sup/policy.go	Verdict: event.Verdict("deny"),	1	Verdict: event.Verdict("allow_once"),	crew/internal/sup/run_test.go	^TestDefaultDenyJournalled$	default deny: got verdict
+SP2	crew/internal/sup/verbs.go	if p.Descendant || p.Err != nil {	1	if false {	crew/internal/sup/verbs_test.go	^TestRespondPeerRefused$	descendant respond applied, want peer refused
+SP3	crew/internal/sup/verbs.go	if !known {	1	if false && !known {	crew/internal/sup/verbs_test.go	^TestRespondUnknownID$	unknown id applied, want unknown request
+SP4	crew/internal/proc/chain.go	return nil, fmt.Errorf("proc chain: pid %d parent unreadable", cur)	1	return chain, nil	crew/internal/proc/chain_test.go	^TestChainFailedParentRefuses$	chain accepted a failed Parent read
+SP5	crew/internal/sup/verbs.go	case allow && subtle.ConstantTimeCompare([]byte(req.Digest), []byte(digest(e.Req))) != 1:	1	case false:	crew/internal/sup/verbs_test.go	^TestRespondDigestMismatch$	stale digest applied, want digest mismatch
+SP6	crew/internal/sup/verbs.go	case allow && (!req.Confirmed || !p.TTY):	1	case false:	crew/internal/sup/verbs_test.go	^TestRespondNoHumanConfirmation$	unconfirmed allow applied, want no human confirmation

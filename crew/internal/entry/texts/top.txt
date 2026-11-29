@@ -57,6 +57,9 @@ Remote hosts:
   decisions       List decisions announced here and by peer hosts
   migrate         Stop, snapshot and release a worker moving to another host
 
+Supervisor:
+  sup             Supervise a headless engine child (not wired)
+
 Holds:
   hold            Park a queued dispatch on a quota window
   queue           Record a filed task not yet dispatched
