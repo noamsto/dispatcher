@@ -652,3 +652,33 @@ func TestPermissionClass(t *testing.T) {
 		}
 	}
 }
+
+func TestAppliedVerdict(t *testing.T) {
+	eng, err := New(event.Options{Argv: []string{"claude"}, SessionID: "s"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, ok := eng.(interface {
+		AppliedVerdict(*event.Request, event.Decision) event.Verdict
+	})
+	if !ok {
+		t.Fatal("claude engine does not report applied verdicts")
+	}
+	bash := &event.Request{Tool: "Bash", Detail: event.Detail{Kind: "bash", Command: "touch x"}}
+	web := &event.Request{Tool: "WebFetch", Detail: event.Detail{Kind: "web", Domain: "example.com"}}
+	tests := []struct {
+		req  *event.Request
+		in   event.Verdict
+		want event.Verdict
+	}{
+		{bash, "allow_session", "allow_once"},
+		{web, "allow_session", "allow_session"},
+		{bash, "allow_once", "allow_once"},
+		{bash, "deny", "deny"},
+	}
+	for _, tc := range tests {
+		if got := a.AppliedVerdict(tc.req, event.Decision{Verdict: tc.in}); got != tc.want {
+			t.Errorf("%s %s applied %s, want %s", tc.req.Tool, tc.in, got, tc.want)
+		}
+	}
+}

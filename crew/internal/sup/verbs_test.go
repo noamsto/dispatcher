@@ -1,0 +1,325 @@
+package sup
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/noamsto/dispatcher/crew/internal/sup/event"
+)
+
+// recheckPolicy escalates every request and refuses every answer-time re-check.
+type recheckPolicy struct{}
+
+func (recheckPolicy) Decide(*event.Request) Outcome {
+	return Outcome{Escalate: true, Reason: "test escalates"}
+}
+
+func (recheckPolicy) Recheck(*event.Request, event.Decision) error {
+	return errors.New("target changed")
+}
+
+// downgrader reports every verdict as allow_once, like claude for an
+// allow_session it cannot scope.
+type downgrader struct{ *fakeEngine }
+
+func (downgrader) AppliedVerdict(*event.Request, event.Decision) event.Verdict { return "allow_once" }
+
+// startEscalating runs a supervisor under escalateAll with a peer that has a
+// terminal; mod adjusts the config and source before Serve.
+func startEscalating(t *testing.T, mod func(*Config, *testSource)) *supHarness {
+	t.Helper()
+	h := newHarness(t, func(c *Config) { c.Policy = escalateAll })
+	h.src.tty = true
+	if mod != nil {
+		mod(&h.cfg, h.src)
+	}
+	h.start(t)
+	return h
+}
+
+// raise has the engine ask r and returns the id the supervisor issued for it.
+func (h *supHarness) raise(t *testing.T, r *event.Request) string {
+	t.Helper()
+	seen := map[string]bool{}
+	for _, p := range h.call(t, Request{Verb: "status"}).Pending {
+		seen[p.Req] = true
+	}
+	h.fake(0).emit(event.Event{Kind: event.KindPermission, Req: r})
+	var id string
+	eventually(t, "escalation of "+r.ID, func() bool {
+		for _, p := range h.call(t, Request{Verb: "status"}).Pending {
+			if !seen[p.Req] {
+				id = p.Req
+			}
+		}
+		return id != ""
+	})
+	return id
+}
+
+// ask raises a permission request for Bash and returns its issued id.
+func (h *supHarness) ask(t *testing.T, engineID string) string {
+	t.Helper()
+	return h.raise(t, &event.Request{
+		ID: engineID, Engine: "fake", Class: event.ClassPermission, Tool: "Bash",
+		Detail: event.Detail{Kind: "bash", Command: "touch " + engineID},
+		Input:  json.RawMessage(`{"command":"touch ` + engineID + `"}`),
+	})
+}
+
+func (h *supHarness) digestOf(t *testing.T, id string) string {
+	t.Helper()
+	return h.ok(t, Request{Verb: "show", Req: id}).Show.Digest
+}
+
+// allow is a respond that passes every check: shown digest, confirmed.
+func (h *supHarness) allow(t *testing.T, id string) Request {
+	t.Helper()
+	return Request{Verb: "respond", Req: id, Verdict: "allow_once", Digest: h.digestOf(t, id), Confirmed: true}
+}
+
+// wantRefusedRow checks the call journaled one peer row and one refused row
+// naming msg, both with the peer.
+func (h *supHarness) wantRefusedRow(t *testing.T, msg string) {
+	t.Helper()
+	peers, refusals := h.rows(t, "peer"), h.rows(t, "refused")
+	if len(peers) != 1 || peers[0]["peer_pid"] != float64(testPeerPID) {
+		t.Fatalf("peer rows = %v", peers)
+	}
+	if len(refusals) != 1 || !strings.HasPrefix(refusals[0]["error"].(string), msg) ||
+		refusals[0]["peer_pid"] != float64(testPeerPID) || refusals[0]["verb"] != "respond" {
+		t.Fatalf("refused rows = %v, want one naming %q", refusals, msg)
+	}
+	if rows := h.rows(t, "answer"); len(rows) != 0 {
+		t.Fatalf("refused respond journaled answer rows %v", rows)
+	}
+}
+
+func TestShow(t *testing.T) {
+	h := startEscalating(t, nil)
+	h.refusedWith(t, Request{Verb: "show", Req: "deadbeef"}, "unknown request")
+
+	note := h.cfg.Opts.Work + "/notes.txt"
+	pad := strings.Repeat("a", 3*clipBytes)
+	input, err := json.Marshal(map[string]string{
+		"command": "curl -H 'Authorization: Bearer abc123secret' -o " + note + " " + pad,
+		"api_key": "sk-test-zzz",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := h.raise(t, &event.Request{ID: "r9", Engine: "fake", Class: event.ClassPermission, Tool: "Bash", Input: input})
+	sh := h.ok(t, Request{Verb: "show", Req: id}).Show
+	sum := sha256.Sum256([]byte("r9\x00Bash\x00" + string(input)))
+	if sh.Class != "permission" || sh.Tool != "Bash" || sh.EngineID != "r9" || sh.Digest != hex.EncodeToString(sum[:]) {
+		t.Fatalf("show = %+v", sh)
+	}
+	in := string(sh.Input)
+	if strings.Contains(in, "abc123secret") || strings.Contains(in, "sk-test-zzz") {
+		t.Fatalf("show input not scrubbed: %s", in)
+	}
+	if !strings.Contains(in, note) || !strings.Contains(in, pad) {
+		t.Fatalf("show input lost its path or was truncated: %s", in)
+	}
+}
+
+func TestRespondPeerRefused(t *testing.T) {
+	for name, mod := range map[string]func(*Config, *testSource){
+		"descendant chain": func(c *Config, _ *testSource) { c.Proc = descendantTable() },
+		"child pgid":       func(_ *Config, s *testSource) { s.pgid = testChildPID },
+		"unplaceable":      func(c *Config, _ *testSource) { c.Proc = tableOf(map[int]int{testPeerPID: 4000}) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := startEscalating(t, mod)
+			id := h.ask(t, "r1")
+			rep := h.call(t, h.allow(t, id))
+			if rep.OK || rep.Error != "peer refused" {
+				t.Fatalf("descendant respond applied, want peer refused: %+v", rep)
+			}
+			h.wantRefusedRow(t, "peer refused")
+			if d := h.fake(0).decisions(); len(d) != 0 {
+				t.Fatalf("engine got %v from a refused respond", d)
+			}
+		})
+	}
+}
+
+func TestRespondUnknownID(t *testing.T) {
+	h := startEscalating(t, nil)
+	rep := h.call(t, Request{Verb: "respond", Req: "deadbeef", Verdict: "deny", Reason: "no"})
+	if rep.OK || rep.Error != "unknown request" {
+		t.Fatalf("unknown id applied, want unknown request: %+v", rep)
+	}
+	h.wantRefusedRow(t, "unknown request")
+}
+
+func TestRespondAlreadyAnswered(t *testing.T) {
+	h := startEscalating(t, nil)
+	id := h.ask(t, "r1")
+	deny := Request{Verb: "respond", Req: id, Verdict: "deny", Reason: "not now"}
+	if rep := h.ok(t, deny); rep.Applied != "deny" {
+		t.Fatalf("respond = %+v", rep)
+	}
+	h.refusedWith(t, h.allow(t, id), "already answered (deny at ")
+	if d := h.fake(0).decisions(); len(d) != 1 {
+		t.Fatalf("engine decisions = %v, want one", d)
+	}
+}
+
+func TestRespondExpired(t *testing.T) {
+	h := startEscalating(t, func(c *Config, _ *testSource) { c.Budget = 50 * time.Millisecond })
+	id := h.ask(t, "r1")
+	eventually(t, "expiry", func() bool { return len(h.rows(t, "expired")) == 1 })
+	h.refusedWith(t, Request{Verb: "respond", Req: id, Verdict: "deny", Reason: "late"}, "expired")
+	if rows := h.rows(t, "refused"); len(rows) != 1 || !strings.HasPrefix(rows[0]["error"].(string), "expired") {
+		t.Fatalf("refused rows = %v", rows)
+	}
+}
+
+func TestRespondVerdictNotValidForClass(t *testing.T) {
+	h := startEscalating(t, nil)
+	perm := h.ask(t, "r1")
+	plan := h.raise(t, &event.Request{ID: "p1", Engine: "fake", Class: event.ClassPlan, Tool: "ExitPlanMode",
+		Input: json.RawMessage(`{"plan":"p"}`)})
+	question := h.raise(t, &event.Request{ID: "q1", Engine: "fake", Class: event.ClassQuestion, Tool: "AskUserQuestion",
+		Input: json.RawMessage(`{"questions":[{"question":"colour?"}]}`)})
+	for _, tc := range []struct{ name, id, verdict string }{
+		{"answer on permission", perm, "answer"},
+		{"answer on plan", plan, "answer"},
+		{"allow_session on plan", plan, "allow_session"},
+		{"allow_once on question", question, "allow_once"},
+		{"unknown verdict", perm, "maybe"},
+	} {
+		req := Request{Verb: "respond", Req: tc.id, Verdict: tc.verdict, Digest: h.digestOf(t, tc.id), Confirmed: true,
+			Answers: map[string]string{"colour?": "red"}}
+		h.refusedWith(t, req, "verdict not valid for this class")
+	}
+	if d := h.fake(0).decisions(); len(d) != 0 {
+		t.Fatalf("engine got %v from refused responds", d)
+	}
+}
+
+func TestRespondDenyReasonRequired(t *testing.T) {
+	h := startEscalating(t, nil)
+	id := h.ask(t, "r1")
+	h.refusedWith(t, Request{Verb: "respond", Req: id, Verdict: "deny"}, "reason required")
+	h.wantRefusedRow(t, "reason required")
+}
+
+func TestRespondDigestMismatch(t *testing.T) {
+	h := startEscalating(t, nil)
+	first := h.ask(t, "r1")
+	second := h.ask(t, "r2")
+	plan := h.raise(t, &event.Request{ID: "p1", Engine: "fake", Class: event.ClassPlan, Tool: "ExitPlanMode",
+		Input: json.RawMessage(`{"plan":"p"}`)})
+	for _, tc := range []struct{ name, id, verdict, digest string }{
+		{"stale digest", second, "allow_once", h.digestOf(t, first)},
+		{"no digest", second, "allow_session", ""},
+		{"plan approval without digest", plan, "allow_once", ""},
+	} {
+		rep := h.call(t, Request{Verb: "respond", Req: tc.id, Verdict: tc.verdict, Digest: tc.digest, Confirmed: true})
+		if rep.OK || rep.Error != "digest mismatch" {
+			t.Fatalf("%s: stale digest applied, want digest mismatch: %+v", tc.name, rep)
+		}
+	}
+	if d := h.fake(0).decisions(); len(d) != 0 {
+		t.Fatalf("engine got %v from refused allows", d)
+	}
+}
+
+func TestRespondNoHumanConfirmation(t *testing.T) {
+	for name, tc := range map[string]struct {
+		tty, confirmed bool
+	}{
+		"unconfirmed":       {tty: true, confirmed: false},
+		"peer without tty":  {tty: false, confirmed: true},
+		"neither confirmed": {tty: false, confirmed: false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := startEscalating(t, func(_ *Config, s *testSource) { s.tty = tc.tty })
+			id := h.ask(t, "r1")
+			req := h.allow(t, id)
+			req.Confirmed = tc.confirmed
+			rep := h.call(t, req)
+			if rep.OK || rep.Error != "no human confirmation" {
+				t.Fatalf("unconfirmed allow applied, want no human confirmation: %+v", rep)
+			}
+			h.wantRefusedRow(t, "no human confirmation")
+		})
+	}
+}
+
+func TestRespondRecheckRefused(t *testing.T) {
+	h := startEscalating(t, func(c *Config, _ *testSource) { c.Policy = recheckPolicy{} })
+	id := h.ask(t, "r1")
+	h.refusedWith(t, h.allow(t, id), "policy: target changed")
+	h.wantRefusedRow(t, "policy: target changed")
+	if d := h.fake(0).decisions(); len(d) != 0 {
+		t.Fatalf("engine got %v after a failed re-check", d)
+	}
+}
+
+func TestRespondQuestionAnswer(t *testing.T) {
+	h := startEscalating(t, func(_ *Config, s *testSource) { s.tty = false })
+	id := h.raise(t, &event.Request{ID: "q1", Engine: "fake", Class: event.ClassQuestion, Tool: "AskUserQuestion",
+		Input: json.RawMessage(`{"questions":[{"question":"colour?"}]}`)})
+	answers := map[string]string{"colour?": "red"}
+	if rep := h.ok(t, Request{Verb: "respond", Req: id, Verdict: "answer", Answers: answers}); rep.Applied != "answer" {
+		t.Fatalf("respond = %+v", rep)
+	}
+	d := h.fake(0).decisions()
+	if len(d) != 1 || d[0].Verdict != "answer" || d[0].Answers["colour?"] != "red" {
+		t.Fatalf("engine decisions = %+v", d)
+	}
+	rows := h.rows(t, "answer")
+	if len(rows) != 1 || rows[0]["applied"] != "answer" || rows[0]["peer_pid"] != float64(testPeerPID) {
+		t.Fatalf("answer rows = %v", rows)
+	}
+}
+
+func TestRespondAllowApplied(t *testing.T) {
+	h := startEscalating(t, nil)
+	id := h.ask(t, "r1")
+	rep := h.ok(t, h.allow(t, id))
+	if rep.Applied != "allow_once" {
+		t.Fatalf("respond = %+v", rep)
+	}
+	if d := h.fake(0).decisions(); len(d) != 1 || d[0].Verdict != "allow_once" {
+		t.Fatalf("engine decisions = %+v", d)
+	}
+	rows := h.rows(t, "answer")
+	if len(rows) != 1 || rows[0]["req"] != id || rows[0]["engine_id"] != "r1" || rows[0]["verdict"] != "allow_once" ||
+		rows[0]["applied"] != "allow_once" || rows[0]["peer_pid"] != float64(testPeerPID) || rows[0]["peer_start"] == "" {
+		t.Fatalf("answer rows = %v", rows)
+	}
+	if len(h.rows(t, "peer")) != 1 || len(h.rows(t, "refused")) != 0 {
+		t.Fatal("applied respond not journaled with exactly one peer row")
+	}
+}
+
+func TestRespondAllowSessionDowngradeReported(t *testing.T) {
+	h := newHarness(t, func(c *Config) { c.Policy = escalateAll })
+	h.src.tty = true
+	h.cfg.Factory = func(o event.Options) (event.Engine, error) {
+		e, err := h.factory(o)
+		return downgrader{e.(*fakeEngine)}, err
+	}
+	h.start(t)
+	id := h.ask(t, "r1")
+	req := h.allow(t, id)
+	req.Verdict = "allow_session"
+	if rep := h.ok(t, req); rep.Applied != "allow_once" {
+		t.Fatalf("applied = %q, want the adapter's allow_once", rep.Applied)
+	}
+	if d := h.fake(0).decisions(); len(d) != 1 || d[0].Verdict != "allow_session" {
+		t.Fatalf("engine decisions = %+v", d)
+	}
+	if rows := h.rows(t, "answer"); len(rows) != 1 || rows[0]["verdict"] != "allow_session" || rows[0]["applied"] != "allow_once" {
+		t.Fatalf("answer rows = %v", rows)
+	}
+}

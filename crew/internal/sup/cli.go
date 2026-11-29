@@ -1,0 +1,332 @@
+package sup
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"time"
+
+	"github.com/noamsto/dispatcher/crew/internal/bus"
+	"github.com/noamsto/dispatcher/crew/internal/proc"
+	"github.com/noamsto/dispatcher/crew/internal/sup/claude"
+	"github.com/noamsto/dispatcher/crew/internal/sup/event"
+	"github.com/noamsto/dispatcher/crew/internal/sup/peer"
+	"github.com/noamsto/dispatcher/crew/internal/sup/pi"
+)
+
+// Exit codes of the entry points.
+const (
+	exitOK      = 0
+	exitRefused = 1
+	exitUsage   = 64
+)
+
+var sessionUUID = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
+
+// RunRequest is `crew sup run`.
+type RunRequest struct {
+	Crew       string
+	Worker     string
+	Engine     string
+	Work       string
+	Session    string
+	Resume     bool
+	PromptFile string
+	Argv       []string
+}
+
+// RunOptions are the seams of RunRun; zero values select the real ones.
+type RunOptions struct {
+	Policy Policy // nil denies everything; a test seam, no flag sets it
+	Proc   proc.Table
+	Peers  peer.Source
+	Getwd  func() (string, error)
+}
+
+func say(w io.Writer, format string, a ...any) { _, _ = fmt.Fprintf(w, format, a...) }
+
+// RunRun supervises one engine child in the foreground until teardown.
+func RunRun(ctx context.Context, req RunRequest, stdout, stderr io.Writer, o RunOptions) int {
+	_ = stdout
+	if o.Proc == nil {
+		o.Proc = proc.OS{}
+	}
+	if o.Peers == nil {
+		o.Peers = peer.OS{}
+	}
+	if o.Getwd == nil {
+		o.Getwd = os.Getwd
+	}
+	for _, f := range []struct{ name, v string }{
+		{"--crew", req.Crew}, {"--worker", req.Worker}, {"--engine", req.Engine},
+		{"--work", req.Work}, {"--session", req.Session},
+	} {
+		if f.v == "" {
+			say(stderr, "crew: sup run: %s is required\n", f.name)
+			return exitUsage
+		}
+	}
+	if _, err := WorkerKey(req.Worker); err != nil {
+		say(stderr, "crew: sup run: %v\n", err)
+		return exitUsage
+	}
+	var factory func(event.Options) (event.Engine, error)
+	var args func(event.Options) ([]string, error)
+	switch req.Engine {
+	case "claude":
+		factory, args = claude.New, claude.Args
+	case "pi":
+		factory, args = pi.New, pi.Args
+	default:
+		say(stderr, "crew: sup run: --engine must be claude or pi (got %q)\n", req.Engine)
+		return exitUsage
+	}
+	if !sessionUUID.MatchString(req.Session) {
+		say(stderr, "crew: sup run: --session %q is not a UUID\n", req.Session)
+		return exitUsage
+	}
+	if len(req.Argv) == 0 {
+		say(stderr, "crew: sup run: no engine command after --\n")
+		return exitUsage
+	}
+	opts := event.Options{Argv: req.Argv, Work: req.Work, SessionID: req.Session, Resume: req.Resume}
+	if _, err := args(opts); err != nil {
+		say(stderr, "crew: sup run: %v\n", err)
+		return exitRefused
+	}
+	if req.PromptFile != "" {
+		if err := readableFile(req.PromptFile); err != nil {
+			say(stderr, "crew: sup run: --prompt-file: %v\n", err)
+			return exitRefused
+		}
+	}
+
+	cwd, err := o.Getwd()
+	if err != nil {
+		say(stderr, "crew: sup run: %v\n", err)
+		return exitRefused
+	}
+	if !filepath.IsAbs(opts.Work) {
+		opts.Work = filepath.Join(cwd, opts.Work)
+	}
+	paths, err := bus.Locate(ctx, opts.Work)
+	if err != nil {
+		say(stderr, "crew: sup run: %v\n", err)
+		return exitRefused
+	}
+	crew, err := paths.Crew(req.Crew)
+	if err != nil {
+		say(stderr, "crew: sup run: %v\n", err)
+		return exitRefused
+	}
+	policy := o.Policy
+	if policy == nil {
+		policy = DenyAll{}
+	}
+	cfg := Config{
+		Crew: crew, Worker: req.Worker, Engine: req.Engine, Opts: opts, PromptFile: req.PromptFile,
+		Policy: policy, Poster: busPoster{log: crew.Log, crew: crew.ID, worker: req.Worker},
+		Factory: factory, Peers: o.Peers, Proc: o.Proc,
+	}
+	if err := cfg.Serve(ctx); err != nil {
+		say(stderr, "crew: sup run: %v\n", err)
+		return exitRefused
+	}
+	return exitOK
+}
+
+func readableFile(path string) error {
+	fi, err := os.Stat(path)
+	if err != nil {
+		return err
+	}
+	if !fi.Mode().IsRegular() {
+		return fmt.Errorf("%s: not a regular file", path)
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	return f.Close()
+}
+
+// busPoster appends dispatch-notify's exited row for a lead.
+type busPoster struct{ log, crew, worker string }
+
+func (p busPoster) Exited(context.Context) error {
+	if p.terminal() {
+		return nil
+	}
+	type body struct {
+		State string `json:"state"`
+	}
+	row, err := json.Marshal(struct {
+		TS     int64  `json:"ts"`
+		CrewID string `json:"crew_id"`
+		From   string `json:"from"`
+		To     string `json:"to"`
+		Kind   string `json:"kind"`
+		Body   body   `json:"body"`
+	}{time.Now().UnixMilli(), p.crew, p.worker, "dispatcher:" + p.crew, "status", body{"exited"}})
+	if err != nil {
+		return err
+	}
+	return bus.Append(p.log, string(row))
+}
+
+// terminal reports whether the worker's newest own status row ended it.
+func (p busPoster) terminal() bool {
+	events, _ := bus.ReadEventsTolerant(p.log)
+	var state string
+	for _, ev := range events {
+		m, ok := ev.Doc.(map[string]any)
+		if !ok || ev.CrewID != p.crew || ev.Kind != bus.KindStatus || m["from"] != p.worker {
+			continue
+		}
+		b, _ := m["body"].(map[string]any)
+		state, _ = b["state"].(string)
+	}
+	return slices.Contains([]string{"done", "failed", "exited", "migrated"}, state)
+}
+
+// VerbRequest is one of `crew sup status|send|interrupt|show|respond|pause|resume|stop`.
+type VerbRequest struct {
+	Verb    string
+	Worker  string
+	Crew    string
+	Text    string
+	Wait    bool
+	Req     string
+	Verdict string
+	Digest  string
+	Reason  string
+	Answers map[string]string
+	Drain   bool
+	Grace   time.Duration
+}
+
+// VerbOptions are the seams of RunVerb; zero values select the real ones.
+type VerbOptions struct {
+	Getwd func() (string, error)
+	TTY   TTYOpener
+}
+
+// RunVerb calls one verb on the worker's supervisor and prints the reply.
+func RunVerb(ctx context.Context, req VerbRequest, stdout, stderr io.Writer, o VerbOptions) int {
+	if o.Getwd == nil {
+		o.Getwd = os.Getwd
+	}
+	if o.TTY == nil {
+		o.TTY = openDevTTY
+	}
+	if msg := verbUsage(req); msg != "" {
+		say(stderr, "crew: sup %s: %s\n", req.Verb, msg)
+		return exitUsage
+	}
+	cwd, err := o.Getwd()
+	if err != nil {
+		say(stderr, "crew: sup %s: %v\n", req.Verb, err)
+		return exitRefused
+	}
+	dir, err := Locate(ctx, cwd, req.Crew, req.Worker)
+	if err != nil {
+		say(stderr, "crew: sup %s: %v\n", req.Verb, err)
+		return exitRefused
+	}
+	sock, err := socketOf(dir)
+	if err != nil {
+		say(stderr, "crew: sup %s: %v\n", req.Verb, err)
+		return exitRefused
+	}
+	wire := Request{
+		Verb: req.Verb, Text: req.Text, Wait: req.Wait, Req: req.Req, Verdict: req.Verdict,
+		Digest: req.Digest, Reason: req.Reason, Answers: req.Answers, Drain: req.Drain,
+		GraceMS: int(req.Grace.Milliseconds()),
+	}
+	var rep Reply
+	if req.Verb == "respond" && (req.Verdict == "allow_once" || req.Verdict == "allow_session") {
+		rep, err = confirmAllow(ctx, sock, wire, o.TTY)
+	} else {
+		rep, err = Call(ctx, sock, wire)
+	}
+	if err != nil {
+		say(stderr, "crew: sup %s: %v\n", req.Verb, err)
+		return exitRefused
+	}
+	if !rep.OK {
+		say(stderr, "crew: sup %s: %s\n", req.Verb, rep.Error)
+		return exitRefused
+	}
+	printReply(stdout, req.Verb, rep)
+	return exitOK
+}
+
+func verbUsage(req VerbRequest) string {
+	switch req.Verb {
+	case "status", "interrupt", "pause", "resume", "stop", "send", "show", "respond":
+	default:
+		return fmt.Sprintf("unknown verb %q", req.Verb)
+	}
+	switch {
+	case req.Worker == "":
+		return "a worker id is required"
+	case req.Verb == "send" && req.Text == "":
+		return "message text is required"
+	case (req.Verb == "show" || req.Verb == "respond") && req.Req == "":
+		return "a request id is required"
+	case req.Verb == "respond" && !slices.Contains([]string{"allow_once", "allow_session", "deny", "answer"}, req.Verdict):
+		return "verdict must be allow_once, allow_session, deny or answer"
+	}
+	return ""
+}
+
+func printReply(w io.Writer, verb string, r Reply) {
+	field := func(k, v string) {
+		if v != "" {
+			say(w, "%s: %s\n", k, v)
+		}
+	}
+	switch verb {
+	case "show":
+		if r.Show == nil {
+			return
+		}
+		field("class", r.Show.Class)
+		field("tool", r.Show.Tool)
+		field("engine_id", r.Show.EngineID)
+		field("digest", r.Show.Digest)
+		field("input", string(r.Show.Input))
+		return
+	case "send":
+		field("delivered", r.Delivered)
+		field("origin", r.Origin)
+		field("text", r.Text)
+		return
+	case "respond":
+		field("applied", r.Applied)
+		return
+	case "status":
+		field("state", r.State)
+		field("turn", r.Turn)
+		field("engine", r.Engine)
+		field("session_id", r.SessionID)
+		field("work", r.Work)
+		if r.JournalAgeS > 0 {
+			say(w, "journal_age_s: %d\n", r.JournalAgeS)
+		}
+		for _, p := range r.Pending {
+			say(w, "pending: %s %s %s age=%ds %s\n", p.Req, p.Class, p.Tool, p.AgeS, p.Summary)
+		}
+		return
+	}
+	field("token", r.Token)
+	field("state", r.State)
+	if r.Token == "" && r.State == "" {
+		say(w, "ok\n")
+	}
+}

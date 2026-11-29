@@ -2,6 +2,7 @@ package sup
 
 import (
 	"crypto/rand"
+	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/hex"
 	"encoding/json"
@@ -27,7 +28,7 @@ func refused(msg string) Reply { return Reply{Error: msg} }
 // must be pinned and placed outside the child's tree, and every call is
 // journaled with the peer.
 func decisionVerb(verb string) bool {
-	return verb == "resume"
+	return verb == "resume" || verb == "respond"
 }
 
 // handle places the peer, refuses another uid for every verb, then runs the verb.
@@ -52,6 +53,10 @@ func (s *server) handle(c *net.UnixConn, req Request) Reply {
 		return s.resume(req, p)
 	case "stop":
 		return s.stop(req)
+	case "show":
+		return s.show(req)
+	case "respond":
+		return s.respond(req, p)
 	}
 	return refused(fmt.Sprintf("unknown verb %q", req.Verb))
 }
@@ -359,6 +364,122 @@ func peerFields(p peer.Placement, verb string) map[string]any {
 		"verb": verb, "peer_pid": p.PID, "peer_start": p.Start, "peer_comm": p.Comm, "peer_args": p.Args,
 		"peer_tty": p.TTY, "descendant": p.Descendant, "check": check,
 	}
+}
+
+func (s *server) current() *Run {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.run
+}
+
+// digest binds an allow to the exact request show printed.
+func digest(r *event.Request) string {
+	sum := sha256.Sum256([]byte(r.ID + "\x00" + r.Tool + "\x00" + string(r.Input)))
+	return hex.EncodeToString(sum[:])
+}
+
+// show reports a held request in full, secrets scrubbed but paths kept, so a
+// human judges what an allow would approve.
+func (s *server) show(req Request) Reply {
+	e, ok := s.current().Lookup(req.Req)
+	if !ok {
+		return refused("unknown request")
+	}
+	in, err := s.scrub.SecretsOnly().Scrub(e.Req.Input)
+	if err != nil {
+		return refused("show: " + err.Error())
+	}
+	return Reply{OK: true, Show: &Show{
+		Class: string(e.Class), Tool: e.Req.Tool, Input: in, EngineID: e.Req.ID, Digest: digest(e.Req),
+	}}
+}
+
+// verdictApplier is an engine that may apply a verdict other than the one
+// requested: claude downgrades an allow_session it cannot scope.
+type verdictApplier interface {
+	AppliedVerdict(*event.Request, event.Decision) event.Verdict
+}
+
+// verdictFits is SPEC G6's class table: a plan approval is an allow, and
+// answer fits only a question.
+func verdictFits(c event.Class, v event.Verdict) bool {
+	switch c {
+	case event.ClassPermission:
+		return v == "allow_once" || v == "allow_session" || v == "deny"
+	case event.ClassQuestion:
+		return v == "answer" || v == "deny"
+	case event.ClassPlan:
+		return v == "allow_once" || v == "deny"
+	}
+	return false
+}
+
+// respond settles an escalation with a human's decision. Refusals run in SPEC
+// G6's order; every call is journaled with its peer, every refusal too.
+func (s *server) respond(req Request, p peer.Placement) Reply {
+	row := func(kind string, f map[string]any) { _ = s.journal.Row(kind, s.sessionID(), req.Req, f) }
+	row("peer", peerFields(p, req.Verb))
+	refuse := func(msg string) Reply {
+		f := peerFields(p, req.Verb)
+		f["error"] = msg
+		row("refused", f)
+		return refused(msg)
+	}
+	if p.Descendant || p.Err != nil {
+		return refuse("peer refused")
+	}
+	run := s.current()
+	e, known := run.Lookup(req.Req)
+	if !known {
+		return refuse("unknown request")
+	}
+	if e.State != EscPending {
+		return refuse((&SettledError{State: e.State, Verdict: e.Verdict, At: e.Settled}).Error())
+	}
+	d := event.Decision{Verdict: event.Verdict(req.Verdict), Reason: req.Reason, Answers: req.Answers}
+	allow := d.Verdict == "allow_once" || d.Verdict == "allow_session"
+	switch {
+	case !verdictFits(e.Class, d.Verdict):
+		return refuse("verdict not valid for this class")
+	case d.Verdict == "deny" && d.Reason == "":
+		return refuse("reason required")
+	case allow && subtle.ConstantTimeCompare([]byte(req.Digest), []byte(digest(e.Req))) != 1:
+		return refuse("digest mismatch")
+	case allow && (!req.Confirmed || !p.TTY):
+		return refuse("no human confirmation")
+	}
+	if err := run.Policy.Recheck(e.Req, d); err != nil {
+		return refuse("policy: " + err.Error())
+	}
+
+	applied := d.Verdict
+	eng := run.Engine
+	if t, ok := eng.(*tap); ok {
+		eng = t.Engine
+	}
+	if a, ok := eng.(verdictApplier); ok {
+		applied = a.AppliedVerdict(e.Req, d)
+	}
+	esc, err := run.Settle(req.Req, d)
+	if esc.ID == "" {
+		// Answered or expired since the checks above.
+		return refuse(err.Error())
+	}
+	f := peerFields(p, req.Verb)
+	f["engine_id"], f["class"], f["tool"] = e.Req.ID, e.Class, e.Req.Tool
+	f["verdict"], f["reason"] = d.Verdict, d.Reason
+	if len(d.Answers) > 0 {
+		f["answers"] = d.Answers
+	}
+	rep := Reply{OK: true, Applied: string(applied)}
+	if err != nil {
+		// The engine respond failed and the request was denied instead.
+		rep = Reply{Error: "respond: " + err.Error(), Applied: string(esc.Verdict)}
+		f["error"] = err.Error()
+	}
+	f["applied"] = rep.Applied
+	row("answer", f)
+	return rep
 }
 
 // stop tears down, after the open turn ends when draining, and replies once

@@ -32,6 +32,18 @@ func (e *engine) Respond(r *event.Request, d event.Decision) error {
 	})
 }
 
+// AppliedVerdict is the verdict Respond applies for d: an allow_session with
+// no safe rule scope goes out as allow_once.
+func (e *engine) AppliedVerdict(r *event.Request, d event.Decision) event.Verdict {
+	if d.Verdict != "allow_session" {
+		return d.Verdict
+	}
+	if _, ok := ruleContent(r); !ok {
+		return "allow_once"
+	}
+	return d.Verdict
+}
+
 // PermissionResult is the can_use_tool reply (SDK PermissionResult) for a decision.
 func PermissionResult(r *event.Request, d event.Decision) (map[string]any, error) {
 	res, _, err := permissionResult(r, d)
