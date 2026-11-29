@@ -470,7 +470,7 @@ func TestWaivedBodyBound(t *testing.T) {
 	tests = append(tests, boundCase{"undecodable line under the bound", []string{"not json", reply("waive AC3")}, true})
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := waived(tc.log, crew, from, "AC3"); got != tc.want {
+			if got := Waived(tc.log, crew, from, "AC3"); got != tc.want {
 				t.Errorf("waived = %v, want %v", got, tc.want)
 			}
 		})
@@ -502,10 +502,10 @@ func TestWaivedRefusesInvalidUTF8(t *testing.T) {
 			if tc.ctlLog != nil {
 				ctl = tc.ctlLog
 			}
-			if !waived(ctl, tc.ctlCrew, tc.ctlFrom, tc.ctlID) {
+			if !Waived(ctl, tc.ctlCrew, tc.ctlFrom, tc.ctlID) {
 				t.Fatal("control does not waive")
 			}
-			if waived(tc.log, tc.crew, tc.from, tc.id) {
+			if Waived(tc.log, tc.crew, tc.from, tc.id) {
 				t.Error("waived invalid UTF-8")
 			}
 		})
@@ -885,7 +885,7 @@ func TestDifferentialAgainstJQ(t *testing.T) {
 			outcome[c.shape] = o
 			mu.Unlock()
 			// Refusing invalid UTF-8 where jq repairs it is the one allowed gap.
-			got := waived(c.log, c.crew, c.from, c.id)
+			got := Waived(c.log, c.crew, c.from, c.id)
 			if got && !want || want && !got && c.validUTF8() {
 				t.Errorf("waived(%.300q, crew %q, from %q, id %q) = %v, jq says %v", c.log, c.crew, c.from, c.id, got, want)
 			}
@@ -915,7 +915,7 @@ func TestDifferentialAgainstJQ(t *testing.T) {
 		if rc := run(long); rc != 5 {
 			t.Errorf("jq exit %d on the long negated clause, want 5", rc)
 		}
-		if waived(long, crew, from, "AC3") {
+		if Waived(long, crew, from, "AC3") {
 			t.Error("waived on the long negated clause, jq aborts")
 		}
 		for name, line := range oversizeRows() {
@@ -923,7 +923,7 @@ func TestDifferentialAgainstJQ(t *testing.T) {
 			if rc := run(log); rc != 5 {
 				t.Errorf("jq exit %d on the oversize %s row, want 5", rc, name)
 			}
-			if waived(log, crew, from, "AC3") {
+			if Waived(log, crew, from, "AC3") {
 				t.Errorf("waived on the oversize %s row, jq aborts", name)
 			}
 		}
@@ -931,7 +931,7 @@ func TestDifferentialAgainstJQ(t *testing.T) {
 		if rc := run(atBound); rc != 0 {
 			t.Errorf("jq exit %d on a body at the bound, want 0", rc)
 		}
-		if !waived(atBound, crew, from, "AC3") {
+		if !Waived(atBound, crew, from, "AC3") {
 			t.Error("not waived on a body at the bound, jq waives")
 		}
 	})
@@ -1158,5 +1158,25 @@ func TestJQNumberAgainstJQ(t *testing.T) {
 		if got, ok := jqNumber(lit); !ok || got != want {
 			t.Errorf("jqNumber(%s) = %s, jq says %s", lit, got, want)
 		}
+	}
+}
+
+func TestHeaderField(t *testing.T) {
+	for _, tc := range []struct {
+		name, doc, field, want string
+	}{
+		{"first match wins", "kind: implement\nkind: review\n", "kind", "implement"},
+		{"empty value is the first match", "kind:\n## Notes\nkind: review\n", "kind", ""},
+		{"blank value is the first match", "tier: \t\ntier: trivial\n", "tier", ""},
+		{"inner whitespace removed", "tier:  stan dard \r\n", "tier", "standard"},
+		{"leading glibc space trimmed", "kind:\u3000review\n", "kind", "review"},
+		{"absent", "tier: deep\n", "kind", ""},
+		{"indented line is no header", "  kind: review\n", "kind", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := HeaderField(tc.doc, tc.field); got != tc.want {
+				t.Errorf("HeaderField(%q, %q) = %q, want %q", tc.doc, tc.field, got, tc.want)
+			}
+		})
 	}
 }

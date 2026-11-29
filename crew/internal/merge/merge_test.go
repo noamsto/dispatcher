@@ -19,6 +19,7 @@ import (
 	"github.com/noamsto/dispatcher/crew/internal/merge"
 	"github.com/noamsto/dispatcher/crew/internal/policy"
 	"github.com/noamsto/dispatcher/crew/internal/reply"
+	"github.com/noamsto/dispatcher/crew/internal/rereview"
 	"github.com/noamsto/dispatcher/crew/internal/sender"
 )
 
@@ -31,6 +32,12 @@ const (
 	okRuns    = "check\tcompleted\tsuccess\thttps://github.com/o/r/actions/runs/9/job/1\ndeploy\tin_progress\t\t"
 	laterDone = `{"ts":2,"crew_id":"c1","from":"worker:feat/x#s1-1","to":"dispatcher:c1","kind":"status","body":{"state":"done"}}`
 	okRow     = `{"ts":1,"crew_id":"c1","from":"worker:feat/x#s1-1","to":"dispatcher:c1","kind":"status","body":{"state":"pr_open","detail":"AC1 pass(bats)","pr_url":"` + prURL + `"}}`
+)
+
+const (
+	fixedSeam    = `{"ts":1,"crew_id":"c1","from":"worker:feat/x#s1-1","to":"review:c1","kind":"msg","body":"{\"seam\":\"review\",\"review_high\":1,\"head\":\"aaa\"}"}`
+	rereviewSeam = `{"ts":1,"crew_id":"c1","from":"worker:feat/x#s1-1","to":"review:c1","kind":"msg","body":"{\"seam\":\"review\",\"rereview\":true,\"head\":\"bbb\"}"}`
+	waiverRow    = `{"ts":1,"crew_id":"c1","from":"dispatcher:c1","to":"worker:feat/x#s1-1","kind":"msg","body":"waive re-review"}`
 )
 
 // jobIn is the argv of the Actions jobs lookup a failing base check run costs.
@@ -89,6 +96,8 @@ func TestRun(t *testing.T) {
 		{name: "missing row with --no-ledger", view: view("OPEN", "false", "MERGEABLE", okRoll), runs: okRuns, req: merge.Request{NoLedger: true}, merged: true, stdout: "merged"},
 		{name: "row of another crew", view: view("OPEN", "false", "MERGEABLE", okRoll), runs: okRuns, log: okRow, req: merge.Request{Crew: "c2"}, code: 1, stderr: "no pr_open ledger"},
 		{name: "invalid ledger", view: view("OPEN", "false", "MERGEABLE", okRoll), runs: okRuns, log: strings.Replace(okRow, "AC1 pass(bats)", "AC1 pending", 1), code: 1, stderr: "no longer validates"},
+		{name: "fixed HIGH without re-review", view: view("OPEN", "false", "MERGEABLE", okRoll), runs: okRuns, log: okRow + "\n" + fixedSeam, code: 1, stderr: "the re-review gate of worker:feat/x#s1-1 no longer passes: " + rereview.Refusal("c1")},
+		{name: "fixed HIGH with re-review", view: view("OPEN", "false", "MERGEABLE", okRoll), runs: okRuns, log: okRow + "\n" + fixedSeam + "\n" + rereviewSeam, merged: true, stdout: "merged"},
 		{name: "newest row wins", view: view("OPEN", "false", "MERGEABLE", okRoll), runs: okRuns, log: strings.Replace(okRow, "AC1 pass(bats)", "AC1 pending", 1) + "\n" + okRow, merged: true, stdout: "merged"},
 		{name: "corrupt line before the pr_open row", view: view("OPEN", "false", "MERGEABLE", okRoll), runs: okRuns, log: "{not json\n" + okRow, req: merge.Request{DryRun: true}, stdout: "ledger: worker:feat/x#s1-1 validates\n  unread: none for worker:feat/x#s1-1\n", noMerge: true},
 		{name: "dry run", view: view("OPEN", "false", "MERGEABLE", okRoll), runs: okRuns, log: okRow, req: merge.Request{DryRun: true}, stdout: "ok: all checks passed\n  pr: open, ready, mergeable\n  head check check: success\n  base main: not red\n  ledger: worker:feat/x#s1-1 validates\n", noMerge: true},
@@ -212,6 +221,46 @@ func TestLedgerAgainstTaskDoc(t *testing.T) {
 	}
 }
 
+func TestReReviewByTier(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		head string
+		code int
+	}{
+		{"trivial", "tier: trivial\n", 0},
+		{"standard", "tier: standard\n", 1},
+		{"deep", "tier: deep\n", 1},
+		{"no tier header", "", 0},
+		{"first tier wins", "tier: standard\n## Notes\ntier: trivial\n", 1},
+		{"empty tier keeps first match", "tier:\n## Notes\ntier: standard\n", 0},
+		{"empty kind keeps first match", "kind:\ntier: standard\n## Notes\nkind: review\n", 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			wt := filepath.Join(dir, "wt")
+			if err := os.Mkdir(wt, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(wt, "WORKER_TASK.md"), []byte(tc.head+"## Acceptance\n- AC1: x\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			paths := bus.Paths{Common: dir, Dir: dir, Log: filepath.Join(dir, "events.jsonl")}
+			if err := os.WriteFile(paths.Log, []byte(okRow+"\n"+fixedSeam+"\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			g := &ghtest.Fake{Out: map[string]string{viewIn: view("OPEN", "false", "MERGEABLE", okRoll), runsIn: okRuns, mergeG: "merged"}}
+			gt := &gittest.Fake{Func: func(string, []string) (string, error) {
+				return "worktree " + wt + "\nHEAD x\nbranch refs/heads/feat/x\n", nil
+			}}
+			var stdout, stderr bytes.Buffer
+			code := merge.Run(context.Background(), merge.Request{PR: "7"}, paths, &stdout, &stderr, merge.Options{GH: g, Git: gt, Dir: dir, Reply: reply.Options{Clock: clock.FromEnv()}})
+			if code != tc.code {
+				t.Errorf("code %d stderr %q, want %d", code, stderr.String(), tc.code)
+			}
+		})
+	}
+}
+
 func TestTaskDocEdges(t *testing.T) {
 	dir := t.TempDir()
 	wt := filepath.Join(dir, "wt")
@@ -313,6 +362,7 @@ func TestUnreadDirectives(t *testing.T) {
 		merged     bool
 	}{
 		{name: "undelivered refuses", log: []string{okRow, msgToOld}, code: 1, stderr: []string{sess, "ts 3", `"fix the flaky test too"`, "crew nudge feat/x"}},
+		{name: "fixed HIGH waived by a delivered dispatcher msg merges", log: []string{fixedSeam, okRow, strings.Replace(waiverRow, `"ts":1`, `"ts":3`, 1)}, marked: sess, merged: true},
 		{name: "delivered merges", log: []string{okRow, msgToOld}, marked: sess, merged: true},
 		{name: "dry run lists the check", log: []string{okRow}, req: merge.Request{DryRun: true}, stdout: "  unread: none for " + sess + "\n"},
 		{name: "successor undelivered refuses", log: []string{okRow, working, msgToNew}, code: 1, stderr: []string{succ, "ts 6", "rebase please"}},

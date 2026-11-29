@@ -26,6 +26,7 @@ import (
 	"github.com/noamsto/dispatcher/crew/internal/marks"
 	"github.com/noamsto/dispatcher/crew/internal/policy"
 	"github.com/noamsto/dispatcher/crew/internal/reply"
+	"github.com/noamsto/dispatcher/crew/internal/rereview"
 	"github.com/noamsto/dispatcher/crew/internal/sender"
 	"github.com/noamsto/dispatcher/crew/internal/sessions"
 	"github.com/noamsto/dispatcher/crew/internal/unread"
@@ -512,13 +513,18 @@ func checkLedger(ctx context.Context, req Request, url string, lines []string, p
 	if msg := ledger.Check(in); msg != "" {
 		return nil, refuse("the ledger of %s no longer validates: %s", found.From, msg)
 	}
+	if doc.tier == "standard" || doc.tier == "deep" || doc.text == "" {
+		if msg := rereview.Check(lines, found.CrewID, found.From); msg != "" {
+			return nil, refuse("the re-review gate of %s no longer passes: %s", found.From, msg)
+		}
+	}
 	pass("ledger: %s validates", found.From)
 	return found, 0
 }
 
 type doc struct {
-	text, kind string
-	unreadable bool
+	text, kind, tier string
+	unreadable       bool
 }
 
 // taskDoc is the WORKER_TASK.md of the worker's branch when its worktree still
@@ -561,14 +567,8 @@ func taskDoc(ctx context.Context, from string, paths bus.Paths, o Options) (doc,
 	if err != nil {
 		return doc{unreadable: true}, nil
 	}
-	d := doc{text: string(b)}
-	for line := range strings.SplitSeq(d.text, "\n") {
-		if v, ok := strings.CutPrefix(line, "kind:"); ok {
-			d.kind = strings.Join(strings.Fields(v), "")
-			break
-		}
-	}
-	return d, nil
+	text := string(b)
+	return doc{text: text, kind: ledger.HeaderField(text, "kind"), tier: ledger.HeaderField(text, "tier")}, nil
 }
 
 func say(w io.Writer, format string, args ...any) { _, _ = fmt.Fprintf(w, format, args...) }
