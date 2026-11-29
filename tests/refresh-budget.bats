@@ -2558,7 +2558,8 @@ schema_json() {
 
 @test "engine-budget schema: golden fixtures validate" {
   run schema_json "$BATS_TEST_DIRNAME/fixtures/engine-budget.golden.json" \
-    "$BATS_TEST_DIRNAME/fixtures/engine-budget.nulls.golden.json"
+    "$BATS_TEST_DIRNAME/fixtures/engine-budget.nulls.golden.json" \
+    "$BATS_TEST_DIRNAME/fixtures/engine-budget.edges.golden.json"
   [ "$status" -eq 0 ]
 }
 

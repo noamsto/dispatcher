@@ -1,6 +1,6 @@
 # Engine Budget Cache Schema
 
-Frozen reference for `engine-budget.json`, the engine usage cache written by `adapters/core/refresh-budget.sh`. The machine-checkable form is [`engine-budget.schema.json`](engine-budget.schema.json) (JSON Schema draft 2020-12); `tests/refresh-budget.bats` validates a real stubbed run and two golden fixtures against it.
+Frozen reference for `engine-budget.json`, the engine usage cache written by `adapters/core/refresh-budget.sh`. The machine-checkable form is [`engine-budget.schema.json`](engine-budget.schema.json) (JSON Schema draft 2020-12); `tests/refresh-budget.bats` validates a real stubbed run and three golden fixtures against it.
 
 ## Location and Freshness
 
@@ -11,14 +11,14 @@ Frozen reference for `engine-budget.json`, the engine usage cache written by `ad
 
 ## Versioning
 
-| Item                     | Policy                                                                                               |
-| ------------------------ | ---------------------------------------------------------------------------------------------------- |
-| `schema_version`         | Integer, currently `1`. Required in every cache written by this producer.                            |
-| Additive change          | A new optional field keeps the version.                                                              |
-| Breaking change          | Removing or retyping a field, or changing its meaning, bumps `schema_version`.                       |
-| Producer is strict       | The schema sets `additionalProperties: false`, so an undocumented new field fails the producer test. |
-| External consumers       | Such as tmux-og: refuse an unknown major `schema_version`; accept an absent one as a pre-v1 cache.   |
-| In-repo `budget-gate.sh` | Only ignores unknown keys and refuses nothing; it never reads `schema_version`.                      |
+| Item                  | Policy                                                                                                            |
+| --------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| `schema_version`      | Integer, currently `1`. Required in every cache written by this producer.                                         |
+| Additive change       | A new optional field keeps the version.                                                                           |
+| Breaking change       | Removing or retyping a field, or changing its meaning, bumps `schema_version`.                                    |
+| Producer is strict    | The schema sets `additionalProperties: false`, so an undocumented new field fails the producer test.              |
+| External consumers    | Such as tmux-og: refuse an unknown major `schema_version`; accept an absent one as a pre-v1 cache.                |
+| In-repo shell readers | `budget-gate.sh` and `dispatch.sh` only ignore unknown keys and refuse nothing; they never read `schema_version`. |
 
 Consumers must ignore unknown keys.
 
@@ -28,6 +28,8 @@ Consumers must ignore unknown keys.
 - `crew/internal/rosterrender/budget.go`
 - `crew/internal/stall/budget.go`
 - `adapters/core/budget-gate.sh`
+- `adapters/core/dispatch.sh`: pi monthly-target, Anthropic credit and Gemini admission checks (`_pi_month_target`, `_anthropic_credits`, Gemini), and the claude-blind warning; reads `engines.pi.anthropic` `balance_usd`/`starts_at`/`resets_at` and `engines.pi.gemini.target_usd`
+- `adapters/core/dispatcher-hook.sh`: mtime only, to decide when to refresh
 - `refresh-budget` `report` (reads the cache with no probing)
 
 ## Top Level
@@ -45,12 +47,12 @@ Units: times are epoch seconds, percentages are 0-100 (may exceed 100), money is
 
 `windows` maps a name to `{used_pct, resets_at, starts_at?, reset_source?}`.
 
-| Field          | Type              | Description                                                                                |
-| -------------- | ----------------- | ------------------------------------------------------------------------------------------ |
-| `used_pct`     | `number`          | Percent used.                                                                              |
-| `resets_at`    | `integer \| null` | Epoch of the next reset; null when unknown.                                                |
-| `starts_at`    | `integer \| null` | Window start; only cursor and pi `month` windows.                                          |
-| `reset_source` | `"month"`         | Present when a weekly `resets_at` was capped at the engine's monthly reset (`cap_weekly`). |
+| Field          | Type              | Description                                                                                                                                                                      |
+| -------------- | ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `used_pct`     | `number`          | Percent used.                                                                                                                                                                    |
+| `resets_at`    | `integer \| null` | Epoch of the next reset; null when unknown.                                                                                                                                      |
+| `starts_at`    | `integer \| null` | Window start; only cursor and pi `month` windows.                                                                                                                                |
+| `reset_source` | `"month"`         | Present when a weekly `resets_at` was capped at the engine's monthly reset (`windows.month.resets_at`, or codex's `limit_reached.individual_resets_at`); in practice only codex. |
 
 Window names: `5h`, `1d`, `7d`, `7d_opus`, `7d_sonnet`, `other`, `unknown`, `month`. Codex names windows from their duration (`unknown` when the duration is missing); `7d_opus` and `7d_sonnet` are claude only; `month` is cursor and pi only.
 

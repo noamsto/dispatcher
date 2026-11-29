@@ -9,11 +9,7 @@
       "credits_cover": true,
       "windows": {
         "5h": { "used_pct": 12.5, "resets_at": 1790010000 },
-        "7d": {
-          "used_pct": 61,
-          "resets_at": 1790400000,
-          "reset_source": "month"
-        },
+        "7d": { "used_pct": 61, "resets_at": 1790400000 },
         "7d_opus": { "used_pct": 20, "resets_at": 1790500000 },
         "7d_sonnet": { "used_pct": 33.5, "resets_at": 1790500000 }
       }
@@ -24,7 +20,11 @@
       "plan_type": "team",
       "windows": {
         "5h": { "used_pct": 42, "resets_at": 1790009000 },
-        "7d": { "used_pct": 97, "resets_at": 1790300000 }
+        "7d": {
+          "used_pct": 97,
+          "resets_at": 1790300000,
+          "reset_source": "month"
+        }
       },
       "limit_reached": {
         "ordinary_usage_allowed": true,
@@ -33,7 +33,7 @@
         "credits_unlimited": false,
         "credits_balance": "12.34",
         "individual_remaining_percent": 40,
-        "individual_resets_at": 1790400000
+        "individual_resets_at": 1790300000
       }
     },
     "cursor": {
@@ -43,7 +43,7 @@
       "unlimited": false,
       "windows": {
         "month": {
-          "used_pct": 25,
+          "used_pct": 100,
           "starts_at": 1788000000,
           "resets_at": 1790592000
         }
@@ -52,17 +52,17 @@
         "reason": "plan usage at 100%",
         "resets_at": 1790592000
       },
-      "spend": { "used_usd": 30, "limit_usd": 120 }
+      "spend": { "used_usd": 120, "limit_usd": 120 }
     },
     "pi": {
       "source": "openrouter_key",
-      "spend_usd": 40,
+      "spend_usd": 100,
       "target_usd": 50,
       "target_source": "config",
       "elapsed_pct": 30,
-      "projected_month_end_usd": 133.33,
+      "projected_month_end_usd": 333.33,
       "key_limit_usd": 100,
-      "key_limit_remaining_usd": 60,
+      "key_limit_remaining_usd": 0,
       "limit_reset": "monthly",
       "limit_reached": {
         "reason": "OpenRouter key credit limit reached ($100 limit, 0 remaining)"
@@ -71,7 +71,7 @@
       "resets_at": 1790812800,
       "windows": {
         "month": {
-          "used_pct": 80,
+          "used_pct": 200,
           "starts_at": 1788220800,
           "resets_at": 1790812800
         }
