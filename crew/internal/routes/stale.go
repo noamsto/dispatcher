@@ -2,6 +2,7 @@ package routes
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"maps"
@@ -14,10 +15,14 @@ import (
 const seenKey = "class_defaults"
 
 // classDefaults is each class's default as class-state holds it, keyed
-// "<engine>/<class>".
-func classDefaults(env classes.Env) map[string]string {
-	st, _, _ := classes.Load(classes.StatePath(env.WithDefaults().Getenv))
-	out := map[string]string{}
+// "<engine>/<class>". ok is false when the file has warnings: a corrupt file
+// must not read as every default removed.
+func classDefaults(env classes.Env) (out map[string]string, ok bool) {
+	st, _, warnings := classes.Load(classes.StatePath(env.WithDefaults().Getenv))
+	if len(warnings) > 0 {
+		return nil, false
+	}
+	out = map[string]string{}
 	for engine, classesOf := range st {
 		for class, e := range classesOf {
 			if e.Default != "" {
@@ -25,7 +30,7 @@ func classDefaults(env classes.Env) map[string]string {
 			}
 		}
 	}
-	return out
+	return out, true
 }
 
 // seenDefaults is the class defaults the last stale check saw; known is false
@@ -52,12 +57,17 @@ func MarkStale(env classes.Env, stderr io.Writer) {
 	if !ok {
 		return
 	}
-	current := classDefaults(env)
+	current, ok := classDefaults(env)
+	if !ok {
+		say(stderr, "crew rate: route stale check skipped: class-state is unusable\n")
+		return
+	}
 	seen, known := seenDefaults(st)
 	if known && maps.Equal(seen, current) {
 		return
 	}
 	if known {
+		var announce *AnnounceError
 		changed := movedClasses(seen, current)
 		for _, ref := range st.refs() {
 			err := mutate(env, func(st *State, _ int64) (string, error) {
@@ -65,6 +75,9 @@ func MarkStale(env classes.Env, stderr io.Writer) {
 			})
 			if reportSweep(err, stderr, ref) {
 				return
+			}
+			if err != nil && !errors.Is(err, errNoChange) && !errors.As(err, &announce) {
+				return // a mark that did not land must be retried, so the seen defaults stay put
 			}
 		}
 	}

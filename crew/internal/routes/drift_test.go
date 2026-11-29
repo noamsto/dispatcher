@@ -223,6 +223,22 @@ func TestMarkStaleRetriesAfterBusyLock(t *testing.T) {
 	}
 }
 
+func TestMarkStaleSkipsUnusableClassState(t *testing.T) {
+	f := newFixture(t)
+	f.saveRoutes(State{Routes: map[string]Route{driftKey: {Entry: classes.Entry{Default: "cheap"}, Baseline: &Baseline{Source: "advise"}}}})
+	MarkStale(f.env, &bytes.Buffer{})
+	f.setClassDefault("claude", "standard", "premium")
+	if err := os.WriteFile(classes.StatePath(f.env.Getenv), []byte(`{nope`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	var stderr bytes.Buffer
+	MarkStale(f.env, &stderr)
+	if r := f.load().Routes[driftKey]; r.Stale || !strings.Contains(stderr.String(), "unusable") {
+		t.Errorf("corrupt class-state marked the route stale = %v, stderr = %q", r.Stale, stderr.String())
+	}
+}
+
 func TestMarkStaleIgnoresTheWinningClass(t *testing.T) {
 	f := newFixture(t)
 	tr := trialFor("t-1", routeCohort)
