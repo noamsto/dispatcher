@@ -76,7 +76,7 @@ func TestSocketPathFallbackWhenRuntimeOpen(t *testing.T) {
 	if err := os.Chmod(run, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	// t.TempDir under a nix-shell TMPDIR pushes the socket path past the 100-byte cap.
+	// /tmp, not TMPDIR: a nix-shell TMPDIR pushes the socket path past the 100-byte cap.
 	cache, err := os.MkdirTemp("/tmp", "sc")
 	if err != nil {
 		t.Fatal(err)
