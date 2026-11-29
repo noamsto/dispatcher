@@ -1501,7 +1501,7 @@ _advisor_version() {
   fable) echo "fable 502" ;;
   opus | sonnet | haiku) echo "$1 505" ;;
   *)
-    [[ $1 =~ ^claude-(fable|opus|sonnet|haiku)-([0-9]+)(-([0-9]{1,2}))?(-[0-9]{8})?$ ]] || return 1
+    [[ $1 =~ ^claude-(fable|opus|sonnet|haiku)-([1-9][0-9]*)(-([0-9]{1,2}))?(-[0-9]{8})?$ ]] || return 1
     echo "${BASH_REMATCH[1]} $((BASH_REMATCH[2] * 100 + 10#${BASH_REMATCH[4]:-0}))"
     ;;
   esac

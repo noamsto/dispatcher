@@ -18805,6 +18805,8 @@ opus fable ok
 opus sonnet no
 opus claude-opus-5 ok
 opus claude-opus-5-5x;rm unknown
+opus claude-opus-07 unknown
+opus claude-opus-010 unknown
 opus claude-opus-5-5[1m] unknown
 haiku haiku ok
 haiku claude-opus-4-7 ok
