@@ -1,4 +1,5 @@
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -214,6 +215,20 @@ def prepare_pr_watch(h):
     threads.write_text("")
     h.stub("gh", 'printf \'%s\\n\' "$*" >>"$STUB_LOG"\ncase "$1" in\npr) cat "$GH_VIEW" ;;\napi) cat "$GH_THREADS" ;;\nesac\n')
     set_view(h)
+    stub_forged(h, "exit 1")
+
+
+def stub_forged(h, body):
+    h.stub("forged", f'echo "$*" >>"{forged_log(h)}"\n{body}\n')
+
+
+def forged_log(h):
+    return h.tmp_path / "forged.log"
+
+
+def forged_calls(h):
+    log = forged_log(h)
+    return len(log.read_text().splitlines()) if log.exists() else 0
 
 
 def seed(h, prefix):
@@ -225,6 +240,99 @@ def seed(h, prefix):
 
 def cursor(h, repo="o/r"):
     return Path(h.env["XDG_DATA_HOME"]) / "crew/pr-watch" / repo / "42.json"
+
+
+def forged(h, case_id):
+    args = ("42", "--repo", "o/r")
+    if "no-forged-on-path" in case_id:
+        seed(h, "pw-nofrg")
+        h.env.pop("PR_WATCH_CLOCK", None)
+        bin_dir = h.tmp_path / "nobin"
+        bin_dir.mkdir()
+        for tool in ("bash jq git sed sort tail grep cat mktemp mv sleep timeout mkdir rm env "
+                     "mkfifo kill date wc head").split():
+            (bin_dir / tool).symlink_to(shutil.which(tool))
+        shutil.copy(h.stubs / "gh", bin_dir / "gh")
+        forged_log(h).unlink(missing_ok=True)
+        set_view(h, head="bbb22")
+        result = h.run_bin(shutil.which("bash"), "-euo", "pipefail", ROOT / "adapters/core/pr-watch.sh",
+                           *args, "--timeout", "5", "--interval", "1", env={"PATH": str(bin_dir)})
+        expect("pw-nofrg-status", result.returncode == 0)
+        expect("pw-nofrg-event", json.loads(result.stdout)["changed"] == ["head_sha"])
+        expect("pw-nofrg-no-log", not forged_log(h).exists())
+    elif "wakes-the-watcher" in case_id:
+        seed(h, "pw-fwake")
+        h.env.pop("PR_WATCH_CLOCK", None)
+        set_view(h, head="bbb22")
+        stub_forged(h, 'echo "{}"; exec sleep 30')
+        started = time.monotonic()
+        result = h.pr_watch(*args, "--timeout", "60", "--interval", "30")
+        elapsed = time.monotonic() - started
+        expect("pw-fwake-status", result.returncode == 0)
+        expect("pw-fwake-event", json.loads(result.stdout)["changed"] == ["head_sha"])
+        expect("pw-fwake-timing", elapsed < 15)
+    elif "unchanged-fingerprint" in case_id:
+        seed(h, "pw-funch")
+        h.env.pop("PR_WATCH_CLOCK", None)
+        stub_forged(h, f'[ "$(wc -l <"{forged_log(h)}")" -gt 1 ] || echo "{{}}"; exec sleep 30')
+        result = h.pr_watch(*args, "--timeout", "2", "--interval", "1")
+        expect("pw-funch-status", result.returncode == 0)
+        expect("pw-funch-empty-stdout", not result.stdout)
+        expect("pw-funch-park-stderr", "park ended" in result.stderr)
+        expect("pw-funch-calls-min", forged_calls(h) >= 1)
+        expect("pw-funch-calls-max", forged_calls(h) <= 5)
+    elif "sigterm" in case_id:
+        seed(h, "pw-fterm")
+        h.env.pop("PR_WATCH_CLOCK", None)
+        pid_file = h.tmp_path / "forged.pid"
+        stub_forged(h, f'echo $$ >"{pid_file}"; exec sleep 46')
+        watcher = subprocess.Popen(
+            ["bash", "-euo", "pipefail", str(ROOT / "adapters/core/pr-watch.sh"), *args,
+             "--timeout", "60", "--interval", "30"],
+            cwd=h.repo, env=h.env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        try:
+            for _ in range(10):
+                if pid_file.exists() and pid_file.stat().st_size:
+                    break
+                time.sleep(0.5)
+            expect("pw-fterm-pid-written", pid_file.exists() and pid_file.stat().st_size > 0)
+            watcher.terminate()
+            started = time.monotonic()
+            try:
+                watcher.wait(timeout=5)
+                promptly = time.monotonic() - started < 5
+            except subprocess.TimeoutExpired:
+                promptly = False
+            expect("pw-fterm-exits-promptly", promptly)
+        finally:
+            watcher.kill()
+            watcher.wait()
+        child = int(pid_file.read_text())
+        for _ in range(10):
+            try:
+                os.kill(child, 0)
+            except ProcessLookupError:
+                break
+            time.sleep(0.2)
+        else:
+            raise AssertionError("forged child outlived the watcher")
+    elif "exits-at-once" in case_id:
+        seed(h, "pw-fexit")
+        h.env.pop("PR_WATCH_CLOCK", None)
+        stub_forged(h, "exit 1")
+        result = h.pr_watch(*args, "--timeout", "3", "--interval", "1")
+        expect("pw-fexit-status", result.returncode == 0)
+        expect("pw-fexit-empty-stdout", not result.stdout)
+        expect("pw-fexit-calls-min", forged_calls(h) >= 1)
+        expect("pw-fexit-calls-max", forged_calls(h) <= 5)
+    else:
+        seed(h, "pw-fout")
+        h.env.pop("PR_WATCH_CLOCK", None)
+        stub_forged(h, 'echo "{}"; exec sleep 47')
+        result = h.pr_watch(*args, "--timeout", "2", "--interval", "1")
+        expect("pw-fout-status", result.returncode == 0)
+        found = subprocess.run(["pgrep", "-f", "[s]leep 47"], capture_output=True)
+        expect("pw-fout-no-child", found.returncode != 0)
 
 
 def pr_watch(h, case_id):
@@ -285,6 +393,10 @@ def pr_watch(h, case_id):
         expect("pw-default-clock-status", result.returncode == 0)
         expect("pw-default-clock-timeout-stderr", "park ended after 1s" in result.stderr)
         expect("pw-default-clock-elapsed", elapsed >= 1.0)
+        return
+
+    if "forged" in case_id:
+        forged(h, case_id)
         return
 
     if "exits-with-the-child-s-status" in case_id:

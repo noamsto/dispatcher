@@ -11,7 +11,9 @@ import (
 	"reflect"
 	"runtime"
 	"sort"
+	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 	"unicode"
@@ -155,8 +157,8 @@ func checkRegistryParity(t *testing.T, cases []testCase) {
 		}
 		wantAssertions[fields[0]][fields[1]] = true
 	}
-	if len(cases) != 33 || len(wantCases) != 33 {
-		t.Fatalf("registry has %d cases and manifest has %d; want 33 each", len(cases), len(wantCases))
+	if len(cases) != 39 || len(wantCases) != 39 {
+		t.Fatalf("registry has %d cases and manifest has %d; want 39 each", len(cases), len(wantCases))
 	}
 	seenCases := make(map[string]bool)
 	for _, tc := range cases {
@@ -634,8 +636,37 @@ func newPRFixture(t *caseTest) *prFixture {
 	f.stub("gh", `printf '%s\n' "$*" >>"$STUB_LOG"
 case "$1" in pr) cat "$GH_VIEW" ;; api) cat "$GH_THREADS" ;; esac`)
 	f.env = f.withEnv(map[string]string{"GH_VIEW": f.view, "GH_THREADS": f.threads})
+	f.stubForged("exit 1")
 	f.setView("aaa11", "OPEN", "SUCCESS")
 	return f
+}
+
+func (f *prFixture) forgedLog() string { return filepath.Join(filepath.Dir(f.dir), "forged.log") }
+
+func (f *prFixture) stubForged(body string) {
+	f.stub("forged", fmt.Sprintf("echo \"$*\" >>%q\n%s", f.forgedLog(), body))
+}
+
+func (f *prFixture) forgedCalls() int {
+	data, _ := os.ReadFile(f.forgedLog())
+	return strings.Count(string(data), "\n")
+}
+
+func (f *prFixture) realClockEnv() []string { return dropEnv(f.env, "PR_WATCH_CLOCK") }
+
+func dropEnv(env []string, drop string) []string {
+	var kept []string
+	for _, entry := range env {
+		if name, _, _ := strings.Cut(entry, "="); name != drop {
+			kept = append(kept, entry)
+		}
+	}
+	return kept
+}
+
+func (f *prFixture) runWatchReal(args ...string) commandResult {
+	bashArgs := []string{"-euo", "pipefail", filepath.Join(repoRoot, "adapters/core/pr-watch.sh")}
+	return runCommand(f.dir, f.realClockEnv(), "bash", append(bashArgs, args...)...)
 }
 
 func (f *prFixture) setView(sha, state, conclusion string) {
@@ -862,6 +893,99 @@ func prCase(kind string) func(*caseTest) {
 			t.check("pw-default-clock-status", r.status == 0, "status=%d stderr=%q", r.status, r.stderr)
 			t.check("pw-default-clock-timeout-stderr", strings.Contains(r.stderr, "park ended after 1s"), "stderr=%q", r.stderr)
 			t.check("pw-default-clock-elapsed", elapsed >= time.Second, "elapsed=%s", elapsed)
+		case "forged-wake":
+			f.seed("pw-fwake-seed-status", "pw-fwake-seed-empty-stdout", "pw-fwake-seed-timeout-stderr")
+			f.setView("bbb22", "OPEN", "SUCCESS")
+			f.stubForged("echo '{}'\nexec sleep 30")
+			started := time.Now()
+			r := f.runWatchReal("42", "--repo", "o/r", "--timeout", "60", "--interval", "30")
+			elapsed := time.Since(started)
+			t.check("pw-fwake-status", r.status == 0, "status=%d stderr=%q", r.status, r.stderr)
+			e := decode(t, r.stdout)
+			t.check("pw-fwake-event", strings.Join(changed(e), ",") == "head_sha", "event=%v", e)
+			t.check("pw-fwake-timing", elapsed < 15*time.Second, "elapsed=%s", elapsed)
+		case "forged-unchanged":
+			f.seed("pw-funch-seed-status", "pw-funch-seed-empty-stdout", "pw-funch-seed-timeout-stderr")
+			f.stubForged(fmt.Sprintf("[ \"$(wc -l <%q)\" -gt 1 ] || echo '{}'\nexec sleep 30", f.forgedLog()))
+			r := f.runWatchReal("42", "--repo", "o/r", "--timeout", "2", "--interval", "1")
+			t.check("pw-funch-status", r.status == 0, "status=%d stderr=%q", r.status, r.stderr)
+			t.check("pw-funch-empty-stdout", r.stdout == "", "stdout=%q", r.stdout)
+			t.check("pw-funch-park-stderr", strings.Contains(r.stderr, "park ended"), "stderr=%q", r.stderr)
+			t.check("pw-funch-calls-min", f.forgedCalls() >= 1, "calls=%d", f.forgedCalls())
+			t.check("pw-funch-calls-max", f.forgedCalls() <= 5, "calls=%d", f.forgedCalls())
+		case "forged-term":
+			f.seed("pw-fterm-seed-status", "pw-fterm-seed-empty-stdout", "pw-fterm-seed-timeout-stderr")
+			pidFile := filepath.Join(filepath.Dir(f.dir), "forged.pid")
+			f.stubForged(fmt.Sprintf("echo $$ >%q\nexec sleep 46", pidFile))
+			cmd := exec.Command("bash", "-euo", "pipefail", filepath.Join(repoRoot, "adapters/core/pr-watch.sh"), "42", "--repo", "o/r", "--timeout", "60", "--interval", "30")
+			cmd.Dir, cmd.Env = f.dir, f.realClockEnv()
+			if err := cmd.Start(); err != nil {
+				t.Fatal(err)
+			}
+			for i := 0; i < 20; i++ {
+				if data, _ := os.ReadFile(pidFile); len(data) > 0 {
+					break
+				}
+				time.Sleep(500 * time.Millisecond)
+			}
+			data, _ := os.ReadFile(pidFile)
+			t.check("pw-fterm-pid-written", len(data) > 0, "pid file empty")
+			_ = cmd.Process.Signal(syscall.SIGTERM)
+			started := time.Now()
+			_ = cmd.Wait()
+			t.check("pw-fterm-exits-promptly", time.Since(started) < 5*time.Second, "elapsed=%s", time.Since(started))
+			if pid, err := strconv.Atoi(strings.TrimSpace(string(data))); err == nil {
+				for i := 0; i < 10 && syscall.Kill(pid, 0) == nil; i++ {
+					time.Sleep(200 * time.Millisecond)
+				}
+				if syscall.Kill(pid, 0) == nil {
+					_ = syscall.Kill(pid, syscall.SIGKILL)
+					t.Errorf("forged child %d outlived the watcher", pid)
+				}
+			}
+		case "forged-exit":
+			f.seed("pw-fexit-seed-status", "pw-fexit-seed-empty-stdout", "pw-fexit-seed-timeout-stderr")
+			f.stubForged("exit 1")
+			r := f.runWatchReal("42", "--repo", "o/r", "--timeout", "3", "--interval", "1")
+			t.check("pw-fexit-status", r.status == 0, "status=%d stderr=%q", r.status, r.stderr)
+			t.check("pw-fexit-empty-stdout", r.stdout == "", "stdout=%q", r.stdout)
+			t.check("pw-fexit-calls-min", f.forgedCalls() >= 1, "calls=%d", f.forgedCalls())
+			t.check("pw-fexit-calls-max", f.forgedCalls() <= 5, "calls=%d", f.forgedCalls())
+		case "forged-outlive":
+			f.seed("pw-fout-seed-status", "pw-fout-seed-empty-stdout", "pw-fout-seed-timeout-stderr")
+			f.stubForged("echo '{}'\nexec sleep 47")
+			r := f.runWatchReal("42", "--repo", "o/r", "--timeout", "2", "--interval", "1")
+			t.check("pw-fout-status", r.status == 0, "status=%d stderr=%q", r.status, r.stderr)
+			p := runCommand(f.dir, f.realClockEnv(), "pgrep", "-f", "[s]leep 47")
+			t.check("pw-fout-no-child", p.status != 0, "pgrep found: %q", p.stdout)
+		case "no-forged":
+			f.seed("pw-nofrg-seed-status", "pw-nofrg-seed-empty-stdout", "pw-nofrg-seed-timeout-stderr")
+			bin := filepath.Join(filepath.Dir(f.dir), "nobin")
+			if err := os.MkdirAll(bin, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			for _, tool := range strings.Fields("bash jq git sed sort tail grep cat mktemp mv sleep timeout mkdir rm env mkfifo kill date wc head") {
+				path, err := exec.LookPath(tool)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Symlink(path, filepath.Join(bin, tool)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			gh, err := os.ReadFile(filepath.Join(f.stubDir, "gh"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			writeExecutable(t.T, filepath.Join(bin, "gh"), string(gh))
+			_ = os.Remove(f.forgedLog())
+			f.setView("bbb22", "OPEN", "SUCCESS")
+			bash, _ := exec.LookPath("bash")
+			r := runCommand(f.dir, dropEnv(f.withEnv(map[string]string{"PATH": bin}), "PR_WATCH_CLOCK"), bash, "-euo", "pipefail", filepath.Join(repoRoot, "adapters/core/pr-watch.sh"), "42", "--repo", "o/r", "--timeout", "5", "--interval", "1")
+			t.check("pw-nofrg-status", r.status == 0, "status=%d stderr=%q", r.status, r.stderr)
+			e := decode(t, r.stdout)
+			t.check("pw-nofrg-event", strings.Join(changed(e), ",") == "head_sha", "event=%v", e)
+			t.check("pw-nofrg-no-log", !exists(f.forgedLog()), "forged.log exists")
 		}
 	}
 }
@@ -948,5 +1072,11 @@ func manifestCases() []testCase {
 		{"pr-watch-crew-pr-watch-posts-nothing-when-the-park-times-out", ids("pw-crew-timeout-seed-status", "pw-crew-timeout-seed-empty-stdout", "pw-crew-timeout-seed-timeout-stderr", "pw-crew-timeout-status", "pw-crew-timeout-empty-stdout", "pw-crew-timeout-no-bus-row"), prCase("crew-timeout")},
 		{"pr-watch-crew-pr-watch-exits-with-the-child-s-status-and-posts-nothing", ids("pw-crew-child-status", "pw-crew-child-stderr", "pw-crew-child-no-partial-stdout", "pw-crew-child-no-bus-row"), prCase("crew-child-fail")},
 		{"pr-watch-default-clock-a-1s-park-really-waits", ids("pw-default-clock-status", "pw-default-clock-timeout-stderr", "pw-default-clock-elapsed"), prCase("default-clock")},
+		{"pr-watch-forged-an-event-wakes-the-watcher-before-the-interval-and-the-re-poll-decides", ids("pw-fwake-seed-status", "pw-fwake-seed-empty-stdout", "pw-fwake-seed-timeout-stderr", "pw-fwake-status", "pw-fwake-event", "pw-fwake-timing"), prCase("forged-wake")},
+		{"pr-watch-forged-an-event-with-an-unchanged-fingerprint-does-not-emit", ids("pw-funch-seed-status", "pw-funch-seed-empty-stdout", "pw-funch-seed-timeout-stderr", "pw-funch-status", "pw-funch-empty-stdout", "pw-funch-park-stderr", "pw-funch-calls-min", "pw-funch-calls-max"), prCase("forged-unchanged")},
+		{"pr-watch-forged-sigterm-mid-park-exits-promptly-and-leaves-no-forged-child", ids("pw-fterm-seed-status", "pw-fterm-seed-empty-stdout", "pw-fterm-seed-timeout-stderr", "pw-fterm-pid-written", "pw-fterm-exits-promptly"), prCase("forged-term")},
+		{"pr-watch-forged-a-stream-that-exits-at-once-falls-back-to-sleeping-not-a-tight-loop", ids("pw-fexit-seed-status", "pw-fexit-seed-empty-stdout", "pw-fexit-seed-timeout-stderr", "pw-fexit-status", "pw-fexit-empty-stdout", "pw-fexit-calls-min", "pw-fexit-calls-max"), prCase("forged-exit")},
+		{"pr-watch-forged-no-forged-child-outlives-the-watcher", ids("pw-fout-seed-status", "pw-fout-seed-empty-stdout", "pw-fout-seed-timeout-stderr", "pw-fout-status", "pw-fout-no-child"), prCase("forged-outlive")},
+		{"pr-watch-no-forged-on-path-behaves-as-before", ids("pw-nofrg-seed-status", "pw-nofrg-seed-empty-stdout", "pw-nofrg-seed-timeout-stderr", "pw-nofrg-status", "pw-nofrg-event", "pw-nofrg-no-log"), prCase("no-forged")},
 	}
 }

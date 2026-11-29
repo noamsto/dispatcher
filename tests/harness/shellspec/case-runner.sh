@@ -222,7 +222,20 @@ exit 0
 EOF
   chmod +x "$STUB_DIR/gh"
   set_view aaa11 OPEN SUCCESS
+  FORGED_LOG="$CASE_TMP/forged.log"
+  stub_forged 'exit 1'
 }
+
+stub_forged() {
+  cat >"$STUB_DIR/forged" <<EOF2
+#!/usr/bin/env bash
+echo "\$*" >>"$FORGED_LOG"
+$1
+EOF2
+  chmod +x "$STUB_DIR/forged"
+}
+
+forged_calls() { wc -l <"$FORGED_LOG" 2>/dev/null || echo 0; }
 
 set_view() { # <head-sha> <state> <check-conclusion> [base-sha] [mergeable]
   local base=${4:-baseaaa} mergeable=${5:-MERGEABLE}
@@ -367,7 +380,7 @@ EOF
 }
 
 run_pr_watch_cases() {
-  local common log bus_row t0
+  local common log bus_row t0 bin w p
   setup_pr_watch
   case "$CASE_ID" in
   pr-watch-the-first-park-seeds-the-cursor-and-reports-nothing)
@@ -563,6 +576,87 @@ EOF
     check_eq pw-default-clock-status "$CAPTURE_STATUS" 0
     check_contains pw-default-clock-timeout-stderr "$CAPTURE_STDERR" 'park ended after 1s'
     check_ge pw-default-clock-elapsed "$((SECONDS - t0))" 1
+    ;;
+  pr-watch-forged-an-event-wakes-the-watcher-before-the-interval-and-the-re-poll-decides)
+    seed pw-fwake
+    set_view bbb22 OPEN SUCCESS
+    unset PR_WATCH_CLOCK
+    stub_forged 'echo "{}"; exec sleep 30'
+    t0=$SECONDS
+    run_pr_watch 42 --repo o/r --timeout 60 --interval 30
+    check_eq pw-fwake-status "$CAPTURE_STATUS" 0
+    check_json pw-fwake-event "$CAPTURE_STDOUT" '.changed == ["head_sha"]'
+    check_eq pw-fwake-timing "$((SECONDS - t0 < 15))" 1
+    ;;
+  pr-watch-forged-an-event-with-an-unchanged-fingerprint-does-not-emit)
+    seed pw-funch
+    unset PR_WATCH_CLOCK
+    # shellcheck disable=SC2016 # the stub body expands at run time
+    stub_forged '[ "$(wc -l <"'"$FORGED_LOG"'")" -gt 1 ] || echo "{}"; exec sleep 30'
+    run_pr_watch 42 --repo o/r --timeout 2 --interval 1
+    check_eq pw-funch-status "$CAPTURE_STATUS" 0
+    check_eq pw-funch-empty-stdout "$CAPTURE_STDOUT" ''
+    check_contains pw-funch-park-stderr "$CAPTURE_STDERR" 'park ended'
+    check_ge pw-funch-calls-min "$(forged_calls)" 1
+    check_eq pw-funch-calls-max "$(($(forged_calls) <= 5))" 1
+    ;;
+  pr-watch-forged-sigterm-mid-park-exits-promptly-and-leaves-no-forged-child)
+    seed pw-fterm
+    unset PR_WATCH_CLOCK
+    stub_forged 'echo $$ >"'"$CASE_TMP"'/forged.pid"; exec sleep 46'
+    bash -euo pipefail "$PR_WATCH" 42 --repo o/r --timeout 60 --interval 30 >/dev/null 2>&1 &
+    w=$!
+    for _ in 1 2 3 4 5 6 7 8 9 10; do
+      [[ -s $CASE_TMP/forged.pid ]] && break
+      sleep 0.5
+    done
+    check_eq pw-fterm-pid-written "$([[ -s $CASE_TMP/forged.pid ]] && echo 1 || echo 0)" 1
+    kill "$w"
+    t0=$SECONDS
+    wait "$w" || true
+    check_eq pw-fterm-exits-promptly "$((SECONDS - t0 < 5))" 1
+    p=$(<"$CASE_TMP/forged.pid")
+    for _ in 1 2 3 4 5 6 7 8 9 10; do
+      kill -0 "$p" 2>/dev/null || break
+      sleep 0.2
+    done
+    # shellcheck disable=SC2016 # expanded by the inner bash
+    expect_present "forged child $p outlived the watcher" bash -c '! kill -0 "$1" 2>/dev/null' _ "$p"
+    ;;
+  pr-watch-forged-a-stream-that-exits-at-once-falls-back-to-sleeping-not-a-tight-loop)
+    seed pw-fexit
+    unset PR_WATCH_CLOCK
+    stub_forged 'exit 1'
+    run_pr_watch 42 --repo o/r --timeout 3 --interval 1
+    check_eq pw-fexit-status "$CAPTURE_STATUS" 0
+    check_eq pw-fexit-empty-stdout "$CAPTURE_STDOUT" ''
+    check_ge pw-fexit-calls-min "$(forged_calls)" 1
+    check_eq pw-fexit-calls-max "$(($(forged_calls) <= 5))" 1
+    ;;
+  pr-watch-forged-no-forged-child-outlives-the-watcher)
+    seed pw-fout
+    unset PR_WATCH_CLOCK
+    stub_forged 'echo "{}"; exec sleep 47'
+    run_pr_watch 42 --repo o/r --timeout 2 --interval 1
+    check_eq pw-fout-status "$CAPTURE_STATUS" 0
+    capture pgrep -f "[s]leep 47"
+    check_ne pw-fout-no-child "$CAPTURE_STATUS" 0
+    ;;
+  pr-watch-no-forged-on-path-behaves-as-before)
+    seed pw-nofrg
+    unset PR_WATCH_CLOCK
+    bin="$CASE_TMP/nobin"
+    mkdir -p "$bin"
+    for t in bash jq git sed sort tail grep cat mktemp mv sleep timeout mkdir rm env mkfifo kill date wc head; do
+      ln -s "$(command -v "$t")" "$bin/$t"
+    done
+    cp "$STUB_DIR/gh" "$bin/gh"
+    rm -f "$FORGED_LOG"
+    set_view bbb22 OPEN SUCCESS
+    capture env PATH="$bin" bash -euo pipefail "$PR_WATCH" 42 --repo o/r --timeout 5 --interval 1
+    check_eq pw-nofrg-status "$CAPTURE_STATUS" 0
+    check_json pw-nofrg-event "$CAPTURE_STDOUT" '.changed == ["head_sha"]'
+    check_no_path pw-nofrg-no-log "$FORGED_LOG"
     ;;
   esac
 }

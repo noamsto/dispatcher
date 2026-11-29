@@ -233,4 +233,46 @@ The output should be blank
 The stderr should be blank
 End
 
+It 'pr-watch-forged-an-event-wakes-the-watcher-before-the-interval-and-the-re-poll-decides'
+When run script "$SHELLSPEC_PROJECT_ROOT/case-runner.sh" "pr-watch-forged-an-event-wakes-the-watcher-before-the-interval-and-the-re-poll-decides"
+The status should be success
+The output should be blank
+The stderr should be blank
+End
+
+It 'pr-watch-forged-an-event-with-an-unchanged-fingerprint-does-not-emit'
+When run script "$SHELLSPEC_PROJECT_ROOT/case-runner.sh" "pr-watch-forged-an-event-with-an-unchanged-fingerprint-does-not-emit"
+The status should be success
+The output should be blank
+The stderr should be blank
+End
+
+It 'pr-watch-forged-sigterm-mid-park-exits-promptly-and-leaves-no-forged-child'
+When run script "$SHELLSPEC_PROJECT_ROOT/case-runner.sh" "pr-watch-forged-sigterm-mid-park-exits-promptly-and-leaves-no-forged-child"
+The status should be success
+The output should be blank
+The stderr should be blank
+End
+
+It 'pr-watch-forged-a-stream-that-exits-at-once-falls-back-to-sleeping-not-a-tight-loop'
+When run script "$SHELLSPEC_PROJECT_ROOT/case-runner.sh" "pr-watch-forged-a-stream-that-exits-at-once-falls-back-to-sleeping-not-a-tight-loop"
+The status should be success
+The output should be blank
+The stderr should be blank
+End
+
+It 'pr-watch-forged-no-forged-child-outlives-the-watcher'
+When run script "$SHELLSPEC_PROJECT_ROOT/case-runner.sh" "pr-watch-forged-no-forged-child-outlives-the-watcher"
+The status should be success
+The output should be blank
+The stderr should be blank
+End
+
+It 'pr-watch-no-forged-on-path-behaves-as-before'
+When run script "$SHELLSPEC_PROJECT_ROOT/case-runner.sh" "pr-watch-no-forged-on-path-behaves-as-before"
+The status should be success
+The output should be blank
+The stderr should be blank
+End
+
 End

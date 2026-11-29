@@ -12,6 +12,8 @@ setup() {
   export PR_WATCH_CLOCK="$BATS_TEST_TMPDIR/clock"
   unset CREW_ID
   stub_gh
+  # Never reach a real forged daemon: the default stream is down.
+  stub_forged 'exit 1'
 }
 
 teardown() {
@@ -39,6 +41,18 @@ EOF
   : >"$GH_THREADS"
   set_view aaa11 OPEN SUCCESS
 }
+
+# forged stub: logs each invocation, then runs the given body.
+stub_forged() {
+  cat >"$STUB_DIR/forged" <<EOF
+#!/usr/bin/env bash
+echo "\$*" >>"$BATS_TEST_TMPDIR/forged.log"
+$1
+EOF
+  chmod +x "$STUB_DIR/forged"
+}
+
+forged_calls() { wc -l <"$BATS_TEST_TMPDIR/forged.log" 2>/dev/null || echo 0; }
 
 set_view() { # <head-sha> <state> <check-conclusion> [base-sha] [mergeable]
   local base="${4:-baseaaa}" mergeable="${5:-MERGEABLE}"
@@ -285,4 +299,90 @@ SH
   [ "$status" -eq 0 ]
   [[ "$stderr" == *"park ended after 1s"* ]]
   [ $((SECONDS - t0)) -ge 1 ]
+}
+
+@test "forged: an event wakes the watcher before the interval and the re-poll decides" {
+  seed
+  set_view bbb22 OPEN SUCCESS
+  unset PR_WATCH_CLOCK
+  stub_forged 'echo "{}"; exec sleep 30'
+  t0=$SECONDS
+  run run_pr_watch 42 --repo o/r --timeout 60 --interval 30
+  [ "$status" -eq 0 ]
+  echo "$output" | jq -e '.changed == ["head_sha"]'
+  [ $((SECONDS - t0)) -lt 15 ]
+}
+
+@test "forged: an event with an unchanged fingerprint does not emit" {
+  seed
+  unset PR_WATCH_CLOCK
+  stub_forged '[ "$(wc -l <"$BATS_TEST_TMPDIR/forged.log")" -gt 1 ] || echo "{}"; exec sleep 30'
+  run --separate-stderr run_pr_watch 42 --repo o/r --timeout 2 --interval 1
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+  [[ "$stderr" == *"park ended"* ]]
+  [ "$(forged_calls)" -ge 1 ]
+  [ "$(forged_calls)" -le 5 ]
+}
+
+@test "forged: SIGTERM mid-park exits promptly and leaves no forged child" {
+  seed
+  unset PR_WATCH_CLOCK
+  stub_forged 'echo $$ >"$BATS_TEST_TMPDIR/forged.pid"; exec sleep 46'
+  export BATS_TEST_TMPDIR
+  bash -euo pipefail "$PR_WATCH" 42 --repo o/r --timeout 60 --interval 30 >/dev/null 2>&1 &
+  w=$!
+  for _ in 1 2 3 4 5 6 7 8 9 10; do
+    [ -s "$BATS_TEST_TMPDIR/forged.pid" ] && break
+    sleep 0.5
+  done
+  [ -s "$BATS_TEST_TMPDIR/forged.pid" ]
+  kill "$w"
+  t0=$SECONDS
+  wait "$w" || true
+  [ $((SECONDS - t0)) -lt 5 ]
+  p=$(cat "$BATS_TEST_TMPDIR/forged.pid")
+  for _ in 1 2 3 4 5 6 7 8 9 10; do
+    kill -0 "$p" 2>/dev/null || break
+    sleep 0.2
+  done
+  ! kill -0 "$p" 2>/dev/null
+}
+
+@test "forged: a stream that exits at once falls back to sleeping, not a tight loop" {
+  seed
+  unset PR_WATCH_CLOCK
+  stub_forged 'exit 1'
+  run --separate-stderr run_pr_watch 42 --repo o/r --timeout 3 --interval 1
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+  [ "$(forged_calls)" -ge 1 ]
+  [ "$(forged_calls)" -le 5 ]
+}
+
+@test "forged: no forged child outlives the watcher" {
+  seed
+  unset PR_WATCH_CLOCK
+  stub_forged 'echo "{}"; exec sleep 47'
+  run --separate-stderr run_pr_watch 42 --repo o/r --timeout 2 --interval 1
+  [ "$status" -eq 0 ]
+  run pgrep -f "[s]leep 47"
+  [ "$status" -ne 0 ]
+}
+
+@test "no forged on PATH behaves as before" {
+  seed
+  unset PR_WATCH_CLOCK
+  bin="$BATS_TEST_TMPDIR/nobin"
+  mkdir -p "$bin"
+  for t in bash jq git sed sort tail grep cat mktemp mv sleep timeout mkdir rm env mkfifo kill date wc head; do
+    ln -s "$(command -v "$t")" "$bin/$t"
+  done
+  cp "$STUB_DIR/gh" "$bin/gh"
+  rm -f "$BATS_TEST_TMPDIR/forged.log"
+  set_view bbb22 OPEN SUCCESS
+  PATH="$bin" run bash -euo pipefail "$PR_WATCH" 42 --repo o/r --timeout 5 --interval 1
+  [ "$status" -eq 0 ]
+  echo "$output" | jq -e '.changed == ["head_sha"]'
+  [ ! -e "$BATS_TEST_TMPDIR/forged.log" ]
 }
