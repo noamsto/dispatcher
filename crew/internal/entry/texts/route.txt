@@ -1,0 +1,23 @@
+usage: crew route promote <engine> <tier> <cohort> <class> [--repo]
+       crew route revert <engine> <tier> <cohort> [--repo]
+
+Set or undo the class a cohort is routed to by `dispatch @auto`. Routes live in
+${XDG_DATA_HOME:-$HOME/.local/share}/crew/model-route-state.json, written by a
+concluded routing trial (crew trial) or by hand with these commands. <cohort>
+is the dispatch features as in crew rate --cohort, e.g. plan=provided,spec_clean=true.
+
+  promote  Route the cohort to <class> (claude only; the tier row must admit
+           it): an owner-forced route that clears the class's veto and lifts a
+           suspension. Records a baseline from the tier class model's last 60
+           days of ratings, or none with fewer than 5 rated runs. Refused when
+           it would overlap another route of the same scope at equal
+           specificity
+  revert   Undo the route's last change and veto the class it switched to, so
+           a trial does not route there again
+
+--repo scopes the route to this repo's origin slug; without it the route covers
+every repo. Both post a message to the dispatcher and a decision row on that
+repo's bus, and are refused when CREW_WORKER_ID is set. Exits 1 on any refusal.
+
+  crew route promote claude standard plan=provided,spec_clean=true cheap
+  crew route revert claude standard plan=provided,spec_clean=true

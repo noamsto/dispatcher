@@ -23,13 +23,15 @@ type Settings struct {
 // model-resolve owns them.
 type EngineClasses struct {
 	AutoPromote *bool                `json:"autoPromote"`
+	AutoRoute   *bool                `json:"autoRoute"`
 	Tiers       map[string]TierClass `json:"tiers"`
 }
 
 // TierClass maps a tier onto the class whose default it takes.
 type TierClass struct {
-	Class  string   `json:"class"`
-	Admits []string `json:"admits"`
+	Class     string   `json:"class"`
+	Admits    []string `json:"admits"`
+	AutoRoute *bool    `json:"autoRoute"`
 }
 
 // ParseSettings decodes the merged settings JSON. It errors only when the
@@ -62,6 +64,27 @@ func (s Settings) TiersOf(engine, class string) []string {
 func (s Settings) AutoPromote(engine string) bool {
 	p := s.Classes[engine].AutoPromote
 	return p == nil || *p
+}
+
+// AutoRoute reports whether a concluded routing trial may write its route on
+// its own. Absent means yes; the tier row's setting overrides the engine's.
+func (s Settings) AutoRoute(engine, tier string) bool {
+	ec := s.Classes[engine]
+	if p := ec.Tiers[tier].AutoRoute; p != nil {
+		return *p
+	}
+	return ec.AutoRoute == nil || *ec.AutoRoute
+}
+
+// ClassWeight is the burn weight of a class, the order cheap < standard <
+// premium; ok is false for any other name.
+func ClassWeight(class string) (weight int, ok bool) {
+	for _, fw := range floorWeights {
+		if fw.Class == class {
+			return fw.Weight, true
+		}
+	}
+	return 0, false
 }
 
 // floorWeights is the burn weight an unpriced model takes from its selection

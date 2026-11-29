@@ -52,27 +52,50 @@ func Collect(rows []any) map[Key]*Stats {
 			s = &Stats{}
 			out[k] = s
 		}
-		s.N++
-		if row["pr_state"] == "MERGED" {
-			s.Merged++
-		}
-		if row["owns_pr"] != true {
-			s.Failed++
-		}
-		if v, ok := number(row["rework_count"]); ok {
-			s.ReworkN++
-			s.ReworkSum += v
-		}
-		if v, ok := number(row["cost_proxy"]); ok {
-			s.Costed++
-			s.CostMS += v
-			if row["pr_state"] == "MERGED" {
-				s.CostedMerged++
-			}
-		}
+		s.Add(row)
 	}
 	return out
 }
+
+// Add counts one run's row into s.
+func (s *Stats) Add(row map[string]any) {
+	s.N++
+	if row["pr_state"] == "MERGED" {
+		s.Merged++
+	}
+	if row["owns_pr"] != true {
+		s.Failed++
+	}
+	if v, ok := number(row["rework_count"]); ok {
+		s.ReworkN++
+		s.ReworkSum += v
+	}
+	if v, ok := number(row["cost_proxy"]); ok {
+		s.Costed++
+		s.CostMS += v
+		if row["pr_state"] == "MERGED" {
+			s.CostedMerged++
+		}
+	}
+}
+
+// Recent folds the rated runs of k that started at or after sinceMS.
+func Recent(rows []any, k Key, sinceMS int64) Stats {
+	var in []any
+	for _, r := range rows {
+		row, _ := r.(map[string]any)
+		if t0, ok := number(row["t0_ms"]); ok && int64(t0) >= sinceMS {
+			in = append(in, r)
+		}
+	}
+	if s := Collect(in)[k]; s != nil {
+		return *s
+	}
+	return Stats{}
+}
+
+// Measured reports whether s has enough rated runs to be more than anecdote.
+func (s Stats) Measured() bool { return s.N >= minRuns }
 
 func number(v any) (float64, bool) {
 	switch n := v.(type) {

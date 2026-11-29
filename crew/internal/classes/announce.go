@@ -16,6 +16,9 @@ func (e Env) LoadSettings() (Settings, error) { return e.settings() }
 // NewResolver is the resolver over s that `crew class` uses.
 func (e Env) NewResolver(s Settings) Resolver { return e.resolver(s) }
 
+// CleanID makes an untrusted id safe to print and announce.
+func CleanID(s string) string { return cleanID(s) }
+
 // Target is the crew whose bus announcements go to, or the reason this session
 // may not announce: no crew id, an invalid one, or a failed sender check.
 func (e Env) Target() (bus.Crew, error) {

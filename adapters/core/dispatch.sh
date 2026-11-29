@@ -4056,7 +4056,7 @@ profile="$(jq -r '.profile // "personal"' <<<"$settings")"
 # @auto resolves below, once the cohort is known; until then model_sigil is
 # empty and model stays the literal @auto.
 model_sigil=""
-auto="" auto_trial="" auto_ref="" auto_tier_model="" auto_cohort="" auto_lint_done="" trial_token="" trial_stamp="" dispatch_lock=""
+auto="" auto_trial="" auto_route_rule="" auto_route_source=tier auto_ref="" auto_tier_model="" auto_cohort="" auto_lint_done="" trial_token="" trial_stamp="" dispatch_lock=""
 if [ "$model" = @auto ]; then
   auto_refused=""
   [ "$agent" = claude ] || auto_refused="--agent $agent (routing trials are claude-only)"
@@ -4268,6 +4268,48 @@ _auto_arm_gates() (
   pace_rule_target "$agent" "$2" "$effort" lead "$1"
 )
 
+# _auto_route_pick <engine> <tier> <cohort> <repo-slug> — the most specific
+# unsuspended route for this dispatch, as "<route key>\t<class>", or nothing.
+# A route key is <engine>/<tier>/<k=v,...>; it matches when engine and tier are
+# equal and every k=v equals the cohort's dimension (an unnamed dimension
+# matches any). The repo's routes outrank global ones; within a scope, more
+# named dimensions win. A route whose class the tier row does not admit is
+# skipped (the next most specific candidate is tried), warning once for the
+# most specific route skipped that way. An unreadable state file warns and
+# leaves the tier row's class.
+_auto_route_pick() {
+  local file="${XDG_DATA_HOME:-$HOME/.local/share}/crew/model-route-state.json" out="" kind="" key="" cls="" admits=""
+  [ -e "$file" ] || return 0
+  admits="$(jq -c --arg a "$1" --arg t "$2" '.classes[$a].tiers[$t] // {} | (.admits // [.class // empty])' <<<"$settings")"
+  if ! out="$(jq -r --arg e "$1" --arg t "$2" --arg c "$3" --arg repo "$4" --argjson admits "$admits" '
+    def dims: split(",") | map(select(. != "") | split("=") | {(.[0]): (.[1:] | join("="))}) | add // {};
+    ($c | split("/")[2:] | join("/") | dims) as $cd
+    | def cands($routes):
+        [$routes | objects | to_entries[]
+          | select(.value | type == "object" and .suspended == null and (.default | type) == "string")
+          | (.key | split("/")) as $p
+          | select(($p | length) == 3 and $p[2] != "" and $p[0] == $e and $p[1] == $t)
+          | ($p[2] | dims) as $d
+          | select($d | to_entries | all(.[]; $cd[.key] == .value))
+          | {key, class: .value.default, n: ($d | length)}]
+        | sort_by([-.n, .key]);
+      (cands(.repo_routes[$repo]) + cands(.routes)) as $all
+      | ($all | first) as $top
+      | ($all | map(select(.class | IN($admits[]))) | first) as $pick
+      | (if $top != null and ($top.class | IN($admits[]) | not) then ["skip", $top.key, $top.class] else empty end),
+        (if $pick != null then ["pick", $pick.key, $pick.class] else empty end)
+      | map(gsub("[[:cntrl:]\\p{Cf}]"; "")) | @tsv' "$file" 2>/dev/null)"; then
+    echo "dispatch: warning: routing state $file is unreadable; @auto uses the tier class" >&2
+    return 0
+  fi
+  while IFS=$'\t' read -r kind key cls; do
+    case "$kind" in
+    skip) echo "dispatch: warning: route $key names class @$cls, which $2 does not admit; skipped" >&2 ;;
+    pick) printf '%s\t%s\n' "$key" "$cls" ;;
+    esac
+  done <<<"$out"
+}
+
 # Pre-compute the branch and crew log for escalation checks (normally
 # computed after the model gate). At this point $* is the title.
 # A Linear id overrides the issue-derived branch at the identity step below, so
@@ -4284,8 +4326,9 @@ else
   _escalation_crew_log=""
 fi
 
-# @auto (claude, local): the lead's class is a routing-trial arm when an active
-# trial matches this dispatch's cohort, else the tier row's class. Both arms
+# @auto (claude, local): the lead's class is the routing-trial arm when an active
+# trial matches this dispatch's cohort, else the most specific unsuspended
+# route's class (repo, then global), else the tier row's class. Both arms
 # must clear every model-dependent gate before anything is drawn, so the
 # provisional arm 0 below never changes a refusal and the draw (at the
 # assignment point, once the branch is final) may switch to either arm.
@@ -4390,6 +4433,21 @@ if [ -n "$auto" ]; then
     model="${auto_arm_ids[0]}" model_sigil="@${auto_arms[0]}"
   else
     model="$auto_tier_model" model_sigil="@$auto_tier_class"
+    route_pick=""
+    if [ -n "$trial_err" ]; then
+      echo "dispatch: warning: routing state was flagged above; @auto skips the route lookup and uses the tier class" >&2
+    else
+      route_slug="$(_origin_slug)"
+      route_pick="$(_auto_route_pick claude "$tier" "$auto_cohort" "${route_slug,,}")"
+    fi
+    if [ -n "$route_pick" ]; then
+      IFS=$'\t' read -r route_key route_class <<<"$route_pick"
+      if route_model="$(_class_sigil claude "$tier" "@$route_class" 2>/dev/null)"; then
+        model="$route_model" model_sigil="@$route_class" auto_route_rule="$route_key" auto_route_source=route
+      else
+        echo "dispatch: warning: route $route_key names class @$route_class, which resolves to no claude model; @auto uses the tier class" >&2
+      fi
+    fi
   fi
 fi
 
@@ -5923,6 +5981,11 @@ cohort="$agent/$tier/plan=$plan_val,spec_clean=${spec_clean:-false},profile=${ta
 # The row keeps the typed @auto for the opt-out audit; the gates read the class.
 row_sigil="$model_sigil"
 [ -z "$auto" ] || row_sigil=@auto
+route_stamp=null
+if [ -n "$auto" ]; then
+  [ -z "$auto_trial" ] || auto_route_source=trial
+  route_stamp="$(jq -nc --arg rule "$auto_route_rule" --arg source "$auto_route_source" '{rule: (if $rule == "" then null else $rule end), source: $source}')"
+fi
 line=$(jq -nc --arg crew "$crew_id" --arg branch "$branch" --arg session "$session" \
   --arg worker "$worker_id" --arg engine_session "$lead_sid" \
   --arg engine "$agent" --arg model "$model" --arg tier "$tier" --arg effort "$effort" \
@@ -5944,7 +6007,7 @@ line=$(jq -nc --arg crew "$crew_id" --arg branch "$branch" --arg session "$sessi
   --argjson security_adjacent "$([ "$task_profile" = security ] && echo true || echo false)" \
   --arg model_sigil "$row_sigil" --arg cohort "$cohort" --argjson spec_lint "${spec_lint_row:-null}" \
   --arg migrated_from "$mig_from" --arg engine_context "$engine_context" --arg engine_context_why "$engine_context_why" \
-  --argjson trial "${trial_stamp:-null}" \
+  --argjson trial "${trial_stamp:-null}" --argjson route "$route_stamp" \
   '{ts:(now*1000|floor), crew_id:$crew, kind:"dispatch", repo:$repo, branch:$branch, session:$session, worker_id:$worker, engine:$engine, model:$model, tier:$tier, effort:$effort, shape:$shape, task_kind:$task_kind, host:$host, title:$title, plan:$plan, resume:$resume, owner_auth:$owner_auth, engine_session:(if $engine_session == "" then null else $engine_session end), window_id:null} + $ident
    + if $escalated_from != "" then {escalated_from:$escalated_from} else {} end
    + if $base != "" then {base:$base, base_oid:(if $base_oid == "" then null else $base_oid end)} else {} end
@@ -5959,7 +6022,8 @@ line=$(jq -nc --arg crew "$crew_id" --arg branch "$branch" --arg session "$sessi
    + if $spec_lint != null then {spec_lint:$spec_lint} else {} end
    + if $migrated_from != "" then {migrated_from:$migrated_from, engine_context:$engine_context} else {} end
    + if $engine_context_why != "" then {engine_context_why:$engine_context_why} else {} end
-   + if $trial != null then {trial:$trial} else {} end')
+   + if $trial != null then {trial:$trial} else {} end
+   + if $route != null then {route:$route} else {} end')
 _crew_append "$line"
 # The row is written, so the draw now counts: commit it. A failed commit keeps
 # the reservation (it expires within the hour) rather than releasing a draw the

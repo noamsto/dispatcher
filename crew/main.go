@@ -144,6 +144,10 @@ func routeHelp(sub string, args []string, stdout, stderr io.Writer) (int, bool) 
 		if isHelpFlag(arg(args, 2)) {
 			return entry.RunHelp([]string{"trial"}, stdout, stderr), true
 		}
+	case "route":
+		if isHelpFlag(arg(args, 2)) {
+			return entry.RunHelp([]string{"route"}, stdout, stderr), true
+		}
 	case "overseer":
 		if isHelpFlag(arg(args, 2)) {
 			return entry.RunHelp([]string{"overseer"}, stdout, stderr), true
@@ -190,7 +194,7 @@ var subcommands = []string{
 	"git-guard", "help", "hold", "msg", "nudge", "queue", "policy",
 	"pr-watch", "reap", "reap-autosweep", "cleanup",
 	"relay", "reply", "role-watch", "stall-watch", "status", "stream", "watch",
-	"remote-run", "remote-exec", "dispatch-row", "peer-sync", "peer-claims", "decide", "decisions", "spec-lint", "followups", "class", "trial", "overseer", "migrate", "completion",
+	"remote-run", "remote-exec", "dispatch-row", "peer-sync", "peer-claims", "decide", "decisions", "spec-lint", "followups", "class", "trial", "route", "overseer", "migrate", "completion",
 }
 
 // typedSubcommands are the subcommands whose argv root binds: every name but
@@ -206,7 +210,7 @@ var typedSubcommands = map[string]bool{
 	"git-guard": true, "git-baseline": true, "reap": true, "reap-autosweep": true, "cleanup": true,
 	"adopt": true, "index": true, "merge": true, "pr-watch": true, "role-watch": true, "stall-watch": true, "help": true,
 	"remote-run": true, "remote-exec": true, "dispatch-row": true, "peer-sync": true, "peer-claims": true, "decide": true, "decisions": true, "spec-lint": true,
-	"followups": true, "class": true, "trial": true, "overseer": true, "migrate": true, "completion": true,
+	"followups": true, "class": true, "trial": true, "route": true, "overseer": true, "migrate": true, "completion": true,
 }
 
 // passthroughCmd is dash to kong: its name, then whatever words it wants, kept
@@ -278,6 +282,7 @@ type root struct {
 	Decisions   decisionsCmd   `cmd:"" name:"decisions" help:"List the decisions announced here and by peer hosts."`
 	Class       classCmd       `cmd:"" name:"class" help:"Revert or promote a model class default."`
 	Trial       trialCmd       `cmd:"" name:"trial" help:"Declare, stop or list routing trials."`
+	Route       routeCmd       `cmd:"" name:"route" help:"Promote or revert a cohort's routed class."`
 	Overseer    overseerCmd    `cmd:"" name:"overseer" help:"Post the overseer's message to a dispatcher."`
 	Migrate     migrateCmd     `cmd:"" name:"migrate" help:"Stop, snapshot and release a worker moving to another host."`
 
@@ -783,6 +788,12 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, e env) in
 			say(stderr, "crew: trial:%s\n", strings.TrimPrefix(line, "crew: class:"))
 			return exitFailure
 		}
+	case "route":
+		// Refused before anything is located or read, like class.
+		if line := classes.WorkerRefusal(os.Getenv); line != "" {
+			say(stderr, "crew: route:%s\n", strings.TrimPrefix(line, "crew: class:"))
+			return exitFailure
+		}
 	case "reap":
 		// --fleet reads every repo on the machine, so it runs before Locate
 		// and outside any repo, like fleet and rate --sweep-all.
@@ -1138,6 +1149,9 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, e env) in
 	if sub == "trial" {
 		return runTrial(ctx, parsed, classEnv(ctx, e, cwd, paths), paths, stdout, stderr)
 	}
+	if sub == "route" {
+		return runRoute(ctx, parsed, classEnv(ctx, e, cwd, paths), paths, stderr)
+	}
 	if sub == "migrate" {
 		return runMigrate(ctx, parsed, e, paths, cwd, stdout, stderr)
 	}
@@ -1276,7 +1290,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, e env) in
 	if sub == "rate" {
 		return rate.Run(rateRequest(parsed.typed.Rate), paths, cwd, stdout, stderr, rate.Options{
 			Style:      style.Detect(os.Getenv, stdout),
-			ClassCheck: func(rows []any, w io.Writer) { classes.Check(rows, classEnv(ctx, e, cwd, paths), w) },
+			ClassCheck: func(rows []any, w io.Writer) { ratingsCheck(rows, classEnv(ctx, e, cwd, paths), w) },
 			ClassReport: func(rows []any) []string {
 				return classes.ReportLines(rows, classEnv(ctx, e, cwd, paths))
 			},
@@ -1860,7 +1874,7 @@ func reapOptions(ctx context.Context) reap.Options {
 		Self:   self,
 		RateRun: func(_ []string, p bus.Paths, c string, so, se io.Writer) int {
 			return rate.Run(rate.Request{}, p, c, so, se, rate.Options{
-				ClassCheck: func(rows []any, w io.Writer) { classes.Check(rows, classEnv(ctx, env{proc: proc.OS{}}, c, p), w) },
+				ClassCheck: func(rows []any, w io.Writer) { ratingsCheck(rows, classEnv(ctx, env{proc: proc.OS{}}, c, p), w) },
 			})
 		},
 	}

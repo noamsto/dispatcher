@@ -78,7 +78,9 @@
 # is a glob string or {glob, requires}, where requires names a condition the
 # resolver reports: pi_month_target or anthropic_credits) plus
 # tiers.<tier>.{class, admits}. An engine row may also set autoPromote, a
-# boolean: false makes trial promotion propose-only for that engine. It is validated on the merged tree and has no
+# boolean: false makes trial promotion propose-only for that engine. autoRoute,
+# also a boolean (on an engine row or a tier row), makes a trial's conclusion
+# propose-only. Both are validated on the merged tree and have no
 # env var. Every modelMap engine and tier row needs a classes row with a class.
 # A missing admits is filled with [class] (fail closed) with a warning, and a
 # pattern overlapping another class's pattern warns: an id matching both takes
@@ -563,8 +565,9 @@ printf '%s\n' "$base" "$user" "$locked" "$env_layer" | jq -n --argjson show_orig
         (($c | to_entries[]) as {key: $e, value: $v}
           | if ($v | type) != "object" then [["classes", $e], "an object"]
             else
-              ($v | keys[] | select(IN("cheap", "standard", "premium", "tiers", "autoPromote") | not) | [["classes", $e, .], "one of cheap, standard, premium, tiers, autoPromote"]),
+              ($v | keys[] | select(IN("cheap", "standard", "premium", "tiers", "autoPromote", "autoRoute") | not) | [["classes", $e, .], "one of cheap, standard, premium, tiers, autoPromote, autoRoute"]),
               (select($v | has("autoPromote")) | select(($v.autoPromote | type) != "boolean") | [["classes", $e, "autoPromote"], "a boolean"]),
+              (select($v | has("autoRoute")) | select(($v.autoRoute | type) != "boolean") | [["classes", $e, "autoRoute"], "a boolean"]),
               (("cheap", "standard", "premium") as $cl
                 | select($v | has($cl))
                 | ["classes", $e, $cl] as $p
@@ -592,7 +595,8 @@ printf '%s\n' "$base" "$user" "$locked" "$env_layer" | jq -n --argjson show_orig
                         elif ($r | type) != "object" then [$tp, "an object"]
                         else
                           ($r | select((.class | IN("cheap", "standard", "premium")) | not) | [$tp + ["class"], "one of cheap, standard or premium"]),
-                          ($r | select(has("admits") and ((.admits | type == "array" and length > 0 and ((unique | length) == length) and all(.[]; IN("cheap", "standard", "premium")) and index($r.class) != null) | not)) | [$tp + ["admits"], "a non-empty array of distinct cheap, standard or premium values including its class"])
+                          ($r | select(has("admits") and ((.admits | type == "array" and length > 0 and ((unique | length) == length) and all(.[]; IN("cheap", "standard", "premium")) and index($r.class) != null) | not)) | [$tp + ["admits"], "a non-empty array of distinct cheap, standard or premium values including its class"]),
+                          ($r | select(has("autoRoute") and ((.autoRoute | type) != "boolean")) | [$tp + ["autoRoute"], "a boolean"])
                         end)
                   end)
             end),
