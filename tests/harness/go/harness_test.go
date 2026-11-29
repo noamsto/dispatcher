@@ -643,7 +643,6 @@ case "$1" in pr) cat "$GH_VIEW" ;; api) cat "$GH_THREADS" ;; esac`)
 
 func (f *prFixture) forgedLog() string { return filepath.Join(filepath.Dir(f.dir), "forged.log") }
 
-// stubForged installs a forged that logs each invocation, then runs body.
 func (f *prFixture) stubForged(body string) {
 	f.stub("forged", fmt.Sprintf("echo \"$*\" >>%q\n%s", f.forgedLog(), body))
 }
