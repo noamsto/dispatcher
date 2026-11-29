@@ -63,10 +63,11 @@ func TestRecordsIndexMatchesScan(t *testing.T) {
 				disp(1000, "b6", "sonnet"),
 				`{"ts":1000,"kind":"dispatch","branch":"b7","engine":"claude","model":"opus","tier":"standard","code_mode":true}`,
 				msg(1100, "worker:b7#s7", "code-mode:c7", `"{\"state\":\"on\"}"`),
+				`{"ts":1000,"kind":"dispatch","branch":"b8","engine":"claude","model":"sonnet","tier":"standard","advisor":"opus"}`,
 				status(1100, "worker:nodispatch#s7", prOpen),
 				status(1100, "worker:nodispatch", `{"state":"done"}`),
 			},
-			records: 9,
+			records: 10,
 			signal:  []string{"pr_url", "rework_count", "time_to_pr_ms", "wall_clock_ms", "cost_class", "terminal_state"},
 		},
 		{

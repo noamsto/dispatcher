@@ -4123,6 +4123,74 @@ _cm_wait_post() {
   tail -n 1 "$WT/WORKER_TASK.md" | grep -qx 'code_mode: true'
 }
 
+# The resume reads the advisor from the newest dispatch row, never the header.
+_advisor_dispatch_row() { # <advisor>
+  mkdir -p "$TEST_REPO/.git/crew"
+  jq -nc --arg a "$1" '{ts: 1, crew_id: "c1", kind: "dispatch", branch: "feat/7-a-thing", name: "iris", session: "s1-99", advisor: $a}' \
+    >>"$TEST_REPO/.git/crew/events.jsonl"
+}
+
+@test "advisor: claude resume relaunches with the recorded advisor and records it on the resume row" {
+  setup_worker_wt
+  stub_tmux_with_pane_at_wt '@4' '%8' iris
+  _advisor_dispatch_row opus
+  cd "$WT"
+  run run_resume
+  [ "$status" -eq 0 ]
+  line="$(grep -F 'claude --continue' <(launch_log))"
+  [[ "$line" == *"--effort medium --advisor opus "* ]]
+  [ "$(jq -r 'select(.kind == "resume") | .advisor' "$TEST_REPO/.git/crew/events.jsonl" | tail -1)" = opus ]
+}
+
+@test "advisor: resume drops the advisor when the escalated model no longer pairs" {
+  setup_worker_wt
+  stub_tmux_with_pane_at_wt '@4' '%8' iris
+  _advisor_dispatch_row sonnet
+  cd "$WT"
+  run --separate-stderr run_resume --model opus
+  [ "$status" -eq 0 ]
+  [[ "$stderr" == *"dropping --advisor 'sonnet'"* ]]
+  grep -qF 'claude --continue' <(launch_log)
+  run ! grep -q -- '--advisor' <(launch_log)
+  [ "$(jq -r 'select(.kind == "resume") | has("advisor")' "$TEST_REPO/.git/crew/events.jsonl" | tail -1)" = false ]
+}
+
+@test "advisor: --agent codex resume carries no advisor" {
+  setup_worker_wt
+  stub_tmux_with_pane_at_wt '@4' '%8' iris
+  _advisor_dispatch_row opus
+  cd "$WT"
+  DISPATCH_PROFILE=work run --separate-stderr run_resume --agent codex
+  [ "$status" -eq 0 ]
+  [[ "$stderr" == *"dropping --advisor 'opus' — the lead now runs codex"* ]]
+  grep -qF -- "--profile worker -m " <(launch_log)
+  run ! grep -q -- '--advisor' <(launch_log)
+  [ "$(jq -r 'select(.kind == "resume") | has("advisor")' "$TEST_REPO/.git/crew/events.jsonl" | tail -1)" = false ]
+}
+
+@test "advisor: a bus advisor with escape bytes is refused and never reaches the launch line" {
+  setup_worker_wt
+  stub_tmux_with_pane_at_wt '@4' '%8' iris
+  _advisor_dispatch_row $'opus\e[31m;touch /tmp/x'
+  cd "$WT"
+  run --separate-stderr run_resume
+  [ "$status" -ne 0 ]
+  [[ "$stderr" == *"advisor"*"is not a plain word"* ]]
+  run ! grep -qF 'claude --continue' <(launch_log)
+}
+
+@test "advisor: a bus advisor with a trailing suffix is dropped, not relaunched" {
+  setup_worker_wt
+  stub_tmux_with_pane_at_wt '@4' '%8' iris
+  _advisor_dispatch_row 'claude-opus-5-5[1m]'
+  cd "$WT"
+  run --separate-stderr run_resume
+  [ "$status" -eq 0 ]
+  [[ "$stderr" == *"dropping --advisor"* ]]
+  grep -qF 'claude --continue' <(launch_log)
+  run ! grep -q -- '--advisor' <(launch_log)
+}
+
 # _line_of <fixed string> — the first $STUB_LOG line number holding it.
 _line_of() { grep -nF -- "$1" "$STUB_LOG" | head -1 | cut -d: -f1; }
 

@@ -46,6 +46,8 @@ Engine and roles
                           machine; with --host, only to a hosts.NAME.chrome host)
   --code-mode             Claude Code Mode for the claude lead (trial lane; needs the
                           owner's one-time opt-in)
+  --advisor MODEL         Advisor model the claude lead consults (fable|opus|sonnet|haiku or a
+                          model id; must pair with the lead model; local only)
   --grid                  Role grid derived from the tier (critics, reviewer)
   --no-grid               No role grid (suppresses the deep critics default)
   --roles LIST            Grid as name[,name=<model>|name=<agent>:<model>[@effort]]; a model may be @class
@@ -3037,6 +3039,7 @@ _dispatch_remote() {
   [ -z "$grid_lazy" ] || refused=--lazy
   [ -z "$task_profile" ] || refused=--profile
   [ -z "$fleet_hold" ] || refused=--fleet-hold
+  [ -z "$advisor" ] || refused=--advisor
   # Env overrides of this run's gates or launch: the remote dispatch never sees
   # this environment, so it would silently run without them.
   for v in DISPATCH_PRECHECK DISPATCH_IGNORE_RUNG DISPATCH_SKIP_MODEL_CHECK DISPATCH_SHAPE DISPATCH_CLAUDE_CONNECTORS DISPATCH_CLASS_SIGIL; do
@@ -3223,7 +3226,7 @@ _dispatch_remote() {
   # The remote skips the lint, so its row carries the controller's summary.
   row=$(jq -c --argjson sl "${spec_lint_row:-null}" --arg sc "${spec_clean:-false}" \
     '(if $sl == null then . else . + {spec_lint: $sl} end)
-     | .cohort = "\(.engine)/\(.tier)/plan=\(.plan),spec_clean=\($sc),profile=\(.task_profile // "none")"' <<<"$row")
+     | .cohort = "\(.engine)/\(.tier)/plan=\(.plan),spec_clean=\($sc),profile=\(.task_profile // "none"),advisor=none"' <<<"$row")
   _remote_finish "$row"
 }
 
@@ -3339,6 +3342,7 @@ kind=implement
 mcp_profile=""
 chrome=""
 code_mode=""
+advisor=""
 grid_roles=""
 grid_flag=""
 grid_lazy=""
@@ -3420,6 +3424,14 @@ while [ $# -gt 0 ]; do
   --code-mode)
     code_mode=1
     shift
+    ;;
+  --advisor)
+    advisor="${2:-}"
+    [ -n "$advisor" ] || {
+      echo "dispatch: --advisor needs a model (fable, opus, sonnet, haiku or a model id)" >&2
+      exit 1
+    }
+    shift 2
     ;;
   --chrome)
     chrome=1
@@ -4076,6 +4088,17 @@ if [ -n "$code_mode" ]; then
   code_mode_refusal="$(code_mode_optin_refusal)"
   if [ -n "$code_mode_refusal" ]; then
     echo "$code_mode_refusal" >&2
+    exit 1
+  fi
+fi
+if [ -n "$advisor" ]; then
+  if [ "$agent" != claude ]; then
+    echo "dispatch: --advisor is claude-only (Claude Code's advisor) — codex/cursor/pi have no such feature" >&2
+    exit 1
+  fi
+  advisor_refusal="$(advisor_pair_refusal "$model" "$advisor")"
+  if [ -n "$advisor_refusal" ]; then
+    echo "$advisor_refusal" >&2
     exit 1
   fi
 fi
@@ -5425,7 +5448,7 @@ row_base_oid=""
 if [ "$switch_mode" = create ] && [ -n "$base_flag" ]; then
   row_base_oid="$create_base_oid"
 fi
-cohort="$agent/$tier/plan=$plan_val,spec_clean=${spec_clean:-false},profile=${task_profile:-none}"
+cohort="$agent/$tier/plan=$plan_val,spec_clean=${spec_clean:-false},profile=${task_profile:-none},advisor=${advisor:-none}"
 line=$(jq -nc --arg crew "$crew_id" --arg branch "$branch" --arg session "$session" \
   --arg worker "$worker_id" --arg engine_session "$lead_sid" \
   --arg engine "$agent" --arg model "$model" --arg tier "$tier" --arg effort "$effort" \
@@ -5440,6 +5463,7 @@ line=$(jq -nc --arg crew "$crew_id" --arg branch "$branch" --arg session "$sessi
   --argjson also_closes_explicit "$also_closes_explicit_empty" \
   --argjson chrome "$([ -n "$chrome" ] && echo true || echo false)" \
   --argjson code_mode "$([ -n "$code_mode" ] && echo true || echo false)" \
+  --arg advisor "$advisor" \
   --argjson fresh_seams "$fresh_seams" \
   --arg pushed_oid "$pushed_oid" \
   --arg task_profile "$task_profile" \
@@ -5452,6 +5476,7 @@ line=$(jq -nc --arg crew "$crew_id" --arg branch "$branch" --arg session "$sessi
    + if (($also_closes | length) > 0 or $also_closes_explicit) then {also_closes:$also_closes} else {} end
    + if $chrome then {chrome:true} else {} end
    + if $code_mode then {code_mode:true} else {} end
+   + if $advisor != "" then {advisor:$advisor} else {} end
    + if $fresh_seams then {fresh_seams:true} else {} end
    + if $pushed_oid != "" then {pushed_oid:$pushed_oid} else {} end
    + if $task_profile != "" then {task_profile:$task_profile} else {} end
@@ -6210,7 +6235,11 @@ else
   else
     lead_prompt_arg=" $quoted_prompt"
   fi
-  launch_cmd="${git_env}$(worker_browser_env "$branch" "$wt_path" "$agent_browser_worker_config")${tmux_env}$(claude_lean_env)$(claude_subagent_effort_env "$effort")${fresh_prefix}claude --name $q_agent_name --model $model --effort $effort$lead_sid_args $mcp_flag$mcp_args $xreview_mcp --settings $(claude_worker_plugin_settings "$settings" "$chrome" "$code_mode")$(launch_dir_args claude "$branch") --append-system-prompt-file $PROTOCOL_DIR/WORKER_PROTOCOL.claude.md --permission-mode auto$(claude_chrome_flag "$chrome")$lead_prompt_arg"
+  advisor_arg=""
+  if [ -n "$advisor" ]; then
+    printf -v advisor_arg ' --advisor %q' "$advisor"
+  fi
+  launch_cmd="${git_env}$(worker_browser_env "$branch" "$wt_path" "$agent_browser_worker_config")${tmux_env}$(claude_lean_env)$(claude_subagent_effort_env "$effort")${fresh_prefix}claude --name $q_agent_name --model $model --effort $effort$advisor_arg$lead_sid_args $mcp_flag$mcp_args $xreview_mcp --settings $(claude_worker_plugin_settings "$settings" "$chrome" "$code_mode")$(launch_dir_args claude "$branch") --append-system-prompt-file $PROTOCOL_DIR/WORKER_PROTOCOL.claude.md --permission-mode auto$(claude_chrome_flag "$chrome")$lead_prompt_arg"
 fi
 write_launch_script launch_line "$launch_cmd"
 # Role grid: split the task window into one pane per role. Each role pane parks

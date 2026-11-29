@@ -1493,6 +1493,56 @@ code_mode_optin_refusal() {
   printf 'dispatch: --code-mode needs Code Mode'\''s one-time opt-in, which only the owner can accept: run CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=1 CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS=0 claude in a terminal and choose "Yes, turn on Code Mode" (dispatch never writes %s)\n' "$f"
 }
 
+# _advisor_version <model> — print "<family> <major*100+minor>" for a claude
+# alias (the current version) or a claude-<family>-<major>[-<minor>][-<date>]
+# id (a missing minor is 0); fail otherwise.
+_advisor_version() {
+  case "$1" in
+  fable) echo "fable 502" ;;
+  opus | sonnet | haiku) echo "$1 505" ;;
+  *)
+    [[ $1 =~ ^claude-(fable|opus|sonnet|haiku)-([1-9][0-9]*)(-([0-9]{1,2}))?(-[0-9]{8})?$ ]] || return 1
+    echo "${BASH_REMATCH[1]} $((BASH_REMATCH[2] * 100 + 10#${BASH_REMATCH[4]:-0}))"
+    ;;
+  esac
+}
+
+# advisor_pair_refusal <main-model> <advisor> — print why Claude Code's advisor
+# cannot pair <advisor> with <main-model> (an unknown advisor, or a pair its
+# table disallows), nothing when the pair is allowed.
+advisor_pair_refusal() {
+  local main="$1" advisor="$2" m_fam m_ver a_fam a_ver m_min="" min=""
+  if ! read -r a_fam a_ver < <(_advisor_version "$advisor"); then
+    printf 'dispatch: unknown advisor %s (use fable, opus, sonnet, haiku or a claude-<family>-<major>-<minor> id)\n' "$advisor"
+    return 0
+  fi
+  if read -r m_fam m_ver < <(_advisor_version "$main"); then
+    case "$m_fam" in
+    sonnet | haiku) m_min=505 ;;
+    opus) m_min=500 ;;
+    esac
+    [ -z "$m_min" ] || [ "$m_ver" -ge "$m_min" ] || m_min=""
+  fi
+  if [ -n "$m_min" ]; then
+    if [ "$a_fam" = fable ]; then
+      return 0
+    fi
+    case "$m_fam:$a_fam" in
+    sonnet:opus) min=500 ;;
+    sonnet:sonnet) min=505 ;;
+    haiku:opus) min=407 ;;
+    haiku:sonnet) min=500 ;;
+    haiku:haiku) min=505 ;;
+    opus:opus) min=500 ;;
+    esac
+  fi
+  if [ -z "$min" ]; then
+    printf 'dispatch: --advisor %s is not a pairing Claude Code allows for the lead model %s\n' "$advisor" "$main"
+  elif [ "$a_ver" -lt "$min" ]; then
+    printf 'dispatch: --advisor %s ranks below what Claude Code pairs with the lead model %s\n' "$advisor" "$main"
+  fi
+}
+
 # _code_mode_since_start <frame> <marker> — print the part of the pane that
 # belongs to the new session. Claude Code clears the screen and tmux history at
 # startup, so the typed launch line (the marker, unique per launch) vanishes once

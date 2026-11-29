@@ -610,7 +610,7 @@ func TestSweepCarriesCohortFeaturesOnlyWhenPresent(t *testing.T) {
 		t.Errorf("coh-new spec_lint = %v", row["spec_lint"])
 	}
 	legacy := f.row("coh-legacy")
-	for _, k := range []string{"plan", "task_profile", "security_adjacent", "model_sigil", "spec_lint", "cohort"} {
+	for _, k := range []string{"plan", "task_profile", "security_adjacent", "model_sigil", "spec_lint", "cohort", "advisor", "advisor_burn"} {
 		if _, ok := legacy[k]; ok {
 			t.Errorf("coh-legacy carries %s = %v", k, legacy[k])
 		}
@@ -620,5 +620,27 @@ func TestSweepCarriesCohortFeaturesOnlyWhenPresent(t *testing.T) {
 	f.sweep()
 	if after := len(f.rows()); after != before {
 		t.Errorf("second sweep appended %d rows, want none", after-before)
+	}
+}
+
+// An advised run's ratings row carries the advisor and flags its burn as
+// unmeasured; an unadvised run carries neither key.
+func TestSweepFlagsAdvisorBurnUnmeasured(t *testing.T) {
+	f := newSweepFixture(t)
+	f.event(`{"ts":1000,"crew_id":"c1","kind":"dispatch","branch":"adv-on","engine":"claude","model":"claude-sonnet-5-5","tier":"standard","effort":"medium","advisor":"opus","cohort":"claude/standard/plan=required,spec_clean=false,profile=none,advisor=opus","title":"t"}`)
+	f.status("worker:adv-on", 1500, "done")
+	f.dispatchAs("adv-off", 2000, "claude", "sonnet", "standard", "medium")
+	f.status("worker:adv-off", 2500, "done")
+	f.sweep()
+
+	on := f.row("adv-on")
+	if on["advisor"] != "opus" || on["advisor_burn"] != "unmeasured" {
+		t.Errorf("adv-on advisor fields = %v", on)
+	}
+	off := f.row("adv-off")
+	for _, k := range []string{"advisor", "advisor_burn"} {
+		if _, ok := off[k]; ok {
+			t.Errorf("adv-off carries %s = %v", k, off[k])
+		}
 	}
 }

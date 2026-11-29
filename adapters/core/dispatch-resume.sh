@@ -530,6 +530,21 @@ if [ "$code_mode_prev" = true ]; then
   fi
 fi
 
+# The advisor is carried from the same bus row. Whether it still pairs with the
+# lead model is checked once the model is resolved, below.
+advisor=""
+if [ -e "$crew_log" ]; then
+  advisor="$(jq -nrR --arg b "$branch" '[inputs | fromjson? | objects | select(.kind == "dispatch" and .branch == $b)] | (.[-1].advisor // "")' "$crew_log")" || {
+    echo "dispatch resume: could not read $crew_log — dropping --advisor" >&2
+    advisor=""
+  }
+fi
+if [ -n "$advisor" ] && [ "$agent" != claude ]; then
+  echo "dispatch resume: dropping --advisor ${advisor@Q} — the lead now runs $agent" >&2
+  advisor=""
+fi
+[ -z "$advisor" ] || _require_safe advisor "$advisor" "$_model_re"
+
 # The launch tuple is what makes a resume faithful; without it we would be
 # guessing at a model and effort the first dispatch already decided.
 missing=""
@@ -608,6 +623,14 @@ if [[ -n $model_flag && $model == @* ]]; then
   model_sigil="$model"
   model="$(_class_sigil "$agent" "$tier" "$model_sigil")" || exit 1
   _require_safe model "$model" "$_model_re"
+fi
+
+if [ -n "$advisor" ]; then
+  advisor_refusal="$(advisor_pair_refusal "$model" "$advisor")"
+  if [ -n "$advisor_refusal" ]; then
+    echo "dispatch resume: dropping --advisor ${advisor@Q} — ${advisor_refusal#dispatch: }" >&2
+    advisor=""
+  fi
 fi
 
 # mcp is the one gate the precheck below cannot make: passing --mcp there would
@@ -1248,6 +1271,7 @@ line=$(jq -nc --arg crew "$crew_id" --arg branch "$branch" \
   --arg escalated_from "$escalated_from_event" \
   --argjson chrome "$([ -n "$chrome" ] && echo true || echo false)" \
   --argjson code_mode "$([ -n "$code_mode" ] && echo true || echo false)" \
+  --arg advisor "$advisor" \
   '{ts:(now*1000|floor), crew_id:$crew, kind:"resume", branch:$branch, repo:$repo,
      worker_id:$worker, prev_worker_id:$prev, engine:$engine, model:$model,
      session:$session, continued:$continued, window_id:$window_id,
@@ -1255,7 +1279,8 @@ line=$(jq -nc --arg crew "$crew_id" --arg branch "$branch" \
    + if $escalated_from != "" then {escalated_from:$escalated_from} else {} end
    + (if $tmux_server == "" then {} else {tmux_server:$tmux_server} end)
    + if $chrome then {chrome:true} else {} end
-   + if $code_mode then {code_mode:true} else {} end')
+   + if $code_mode then {code_mode:true} else {} end
+   + if $advisor != "" then {advisor:$advisor} else {} end')
 _bus_append "$crew_log" "$line"
 
 # Clears a stale exited/failed/done roster row so the crew reads as live again.
@@ -1375,10 +1400,14 @@ else
   cont="$lead_cont"
   claude_sid=""
   [ -z "$lead_sid" ] || claude_sid=" --session-id $lead_sid"
+  advisor_arg=""
+  if [ -n "$advisor" ]; then
+    printf -v advisor_arg ' --advisor %q' "$advisor"
+  fi
   # Re-passing --append-system-prompt-file matters on a continue: it forces
   # --system-prompt-snapshot off, so the worker protocol is applied fresh rather
   # than replayed from the conversation's recorded prompt.
-  launch_cmd="GIT_EDITOR=true GIT_SEQUENCE_EDITOR=: $(worker_browser_env "$branch" "$wt_path" "$agent_browser_worker_config")${tmux_env}CREW_WORKER_ID=$q_worker_id CREW_ID=$q_crew_id $(claude_lean_env)$(claude_subagent_effort_env "$effort")claude $cont --name $q_agent_name --model $q_model --effort $q_effort$claude_sid $mcp_arg$mcp_args $xreview_mcp --settings $(claude_worker_plugin_settings "$settings" "$chrome" "$code_mode")$(launch_dir_args claude "$branch") --append-system-prompt-file $PROTOCOL_DIR/WORKER_PROTOCOL.claude.md --permission-mode auto$(claude_chrome_flag "$chrome") 'Read WORKER_TASK.md and continue it.${push_mandate}${plan_note}${reorient}${grid_note}${protocol_note}'"
+  launch_cmd="GIT_EDITOR=true GIT_SEQUENCE_EDITOR=: $(worker_browser_env "$branch" "$wt_path" "$agent_browser_worker_config")${tmux_env}CREW_WORKER_ID=$q_worker_id CREW_ID=$q_crew_id $(claude_lean_env)$(claude_subagent_effort_env "$effort")claude $cont --name $q_agent_name --model $q_model --effort $q_effort$advisor_arg$claude_sid $mcp_arg$mcp_args $xreview_mcp --settings $(claude_worker_plugin_settings "$settings" "$chrome" "$code_mode")$(launch_dir_args claude "$branch") --append-system-prompt-file $PROTOCOL_DIR/WORKER_PROTOCOL.claude.md --permission-mode auto$(claude_chrome_flag "$chrome") 'Read WORKER_TASK.md and continue it.${push_mandate}${plan_note}${reorient}${grid_note}${protocol_note}'"
 fi
 write_launch_script launch_line "$launch_cmd"
 # dispatch's localModels slot count reads this off the lead pane.
