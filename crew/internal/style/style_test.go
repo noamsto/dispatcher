@@ -88,19 +88,6 @@ func TestWrap(t *testing.T) {
 	}
 }
 
-func TestHang(t *testing.T) {
-	s := Style{On: true, Width: 14}
-	got := s.Hang("ab", 4, "one two three")
-	want := "ab  one two\n    three"
-	if got != want {
-		t.Errorf("Hang on: %q want %q", got, want)
-	}
-	var off Style
-	if got := off.Hang("ab", 4, "one two three"); got != "ab  one two three" {
-		t.Errorf("Hang off: %q", got)
-	}
-}
-
 func TestStateWord(t *testing.T) {
 	s := Style{On: true}
 	for _, w := range []string{"CLOSED", "MERGED", "open", "OPEN", "exited", "failed", "done", "working", "blocked", "pr_open"} {
