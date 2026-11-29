@@ -235,7 +235,7 @@ func (it *Item) lastLine() string {
 // plus its gap.
 const valueCol = 2 + len("uncommitted:") + 1
 
-// renderStyled is render with colour, one label column and wrapped values. it
+// renderStyled is render with colour, one label column and wrapped values. It
 // is already sanitized except Diffstat, which keeps its newlines.
 func (it *Item) renderStyled(w io.Writer, st style.Style, prefix, rawDiffstat string) {
 	p := func(s string) { _, _ = io.WriteString(w, s+"\n") }

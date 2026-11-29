@@ -93,8 +93,8 @@ func (s Style) Codename(tmuxColour, text string) string {
 	return s.paint("1;38;5;"+n, text)
 }
 
-// Wrap word-wraps text to width runes; wide (CJK/emoji) characters count as one column. With breakSlash a path may break after
-// '/'. Tokens longer than width are hard-split. width<=0 returns one line.
+// Wrap word-wraps text to width runes; wide (CJK/emoji) characters count as
+// one column. With breakSlash a path may break after '/'. Tokens longer than width are hard-split. width<=0 returns one line.
 func Wrap(text string, width int, breakSlash bool) []string {
 	if width <= 0 {
 		return []string{text}
