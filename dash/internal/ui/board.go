@@ -380,6 +380,8 @@ func (v boardView) handleKey(msg tea.KeyMsg) (view, tea.Cmd) {
 		v.moveTo(len(v.items) - 1)
 	case "t":
 		return v.startAction(actJump)
+	case "T":
+		return v.startAction(actTakeover)
 	case "o":
 		return v.startAction(actOpenPR)
 	case "m":
@@ -402,6 +404,7 @@ func (v boardView) Keys() []key.Binding {
 	return []key.Binding{
 		key.NewBinding(key.WithKeys("h", "j", "k", "l", "left", "down", "up", "right"), key.WithHelp("hjkl", "move")),
 		key.NewBinding(key.WithKeys("t"), key.WithHelp("t", "jump")),
+		key.NewBinding(key.WithKeys("T"), key.WithHelp("T", "take over")),
 		key.NewBinding(key.WithKeys("o"), key.WithHelp("o", "open PR")),
 		key.NewBinding(key.WithKeys("m"), key.WithHelp("m", "reply")),
 		key.NewBinding(key.WithKeys("n"), key.WithHelp("n", "nudge")),

@@ -261,6 +261,8 @@ func (v mapView) handleKey(msg tea.KeyMsg) (view, tea.Cmd) {
 		return v, cmd
 	case "t":
 		return v.startAction(actJump)
+	case "T":
+		return v.startAction(actTakeover)
 	case "o":
 		return v.startAction(actOpenPR)
 	case "m":
@@ -596,6 +598,7 @@ func (v mapView) Keys() []key.Binding {
 	keys := []key.Binding{
 		key.NewBinding(key.WithKeys("left", "right", "h", "l"), key.WithHelp(selectHelp, "select")),
 		key.NewBinding(key.WithKeys("t"), key.WithHelp("t", "jump")),
+		key.NewBinding(key.WithKeys("T"), key.WithHelp("T", "take over")),
 		key.NewBinding(key.WithKeys("o"), key.WithHelp("o", "open PR")),
 		key.NewBinding(key.WithKeys("m"), key.WithHelp("m", "reply")),
 		key.NewBinding(key.WithKeys("n"), key.WithHelp("n", "nudge")),

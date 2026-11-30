@@ -93,6 +93,7 @@ const (
 	modeNormal liveMode = iota
 	modeReply
 	modeConfirmNudge
+	modeConfirmTakeover
 )
 
 type liveView struct {
@@ -290,6 +291,8 @@ func (v liveView) handleKey(msg tea.KeyMsg) (view, tea.Cmd) {
 		v.moveTo(len(v.rows) - 1)
 	case "t":
 		return v.startAction(actJump)
+	case "T":
+		return v.startAction(actTakeover)
 	case "o":
 		return v.startAction(actOpenPR)
 	case "m":
@@ -356,6 +359,7 @@ func (v liveView) Keys() []key.Binding {
 		key.NewBinding(key.WithKeys("j", "k"), key.WithHelp("j/k", "move")),
 		key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", "events")),
 		key.NewBinding(key.WithKeys("t"), key.WithHelp("t", "jump")),
+		key.NewBinding(key.WithKeys("T"), key.WithHelp("T", "take over")),
 		key.NewBinding(key.WithKeys("o"), key.WithHelp("o", "open PR")),
 		key.NewBinding(key.WithKeys("m"), key.WithHelp("m", "reply")),
 		key.NewBinding(key.WithKeys("n"), key.WithHelp("n", "nudge")),
