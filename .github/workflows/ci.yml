@@ -161,8 +161,8 @@ jobs:
         run: nix develop -c bats --filter-tags timing tests/secret-read-guard.bats
 
   # The workflow has no `paths` filter, so the mutation check decides for itself:
-  # it runs only when a changed path is one the manifest's file or test_file
-  # column names (or the manifest or the tool itself), because every pin costs a
+  # a pull request mutates only the rows whose file or test_file it changed, while
+  # a push to main and the nightly run sweep every row, because every pin costs a
   # bats run.
   trust-pins:
     runs-on: ubuntu-latest
@@ -248,6 +248,7 @@ jobs:
   # and macOS-only test failures surface first in their rebuilds.
   # Pinned: macos-latest (macOS 26 arm64) has had hosted-runner capacity shortages since 2026-11-02; revisit (https://github.com/orgs/community/discussions/211885).
   build-darwin:
+    if: github.event_name != 'schedule'
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v5

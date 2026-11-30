@@ -99,22 +99,29 @@ affected_ids_rows() {
   printf '%b\n' \
     'A\tlib.sh\tguard a\t1\ttrue\ttests/inner.bats\tf refuses\t"$status" -eq 1' \
     'B\tpeer.sh\tguard b\t1\tthen\ttests/inner.bats\tf refuses\t"$status" -eq 1' \
-    'C\tlib.sh\tguard a\t2\ttrue\ttests/inner.bats\tf refuses\t"$status" -eq 1' \
+    'A\tlib.sh\tguard a\t2\ttrue\ttests/inner.bats\tf refuses\t"$status" -eq 1' \
     >"$REPO/pins.tsv"
 }
 
-@test "trust-mutate: affected-ids prints only the rows whose guarded file changed" {
+@test "trust-mutate: affected-ids prints only the rows whose guarded file changed, each ID once" {
   affected_ids_rows
   affected_ids lib.sh
   [ "$status" -eq 0 ]
-  [ "$output" = $'A\nC' ]
+  [ "$output" = A ]
 }
 
-@test "trust-mutate: affected-ids prints every row whose test file changed" {
+@test "trust-mutate: affected-ids prints every row whose test file changed, each ID once" {
   affected_ids_rows
   affected_ids tests/inner.bats
   [ "$status" -eq 0 ]
-  [ "$output" = $'A\nB\nC' ]
+  [ "$output" = $'A\nB' ]
+}
+
+@test "trust-mutate: affected-ids prints all when the tool changed" {
+  affected_ids_rows
+  affected_ids scripts/trust-mutate.sh
+  [ "$status" -eq 0 ]
+  [ "$output" = all ]
 }
 
 @test "trust-mutate: affected-ids prints all when the manifest changed" {
