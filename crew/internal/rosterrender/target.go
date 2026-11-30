@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"testing"
 	"time"
 
 	"github.com/noamsto/dispatcher/crew/internal/identity"
@@ -27,6 +28,11 @@ var plainEpoch = regexp.MustCompile(`\A[1-9][0-9]{0,11}\z`)
 // started in the same minute, collide only with negligible probability.
 func target(common, crew, rosterDir string, now func() time.Time) string {
 	if rosterDir == "" {
+		// A test that falls back here would publish into the live carousel, so it
+		// fails instead; the test names its directory with CREW_ROSTER_DIR.
+		if testing.Testing() {
+			panic("rosterrender: a test resolved the live carousel " + defaultRosterDir + "; set CREW_ROSTER_DIR")
+		}
 		rosterDir = defaultRosterDir
 	}
 	// `${1%%-*}` is the whole id when it holds no dash, so a bare epoch crew id

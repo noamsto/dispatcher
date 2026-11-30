@@ -93,6 +93,18 @@ func TestTargetNamesEachCrewPerRepo(t *testing.T) {
 	}
 }
 
+// TestTargetNeverFallsBackToTheLiveCarousel is the guard: a test that leaves the
+// carousel directory unset would write into the one the user is watching, so it
+// panics instead of falling back to it.
+func TestTargetNeverFallsBackToTheLiveCarousel(t *testing.T) {
+	defer func() {
+		if recover() == nil {
+			t.Error("target fell back to the live carousel directory under test")
+		}
+	}()
+	target("/w/repo/.git", "c1", "", time.Now)
+}
+
 // hex is the diagram name's 16-bit checksum, spelled the way the arm spelled it:
 // `%04x` of `cksum % 65536`.
 func hex(s string) string {

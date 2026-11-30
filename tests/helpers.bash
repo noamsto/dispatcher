@@ -12,6 +12,10 @@ export CREW_REGISTRY_ALLOW_TMP=1
 # Tests that exercise the sweep opt in explicitly.
 export CREW_RATE_AUTOSWEEP=0
 
+# A real `crew roster-render` publishes its diagram into this directory; without
+# it, the run lands in the carousel the owner is watching.
+export CREW_ROSTER_DIR="$BATS_TEST_TMPDIR/carousel"
+
 # The crew under test — exported, as the two above it are, because it is what
 # every bats file reads. CREW is the entrypoint the suite built (tests/
 # setup_suite.bash compiles it), so run it directly: `bash "$CREW"` would hand a

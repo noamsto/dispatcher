@@ -43,6 +43,15 @@ func (o Options) daemon(ctx context.Context, paths bus.Paths, cdir string, c cal
 	// The owner check is the lock package's: a renderer whose crew dir was
 	// deleted and re-created does not remove the new owner's record.
 	defer lock.Release(ld)
+	// Deferred after the lock release, so it runs first: the diagram leaves the
+	// carousel with the crew it showed. A deregistered crew has no lock left at all,
+	// and only a different renderer's pid means the diagram is someone else's now.
+	diagram := target(paths.Common, c.crew, o.RosterDir, o.Clock.Now)
+	defer func() {
+		if h := lock.Holder(ld); h == owner || h == "" {
+			retire(diagram)
+		}
+	}()
 
 	// The arm's `trap 'exit 0' INT TERM`, armed only now so a refused start stays a
 	// silent no-op rather than a signal-driven exit.
@@ -155,6 +164,15 @@ func (o Options) hop(running string, idleSince bool, daemonArgs []string) error 
 	}
 	return o.Probes.Exec(want, append([]string{want, "roster-render"}, daemonArgs...),
 		envFor(o.StartPath, want))
+}
+
+// retire removes the diagram a renderer drew once it exits, so the carousel does not
+// keep a roster for a crew nothing renders any more. Only a regular file goes: a
+// symlink planted at the name is not this renderer's to delete.
+func retire(diagram string) {
+	if st, err := os.Lstat(diagram); err == nil && st.Mode().IsRegular() {
+		_ = os.Remove(diagram)
+	}
 }
 
 // selfBuild is the build this process was started as: the script path the
