@@ -1806,13 +1806,13 @@ recorded_worker_repo() {
     want=$(jq -r .want <<<"$row")
     reason=$(jq -r .reason <<<"$row")
     cmd=$(jq -r .input.command <<<"$row")
-    cmd=${cmd//\{wt\}/$WT}
-    cmd=${cmd//\{art\}/$CREW/artifacts/$BRANCH}
-    cmd=${cmd//\{grant\}/$GRANT}
-    cmd=${cmd//\{ro\}/$RO}
+    cmd=${cmd//\{wt\}/"$WT"}
+    cmd=${cmd//\{art\}/"$CREW/artifacts/$BRANCH"}
+    cmd=${cmd//\{grant\}/"$GRANT"}
+    cmd=${cmd//\{ro\}/"$RO"}
     cp "$BATS_TEST_TMPDIR/sub.orig" "$SUB_LOG"
     rm -f "$TMUX_LOG" "$TMUX_LOG.captures"
-    try "$cmd"
+    try "$cmd" </dev/null
     case $want in
     allow_once) { [ "$status" -eq 0 ] && [ "$output" = allow-once ]; } || {
       echo "row $id: status=$status output=$output" >&2
@@ -1829,5 +1829,6 @@ recorded_worker_repo() {
     esac
     n=$((n + 1))
   done <"$rows"
-  [ "$n" -ge 20 ]
+  [ "$n" -gt 0 ]
+  [ "$n" -eq "$(jq '[.[] | select(.tags | index("grammar"))] | length' "$cases")" ]
 }

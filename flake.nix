@@ -194,7 +194,9 @@
           crew = let
             # gnused, findutils, curl, betterleaks: the public-leak guard
             # `crew retro --sweep` runs on issue text; betterleaks is what scans for
-            # secrets, so dropping it silently weakens the guard.
+            # secrets, so dropping it silently weakens the guard. gawk, jq: the secret-read
+            # and tmux-server guards `crew sup run` runs; a missing one makes every
+            # guarded call deny.
             runtimeInputs = (with pkgs; [git jq coreutils gnugrep tmux gtrash procps resvg gnused findutils curl betterleaks gawk]) ++ [pr-watch dispatch-config crew-dash refresh-budget];
           in
             pkgs.runCommand "crew" {nativeBuildInputs = [pkgs.makeWrapper];} ''
@@ -491,7 +493,7 @@
           };
 
           # The gate's tests import typebox at runtime, so node_modules is pi's,
-          # assembled as the typecheck does.
+          # symlinked rather than copied.
           sup-gate-behaviour = let
             pi = inputs.nixpkgs-pi.legacyPackages.${system}.pi-coding-agent;
             root = "${pi}/lib/node_modules/pi-monorepo";
@@ -501,7 +503,7 @@
                 nativeBuildInputs = [pkgs.nodejs pkgs.gnugrep];
               } ''
                 work=$(mktemp -d)
-                cp -r ${root}/node_modules "$work/node_modules"
+                ln -s ${root}/node_modules "$work/node_modules"
                 cp ${./adapters/pi/extensions/sup-gate}/*.ts "$work/"
                 printf '{"type":"module"}\n' >"$work/package.json"
                 cd "$work"
