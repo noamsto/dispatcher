@@ -16,14 +16,24 @@ const (
 	// dash one period.
 	flowGap = 12
 
-	rowStroke      = 2.2
-	edgeStroke     = 1.6
-	glowBase       = 0.85
-	glowPeak       = 0.15
-	flowDur        = "0.9s"
-	pulseDur       = "3s"
+	// heldGap is the dash period of waitingEdgeDsh ("5 4"), so the held-edge
+	// crawl loops seamlessly.
+	heldGap = 9
+
+	rowStroke    = 2.2
+	edgeStroke   = 1.6
+	glowBase     = 0.85
+	glowPeak     = 0.15
+	flowDur      = "0.9s"
+	blockedDur   = "1.8s"
+	blockedMinOp = 0.35
+	// The crawl period must divide with the 0.9s flow and 1.8s blocked/glow periods within
+	// smil.go's maxLoopMS cap or the sampler freezes it in the Map frames; 3.6s is the
+	// smallest such period near 3s (LCM 3600).
+	heldDur        = "3.6s"
+	flashDur       = "0.5s"
+	flashExtraPen  = 2.0
 	glowDur        = "1.8s"
-	pulseExtraPen  = 2.0
 	hdrPad         = 30.0
 	waitingDash    = ` stroke-dasharray="6 4"`
 	waitingEdgeDsh = ` stroke-dasharray="5 4"`
@@ -66,7 +76,11 @@ func renderTreeSVG(t tree, g treeGeom, hdr headerInfo, sel selection) string {
 }
 
 func smil(attr, values, dur string) string {
-	return fmt.Sprintf(`<animate attributeName="%s" values="%s" dur="%s" repeatCount="indefinite"/>`, attr, values, dur)
+	return smilRepeat(attr, values, dur, "indefinite")
+}
+
+func smilRepeat(attr, values, dur, repeat string) string {
+	return fmt.Sprintf(`<animate attributeName="%s" values="%s" dur="%s" repeatCount="%s"/>`, attr, values, dur, repeat)
 }
 
 // element writes a self-closing element, or one holding its animations.
@@ -119,10 +133,12 @@ func writeEdge(s *strings.Builder, e edgeGeom, g treeGeom) {
 	case edgeDrop:
 		if e.wait >= 0 {
 			stroke := colDim
+			var anims []string
 			if g.waits[e.wait].w.kind == kindHold {
 				stroke = colHolds
+				anims = append(anims, smil("stroke-dashoffset", "0;-"+strconv.Itoa(heldGap), heldDur))
 			}
-			element(s, "path", pathAttrs(e.d, stroke, edgeStroke, waitingEdgeDsh))
+			element(s, "path", pathAttrs(e.d, stroke, edgeStroke, waitingEdgeDsh), anims...)
 			return
 		}
 		n := g.cards[e.card].n
@@ -185,7 +201,10 @@ func writeWorker(s *strings.Builder, idx int, c treeCardGeom, selected bool) {
 	}
 	var anims []string
 	if c.n.pulse {
-		anims = append(anims, smil("stroke-width", fmt.Sprintf("%s;%s;%s", fmtNum(pen), fmtNum(pen+pulseExtraPen), fmtNum(pen)), pulseDur))
+		anims = append(anims, smil("stroke-opacity", fmt.Sprintf("1;%s;1", fmtNum(blockedMinOp)), blockedDur))
+	}
+	if c.n.flash {
+		anims = append(anims, smilRepeat("stroke-width", fmt.Sprintf("%s;%s;%s", fmtNum(pen), fmtNum(pen+flashExtraPen), fmtNum(pen)), flashDur, "3"))
 	}
 	element(s, "rect", rectAttrs(r, 9, colFill, col, pen, dash), anims...)
 	ring := func(out, pen float64, stroke, extra string, anims ...string) {

@@ -94,7 +94,7 @@ func TestAnimationKinds(t *testing.T) {
 	tr, lg := buildFixture(ps, nil, nil)
 	svg, _, _ := drawTree(tr, lg, selection{})
 	got := animates(t, svg)
-	want := map[string]int{"stroke-dashoffset": 3, "stroke-width": 2, "opacity": 2}
+	want := map[string]int{"stroke-dashoffset": 3, "stroke-opacity": 2, "stroke-width": 3, "opacity": 2}
 	if fmt.Sprint(got) != fmt.Sprint(want) {
 		t.Errorf("animations = %v, want %v", got, want)
 	}
@@ -105,7 +105,7 @@ func TestAnimationKinds(t *testing.T) {
 		}
 	}
 	decodeSVG(t, svg).walk(func(n xnode) {
-		if n.XMLName.Local == "animate" && !slices.Contains([]string{"opacity", "stroke-dashoffset", "stroke-width", "stroke", "fill", "transform"}, n.attr("attributeName")) {
+		if n.XMLName.Local == "animate" && !slices.Contains([]string{"opacity", "stroke-dashoffset", "stroke-opacity", "stroke-width", "stroke", "fill", "transform"}, n.attr("attributeName")) {
 			t.Errorf("animate of %q", n.attr("attributeName"))
 		}
 	})
@@ -176,7 +176,7 @@ func TestAnimationCapsNewestFirst(t *testing.T) {
 	tr, lg = buildFixture(append(pulsing, glowing...), nil, nil)
 	svg, _, _ = drawTree(tr, lg, selection{})
 	got := animates(t, svg)
-	if got["stroke-width"] != maxAnimated || got["opacity"] != maxAnimated {
+	if got["stroke-opacity"] != maxAnimated || got["opacity"] != maxAnimated {
 		t.Errorf("animations = %v, want %d pulses and %d glows", got, maxAnimated, maxAnimated)
 	}
 }
@@ -412,5 +412,100 @@ func TestQueuedTasksNameTheirRepoInReposMode(t *testing.T) {
 	treeSVG, _, _ := f.renderAs(modeTree, selection{})
 	if strings.Contains(treeSVG, escText(tr.waiting[len(tr.waiting)-1].repoLabel+" · waiting")) {
 		t.Error("tree mode prefixes the repo on a single-repo crew")
+	}
+}
+
+func TestBlockedCardBreathes(t *testing.T) {
+	tr, lg := buildFixture([]planet{crewWorker("feat/1-b", "b", "blocked", agoMs(1000))}, nil, nil)
+	svg, _, _ := drawTree(tr, lg, selection{})
+	_, card := cardWith(t, svg, "#1")
+	var breath xnode
+	card.walk(func(n xnode) {
+		if n.XMLName.Local == "animate" && n.attr("attributeName") == "stroke-opacity" {
+			breath = n
+		}
+	})
+	if breath.attr("dur") != "1.8s" || breath.attr("repeatCount") != "indefinite" {
+		t.Errorf("blocked breath = dur %q repeat %q, want 1.8s indefinite", breath.attr("dur"), breath.attr("repeatCount"))
+	}
+	if card.animates("stroke-width") != 0 {
+		t.Error("a blocked card still pulses its stroke width")
+	}
+}
+
+func TestHeldEdgeCrawlsAndQueuedDoesNot(t *testing.T) {
+	ps := []planet{worker("feat/1-a", "working")}
+	hold := []queuedHold{{id: "h0", label: "100", engine: "claude", window: "7d"}}
+	queued := []queuedTask{{id: "q0", label: "200", repo: "r", after: []string{"1"}}}
+	for _, tc := range []struct {
+		name  string
+		holds []queuedHold
+		tasks []queuedTask
+		want  int
+	}{
+		{"held", hold, nil, 1},
+		{"queued", nil, queued, 0},
+	} {
+		tr, lg := buildFixture(ps, tc.holds, tc.tasks)
+		svg, _, _ := drawTree(tr, lg, selection{})
+		got, dashed := 0, 0
+		decodeSVG(t, svg).walk(func(n xnode) {
+			if n.XMLName.Local == "path" && strings.Contains(n.attr("stroke-dasharray"), "5 4") {
+				dashed++
+				got += n.animates("stroke-dashoffset")
+				n.walk(func(c xnode) {
+					if c.XMLName.Local == "animate" && c.attr("dur") != "3.6s" {
+						t.Errorf("%s: held crawl dur %q, want 3.6s", tc.name, c.attr("dur"))
+					}
+				})
+			}
+		})
+		if dashed == 0 {
+			t.Errorf("%s: no dashed edge drawn", tc.name)
+		}
+		if got != tc.want {
+			t.Errorf("%s: %d crawling edges, want %d", tc.name, got, tc.want)
+		}
+	}
+}
+
+func TestHeldCrawlStaysLiveWithFlow(t *testing.T) {
+	ps := []planet{worker("feat/1-a", "working")}
+	hold := []queuedHold{{id: "h0", label: "100", engine: "claude", window: "7d"}}
+	tr, lg := buildFixture(ps, hold, nil)
+	svg, _, _ := drawTree(tr, lg, selection{})
+	if !strings.Contains(svg, `id="flow-`) {
+		t.Error("the working card draws no flow edge")
+	}
+	if got := smilPeriodMS(svg); got != 3600 {
+		t.Errorf("smilPeriodMS = %d, want 3600", got)
+	}
+}
+
+func TestFreshStateFlash(t *testing.T) {
+	for _, tc := range []struct {
+		name, state string
+		age         float64
+		want        int
+	}{
+		{"pr_open fresh", "pr_open", 30, 1},
+		{"failed fresh", "failed", 30, 1},
+		{"pr_open old", "pr_open", 90, 0},
+		{"failed old", "failed", 90, 0},
+		{"exited fresh", "exited", 30, 0},
+		{"working fresh", "working", 30, 0},
+	} {
+		tr, lg := buildFixture([]planet{crewWorker("feat/1-a", "a", tc.state, agoMs(tc.age))}, nil, nil)
+		svg, _, _ := drawTree(tr, lg, selection{})
+		_, card := cardWith(t, svg, "#1")
+		got := 0
+		card.walk(func(n xnode) {
+			if n.XMLName.Local == "animate" && n.attr("attributeName") == "stroke-width" && n.attr("repeatCount") == "3" {
+				got++
+			}
+		})
+		if got != tc.want {
+			t.Errorf("%s: %d flashes, want %d", tc.name, got, tc.want)
+		}
 	}
 }

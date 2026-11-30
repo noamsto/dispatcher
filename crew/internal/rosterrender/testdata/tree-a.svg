@@ -17,7 +17,7 @@
 <text x="800" y="131" font-size="11" fill="#a6adc8" text-anchor="middle">3 workers · 0 waiting</text>
 <g id="card-0">
 <rect x="40" y="200" width="230" height="90" rx="9" fill="#313244" stroke="#f38ba8" stroke-width="1.75">
-<animate attributeName="stroke-width" values="1.75;3.75;1.75" dur="3s" repeatCount="indefinite"/>
+<animate attributeName="stroke-opacity" values="1;0.35;1" dur="1.8s" repeatCount="indefinite"/>
 </rect>
 <rect x="37" y="197" width="236" height="96" rx="12" fill="none" stroke="#cba6f7" stroke-width="1.5" stroke-dasharray="1.5 3"/>
 <text x="258" y="223" font-size="11" fill="#f38ba8" text-anchor="end">blocked</text>
