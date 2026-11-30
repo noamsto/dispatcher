@@ -126,3 +126,4 @@ SP10	crew/internal/sup/policy/protect.go	[]string{".claude", ".mcp.json"	1	[]str
 SP11	crew/internal/sup/policy/decide.go	if !t.OK {	2	if false {	crew/internal/sup/policy/decide_test.go	^TestDecideOrder$	want escalate containing "unresolvable"
 SP12	crew/internal/sup/policy/decide.go	if done {	2	if false && done {	crew/internal/sup/policy/decide_test.go	^TestRecheckLinkSwap$	want protected
 SP13	crew/internal/sup/policy/adddir.go	shUnder(p, c) || shUnder(c, p)	1	false && shUnder(p, c) || false && shUnder(c, p)	crew/internal/sup/policy/adddir_test.go	^TestAddDirOK$	inside crew dir: AddDirOK(
+HL10	crew/internal/supctl/stamp.go	if parent, ok := t.Parent(sj.PID); !ok || parent != panePID {	1	if parent, ok := t.Parent(sj.PID); !ok || false && parent != panePID {	crew/internal/supctl/stamp_test.go	^TestLiveStamp$	LiveStamp(
