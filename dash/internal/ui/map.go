@@ -544,12 +544,6 @@ func (v *mapView) accept(msg mapRenderedMsg) tea.Cmd {
 		// Re-render so the renderer rings only this repo's planet.
 		v.sel = v.geom.Planets[i].Key()
 		v.pending = true
-	case i >= 0 && v.offscreen(v.geom.Planets[i]):
-		// Only when the view can move toward it: a clamped centre would
-		// otherwise re-render forever.
-		before := v.vp
-		v.vp.CenterOn(v.geom.Planets[i].FX, v.geom.Planets[i].FY)
-		v.pending = v.vp != before
 	}
 	if v.paint {
 		v.paint = false

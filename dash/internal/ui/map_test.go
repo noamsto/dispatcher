@@ -1517,6 +1517,55 @@ func TestMapOffscreenSelectionRecentresTheView(t *testing.T) {
 	}
 }
 
+func TestMapAcceptDoesNotRecentreAfterTheUserPannedAway(t *testing.T) {
+	g := loadMapGeometry(t)
+	away := withView(g, zoomView(2, 0.5, 0.5))
+	away.Planets = slices.Clone(g.Planets)
+	for i := range away.Planets {
+		away.Planets[i].CX = -100
+	}
+	r, m := zoomedRig(t, away)
+	panned := away
+	panned.View = zoomView(2, 0.625, 0.5)
+	r.respondArgv(mapBaseArgv+" --zoom 2 --center 0.6250,0.5000", panned)
+	n := renders(r.fake)
+
+	m = r.press(m, keyRune('L'))
+
+	if got := renders(r.fake) - n; got != 1 {
+		t.Fatalf("%d renders after a pan, want one with no recentre", got)
+	}
+	if got := lastRender(r.fake); !strings.HasSuffix(got, "--center 0.6250,0.5000") {
+		t.Fatalf("pan rendered %q", got)
+	}
+	if mv := m.views[mapTab].(mapView); mv.pending || mv.vp.FX != 0.625 {
+		t.Fatalf("view snapped back: pending=%v fx=%v", mv.pending, mv.vp.FX)
+	}
+}
+
+func TestMapOffscreenSelectionDuringInFlightRenderFollowsUp(t *testing.T) {
+	g := loadMapGeometry(t)
+	away := withView(g, zoomView(2, 0.5, 0.5))
+	away.Planets = slices.Clone(g.Planets)
+	away.Planets[2].CX, away.Planets[2].FX, away.Planets[2].FY = -100, 0.9, 0.2
+	r, m := zoomedRig(t, away)
+	r.respondArgv(mapBaseArgv+" --zoom 2 --center 0.6250,0.5000", away)
+	coral := "crew roster-render --map --crew c1 --px 1000x500 --out " + mapOut + " --select feat/102-coral --zoom 2 --center 0.7500,0.2500"
+	r.respondArgv(coral, withView(g, zoomView(2, 0.75, 0.25)))
+
+	m, held := deferred(t, m, keyRune('L'))
+	nm, cmd := m.Update(keyRune('l'))
+	if cmd != nil {
+		t.Fatalf("selection started a render while one was in flight")
+	}
+	nm, cmd = nm.Update(held)
+	r.run(nm.(Model), cmd)
+
+	if got := lastRender(r.fake); got != coral {
+		t.Fatalf("follow-up rendered %q, want %q", got, coral)
+	}
+}
+
 func TestMapWheelIgnoredOutsideTheImage(t *testing.T) {
 	r := newMapRig(t, false, true)
 	m := r.open()
