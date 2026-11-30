@@ -57,9 +57,19 @@ var (
 // <sock> <chan> <lockfile> <flock> <crew> <crew-id> <worker> <branch> <token> -- <tui argv...>.
 const takeoverWrapper = `sock=$1 chan=$2 lockfile=$3 flock=$4 crew=$5 crewid=$6 worker=$7 branch=$8 token=$9
 shift 10
-rc=0
+rc=
 # shellcheck disable=SC2329 # run by the EXIT trap
 handback() {
+	trap '' HUP TERM
+	if [ -z "$rc" ]; then
+		# A killed window runs this trap on SIGHUP while flock and the TUI still
+		# hold session.lock; the kernel hangs them up only after this shell
+		# exits. Hang up the pane's process group now and wait for the lock
+		# before resuming.
+		kill -HUP 0
+		"$flock" -w 10 "$lockfile" true
+		rc=129
+	fi
 	failed=0
 	if [ "$rc" -eq 75 ]; then
 		echo "could not take session.lock; worker stays paused"
@@ -78,7 +88,7 @@ handback() {
 }
 trap handback EXIT
 unset CLAUDECODE CLAUDE_CODE_CHILD_SESSION CLAUDE_CODE_ENTRYPOINT CLAUDE_CODE_SESSION_ID CLAUDE_CODE_EXECPATH CLAUDE_CODE_SUBAGENT_EFFORT CLAUDE_CODE_SSE_PORT CREW_WORKER_ID CREW_ID CREW_SUP TMUX TMUX_PANE "${!CREW_LEAD_@}"
-"$flock" -o -n -E 75 "$lockfile" "$@" || rc=$?
+if "$flock" -o -n -E 75 "$lockfile" "$@"; then rc=0; else rc=$?; fi
 exit "$rc"
 `
 
