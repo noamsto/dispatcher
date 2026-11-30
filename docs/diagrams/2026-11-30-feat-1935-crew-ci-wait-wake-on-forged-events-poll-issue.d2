@@ -1,0 +1,16 @@
+direction: right
+agent: worker / dispatcher session
+docs: "finish-prs.md, autopilot.md" {
+  note: "tell agents to run\n`gh pr checks` + sleep loops"
+}
+merge: "crew merge\n(refuses while checks run)"
+retry: "hand-rolled retry loop"
+gh: GitHub API {style.stroke-dash: 3}
+limit: "secondary rate limit\n(many sessions, one account)" {style.stroke: red}
+agent -> docs.note: follows
+docs.note -> gh: "poll every ~2 min"
+agent -> merge
+merge -> retry: "retry when they finish"
+retry -> gh: polls
+gh -> limit: trips
+forged: "forged (cache + watch events)\nunused for CI waits" {style.stroke-dash: 3}

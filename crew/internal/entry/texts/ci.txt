@@ -1,0 +1,28 @@
+usage: crew ci wait <N> [--repo owner/name] [--timeout D] [--interval D]
+                    [--head SHA] [--ignore NAME]...
+
+Block until PR <N>'s checks are all green, one fails, or the timeout passes.
+A forged watch stream (when forged is on PATH) wakes it early; every wake
+re-reads the PR, and the slow poll is the backstop when forged is absent.
+
+  <N>         Pull request number
+  --repo      owner/name; defaults to the origin remote
+  --timeout   Give up after D, a Go duration (default 30m)
+  --interval  Backstop poll period, a Go duration (default 5m)
+  --head      Treat checks as pending until the PR head is this commit; pass
+              the SHA just pushed so a previous commit's green is not taken
+
+  --ignore    Skip the check with this exact name (neither pending nor
+              failed); repeatable
+
+The check rollup cannot tell required checks apart, so every check counts.
+A PR with zero checks, or none left after --ignore, never goes green: it ends in exit 3.
+
+Exit codes:
+  0  every check finished and passed (success, neutral or skipped)
+  1  a check failed (returned at once), the PR is closed or merged, bad
+     usage, the first read of the PR failed, or the wait timed out with the
+     latest read failed (checks unknown; each failed read is on stderr)
+  3  timed out with checks still pending (or none)
+
+  crew ci wait 123 --head "$(git rev-parse HEAD)"

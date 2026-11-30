@@ -20,6 +20,7 @@ Watching:
   stall-watch     Per-pane liveness watchdog, spawned per worker
   role-watch      Type lead assignments into a role pane when it is idle
   pr-watch        Park until a PR changes, then post the event
+  ci              Wait for a PR's CI checks to pass, fail or time out
   nudge           Type a wake-up line into an idle lead's input box
 
 Roster and reporting:

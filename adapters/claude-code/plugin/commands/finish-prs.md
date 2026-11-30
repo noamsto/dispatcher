@@ -169,7 +169,7 @@ Repeat until exit conditions (below) are met. Cap at **20 iterations**.
 
 ### A. CI failures
 
-`gh pr checks <N> --repo <OWNER/REPO>`
+Read the failures once with `gh pr checks <N> --repo <OWNER/REPO>` (waiting is step C's `crew ci wait`).
 
 - **Ignore "Apps Sanity Gate"** (flaky) for `factify-inc/mono`.
 - For every other failing check:
@@ -201,14 +201,14 @@ For each comment, decide:
 
 ### C. Push & re-check
 
-After commits, push and wait for CI:
+After commits, push and wait for CI on the new head (blocks until checks finish; exit 0 green; 1 a check failed, the PR is closed/merged, or the call errored (read the stderr line); 3 timed out or the PR has no checks). On exit 3 run `crew ci wait` once more; a second exit 3, or a PR with no checks, goes in the report as blocked. For a check this command says to ignore (below), add `--ignore "<check name>"`:
 
 ```bash
 git push
-# Wait for fresh runs to start
-sleep 30
-gh pr checks <N> --repo <OWNER/REPO>
+crew ci wait <N> --repo <OWNER/REPO> --head "$(git rev-parse HEAD)" # --ignore "<check name>" skips a known-flaky check
 ```
+
+Then read checks and comments once to act on any failure.
 
 ## Defer Rule — when in doubt
 
