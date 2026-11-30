@@ -31,7 +31,8 @@ func TestMain(m *testing.M) {
 }
 
 // isolatedState runs the tests with XDG_STATE_HOME at a fresh temp dir, since
-// bus.Locate reads the state root: no CLI test sees ~/.local/state/crew.
+// bus.Locate reads the state root: no CLI test sees ~/.local/state/crew. The same
+// goes for CREW_ROSTER_DIR, so no roster-render publishes into the live carousel.
 type isolatedState struct{ m repostest.Runner }
 
 func (s isolatedState) Run() int {
@@ -41,7 +42,17 @@ func (s isolatedState) Run() int {
 		return 1
 	}
 	defer func() { _ = os.RemoveAll(dir) }()
+	carousel, err := os.MkdirTemp("", "crew-carousel-")
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	defer func() { _ = os.RemoveAll(carousel) }()
 	if err := os.Setenv("XDG_STATE_HOME", dir); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	if err := os.Setenv("CREW_ROSTER_DIR", carousel); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return 1
 	}

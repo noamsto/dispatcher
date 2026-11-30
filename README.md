@@ -326,7 +326,7 @@ four `DISPATCHER_PROTOCOL_DIR`, `DISPATCHER_REVIEWERS_DIR`,
 installs the Codex plugin and writes the Cursor rule, commands, skills and
 rosters when those engines are included in `engines`. The settings above
 (`profile`, `engines`, `grantRoots`, `fleetBudget`, `fleetBackfillAfter`, `fleetHeadTimeout`, `overseer`, `repoTrackers`, `orgTrackers`,
-`openrouter`, `anthropicCredits`, `localModels`, `laneProfiles`, `hosts`, `workerDeniedMcpServers`, `dispatcherChrome`, `dispatcherMcp`, `mcpServers`) are not exported as `DISPATCH_*`: they go into a locked settings
+`openrouter`, `anthropicCredits`, `localModels`, `laneProfiles`, `hosts`, `workerDeniedMcpServers`, `dispatcherChrome`, `dispatcherMcp`, `mcpServers`, `superAgent`) are not exported as `DISPATCH_*`: they go into a locked settings
 file baked into `dispatch-config` and every CLI that resolves through it
 (`dispatch`, `dispatch-resume`, `dispatcher`, `refresh-budget`), so no
 locked-layer path is exported to go stale. `userSettings` symlinks
@@ -401,6 +401,10 @@ stays denied for every launch). Every other claude worker launch passes
 `--chrome` to the claude `dispatcher` launch; off, no flag is passed and the
 lean profile below denies `mcp__claude-in-chrome__*`, even where Claude's own
 default would enable it.
+
+`programs.dispatcher.superAgent.{remoteControl,homeHost,sessionName}` pin the
+matching `superAgent` keys in the locked layer; unset, they are not written (see
+`dispatcher --super` below).
 
 ### Lean claude dispatcher
 
@@ -900,6 +904,7 @@ dispatcher "fix the flaky test"  # …with a first task
 dispatcher --new                 # …minting a second crew on purpose
 dispatcher --fresh --note <file> # …handing this crew off to a fresh session
 dispatcher --overseer            # …the one-per-host overseer, from the folder holding your repos
+dispatcher --super               # …the one super agent, from the folder holding your repos
 overseer                         # …resolve the repos root and run dispatcher --overseer
 ```
 
@@ -912,6 +917,22 @@ live overseer switches to its pane. `dispatch` refuses to run under
 `overseer.root`, `overseer.autoRelaunch`, `overseer.autoStart` and
 `overseer.acceptTrust` (each default false) and `overseer.digestEvery`
 (seconds, default 14400).
+
+`dispatcher --super` (claude and pi) refuses inside a git repo, `$HOME` or an
+ancestor of it, with `--overseer`/`--spawn`/`--relaunch`, on codex or cursor, off
+layout 2, on a host other than `superAgent.homeHost`, and when `CREW_SUPER` and
+`CREW_OVERSEER` would both be set (`dispatch` refuses that too). It runs a layout-2
+crew spanning the repos below the launch folder, exports `CREW_SUPER=<host>`,
+stamps its pane `@crew_role super`, pre-trusts the launch folder (so every repo
+later cloned under it is trusted too), and appends `SUPER_AGENT` after the
+dispatcher protocol. Remote Control: with `superAgent.remoteControl` on, the
+claude launch passes `--remote-control "<sessionName>"` (default `super · <host>`)
+and writes `remote-control.on` in the crew dir; every `--fresh` relaunch re-passes
+it while that marker exists, and the session writes or removes the marker only at
+the owner's word. A launch without `--fresh` resets the marker to the setting:
+written when it is on (claude), removed otherwise. Settings:
+`superAgent.remoteControl` (default false), `superAgent.homeHost` and
+`superAgent.sessionName` (at most 80 characters, not starting with `-`).
 
 The `overseer` command resolves the repos root as the `overseer.root` setting,
 else the first entry of `$CREW_SWEEP_ROOTS`, else `$HOME`; it errors with exit 2

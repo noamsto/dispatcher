@@ -518,13 +518,18 @@ func peerKey(row map[string]any) string {
 // the dispatcher-liveness precondition of the parked mapping in probeLane.
 func collectCrew(ctx context.Context, r Runner, cfg Config, id string, loc *DispatcherLoc, crewsDir string) (RosterCrew, []map[string]any) {
 	var holds []map[string]any
-	var hErr *string
+	var hErr, qErr *string
+	var queued []QueuedTask
 	var lane *LaneStatus
 	var wg sync.WaitGroup
-	wg.Add(1)
+	wg.Add(2)
 	go func() {
 		defer wg.Done()
 		holds, hErr = fetchRosterList(ctx, r, cfg, crewArgs(cfg, "hold", "list", "--crew", id, "--json"))
+	}()
+	go func() {
+		defer wg.Done()
+		queued, qErr = fetchQueued(ctx, r, cfg, id)
 	}()
 	if loc.Where == "here" {
 		wg.Add(1)
@@ -551,7 +556,10 @@ func collectCrew(ctx context.Context, r Runner, cfg Config, id string, loc *Disp
 	if holds == nil {
 		holds = []map[string]any{}
 	}
-	return RosterCrew{ID: id, Workers: workers, Holds: holds, WorkersError: wErr, HoldsError: hErr, Lane: lane, Dispatcher: loc}, peers
+	if queued == nil {
+		queued = []QueuedTask{}
+	}
+	return RosterCrew{ID: id, Workers: workers, Holds: holds, WorkersError: wErr, HoldsError: hErr, Queued: queued, QueuedError: qErr, Lane: lane, Dispatcher: loc}, peers
 }
 
 // probeLane reads `crew stream --crew <id> --status`. The command exits 2 for
@@ -586,6 +594,22 @@ func fetchRosterList(ctx context.Context, r Runner, cfg Config, args []string) (
 		return nil, &msg
 	}
 	var parsed []map[string]any
+	if err := json.Unmarshal(out, &parsed); err != nil {
+		msg := err.Error()
+		return nil, &msg
+	}
+	return parsed, nil
+}
+
+// fetchQueued reads one crew's `crew queue list --json`, classified like
+// fetchRosterList.
+func fetchQueued(ctx context.Context, r Runner, cfg Config, id string) ([]QueuedTask, *string) {
+	out, errb, err := r.Run(ctx, cfg.Crew[0], crewArgs(cfg, "queue", "list", "--crew", id, "--json")...)
+	if rc := exitCode(err); rc != 0 {
+		msg := firstLineOrExit(errb, rc)
+		return nil, &msg
+	}
+	var parsed []QueuedTask
 	if err := json.Unmarshal(out, &parsed); err != nil {
 		msg := err.Error()
 		return nil, &msg

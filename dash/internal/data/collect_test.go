@@ -337,6 +337,52 @@ func TestRosterHoldsFailureIsIndependentOfWorkers(t *testing.T) {
 	}
 }
 
+func TestRosterQueuedDecodes(t *testing.T) {
+	r := allOKRunner(t)
+	r.Responses["crew crews"] = FakeResponse{
+		Stdout: []byte("crew_id\tlast_event_s\tfirst_event_s\tworkers\tpid\talive\nc1\t0\t0\t0\t1\tyes\n"),
+	}
+	r.Responses["crew roster c1 --peers"] = FakeResponse{Stdout: []byte("[]")}
+	r.Responses["crew hold list --crew c1 --json"] = FakeResponse{Stdout: []byte("[]")}
+	r.Responses["crew queue list --crew c1 --json"] = FakeResponse{Stdout: []byte(
+		`[{"id":"q-1","task":{"ref":"o/r#12","branch":null,"title":"fix it"},"after":["w1"]}]`)}
+	snap := Collect(context.Background(), r, baseConfig())
+
+	c := snap.Roster.Crews[0]
+	if c.QueuedError != nil {
+		t.Fatalf("QueuedError = %v, want nil", *c.QueuedError)
+	}
+	if len(c.Queued) != 1 {
+		t.Fatalf("Queued len = %d, want 1", len(c.Queued))
+	}
+	q := c.Queued[0]
+	if q.ID != "q-1" || q.Task.Title != "fix it" || q.Task.Ref == nil || *q.Task.Ref != "o/r#12" || len(q.After) != 1 || q.After[0] != "w1" {
+		t.Errorf("Queued[0] = %+v", q)
+	}
+}
+
+func TestRosterQueuedFailureIsIndependent(t *testing.T) {
+	r := allOKRunner(t)
+	r.Responses["crew crews"] = FakeResponse{
+		Stdout: []byte("crew_id\tlast_event_s\tfirst_event_s\tworkers\tpid\talive\nc1\t0\t0\t0\t1\tyes\n"),
+	}
+	r.Responses["crew roster c1 --peers"] = FakeResponse{Stdout: []byte(`[{"name":"w1"}]`)}
+	r.Responses["crew hold list --crew c1 --json"] = FakeResponse{Stdout: []byte(`[{"id":"h1"}]`)}
+	r.Responses["crew queue list --crew c1 --json"] = FakeResponse{Stderr: []byte("queue boom\n"), Err: FakeExitError{Code: 1}}
+	snap := Collect(context.Background(), r, baseConfig())
+
+	c := snap.Roster.Crews[0]
+	if c.QueuedError == nil || *c.QueuedError != "queue boom" {
+		t.Errorf("QueuedError = %v, want \"queue boom\"", c.QueuedError)
+	}
+	if c.Queued == nil || len(c.Queued) != 0 {
+		t.Errorf("Queued = %#v, want empty non-nil", c.Queued)
+	}
+	if len(c.Workers) != 1 || len(c.Holds) != 1 {
+		t.Errorf("Workers/Holds = %d/%d, want 1/1", len(c.Workers), len(c.Holds))
+	}
+}
+
 // TestRatingsWrongShapeSetsError checks that `rate --report --json` exiting
 // 0 with valid-but-wrong-shape JSON (an object instead of the documented
 // array) does not silently render as "no runs swept".
