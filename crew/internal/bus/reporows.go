@@ -84,7 +84,6 @@ func RepoCrewRows(p Paths) (RepoRows, error) {
 	type crewRows struct {
 		id   string
 		rows []Event
-		bs   []string
 	}
 	var crews []crewRows
 	winner := map[string]claim{}
@@ -100,46 +99,59 @@ func RepoCrewRows(p Paths) (RepoRows, error) {
 		if err != nil {
 			return RepoRows{}, fmt.Errorf("crew %s: %w", id, err)
 		}
-		cr := crewRows{id: id}
-		mine := map[string]float64{}
-		for _, ev := range evs {
-			b := rowBranch(ev)
-			if b == "" {
-				continue
-			}
-			obj, _ := ev.Doc.(map[string]any)
-			repo, hasRepo := obj["repo"]
-			if hasRepo && repo != tag {
-				continue
-			}
-			cr.rows = append(cr.rows, ev)
-			cr.bs = append(cr.bs, b)
-			if ev.Kind == KindDispatch && ev.CrewID == id && stringField(obj, "repo") == tag {
-				ts := rowTS(ev)
-				if old, ok := mine[b]; !ok || ts > old {
-					mine[b] = ts
-				}
-			}
-		}
+		rows, mine := CrewRepoRows(evs, id, tag)
 		for b, ts := range mine {
 			if w, ok := winner[b]; !ok || ts > w.ts {
 				winner[b] = claim{id: id, ts: ts}
 			}
 		}
-		crews = append(crews, cr)
+		crews = append(crews, crewRows{id: id, rows: rows})
 	}
 	out := RepoRows{Crews: map[string]string{}}
 	for b, w := range winner {
 		out.Crews[b] = w.id
 	}
 	for _, cr := range crews {
-		for i, ev := range cr.rows {
-			if out.Crews[cr.bs[i]] == cr.id {
+		for _, ev := range cr.rows {
+			if out.Crews[rowBranch(ev)] == cr.id {
 				out.Events = append(out.Events, ev)
 			}
 		}
 	}
 	return out, nil
+}
+
+// CrewRepoRows is the rows of one crew's log that belong to the repo tagged
+// tag and carry a branch this crew dispatched in it, plus those branches with
+// the ts of the crew's newest dispatch row. A row whose repo field names another
+// repo is dropped.
+func CrewRepoRows(evs []Event, id, tag string) (rows []Event, dispatched map[string]float64) {
+	var cand []Event
+	dispatched = map[string]float64{}
+	for _, ev := range evs {
+		b := rowBranch(ev)
+		if b == "" {
+			continue
+		}
+		obj, _ := ev.Doc.(map[string]any)
+		repo, hasRepo := obj["repo"]
+		if hasRepo && repo != tag {
+			continue
+		}
+		cand = append(cand, ev)
+		if ev.Kind == KindDispatch && ev.CrewID == id && stringField(obj, "repo") == tag {
+			ts := rowTS(ev)
+			if old, ok := dispatched[b]; !ok || ts > old {
+				dispatched[b] = ts
+			}
+		}
+	}
+	for _, ev := range cand {
+		if _, ok := dispatched[rowBranch(ev)]; ok {
+			rows = append(rows, ev)
+		}
+	}
+	return rows, dispatched
 }
 
 // ReadRepoRows is the repo log (a missing one reads as none) in file order

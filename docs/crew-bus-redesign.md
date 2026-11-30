@@ -1958,7 +1958,7 @@ Phase 7 depends on the phase-2 resolver rule that classifies `archive/<id>/meta.
 crew's id would fall through to the legacy creators. Tests: `crew adopt`, `crew stream` and `crew status` for an archived id each
 refuse with `crew <id> is archived` and create no legacy `<c>/crew/crews/<id>/`. Tests run against a temp `XDG_STATE_HOME`, and
 `gc` refuses to run when `XDG_STATE_HOME` resolves under a path it did not get from the test. A prune cannot be rolled back; an archive moves back with
-one rename.
+one rename. Shipped as `crew gc`, archive-only: pruning stays off until the owner sets `crewGc.pruneDays` in the dispatcher settings.
 
 **Phase 8, offset cursors and event ids (optional).** Adds a `(gen, off)` cursor file per crew beside the `ts` cursor (3.2, "Offset
 cursor form"). `gen` is the generation marker `epochOf` computes, the sha256 of the log's inode and first line

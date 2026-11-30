@@ -821,6 +821,32 @@ EOF
   done
 }
 
+@test "crewGc defaults to a 7 d grace and no prune; the user layer overrides them" {
+  run --separate-stderr "$CONFIG"
+  [ "$status" -eq 0 ]
+  jq -e '.crewGc == {"graceDays": 7, "pruneDays": 0}' <<<"$output"
+
+  user_settings '{"crewGc":{"graceDays":3,"pruneDays":30}}'
+  run --separate-stderr "$CONFIG"
+  [ "$status" -eq 0 ]
+  jq -e '.crewGc == {"graceDays": 3, "pruneDays": 30}' <<<"$output"
+}
+
+@test "a bad crewGc.graceDays or pruneDays is refused" {
+  for bad in 0 -1 1.5 '"7"'; do
+    user_settings "{\"crewGc\":{\"graceDays\":$bad}}"
+    run --separate-stderr "$CONFIG"
+    [ "$status" -ne 0 ]
+    [[ "$stderr" == *"crewGc.graceDays must be a positive integer (days)"* ]]
+  done
+  for bad in -1 1.5 '"7"'; do
+    user_settings "{\"crewGc\":{\"pruneDays\":$bad}}"
+    run --separate-stderr "$CONFIG"
+    [ "$status" -ne 0 ]
+    [[ "$stderr" == *"crewGc.pruneDays must be a non-negative integer (days)"* ]]
+  done
+}
+
 @test "overseer defaults to no auto relaunch and a 4 h digest; the user layer overrides them" {
   run --separate-stderr "$CONFIG"
   [ "$status" -eq 0 ]

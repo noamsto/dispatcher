@@ -459,6 +459,7 @@
   "fleetBackfillAfter": 1200,
   "fleetHeadTimeout": 900,
   "cleanup": { "auto": true, "autoAfterDays": 14, "archiveDays": 365 },
+  "crewGc": { "graceDays": 7, "pruneDays": 0 },
   "overseer": {
     "autoRelaunch": false,
     "autoStart": false,

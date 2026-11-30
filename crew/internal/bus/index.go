@@ -55,7 +55,7 @@ func IndexAdd(state, repoTag, slug, id string, now time.Time) (bool, error) {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return false, err
 	}
-	release, err := acquireGCLock(state)
+	release, err := AcquireGCLock(state)
 	if err != nil {
 		return false, err
 	}
@@ -131,8 +131,8 @@ func readIndex(path string) []string {
 // holder.
 var gcLockWait = 10 * time.Second
 
-// acquireGCLock takes state/gc.lock.d, polling until gcLockWait runs out.
-func acquireGCLock(state string) (release func(), err error) {
+// AcquireGCLock takes state/gc.lock.d, polling until gcLockWait runs out.
+func AcquireGCLock(state string) (release func(), err error) {
 	lockDir := state + "/gc.lock.d"
 	owner := strconv.Itoa(os.Getpid())
 	deadline := time.Now().Add(gcLockWait)
@@ -153,12 +153,18 @@ func IndexRebuild(state string, slugOf func(common string) string) error {
 	if err := os.MkdirAll(state, 0o755); err != nil {
 		return err
 	}
-	release, err := acquireGCLock(state)
+	release, err := AcquireGCLock(state)
 	if err != nil {
 		return err
 	}
 	defer release()
+	return IndexRebuildLocked(state, slugOf)
+}
 
+// IndexRebuildLocked is IndexRebuild for a caller already holding state/gc.lock.d:
+// lock.Acquire is re-entrant for the same pid, so a nested IndexRebuild would
+// release the caller's lock.
+func IndexRebuildLocked(state string, slugOf func(common string) string) error {
 	repos := map[string]map[string]int64{} // repo → crew → earliest dispatch ts
 	for _, root := range []string{state + "/crews", state + "/archive"} {
 		entries, err := os.ReadDir(root)

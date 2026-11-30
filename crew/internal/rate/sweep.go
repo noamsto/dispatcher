@@ -94,15 +94,6 @@ func runSweep(paths bus.Paths, cwd string, stderr io.Writer, o Options) int {
 	if err == nil && len(events) == 0 && !filekind.IsRegular(paths.Log) {
 		return 0
 	}
-	s := &sweep{
-		paths:  paths,
-		cwd:    cwd,
-		stderr: stderr,
-		o:      o.withDefaults(),
-		pid:    strconv.Itoa(os.Getpid()),
-	}
-	s.store = storePath(s.o.StorePath, s.o.Getenv)
-	s.lockd = filepath.Join(filepath.Dir(s.store), "ratings.lock.d")
 	if err != nil {
 		msg, code := bus.JQFailure(err)
 		log := paths.Log
@@ -118,6 +109,50 @@ func runSweep(paths bus.Paths, cwd string, stderr io.Writer, o Options) int {
 		return code
 	}
 
+	code, ghFailures := sweepEvents(paths, events, cwd, stderr, o.withDefaults())
+	if code != 0 {
+		return code
+	}
+	// stdout stays clean (`--report` renders the store, nothing else) — an
+	// expired token or a GitHub outage is signalled on stderr only.
+	if ghFailures > 0 {
+		say(stderr, "crew: rate: %d gh call(s) failed; those rows kept their stored t2\n", ghFailures)
+	}
+	return 0
+}
+
+// SweepEvents sweeps a supplied event set instead of reading the repo's bus,
+// and treats a failed gh call as an error: a caller about to discard the bus
+// rows must know every run reached the store with its t2 reconciled. cwd is
+// the repo's checkout, where the sweep's git calls run. An empty set is a
+// no-op that leaves the store untouched.
+func SweepEvents(paths bus.Paths, events []bus.Event, cwd string, stderr io.Writer, o Options) error {
+	if len(events) == 0 {
+		return nil
+	}
+	code, ghFailures := sweepEvents(paths, events, cwd, stderr, o.withDefaults())
+	if code != 0 {
+		return fmt.Errorf("sweep exited %d", code)
+	}
+	if ghFailures > 0 {
+		return fmt.Errorf("%d gh call(s) failed", ghFailures)
+	}
+	return nil
+}
+
+// sweepEvents is everything after the bus read: fold, register, the two lock
+// windows and the reconcile between them. o must already carry its defaults.
+func sweepEvents(paths bus.Paths, events []bus.Event, cwd string, stderr io.Writer, o Options) (code, ghFailures int) {
+	s := &sweep{
+		paths:  paths,
+		cwd:    cwd,
+		stderr: stderr,
+		o:      o,
+		pid:    strconv.Itoa(os.Getpid()),
+	}
+	s.store = storePath(s.o.StorePath, s.o.Getenv)
+	s.lockd = filepath.Join(filepath.Dir(s.store), "ratings.lock.d")
+
 	raws := make([]any, len(events))
 	for i, ev := range events {
 		raws[i] = ev.Doc
@@ -127,25 +162,25 @@ func runSweep(paths bus.Paths, cwd string, stderr io.Writer, o Options) int {
 
 	records, code := s.foldRecords(raws, repo)
 	if code != 0 {
-		return code
+		return code, 0
 	}
 
 	dir := filepath.Dir(s.store)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		say(stderr, "crew: rate: %s: %v\n", dir, err)
-		return exitFailure
+		return exitFailure, 0
 	}
 	// `crew rate --sweep-all` also discovers repos from here, so a repo swept
 	// once stays found wherever it lives on disk.
 	if err := repos.Register(filepath.Join(dir, "repos"), paths.Common); err != nil && !errors.Is(err, repos.ErrTempRegistry) {
 		say(stderr, "crew: rate: %s: %v\n", filepath.Join(dir, "repos"), err)
-		return exitFailure
+		return exitFailure, 0
 	}
 
 	// --- lock window 1: read the store to decide which calls to skip --------
 	snapshot, code := s.lockedFold()
 	if code != 0 {
-		return code
+		return code, 0
 	}
 
 	// --- t2: the GitHub reconcile, unlocked ---------------------------------
@@ -156,15 +191,9 @@ func runSweep(paths bus.Paths, cwd string, stderr io.Writer, o Options) int {
 
 	// --- lock window 2: merge forward against a FRESH read, append the diff --
 	if code := s.lockedMerge(records, patches); code != 0 {
-		return code
+		return code, ghFailures
 	}
-
-	// stdout stays clean (`--report` renders the store, nothing else) — an
-	// expired token or a GitHub outage is signalled on stderr only.
-	if ghFailures > 0 {
-		say(stderr, "crew: rate: %d gh call(s) failed; those rows kept their stored t2\n", ghFailures)
-	}
-	return 0
+	return 0, ghFailures
 }
 
 // foldRecords runs the arm's run fold over the whole bus. The burn table

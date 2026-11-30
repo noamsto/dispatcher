@@ -40,3 +40,30 @@ func TestExec(t *testing.T) {
 		}
 	}
 }
+
+func TestNoServer(t *testing.T) {
+	for _, tt := range []struct {
+		body string // "" = no tmux on PATH
+		want bool
+	}{
+		{"echo 'no server running on /tmp/x' >&2; exit 1", true},
+		{"echo 'error connecting to /tmp/x (No such file or directory)' >&2; exit 1", true},
+		{"echo 'some other failure' >&2; exit 1", false},
+		{"", true},
+	} {
+		dir := t.TempDir()
+		if tt.body != "" {
+			if err := os.WriteFile(filepath.Join(dir, "tmux"), []byte("#!/bin/sh\n"+tt.body), 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}
+		t.Setenv("PATH", dir)
+		_, err := Exec{}.Run(context.Background(), "list-windows", "-a")
+		if err == nil || NoServer(err) != tt.want {
+			t.Errorf("%q: err %v, NoServer = %v, want %v", tt.body, err, NoServer(err), tt.want)
+		}
+	}
+	if NoServer(nil) {
+		t.Error("NoServer(nil) = true")
+	}
+}

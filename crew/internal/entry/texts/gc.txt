@@ -1,0 +1,45 @@
+usage: crew gc [--dry-run]
+
+Retire ended layout-2 crews. A pass archives every crew under
+${XDG_STATE_HOME:-$HOME/.local/state}/crew/crews that has been ended for at
+least crewGc.graceDays: no live pid, tmux window, open dispatch, outstanding
+hold or held relay lock, and its newest activity (meta.created, the newest row,
+the log's mtime) at least that old. Each crew's rate observations are folded
+into the ratings of the repos it dispatched in first, then the crew moves with
+one rename to crew/archive/<id>, and the repo indexes are rebuilt. Machine-wide,
+so it runs outside a repo; one pass at a time (gc.lock.d).
+
+Settings (dispatch-config, the crewGc object):
+
+  crewGc.graceDays  Days a crew must have been ended. Default 7; must be > 0.
+  crewGc.pruneDays  Days after which archives and machine-log segments
+                    (machine/<yyyy-mm>.jsonl) are deleted, each after its
+                    machine row. Default 0: pruning is off, and a prune is
+                    final, so it is the owner's opt-in.
+
+--dry-run prints what the pass would do and changes nothing.
+
+Output, one line each:
+
+  archived <id>                  crew moved to archive/<id>
+  pruned <id>                    archive deleted (pruneDays > 0)
+  pruned machine/<yyyy-mm>.jsonl machine-log segment deleted
+  kept <id>: <reason>            crew left in place: still inside grace, the
+                                 sweep failed, the log changed during the
+                                 sweep, archive/<id> exists, or `repo gone`
+  would archive|would prune ...  the same lines under --dry-run
+
+Errors go to stderr prefixed `crew gc: `. Exit 0 when the pass ran clean, 1 when
+any crew was kept for a failure (repo gone, sweep error) or a step failed.
+A crew kept by `repo gone: <path>` stays kept until that repo path exists again:
+restore or re-clone it there, or archive the crew by hand with
+`mv "$XDG_STATE_HOME/crew/crews/<id>" "$XDG_STATE_HOME/crew/archive/<id>"`
+(its ratings are then not swept; the next pass finishes the archive). A crew
+kept by a persistent gh failure clears once gh answers, or by the same move.
+
+Reverse an archive with one rename; the crew is live again:
+
+  mv "$XDG_STATE_HOME/crew/archive/<id>" "$XDG_STATE_HOME/crew/crews/<id>"
+
+  crew gc --dry-run
+  crew gc

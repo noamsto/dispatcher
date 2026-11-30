@@ -129,6 +129,17 @@ the last run's summary. To restore, `git fetch <archive>/commits.bundle <branch>
 `programs.dispatcher.cleanup.auto` is false; it re-queries `gh` per stale item every
 10 minutes.
 
+`crew gc` retires ended layout-2 crews, machine-wide and outside any repo. A pass
+archives every crew that has been ended for at least `crewGc.graceDays` (default 7):
+no live pid, tmux window, open dispatch, outstanding hold or held relay lock. Each
+crew's rate observations are swept into its repos' ratings first, then the crew moves
+with one rename to `crew/archive/<id>` and the repo indexes are rebuilt; a crew whose
+repo is gone or whose sweep fails is kept and the run exits 1. `crewGc.pruneDays`
+(default 0, off) deletes archives and machine-log segments older than that many days;
+a prune is final, so it stays an explicit opt-in. `--dry-run` prints the `would
+archive` / `would prune` lines and changes nothing. To reverse an archive, move it
+back: `mv "$XDG_STATE_HOME/crew/archive/<id>" "$XDG_STATE_HOME/crew/crews/<id>"`.
+
 Three design notes worth knowing. `reap` gates on **the PR having landed**, never
 on elapsed time — a worker sits in `done` for as long as review takes, and a
 time-based sweep would delete live work. A claude or pi worker that reported `done` (or

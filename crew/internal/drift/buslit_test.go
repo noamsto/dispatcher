@@ -22,6 +22,7 @@ var busLiteral = regexp.MustCompile(`"[^"]*events\.jsonl[^"]*"`)
 var busAllow = []struct{ file, line, why string }{
 	{"crew/internal/bus/resolve.go", `Log: dir + "/events.jsonl"`, "PathsFor's legacy branch and the layout-2 store dir join"},
 	{"crew/internal/bus/index.go", `dir + "/events.jsonl`, "index rebuild reads a crew dir's log and its archived .gz"},
+	{"crew/internal/gc/", "", "gc folds an archived crew's log into events.jsonl.gz"},
 	{"dash/", "", "dash reads repo buses directly until phase 3"},
 }
 

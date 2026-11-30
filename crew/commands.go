@@ -85,6 +85,10 @@ type indexCmd struct {
 	Rebuild indexRebuildCmd `cmd:"" name:"rebuild"`
 }
 
+type gcCmd struct {
+	DryRun bool `name:"dry-run"`
+}
+
 type logCmd struct {
 	Crew string `arg:"" optional:"" name:"crew"`
 }
@@ -879,6 +883,7 @@ const (
 	migrateUsage      = "usage: crew migrate stop [--crew C] <branch> [--timeout S] | crew migrate snapshot [--crew C] <branch> | crew migrate mark [--crew C] <branch> --to-host H --mode coop|now --tip T --tree S --dir D [--patch P]"
 	specLintUsage     = "usage: crew spec-lint <file> [--issue N]... [--no-host-checks]"
 	indexUsage        = "usage: crew index add --crew <id> | crew index rebuild"
+	gcUsage           = "usage: crew gc [--dry-run]"
 	ciUsage           = "usage: crew ci wait <N> [--repo owner/name] [--timeout D] [--interval D] [--head SHA] [--ignore NAME]..."
 	supUsage          = "usage: crew sup <run|status|send|interrupt|show|respond|pause|resume|stop> ... (crew sup --help)"
 )
@@ -1005,6 +1010,7 @@ var wordings = map[string]wording{
 	"index":            {all: indexUsage, code: exitFailure},
 	"index add":        {all: indexUsage, code: exitFailure},
 	"index rebuild":    {all: indexUsage, code: exitFailure},
+	"gc":               {all: gcUsage, code: exitFailure},
 	"migrate stop":     {all: migrateUsage, code: exitFailure},
 	"migrate snapshot": {all: migrateUsage, code: exitFailure},
 	"migrate mark":     {all: migrateUsage, code: exitFailure},
