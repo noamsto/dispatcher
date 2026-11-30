@@ -1,0 +1,16 @@
+direction: right
+agent: worker / dispatcher session
+wait: "crew ci wait N [--head SHA --ignore NAME]\ncrew/internal/ciwait (new)" {style.stroke: green}
+forged_watch: "forged watch -R repo --pr N\n(wake hint only)"
+read: "gh pr view --json state,headRefOid,statusCheckRollup\nfirst read fresh, later reads gh.Cached"
+timer: "backstop timer (5m)\n+ overall deadline"
+docs: "finish-prs.md, autopilot.md,\nDISPATCHER_PROTOCOL.md\nnow call crew ci wait" {style.stroke: green}
+exit: "exit 0 green | 1 failed / closed / unreadable | 3 timeout"
+agent -> docs
+docs -> wait
+wait -> forged_watch: starts child
+forged_watch -> wait: "event"
+timer -> wait: "tick"
+wait -> read: "every wake re-reads"
+read -> wait: "rollup decides"
+wait -> exit

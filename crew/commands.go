@@ -735,6 +735,19 @@ type prWatchCmd struct {
 	PR       string  `arg:"" optional:"" name:"pr"`
 }
 
+type ciCmd struct {
+	Wait ciWaitCmd `cmd:"" name:"wait" help:"Block until a PR's checks pass, fail or time out."`
+}
+
+type ciWaitCmd struct {
+	Repo     *string  `name:"repo"`
+	Timeout  *string  `name:"timeout"`
+	Interval *string  `name:"interval"`
+	Head     *string  `name:"head"`
+	Ignore   []string `name:"ignore" sep:"none"`
+	PR       string   `arg:"" optional:"" name:"pr"`
+}
+
 type mergeCmd struct {
 	DryRun    bool    `name:"dry-run"`
 	AllowNoCI bool    `name:"allow-no-ci"`
@@ -866,6 +879,7 @@ const (
 	migrateUsage      = "usage: crew migrate stop [--crew C] <branch> [--timeout S] | crew migrate snapshot [--crew C] <branch> | crew migrate mark [--crew C] <branch> --to-host H --mode coop|now --tip T --tree S --dir D [--patch P]"
 	specLintUsage     = "usage: crew spec-lint <file> [--issue N]... [--no-host-checks]"
 	indexUsage        = "usage: crew index add --crew <id> | crew index rebuild"
+	ciUsage           = "usage: crew ci wait <N> [--repo owner/name] [--timeout D] [--interval D] [--head SHA] [--ignore NAME]..."
 	supUsage          = "usage: crew sup <run|status|send|interrupt|show|respond|pause|resume|stop> ... (crew sup --help)"
 )
 
@@ -944,6 +958,7 @@ var wordings = map[string]wording{
 	"hold":  {all: hold.Usage, code: exitFailure},
 	"class": {all: classUsage, code: exitFailure},
 	"trial": {all: trialUsage, code: exitFailure},
+	"ci":    {all: ciUsage, code: exitFailure},
 	"route": {all: routeUsage, code: exitFailure},
 	"hold add": {
 		unknownFlag: func(f string) string { return fmt.Sprintf("crew: hold add: unknown arg '%s'", f) },

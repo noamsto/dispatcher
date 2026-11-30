@@ -142,3 +142,10 @@ func TestMissingWithInjectedLookPath(t *testing.T) {
 		t.Errorf("err = %v, want not found", err)
 	}
 }
+
+func TestIsCached(t *testing.T) {
+	ctx := context.Background()
+	if gh.IsCached(ctx) || !gh.IsCached(gh.Cached(ctx)) {
+		t.Fatal("IsCached does not follow Cached")
+	}
+}

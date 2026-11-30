@@ -219,16 +219,18 @@ Spawn one reviewer subagent per matched roster entry, its resolved `brief` as th
 
 ## Step 8: Watch Loop
 
-Poll CI and PR comments until everything is clean. **Check every ~2 minutes.**
+Wait for CI, then read PR comments once; repeat after each push until everything is clean. Never poll `gh pr checks` or sleep in a loop.
 
-### Check CI
+### Wait for CI
 
 ```bash
-gh pr checks <PR-NUMBER> --repo factify-inc/mono
+crew ci wait <PR-NUMBER> --head "$(git rev-parse HEAD)" --ignore "Apps Sanity Gate"
 ```
 
-- **Ignore "Apps Sanity Gate"** — it's flaky, don't act on it
-- For any other failing check: read the logs (`gh run view <run-id> --log-failed`), diagnose, fix, and run affected checks. Behavioral fixes also pass the evidence and targeted review gates before push.
+It blocks until checks finish (exit 0 green; 1 a check failed, the PR is closed/merged, or the call errored (read the stderr line); 3 timed out or the PR has no checks). On exit 3 run `crew ci wait` once more; a second exit 3, or a PR with no checks, goes in the report as blocked.
+
+- **Ignore "Apps Sanity Gate"** — it's flaky, don't act on it (`--ignore` already skips it)
+- For any other failing check: read the detail once (`gh pr checks <PR-NUMBER>`, `gh run view <run-id> --log-failed`), diagnose, fix, and run affected checks. Behavioral fixes also pass the evidence and targeted review gates before push.
 
 ### Check PR Comments
 
@@ -249,7 +251,7 @@ Exit when ALL of these are true:
 - All CI checks green (except Apps Sanity Gate), for the current head
 - The `EVIDENCE_REVIEW.md` completion check passes for that same head
 
-**Safety cap:** Stop after 30 iterations (~1 hour). Report status and ask for guidance.
+**Safety cap:** Stop after 30 push-and-wait iterations. Report status and ask for guidance.
 
 ## Step 9: Final Quality Pass
 

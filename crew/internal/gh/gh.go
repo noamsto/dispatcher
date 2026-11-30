@@ -38,6 +38,9 @@ func Cached(ctx context.Context) context.Context {
 	return context.WithValue(ctx, cachedKey{}, true)
 }
 
+// IsCached reports whether ctx was marked by Cached.
+func IsCached(ctx context.Context) bool { return ctx.Value(cachedKey{}) != nil }
+
 func (e Exec) Run(ctx context.Context, args ...string) (string, error) {
 	name := "gh"
 	if prRead(args) {
@@ -69,7 +72,7 @@ func prRead(args []string) bool {
 // forgedArgs is the `pr` subcommand's arguments, with `--max-age 0` ahead of
 // any `--` separator unless ctx is Cached.
 func forgedArgs(ctx context.Context, args []string) []string {
-	if ctx.Value(cachedKey{}) != nil {
+	if IsCached(ctx) {
 		return args
 	}
 	at := slices.Index(args, "--")
