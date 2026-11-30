@@ -1392,13 +1392,13 @@ func TestAdmittedSubcommands(t *testing.T) {
 		"identity", "stream", "roster-render", "adopt", "nudge", "stall-watch",
 		"status", "msg", "register", "deregister", "fleet", "git-guard",
 		"git-baseline", "occupants", "reap", "reap-autosweep", "stack", "help",
-		"id", "new", "engine-cmd", "dash", "pi-agent-dir", "relay",
+		"id", "new", "engine-cmd", "dash", "pi-agent-dir", "gh-rate-limit", "relay",
 		"remote-run", "remote-exec", "dispatch-row", "spec-lint",
 		"merge", "followups", "peer-sync", "peer-claims", "decide", "decisions", "class", "trial", "route", "overseer", "completion", "role-watch", "queue", "policy", "migrate", "cleanup", "index", "init", "sup", // added after that revision
 	}
 	for _, name := range []string{"engine-cmd", "id", "new", "occupants",
 		"where", "identity", "resolve-target", "crews", "register", "deregister", "log", "sessions", "inbox",
-		"roster", "report", "retro", "rate", "fleet", "stack", "roster-render", "pi-agent-dir",
+		"roster", "report", "retro", "rate", "fleet", "stack", "roster-render", "pi-agent-dir", "gh-rate-limit",
 		"status", "msg", "reply", "hold", "nudge", "await", "watch", "relay", "stream", "git-guard", "git-baseline", "reap", "reap-autosweep", "adopt", "merge", "pr-watch", "role-watch", "stall-watch", "help",
 		"remote-run", "remote-exec", "dispatch-row", "peer-sync", "peer-claims", "decide", "decisions", "spec-lint", "followups", "class", "trial", "route", "overseer", "completion", "queue", "policy", "migrate", "cleanup", "index", "init"} {
 		if !typedSubcommands[name] {

@@ -31,6 +31,7 @@ printf '%s\n' "$*" >>"$STUB_LOG"
 case "$1" in
 pi-agent-dir) exec "$CREW_REAL" pi-agent-dir ;;
 fleet) exec "$CREW_REAL" "$@" ;;
+gh-rate-limit) exec "$CREW_REAL" "$@" ;;
 role-watch) exec "$CREW_REAL" "$@" ;;
 index) exec "$CREW_REAL" "$@" ;;
 where) case "${2:-}" in --log | --dir) exec "$CREW_REAL" "$@" ;; esac ;;
@@ -141,6 +142,7 @@ case "$1" in
 identity) printf '%s\n' '{"name":"iris","color":"blue","tmux":"colour33"}' ;;
 pi-agent-dir) exec "$CREW_REAL" pi-agent-dir ;;
 fleet) exec "$CREW_REAL" "$@" ;;
+gh-rate-limit) exec "$CREW_REAL" "$@" ;;
 hold) exec "$CREW_REAL" "$@" ;;
 index) exec "$CREW_REAL" "$@" ;;
 where) case "${2:-}" in --log | --dir) exec "$CREW_REAL" "$@" ;; esac ;;
@@ -182,7 +184,12 @@ stub_pr_bins() { # <head-branch> [base-branch]
 #!/usr/bin/env bash
 printf '%s\n' "$*" >>"$STUB_LOG"
 case "$*" in
+api\ rate_limit*) echo 4102444800 ;;
 pr\ view\ *)
+  [ -z "${PR_FAIL_ERR:-}" ] || {
+    printf '%s\n' "$PR_FAIL_ERR" >&2
+    exit 1
+  }
   jq -nc \
     --arg head "$PR_HEAD" \
     --arg oid "$PR_HEAD_OID" \
@@ -243,6 +250,7 @@ case "${1:-}" in
 identity) printf '%s\n' '{"name":"coral-fox","tmux":"colour1"}' ;;
 pi-agent-dir) exec "$CREW_REAL" pi-agent-dir ;;
 fleet) exec "$CREW_REAL" "$@" ;;
+gh-rate-limit) exec "$CREW_REAL" "$@" ;;
 esac
 exit 0
 EOF
@@ -6522,6 +6530,28 @@ ROWS
   run ! grep -q 'Closes #' "$wt_path/WORKER_TASK.md"
 }
 
+@test "--pr reports a GitHub rate limit with its reset time" {
+  stub_pr_bins eng-7691-foo
+  export PR_FAIL_ERR='gh: API rate limit exceeded for user ID 1'
+  DISPATCH_PROFILE=personal run run_dispatch standard sonnet --effort medium --pr 99 --crew-id c1 "Fix it"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"--pr 99:"* ]]
+  [[ "$output" == *"rate limit"* ]]
+  [[ "$output" == *"resets at"* ]]
+  [[ "$output" != *"could not resolve PR"* ]]
+  run ! grep -q 'switch' "$STUB_LOG"
+}
+
+@test "--pr keeps gh's own error when the failure is not a rate limit" {
+  stub_pr_bins eng-7691-foo
+  export PR_FAIL_ERR='GraphQL: Could not resolve to a PullRequest'
+  DISPATCH_PROFILE=personal run run_dispatch standard sonnet --effort medium --pr 99 --crew-id c1 "Fix it"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"Could not resolve to a PullRequest"* ]]
+  [[ "$output" == *"could not resolve PR 99"* ]]
+  [[ "$output" != *"resets at"* ]]
+}
+
 @test "--pr refuses a MERGED PR before any scaffolding, naming the merge oid" {
   stub_pr_bins eng-7691-foo
   export PR_STATE=MERGED PR_MERGE_OID=abc1234def
@@ -9296,8 +9326,12 @@ _stub_gh_base_pr() {
 printf '%s\n' "$*" >>"$STUB_LOG"
 case "$*" in
 repo\ view\ *) printf '%s\n' "${STUB_DEFAULT_BRANCH:-main}" ;;
+api\ rate_limit*) echo 4102444800 ;;
 pr\ view\ 7\ *)
-  [ -z "${STUB_PR_FAIL:-}" ] || exit 1
+  [ -z "${STUB_PR_FAIL:-}" ] || {
+    printf '%s\n' "${STUB_PR_ERR:-}" >&2
+    exit 1
+  }
   printf '{"headRefName":"feat/parent","state":"%s","isCrossRepository":%s}\n' "${STUB_PR_STATE:-OPEN}" "${STUB_PR_CROSS:-false}"
   ;;
 esac
@@ -9360,11 +9394,26 @@ EOF
   setup_stacked_base feat/parent
   _stub_gh_base_pr
 
-  DISPATCH_PROFILE=personal STUB_PR_FAIL=1 run run_dispatch standard sonnet --effort medium --base 7 --crew-id c1 42 "implement thing"
+  DISPATCH_PROFILE=personal STUB_PR_FAIL=1 STUB_PR_ERR='GraphQL: Could not resolve to a PullRequest' run run_dispatch standard sonnet --effort medium --base 7 --crew-id c1 42 "implement thing"
   [ "$status" -eq 1 ]
   [[ "$output" == *"could not resolve PR 7"* ]]
+  [[ "$output" == *"Could not resolve to a PullRequest"* ]]
+  [[ "$output" != *"resets at"* ]]
   run ! grep -q 'switch' "$STUB_LOG"
   run ! grep -q 'issue edit' "$STUB_LOG"
+  [ ! -d "$TEST_REPO/.dispatch-wt" ]
+}
+
+@test "--base <PR> reports a GitHub rate limit with its reset time" {
+  setup_stacked_base feat/parent
+  _stub_gh_base_pr
+
+  DISPATCH_PROFILE=personal STUB_PR_FAIL=1 STUB_PR_ERR='gh: API rate limit exceeded for user ID 1' run run_dispatch standard sonnet --effort medium --base 7 --crew-id c1 42 "implement thing"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"--base 7:"* ]]
+  [[ "$output" == *"rate limit"* ]]
+  [[ "$output" == *"resets at"* ]]
+  [[ "$output" != *"could not resolve PR"* ]]
   [ ! -d "$TEST_REPO/.dispatch-wt" ]
 }
 

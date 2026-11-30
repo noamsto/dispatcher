@@ -1,0 +1,6 @@
+usage: crew gh-rate-limit
+
+Read gh's stderr on stdin. When it is a GitHub rate limit, print a line naming
+it and when it resets, and exit 0; otherwise print nothing and exit 1.
+
+  if rl=$(gh pr view 9 2>&1 >/dev/null | crew gh-rate-limit); then echo "$rl"; fi

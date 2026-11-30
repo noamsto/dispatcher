@@ -17,7 +17,7 @@ import (
 // forged, which reports it as forged's exit status; Missing and Installed
 // still work because `--version` always goes to gh.
 type Client interface {
-	// Run drops stderr.
+	// Run drops stderr from the result; a failure carries it in a *RunError.
 	Run(ctx context.Context, args ...string) (string, error)
 	// Combined merges stderr into the result, as `gh … 2>&1`.
 	Combined(ctx context.Context, args ...string) (string, error)
@@ -83,13 +83,19 @@ func forgedArgs(ctx context.Context, args []string) []string {
 
 func run(ctx context.Context, name string, args []string, merge bool) (string, error) {
 	cmd := exec.CommandContext(ctx, name, args...)
-	var buf bytes.Buffer
+	var buf, errBuf bytes.Buffer
 	cmd.Stdout = &buf
 	if merge {
 		cmd.Stderr = &buf
+	} else {
+		cmd.Stderr = &errBuf
 	}
 	err := cmd.Run()
-	return strings.TrimRight(buf.String(), "\n"), err
+	out := strings.TrimRight(buf.String(), "\n")
+	if err != nil && !merge {
+		err = &RunError{Err: err, Stderr: errBuf.String()}
+	}
+	return out, err
 }
 
 // Missing reports that err is gh not being installed.
