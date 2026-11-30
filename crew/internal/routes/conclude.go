@@ -243,7 +243,7 @@ func concludeTrial(st *State, id string, rows []any, s classes.Settings, now int
 	if from != winner {
 		r.Push(classes.Change{From: from, To: winner, TS: now, By: "auto", Why: why})
 	}
-	r.Default, r.Trial, r.Suspended, r.Stale = winner, t.ID, nil, false
+	r.Default, r.Trial, r.Suspended, r.Stale, r.Since = winner, t.ID, nil, false, now
 	r.Baseline = &Baseline{Source: "trial", LoserMerge: merge, WinnerRework: rework}
 	m[key] = r
 	return fmt.Sprintf("route %s %s %s%s: %s → %s (auto): %s; undo: crew route revert %s %s %s",

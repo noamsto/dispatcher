@@ -11,11 +11,12 @@ import (
 	"github.com/noamsto/dispatcher/crew/internal/routes"
 )
 
-// ratingsCheck is what a default-mode ratings sweep runs on its folded rows:
-// the class promotion check, then the routing trial conclusions.
+// ratingsCheck is what a default-mode ratings sweep runs on its folded rows.
 func ratingsCheck(rows []any, env classes.Env, stderr io.Writer) {
 	classes.Check(rows, env, stderr)
 	routes.Conclude(rows, env, stderr)
+	routes.Drift(rows, env, stderr)
+	routes.MarkStale(env, stderr)
 }
 
 // runRoute runs `crew route promote|revert`. A bus announcement that fails

@@ -333,9 +333,10 @@ func Stop(id string, env classes.Env) (Trial, error) {
 }
 
 // mutate is the single write path: under the class lock it reloads the state,
-// lets change edit it and say what changed, then saves and announces. An
-// announcement that cannot be made (no crew id, a row peers would drop) stops
-// the change before the save; one that fails after it is returned as a warning.
+// lets change edit it and say what changed, then saves and announces; an empty
+// description saves without announcing. An announcement that cannot be made (no
+// crew id, a row peers would drop) stops the change before the save; one that
+// fails after it is returned as a warning.
 func mutate(env classes.Env, change func(st *State, nowMS int64) (string, error)) error {
 	if env.Getenv("CREW_WORKER_ID") != "" {
 		return errWorker
@@ -363,6 +364,9 @@ func mutate(env classes.Env, change func(st *State, nowMS int64) (string, error)
 	body, err := change(&st, now)
 	if err != nil {
 		return err
+	}
+	if body == "" {
+		return Save(path, st)
 	}
 	if reason := env.DropReason(body); reason != "" {
 		return fmt.Errorf("peers would drop the announcement as %s; nothing changed", reason)

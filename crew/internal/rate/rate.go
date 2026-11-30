@@ -77,6 +77,9 @@ type Options struct {
 	// TrialReport returns the lines appended to the text --report after
 	// ClassReport's; nil adds none.
 	TrialReport func(rows []any) []string
+	// RouteReport returns the lines appended to the text --report after
+	// TrialReport's; nil adds none.
+	RouteReport func(rows []any) []string
 	// Style colours the text --report and --advise; the zero Style leaves them
 	// byte-identical.
 	Style style.Style
@@ -231,7 +234,7 @@ func report(fl Request, cwd string, stdout, stderr io.Writer, o Options) int {
 	}
 	s, _ := out.(string)
 	s = styleReport(o.Style, s)
-	for _, section := range []func([]any) []string{o.ClassReport, o.TrialReport} {
+	for _, section := range []func([]any) []string{o.ClassReport, o.TrialReport, o.RouteReport} {
 		if section == nil {
 			continue
 		}

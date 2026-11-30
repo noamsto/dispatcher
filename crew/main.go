@@ -1158,12 +1158,16 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, e env) in
 	}
 	if sub == "class" {
 		ce := classEnv(ctx, e, cwd, paths)
+		var code int
 		if strings.Fields(parsed.cmd)[1] == "revert" {
 			c := parsed.typed.Class.Revert
-			return classes.Revert(c.Engine, c.Class, ce, stderr)
+			code = classes.Revert(c.Engine, c.Class, ce, stderr)
+		} else {
+			c := parsed.typed.Class.Promote
+			code = classes.Promote(c.Engine, c.Class, c.ID, ce, stderr)
 		}
-		c := parsed.typed.Class.Promote
-		return classes.Promote(c.Engine, c.Class, c.ID, ce, stderr)
+		routes.MarkStale(ce, stderr)
+		return code
 	}
 	if sub == "trial" {
 		return runTrial(ctx, parsed, classEnv(ctx, e, cwd, paths), paths, stdout, stderr)
@@ -1315,6 +1319,9 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, e env) in
 			},
 			TrialReport: func(rows []any) []string {
 				return routes.ReportLines(rows, classEnv(ctx, e, cwd, paths))
+			},
+			RouteReport: func([]any) []string {
+				return routes.RouteReportLines(classEnv(ctx, e, cwd, paths))
 			},
 		})
 	}
