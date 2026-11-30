@@ -398,9 +398,10 @@ func TestPortEPushedModeReaps(t *testing.T) {
 	})
 }
 
-// Only the discovery list and the closing-issues read of a merged PR may be
-// served from forged's cache; the state and head reads gate a deletion.
-func TestReapCachesOnlyDiscoveryAndClosingIssues(t *testing.T) {
+// Only the closing-issues read of a merged PR may be served from forged's
+// cache; the list (an empty answer changes the reap mode) and the state and
+// head reads gate a deletion.
+func TestReapCachesOnlyClosingIssues(t *testing.T) {
 	f := newFx(t)
 	tip := gitOut(t, f.main, "rev-parse", "refs/heads/"+rb)
 	f.bus(status("done", "", 0))
@@ -409,12 +410,12 @@ func TestReapCachesOnlyDiscoveryAndClosingIssues(t *testing.T) {
 	if rc := f.reap(f.main, Request{Quiet: true}); rc != 0 {
 		t.Fatalf("rc=%d stderr=%q", rc, f.stderr.String())
 	}
-	want := []string{portEListKey, "pr view " + prURL + " --json closingIssuesReferences --jq .closingIssuesReferences[].number"}
+	want := []string{"pr view " + prURL + " --json closingIssuesReferences --jq .closingIssuesReferences[].number"}
 	if got := f.ghFake.CachedCalls(); !slices.Equal(got, want) {
 		t.Errorf("cached calls = %q, want %q", got, want)
 	}
 	calls := f.ghFake.Calls()
-	for _, fresh := range []string{portEPRKey(prURL, "state"), portEPRKey(prURL, "head")} {
+	for _, fresh := range []string{portEListKey, portEPRKey(prURL, "state"), portEPRKey(prURL, "head")} {
 		if !slices.Contains(calls, fresh) {
 			t.Fatalf("%q never read; calls %q", fresh, calls)
 		}

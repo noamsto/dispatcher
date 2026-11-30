@@ -6,7 +6,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 
@@ -161,10 +160,11 @@ func TestCombinedForgedStderrDroppedOnSuccess(t *testing.T) {
 }
 
 func TestCombinedForgedFailureKeepsStderr(t *testing.T) {
-	stubForged(t, "echo 'gh: not found' >&2\nexit 4\n")
+	stubForged(t, "echo err >&2\necho out\nexit 4\n")
 	got, err := gh.Exec{}.Combined(context.Background(), "pr", "view", "7")
-	if err == nil || !strings.Contains(got, "gh: not found") {
-		t.Errorf("Combined = %q, %v; want stderr text and an error", got, err)
+	var ee *exec.ExitError
+	if !errors.As(err, &ee) || got != "err\nout" {
+		t.Errorf("Combined = %q, %v; want stderr then stdout and an exit error", got, err)
 	}
 }
 
