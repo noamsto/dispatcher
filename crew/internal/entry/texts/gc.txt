@@ -46,12 +46,13 @@ no origin remote once the repo has one; either can take the same move.
 
 To restore an archive, move it back with one rename. Its pre-archive rows sit in
 events.jsonl.gz, which live readers do not read, so to resume the crew with its
-history also decompress them back and drop the stamp (a finished archive has no
-events.jsonl, so `>` writes the full history back):
+history also decompress them back and drop the stamp. Run `crew gc` first so the
+archive is finished (a finished archive has no events.jsonl); the guard below
+never overwrites a log that is still there:
 
   S="${XDG_STATE_HOME:-$HOME/.local/state}/crew"
   mv "$S/archive/<id>" "$S/crews/<id>"
-  gzip -dc "$S/crews/<id>/events.jsonl.gz" > "$S/crews/<id>/events.jsonl" && rm "$S/crews/<id>/events.jsonl.gz" "$S/crews/<id>/archived"
+  [ -e "$S/crews/<id>/events.jsonl" ] || { gzip -dc "$S/crews/<id>/events.jsonl.gz" > "$S/crews/<id>/events.jsonl" && rm "$S/crews/<id>/events.jsonl.gz" "$S/crews/<id>/archived"; }
 
   crew gc --dry-run
   crew gc

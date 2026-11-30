@@ -141,10 +141,12 @@ and the next pass finishes it. `crewGc.pruneDays` (default 0, off; at most 36500
 deletes archives and machine-log segments older than that many days, a segment's age
 counting from the end of its month and the current and previous months' segments
 always kept; a prune is final, so it stays an explicit opt-in. `--dry-run` prints the
-`would archive` / `would prune` lines and changes nothing. To restore an archive, move
-it back with `mv "$S/archive/<id>" "$S/crews/<id>"`, then `gzip -dc
+`would archive` / `would prune` lines and changes nothing. To restore an archive, run
+`crew gc` first so it is finished, move it back with `mv "$S/archive/<id>" "$S/crews/<id>"`,
+then, only if `crews/<id>/events.jsonl` does not exist, `gzip -dc
 "$S/crews/<id>/events.jsonl.gz" > "$S/crews/<id>/events.jsonl"` and remove the `.gz`
-and the `archived` stamp, since live readers do not read the compressed history.
+and the `archived` stamp, since live readers do not read the compressed history
+(`crew gc --help` has the guarded command).
 
 Three design notes worth knowing. `reap` gates on **the PR having landed**, never
 on elapsed time — a worker sits in `done` for as long as review takes, and a
