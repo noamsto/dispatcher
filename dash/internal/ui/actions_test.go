@@ -387,7 +387,7 @@ func TestKeysPerMode(t *testing.T) {
 		}
 		return strings.Join(parts, ", ")
 	}
-	if got, want := helps(v), "j/k move, enter events, t jump, T take over, o open PR, m reply, n nudge, a show reaped"; got != want {
+	if got, want := helps(v), "j/k move, enter events, t jump, o open PR, m reply, n nudge, T take over, a show reaped"; got != want {
 		t.Errorf("normal keys = %q, want %q", got, want)
 	}
 	reply := press(v, keyRune('m'))

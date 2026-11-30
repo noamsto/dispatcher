@@ -598,10 +598,10 @@ func (v mapView) Keys() []key.Binding {
 	keys := []key.Binding{
 		key.NewBinding(key.WithKeys("left", "right", "h", "l"), key.WithHelp(selectHelp, "select")),
 		key.NewBinding(key.WithKeys("t"), key.WithHelp("t", "jump")),
-		key.NewBinding(key.WithKeys("T"), key.WithHelp("T", "take over")),
 		key.NewBinding(key.WithKeys("o"), key.WithHelp("o", "open PR")),
 		key.NewBinding(key.WithKeys("m"), key.WithHelp("m", "reply")),
 		key.NewBinding(key.WithKeys("n"), key.WithHelp("n", "nudge")),
+		key.NewBinding(key.WithKeys("T"), key.WithHelp("T", "take over")),
 	}
 	keys = append(keys, key.NewBinding(key.WithKeys("+", "=", "-"), key.WithHelp("+/-", "zoom")))
 	if v.vp.Zoom > 1 {

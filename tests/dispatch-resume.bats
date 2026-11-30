@@ -4821,9 +4821,9 @@ _takeover_script_cmd() {
   _takeover_fixture
   local before_doc before_leads before_dirs
   before_doc="$(cksum "$WT/WORKER_TASK.md")"
-  mkdir -p "$TEST_REPO/.git/crew/leads"
-  printf '%s\n' "$_takeover_sid" >"$TEST_REPO/.git/crew/leads/feat-7-a-thing"
-  before_leads="$(cksum "$TEST_REPO/.git/crew/leads/feat-7-a-thing")"
+  mkdir -p "$TEST_REPO/.git/crew/leads/feat"
+  printf 'claude %s\n' "$_takeover_sid" >"$TEST_REPO/.git/crew/leads/feat/7-a-thing"
+  before_leads="$(cksum "$TEST_REPO/.git/crew/leads/feat/7-a-thing")"
   run --separate-stderr run_resume --takeover-line feat/7-a-thing --session-id "$_takeover_sid"
   [ "$status" -eq 0 ]
   [ "$(wc -l <<<"$output")" -eq 1 ]
@@ -4832,7 +4832,7 @@ _takeover_script_cmd() {
   run ! grep -E '^(new-window|set-option|set-window-option|send-keys)' "$STUB_LOG"
   run ! grep -E '^(status|msg)( |$)' "$STUB_LOG"
   [ "$(cksum "$WT/WORKER_TASK.md")" = "$before_doc" ]
-  [ "$(cksum "$TEST_REPO/.git/crew/leads/feat-7-a-thing")" = "$before_leads" ]
+  [ "$(cksum "$TEST_REPO/.git/crew/leads/feat/7-a-thing")" = "$before_leads" ]
   [ ! -e "$TEST_REPO/.git/crew/protocol-dirs" ]
   [ "$(find "$TEST_REPO/.git/crew/leads" -type f | wc -l)" -eq 1 ]
 }
