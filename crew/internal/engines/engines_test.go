@@ -11,7 +11,7 @@ import (
 // no dispatcher label, or a label maps to an engine hookyard does not know.
 func TestLabelsMatchHookyardEngines(t *testing.T) {
 	mapped := map[envelope.Engine]string{}
-	for _, l := range Labels {
+	for _, l := range Labels() {
 		id := HookyardID(l)
 		if prev, dup := mapped[id]; dup {
 			t.Errorf("labels %q and %q both map to hookyard engine %q", prev, l, id)

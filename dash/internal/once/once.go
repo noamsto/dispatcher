@@ -191,7 +191,7 @@ func settingsBody(rows []data.SettingRow) []line {
 // Budget
 // ---------------------------------------------------------------------
 
-var engineOrder = engines.Labels
+var engineOrder = engines.Labels()
 
 func budgetPane(snap data.Snapshot) []line {
 	b := snap.Budget

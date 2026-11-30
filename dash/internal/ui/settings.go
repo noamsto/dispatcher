@@ -64,7 +64,7 @@ func kpath(s ...string) []string { return s }
 
 var (
 	efforts = []string{"low", "medium", "high", "xhigh", "max"}
-	agents  = engines.Labels
+	agents  = engines.Labels()
 )
 
 // quickKnobs is the whole Settings tab; adding a knob is one line.

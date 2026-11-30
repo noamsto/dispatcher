@@ -42,7 +42,7 @@ var roleRe = regexp.MustCompile(`\A[A-Za-z0-9._-]{1,32}\z`)
 
 // engines is the `case` that keeps a roles.json engine out of the diagram when
 // it names something other than a worker engine.
-var engines = engLabels.Labels
+var engines = engLabels.Labels()
 
 // emptyModel is the arm's `{"rows":[],"holds":[],"roles":[]}` plus an empty
 // queue: what a repo with no bus yet renders as, with no jq run at all.

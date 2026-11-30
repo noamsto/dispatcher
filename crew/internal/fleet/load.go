@@ -50,7 +50,7 @@ const (
 
 // budgetEngines are always reported, so a missing or blind cache still names
 // them as in budget.
-var budgetEngines = engines.Labels
+var budgetEngines = engines.Labels()
 
 // LoadOptions carry every outside read, so tests use temp dirs and stubs.
 type LoadOptions struct {

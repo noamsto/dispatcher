@@ -14,7 +14,7 @@ import (
 	vm "github.com/noamsto/dispatcher/dash/internal/view"
 )
 
-var budgetEngineOrder = engines.Labels
+var budgetEngineOrder = engines.Labels()
 
 // winRef locates one selectable window row: engine name + index into that
 // engine's Windows slice.
