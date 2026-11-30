@@ -219,7 +219,8 @@ def prepare_pr_watch(h):
 
 
 def stub_forged(h, body):
-    h.stub("forged", f'echo "$*" >>"{forged_log(h)}"\n{body}\n')
+    pr_log = h.tmp_path / "forged-pr.log"
+    h.stub("forged", f'if [ "$1" = pr ]; then echo "$*" >>"{pr_log}"; exit 1; fi\necho "$*" >>"{forged_log(h)}"\n{body}\n')
 
 
 def forged_log(h):

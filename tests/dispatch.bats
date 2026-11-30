@@ -40,6 +40,21 @@ exit 0
 EOF
   chmod +x "$STUB_DIR/crew"
   stub_bin gh
+  # dispatch prefers forged for PR reads when it is on PATH; this default keeps
+  # local runs deterministic on hosts with a real forged by serving the gh stub.
+  cat >"$STUB_DIR/forged" <<'EOF'
+#!/usr/bin/env bash
+args=()
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+  --max-age) shift ;;
+  *) args+=("$1") ;;
+  esac
+  shift
+done
+exec gh "${args[@]}"
+EOF
+  chmod +x "$STUB_DIR/forged"
   stub_bin wt
   stub_bin direnv
   # Engine CLIs are stubbed by setup_repo (they are never executed by a
@@ -10788,6 +10803,72 @@ ROWS
   [[ "$output" == *'--reclaim "<reason>"'* ]]
   assert_claim_refused "origin branch feat/42-stale is empty"
   origin_has feat/42-stale
+}
+
+# A forged on PATH that logs its args to forged.log and serves the gh stub's
+# payload with gh's own log diverted, so STUB_LOG shows only direct gh calls.
+_stub_forged_logging() {
+  cat >"$STUB_DIR/forged" <<'EOF'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >>"$STUB_DIR/forged.log"
+args=()
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+  --max-age) shift ;;
+  *) args+=("$1") ;;
+  esac
+  shift
+done
+STUB_LOG="$STUB_DIR/gh_via_forged.log" exec gh "${args[@]}"
+EOF
+  chmod +x "$STUB_DIR/forged"
+}
+
+# PATH minus every directory holding a forged, so a host's real one is hidden.
+_path_without_forged() {
+  local d out=
+  local IFS=:
+  for d in $PATH; do
+    [ -x "$d/forged" ] || out="${out:+$out:}$d"
+  done
+  printf '%s' "$out"
+}
+
+@test "claim: the open-PR check reads forged with --max-age 0, not gh pr list" {
+  stub_launch_bins
+  stub_gh_claim dispatched ""
+  _stub_forged_logging
+  printf '[{"number":9}]\n' >"$STUB_DIR/gh_prs.json"
+  stale_origin_branch feat/42-stale
+  DISPATCH_PROFILE=personal run run_dispatch standard sonnet --effort medium --crew-id c1 --reclaim r 42 "Do a thing"
+  grep -q '^pr list --state open --head feat/42-stale --json number --max-age 0$' "$STUB_DIR/forged.log"
+  run ! grep -q 'pr list' "$STUB_LOG"
+}
+
+@test "claim: the open-PR check falls back to gh pr list without forged" {
+  stub_launch_bins
+  stub_gh_claim dispatched ""
+  rm -f "$STUB_DIR/forged"
+  stale_origin_branch feat/42-stale
+  DISPATCH_PROFILE=personal PATH="$(_path_without_forged)" run run_dispatch standard sonnet --effort medium --crew-id c1 --reclaim r 42 "Do a thing"
+  grep -q '^pr list --state open --head feat/42-stale --json number$' "$STUB_LOG"
+}
+
+@test "--pr reads the PR through forged with --max-age 0 (#1944)" {
+  stub_pr_bins eng-7691-foo
+  _stub_forged_logging
+  DISPATCH_PROFILE=personal run run_dispatch standard sonnet --effort medium --pr 99 --crew-id c1 "Review PR 99"
+  [ "$status" -eq 0 ]
+  grep -q '^pr view 99 --json .* --max-age 0$' "$STUB_DIR/forged.log"
+  run ! grep -q 'pr view' "$STUB_LOG"
+}
+
+@test "--pr falls back to gh pr view without forged (#1944)" {
+  stub_pr_bins eng-7691-foo
+  rm -f "$STUB_DIR/forged"
+  DISPATCH_PROFILE=personal PATH="$(_path_without_forged)" run run_dispatch standard sonnet --effort medium --pr 99 --crew-id c1 "Review PR 99"
+  [ "$status" -eq 0 ]
+  grep -q 'pr view 99 ' "$STUB_LOG"
 }
 
 @test "claim: --reclaim overrides an empty, old sibling origin branch" {

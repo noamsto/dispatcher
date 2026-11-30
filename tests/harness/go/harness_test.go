@@ -644,7 +644,8 @@ case "$1" in pr) cat "$GH_VIEW" ;; api) cat "$GH_THREADS" ;; esac`)
 func (f *prFixture) forgedLog() string { return filepath.Join(filepath.Dir(f.dir), "forged.log") }
 
 func (f *prFixture) stubForged(body string) {
-	f.stub("forged", fmt.Sprintf("echo \"$*\" >>%q\n%s", f.forgedLog(), body))
+	prLog := filepath.Join(filepath.Dir(f.dir), "forged-pr.log")
+	f.stub("forged", fmt.Sprintf("if [ \"$1\" = pr ]; then echo \"$*\" >>%q; exit 1; fi\necho \"$*\" >>%q\n%s", prLog, f.forgedLog(), body))
 }
 
 func (f *prFixture) forgedCalls() int {

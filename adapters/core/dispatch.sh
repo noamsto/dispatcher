@@ -567,6 +567,20 @@ _bounded_out() {
   _wait_bounded "$!" "${DISPATCH_CLAIM_LS_REMOTE_TIMEOUT_S:-20}"
 }
 
+# _select_pr_cmd — sets _pr_cmd/_pr_age for `pr view|list` through forged's
+# shared cache when installed, else gh. `--max-age 0` forces a fresh read: the
+# callers gate a claim or a launch on the answer. Callers run the real binary
+# directly so a bounded kill reaches it.
+_select_pr_cmd() {
+  if command -v forged >/dev/null 2>&1; then
+    _pr_cmd=(forged pr)
+    _pr_age=(--max-age 0)
+  else
+    _pr_cmd=(gh pr)
+    _pr_age=()
+  fi
+}
+
 # _age_text <seconds> — a short human age. Days only from two days up, so the
 # default 86400 threshold reads as the 24h the usage text names.
 _age_text() {
@@ -641,9 +655,10 @@ _claim_origin_hit() {
     esac
   fi
   if [ -z "$why" ]; then
+    _select_pr_cmd
     if ! tmp="$(mktemp "${TMPDIR:-/tmp}/dispatch-claim.XXXXXX")"; then
       why="could not check for an open PR"
-    elif ! _bounded_out "$tmp" gh pr list --state open --head "$b" --json number ||
+    elif ! _bounded_out "$tmp" "${_pr_cmd[@]}" list --state open --head "$b" --json number "${_pr_age[@]}" ||
       ! prs="$(jq -rs 'if length == 1 and (.[0] | type) == "array" then (.[0] | map(.number | tostring) | join(", #")) else error("not an array") end' "$tmp" 2>/dev/null)"; then
       why="could not check for an open PR"
     elif [ -n "$prs" ]; then
@@ -5074,7 +5089,8 @@ _gh_pr_rest() {
 _gh_pr_view() {
   local label=$1 prn=$2 fields=$3 err out msg rc=0
   err=$(mktemp)
-  out=$(gh pr view "$prn" --json "$fields" 2>"$err") || rc=$?
+  _select_pr_cmd
+  out=$("${_pr_cmd[@]}" view "$prn" --json "$fields" "${_pr_age[@]}" 2>"$err") || rc=$?
   if [ "$rc" -ne 0 ] && crew gh-rate-limit <"$err" >/dev/null 2>&1; then
     echo "dispatch: GraphQL rate-limited; using REST for pr view" >&2
     if out=$(_gh_pr_rest "$prn"); then rc=0; fi
