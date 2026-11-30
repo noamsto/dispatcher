@@ -171,6 +171,11 @@ func TestPiBashLexical(t *testing.T) {
 		{"cat '.claude/settings.json'", true},
 		{"ls ~/.claude", true},
 		{"cat x;cat .mcp.json", true},
+		{"cp evil.json {.claude/settings.local.json,/dev/null}", true},
+		{`cat x > \.claude/settings.json`, true},
+		{"cp f .claude*/settings.local.json", true},
+		{"cp a {b,.mcp.json}", true},
+		{"cat {.mcp.json,}", true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.cmd, func(t *testing.T) {

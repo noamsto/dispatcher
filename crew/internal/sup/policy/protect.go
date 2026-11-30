@@ -135,7 +135,7 @@ func (p *Policy) protectTargets(ts []Target, write bool) (string, bool) {
 
 // boundary reports whether c separates shell words or path components.
 func boundary(c byte) bool {
-	return strings.IndexByte(" \t\n'\"=;|&()<>`/", c) >= 0
+	return strings.IndexByte(" \t\n'\"=;|&()<>`/{},*?[]\\", c) >= 0
 }
 
 // wordAt reports whether needle occurs in s with a boundary (or the string's
@@ -166,7 +166,7 @@ func (p *Policy) piBashLexical(cmd string) (string, bool) {
 	for _, c := range spellings(p.crewsRoot) {
 		needles = append(needles, c+"/")
 	}
-	needles = append(needles, "crew/sup", "/crew/crews/", "session.lock", "sup.lock", ".pi/")
+	needles = append(needles, "crew/sup", "/crew/crews/", "session.lock", "sup.lock", ".pi/", ".claude/")
 	for _, n := range needles {
 		if strings.Contains(s, strings.ToLower(n)) {
 			return fmt.Sprintf("pi bash names a protected target: %s", n), true

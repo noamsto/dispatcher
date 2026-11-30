@@ -15,8 +15,8 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 
 export default function (pi: ExtensionAPI) {
-  // First registration wins on duplicate tool names and this gate loads last,
-  // so a foreign ask_user would run unprompted unless it is verified as ours.
+  // pi resolves duplicate tool names by first registration and -e extensions
+  // load in no guaranteed order, so exempt ask_user only if it is this file's.
   const ownAskUser = (): boolean => {
     try {
       const info = pi.getAllTools().find((t) => t.name === "ask_user");

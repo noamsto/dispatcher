@@ -92,7 +92,18 @@ const askUserInput = { question: "q", options: ["a"] };
 
 for (const [label, getAllTools] of [
   [
-    "a foreign path",
+    "a foreign existing path",
+    () => [
+      {
+        name: "ask_user",
+        sourceInfo: {
+          path: fileURLToPath(new URL("./index.test.ts", import.meta.url)),
+        },
+      },
+    ],
+  ],
+  [
+    "a missing path",
     () => [{ name: "ask_user", sourceInfo: { path: "/elsewhere/ask.ts" } }],
   ],
   ["no ask_user registered", () => [{ name: "bash", sourceInfo: { path: ownPath } }]],

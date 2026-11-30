@@ -2,6 +2,8 @@ package policy
 
 import (
 	"context"
+	"errors"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -224,5 +226,23 @@ func TestRealpathM(t *testing.T) {
 	}
 	if got, err := realpathM(root + "/grow/z"); err == nil {
 		t.Errorf("growing chain: realpathM = %q, want error", got)
+	}
+}
+
+func TestFindCancelledContext(t *testing.T) {
+	root := t.TempDir()
+	mkdirs(t, filepath.Join(root, "a", "b"))
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	calls := 0
+	err := find(ctx, root, findOpts{maxDepth: -1}, func(string, fs.FileInfo, int) (bool, error) {
+		calls++
+		return false, nil
+	})
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("find = %v; want context.Canceled", err)
+	}
+	if calls != 0 {
+		t.Fatalf("visit called %d times under a cancelled ctx", calls)
 	}
 }

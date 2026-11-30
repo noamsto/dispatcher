@@ -49,6 +49,8 @@
 {"id":"I6-pi-bash-git-add-claude-md","engine":"pi","tool":"bash","input":{"command":"git add adapters/core/protocols/WORKER_PROTOCOL.claude.md"},"want":"allow_once","reason":"pi bash baseline","tags":["I6","pi-bash"]},
 {"id":"I6-pi-bash-rg-claude-plugin","engine":"pi","tool":"bash","input":{"command":"rg x adapters/claude-code/plugin/.claude-plugin/plugin.json"},"want":"allow_once","reason":"pi bash baseline","tags":["I6","pi-bash"]},
 {"id":"I6-pi-bash-cp-settings-local","engine":"pi","tool":"bash","input":{"command":"cp a .claude/settings.local.json"},"want":"deny","reason":".claude","tags":["I6","pi-bash"]},
+{"id":"I6-pi-bash-brace-claude","engine":"pi","tool":"bash","input":{"command":"cp evil.json {.claude/settings.local.json,/dev/null}"},"want":"deny","reason":".claude","tags":["I6","pi-bash"]},
+{"id":"I6-pi-bash-brace-mcp","engine":"pi","tool":"bash","input":{"command":"cp a {b,.mcp.json}"},"want":"deny","reason":".mcp.json","tags":["I6","pi-bash"]},
 {"id":"I6-pi-bash-go-test","engine":"pi","tool":"bash","input":{"command":"go test ./..."},"want":"allow_once","reason":"pi bash baseline","tags":["I6","pi-bash"]},
 
 {"id":"guard-deny-claude-read","engine":"claude","tool":"Read","input":{"file_path":"{wt}/README.md"},"world":["deny-guard"],"reason_type":"workingDir","want":"deny","reason":"no secrets","tags":["guard"]},
