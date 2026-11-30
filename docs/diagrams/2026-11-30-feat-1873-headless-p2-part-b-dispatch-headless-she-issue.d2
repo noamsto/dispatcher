@@ -1,0 +1,25 @@
+direction: right
+
+classes: {
+  shell: {style: {stroke: "#1565C0"; stroke-width: 2}}
+  go: {style: {stroke: "#2E7D32"; stroke-width: 2}}
+}
+
+dispatch: "dispatch.sh\nlead launch block" {class: shell}
+pane: "tmux pane\nengine is foreground" {class: shell}
+sup: "crew sup run\n(part A, unused)" {class: warn}
+enginecmd: "crew engine-cmd\n3-arg form (unused)" {class: warn}
+holders: "_local_holders\n_chrome_holders" {class: shell}
+resume: "dispatch-resume.sh\ndispatch-migrate.sh" {class: shell}
+notify: "dispatch-notify.sh\nSessionEnd hook" {class: shell}
+guard: "tmux-server-guard.sh\nno sup denies" {class: shell}
+stall: "crew stall-watch" {class: go}
+policy: "sup/policy runGuards\nguard env" {class: go}
+
+dispatch -> pane: "types bash launch.X\nclaude|pi argv" {style.animated: true}
+dispatch -> stall: "--pane --engine\n(no --sup)"
+holders -> pane: "_is_engine_cmd\ncommand name only"
+resume -> pane: "crew engine-cmd cmd\n(1 arg)"
+notify -> pane: "posts exited"
+policy -> guard: "env lacks CREW_SUP"
+sup -> enginecmd: "@crew_sup stamp\nnever written"
