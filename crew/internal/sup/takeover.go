@@ -57,6 +57,7 @@ var (
 const takeoverWrapper = `sock=$1 chan=$2 lockfile=$3 flock=$4 crew=$5 crewid=$6 worker=$7 branch=$8 token=$9
 shift 10
 rc=
+locked=
 pidf=
 # reap stops the TUI with HUP, then TERM, about 10 s each, then KILL, and
 # returns once it is gone.
@@ -78,7 +79,9 @@ reap() {
 }
 # shellcheck disable=SC2329 # run by the EXIT trap
 handback() {
-	trap '' HUP TERM
+	# INT too: a Ctrl-C during the hand-back must not kill crew, which inherits
+	# the ignore, nor this shell before it signals the channel.
+	trap '' HUP TERM INT QUIT
 	if [ -z "$rc" ]; then
 		# A signal (the window closing) ended this shell while the TUI may
 		# still write the session: the lock goes only once the TUI is gone.
@@ -88,7 +91,7 @@ handback() {
 	exec 9>&-
 	[ -n "$pidf" ] && rm -f "$pidf"
 	failed=1
-	if [ "$rc" -eq 75 ]; then
+	if [ -z "$locked" ]; then
 		echo "could not take session.lock; worker stays paused"
 		if "$crew" sup pause --crew "$crewid" --after-takeover "$token" "$worker"; then
 			echo "resume it with: crew sup resume $worker"
@@ -116,6 +119,7 @@ if ! { exec 9<>"$lockfile" && "$flock" -n -E 75 9; }; then
 	rc=75
 	exit 75
 fi
+locked=1
 pidf=$(mktemp)
 # Only this shell holds the lock: the TUI and its children never get fd 9,
 # so no process the hand-back cannot wait for keeps the session locked. The

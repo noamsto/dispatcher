@@ -97,7 +97,20 @@ exit "$rc"
 	if err := os.WriteFile(x.path("launch.sh"), []byte("exec "+shq(tui)+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	flock, _ := exec.LookPath("flock")
+	// With a holdlock marker the dispatch stub, which runs after the pause and
+	// before the window opens, makes another process hold session.lock.
+	lockFile := filepath.Join(fx.supDir, SessionLockFile)
 	dispatch := writeStub(t, dir, "dispatch", `echo "$*" >> `+shq(x.path("dispatch.log"))+`
+if [ -e `+shq(x.path("holdlock"))+` ]; then
+	# flock on an fd, not flock FILE CMD: that forks, and the pid recorded below would not own the lock.
+	( exec 8>>`+shq(lockFile)+`; `+shq(flock)+` 8; exec sh -c 'echo $$ > "$0"; exec sleep 60' `+shq(x.path("holder.pid"))+` ) </dev/null >/dev/null 2>&1 &
+	i=0
+	while [ ! -s `+shq(x.path("holder.pid"))+` ] && [ $i -lt 200 ]; do
+		sleep 0.05
+		i=$((i+1))
+	done
+fi
 echo `+shq(x.path("launch.sh"))+"\n")
 	self, err := os.Executable()
 	if err != nil {
@@ -128,7 +141,6 @@ exec env HOME=`+shq(fx.home)+` XDG_STATE_HOME=`+shq(filepath.Join(fx.home, "stat
 		}
 	})
 
-	flock, _ := exec.LookPath("flock")
 	x.opts = TakeoverOptions{
 		Getwd:    func() (string, error) { return fx.repo, nil },
 		Tmux:     []string{"tmux", "-S", x.sock},
@@ -295,12 +307,18 @@ func TestTakeoverE2ERoundTrip(t *testing.T) {
 
 func TestTakeoverE2EExit75Pauses(t *testing.T) {
 	x := newTakeoverE2E(t)
-	x.touch(t, "rc", "75\n")
+	x.touch(t, "holdlock", "")
 	r := x.takeover(t, false)
-	x.waitFile(t, "started")
-	x.touch(t, "release", "")
 	if code := r.wait(t); code != 1 {
 		t.Fatalf("takeover exit %d, want 1: %s", code, r.stderr.String())
+	}
+	holder, _ := strconv.Atoi(strings.TrimSpace(x.read("holder.pid")))
+	if holder <= 0 {
+		t.Fatal("the dispatch stub started no lock holder")
+	}
+	t.Cleanup(func() { _ = syscall.Kill(holder, syscall.SIGKILL) })
+	if _, err := os.Stat(x.path("started")); err == nil {
+		t.Fatal("the TUI ran without session.lock")
 	}
 	e2eWantAll(t, "takeover stdout", r.stdout.String(), "state: paused")
 	e2eWantAll(t, "takeover stderr", r.stderr.String(), "run `crew sup resume "+e2eWorker+"`")
@@ -312,8 +330,14 @@ func TestTakeoverE2EExit75Pauses(t *testing.T) {
 		t.Fatalf("%d could-not-take-lock hold rows", n)
 	}
 	if n := x.resumedRows(t); n != 0 {
-		t.Fatalf("%d resumed rows after exit 75", n)
+		t.Fatalf("%d resumed rows after the lock failure", n)
 	}
+	if err := syscall.Kill(holder, syscall.SIGKILL); err != nil {
+		t.Fatal(err)
+	}
+	e2eWait(t, "session.lock released", func() bool {
+		return exec.Command(x.opts.Flock, "-n", filepath.Join(x.supDir, SessionLockFile), "true").Run() == nil
+	})
 	x.must(t, VerbRequest{Verb: "resume"})
 	x.waitStatus(t, "state: running")
 }

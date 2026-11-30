@@ -500,7 +500,9 @@ func TestTakeoverWrapperEnv(t *testing.T) {
 	}
 }
 
-func TestTakeoverWrapperExit75Pauses(t *testing.T) {
+// TestTakeoverWrapperTUIExit75Resumes: a TUI that took the lock and exits 75
+// is handed back like any other exit; only a failed flock pauses.
+func TestTakeoverWrapperTUIExit75Resumes(t *testing.T) {
 	fx := newWrapperFx(t, "exit 75\n", "")
 	wait := fx.waiter(t, "chan-75")
 	out, err := fx.cmd("chan-75").CombinedOutput()
@@ -508,11 +510,13 @@ func TestTakeoverWrapperExit75Pauses(t *testing.T) {
 		t.Fatalf("err %v\n%s", err, out)
 	}
 	wait()
-	want := "sup pause --crew c1 --after-takeover " + takeoverTok + " " + clientWorker + "\n"
+	want := "sup resume --crew c1 --after-takeover " + takeoverTok + " " + clientWorker + "\n"
 	if got := readFileOr(t, fx.crewLog); got != want {
 		t.Fatalf("crew argv %q, want %q", got, want)
 	}
-	e2eWantAll(t, "output", string(out), "could not take session.lock; worker stays paused", "resume it with: crew sup resume "+clientWorker)
+	if strings.Contains(string(out), "could not take session.lock") {
+		t.Fatalf("output claims a lock failure: %s", out)
+	}
 }
 
 func TestTakeoverWrapperLockHeld(t *testing.T) {
@@ -559,6 +563,7 @@ func waitLockHeld(t *testing.T, fx *wrapperFx) {
 type wrapperRun struct {
 	cmd  *exec.Cmd
 	done chan struct{}
+	err  error
 	tui  int
 }
 
@@ -571,7 +576,7 @@ func (fx *wrapperFx) start(t *testing.T, chanName string) *wrapperRun {
 	}
 	r := &wrapperRun{cmd: cmd, done: make(chan struct{})}
 	go func() {
-		_ = cmd.Wait() // a signalled wrapper exits non-zero
+		r.err = cmd.Wait()
 		close(r.done)
 	}()
 	t.Cleanup(func() {
@@ -721,6 +726,44 @@ exit 0
 	wait()
 	if got := readFileOr(t, fx.crewLog); !strings.HasPrefix(got, "sup resume --crew c1 --after-takeover "+takeoverTok) {
 		t.Fatalf("crew argv %q", got)
+	}
+}
+
+// TestTakeoverWrapperSIGINTDuringHandback sends SIGINT to the wrapper's group
+// while `crew sup resume` runs: crew finishes and the channel is signalled.
+func TestTakeoverWrapperSIGINTDuringHandback(t *testing.T) {
+	fx := newWrapperFx(t, "", "")
+	startMark, endMark := filepath.Join(fx.dir, "crew-start"), filepath.Join(fx.dir, "crew-end")
+	release := filepath.Join(fx.dir, "release")
+	fx.tui = writeStub(t, fx.dir, "tui", `echo $$ > $TUI_ENV
+while [ ! -e `+release+` ]; do sleep 0.1; done
+exit 0
+`)
+	fx.crew = writeStub(t, fx.dir, "crew", `echo "$*" >> `+fx.crewLog+`
+touch `+startMark+`
+sleep 1
+touch `+endMark+`
+`)
+	fx.env = append(fx.env, "TUI_ENV="+fx.tuiEnv)
+	wait := fx.waiter(t, "chan-hb")
+	r := fx.start(t, "chan-hb")
+	if err := os.WriteFile(release, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	e2eWait(t, "crew to start", func() bool {
+		_, err := os.Stat(startMark)
+		return err == nil
+	})
+	if err := syscall.Kill(-r.cmd.Process.Pid, syscall.SIGINT); err != nil {
+		t.Fatal(err)
+	}
+	r.wait(t, 10*time.Second)
+	wait()
+	if _, err := os.Stat(endMark); err != nil {
+		t.Fatal("crew was killed by the SIGINT before it finished")
+	}
+	if r.err != nil {
+		t.Fatalf("wrapper: %v", r.err)
 	}
 }
 

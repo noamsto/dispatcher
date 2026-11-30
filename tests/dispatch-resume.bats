@@ -4822,7 +4822,7 @@ _takeover_script_cmd() {
   local before_doc before_leads before_dirs
   before_doc="$(cksum "$WT/WORKER_TASK.md")"
   mkdir -p "$TEST_REPO/.git/crew/leads/feat"
-  printf 'claude %s\n' "$_takeover_sid" >"$TEST_REPO/.git/crew/leads/feat/7-a-thing"
+  printf 'claude %s\n' 11111111-1111-4111-8111-111111111111 >"$TEST_REPO/.git/crew/leads/feat/7-a-thing"
   before_leads="$(cksum "$TEST_REPO/.git/crew/leads/feat/7-a-thing")"
   run --separate-stderr run_resume --takeover-line feat/7-a-thing --session-id "$_takeover_sid"
   [ "$status" -eq 0 ]

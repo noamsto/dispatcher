@@ -22,7 +22,8 @@ const chainBound = 64
 var ErrUID = errors.New("uid")
 
 // Placement is one peer as Place saw it. Descendant: the chain contains the
-// supervisor's own pid, or the peer's process group is the child's. Err: any
+// supervisor's pid (the supervisor itself excepted), or the peer's process
+// group is the child's. Err: any
 // condition that left the peer unplaceable.
 type Placement struct {
 	UID, PID   int
