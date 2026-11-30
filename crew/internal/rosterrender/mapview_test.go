@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"math"
 	"os"
 	"path/filepath"
@@ -164,7 +165,7 @@ func TestMapFrames(t *testing.T) {
 	}
 	dir := t.TempDir()
 	out := filepath.Join(dir, "m.png")
-	req := Request{Crew: l.crew, Map: true, Px: "300x200", Out: out, Frames: "4"}
+	req := Request{Crew: l.crew, Map: true, Px: "300x200", Out: out, Frames: "8"}
 	if code := Run(context.Background(), req, l.paths, l.opts); code != exitOK {
 		t.Fatalf("code %d: %s", code, l.opts.Stderr.(*bytes.Buffer))
 	}
@@ -175,9 +176,12 @@ func TestMapFrames(t *testing.T) {
 	if err := json.Unmarshal(stdout.Bytes(), &got); err != nil {
 		t.Fatal(err)
 	}
-	want := []string{out, filepath.Join(dir, "m.1.png"), filepath.Join(dir, "m.2.png"), filepath.Join(dir, "m.3.png")}
-	if strings.Join(got.Frames, "|") != strings.Join(want, "|") || got.PeriodMS != 1800 {
-		t.Errorf("frames %v period %d, want %v 1800", got.Frames, got.PeriodMS, want)
+	want := []string{out}
+	for i := 1; i < 8; i++ {
+		want = append(want, filepath.Join(dir, fmt.Sprintf("m.%d.png", i)))
+	}
+	if strings.Join(got.Frames, "|") != strings.Join(want, "|") || got.PeriodMS != 3600 {
+		t.Errorf("frames %v period %d, want %v 3600", got.Frames, got.PeriodMS, want)
 	}
 	for _, f := range want {
 		if _, err := os.Stat(f); err != nil {
@@ -185,14 +189,16 @@ func TestMapFrames(t *testing.T) {
 		}
 	}
 	// Frame i is sampled at period*i/n, so the loop is seamless: no frame sits
-	// at t=period. Renders run in parallel, so compare the set of frames. The
+	// at t=period. The 3600ms period over 8 frames samples every 450ms, which
+	// lands on both flow phases (900ms loop) and all glow phases (1800ms loop).
+	// Renders run in parallel, so compare the set of frames. The
 	// leading space anchors out fill-opacity and stroke-opacity.
-	dashRe := regexp.MustCompile(`\sstroke-dashoffset="([^"]*)"`)
+	dashRe := regexp.MustCompile(`id="flow-\d+"[^>]*\sstroke-dashoffset="([^"]*)"`)
 	opRe := regexp.MustCompile(`\sopacity="([^"]*)"`)
-	wantDash := []string{"0", "-6", "0", "-6"}
-	wantGlow := []string{"0.85", "0.5", "0.15", "0.5"}
-	if len(svgs) != 4 {
-		t.Fatalf("%d renders, want 4", len(svgs))
+	wantDash := []string{"0", "-6", "0", "-6", "0", "-6", "0", "-6"}
+	wantGlow := []string{"0.85", "0.5", "0.15", "0.5", "0.85", "0.5", "0.15", "0.5"}
+	if len(svgs) != 8 {
+		t.Fatalf("%d renders, want 8", len(svgs))
 	}
 	var gotFrames, wantFrames []string
 	for i, sv := range svgs {

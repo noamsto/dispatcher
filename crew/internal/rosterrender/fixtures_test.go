@@ -75,5 +75,5 @@ func cardWith(t *testing.T, svg, s string) (string, xnode) {
 func pulses(t *testing.T, svg, s string) bool {
 	t.Helper()
 	_, card := cardWith(t, svg, s)
-	return card.animates("stroke-width") > 0
+	return card.animates("stroke-opacity") > 0
 }

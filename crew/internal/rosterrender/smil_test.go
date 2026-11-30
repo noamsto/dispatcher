@@ -85,10 +85,15 @@ func TestSMILUnsampleableLeavesBaseUntouched(t *testing.T) {
 		{"calcMode", `<animate attributeName="opacity" values="0.2;0.9" calcMode="discrete" dur="1s" repeatCount="indefinite"/>`},
 		{"begin", `<animate attributeName="opacity" values="0.2;0.9" begin="0.5s" dur="1s" repeatCount="indefinite"/>`},
 		{"by", `<animate attributeName="opacity" values="0.2;0.9" by="0.1" dur="1s" repeatCount="indefinite"/>`},
+		{"additive", `<animate attributeName="opacity" values="0.2;0.9" additive="sum" dur="1s" repeatCount="indefinite"/>`},
+		{"accumulate", `<animate attributeName="opacity" values="0.2;0.9" accumulate="sum" dur="1s" repeatCount="indefinite"/>`},
+		{"end", `<animate attributeName="opacity" values="0.2;0.9" end="2s" dur="1s" repeatCount="indefinite"/>`},
+		{"repeatDur", `<animate attributeName="opacity" values="0.2;0.9" repeatDur="4s" dur="1s" repeatCount="indefinite"/>`},
+		{"finite repeatCount", `<animate attributeName="opacity" values="0.2;0.9" dur="1s" repeatCount="3"/>`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			svg := `<rect opacity="0.7">` + tc.tag + `</rect>`
-			if got := sampleSMIL(svg, 500); got != `<rect opacity="0.7"></rect>` {
+			if got := sampleSMIL(svg, 500); got != `<rect opacity="0.7"/>` {
 				t.Errorf("got %s", got)
 			}
 			if p := smilPeriodMS(svg); p != 0 {
@@ -100,6 +105,19 @@ func TestSMILUnsampleableLeavesBaseUntouched(t *testing.T) {
 				t.Errorf("period with sibling %d, want 900", p)
 			}
 		})
+	}
+}
+
+func TestSMILFiniteFlashSamplesAsStatic(t *testing.T) {
+	static := `<rect x="1" opacity="0.7"/>`
+	flash := `<rect x="1" opacity="0.7">` + `<animate attributeName="opacity" values="0;1;0" dur="0.4s" repeatCount="3"/>` + `</rect>`
+	if p := smilPeriodMS(flash); p != 0 {
+		t.Errorf("period %d, want 0", p)
+	}
+	for _, tMS := range []float64{0, 150, 400, 1000} {
+		if got := sampleSMIL(flash, tMS); got != static {
+			t.Errorf("t=%v: got %s, want %s", tMS, got, static)
+		}
 	}
 }
 

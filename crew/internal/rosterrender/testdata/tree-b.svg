@@ -27,7 +27,9 @@
 </path>
 <path d="M659,452 V474" fill="none" stroke="#585b70" stroke-width="1.6"/>
 <path id="row-conn-2" d="M700,117 H18 V662 H659" fill="none" stroke="#a6adc8" stroke-width="2.2"/>
-<path d="M155,662 V684" fill="none" stroke="#fab387" stroke-width="1.6" stroke-dasharray="5 4"/>
+<path d="M155,662 V684" fill="none" stroke="#fab387" stroke-width="1.6" stroke-dasharray="5 4">
+<animate attributeName="stroke-dashoffset" values="0;-9" dur="3.6s" repeatCount="indefinite"/>
+</path>
 <path d="M407,662 V684" fill="none" stroke="#6c7086" stroke-width="1.6" stroke-dasharray="5 4"/>
 <path d="M659,662 V684" fill="none" stroke="#6c7086" stroke-width="1.6" stroke-dasharray="5 4"/>
 <path d="M1262,290 V334" fill="none" stroke="#89b4fa" stroke-width="2"/>
@@ -38,7 +40,7 @@
 <text x="800" y="131" font-size="11" fill="#a6adc8" text-anchor="middle">10 workers · 3 waiting</text>
 <g id="card-0">
 <rect x="40" y="200" width="230" height="90" rx="9" fill="#313244" stroke="#f38ba8" stroke-width="3">
-<animate attributeName="stroke-width" values="3;5;3" dur="3s" repeatCount="indefinite"/>
+<animate attributeName="stroke-opacity" values="1;0.35;1" dur="1.8s" repeatCount="indefinite"/>
 </rect>
 <text x="258" y="223" font-size="11" fill="#f38ba8" text-anchor="end">blocked</text>
 <circle cx="57" cy="218" r="5" fill="#f38ba8"/>
