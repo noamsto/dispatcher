@@ -1,0 +1,16 @@
+direction: right
+hy: "hookyard v1.1.0\nenvelope.Engines / ProcessNames"
+ce: "crew/internal/engines (new)\nLabels(), HookyardID(), ProcessNames()\ntest: one-to-one with Engines()" {style.fill: "#d4f5d4"}
+de: "dash/internal/engines (new)\nLabels(), HookyardID()\ntest: one-to-one with Engines()" {style.fill: "#d4f5d4"}
+rc: "roster.EngineCommands"
+fl: "fleet.budgetEngines"
+rr: "rosterrender.engines"
+dui: "dash ui budget order, agents"
+don: "dash once.engineOrder"
+hy -> ce
+hy -> de
+ce -> rc
+ce -> fl
+ce -> rr
+de -> dui
+de -> don

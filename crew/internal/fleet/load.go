@@ -20,6 +20,7 @@ import (
 
 	"github.com/noamsto/dispatcher/crew/internal/bus"
 	"github.com/noamsto/dispatcher/crew/internal/clock"
+	"github.com/noamsto/dispatcher/crew/internal/engines"
 	"github.com/noamsto/dispatcher/crew/internal/git"
 	"github.com/noamsto/dispatcher/crew/internal/remote"
 	"github.com/noamsto/dispatcher/crew/internal/roster"
@@ -49,7 +50,7 @@ const (
 
 // budgetEngines are always reported, so a missing or blind cache still names
 // them as in budget.
-var budgetEngines = []string{"claude", "codex", "cursor", "pi"}
+var budgetEngines = engines.Labels()
 
 // LoadOptions carry every outside read, so tests use temp dirs and stubs.
 type LoadOptions struct {

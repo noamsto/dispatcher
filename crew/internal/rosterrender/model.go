@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"github.com/noamsto/dispatcher/crew/internal/bus"
+	engLabels "github.com/noamsto/dispatcher/crew/internal/engines"
 	"github.com/noamsto/dispatcher/crew/internal/hold"
 	"github.com/noamsto/dispatcher/crew/internal/identity"
 	"github.com/noamsto/dispatcher/crew/internal/jqrun"
@@ -41,7 +42,7 @@ var roleRe = regexp.MustCompile(`\A[A-Za-z0-9._-]{1,32}\z`)
 
 // engines is the `case` that keeps a roles.json engine out of the diagram when
 // it names something other than a worker engine.
-var engines = []string{"claude", "codex", "cursor", "pi"}
+var engines = engLabels.Labels()
 
 // emptyModel is the arm's `{"rows":[],"holds":[],"roles":[]}` plus an empty
 // queue: what a repo with no bus yet renders as, with no jq run at all.

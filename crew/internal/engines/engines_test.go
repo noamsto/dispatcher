@@ -1,0 +1,41 @@
+package engines
+
+import (
+	"slices"
+	"testing"
+
+	"github.com/noamsto/hookyard/pkg/envelope"
+)
+
+// TestLabelsMatchHookyardEngines fails when hookyard gains an engine that has
+// no dispatcher label, or a label maps to an engine hookyard does not know.
+func TestLabelsMatchHookyardEngines(t *testing.T) {
+	mapped := map[envelope.Engine]string{}
+	for _, l := range Labels() {
+		id := HookyardID(l)
+		if prev, dup := mapped[id]; dup {
+			t.Errorf("labels %q and %q both map to hookyard engine %q", prev, l, id)
+		}
+		mapped[id] = l
+	}
+	known := envelope.Engines()
+	for _, e := range known {
+		if _, ok := mapped[e]; !ok {
+			t.Errorf("hookyard engine %q has no dispatcher label", e)
+		}
+	}
+	for id, l := range mapped {
+		if !slices.Contains(known, id) {
+			t.Errorf("label %q maps to %q, unknown to hookyard", l, id)
+		}
+	}
+}
+
+func TestProcessNames(t *testing.T) {
+	got := slices.Clone(ProcessNames())
+	slices.Sort(got)
+	want := []string{"claude", "codex", "cursor-agent", "node", "pi"}
+	if !slices.Equal(got, want) {
+		t.Errorf("ProcessNames = %v, want %v", got, want)
+	}
+}

@@ -14,6 +14,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/noamsto/dispatcher/dash/internal/data"
+	"github.com/noamsto/dispatcher/dash/internal/engines"
 )
 
 type line struct {
@@ -190,7 +191,7 @@ func settingsBody(rows []data.SettingRow) []line {
 // Budget
 // ---------------------------------------------------------------------
 
-var engineOrder = []string{"claude", "codex", "cursor", "pi"}
+var engineOrder = engines.Labels()
 
 func budgetPane(snap data.Snapshot) []line {
 	b := snap.Budget
