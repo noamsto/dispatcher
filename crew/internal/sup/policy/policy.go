@@ -64,7 +64,9 @@ type Policy struct {
 	policyRoot   string
 	crewsRoot    string
 
-	mu sync.Mutex
+	mu          sync.Mutex
+	recent      []string        // the last tool result texts, oldest first
+	writeGrants map[string]bool // pi session write grants: resolved dirs
 }
 
 // New validates c and derives the policy's roots.
@@ -155,13 +157,3 @@ func (p *Policy) workProtected() error {
 	}
 	return nil
 }
-
-func (p *Policy) Decide(*event.Request) Outcome {
-	return Outcome{Escalate: true, Reason: "crew sup policy: not implemented"}
-}
-
-func (p *Policy) Recheck(*event.Request, event.Decision) error { return nil }
-
-func (p *Policy) Observe(event.Event) {}
-
-func (p *Policy) Grant(_ *event.Request, applied event.Verdict) event.Verdict { return applied }

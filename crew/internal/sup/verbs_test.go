@@ -5,12 +5,15 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/noamsto/dispatcher/crew/internal/sup/event"
+	suppolicy "github.com/noamsto/dispatcher/crew/internal/sup/policy"
 )
 
 // recheckPolicy escalates every request and refuses every answer-time re-check.
@@ -436,5 +439,81 @@ func TestRespondGranterSkippedWithoutAllow(t *testing.T) {
 	}
 	if calls := g.granted(); len(calls) != 0 {
 		t.Fatalf("Grant called for %+v", calls)
+	}
+}
+
+// policyWorld is a temp worktree, home and outside dir for a real policy over
+// the harness's crew dir.
+type policyWorld struct{ work, outside string }
+
+func newPolicyWorld(t *testing.T) (policyWorld, func(engine string, c *Config) *suppolicy.Policy) {
+	t.Helper()
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := policyWorld{work: filepath.Join(root, "wt"), outside: filepath.Join(root, "outside", "real")}
+	for _, d := range []string{w.work, w.outside, filepath.Join(root, "home")} {
+		if err := os.MkdirAll(d, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mk := func(engine string, c *Config) *suppolicy.Policy {
+		p, err := suppolicy.New(suppolicy.Context{
+			Engine:    engine,
+			Work:      w.work,
+			Branch:    "feat/x",
+			CrewDir:   c.Crew.Dir,
+			SocketDir: filepath.Join(root, "run"),
+			StateRoot: filepath.Join(root, "state", "crew"),
+			Home:      filepath.Join(root, "home"),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	return w, mk
+}
+
+func TestRespondRealPolicyRecheckRefusesLinkSwap(t *testing.T) {
+	w, mk := newPolicyWorld(t)
+	h := startEscalating(t, func(c *Config, _ *testSource) { c.Policy = mk("pi", c) })
+	link := filepath.Join(w.work, "lnk")
+	if err := os.Symlink(w.outside, link); err != nil {
+		t.Fatal(err)
+	}
+	id := h.raise(t, &event.Request{ID: "w1", Engine: "pi", Class: event.ClassPermission, Tool: "write",
+		Detail: event.Detail{Kind: "write", Path: "lnk/n"},
+		Input:  json.RawMessage(`{"path":"lnk/n","content":"x"}`)})
+	req := h.allow(t, id)
+
+	if err := os.Remove(link); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(h.dir, link); err != nil {
+		t.Fatal(err)
+	}
+	h.refusedWith(t, req, "policy: protected target sup root")
+	h.wantRefusedRow(t, "policy: protected target sup root")
+	if d := h.fake(0).decisions(); len(d) != 0 {
+		t.Fatalf("engine got %v after the link swap", d)
+	}
+}
+
+func TestRespondRealPolicyClaudeSessionApplied(t *testing.T) {
+	w, mk := newPolicyWorld(t)
+	h := startEscalating(t, func(c *Config, _ *testSource) { c.Policy = mk("claude", c) })
+	target := filepath.Join(w.outside, "n")
+	id := h.raise(t, &event.Request{ID: "w1", Engine: "claude", Class: event.ClassPermission, Tool: "Write",
+		Detail: event.Detail{Kind: "write", Path: target},
+		Input:  json.RawMessage(`{"file_path":"` + target + `","content":"x"}`)})
+	req := h.allow(t, id)
+	req.Verdict = "allow_session"
+	if rep := h.ok(t, req); rep.Applied != "allow_session" {
+		t.Fatalf("respond = %+v, want allow_session reported", rep)
+	}
+	if d := h.fake(0).decisions(); len(d) != 1 || d[0].Verdict != "allow_session" {
+		t.Fatalf("engine decisions = %+v", d)
 	}
 }

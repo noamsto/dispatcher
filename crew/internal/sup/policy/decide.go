@@ -1,0 +1,292 @@
+package policy
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"path/filepath"
+	"strings"
+
+	"github.com/noamsto/dispatcher/crew/internal/sup/event"
+)
+
+const (
+	allowOnce    = event.Verdict("allow_once")
+	allowSession = event.Verdict("allow_session")
+	verdictDeny  = event.Verdict("deny")
+)
+
+// classifierDenial marks a tool result the claude auto-mode classifier denied.
+const classifierDenial = "denied by the Claude Code auto mode classifier"
+
+// knownReasonTypes are the decision_reason_type values known not to be a
+// classifier ask; every other value, empty included, counts as one.
+var knownReasonTypes = map[string]bool{"workingDir": true}
+
+type kind int
+
+const (
+	kindUnknown kind = iota
+	kindRead
+	kindWrite
+	kindBash
+	kindWeb
+	kindMCP
+)
+
+var toolKinds = map[string]map[string]kind{
+	"claude": {
+		"Write": kindWrite, "Edit": kindWrite, "MultiEdit": kindWrite, "NotebookEdit": kindWrite,
+		"Read": kindRead, "Grep": kindRead, "Glob": kindRead,
+		"Bash":     kindBash,
+		"WebFetch": kindWeb, "WebSearch": kindWeb,
+	},
+	"pi": {
+		"write": kindWrite, "edit": kindWrite,
+		"read": kindRead, "ls": kindRead, "grep": kindRead, "find": kindRead,
+		"bash":          kindBash,
+		"fetch_content": kindWeb, "web_search": kindWeb,
+	},
+}
+
+func toolKind(engine, tool string) kind {
+	kinds, ok := toolKinds[engine]
+	if !ok {
+		return kindUnknown
+	}
+	if k, ok := kinds[tool]; ok {
+		return k
+	}
+	if strings.HasPrefix(tool, "mcp__") {
+		return kindMCP
+	}
+	return kindUnknown
+}
+
+func escalate(format string, a ...any) Outcome {
+	return Outcome{Escalate: true, Reason: fmt.Sprintf(format, a...)}
+}
+
+func allow(format string, a ...any) Outcome {
+	return Outcome{Verdict: allowOnce, Reason: fmt.Sprintf(format, a...)}
+}
+
+func describe(t Target) string {
+	if !t.OK {
+		return fmt.Sprintf("%q (unresolvable)", t.Lexical)
+	}
+	return fmt.Sprintf("%s (resolved %s)", t.Lexical, t.Resolved)
+}
+
+// Decide answers r: protected targets and guards deny, the engine baseline
+// allows, everything else escalates.
+func (p *Policy) Decide(r *event.Request) Outcome {
+	if r == nil || r.Engine != p.c.Engine {
+		return escalate("engine mismatch")
+	}
+	if r.Class == event.ClassQuestion || r.Class == event.ClassPlan {
+		return escalate("answer request: %s", r.Class)
+	}
+	if r.Class != event.ClassPermission {
+		return escalate("unknown class %q", r.Class)
+	}
+	k := toolKind(r.Engine, r.Tool)
+	if k == kindUnknown {
+		return escalate("unknown tool %q", r.Tool)
+	}
+	ctx := context.Background()
+	ts, out, done := p.screen(ctx, r, k)
+	if done {
+		return out
+	}
+	switch k {
+	case kindRead:
+		return p.readBaseline(ctx, r, ts)
+	case kindWrite:
+		return p.writeBaseline(ctx, r, ts)
+	case kindBash:
+		if r.Engine == "pi" {
+			return allow("pi bash baseline")
+		}
+		return p.claudeBash(ctx, r)
+	case kindWeb:
+		return escalate("web baseline: %s escalates", r.Tool)
+	case kindMCP:
+		if r.Engine == "pi" {
+			return allow("pi mcp baseline: %s", r.Tool)
+		}
+		return escalate("claude mcp baseline: %s escalates", r.Tool)
+	case kindUnknown:
+	}
+	return escalate("unknown tool %q", r.Tool)
+}
+
+// screen runs the checks that hold at decide and answer time alike: protected
+// targets, unresolvable paths and guards. done reports that out decides r.
+func (p *Policy) screen(ctx context.Context, r *event.Request, k kind) (ts []Target, out Outcome, done bool) {
+	file := k == kindRead || k == kindWrite
+	if file {
+		ts = p.targets(r)
+		if reason, deny := p.protectTargets(ts, k == kindWrite); deny {
+			return ts, Outcome{Verdict: verdictDeny, Reason: reason}, true
+		}
+		for _, t := range ts {
+			if t.Lexical == "" {
+				return ts, escalate("%s: no usable path", r.Tool), true
+			}
+			if !t.OK {
+				return ts, escalate("unresolvable path: %s", describe(t)), true
+			}
+		}
+	}
+	if k == kindBash && r.Engine == "pi" {
+		cmd, err := bashCommand(r)
+		if err != nil {
+			return ts, Outcome{Verdict: verdictDeny, Reason: "pi bash: " + err.Error()}, true
+		}
+		if reason, deny := p.piBashLexical(cmd); deny {
+			return ts, Outcome{Verdict: verdictDeny, Reason: reason}, true
+		}
+	}
+	var spellings []string
+	if k == kindRead {
+		for _, t := range ts {
+			spellings = append(spellings, t.Lexical, t.Resolved)
+		}
+	}
+	if k == kindRead || k == kindBash {
+		if deny, reason := p.runGuards(ctx, r, spellings); deny {
+			return ts, Outcome{Verdict: verdictDeny, Reason: reason}, true
+		}
+	}
+	return ts, Outcome{}, false
+}
+
+func bashCommand(r *event.Request) (string, error) {
+	in, err := inputObject(r.Input)
+	if err != nil {
+		return "", err
+	}
+	cmd, ok, err := inputString(in, "command")
+	if err != nil {
+		return "", err
+	}
+	if !ok || cmd == "" {
+		return "", errors.New("no command")
+	}
+	return cmd, nil
+}
+
+func (p *Policy) grantEnv() GrantEnv {
+	return GrantEnv{
+		Home:       p.c.Home,
+		StateHome:  filepath.Dir(p.c.StateRoot),
+		GrantRoots: p.c.GrantRoots,
+		CrewDir:    p.c.CrewDir,
+		Git:        p.c.Git,
+		Environ:    p.c.Environ,
+	}
+}
+
+// roots is the per-call root set: grants are validated only when touched.
+func (p *Policy) roots(ctx context.Context, touched []string) ([]Root, error) {
+	in := RootsInput{Home: p.c.Home, Work: p.c.Work, CrewDir: p.c.CrewDir, Branch: p.c.Branch, RORoots: p.c.RORoots}
+	e := p.grantEnv()
+	return BuildRoots(in, touched, func(line string) (string, error) { return grantOK(ctx, line, e) })
+}
+
+func targetsTouched(ts []Target) []string {
+	var out []string
+	for _, t := range ts {
+		out = append(out, t.Lexical, t.Resolved)
+	}
+	return out
+}
+
+func (p *Policy) readBaseline(ctx context.Context, r *event.Request, ts []Target) Outcome {
+	if r.Engine == "pi" {
+		return allow("pi read baseline: %s", describe(ts[0]))
+	}
+	roots, err := p.roots(ctx, targetsTouched(ts))
+	if err != nil {
+		return escalate("read baseline: %v", err)
+	}
+	for _, t := range ts {
+		if !underCanon(t.Resolved, roots, true) {
+			return escalate("read baseline: not under an allowed root: %s", describe(t))
+		}
+	}
+	return allow("read baseline: under an allowed root: %s", describe(ts[0]))
+}
+
+func (p *Policy) writeBaseline(ctx context.Context, r *event.Request, ts []Target) Outcome {
+	roots, err := p.roots(ctx, targetsTouched(ts))
+	if err != nil {
+		return escalate("write baseline: %v", err)
+	}
+	for _, t := range ts {
+		if underCanon(t.Resolved, roots, false) {
+			continue
+		}
+		if r.Engine == "pi" && p.writeGranted(t.Resolved) {
+			continue
+		}
+		return escalate("write baseline: not under a writable root: %s", describe(t))
+	}
+	return allow("write baseline: under a writable root: %s", describe(ts[0]))
+}
+
+// underCanon reports whether path lies under some root's canonical form,
+// skipping immutable roots unless immutableOK.
+func underCanon(path string, roots []Root, immutableOK bool) bool {
+	for _, root := range roots {
+		if root.Immutable && !immutableOK {
+			continue
+		}
+		if under(path, root.Canon) {
+			return true
+		}
+	}
+	return false
+}
+
+func (p *Policy) claudeBash(ctx context.Context, r *event.Request) Outcome {
+	if !knownReasonTypes[r.DecisionReasonType] {
+		return escalate("claude bash: classifier ask (decision_reason_type %q)", r.DecisionReasonType)
+	}
+	if p.recentDenial() {
+		return escalate("claude bash: a recent tool result is a classifier denial")
+	}
+	cmd, err := BashInput(r.Input)
+	if err != nil {
+		return escalate("claude bash: %v", err)
+	}
+	c, err := ParseCommand(cmd)
+	if err != nil {
+		return escalate("claude bash: %v", err)
+	}
+	roots, err := p.roots(ctx, CommandTouched(c))
+	if err != nil {
+		return escalate("claude bash: %v", err)
+	}
+	if err := CheckPaths(c, roots); err != nil {
+		return escalate("claude bash: %v", err)
+	}
+	return allow("claude bash baseline: read grammar and paths pass")
+}
+
+// Recheck re-runs the screen at answer time for an allow: a path may have been
+// swapped for a link into a protected root since Decide.
+func (p *Policy) Recheck(r *event.Request, d event.Decision) error {
+	if d.Verdict != allowOnce && d.Verdict != allowSession {
+		return nil
+	}
+	if r.Class != event.ClassPermission {
+		return nil
+	}
+	_, out, done := p.screen(context.Background(), r, toolKind(r.Engine, r.Tool))
+	if done {
+		return errors.New(out.Reason)
+	}
+	return nil
+}
