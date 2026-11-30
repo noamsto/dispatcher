@@ -79,8 +79,9 @@ reap() {
 }
 # shellcheck disable=SC2329 # run by the EXIT trap
 handback() {
-	# INT too: a Ctrl-C during the hand-back must not kill crew, which inherits
-	# the ignore, nor this shell before it signals the channel.
+	# This shell must live to signal the channel. crew (Go) keeps an inherited
+	# ignore only for HUP and INT, so a Ctrl-C spares it, while a QUIT or TERM
+	# still kills it and the "resume failed" recovery lines below apply.
 	trap '' HUP TERM INT QUIT
 	if [ -z "$rc" ]; then
 		# A signal (the window closing) ended this shell while the TUI may
