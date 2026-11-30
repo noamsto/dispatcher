@@ -118,6 +118,9 @@ func readCleanupSettings(ctx context.Context) (cleanup.Settings, error) {
 	return s.Cleanup, nil
 }
 
+// maxGcDays bounds crewGc's day counts, as dispatch-config does.
+const maxGcDays = 36500
+
 // readGcSettings runs dispatch-config for the .crewGc object. A field an older
 // config binary does not print takes its default.
 func readGcSettings(ctx context.Context) (gc.Settings, error) {
@@ -142,8 +145,8 @@ func readGcSettings(ctx context.Context) (gc.Settings, error) {
 	if s.CrewGc.PruneDays != nil {
 		g.PruneDays = *s.CrewGc.PruneDays
 	}
-	if g.GraceDays <= 0 || g.PruneDays < 0 {
-		return gc.Settings{}, fmt.Errorf("crewGc: graceDays must be positive and pruneDays not negative (got %d, %d)", g.GraceDays, g.PruneDays)
+	if g.GraceDays <= 0 || g.PruneDays < 0 || g.GraceDays > maxGcDays || g.PruneDays > maxGcDays {
+		return gc.Settings{}, fmt.Errorf("crewGc: graceDays must be 1..%d and pruneDays 0..%d (got %d, %d)", maxGcDays, maxGcDays, g.GraceDays, g.PruneDays)
 	}
 	return g, nil
 }

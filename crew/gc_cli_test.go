@@ -3,6 +3,8 @@ package main
 import (
 	"bytes"
 	"context"
+	"fmt"
+	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -102,6 +104,22 @@ func TestGcCLI(t *testing.T) {
 			t.Fatalf("gc: code %d stderr %q", code, errOut)
 		}
 		readText(t, c.store(id)+"/meta.json")
+		missing(t, bus.ArchiveDir(c.state, id))
+	})
+	t.Run("a dispatch repo with no origin remote keeps the crew", func(t *testing.T) {
+		c := newGcCLI(t, id)
+		ts := time.Now().Add(-time.Hour).UnixMilli()
+		common := filepath.Join(c.repo, ".git")
+		rows := fmt.Sprintf(`{"ts":%d,"kind":"dispatch","crew_id":%q,"from":"dispatcher:%s","branch":"feat/x","repo":%q}`+"\n"+
+			`{"ts":%d,"kind":"reap","branch":"feat/x"}`+"\n", ts, id, id, common, ts+1)
+		if err := os.WriteFile(c.store(id)+"/events.jsonl", []byte(rows), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		out, errOut, code := c.runAt(c.outside, "gc")
+		if code != 1 || out != "kept "+id+": sweep: "+c.repo+": no origin remote\n" {
+			t.Fatalf("gc: code %d stdout %q stderr %q", code, out, errOut)
+		}
+		readText(t, c.store(id)+"/events.jsonl")
 		missing(t, bus.ArchiveDir(c.state, id))
 	})
 	t.Run("dry run moves nothing", func(t *testing.T) {

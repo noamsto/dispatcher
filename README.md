@@ -134,11 +134,17 @@ archives every crew that has been ended for at least `crewGc.graceDays` (default
 no live pid, tmux window, open dispatch, outstanding hold or held relay lock. Each
 crew's rate observations are swept into its repos' ratings first, then the crew moves
 with one rename to `crew/archive/<id>` and the repo indexes are rebuilt; a crew whose
-repo is gone or whose sweep fails is kept and the run exits 1. `crewGc.pruneDays`
-(default 0, off) deletes archives and machine-log segments older than that many days;
-a prune is final, so it stays an explicit opt-in. `--dry-run` prints the `would
-archive` / `would prune` lines and changes nothing. To reverse an archive, move it
-back: `mv "$XDG_STATE_HOME/crew/archive/<id>" "$XDG_STATE_HOME/crew/crews/<id>"`.
+repo is gone, whose repo has no origin remote or whose sweep fails is kept and the
+run exits 1; archive such a crew by hand with `mkdir -p "$S/archive" && mv
+"$S/crews/<id>" "$S/archive/<id>"`, where `S="${XDG_STATE_HOME:-$HOME/.local/state}/crew"`,
+and the next pass finishes it. `crewGc.pruneDays` (default 0, off; at most 36500)
+deletes archives and machine-log segments older than that many days, a segment's age
+counting from the end of its month and the current and previous months' segments
+always kept; a prune is final, so it stays an explicit opt-in. `--dry-run` prints the
+`would archive` / `would prune` lines and changes nothing. To restore an archive, move
+it back with `mv "$S/archive/<id>" "$S/crews/<id>"`, then `gzip -dc
+"$S/crews/<id>/events.jsonl.gz" > "$S/crews/<id>/events.jsonl"` and remove the `.gz`
+and the `archived` stamp, since live readers do not read the compressed history.
 
 Three design notes worth knowing. `reap` gates on **the PR having landed**, never
 on elapsed time — a worker sits in `done` for as long as review takes, and a

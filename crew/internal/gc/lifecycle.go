@@ -112,10 +112,8 @@ func (p *pass) scan(windows map[string]bool) []*crew {
 }
 
 func (p *pass) inGrace(c *crew) bool {
-	return p.o.Now().Sub(c.ended) < days(p.settings.GraceDays)
+	return c.ended.After(p.o.Now().AddDate(0, 0, -p.settings.GraceDays))
 }
-
-func days(n int) time.Duration { return time.Duration(n) * 24 * time.Hour }
 
 func formatAge(d time.Duration) string {
 	switch {

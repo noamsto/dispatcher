@@ -126,8 +126,10 @@ func (p *pass) archiveTaken(id string) bool {
 	return true
 }
 
-// finishArchives finalizes every archive/<id> with a meta.json but no stamp,
-// a pass that stopped mid-finalize, except those this pass just moved.
+// finishArchives finalizes every archive/<id> with a meta.json that has no
+// stamp (a pass that stopped mid-finalize) or still holds events.jsonl (a hand
+// move, or a restore that carried a stale stamp), except those this pass just
+// moved.
 func (p *pass) finishArchives(moved map[string]bool) {
 	entries, err := os.ReadDir(p.o.State + "/archive")
 	if err != nil {
@@ -145,7 +147,7 @@ func (p *pass) finishArchives(moved map[string]bool) {
 		if _, err := bus.ReadMetaAt(dir, id); err != nil {
 			continue
 		}
-		if _, err := os.Lstat(filepath.Join(dir, stampName)); !errors.Is(err, fs.ErrNotExist) {
+		if !unfinished(dir) {
 			continue
 		}
 		if p.req.DryRun {
@@ -154,6 +156,14 @@ func (p *pass) finishArchives(moved map[string]bool) {
 		}
 		p.finish(id, dir)
 	}
+}
+
+func unfinished(dir string) bool {
+	if _, err := os.Lstat(filepath.Join(dir, stampName)); errors.Is(err, fs.ErrNotExist) {
+		return true
+	}
+	_, err := os.Lstat(filepath.Join(dir, logName))
+	return !errors.Is(err, fs.ErrNotExist)
 }
 
 func (p *pass) finish(id, dir string) {

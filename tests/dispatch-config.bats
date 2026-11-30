@@ -833,17 +833,17 @@ EOF
 }
 
 @test "a bad crewGc.graceDays or pruneDays is refused" {
-  for bad in 0 -1 1.5 '"7"'; do
+  for bad in 0 -1 1.5 36501 '"7"'; do
     user_settings "{\"crewGc\":{\"graceDays\":$bad}}"
     run --separate-stderr "$CONFIG"
     [ "$status" -ne 0 ]
-    [[ "$stderr" == *"crewGc.graceDays must be a positive integer (days)"* ]]
+    [[ "$stderr" == *"crewGc.graceDays must be a positive integer (days, at most 36500)"* ]]
   done
-  for bad in -1 1.5 '"7"'; do
+  for bad in -1 1.5 36501 '"7"'; do
     user_settings "{\"crewGc\":{\"pruneDays\":$bad}}"
     run --separate-stderr "$CONFIG"
     [ "$status" -ne 0 ]
-    [[ "$stderr" == *"crewGc.pruneDays must be a non-negative integer (days)"* ]]
+    [[ "$stderr" == *"crewGc.pruneDays must be a non-negative integer (days, at most 36500)"* ]]
   done
 }
 

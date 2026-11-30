@@ -46,10 +46,11 @@
 # status; cleanup.archiveDays (non-negative integer, default 365; 0 keeps
 # archives forever) is the age after which --auto prunes recovery bundles.
 # They are honoured from every layer and have no env var.
-# crewGc.graceDays (positive integer, default 7) is how long a layout-2 crew must
-# have been ended before `crew gc` archives it; crewGc.pruneDays (non-negative
-# integer, default 0 = never) is the retention window after which `crew gc`
-# deletes archives and machine-log segments. They are honoured from every layer
+# crewGc.graceDays (positive integer, at most 36500, default 7) is how long a
+# layout-2 crew must have been ended before `crew gc` archives it;
+# crewGc.pruneDays (non-negative integer, at most 36500, default 0 = never) is
+# the retention window after which `crew gc` deletes archives and machine-log
+# segments. They are honoured from every layer
 # and have no env var.
 # freshSeams (boolean, default false) arms dispatch's fresh lead relaunch at
 # the execute and review seams for eligible claude/pi standard/deep implement
@@ -779,8 +780,8 @@ printf '%s\n' "$base" "$user" "$locked" "$env_layer" | jq -n --argjson show_orig
   | need(["cleanup", "autoAfterDays"]; "a positive integer (days)"; pos_int)
   | need(["cleanup", "archiveDays"]; "a non-negative integer (days)"; type == "number" and . == floor and . >= 0)
   | need(["crewGc"]; "an object"; type == "object")
-  | need(["crewGc", "graceDays"]; "a positive integer (days)"; pos_int)
-  | need(["crewGc", "pruneDays"]; "a non-negative integer (days)"; type == "number" and . == floor and . >= 0)
+  | need(["crewGc", "graceDays"]; "a positive integer (days, at most 36500)"; pos_int and . <= 36500)
+  | need(["crewGc", "pruneDays"]; "a non-negative integer (days, at most 36500)"; type == "number" and . == floor and . >= 0 and . <= 36500)
   | need(["overseer"]; "an object"; type == "object")
   | need(["overseer", "autoRelaunch"]; "a boolean"; type == "boolean")
   | need(["overseer", "autoStart"]; "a boolean"; type == "boolean")

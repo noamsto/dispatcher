@@ -673,8 +673,13 @@ func runGc(ctx context.Context, dryRun bool, e env, stdout, stderr io.Writer) in
 		Proc:     procs,
 		Tmux:     tmux.Exec{},
 		Settings: readGcSettings,
-		Sweep: func(_ context.Context, repo string, rows []bus.Event) error {
-			return rate.SweepEvents(bus.PathsFor(repo).WithState(state), rows, filepath.Dir(repo), stderr, rate.Options{})
+		Sweep: func(ctx context.Context, repo string, rows []bus.Event) error {
+			// Without an origin the rows cannot fold to the slug the store keys them by.
+			workdir := filepath.Dir(repo)
+			if git.Output(ctx, git.Exec{}, "", "-C", workdir, "config", "--get", "remote.origin.url") == "" {
+				return fmt.Errorf("%s: no origin remote", workdir)
+			}
+			return rate.SweepEvents(bus.PathsFor(repo).WithState(state), rows, workdir, stderr, rate.Options{})
 		},
 		SlugOf: func(common string) string { return remote.CloneSlug(ctx, common) },
 		Getenv: os.Getenv,

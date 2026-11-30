@@ -20,6 +20,7 @@ import (
 
 	"github.com/noamsto/dispatcher/crew/internal/bus"
 	"github.com/noamsto/dispatcher/crew/internal/proc/proctest"
+	"github.com/noamsto/dispatcher/crew/internal/tmux"
 	"github.com/noamsto/dispatcher/crew/internal/tmux/tmuxtest"
 )
 
@@ -551,11 +552,34 @@ func TestTmuxOtherErrorChangesNothing(t *testing.T) {
 func TestTmuxNoServerProceeds(t *testing.T) {
 	e := newEnv(t)
 	e.endedCrew(t, "c1")
-	e.tmux.Func = func([]string) (string, error) {
-		return "", &exec.Error{Name: "tmux", Err: exec.ErrNotFound}
+	bin := e.root + "/bin"
+	write(t, bin+"/tmux", "#!/bin/sh\necho 'no server running on /tmp/x' >&2\nexit 1\n")
+	if err := os.Chmod(bin+"/tmux", 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin)
+	e.tmux.Func = func(args []string) (string, error) {
+		return tmux.Exec{}.Run(context.Background(), args...)
 	}
 	if out, errOut, code := e.run(t, Request{}); code != 0 || out != "archived c1\n" {
 		t.Fatalf("code %d, stdout %q, stderr %q", code, out, errOut)
+	}
+}
+
+// No tmux binary is not "no server": the live windows are unknown.
+func TestTmuxMissingChangesNothing(t *testing.T) {
+	e := newEnv(t)
+	e.endedCrew(t, "c1")
+	e.tmux.Func = func([]string) (string, error) {
+		return "", &exec.Error{Name: "tmux", Err: exec.ErrNotFound}
+	}
+	before := snapshot(t, e.state)
+	out, errOut, code := e.run(t, Request{})
+	if code != 1 || out != "" || !strings.Contains(errOut, "crew gc: tmux: ") {
+		t.Fatalf("code %d, stdout %q, stderr %q", code, out, errOut)
+	}
+	if !equalSnap(before, snapshot(t, e.state)) || len(e.sweeps) != 0 {
+		t.Error("a missing tmux still changed something")
 	}
 }
 
@@ -805,5 +829,54 @@ func TestPruneKeepsCurrentAndPreviousSegments(t *testing.T) {
 	}
 	if !exists(e.state+"/machine/2026-06.jsonl") || !exists(e.state+"/machine/2026-05.jsonl") {
 		t.Error("current or previous segment deleted")
+	}
+}
+
+// A day count past what a Duration holds must not wrap into "everything is old".
+func TestHugePruneDaysPrunesNothing(t *testing.T) {
+	e := newEnv(t)
+	e.settings.PruneDays = 1_000_000
+	arch := e.archived(t, "c1", e.ago(3*365*24*time.Hour))
+	write(t, e.state+"/machine/2020-01.jsonl", "{}\n")
+	if out, errOut, code := e.run(t, Request{}); code != 0 || out != "" {
+		t.Fatalf("code %d, stdout %q, stderr %q", code, out, errOut)
+	}
+	if !exists(arch) || !exists(e.state+"/machine/2020-01.jsonl") {
+		t.Error("pruned inside a 1000000-day window")
+	}
+}
+
+func TestHugeGraceDaysKeepsCrew(t *testing.T) {
+	e := newEnv(t)
+	e.settings.GraceDays = 1_000_000
+	dir, _ := e.endedCrew(t, "c1")
+	out, errOut, code := e.run(t, Request{})
+	if code != 0 || !strings.HasPrefix(out, "kept c1: ended ") || !strings.HasSuffix(out, " ago, grace 1000000d\n") {
+		t.Fatalf("code %d, stdout %q, stderr %q", code, out, errOut)
+	}
+	if !exists(dir) || exists(bus.ArchiveDir(e.state, "c1")) {
+		t.Error("crew inside a 1000000-day grace archived")
+	}
+}
+
+// An archive still holding events.jsonl is unfinished whatever its stamp says:
+// it is finalized, never pruned on the stale stamp.
+func TestStampedArchiveWithLogFinalizedNotPruned(t *testing.T) {
+	e := newEnv(t)
+	e.settings.PruneDays = 30
+	arch := e.archived(t, "c1", e.ago(3*365*24*time.Hour))
+	data := msgRow(e.ago(400*24*time.Hour), "c1") + "\n"
+	write(t, arch+"/events.jsonl", data)
+	if out, errOut, code := e.run(t, Request{}); code != 0 || out != "archived c1\n" {
+		t.Fatalf("code %d, stdout %q, stderr %q", code, out, errOut)
+	}
+	if got := gunzip(t, arch+"/events.jsonl.gz"); got != data {
+		t.Errorf("gz = %q, want %q", got, data)
+	}
+	if exists(arch + "/events.jsonl") {
+		t.Error("events.jsonl left beside the .gz")
+	}
+	if ms, ok := readStamp(arch); !ok || ms != e.now.UnixMilli() {
+		t.Errorf("stamp = %d %v, want %d", ms, ok, e.now.UnixMilli())
 	}
 }

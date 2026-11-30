@@ -16,12 +16,16 @@ var segmentName = regexp.MustCompile(`\A\d{4}-\d{2}\.jsonl\z`)
 // retention window, each after its machine row. Run calls it only for a
 // positive PruneDays.
 func (p *pass) prune() {
-	window := days(p.settings.PruneDays)
-	p.pruneArchives(window)
-	p.pruneSegments(window)
+	// A calendar cutoff, not a Duration: N days as a Duration overflows int64
+	// for a large N.
+	cutoff := p.o.Now().AddDate(0, 0, -p.settings.PruneDays)
+	p.pruneArchives(cutoff)
+	p.pruneSegments(cutoff)
 }
 
-func (p *pass) pruneArchives(window time.Duration) {
+// pruneArchives never prunes an archive still holding events.jsonl: it is
+// unfinished whatever its stamp says.
+func (p *pass) pruneArchives(cutoff time.Time) {
 	entries, err := os.ReadDir(p.o.State + "/archive")
 	if err != nil {
 		if !errors.Is(err, fs.ErrNotExist) {
@@ -36,7 +40,10 @@ func (p *pass) pruneArchives(window time.Duration) {
 		}
 		dir := bus.ArchiveDir(p.o.State, id)
 		ms, ok := readStamp(dir)
-		if !ok || p.o.Now().Sub(time.UnixMilli(ms)) <= window {
+		if !ok || !time.UnixMilli(ms).Before(cutoff) {
+			continue
+		}
+		if _, err := os.Lstat(dir + "/" + logName); !errors.Is(err, fs.ErrNotExist) {
 			continue
 		}
 		if p.req.DryRun {
@@ -56,8 +63,8 @@ func (p *pass) pruneArchives(window time.Duration) {
 }
 
 // pruneSegments never deletes the current or the previous UTC month's
-// segment: readers read those two.
-func (p *pass) pruneSegments(window time.Duration) {
+// segment: readers read those two. A segment's age counts from its month's end.
+func (p *pass) pruneSegments(cutoff time.Time) {
 	dir := p.o.State + "/machine"
 	entries, err := os.ReadDir(dir)
 	if err != nil {
@@ -74,7 +81,7 @@ func (p *pass) pruneSegments(window time.Duration) {
 			continue
 		}
 		month, err := time.Parse("2006-01", name[:7])
-		if err != nil || !month.Before(previous) || now.Sub(month.AddDate(0, 1, 0)) <= window {
+		if err != nil || !month.Before(previous) || !month.AddDate(0, 1, 0).Before(cutoff) {
 			continue
 		}
 		if p.req.DryRun {

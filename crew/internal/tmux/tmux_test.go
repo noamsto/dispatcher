@@ -48,8 +48,10 @@ func TestNoServer(t *testing.T) {
 	}{
 		{"echo 'no server running on /tmp/x' >&2; exit 1", true},
 		{"echo 'error connecting to /tmp/x (No such file or directory)' >&2; exit 1", true},
+		{"echo 'error connecting to /tmp/x (Connection refused)' >&2; exit 1", true},
+		{"echo 'error connecting to /tmp/x (Permission denied)' >&2; exit 1", false},
 		{"echo 'some other failure' >&2; exit 1", false},
-		{"", true},
+		{"", false},
 	} {
 		dir := t.TempDir()
 		if tt.body != "" {
