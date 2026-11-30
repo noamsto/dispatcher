@@ -57,7 +57,7 @@ func (s *server) handle(c *net.UnixConn, req Request) Reply {
 	case "interrupt":
 		return s.interrupt()
 	case "pause":
-		return s.pause(req.Takeover)
+		return s.pause(req, p)
 	case "resume":
 		return s.resume(req, p)
 	case "stop":
@@ -257,8 +257,34 @@ func (s *server) interrupt() Reply {
 	return Reply{OK: true, Turn: turn(run.Mon.Status())}
 }
 
-// pause stops the child and releases session.lock; sup.lock stays held.
-func (s *server) pause(takeover bool) Reply {
+// windowMax bounds a take-over's window name in bytes.
+const windowMax = 64
+
+// plainWindow reports a window name the hold row can carry: printable ASCII,
+// at most windowMax bytes.
+func plainWindow(w string) bool {
+	if len(w) > windowMax {
+		return false
+	}
+	for i := range len(w) {
+		if w[i] < 0x20 || w[i] > 0x7e {
+			return false
+		}
+	}
+	return true
+}
+
+// pause stops the child and releases session.lock; sup.lock stays held. A
+// take-over is also accepted from paused, where the child is already stopped,
+// and moves to takeover only when no other process holds session.lock.
+func (s *server) pause(req Request, p peer.Placement) Reply {
+	takeover := req.Takeover
+	f := peerFields(p, "pause")
+	f["takeover"], f["window"] = takeover, clip(req.Window)
+	s.row("pause", f)
+	if takeover && !plainWindow(req.Window) {
+		return refused("bad window")
+	}
 	s.cmdMu.Lock()
 	defer s.cmdMu.Unlock()
 	s.mu.Lock()
@@ -267,48 +293,79 @@ func (s *server) pause(takeover bool) Reply {
 	switch {
 	case stopping:
 		return refused("pause: supervisor stopping")
-	case state == statePaused:
+	case state == statePaused && !takeover:
 		return refused("already paused")
 	case state == stateTakeover:
 		return refused("takeover open")
 	}
 
-	run.ExpireAll(ReasonPaused)
-	if turnOpen(run) {
-		mark := run.Mark()
-		if run.Engine.Interrupt() == nil {
-			_, _ = s.waitTurnEnd(run, mark, s.cfg.Grace, true)
-		}
-	}
-	s.mu.Lock()
-	s.planned = true
-	s.mu.Unlock()
 	var note string
-	if err := run.Shutdown(s.cfg.Grace); err != nil {
-		if !closed(run.Done()) {
-			// The child may still be writing the session: keep session.lock.
-			s.mu.Lock()
-			s.planned = false
-			s.mu.Unlock()
-			return refused("pause: child not stopped: " + err.Error())
+	sid := s.sessionID()
+	var perr error
+	if state == stateRunning {
+		run.ExpireAll(ReasonPaused)
+		if turnOpen(run) {
+			mark := run.Mark()
+			if run.Engine.Interrupt() == nil {
+				_, _ = s.waitTurnEnd(run, mark, s.cfg.Grace, true)
+			}
 		}
-		note = "child exited with error: " + err.Error()
+		s.mu.Lock()
+		s.planned = true
+		s.mu.Unlock()
+		if err := run.Shutdown(s.cfg.Grace); err != nil {
+			if !closed(run.Done()) {
+				// The child may still be writing the session: keep session.lock.
+				s.mu.Lock()
+				s.planned = false
+				s.mu.Unlock()
+				return refused("pause: child not stopped: " + err.Error())
+			}
+			note = "child exited with error: " + err.Error()
+		}
+		sid = run.Engine.SessionID()
+		perr = s.persist(sid, false)
 	}
 
-	sid := run.Engine.SessionID()
-	perr := s.persist(sid, false)
 	s.mu.Lock()
 	sl := s.sessLock
 	s.sessLock = nil
-	s.state = statePaused
-	if takeover {
-		s.state, s.token = stateTakeover, newToken()
+	s.state, s.token = statePaused, ""
+	s.mu.Unlock()
+	var rerr error
+	if sl != nil {
+		rerr = sl.Release()
 	}
+	if err := errors.Join(perr, rerr); err != nil {
+		return Reply{State: statePaused, SessionID: sid, Text: note, Error: "pause: " + err.Error()}
+	}
+	if !takeover {
+		return Reply{OK: true, State: statePaused, SessionID: sid, Text: note}
+	}
+	return s.openTakeover(sid, req.Window, note)
+}
+
+// openTakeover moves a paused worker to takeover once session.lock is free:
+// a grandchild that kept the child's inherited fd would make the TUI's own
+// lock fail, so the probe refuses here, where the hold can name the lock.
+func (s *server) openTakeover(sid, window, note string) Reply {
+	since := time.Now().UTC().Format("2006-01-02T15:04Z")
+	probe, err := lock.Acquire(filepath.Join(s.dir, SessionLockFile))
+	if errors.Is(err, lock.ErrHeld) {
+		s.notify.setHold(s.childCtx, "takeover: refused, session.lock held; paused since "+since, "", true)
+		return refused("session busy: session.lock held by another process; worker stays paused")
+	}
+	if err == nil {
+		err = probe.Release()
+	}
+	if err != nil {
+		return refused(fmt.Sprintf("pause: %s: %v", SessionLockFile, err))
+	}
+	s.mu.Lock()
+	s.state, s.token = stateTakeover, newToken()
 	rep := Reply{OK: true, State: s.state, SessionID: sid, Token: s.token, Text: note}
 	s.mu.Unlock()
-	if err := errors.Join(perr, sl.Release()); err != nil {
-		rep.OK, rep.Error = false, "pause: "+err.Error()
-	}
+	s.notify.setHold(s.childCtx, "takeover: "+window+" since "+since, window, true)
 	return rep
 }
 
@@ -339,10 +396,17 @@ func (s *server) resume(req Request, p peer.Placement) Reply {
 	switch {
 	case stopping:
 		return refuse("resume: supervisor stopping")
+	case req.AfterTakeover != "" && state != stateTakeover:
+		// A stale take-over's token never resumes a later plain pause.
+		return refuse("takeover token mismatch")
 	case state == stateRunning:
 		return refuse("not paused")
 	case state == stateTakeover && subtle.ConstantTimeCompare([]byte(req.AfterTakeover), []byte(token)) != 1:
 		return refuse("takeover token mismatch")
+	}
+	by := causeResume
+	if state == stateTakeover {
+		by = causeResumeTakeover
 	}
 	sl, err := lock.Acquire(filepath.Join(s.dir, SessionLockFile))
 	if errors.Is(err, lock.ErrHeld) {
@@ -355,13 +419,16 @@ func (s *server) resume(req Request, p peer.Placement) Reply {
 	s.sessLock = sl
 	s.mu.Unlock()
 	sid := s.sessionID()
-	run, err := s.launch(sid, true)
+	run, err := s.launch(sid, true, by)
 	if err != nil {
 		s.mu.Lock()
 		s.sessLock = nil
+		s.state, s.token = statePaused, ""
 		s.mu.Unlock()
+		s.notify.setHold(s.childCtx, by.holdKind()+" resume failed: "+scrubText(s.scrub, err.Error()), "", false)
 		return refuse(errors.Join(fmt.Errorf("resume: %w", err), sl.Release()).Error())
 	}
+	s.notify.clearHold(s.childCtx)
 	rep := Reply{OK: true, State: stateRunning, SessionID: run.Engine.SessionID()}
 	if err := s.persist(sid, false); err != nil {
 		rep.OK, rep.Error = false, "resume: "+err.Error()

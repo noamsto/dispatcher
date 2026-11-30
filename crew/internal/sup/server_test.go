@@ -187,6 +187,8 @@ func (p *testPoster) Status(_ context.Context, state, detail string, _ bool) err
 	return nil
 }
 
+func (p *testPoster) Msg(context.Context, string) error { return nil }
+
 // NewestOwn is the newest row this poster wrote: nothing else writes as the worker.
 func (p *testPoster) NewestOwn(context.Context) (string, string) {
 	p.mu.Lock()
@@ -1327,4 +1329,115 @@ func TestStartRowRolePostsNone(t *testing.T) {
 	if got := h.poster.all(); len(got) != 0 {
 		t.Fatalf("role posted %q", got)
 	}
+}
+
+// exitingEngine is a fake whose child exits right after Start, as a damaged
+// session does on resume.
+type exitingEngine struct{ *fakeEngine }
+
+func (e exitingEngine) Start(ctx context.Context) error {
+	if err := e.fakeEngine.Start(ctx); err != nil {
+		return err
+	}
+	return e.Close()
+}
+
+// dyingEngine is a fake whose child exits on its own while pause interrupts
+// it, so the exit lands while pause holds cmdMu.
+type dyingEngine struct{ *fakeEngine }
+
+func (e dyingEngine) Interrupt() error {
+	_ = e.Close()
+	time.Sleep(50 * time.Millisecond) // let watch reach cmdMu
+	return errors.New("child gone")
+}
+
+// wrapLaunch has launch n (0 is the first start) use wrap's engine.
+func (h *supHarness) wrapLaunch(n int, wrap func(*fakeEngine) event.Engine) {
+	h.cfg.Factory = func(o event.Options) (event.Engine, error) {
+		i := h.launches()
+		e, err := h.factory(o)
+		if err != nil || i != n {
+			return e, err
+		}
+		return wrap(e.(*fakeEngine)), nil
+	}
+}
+
+func TestResumeEarlyExitPauses(t *testing.T) {
+	h := newHarness(t, nil)
+	h.wrapLaunch(1, func(f *fakeEngine) event.Engine { return exitingEngine{f} })
+	h.start(t)
+	h.ok(t, Request{Verb: "pause"})
+	h.ok(t, Request{Verb: "resume"})
+	eventually(t, "paused after early exit", func() bool { return h.call(t, Request{Verb: "status"}).State == statePaused })
+	eventually(t, "hold row", func() bool {
+		return h.lastStatus(t) == "blocked paused: resume failed: child exited at start: exit 0"
+	})
+	if rows := h.rows(t, "resume_failed"); len(rows) != 1 || rows[0]["child_error"] != "exit 0" {
+		t.Fatalf("resume_failed rows = %v", rows)
+	}
+	if rows := h.rows(t, "stop"); len(rows) != 0 {
+		t.Fatalf("early exit tore down: %v", rows)
+	}
+	if _, err := lock.Acquire(filepath.Join(h.dir, SupLockFile)); !errors.Is(err, lock.ErrHeld) {
+		t.Fatalf("sup.lock released by an early exit: %v", err)
+	}
+	wantFree(t, filepath.Join(h.dir, SessionLockFile))
+	second := h.cfg
+	second.Poster = &testPoster{}
+	if err := second.Serve(t.Context()); err == nil || !strings.HasPrefix(err.Error(), "supervisor running") {
+		t.Fatalf("second Serve = %v", err)
+	}
+	if rep := h.ok(t, Request{Verb: "resume"}); rep.State != stateRunning {
+		t.Fatalf("retry = %+v", rep)
+	}
+	if got := h.lastStatus(t); got != "working sup: resumed" {
+		t.Fatalf("resume row = %q", got)
+	}
+	if rep := h.ok(t, Request{Verb: "send", Text: "after", Wait: true}); rep.Text != "echo:after" {
+		t.Fatalf("send after retry = %+v", rep)
+	}
+}
+
+func TestResumeLateExitTearsDown(t *testing.T) {
+	h := newHarness(t, func(c *Config) { c.ResumeGrace = time.Nanosecond })
+	h.wrapLaunch(1, func(f *fakeEngine) event.Engine { return exitingEngine{f} })
+	h.start(t)
+	h.ok(t, Request{Verb: "pause"})
+	h.ok(t, Request{Verb: "resume"})
+	if err := h.wait(t); err != nil {
+		t.Fatalf("Serve = %v", err)
+	}
+	if rows := h.rows(t, "stop"); len(rows) != 1 || rows[0]["reason"] != "child exited" {
+		t.Fatalf("stop rows = %v", rows)
+	}
+	if rows := h.rows(t, "resume_failed"); len(rows) != 0 {
+		t.Fatalf("resume_failed rows = %v", rows)
+	}
+}
+
+func TestEarlyExitRacesPause(t *testing.T) {
+	h := newHarness(t, nil)
+	h.wrapLaunch(1, func(f *fakeEngine) event.Engine { return dyingEngine{f} })
+	h.start(t)
+	h.ok(t, Request{Verb: "pause"})
+	h.ok(t, Request{Verb: "resume"})
+	h.ok(t, Request{Verb: "send", Text: "hold"})
+	eventually(t, "turn open", func() bool { return h.call(t, Request{Verb: "status"}).Turn == "active" })
+	if rep := h.ok(t, Request{Verb: "pause"}); rep.State != statePaused {
+		t.Fatalf("pause = %+v", rep)
+	}
+	if st := h.ok(t, Request{Verb: "status"}); st.State != statePaused {
+		t.Fatalf("status = %+v", st)
+	}
+	if rows := h.rows(t, "resume_failed"); len(rows) != 0 {
+		t.Fatalf("the pause's exit was taken for a failed resume: %v", rows)
+	}
+	for _, r := range h.poster.statuses() {
+		if strings.HasPrefix(r, "blocked ") {
+			t.Fatalf("hold posted over a pause: %v", h.poster.statuses())
+		}
+	}
+	h.ok(t, Request{Verb: "resume"})
 }

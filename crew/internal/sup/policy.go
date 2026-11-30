@@ -51,4 +51,6 @@ type Poster interface {
 	Status(ctx context.Context, state, detail string, restamp bool) error
 	// NewestOwn is the state and source of the worker's newest status row.
 	NewestOwn(ctx context.Context) (state, source string)
+	// Msg sends text from the worker to dispatcher:<crew>.
+	Msg(ctx context.Context, text string) error
 }

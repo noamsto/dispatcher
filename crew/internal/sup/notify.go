@@ -34,6 +34,7 @@ const (
 // blocked row naming the oldest open escalation, and working once the last
 // one closes. Escalation rows are posted by one loop off the event pump.
 type notifier struct {
+	worker string
 	poster Poster
 	table  *escalations
 	scrub  *transcript.Scrubber
@@ -47,6 +48,14 @@ type notifier struct {
 	mu     sync.Mutex // serialises posts so rows land in order
 	last   string     // the last escalation row posted, cycle excluded
 	failed bool       // the last post failed
+
+	// A hold is a blocked row the supervisor keeps up while the worker is
+	// paused for a take-over or a failed resume; escalation rows yield to it.
+	hold         string // the hold's base detail; "" when none
+	holdWindow   string // the take-over window named in the 2 h msg; "" sends none
+	holdTakeover bool   // releasing it posts `sup: resumed after takeover`
+	holdCycle    int
+	holdMsgSent  bool
 }
 
 // newNotifier is the notifier for worker, nil unless it is a lead with a poster.
@@ -59,7 +68,7 @@ func newNotifier(worker string, p Poster, t *escalations, scrub *transcript.Scru
 		every = DefaultRestamp
 	}
 	return &notifier{
-		poster: p, table: t, scrub: scrub, every: every, row: row, now: time.Now,
+		worker: worker, poster: p, table: t, scrub: scrub, every: every, row: row, now: time.Now,
 		ticker: func(d time.Duration) (<-chan time.Time, func()) {
 			tk := time.NewTicker(d)
 			return tk.C, tk.Stop
@@ -80,7 +89,7 @@ func (n *notifier) changed() {
 }
 
 // run posts escalation rows until ctx ends, re-stamping on a ticker that runs
-// only while a request is open or the last post failed.
+// only while a hold is set, a request is open or the last post failed.
 func (n *notifier) run(ctx context.Context) {
 	if n == nil {
 		return
@@ -124,10 +133,14 @@ func (n *notifier) start(ctx context.Context, engine, sid string, pid int, host,
 // update posts the blocked row for the open escalations, or working once none
 // is open and the worker's newest status row is still our blocked: a blocked
 // the worker posted itself is never overwritten. It reports whether the loop
-// needs its ticker: a request is open or the working post failed.
+// needs its ticker: a hold is set, a request is open or the working post
+// failed. A hold's row stands: update posts nothing over it.
 func (n *notifier) update(ctx context.Context) bool {
 	n.mu.Lock()
 	defer n.mu.Unlock()
+	if n.hold != "" {
+		return true
+	}
 	open := n.table.open()
 	if len(open) == 0 {
 		n.last = ""
@@ -144,11 +157,23 @@ func (n *notifier) update(ctx context.Context) bool {
 	return true
 }
 
-// restamp re-posts the blocked row with the oldest request's cycle. It
-// reports whether any request is open.
+// restamp re-posts the hold's row with its next cycle or, with no hold, the
+// blocked row with the oldest request's cycle. It reports whether a hold is
+// set or any request is open.
 func (n *notifier) restamp(ctx context.Context) bool {
 	n.mu.Lock()
 	defer n.mu.Unlock()
+	if n.hold != "" {
+		n.holdCycle++
+		cycle := min(n.holdCycle, restampCycles)
+		n.post(ctx, "blocked", holdDetail(n.hold, cycle), true)
+		if cycle == restampCycles && n.holdWindow != "" && !n.holdMsgSent {
+			n.holdMsgSent = true
+			n.msg(ctx, fmt.Sprintf("takeover: %s still open in %s after ~2h; ask the human to close the TUI",
+				n.worker, n.holdWindow))
+		}
+		return true
+	}
 	open := n.table.open()
 	if len(open) == 0 {
 		return false
@@ -156,6 +181,60 @@ func (n *notifier) restamp(ctx context.Context) bool {
 	cycle := int(n.now().Sub(open[0].Issued) / n.every)
 	n.post(ctx, "blocked", n.detail(open, min(max(cycle, 1), restampCycles)), true)
 	return true
+}
+
+// setHold sets or replaces the hold and posts its blocked row at once. window
+// is non-empty only for an open take-over TUI, the one hold whose 24th cycle
+// asks the dispatcher to have it closed.
+func (n *notifier) setHold(ctx context.Context, detail, window string, takeover bool) {
+	if n == nil {
+		return
+	}
+	n.mu.Lock()
+	n.hold, n.holdWindow, n.holdTakeover, n.holdCycle, n.holdMsgSent = detail, window, takeover, 0, false
+	n.post(ctx, "blocked", holdDetail(detail, 0), false)
+	n.mu.Unlock()
+	n.changed()
+}
+
+// clearHold releases the hold, if any, with a working row; the loop then keeps
+// its ticker only for open requests.
+func (n *notifier) clearHold(ctx context.Context) {
+	if n == nil {
+		return
+	}
+	n.mu.Lock()
+	if n.hold == "" {
+		n.mu.Unlock()
+		return
+	}
+	detail := "sup: resumed"
+	if n.holdTakeover {
+		detail = "sup: resumed after takeover"
+	}
+	n.hold, n.holdWindow, n.holdTakeover, n.holdCycle, n.holdMsgSent = "", "", false, 0, false
+	n.last = ""
+	n.post(ctx, "working", detail, false)
+	n.mu.Unlock()
+	n.changed()
+}
+
+// holdDetail is base with the cycle suffix, clipped like detail.
+func holdDetail(base string, cycle int) string {
+	var suffix string
+	if cycle > 0 {
+		suffix = fmt.Sprintf(" (cycle %d of %d)", cycle, restampCycles)
+	}
+	return clipRunes(base, detailMax-utf8.RuneCountInString(suffix)) + suffix
+}
+
+// msg sends one msg to the dispatcher; callers hold n.mu.
+func (n *notifier) msg(ctx context.Context, text string) {
+	pctx, cancel := context.WithTimeout(ctx, postTimeout)
+	defer cancel()
+	if err := n.poster.Msg(pctx, text); err != nil {
+		n.row("error", map[string]any{"text": "msg post: " + err.Error()})
+	}
 }
 
 // post writes one row; callers hold n.mu. A failed post is journaled and

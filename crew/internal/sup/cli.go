@@ -317,11 +317,11 @@ func (p busPoster) Exited(ctx context.Context) error {
 	type body struct {
 		State string `json:"state"`
 	}
-	return p.append(body{"exited"})
+	return p.append(bus.KindStatus, body{"exited"})
 }
 
 func (p busPoster) Status(_ context.Context, state, detail string, restamp bool) error {
-	return p.append(struct {
+	return p.append(bus.KindStatus, struct {
 		State   string `json:"state"`
 		Detail  string `json:"detail,omitempty"`
 		Source  string `json:"source"`
@@ -329,15 +329,19 @@ func (p busPoster) Status(_ context.Context, state, detail string, restamp bool)
 	}{state, detail, supSource, restamp})
 }
 
-func (p busPoster) append(body any) error {
+func (p busPoster) Msg(_ context.Context, text string) error {
+	return p.append(bus.KindMsg, text)
+}
+
+func (p busPoster) append(kind bus.Kind, body any) error {
 	row, err := json.Marshal(struct {
-		TS     int64  `json:"ts"`
-		CrewID string `json:"crew_id"`
-		From   string `json:"from"`
-		To     string `json:"to"`
-		Kind   string `json:"kind"`
-		Body   any    `json:"body"`
-	}{time.Now().UnixMilli(), p.crew, p.worker, "dispatcher:" + p.crew, "status", body})
+		TS     int64    `json:"ts"`
+		CrewID string   `json:"crew_id"`
+		From   string   `json:"from"`
+		To     string   `json:"to"`
+		Kind   bus.Kind `json:"kind"`
+		Body   any      `json:"body"`
+	}{time.Now().UnixMilli(), p.crew, p.worker, "dispatcher:" + p.crew, kind, body})
 	if err != nil {
 		return err
 	}

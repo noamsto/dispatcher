@@ -37,6 +37,9 @@ const (
 	DefaultGrace = 15 * time.Second
 	// DefaultHeartbeat is the journal heartbeat interval.
 	DefaultHeartbeat = 30 * time.Second
+	// DefaultResumeGrace is how soon after a resume a child's own exit counts
+	// as a failed resume rather than the end of the worker.
+	DefaultResumeGrace = 10 * time.Second
 
 	postTimeout      = 10 * time.Second
 	maxRequest       = 1 << 20
@@ -70,6 +73,9 @@ type Config struct {
 	Budget     time.Duration // zero selects DefaultBudget
 	Heartbeat  time.Duration // zero selects DefaultHeartbeat
 	JournalCap int64         // zero selects DefaultJournalCap
+	// ResumeGrace bounds the early exit of a resumed child that pauses the
+	// worker instead of tearing it down; zero selects DefaultResumeGrace.
+	ResumeGrace time.Duration
 	// RestampEvery re-posts a lead's blocked row while a request is open;
 	// zero selects DefaultRestamp.
 	RestampEvery time.Duration
@@ -99,6 +105,24 @@ type stopCause struct {
 	child  bool // the child exited on its own
 }
 
+// launchCause is why a child was launched; watch reads it to tell a resume
+// that failed at start from a worker that ended.
+type launchCause int
+
+const (
+	causeStart launchCause = iota
+	causeResume
+	causeResumeTakeover
+)
+
+// holdKind is the hold detail's lead for a resume launched by c.
+func (c launchCause) holdKind() string {
+	if c == causeResumeTakeover {
+		return "takeover:"
+	}
+	return "paused:"
+}
+
 type server struct {
 	cfg       Config
 	dir       string
@@ -119,16 +143,18 @@ type server struct {
 
 	cmdMu sync.Mutex // serialises pause, resume and teardown
 
-	mu        sync.Mutex
-	run       *Run
-	sessLock  *lock.Lock
-	state     string
-	token     string
-	planned   bool // the current child is being stopped on purpose
-	launching bool // a child may be running whose pid run does not hold yet
-	stopping  bool
-	closing   bool
-	reading   map[*net.UnixConn]struct{}
+	mu         sync.Mutex
+	run        *Run
+	runCause   launchCause
+	runStarted time.Time
+	sessLock   *lock.Lock
+	state      string
+	token      string
+	planned    bool // the current child is being stopped on purpose
+	launching  bool // a child may be running whose pid run does not hold yet
+	stopping   bool
+	closing    bool
+	reading    map[*net.UnixConn]struct{}
 
 	sessMu sync.Mutex
 	sess   Session
@@ -157,6 +183,9 @@ func (c Config) Serve(ctx context.Context) error {
 	}
 	if c.Unread <= 0 {
 		c.Unread = DefaultUnread
+	}
+	if c.ResumeGrace <= 0 {
+		c.ResumeGrace = DefaultResumeGrace
 	}
 	if c.scanUnread == nil {
 		c.scanUnread = func(r unread.Request) string { return unread.Scan(r, unread.Any) }
@@ -356,7 +385,7 @@ func (s *server) start() error {
 	if err := s.persist("", false); err != nil {
 		return err
 	}
-	run, err := s.launch(s.cfg.Opts.SessionID, s.cfg.Opts.Resume)
+	run, err := s.launch(s.cfg.Opts.SessionID, s.cfg.Opts.Resume, causeStart)
 	if err != nil {
 		return err
 	}
@@ -430,7 +459,7 @@ func (s *server) stampOwnPane() error {
 
 // launch starts a child on sid holding session.lock; callers hold cmdMu or
 // have not started serving yet.
-func (s *server) launch(sid string, resume bool) (*Run, error) {
+func (s *server) launch(sid string, resume bool, by launchCause) (*Run, error) {
 	if s.cfg.Gate != nil {
 		if err := s.cfg.Gate.Verify(); err != nil {
 			return nil, fmt.Errorf("pi gate: %w", err)
@@ -468,6 +497,8 @@ func (s *server) launch(sid string, resume bool) (*Run, error) {
 	}
 	s.mu.Lock()
 	s.run, s.state, s.token, s.planned = run, stateRunning, "", false
+	// Set before watch starts: a child that dies at once must find its cause.
+	s.runCause, s.runStarted = by, time.Now()
 	s.mu.Unlock()
 	go s.watch(run)
 	return run, nil
@@ -503,15 +534,57 @@ func (t *tap) Start(ctx context.Context) error {
 
 func (t *tap) Events() <-chan event.Event { return t.ch }
 
-// watch tears down when run's child exits without pause or teardown asking.
+// watch tears down when run's child exits without pause or teardown asking,
+// except that a resumed child exiting within ResumeGrace pauses the worker.
+// It decides under s.mu alone and never waits on cmdMu while planned is set:
+// a pause or teardown holding cmdMu owns that exit.
 func (s *server) watch(run *Run) {
 	<-run.Done()
 	s.mu.Lock()
 	unplanned := s.run == run && !s.planned
+	early := s.runCause != causeStart && time.Since(s.runStarted) < s.cfg.ResumeGrace
+	by := s.runCause
 	s.mu.Unlock()
-	if unplanned {
+	switch {
+	case !unplanned:
+	case early:
+		s.resumeExited(run, by)
+	default:
 		s.requestStop(stopCause{reason: "child exited", child: true})
 	}
+}
+
+// resumeExited pauses the worker after a resumed child exited at start;
+// sup.lock, the socket and sup.json stay.
+func (s *server) resumeExited(run *Run, by launchCause) {
+	s.cmdMu.Lock()
+	defer s.cmdMu.Unlock()
+	s.mu.Lock()
+	if s.run != run || s.planned || s.stopping {
+		s.mu.Unlock()
+		return
+	}
+	s.planned = true
+	sl := s.sessLock
+	s.sessLock = nil
+	s.state, s.token = statePaused, ""
+	s.mu.Unlock()
+	run.ExpireAll(ReasonPaused)
+	var rerr error
+	if sl != nil {
+		rerr = sl.Release()
+	}
+	exit := "exit 0"
+	if err := run.Engine.Wait(); err != nil {
+		exit = err.Error()
+	}
+	exit = scrubText(s.scrub, exit)
+	fields := map[string]any{"child_error": exit}
+	if rerr != nil {
+		fields["error"] = SessionLockFile + ": " + rerr.Error()
+	}
+	s.row("resume_failed", fields)
+	s.notify.setHold(s.childCtx, by.holdKind()+" resume failed: child exited at start: "+exit, "", false)
 }
 
 func (s *server) requestStop(c stopCause) {
