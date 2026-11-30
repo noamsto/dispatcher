@@ -609,15 +609,16 @@ type overseerMsgCmd struct {
 }
 
 type supCmd struct {
-	Run       supRunCmd     `cmd:"" name:"run" help:"Supervise one engine child in the foreground."`
-	Status    supVerbCmd    `cmd:"" name:"status" help:"Print a supervisor's state."`
-	Send      supSendCmd    `cmd:"" name:"send" help:"Send text to the engine child."`
-	Interrupt supVerbCmd    `cmd:"" name:"interrupt" help:"Interrupt the engine child's turn."`
-	Show      supShowCmd    `cmd:"" name:"show" help:"Show one pending request."`
-	Respond   supRespondCmd `cmd:"" name:"respond" help:"Answer one pending request."`
-	Pause     supVerbCmd    `cmd:"" name:"pause" help:"Hold the supervisor's decisions."`
-	Resume    supVerbCmd    `cmd:"" name:"resume" help:"Release a pause."`
-	Stop      supStopCmd    `cmd:"" name:"stop" help:"Tear the supervisor down."`
+	Run       supRunCmd      `cmd:"" name:"run" help:"Supervise one engine child in the foreground."`
+	Status    supVerbCmd     `cmd:"" name:"status" help:"Print a supervisor's state."`
+	Send      supSendCmd     `cmd:"" name:"send" help:"Send text to the engine child."`
+	Interrupt supVerbCmd     `cmd:"" name:"interrupt" help:"Interrupt the engine child's turn."`
+	Show      supShowCmd     `cmd:"" name:"show" help:"Show one pending request."`
+	Respond   supRespondCmd  `cmd:"" name:"respond" help:"Answer one pending request."`
+	Pause     supPauseCmd    `cmd:"" name:"pause" help:"Hold the supervisor's decisions."`
+	Resume    supResumeCmd   `cmd:"" name:"resume" help:"Release a pause."`
+	Takeover  supTakeoverCmd `cmd:"" name:"takeover" help:"Pause the worker, open its engine's own TUI on the session in a new tmux window, and resume it when the TUI exits."`
+	Stop      supStopCmd     `cmd:"" name:"stop" help:"Tear the supervisor down."`
 }
 
 // supRunCmd takes the engine argv as its trailing positionals: kong ends flag
@@ -641,6 +642,24 @@ type supRunCmd struct {
 type supVerbCmd struct {
 	Crew   string `name:"crew"`
 	Worker string `arg:"" optional:"" name:"worker"`
+}
+
+type supPauseCmd struct {
+	Crew     string `name:"crew"`
+	Takeover bool   `name:"takeover" help:"Free the session for a take-over; prints the token that resume --after-takeover needs."`
+	Worker   string `arg:"" optional:"" name:"worker"`
+}
+
+type supResumeCmd struct {
+	Crew          string `name:"crew"`
+	AfterTakeover string `name:"after-takeover" help:"The token a take-over pause printed."`
+	Worker        string `arg:"" optional:"" name:"worker"`
+}
+
+type supTakeoverCmd struct {
+	Crew   string `name:"crew"`
+	NoWait bool   `name:"no-wait" help:"Return once the window is open instead of waiting for the TUI to exit."`
+	Worker string `arg:"" name:"worker"`
 }
 
 type supSendCmd struct {

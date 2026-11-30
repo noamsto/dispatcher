@@ -50,7 +50,7 @@ type RunRequest struct {
 }
 
 // Build holds the paths and hash the crew-go build pins.
-type Build struct{ GatePath, GateSHA256, SecretReadGuard, TmuxServerGuard, Bash string }
+type Build struct{ GatePath, GateSHA256, SecretReadGuard, TmuxServerGuard, Bash, Flock string }
 
 // RunOptions are the seams of RunRun; zero values select the real ones.
 type RunOptions struct {
@@ -376,6 +376,9 @@ type VerbRequest struct {
 	Answers map[string]string
 	Drain   bool
 	Grace   time.Duration
+
+	Takeover      bool   // pause: hold the worker for a take-over
+	AfterTakeover string // resume: the take-over token
 }
 
 // VerbOptions are the seams of RunVerb; zero values select the real ones.
@@ -414,7 +417,7 @@ func RunVerb(ctx context.Context, req VerbRequest, stdout, stderr io.Writer, o V
 	wire := Request{
 		Verb: req.Verb, Text: req.Text, Wait: req.Wait, Req: req.Req, Verdict: req.Verdict,
 		Digest: req.Digest, Reason: req.Reason, Answers: req.Answers, Drain: req.Drain,
-		GraceMS: int(req.Grace.Milliseconds()),
+		GraceMS: int(req.Grace.Milliseconds()), Takeover: req.Takeover, AfterTakeover: req.AfterTakeover,
 	}
 	var rep Reply
 	if req.Verb == "respond" && (req.Verdict == "allow_once" || req.Verdict == "allow_session") {
@@ -449,6 +452,8 @@ func verbUsage(req VerbRequest) string {
 		return "a request id is required"
 	case req.Verb == "respond" && !slices.Contains([]string{"allow_once", "allow_session", "deny", "answer"}, req.Verdict):
 		return "verdict must be allow_once, allow_session, deny or answer"
+	case req.AfterTakeover != "" && !takeoverToken.MatchString(req.AfterTakeover):
+		return "--after-takeover must be a 16-digit lowercase hex token"
 	}
 	return ""
 }

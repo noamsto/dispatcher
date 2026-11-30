@@ -1,0 +1,363 @@
+package sup
+
+import (
+	"bytes"
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"strings"
+
+	"github.com/noamsto/dispatcher/crew/internal/bus"
+)
+
+// TakeoverRequest is `crew sup takeover`.
+type TakeoverRequest struct {
+	Crew, Worker string
+	NoWait       bool
+}
+
+// TakeoverOptions are the seams of RunTakeover; zero values select the real ones.
+type TakeoverOptions struct {
+	Getwd    func() (string, error)
+	Tmux     []string // argv prefix, default {"tmux"}
+	Dispatch []string // argv prefix, default {"dispatch", "resume"}
+	Crew     string   // crew binary the wrapper hands back with, default os.Executable()
+	Flock    string   // default "flock"
+	Env      func(string) string
+}
+
+var (
+	takeoverModel  = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._/:@\[\]-]{0,127}$`)
+	takeoverEffort = regexp.MustCompile(`^[a-z]{1,16}$`)
+	takeoverToken  = regexp.MustCompile(`^[0-9a-f]{16}$`)
+	takeoverPane   = regexp.MustCompile(`^%[0-9]+$`)
+)
+
+// takeoverWrapper runs inside the new tmux window: the TUI under the
+// session.lock flock, then the hand-back. Its positional argv is
+// <sock> <chan> <lockfile> <flock> <crew> <crew-id> <worker> <branch> <token> -- <tui argv...>.
+const takeoverWrapper = `sock=$1 chan=$2 lockfile=$3 flock=$4 crew=$5 crewid=$6 worker=$7 branch=$8 token=$9
+shift 10
+rc=0
+# shellcheck disable=SC2329 # run by the EXIT trap
+handback() {
+	failed=0
+	if [ "$rc" -eq 75 ]; then
+		echo "could not take session.lock; worker stays paused"
+		failed=1
+	elif ! "$crew" sup resume --crew "$crewid" --after-takeover "$token" "$worker"; then
+		echo "resume failed; recover with:"
+		echo "  crew sup resume $worker   (supervisor alive, paused)"
+		echo "  dispatch resume $branch   (supervisor gone)"
+		failed=1
+	fi
+	tmux -S "$sock" wait-for -S "$chan"
+	if [ "$failed" -eq 1 ] && [ -t 0 ]; then
+		printf 'press Enter to close '
+		read -r _
+	fi
+}
+trap handback EXIT
+unset CLAUDECODE CLAUDE_CODE_CHILD_SESSION CLAUDE_CODE_ENTRYPOINT CLAUDE_CODE_SESSION_ID CLAUDE_CODE_EXECPATH CLAUDE_CODE_SUBAGENT_EFFORT CLAUDE_CODE_SSE_PORT CREW_WORKER_ID CREW_ID CREW_SUP TMUX TMUX_PANE "${!CREW_LEAD_@}"
+"$flock" -o -n -E 75 "$lockfile" "$@" || rc=$?
+exit "$rc"
+`
+
+// RunTakeover pauses the worker's supervisor, opens the engine's own TUI on
+// its session in a new tmux window and, when that exits, hands the session
+// back. It returns the process exit code.
+func RunTakeover(ctx context.Context, req TakeoverRequest, stdout, stderr io.Writer, o TakeoverOptions) int {
+	if o.Getwd == nil {
+		o.Getwd = os.Getwd
+	}
+	if o.Env == nil {
+		o.Env = os.Getenv
+	}
+	if len(o.Tmux) == 0 {
+		o.Tmux = []string{"tmux"}
+	}
+	if len(o.Dispatch) == 0 {
+		o.Dispatch = []string{"dispatch", "resume"}
+	}
+	if o.Flock == "" {
+		o.Flock = "flock"
+	}
+	fail := func(format string, a ...any) int {
+		say(stderr, "crew: sup takeover: "+format+"\n", a...)
+		return exitRefused
+	}
+
+	if !workerID.MatchString(req.Worker) {
+		return fail("worker id %q: want worker:<branch>[#s<n>]", req.Worker)
+	}
+	if o.Env("TMUX") == "" {
+		return fail("no tmux reachable ($TMUX is unset); run it from a tmux pane")
+	}
+	branch := workerBranch(req.Worker)
+	cwd, err := o.Getwd()
+	if err != nil {
+		return fail("%v", err)
+	}
+	dir, err := Locate(ctx, cwd, req.Crew, req.Worker)
+	if err != nil {
+		return fail("%v", err)
+	}
+	sock, err := socketOf(dir)
+	if err != nil {
+		return fail("%v", err)
+	}
+	crewID, err := bus.ResolveCrewID(ctx, cwd, bus.Lookup{Flag: req.Crew, EnvFirst: true})
+	if err != nil {
+		return fail("%v", err)
+	}
+	st, err := Call(ctx, sock, Request{Verb: "status"})
+	if err != nil {
+		return fail("%v", err)
+	}
+	if !st.OK {
+		return fail("%s", st.Error)
+	}
+	if st.Engine != "claude" && st.Engine != "pi" {
+		return fail("engine %q is not claude or pi", st.Engine)
+	}
+	work, err := takeoverWork(st.Work, o.Env("HOME"))
+	if err != nil {
+		return fail("%v", err)
+	}
+
+	tmuxSock, err := tmuxOut(ctx, o.Tmux, "display-message", "-p", "#{socket_path}")
+	if err != nil {
+		return fail("tmux socket: %v", err)
+	}
+	session, err := tmuxOut(ctx, o.Tmux, "display-message", "-p", "#{session_name}")
+	if err != nil {
+		return fail("tmux session: %v", err)
+	}
+	winName := "takeover-" + takeoverSlug(branch)
+	label := windowLabel(session + ":" + winName)
+
+	rep, err := Call(ctx, sock, Request{Verb: "pause", Takeover: true, Window: label})
+	if err != nil {
+		return fail("%v", err)
+	}
+	if !rep.OK {
+		return fail("%s", rep.Error)
+	}
+	token := rep.Token
+	if !takeoverToken.MatchString(token) {
+		return fail("supervisor sent no usable take-over token")
+	}
+
+	openErr := func() error {
+		sess, err := readTakeoverSession(dir)
+		if err != nil {
+			return err
+		}
+		script, err := takeoverLine(ctx, o.Dispatch, work, branch, sess)
+		if err != nil {
+			return err
+		}
+		chanName, err := takeoverChan()
+		if err != nil {
+			return err
+		}
+		crewBin := o.Crew
+		if crewBin == "" {
+			if crewBin, err = os.Executable(); err != nil {
+				return err
+			}
+		}
+		args := []string{"-S", tmuxSock, "new-window"}
+		if req.NoWait {
+			args = append(args, "-d")
+		}
+		args = append(args, "-P", "-F", "#{pane_id}", "-n", winName, "-c", work, "-t", session+":", "--",
+			"bash", "-c", takeoverWrapper, "sup-takeover",
+			tmuxSock, chanName, filepath.Join(dir, SessionLockFile), o.Flock, crewBin, crewID, req.Worker, branch, token,
+			"--", "bash", script)
+		pane, err := tmuxOut(ctx, o.Tmux, args...)
+		if err != nil {
+			return fmt.Errorf("tmux new-window: %w", err)
+		}
+		if !takeoverPane.MatchString(pane) {
+			return fmt.Errorf("tmux new-window printed %q, want a pane id", pane)
+		}
+		say(stdout, "takeover: %s pane %s engine %s session %s\npane: %s\n", label, pane, st.Engine, sess.SessionID, pane)
+		if req.NoWait {
+			return nil
+		}
+		if out, err := exec.CommandContext(ctx, o.Tmux[0], append(append([]string{}, o.Tmux[1:]...), "-S", tmuxSock, "wait-for", chanName)...).CombinedOutput(); err != nil {
+			return fmt.Errorf("tmux wait-for: %v: %s", err, bytes.TrimSpace(out))
+		}
+		return nil
+	}()
+	if openErr != nil {
+		handBack(ctx, sock, req.Worker, token, stderr)
+		return fail("%v", openErr)
+	}
+	if req.NoWait {
+		return exitOK
+	}
+	if after, err := Call(ctx, sock, Request{Verb: "status"}); err == nil && after.OK {
+		say(stdout, "state: %s\n", after.State)
+	}
+	return exitOK
+}
+
+// handBack resumes the paused worker after a failed open and, when that fails
+// too, names the command that works in the state the supervisor is in.
+func handBack(ctx context.Context, sock, worker, token string, stderr io.Writer) {
+	rep, err := Call(ctx, sock, Request{Verb: "resume", AfterTakeover: token})
+	if err == nil && rep.OK {
+		return
+	}
+	switch {
+	case err != nil:
+		say(stderr, "crew: sup takeover: hand-back: %v\n", err)
+	default:
+		say(stderr, "crew: sup takeover: hand-back: %s\n", rep.Error)
+	}
+	st, err := Call(ctx, sock, Request{Verb: "status"})
+	switch {
+	case err != nil || !st.OK:
+		say(stderr, "crew: sup takeover: supervisor unreachable; run `dispatch resume <branch>`\n")
+	case st.State == "takeover":
+		say(stderr, "crew: sup takeover: run `crew sup resume %s --after-takeover %s`\n", worker, token)
+	default:
+		say(stderr, "crew: sup takeover: run `crew sup resume %s`\n", worker)
+	}
+}
+
+type takeoverSess struct {
+	SessionID string `json:"session_id"`
+	Model     string `json:"model"`
+	Effort    string `json:"effort"`
+}
+
+// readTakeoverSession reads only the three session.json fields the take-over
+// uses; bin, argv and the gate fields never reach the launch line.
+func readTakeoverSession(dir string) (takeoverSess, error) {
+	var s takeoverSess
+	b, err := os.ReadFile(filepath.Join(dir, SessionFile))
+	if err != nil {
+		return s, err
+	}
+	if err := json.Unmarshal(b, &s); err != nil {
+		return s, fmt.Errorf("%s: %w", SessionFile, err)
+	}
+	switch {
+	case !sessionUUID.MatchString(s.SessionID):
+		return s, fmt.Errorf("%s: session_id is not a UUID", SessionFile)
+	case s.Model != "" && !takeoverModel.MatchString(s.Model):
+		return s, fmt.Errorf("%s: model %q has an unexpected shape", SessionFile, s.Model)
+	case s.Effort != "" && !takeoverEffort.MatchString(s.Effort):
+		return s, fmt.Errorf("%s: effort %q has an unexpected shape", SessionFile, s.Effort)
+	}
+	return s, nil
+}
+
+// takeoverLine asks dispatch for the TUI launch script and returns its path.
+func takeoverLine(ctx context.Context, dispatch []string, work, branch string, s takeoverSess) (string, error) {
+	args := append(append([]string{}, dispatch[1:]...), "--takeover-line", branch, "--session-id", s.SessionID)
+	if s.Model != "" {
+		args = append(args, "--model", s.Model)
+	}
+	if s.Effort != "" {
+		args = append(args, "--effort", s.Effort)
+	}
+	var out, errb bytes.Buffer
+	cmd := exec.CommandContext(ctx, dispatch[0], args...)
+	cmd.Dir, cmd.Stdout, cmd.Stderr = work, &out, &errb
+	if err := cmd.Run(); err != nil {
+		return "", fmt.Errorf("dispatch resume --takeover-line: %v: %s", err, strings.TrimSpace(errb.String()))
+	}
+	script := lastLine(out.String())
+	if !filepath.IsAbs(script) {
+		return "", fmt.Errorf("dispatch resume --takeover-line printed %q, want an absolute path", script)
+	}
+	fi, err := os.Lstat(script)
+	if err != nil {
+		return "", err
+	}
+	if !fi.Mode().IsRegular() {
+		return "", fmt.Errorf("launch script %s is not a regular file", script)
+	}
+	return script, nil
+}
+
+// takeoverWork expands the $HOME placeholder the status reply scrubs to.
+func takeoverWork(work, home string) (string, error) {
+	if work == "$HOME" || strings.HasPrefix(work, "$HOME/") {
+		work = home + strings.TrimPrefix(work, "$HOME")
+	}
+	if !filepath.IsAbs(work) {
+		return "", fmt.Errorf("work dir %q is not absolute", work)
+	}
+	fi, err := os.Stat(work)
+	if err != nil {
+		return "", err
+	}
+	if !fi.IsDir() {
+		return "", fmt.Errorf("work dir %s is not a directory", work)
+	}
+	return work, nil
+}
+
+func tmuxOut(ctx context.Context, prefix []string, args ...string) (string, error) {
+	var out, errb bytes.Buffer
+	cmd := exec.CommandContext(ctx, prefix[0], append(append([]string{}, prefix[1:]...), args...)...)
+	cmd.Stdout, cmd.Stderr = &out, &errb
+	if err := cmd.Run(); err != nil {
+		if msg := strings.TrimSpace(errb.String()); msg != "" {
+			return "", errors.New(msg)
+		}
+		return "", err
+	}
+	return lastLine(out.String()), nil
+}
+
+func lastLine(s string) string {
+	lines := strings.Split(strings.TrimRight(s, "\r\n \t"), "\n")
+	return strings.TrimSpace(lines[len(lines)-1])
+}
+
+// takeoverSlug is the branch's last path component in [A-Za-z0-9._-], cut to 24 bytes.
+func takeoverSlug(branch string) string {
+	b := []byte(branch[strings.LastIndex(branch, "/")+1:])
+	for i, c := range b {
+		switch {
+		case c >= 'a' && c <= 'z', c >= 'A' && c <= 'Z', c >= '0' && c <= '9', c == '.', c == '_', c == '-':
+		default:
+			b[i] = '_'
+		}
+	}
+	return string(b[:min(len(b), 24)])
+}
+
+// windowLabel maps s into the printable ASCII, at most 64 bytes, the
+// supervisor accepts.
+func windowLabel(s string) string {
+	b := []byte(s)
+	for i, c := range b {
+		if c < 0x20 || c > 0x7e {
+			b[i] = '_'
+		}
+	}
+	return string(b[:min(len(b), 64)])
+}
+
+func takeoverChan() (string, error) {
+	var r [8]byte
+	if _, err := rand.Read(r[:]); err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("crew-takeover-%d-%s", os.Getpid(), hex.EncodeToString(r[:])), nil
+}
