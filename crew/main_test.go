@@ -1557,7 +1557,7 @@ func TestRunConvertedSubcommands(t *testing.T) {
 	e := env{getwd: func() (string, error) { return repo, nil }, probes: noTouchProbes()}
 
 	const (
-		engineCmdUsage = "crew: engine-cmd <pane_current_command>\n"
+		engineCmdUsage = "crew: engine-cmd <pane_current_command> [<pane_pid> <@crew_sup>]\n"
 		occupantsUsage = "crew: occupants <worktree-path>\n"
 	)
 	for _, tc := range []struct {

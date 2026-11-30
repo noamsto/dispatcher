@@ -9,11 +9,14 @@ import (
 	"context"
 	_ "embed"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/noamsto/dispatcher/crew/internal/identity"
 	"github.com/noamsto/dispatcher/crew/internal/jqrun"
 	"github.com/noamsto/dispatcher/crew/internal/jsonval"
+	"github.com/noamsto/dispatcher/crew/internal/proc"
+	"github.com/noamsto/dispatcher/crew/internal/supctl"
 	"github.com/noamsto/dispatcher/crew/internal/tmux"
 )
 
@@ -76,7 +79,7 @@ func Fold(ctx context.Context, events []any, crew string, nowSec float64, p Prob
 	rows, _ := base.([]any)
 	// $(...) drops trailing newlines, so the here-doc over $live is exactly
 	// these lines.
-	panes := tmux.Output(ctx, p.Tmux, "list-panes", "-a", "-F", "#{pane_current_command} #{pane_current_path}")
+	panes := tmux.Output(ctx, p.Tmux, "list-panes", "-a", "-F", "#{pane_current_command}\t#{pane_pid}\t#{@crew_sup}\t#{pane_current_path}")
 	live := strings.Split(strings.TrimRight(panes, "\n"), "\n")
 	for _, row := range rows {
 		if err := resolveExited(row, live, p.Worktrees); err != nil {
@@ -192,21 +195,38 @@ func secondField(line string) string {
 	return f[1]
 }
 
-// paneIsEngineAt is `_pane_is_engine_at`: the pane's path is everything after
-// its first space and must equal the worktree exactly. A row with no space is
-// its own command and its own path, as `${1#* }` and `${1%% *}` leave it.
+// paneIsEngineAt reads one `command \t pid \t @crew_sup \t path` row: the path
+// is the rest after the third tab and must equal the worktree exactly. An empty
+// @crew_sup keeps its field, so the split is on a fixed count, not whitespace.
 func paneIsEngineAt(pane, worktree string) bool {
-	cmd, path, found := strings.Cut(pane, " ")
-	if !found {
-		path = pane
+	f := strings.SplitN(pane, "\t", 4)
+	if len(f) != 4 || f[3] != worktree {
+		return false
 	}
-	return path == worktree && IsEngineCmd(cmd)
+	pid, _ := strconv.Atoi(f[1]) // 0 never names a supervisor's parent
+	return PaneRunsEngine(f[0], pid, f[2])
 }
 
 // IsEngineCmd is `_is_engine_cmd`: an engine command, with the nix wrapper's
 // leading dot and `-wrapped` suffix stripped.
 func IsEngineCmd(cmd string) bool {
-	c := strings.TrimPrefix(cmd, ".")
-	c = strings.TrimSuffix(c, "-wrapped")
-	return slices.Contains(EngineCommands, c)
+	return slices.Contains(EngineCommands, baseCmd(cmd))
+}
+
+func baseCmd(cmd string) string {
+	return strings.TrimSuffix(strings.TrimPrefix(cmd, "."), "-wrapped")
+}
+
+// PaneRunsEngine reports whether a pane hosts an engine: its foreground command
+// is one, or it is `crew` running the headless supervisor its @crew_sup stamp
+// names as a live child of the pane.
+func PaneRunsEngine(cmd string, panePID int, stamp string) bool {
+	if IsEngineCmd(cmd) {
+		return true
+	}
+	if baseCmd(cmd) != "crew" {
+		return false
+	}
+	_, ok := supctl.LiveStamp(stamp, panePID, proc.OS{})
+	return ok
 }
