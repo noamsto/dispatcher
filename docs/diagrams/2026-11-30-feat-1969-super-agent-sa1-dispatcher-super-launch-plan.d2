@@ -1,0 +1,26 @@
+direction: right
+
+owner: Owner {shape: person}
+phone: "Phone\n(Remote Control)" {class: good}
+
+super: "dispatcher --super\n(repos folder)" {class: good}
+guards: "refuse: repo, HOME,\nCREW_OVERSEER, layout 1,\nhomeHost" {class: good}
+settings: "superAgent\n(defaults, dispatch-config,\nhm-module)" {class: good}
+proto: "DISPATCHER_PROTOCOL\n+ SUPER_AGENT\n(private mktemp)" {class: good}
+marker: "crew dir\nremote-control.on" {class: good}
+loop: "relaunch loop\n(--fresh handoff)"
+trust: "_claude_pretrust\n(launch folder)" {class: good}
+dispatch: "dispatch.sh\n(refuses SUPER+OVERSEER)" {class: good}
+fleet: "crew fleet stream\n--overseer --follow"
+
+owner -> super: one session
+super -> guards
+settings -> super: remoteControl,\nhomeHost, sessionName
+super -> proto: system prompt
+super -> trust
+super -> marker: writes when setting on
+loop -> marker: reads each start
+loop -> phone: "--remote-control\n<sessionName>" {class: good; style.animated: true}
+super -> loop
+super -> fleet: "second Monitor lane\n(protocol)"
+super -> dispatch: "cd repo && dispatch\n--no-grid on deep"

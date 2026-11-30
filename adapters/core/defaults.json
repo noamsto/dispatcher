@@ -466,6 +466,9 @@
     "acceptTrust": false,
     "digestEvery": 14400
   },
+  "superAgent": {
+    "remoteControl": false
+  },
   "taskProfiles": {
     "ui": { "tier": "standard", "engine": "claude", "effort": "medium" },
     "docs": { "tier": "trivial", "effort": "low" },

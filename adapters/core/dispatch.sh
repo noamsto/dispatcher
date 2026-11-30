@@ -128,6 +128,12 @@ case "${1:-}" in
   ;;
 esac
 
+# The super agent dispatches; the overseer never does. One session is never both.
+if [ -n "${CREW_SUPER:-}" ] && [ -n "${CREW_OVERSEER:-}" ]; then
+  echo "dispatch: CREW_SUPER and CREW_OVERSEER are both set — a session is the super agent or the overseer, never both" >&2
+  exit 1
+fi
+
 # The overseer reports and messages; it never starts workers (--engines and
 # --models only read settings, so they stay allowed).
 case "${1:-}" in

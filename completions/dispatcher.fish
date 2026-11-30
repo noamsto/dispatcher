@@ -13,8 +13,8 @@ end
 
 complete -c dispatcher -f
 
-complete -c dispatcher -l agent -r -f -n 'not __fish_seen_argument -l overseer' -a 'claude codex cursor pi' -d 'Engine for the dispatcher'
-complete -c dispatcher -l agent -r -f -n '__fish_seen_argument -l overseer' -a 'claude pi' -d 'Engine for the overseer'
+complete -c dispatcher -l agent -r -f -n 'not __fish_seen_argument -l overseer -l super' -a 'claude codex cursor pi' -d 'Engine for the dispatcher'
+complete -c dispatcher -l agent -r -f -n '__fish_seen_argument -l overseer -l super' -a 'claude pi' -d 'Engine for the overseer or super agent'
 complete -c dispatcher -l model -r -f -a '(__dispatch_models)' -d 'Model for that engine'
 complete -c dispatcher -l effort -r -f -a 'low medium high xhigh max ultra' -d 'Reasoning effort'
 complete -c dispatcher -l autocompact -r -f -a auto -d 'Autocompact threshold: auto or a token count'
@@ -25,6 +25,7 @@ complete -c dispatcher -l no-note -d 'A --fresh after a crash, with no note'
 complete -c dispatcher -l relaunch -r -f -a '(__dispatcher_crew_ids)' -d 'Restart a dead crew from its launch record'
 complete -c dispatcher -l spawn -r -f -a '(__fish_complete_directories)' -d "Start a new crew's dispatcher in a repo (overseer.autoStart)"
 complete -c dispatcher -l overseer -d 'Start the one-per-host fleet session'
+complete -c dispatcher -l super -d 'Start the one super agent across your repos'
 complete -c dispatcher -l repo -r -f -a '(__fish_complete_directories)' -d "The crew's repo path, with --relaunch"
 
 complete -c dispatcher -n '__fish_use_subcommand' -a setup -d 'Detect this machine and write the user settings file'
