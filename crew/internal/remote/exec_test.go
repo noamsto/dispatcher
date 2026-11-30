@@ -1173,3 +1173,27 @@ func TestServeCrewScopeIgnoresWorkTreeHome(t *testing.T) {
 		t.Fatalf("rc %d, stdout %q, stderr %q, want rc 0, stdout \"/\\n\"", rc, stdout.String(), stderr.String())
 	}
 }
+
+func TestAllowedArgvRepoScope(t *testing.T) {
+	cases := []struct {
+		argv []string
+		want bool
+	}{
+		{[]string{"crew", "sup", "status", "worker:x"}, true},
+		{[]string{"crew", "sup"}, false},
+		{[]string{"crew", "sup", "takeover", "worker:x"}, false},
+		{[]string{"crew", "sup", "respond", "worker:x"}, false},
+		{[]string{"crew", "sup", "resume", "worker:x"}, false},
+		{[]string{"crew", "sup", "show", "worker:x"}, false},
+		{[]string{"crew", "sup", "send", "worker:x"}, false},
+		{[]string{"crew", "sup", "pause", "worker:x"}, false},
+		{[]string{"crew", "sup", "stop", "worker:x"}, false},
+		{[]string{"crew", "sup", "run", "worker:x"}, false},
+		{[]string{"crew", "sup", "interrupt", "worker:x"}, false},
+	}
+	for _, c := range cases {
+		if got := allowedArgv(c.argv); got != c.want {
+			t.Errorf("allowedArgv(%q) = %v, want %v", c.argv, got, c.want)
+		}
+	}
+}

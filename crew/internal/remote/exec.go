@@ -432,7 +432,7 @@ func checkRepo(ctx context.Context, repo, slug string) (string, error) {
 	return paths.Common, nil
 }
 
-// allowedArgv is the argv allowlist, matched on the first one or two words.
+// allowedArgv is the argv allowlist, matched on the first one or two words, or a RepoArgv prefix.
 func allowedArgv(argv []string) bool {
 	if len(argv) == 0 {
 		return false
@@ -441,7 +441,7 @@ func allowedArgv(argv []string) bool {
 	case "dispatch", "permission-check":
 		return true
 	case "crew":
-		return len(argv) >= 2 && slices.Contains(CrewSubcommands, argv[1])
+		return len(argv) >= 2 && slices.Contains(CrewSubcommands, argv[1]) || hasArgvPrefix(RepoArgv, argv)
 	}
 	return false
 }

@@ -83,6 +83,9 @@ var HostArgv = [][]string{{"crew", "overseer", "status"}, {"crew", "overseer", "
 // crew's own log and stores, so the argv must name that crew (checkCrewArgv).
 var CrewArgv = [][]string{{"crew", "relay"}, {"crew", "dispatch-row"}, {"crew", "reply"}, {"crew", "nudge"}, {"crew", "where"}}
 
+// RepoArgv are the argv prefixes admitted at repo scope beyond CrewSubcommands: a crew sup verb that only reads.
+var RepoArgv = [][]string{{"crew", "sup", "status"}}
+
 // scopeHost marks a request that names no clone and runs a HostArgv command;
 // scopeCrew one that names no clone and runs a CrewArgv command for the
 // visiting crew its env names.
