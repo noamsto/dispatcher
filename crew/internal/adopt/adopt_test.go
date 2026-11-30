@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -25,6 +26,7 @@ import (
 // which calls the arm makes is part of its contract; tmux's are on tx.
 type stub struct {
 	tx     *tmuxtest.Fake
+	ghFake *ghtest.Fake
 	calls  []string
 	ghOut  string
 	ghErr  error
@@ -85,11 +87,12 @@ func (s *stub) gh(args []string) (string, error) {
 }
 
 func (s *stub) options() Options {
+	s.ghFake = &ghtest.Fake{Func: s.gh}
 	s.tx = &tmuxtest.Fake{Out: map[string]string{"list-windows": s.wins, "display-message": s.self}}
 	return Options{
 		Proc:   s.procs(),
 		Clock:  clock.Clock{Now: func() time.Time { return s.now }},
-		Gh:     &ghtest.Fake{Func: s.gh},
+		Gh:     s.ghFake,
 		Git:    &gittest.Fake{Func: s.git},
 		Tmux:   s.tx,
 		Getenv: func(k string) string { return s.env[k] },
@@ -833,5 +836,20 @@ func TestPaneErrorsFailTheAdopt(t *testing.T) {
 				t.Errorf("code = %d, stderr = %q", got.code, got.stderr)
 			}
 		})
+	}
+}
+
+// A stale open-PR list could report a live branch as gone and release its claim.
+func TestClaimReleaseReadsOpenPRsFresh(t *testing.T) {
+	p := testPaths(t)
+	registerCrew(t, p, "c-dead", "4321")
+	writeLog(t, p, statusRow(1, "c-dead"), claimRow("c-dead", "83", "feat/83-foo", 100))
+	s := &stub{now: time.Unix(1700000000, 0)}
+	run(t, s, p, Request{ID: "c-dead", PID: "123"})
+	if got := s.ghFake.CachedCalls(); len(got) != 0 {
+		t.Errorf("cached gh calls = %q, want none", got)
+	}
+	if !slices.ContainsFunc(s.calls, func(c string) bool { return strings.HasPrefix(c, "gh pr list --state open") }) {
+		t.Errorf("open-PR list never ran: %v", s.calls)
 	}
 }

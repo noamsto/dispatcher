@@ -14,6 +14,7 @@ import (
 	"github.com/noamsto/dispatcher/crew/internal/bus"
 	"github.com/noamsto/dispatcher/crew/internal/filekind"
 	"github.com/noamsto/dispatcher/crew/internal/frame"
+	"github.com/noamsto/dispatcher/crew/internal/gh"
 	"github.com/noamsto/dispatcher/crew/internal/gitguard"
 	"github.com/noamsto/dispatcher/crew/internal/migrate/release"
 	"github.com/noamsto/dispatcher/crew/internal/roster"
@@ -123,7 +124,7 @@ func (r *run) findPR(ctx context.Context, c *candidate) bool {
 		return true
 	}
 	c.prSrc = "fallback"
-	prs, err := r.p.Gh.Run(ctx, "pr", "list", "--head", c.branch, "--state", "all", "--json", "url,state,headRefOid,isCrossRepository")
+	prs, err := r.p.Gh.Run(gh.Cached(ctx), "pr", "list", "--head", c.branch, "--state", "all", "--json", "url,state,headRefOid,isCrossRepository")
 	if err != nil {
 		c.why = "could not list PRs for " + c.branch
 		return false

@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -38,6 +39,15 @@ func TestMissing(t *testing.T) {
 	_, err := gh.Exec{}.Run(context.Background())
 	if !gh.Missing(err) || gh.Installed(context.Background(), gh.Exec{}) {
 		t.Errorf("err = %v, want not found", err)
+	}
+}
+
+func TestFakeCachedCalls(t *testing.T) {
+	f := &ghtest.Fake{Func: func([]string) (string, error) { return "", nil }}
+	_, _ = f.Run(context.Background(), "a")
+	_, _ = f.Combined(gh.Cached(context.Background()), "b")
+	if c := f.CachedCalls(); len(c) != 1 || c[0] != "b" {
+		t.Errorf("CachedCalls = %v", c)
 	}
 }
 
@@ -108,11 +118,53 @@ func TestRouting(t *testing.T) {
 	}
 }
 
-func TestCombinedNeverUsesForged(t *testing.T) {
-	stubBins(t, true)
+func TestCombinedRouting(t *testing.T) {
+	tests := []struct {
+		name       string
+		withForged bool
+		ctx        context.Context
+		args       []string
+		want       string
+	}{
+		{"pr view to forged", true, context.Background(), []string{"pr", "view", "7"}, "forged pr view 7 --max-age 0"},
+		{"pr list to forged", true, context.Background(), []string{"pr", "list", "--head", "b"}, "forged pr list --head b --max-age 0"},
+		{"cached view omits max-age", true, gh.Cached(context.Background()), []string{"pr", "view", "7"}, "forged pr view 7"},
+		{"no forged falls back to gh", false, context.Background(), []string{"pr", "view", "7"}, "gh pr view 7"},
+		{"pr merge stays gh", true, context.Background(), []string{"pr", "merge", "7"}, "gh pr merge 7"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			stubBins(t, tt.withForged)
+			got, err := gh.Exec{}.Combined(tt.ctx, tt.args...)
+			if err != nil || got != tt.want {
+				t.Errorf("Combined = %q, %v; want %q", got, err, tt.want)
+			}
+		})
+	}
+}
+
+func stubForged(t *testing.T, body string) {
+	t.Helper()
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "forged"), []byte("#!/bin/sh\n"+body), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir)
+}
+
+func TestCombinedForgedStderrDroppedOnSuccess(t *testing.T) {
+	stubForged(t, "echo 'forged: daemon down' >&2\necho '{\"state\":\"OPEN\"}'\n")
 	got, err := gh.Exec{}.Combined(context.Background(), "pr", "view", "7")
-	if err != nil || got != "gh pr view 7" {
-		t.Errorf("Combined = %q, %v; want gh's own output", got, err)
+	if err != nil || got != `{"state":"OPEN"}` {
+		t.Errorf("Combined = %q, %v; want only the JSON", got, err)
+	}
+}
+
+func TestCombinedForgedFailureKeepsStderr(t *testing.T) {
+	stubForged(t, "echo 'gh: not found' >&2\nexit 4\n")
+	got, err := gh.Exec{}.Combined(context.Background(), "pr", "view", "7")
+	if err == nil || !strings.Contains(got, "gh: not found") {
+		t.Errorf("Combined = %q, %v; want stderr text and an error", got, err)
 	}
 }
 
