@@ -119,22 +119,29 @@ type LoadDoc struct {
 	load1Text string // Load1 as the host printed it
 }
 
-const paneFormat = "#{pane_current_command}\x1f#{@crew_name}\x1f#{@crew_branch}\x1f#{@crew_role}\x1f#{pane_current_path}"
+const paneFormat = "#{pane_current_command}\x1f#{@crew_name}\x1f#{@crew_branch}\x1f#{@crew_role}\x1f#{pane_current_path}\x1f#{pane_pid}\x1f#{@crew_sup}"
 
 // pane is one `list-panes -a` row that is a lead's: stamped with a branch and
 // no role, or role `lead`.
 type pane struct {
 	cmd, name, branch, path string
+	pid                     int
+	stamp                   string
 }
 
 func leadPanes(ctx context.Context, c tmux.Client) []pane {
 	var panes []pane
 	for line := range strings.SplitSeq(tmux.Output(ctx, c, "list-panes", "-a", "-F", paneFormat), "\n") {
-		f := strings.SplitN(line, "\x1f", 5)
-		if len(f) < 5 || f[2] == "" || (f[3] != "" && f[3] != "lead") {
+		f := strings.Split(line, "\x1f")
+		// Rows from before the pane pid and stamp were appended carry neither.
+		if len(f) == 5 {
+			f = append(f, "", "")
+		}
+		if len(f) != 7 || f[2] == "" || (f[3] != "" && f[3] != "lead") {
 			continue
 		}
-		panes = append(panes, pane{cmd: f[0], name: f[1], branch: f[2], path: f[4]})
+		pid, _ := strconv.Atoi(f[5]) // 0 never names a supervisor's parent
+		panes = append(panes, pane{cmd: f[0], name: f[1], branch: f[2], path: f[4], pid: pid, stamp: f[6]})
 	}
 	return panes
 }
@@ -211,7 +218,7 @@ func scanLeads(ctx context.Context, o LoadOptions) (leads []Lead, owned map[stri
 	finished := map[string]map[string]bool{}
 	for _, p := range leadPanes(ctx, o.Tmux) {
 		owned[p.branch] = true
-		if !roster.IsEngineCmd(p.cmd) {
+		if !roster.PaneRunsEngine(p.cmd, p.pid, p.stamp) {
 			continue
 		}
 		if st, err := os.Stat(p.path); err != nil || !st.IsDir() {

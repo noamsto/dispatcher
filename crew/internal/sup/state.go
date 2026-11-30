@@ -6,24 +6,23 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
-	"syscall"
 
 	"github.com/noamsto/dispatcher/crew/internal/identity"
+	"github.com/noamsto/dispatcher/crew/internal/supctl"
 )
 
 // ProtocolV is the control-socket protocol major, also recorded in sup.json.
-const ProtocolV = 1
+const ProtocolV = supctl.ProtocolV
 
 // Files inside a supervisor dir.
 const (
 	SessionFile = "session.json"
-	SupFile     = "sup.json"
+	SupFile     = supctl.SupFile
 )
 
 // maxSocketPath keeps sun_path under the smallest platform limit (104 on darwin).
@@ -33,7 +32,7 @@ const maxSocketPath = 100
 var currentUID = os.Getuid
 
 var (
-	workerID = regexp.MustCompile(`^worker:([^\s:#]+)(?:#s[0-9]+)?$`)
+	workerID = regexp.MustCompile(`^worker:([^\s:#]+)(?:#s[0-9]+(?:-[0-9]+)?)?$`)
 	roleID   = regexp.MustCompile(`^role:[^\s:#]+:[^\s:#]+$`)
 )
 
@@ -45,7 +44,8 @@ type SupRecord struct {
 	Ended bool   `json:"ended,omitempty"`
 }
 
-// Session is session.json: advisory, never read back by the supervisor.
+// Session is session.json: advisory; the supervisor reads back only the last
+// one's Sup record, for its start row.
 type Session struct {
 	Engine          string    `json:"engine"`
 	Worker          string    `json:"worker"`
@@ -62,12 +62,7 @@ type Session struct {
 }
 
 // SupJSON is sup.json, the only socket pointer clients read.
-type SupJSON struct {
-	V      int    `json:"v"`
-	PID    int    `json:"pid"`
-	Start  string `json:"start"`
-	Socket string `json:"socket"`
-}
+type SupJSON = supctl.SupJSON
 
 // WorkerKey maps a worker id to its supervisor dir name: `#s<n>` dropped, bytes
 // outside [A-Za-z0-9._-] mapped to _, then "." and the cksum of the session-free
@@ -121,32 +116,7 @@ func prepare(dir string) error {
 	return err
 }
 
-// checkDir accepts dir only when it is a real directory (not a symlink) owned
-// by this user and closed to group and others. It never creates anything.
-func checkDir(dir string) error {
-	fi, err := os.Lstat(dir)
-	if err != nil {
-		return err
-	}
-	if !fi.IsDir() {
-		return fmt.Errorf("%s: not a directory (or a symlink)", dir)
-	}
-	if err := ownedByMe(dir, fi); err != nil {
-		return err
-	}
-	if fi.Mode().Perm()&0o077 != 0 {
-		return fmt.Errorf("%s: mode %v is open to group or others; want 0700", dir, fi.Mode().Perm())
-	}
-	return nil
-}
-
-func ownedByMe(name string, fi os.FileInfo) error {
-	st, ok := fi.Sys().(*syscall.Stat_t)
-	if !ok || int(st.Uid) != currentUID() {
-		return fmt.Errorf("%s: not owned by uid %d", name, currentUID())
-	}
-	return nil
-}
+func checkDir(dir string) error { return supctl.CheckDir(dir, currentUID()) }
 
 // SocketDir returns the directory holding control sockets, creating and
 // checking the 0700 crew/ and crew/sup/ dirs of the chosen root.
@@ -184,7 +154,7 @@ func SocketPath(crewDir, key string) (string, error) {
 // cache dir.
 func socketRoot() (string, error) {
 	if rt := os.Getenv("XDG_RUNTIME_DIR"); filepath.IsAbs(rt) {
-		if fi, err := os.Stat(rt); err == nil && fi.IsDir() && ownedByMe(rt, fi) == nil && fi.Mode().Perm() == 0o700 {
+		if fi, err := os.Stat(rt); err == nil && fi.IsDir() && supctl.OwnedBy(rt, fi, currentUID()) == nil && fi.Mode().Perm() == 0o700 {
 			return rt, nil
 		}
 	}
@@ -234,38 +204,4 @@ func writeJSON(dir, name string, v any) error {
 	return err
 }
 
-// ReadSupJSON reads sup.json only when it is a regular file (not a symlink)
-// owned by this user, closed to group and others, with a matching major.
-func ReadSupJSON(dir string) (SupJSON, error) {
-	var s SupJSON
-	path := filepath.Join(dir, SupFile)
-	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW, 0)
-	if err != nil {
-		return s, err
-	}
-	defer func() { _ = f.Close() }()
-	fi, err := f.Stat()
-	if err != nil {
-		return s, err
-	}
-	if !fi.Mode().IsRegular() {
-		return s, fmt.Errorf("%s: not a regular file", path)
-	}
-	if err := ownedByMe(path, fi); err != nil {
-		return s, err
-	}
-	if fi.Mode().Perm()&0o077 != 0 {
-		return s, fmt.Errorf("%s: mode %v is open to group or others; want 0600", path, fi.Mode().Perm())
-	}
-	b, err := io.ReadAll(f)
-	if err != nil {
-		return s, err
-	}
-	if err := json.Unmarshal(b, &s); err != nil {
-		return s, fmt.Errorf("%s: %w", path, err)
-	}
-	if s.V != ProtocolV {
-		return s, fmt.Errorf("%s: protocol v%d, want v%d", path, s.V, ProtocolV)
-	}
-	return s, nil
-}
+func ReadSupJSON(dir string) (SupJSON, error) { return supctl.ReadSupJSON(dir, currentUID()) }

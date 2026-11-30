@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -23,6 +24,7 @@ import (
 	"github.com/noamsto/dispatcher/crew/internal/lane"
 	"github.com/noamsto/dispatcher/crew/internal/proc/proctest"
 	"github.com/noamsto/dispatcher/crew/internal/roster"
+	"github.com/noamsto/dispatcher/crew/internal/supctl/supctltest"
 	"github.com/noamsto/dispatcher/crew/internal/tmux/tmuxtest"
 )
 
@@ -1206,5 +1208,39 @@ func TestOnceTmuxReadsEachArgvOnceConcurrently(t *testing.T) {
 	wg.Wait()
 	if c.calls != 1 {
 		t.Errorf("tmux ran %d times, want 1", c.calls)
+	}
+}
+
+func TestUnsentInputHeadlessPane(t *testing.T) {
+	stamp, pid, kill := supctltest.Fixture(t)
+	const typed = "  \u23bf  Done\n\u2500\n\x1b[39m\u276f\u00a0merge it\n\u2500\n  ? for shortcuts"
+	for _, tc := range []struct {
+		name  string
+		pid   int
+		stamp string
+		stale bool
+		want  bool // the pane is treated as headless, so no capture is read
+	}{
+		{"crew with live stamp", pid, stamp, false, true},
+		{"crew with copied stamp", pid + 1, stamp, false, false},
+		{"no stamp", pid, "", false, false},
+		{"crew with stale stamp", pid, stamp, true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if tc.stale {
+				kill()
+			}
+			tm := &tmuxtest.Fake{Func: func(args []string) (string, error) {
+				if args[0] == "display-message" {
+					return strconv.Itoa(tc.pid) + "\x1f" + tc.stamp, nil
+				}
+				return typed, nil
+			}}
+			UnsentInput(t.Context(), tm, "%81")
+			captured := strings.Contains(strings.Join(tm.Calls(), "\n"), "capture-pane")
+			if captured == tc.want {
+				t.Errorf("captured = %v, headless = %v", captured, tc.want)
+			}
+		})
 	}
 }

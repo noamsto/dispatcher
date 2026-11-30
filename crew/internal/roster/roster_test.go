@@ -13,6 +13,7 @@ import (
 	"github.com/noamsto/dispatcher/crew/internal/drift"
 	"github.com/noamsto/dispatcher/crew/internal/git"
 	"github.com/noamsto/dispatcher/crew/internal/jsonval"
+	"github.com/noamsto/dispatcher/crew/internal/supctl/supctltest"
 	"github.com/noamsto/dispatcher/crew/internal/testjson"
 	"github.com/noamsto/dispatcher/crew/internal/tmux/tmuxtest"
 )
@@ -128,7 +129,7 @@ var cases = []rosterCase{
 			status(t0+1000, "worker:feat/roster-live#s1-1", state("working")),
 			status(t0+2000, "worker:feat/roster-live#s1-1", state("exited")),
 		},
-		panes:     "fish /somewhere\n.claude-wrapped /wt/live\n",
+		panes:     "fish\t\t\t/somewhere\n.claude-wrapped\t\t\t/wt/live\n",
 		worktrees: worktree("/wt/other", "main") + worktree("/wt/live", "feat/roster-live"),
 		want:      `[{"from":"worker:feat/roster-live#s1-1","branch":"feat/roster-live","session":"s1-1","state":"working","detail":null,"source":null,"blocked_since":null,"answered_at":null,"ts":1700000002000,"pr_url":null,"prev_state":"working","age_s":98,"title":null,"engine":null,"model":null,"tier":null,"engine_session":null,"sessions":[{"session":"s1-1","state":"exited","age_s":98}],"exit_suspect":true,"name":"ash","color":"dimgrey","tmux":"colour102"}]`,
 		wantWT:    1,
@@ -138,7 +139,7 @@ var cases = []rosterCase{
 		events: []string{
 			status(t0+1000, "worker:feat/x#s1-1", state("exited")),
 		},
-		panes:     "node /wt/x\n",
+		panes:     "node\t\t\t/wt/x\n",
 		worktrees: worktree("/wt/x", "feat/x"),
 		want:      `[{"from":"worker:feat/x#s1-1","branch":"feat/x","session":"s1-1","state":"working","detail":null,"source":null,"blocked_since":null,"answered_at":null,"ts":1700000001000,"pr_url":null,"prev_state":null,"age_s":99,"title":null,"engine":null,"model":null,"tier":null,"engine_session":null,"sessions":[{"session":"s1-1","state":"exited","age_s":99}],"exit_suspect":true,"name":"lagoon","color":"darkcyan","tmux":"colour31"}]`,
 		wantWT:    1,
@@ -149,7 +150,7 @@ var cases = []rosterCase{
 			status(t0+1000, "worker:feat/roster-dead#s1-1", state("working")),
 			status(t0+2000, "worker:feat/roster-dead#s1-1", state("exited")),
 		},
-		panes:     "fish /wt/dead\n",
+		panes:     "fish\t\t\t/wt/dead\n",
 		worktrees: worktree("/wt/dead", "feat/roster-dead"),
 		want:      `[{"from":"worker:feat/roster-dead#s1-1","branch":"feat/roster-dead","session":"s1-1","state":"exited","detail":null,"source":null,"blocked_since":null,"answered_at":null,"ts":1700000002000,"pr_url":null,"age_s":98,"title":null,"engine":null,"model":null,"tier":null,"engine_session":null,"sessions":[{"session":"s1-1","state":"exited","age_s":98}],"name":"coral","color":"salmon","tmux":"colour167"}]`,
 		wantWT:    1,
@@ -160,7 +161,7 @@ var cases = []rosterCase{
 			status(t0+1000, "worker:feat/roster-sib#s1-1", state("working")),
 			status(t0+2000, "worker:feat/roster-sib#s1-1", state("exited")),
 		},
-		panes:     ".claude-wrapped /wt/sib-sibling\nclaude /wt/si\n",
+		panes:     ".claude-wrapped\t\t\t/wt/sib-sibling\nclaude\t\t\t/wt/si\n",
 		worktrees: worktree("/wt/sib", "feat/roster-sib"),
 		want:      `[{"from":"worker:feat/roster-sib#s1-1","branch":"feat/roster-sib","session":"s1-1","state":"exited","detail":null,"source":null,"blocked_since":null,"answered_at":null,"ts":1700000002000,"pr_url":null,"age_s":98,"title":null,"engine":null,"model":null,"tier":null,"engine_session":null,"sessions":[{"session":"s1-1","state":"exited","age_s":98}],"name":"atlas","color":"blue","tmux":"colour32"}]`,
 		wantWT:    1,
@@ -170,7 +171,7 @@ var cases = []rosterCase{
 		events: []string{
 			status(t0+1000, "worker:feat/gone#s1-1", state("exited")),
 		},
-		panes:     "claude /wt/gone\n",
+		panes:     "claude\t\t\t/wt/gone\n",
 		worktrees: worktree("/wt/x", "feat/x"),
 		want:      `[{"from":"worker:feat/gone#s1-1","branch":"feat/gone","session":"s1-1","state":"exited","detail":null,"source":null,"blocked_since":null,"answered_at":null,"ts":1700000001000,"pr_url":null,"age_s":99,"title":null,"engine":null,"model":null,"tier":null,"engine_session":null,"sessions":[{"session":"s1-1","state":"exited","age_s":99}],"name":"khaki","color":"darkkhaki","tmux":"colour101"}]`,
 		wantWT:    1,
@@ -181,7 +182,7 @@ var cases = []rosterCase{
 			status(t0+1000, "worker:feat/x#s1-1", state("working")),
 			status(t0+2000, "worker:feat/x#s1-1", state("exited")),
 		},
-		panes:     "claude /wt/a\nclaude /wt/b\nclaude /wt/a\n/wt/b\n",
+		panes:     "claude\t\t\t/wt/a\nclaude\t\t\t/wt/b\nclaude\t\t\t/wt/a\n\t\t\t/wt/b\n",
 		worktrees: worktree("/wt/a", "feat/x") + worktree("/wt/b", "feat/x"),
 		want:      `[{"from":"worker:feat/x#s1-1","branch":"feat/x","session":"s1-1","state":"exited","detail":null,"source":null,"blocked_since":null,"answered_at":null,"ts":1700000002000,"pr_url":null,"age_s":98,"title":null,"engine":null,"model":null,"tier":null,"engine_session":null,"sessions":[{"session":"s1-1","state":"exited","age_s":98}],"name":"lagoon","color":"darkcyan","tmux":"colour31"}]`,
 		wantWT:    1,
@@ -192,7 +193,7 @@ var cases = []rosterCase{
 			status(t0+1000, "worker:feat/x#s1-1", state("working")),
 			status(t0+2000, "worker:feat/x#s1-1", state("exited")),
 		},
-		panes:     "claude /wt/a\n",
+		panes:     "claude\t\t\t/wt/a\n",
 		worktrees: worktree("/wt/a b", "feat/x"),
 		want:      `[{"from":"worker:feat/x#s1-1","branch":"feat/x","session":"s1-1","state":"working","detail":null,"source":null,"blocked_since":null,"answered_at":null,"ts":1700000002000,"pr_url":null,"prev_state":"working","age_s":98,"title":null,"engine":null,"model":null,"tier":null,"engine_session":null,"sessions":[{"session":"s1-1","state":"exited","age_s":98}],"exit_suspect":true,"name":"lagoon","color":"darkcyan","tmux":"colour31"}]`,
 		wantWT:    1,
@@ -203,7 +204,7 @@ var cases = []rosterCase{
 			status(t0+1000, "worker:feat/x#s1-1", state("working")),
 			status(t0+2000, "worker:feat/x#s1-1", state("exited")),
 		},
-		panes:     "\n\nnode\n",
+		panes:     "\n\nnode\t\t\tnode\n",
 		worktrees: worktree("node", "feat/x"),
 		want:      `[{"from":"worker:feat/x#s1-1","branch":"feat/x","session":"s1-1","state":"working","detail":null,"source":null,"blocked_since":null,"answered_at":null,"ts":1700000002000,"pr_url":null,"prev_state":"working","age_s":98,"title":null,"engine":null,"model":null,"tier":null,"engine_session":null,"sessions":[{"session":"s1-1","state":"exited","age_s":98}],"exit_suspect":true,"name":"lagoon","color":"darkcyan","tmux":"colour31"}]`,
 		wantWT:    1,
@@ -214,7 +215,7 @@ var cases = []rosterCase{
 			status(t0+1000, "worker:feat/x\n#s1-1", state("working")),
 			status(t0+2000, "worker:feat/x\n#s1-1", `{"state":"exited\n"}`),
 		},
-		panes:     "pi /wt/x\n",
+		panes:     "pi\t\t\t/wt/x\n",
 		worktrees: worktree("/wt/x", "feat/x"),
 		want:      `[{"from":"worker:feat/x\n#s1-1","branch":"feat/x\n","session":"s1-1","state":"exited\n","detail":null,"source":null,"blocked_since":null,"answered_at":null,"ts":1700000002000,"pr_url":null,"prev_state":"exited\n","age_s":98,"title":null,"engine":null,"model":null,"tier":null,"engine_session":null,"sessions":[{"session":"s1-1","state":"exited\n","age_s":98}],"exit_suspect":true}]`,
 		wantWT:    1,
@@ -224,7 +225,7 @@ var cases = []rosterCase{
 		events: []string{
 			status(t0+1000, "worker:#s1-1", state("exited")),
 		},
-		panes:  "claude /wt/x\n",
+		panes:  "claude\t\t\t/wt/x\n",
 		want:   `[{"from":"worker:#s1-1","branch":"","session":"s1-1","state":"exited","detail":null,"source":null,"blocked_since":null,"answered_at":null,"ts":1700000001000,"pr_url":null,"age_s":99,"title":null,"engine":null,"model":null,"tier":null,"engine_session":null,"sessions":[{"session":"s1-1","state":"exited","age_s":99}]}]`,
 		wantWT: 0,
 	},
@@ -235,7 +236,7 @@ var cases = []rosterCase{
 			status(t0+1000, "worker:feat/b#s1-1", state("exited")),
 			status(t0+1000, "worker:feat/c#s1-1", state("working")),
 		},
-		panes:     "claude /wt/b\n",
+		panes:     "claude\t\t\t/wt/b\n",
 		worktrees: worktree("/wt/a", "feat/a") + worktree("/wt/b", "feat/b"),
 		want:      `[{"from":"worker:feat/a#s1-1","branch":"feat/a","session":"s1-1","state":"exited","detail":null,"source":null,"blocked_since":null,"answered_at":null,"ts":1700000001000,"pr_url":null,"age_s":99,"title":null,"engine":null,"model":null,"tier":null,"engine_session":null,"sessions":[{"session":"s1-1","state":"exited","age_s":99}],"name":"lime","color":"lime","tmux":"colour64"},{"from":"worker:feat/b#s1-1","branch":"feat/b","session":"s1-1","state":"working","detail":null,"source":null,"blocked_since":null,"answered_at":null,"ts":1700000001000,"pr_url":null,"prev_state":null,"age_s":99,"title":null,"engine":null,"model":null,"tier":null,"engine_session":null,"sessions":[{"session":"s1-1","state":"exited","age_s":99}],"exit_suspect":true,"name":"cobalt","color":"royalblue","tmux":"colour68"},{"from":"worker:feat/c#s1-1","branch":"feat/c","session":"s1-1","state":"working","detail":null,"source":null,"blocked_since":null,"answered_at":null,"ts":1700000001000,"pr_url":null,"age_s":99,"title":null,"engine":null,"model":null,"tier":null,"engine_session":null,"sessions":[{"session":"s1-1","state":"working","age_s":99}],"name":"ember","color":"orange","tmux":"colour130"}]`,
 		wantWT:    2,
@@ -246,7 +247,7 @@ var cases = []rosterCase{
 			status(t0+1000, "worker:feat/x#s1-1", `{"state":"blocked","detail":"q"}`),
 			status(t0+2000, "worker:feat/x#s1-1", state("exited")),
 		},
-		panes:     "claude /wt/x\n",
+		panes:     "claude\t\t\t/wt/x\n",
 		worktrees: worktree("/wt/x", "feat/x"),
 		want:      `[{"from":"worker:feat/x#s1-1","branch":"feat/x","session":"s1-1","state":"blocked","detail":null,"source":null,"blocked_since":null,"answered_at":null,"ts":1700000002000,"pr_url":null,"prev_state":"blocked","age_s":98,"title":null,"engine":null,"model":null,"tier":null,"engine_session":null,"sessions":[{"session":"s1-1","state":"exited","age_s":98}],"exit_suspect":true,"name":"lagoon","color":"darkcyan","tmux":"colour31"}]`,
 		wantWT:    1,
@@ -538,7 +539,7 @@ var cases = []rosterCase{
 	{
 		name:      "a failing worktree probe is propagated",
 		events:    []string{status(t0+1000, "worker:feat/x#s1-1", state("exited"))},
-		panes:     "claude /wt/x\n",
+		panes:     "claude\t\t\t/wt/x\n",
 		worktrees: "",
 		wtErr:     &git.ExitError{Code: 128, Stderr: "fatal: not a git repository\n"},
 		wantErr:   "exit",
@@ -935,6 +936,68 @@ func TestFoldNeedsCleanup(t *testing.T) {
 			if r["cleanup_reason"] != "uncommitted changes; issue closed" || r["cleanup_worktree"] != "/w/x" ||
 				r["cleanup_inspect"] != "git -C '/w/x' status --short" || r["cleanup_remove"] != "git worktree remove --force '/w/x'" {
 				t.Errorf("cleanup fields wrong: %s", compact(t, r))
+			}
+		})
+	}
+}
+
+func TestPaneRunsEngine(t *testing.T) {
+	stamp, pid, _ := supctltest.Fixture(t)
+	staleStamp, stalePID, killStale := supctltest.Fixture(t)
+	killStale()
+	cases := []struct {
+		name  string
+		cmd   string
+		pid   int
+		stamp string
+		want  bool
+	}{
+		{"engine command", "claude", 0, "", true},
+		{"crew with a live stamp", "crew", pid, stamp, true},
+		{"wrapped crew with a live stamp", ".crew-wrapped", pid, stamp, true},
+		{"crew with a stale stamp", "crew", stalePID, staleStamp, false},
+		{"crew with a stamp copied to another pane", "crew", os.Getppid(), stamp, false},
+		{"crew with no stamp", "crew", pid, "", false},
+		{"bash with a live stamp", "bash", pid, stamp, false},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if got := PaneRunsEngine(c.cmd, c.pid, c.stamp); got != c.want {
+				t.Errorf("PaneRunsEngine(%q, %d, %q) = %v, want %v", c.cmd, c.pid, c.stamp, got, c.want)
+			}
+		})
+	}
+}
+
+// resolveExited sees a headless pane the way PaneRunsEngine does, through the
+// tab-separated row Fold reads.
+func TestResolveExitedHeadlessPane(t *testing.T) {
+	stamp, pid, _ := supctltest.Fixture(t)
+	staleStamp, stalePID, killStale := supctltest.Fixture(t)
+	killStale()
+	const wt = "/wt/h"
+	row := func(cmd string, pid int, stamp string) string {
+		return fmt.Sprintf("%s\t%d\t%s\t%s", cmd, pid, stamp, wt)
+	}
+	cases := []struct {
+		name string
+		pane string
+		want string
+	}{
+		{"live headless supervisor", row("crew", pid, stamp), "working"},
+		{"stale stamp", row("crew", stalePID, staleStamp), "exited"},
+		{"stamp copied to another pane", row("crew", os.Getppid(), stamp), "exited"},
+		{"crew without a stamp", row("crew", pid, ""), "exited"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			r := map[string]any{"state": "exited", "branch": "feat/h", "prev_state": nil}
+			err := resolveExited(r, []string{c.pane}, func() (string, error) { return worktree(wt, "feat/h"), nil })
+			if err != nil {
+				t.Fatal(err)
+			}
+			if r["state"] != c.want {
+				t.Errorf("state = %v, want %v", r["state"], c.want)
 			}
 		})
 	}

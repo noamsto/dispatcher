@@ -13,6 +13,8 @@ import (
 	"context"
 	"os"
 	"os/exec"
+	"path/filepath"
+	"strconv"
 	"time"
 
 	"github.com/noamsto/dispatcher/crew/internal/bus"
@@ -20,6 +22,7 @@ import (
 	"github.com/noamsto/dispatcher/crew/internal/gh"
 	"github.com/noamsto/dispatcher/crew/internal/git"
 	"github.com/noamsto/dispatcher/crew/internal/proc"
+	"github.com/noamsto/dispatcher/crew/internal/supctl"
 	"github.com/noamsto/dispatcher/crew/internal/tmux"
 )
 
@@ -48,6 +51,9 @@ type Probes struct {
 	Clock clock.Clock
 	// Append is `_bus_append`.
 	Append func(path, line string) error
+	// supStatus asks the headless supervisor a live @crew_sup stamp names for
+	// its status.
+	supStatus func(ctx context.Context, stamp string) (supctl.Reply, error)
 }
 
 // DefaultProbes is the production probe set.
@@ -64,7 +70,27 @@ func DefaultProbes() Probes {
 		Clock:  clock.Clock{Now: time.Now},
 		Append: bus.Append,
 		Getenv: os.Getenv,
+		supStatus: func(ctx context.Context, stamp string) (supctl.Reply, error) {
+			return supctl.Status(ctx, filepath.Dir(stamp))
+		},
 	}
+}
+
+// supIdle is a headless pane's idle check: why, and false, unless its
+// supervisor answers that the engine is between turns with nothing pending.
+func (p Probes) supIdle(ctx context.Context, stamp string) (string, bool) {
+	rep, err := p.supStatus(ctx, stamp)
+	if err != nil || !rep.OK {
+		return "headless: status unavailable", false
+	}
+	if supctl.Idle(rep) {
+		return "", true
+	}
+	why := "headless: " + rep.State + "/" + rep.Turn
+	if n := len(rep.Pending); n > 0 {
+		why += ", " + strconv.Itoa(n) + " pending"
+	}
+	return why, false
 }
 
 // tmuxOut is `$(tmux … 2>/dev/null || true)`: whatever tmux printed, failed or not.

@@ -18,7 +18,7 @@ import (
 
 const (
 	l2Windows = "list-windows -a -F #{window_id} #{pane_current_path} #{@worktree}"
-	l2Live    = "list-panes -a -F #{window_id}\t#{pane_id}\t#{pane_current_command}\t#{pane_current_path}"
+	l2Live    = "list-panes -a -F #{window_id}\t#{pane_id}\t#{pane_current_command}\t#{pane_current_path}\t#{pane_pid}\t#{@crew_sup}"
 )
 
 // l2fx is newFx with a layout-2 crew c2 indexed for the repo and no repo log:
@@ -317,7 +317,7 @@ func TestLayout2IdleReleaseChecksCrewID(t *testing.T) {
 	l.ghFail["pr list --head "+rb+" --state all --json url,state,headRefOid,isCrossRepository"] = true
 	occupied := func(crew string) {
 		l.tmux["list-windows -a -F #{window_id}\t#{@crew_name}\t#{pane_current_path}"] = "@5\tworker\t" + l.wt
-		l.tmux["list-panes -a -F #{window_id}\t#{pane_id}\t#{pane_current_command}"] = "@5\t%5\tzsh"
+		l.tmux["list-panes -a -F #{window_id}\t#{pane_id}\t#{pane_current_command}\t#{pane_pid}\t#{@crew_sup}"] = "@5\t%5\tzsh"
 		l.tmux["display-message -p -t @5 #{@crew_id}"] = crew
 	}
 	occupied("c9")

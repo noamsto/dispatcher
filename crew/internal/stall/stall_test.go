@@ -29,6 +29,8 @@ type fake struct {
 	pane                         string
 	sample                       func(n int) (string, bool) // n is the 0-based sample index
 	paneModel, paneCmd           string
+	panePID                      int
+	paneStamp                    string
 	sh                           func(op string, args ...string) (string, int)
 	shc                          func(ctx context.Context, op string, args ...string) (string, int) // wins over sh
 	// unread answers D6's in-process scan and unreadCalls logs its modes: since
@@ -114,7 +116,7 @@ func (f *fake) tmuxFunc(args []string) (string, error) {
 		}
 		return text, nil
 	case "list-panes":
-		return f.pane + "\t" + f.paneCmd, nil
+		return f.pane + "\t" + f.paneCmd + "\t" + strconv.Itoa(f.panePID) + "\t" + f.paneStamp, nil
 	case "show-options":
 		return f.paneModel, nil
 	case "set-option":

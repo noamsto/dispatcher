@@ -22,9 +22,13 @@ import (
 	"github.com/noamsto/dispatcher/crew/internal/identity"
 	"github.com/noamsto/dispatcher/crew/internal/jqrun"
 	"github.com/noamsto/dispatcher/crew/internal/lock"
+	"github.com/noamsto/dispatcher/crew/internal/proc"
 	"github.com/noamsto/dispatcher/crew/internal/remote"
 	"github.com/noamsto/dispatcher/crew/internal/resolve"
+	"github.com/noamsto/dispatcher/crew/internal/roster"
 	"github.com/noamsto/dispatcher/crew/internal/sender"
+	"github.com/noamsto/dispatcher/crew/internal/sup"
+	"github.com/noamsto/dispatcher/crew/internal/supctl"
 	"github.com/noamsto/dispatcher/crew/internal/tmuxstamp"
 )
 
@@ -261,7 +265,8 @@ func Run(ctx context.Context, r Request, paths bus.Paths, stdout, stderr io.Writ
 			break
 		}
 	}
-	if a.pane == "" {
+	a.supDir = a.liveSup()
+	if a.pane == "" && a.supDir == "" {
 		return fail(stderr, "no pane in the window for '"+target+"'")
 	}
 
@@ -274,16 +279,121 @@ func Run(ctx context.Context, r Request, paths bus.Paths, stdout, stderr io.Writ
 	if code := a.checkUnread(stderr); code != 0 {
 		return code
 	}
+	if code := a.checkLane(stderr); code != 0 {
+		return code
+	}
 
 	if wait == "" {
-		out, rc := Pane(ctx, a.request("dispatcher:"+a.crew), a.paneDeps())
-		if rc == exitRefused {
-			return refuse(stderr, "refused — "+out)
+		at := a.deliver(ctx)
+		if at.read {
+			say(stdout, "nudge not needed: %s %s — the lead read the msg; nothing sent\n", a.pane, a.sid)
+			return 0
 		}
-		say(stdout, "%s\n", out)
-		return rc
+		if at.rc == exitRefused {
+			return refuse(stderr, "refused — "+at.out)
+		}
+		say(stdout, "%s\n", at.out)
+		return at.rc
 	}
 	return a.wait(ctx, wait)
+}
+
+// liveSup is the worker's supervisor dir while its sup.json names a live
+// supervisor, else "". It reads files only, so a pane-lane worker costs no tmux read.
+func (a *arm) liveSup() string {
+	key, err := sup.WorkerKey("worker:" + a.branch)
+	if err != nil {
+		return ""
+	}
+	dir := sup.SupDir(a.bc.Dir, key)
+	if _, ok := supctl.LiveWorker(dir, proc.OS{}); !ok {
+		return ""
+	}
+	return dir
+}
+
+// checkLane keeps a worker with a live supervisor on the headless lane only while
+// its lead pane is that supervisor's (a live @crew_sup stamp): a pane that runs an
+// engine by name is the pane lane's, and so is a stamp that is not live.
+func (a *arm) checkLane(stderr io.Writer) int {
+	if a.supDir == "" || a.pane == "" {
+		return 0
+	}
+	cmd, _, err := tmuxstamp.Field(a.ctx, a.o.Deps.Tmux, a.pane, "#{pane_current_command}")
+	if err != nil {
+		return fail(stderr, "cannot read tmux pane command: "+err.Error())
+	}
+	if roster.IsEngineCmd(cmd) || !headlessPane(a.ctx, a.o.Deps, a.pane, cmd) {
+		a.supDir = ""
+	}
+	return 0
+}
+
+// attempt is one delivery to the lead: out and rc as Pane reports them, busy a
+// refusal --wait waits out, read a msg the lead read before anything was sent.
+type attempt struct {
+	out        string
+	rc         int
+	busy, read bool
+}
+
+// deliver types the line into the lead's pane, or hands it to a headless lead's
+// supervisor.
+func (a *arm) deliver(ctx context.Context) attempt {
+	if a.supDir != "" {
+		return a.supSend(ctx)
+	}
+	out, rc := Pane(ctx, a.request("dispatcher:"+a.crew), a.paneDeps())
+	busy := rc == exitRefused && (out == "live turn or no idle input box" || out == ReasonAgentPending)
+	return attempt{out: out, rc: rc, busy: busy}
+}
+
+// supSend is Pane for a headless lead: the supervisor takes the line only while
+// its engine runs and is not blocked in `crew await` (which consumes the msg
+// itself), and only while the msg is still unread. An accepted send records the
+// same `kind:"nudge"` row a typed line does.
+func (a *arm) supSend(ctx context.Context) attempt {
+	st, err := a.o.Deps.SupStatus(ctx, a.supDir)
+	switch {
+	case err != nil:
+		return attempt{out: "headless: " + err.Error(), rc: exitRefused}
+	case !st.OK:
+		return attempt{out: "headless: " + st.Error, rc: exitRefused}
+	case st.State != "running" || st.Awaiting:
+		why := "headless: " + st.State
+		if st.Awaiting {
+			why += ", awaiting"
+		}
+		return attempt{out: why, rc: exitRefused, busy: true}
+	}
+	if oldest := a.unread(); oldest == "" || num(oldest) > num(a.ts) {
+		return attempt{rc: exitRefused, read: true}
+	}
+	// checkSession ran once, before any --wait: the session may have ended since,
+	// as Pane's anchor gate re-checks right before typing.
+	req := a.request("dispatcher:" + a.crew)
+	var why string
+	var ok bool
+	if a.pane != "" {
+		why, ok = anchorGate(ctx, a.o.Deps, req)
+	} else {
+		why, ok = sessionGate(a.o.Deps, req)
+	}
+	if !ok {
+		return attempt{out: why, rc: exitRefused}
+	}
+	rep, err := a.o.Deps.SupSend(ctx, a.supDir, supctl.InboxLine)
+	switch {
+	case err != nil:
+		return attempt{out: "headless: " + err.Error(), rc: exitRefused}
+	case !rep.OK:
+		return attempt{out: "headless: " + rep.Error, rc: exitRefused}
+	}
+	detail := "the supervisor took the line (" + rep.Delivered + ")"
+	if err := a.o.Deps.Append(nudgeRow(req, "accepted", detail, a.o.Deps.Clock.RealMS())); err != nil && a.o.Deps.Warn != nil {
+		a.o.Deps.Warn("crew: nudge: the nudge row could not be written: " + err.Error())
+	}
+	return attempt{out: "nudge accepted: " + a.pane + " " + a.sid + " — " + detail}
 }
 
 // stamps is window id's row — id, branch, dir, crew id, codename — read one stamp
@@ -320,6 +430,8 @@ type arm struct {
 	pane   string
 	engine string
 	ts     string
+	// supDir is a headless lead's supervisor dir, "" on the pane lane.
+	supDir string
 	// waiting is the arm's nudge_waiting: once a `waiting` row exists, every end
 	// records a `resolved` row so a joiner can report the outcome.
 	waiting bool
@@ -522,18 +634,21 @@ func (a *arm) wait(ctx context.Context, wait string) int {
 			return a.end("already", rc, detail, "nudge already typed: "+a.pane+" "+a.sid+" — "+detail)
 		}
 		oldest := a.unread()
-		if oldest == "" || num(oldest) > num(a.ts) {
+		at := attempt{read: oldest == "" || num(oldest) > num(a.ts)}
+		if !at.read {
+			at = a.deliver(ctx)
+		}
+		if at.read {
 			return a.end("read", 0, "the lead read the msg during the wait; nothing typed",
 				"nudge not needed: "+a.pane+" "+a.sid+" — the lead read the msg during the wait; nothing typed")
 		}
-
-		out, rc := Pane(ctx, a.request("dispatcher:"+a.crew), a.paneDeps())
+		out, rc := at.out, at.rc
 		if rc != exitRefused {
 			res := strings.TrimPrefix(out, "nudge ")
 			_, detail, _ := strings.Cut(out, " — ")
 			return a.end(strings.SplitN(res, ":", 2)[0], rc, detail, out)
 		}
-		if out != "live turn or no idle input box" && out != ReasonAgentPending {
+		if !at.busy {
 			return a.end("refused", exitRefused, out, "refused — "+out)
 		}
 		if !a.waiting {

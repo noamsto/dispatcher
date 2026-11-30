@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -21,6 +22,8 @@ import (
 	"github.com/noamsto/dispatcher/crew/internal/sup/lock"
 	"github.com/noamsto/dispatcher/crew/internal/sup/peer"
 	"github.com/noamsto/dispatcher/crew/internal/sup/transcript"
+	"github.com/noamsto/dispatcher/crew/internal/tmux"
+	"github.com/noamsto/dispatcher/crew/internal/unread"
 )
 
 // Lock files inside a supervisor dir.
@@ -67,8 +70,21 @@ type Config struct {
 	Budget     time.Duration // zero selects DefaultBudget
 	Heartbeat  time.Duration // zero selects DefaultHeartbeat
 	JournalCap int64         // zero selects DefaultJournalCap
+	// RestampEvery re-posts a lead's blocked row while a request is open;
+	// zero selects DefaultRestamp.
+	RestampEvery time.Duration
+	// DeliverEvery is how often a lead's delivery loop scans for overdue
+	// msgs; zero selects DefaultDeliverEvery.
+	DeliverEvery time.Duration
+	Unread       time.Duration // zero selects DefaultUnread
+	Pane         string        // the pane stamped @crew_sup; "" stamps none
+	Tmux         tmux.Client   // sets the stamp; required with Pane
 
-	wrapListener func(*net.UnixListener) listener // test seam; nil serves the socket as bound
+	wrapListener  func(*net.UnixListener) listener // test seam; nil serves the socket as bound
+	scanUnread    func(unread.Request) string      // test seam; nil scans the bus log
+	deliverClock  func() time.Time                 // test seam; nil is time.Now
+	parentPID     func() int                       // test seam; nil is os.Getppid
+	deliverTicker func(time.Duration) (<-chan time.Time, func())
 }
 
 // listener is the accept side of the control socket.
@@ -97,6 +113,9 @@ type server struct {
 	ln        listener
 	childCtx  context.Context
 	stopHB    func()
+	notify    *notifier // nil unless a lead with a poster
+	stopNote  func()
+	stopDeliv func()
 
 	cmdMu sync.Mutex // serialises pause, resume and teardown
 
@@ -132,6 +151,27 @@ func (c Config) Serve(ctx context.Context) error {
 	}
 	if c.Heartbeat <= 0 {
 		c.Heartbeat = DefaultHeartbeat
+	}
+	if c.DeliverEvery <= 0 {
+		c.DeliverEvery = DefaultDeliverEvery
+	}
+	if c.Unread <= 0 {
+		c.Unread = DefaultUnread
+	}
+	if c.scanUnread == nil {
+		c.scanUnread = func(r unread.Request) string { return unread.Scan(r, unread.Any) }
+	}
+	if c.deliverClock == nil {
+		c.deliverClock = time.Now
+	}
+	if c.parentPID == nil {
+		c.parentPID = os.Getppid
+	}
+	if c.deliverTicker == nil {
+		c.deliverTicker = func(d time.Duration) (<-chan time.Time, func()) {
+			tk := time.NewTicker(d)
+			return tk.C, tk.Stop
+		}
 	}
 	key, err := WorkerKey(c.Worker)
 	if err != nil {
@@ -200,7 +240,7 @@ func (c Config) open(dir, key string, supLock *lock.Lock) (*server, error) {
 	if len(c.Opts.Argv) > 0 {
 		bin = c.Opts.Argv[0]
 	}
-	return &server{
+	s := &server{
 		cfg: c, dir: dir, sock: sock, self: self, selfStart: start,
 		journal:   j,
 		table:     newEscalations(),
@@ -212,6 +252,8 @@ func (c Config) open(dir, key string, supLock *lock.Lock) (*server, error) {
 		stopCh:    make(chan stopCause, 1),
 		finished:  make(chan struct{}),
 		stopHB:    func() {},
+		stopNote:  func() {},
+		stopDeliv: func() {},
 		sess: Session{
 			Engine: c.Engine, Worker: c.Worker,
 			LaunchSessionID: c.Opts.SessionID, SessionID: c.Opts.SessionID,
@@ -220,7 +262,9 @@ func (c Config) open(dir, key string, supLock *lock.Lock) (*server, error) {
 			Argv: c.Opts.Argv, GatePath: c.Opts.GatePath,
 			Sup: SupRecord{PID: self, Host: host, Start: start},
 		},
-	}, nil
+	}
+	s.notify = newNotifier(c.Worker, c.Poster, s.table, scrub, c.RestampEvery, s.row)
+	return s, nil
 }
 
 // flagValue is the last value of flag in argv, in `--flag v` or `--flag=v` form.
@@ -261,6 +305,28 @@ func (s *server) serve(ctx context.Context) error {
 		cancelHB()
 		<-hbDone
 	}
+	noteCtx, cancelNote := context.WithCancel(childCtx)
+	noteDone := make(chan struct{})
+	go func() {
+		defer close(noteDone)
+		s.notify.run(noteCtx)
+	}()
+	s.stopNote = func() {
+		cancelNote()
+		<-noteDone
+	}
+	if strings.HasPrefix(s.cfg.Worker, "worker:") {
+		delivCtx, cancelDeliv := context.WithCancel(childCtx)
+		delivDone := make(chan struct{})
+		go func() {
+			defer close(delivDone)
+			s.deliverLoop(delivCtx)
+		}()
+		s.stopDeliv = func() {
+			cancelDeliv()
+			<-delivDone
+		}
+	}
 	acceptDone := make(chan struct{})
 	go func() {
 		defer close(acceptDone)
@@ -286,6 +352,7 @@ func (s *server) serve(ctx context.Context) error {
 
 // start runs the start order from session.json on; the locks are held.
 func (s *server) start() error {
+	prev := prevSupervisor(s.dir, s.cfg.Proc)
 	if err := s.persist("", false); err != nil {
 		return err
 	}
@@ -320,10 +387,45 @@ func (s *server) start() error {
 	if err := WriteSupJSON(s.dir, SupJSON{PID: s.self, Start: s.selfStart, Socket: s.sock}); err != nil {
 		return err
 	}
+	if s.cfg.Pane != "" {
+		s.stampPane()
+	}
 	s.row("start", map[string]any{
 		"engine": s.cfg.Engine, "pid": s.self, "child_pid": run.Engine.Pid(), "resume": s.cfg.Opts.Resume,
 	})
+	s.notify.start(s.childCtx, s.cfg.Engine, s.sessionID(), s.self, s.sess.Sup.Host, prev)
 	return nil
+}
+
+// stampPane points the pane's @crew_sup at sup.json, so pane checks see the
+// engine behind the supervisor. A failed stamp is journaled: the worker runs
+// on, and those checks see a bare pane.
+func (s *server) stampPane() {
+	if err := s.stampOwnPane(); err != nil {
+		s.row("error", map[string]any{"text": "pane stamp: " + err.Error()})
+	}
+}
+
+// stampOwnPane stamps the pane only when its process is this supervisor's
+// parent, as supctl.LiveStamp requires: TMUX_PANE reaches the engine's
+// children, so a supervisor nested under a lead would otherwise overwrite
+// the lead's live stamp with one that can never be live there.
+func (s *server) stampOwnPane() error {
+	path, err := filepath.Abs(filepath.Join(s.dir, SupFile))
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(s.childCtx, postTimeout)
+	defer cancel()
+	out, err := s.cfg.Tmux.Run(ctx, "display-message", "-p", "-t", s.cfg.Pane, "#{pane_pid}")
+	if err != nil {
+		return err
+	}
+	if pid, err := strconv.Atoi(strings.TrimSpace(out)); err != nil || pid != s.cfg.parentPID() {
+		return fmt.Errorf("pane %s is not this supervisor's parent", s.cfg.Pane)
+	}
+	_, err = s.cfg.Tmux.Run(ctx, "set-option", "-p", "-t", s.cfg.Pane, "@crew_sup", path)
+	return err
 }
 
 // launch starts a child on sid holding session.lock; callers hold cmdMu or
@@ -352,11 +454,14 @@ func (s *server) launch(sid string, resume bool) (*Run, error) {
 		return nil, err
 	}
 	run := &Run{
+		Name:    s.cfg.Engine,
 		Engine:  &tap{Engine: eng, ch: make(chan event.Event), seen: s.sessionSeen, sid: s.sessionID},
 		Policy:  s.cfg.Policy,
 		Journal: s.journal,
 		Budget:  s.cfg.Budget,
 		Table:   s.table,
+		// A nil notifier's changed is a no-op.
+		OnChange: s.notify.changed,
 	}
 	if err := run.Start(s.childCtx); err != nil {
 		return nil, err
@@ -451,7 +556,8 @@ func (s *server) persist(sid string, ended bool) error {
 	return WriteSession(s.dir, s.sess)
 }
 
-// teardown runs in this order: stopping, open requests denied, child stopped,
+// teardown runs in this order: stopping, escalation rows stopped (so the
+// denials below post no working), delivery stopped, open requests denied, child stopped,
 // session.lock released, socket and sup.json removed, session.json ended,
 // stop journaled, exited posted, sup.lock closed last.
 func (s *server) teardown(c stopCause) error {
@@ -465,6 +571,8 @@ func (s *server) teardown(c stopCause) error {
 	run, running := s.run, s.state == stateRunning
 	s.state, s.planned = stateStopping, true
 	s.mu.Unlock()
+	s.stopNote()
+	s.stopDeliv()
 
 	var err error
 	var childErr string

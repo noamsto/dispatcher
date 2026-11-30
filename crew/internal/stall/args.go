@@ -10,7 +10,7 @@ import (
 )
 
 const (
-	usageMsg    = "crew: stall-watch <worker-id|branch|role:branch:role> --pane <id> [--engine E] [--grace S] [--stall S] [--window S] [--interval S] [--idle S] [--dead S] [--max-life S] [--load S] [--release S] [--bg-wait S] [--launch S] [--unread S] [--runaway-hits N] [--runaway-tokens N] [--no-budget] [--budget-refresh S] [--no-nudge]"
+	usageMsg    = "crew: stall-watch <worker-id|branch|role:branch:role> --pane <id> [--engine E] [--grace S] [--stall S] [--window S] [--interval S] [--idle S] [--dead S] [--max-life S] [--load S] [--release S] [--bg-wait S] [--launch S] [--unread S] [--runaway-hits N] [--runaway-tokens N] [--no-budget] [--budget-refresh S] [--no-nudge] [--sup]"
 	noCrewMsg   = "crew: CREW_ID unset and no WORKER_TASK.md crew_id"
 	needPaneMsg = "crew: stall-watch needs --pane <id>"
 )
@@ -25,7 +25,7 @@ type Request struct {
 	Pane, Engine, Grace, Interval *string
 	Release, BudgetRefresh, Stall, Window, Idle, Dead, MaxLife,
 	Load, BgWait, Launch, Unread, RunawayHits, RunawayTokens *string
-	NoBudget, NoNudge bool
+	NoBudget, NoNudge, Sup bool
 }
 
 // usageError is a refusal: exit 1 with its text on stderr.
@@ -36,7 +36,7 @@ func (e usageError) Error() string { return string(e) }
 // config is the parsed invocation, read-only once the watch starts.
 type config struct {
 	crew, fromID, me, branch, pane, engine, ownEpoch string
-	roleMode, nudgeOn, budgetOn, noBudget            bool
+	roleMode, nudgeOn, budgetOn, noBudget, sup       bool
 	grace, interval                                  string // handed to SleepCtx verbatim
 	stall, window, idle, dead, maxLife, loadWin, release, bgWait,
 	launch, unread, runawayHits, runawayTokens, budgetRefresh, runStartMS int64
@@ -101,7 +101,7 @@ func parseArgs(req Request, crewID func() string) (config, error) {
 		return config{}, usageError(needPaneMsg)
 	}
 	c.pane = *req.Pane
-	c.noBudget, c.nudgeOn = req.NoBudget, !req.NoNudge
+	c.noBudget, c.nudgeOn, c.sup = req.NoBudget, !req.NoNudge, req.Sup
 	for _, n := range numFlags {
 		s := strconv.FormatInt(n.def, 10)
 		if p := n.src(&req); p != nil {

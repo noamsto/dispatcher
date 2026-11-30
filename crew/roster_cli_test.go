@@ -69,8 +69,8 @@ func TestRosterCLIResolvesAnExitedRowThroughTheRealWorktreeList(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	const panesArgv = "list-panes -a -F #{pane_current_command} #{pane_current_path}"
-	tx := &tmuxtest.Fake{Out: map[string]string{panesArgv: ".claude-wrapped " + wt + "\n"}}
+	const panesArgv = "list-panes -a -F #{pane_current_command}\t#{pane_pid}\t#{@crew_sup}\t#{pane_current_path}"
+	tx := &tmuxtest.Fake{Out: map[string]string{panesArgv: ".claude-wrapped\t\t\t" + wt + "\n"}}
 	e := env{
 		getwd: func() (string, error) { return repo, nil },
 		clock: clock.Clock{Now: func() time.Time { return time.Unix(1700000100, 0) }},

@@ -48,7 +48,7 @@ type run struct {
 	p              Probes
 	o              Options
 	stdout, stderr io.Writer
-	// live is the `list-panes` rows read once before the candidate loop.
+	// live is the livePanesFormat rows read once before the candidate loop.
 	live string
 	// keeps is non-nil under --json.
 	keeps *keepLog
@@ -144,7 +144,7 @@ func Run(ctx context.Context, req Request, paths bus.Paths, cwd string, stdout, 
 	}
 	// Panes running an engine, to tell "finished worker" from "someone is in
 	// there right now". Path-keyed like roster: lazytmux rewrites window names.
-	r.live = r.p.tmuxOut(ctx, "list-panes", "-a", "-F", "#{window_id}\t#{pane_id}\t#{pane_current_command}\t#{pane_current_path}")
+	r.live = r.p.tmuxOut(ctx, "list-panes", "-a", "-F", livePanesFormat)
 	reaped := 0
 	for _, row := range rows {
 		if row.branch == "" {
@@ -410,7 +410,7 @@ func (r *run) orphanInUse(ctx context.Context, wid string) bool {
 	if _, ok := windowsInUse(ctx, r.p, []string{wid}, r.grace()); ok {
 		return true
 	}
-	panes := r.p.tmuxOut(ctx, "list-panes", "-a", "-F", "#{window_id}\t#{pane_id}\t#{pane_current_command}")
+	panes := r.p.tmuxOut(ctx, "list-panes", "-a", "-F", occupantPanesFormat)
 	_, busy := framesBusy(ctx, r.p, []Occupant{windowOccupant(panes, wid, "")})
 	return busy
 }

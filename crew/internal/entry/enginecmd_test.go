@@ -2,9 +2,11 @@ package entry
 
 import (
 	"bytes"
+	"strconv"
 	"testing"
 
 	"github.com/noamsto/dispatcher/crew/internal/roster"
+	"github.com/noamsto/dispatcher/crew/internal/supctl/supctltest"
 )
 
 func TestEngineCmd(t *testing.T) {
@@ -40,7 +42,7 @@ func TestEngineCmdNeedsACommand(t *testing.T) {
 		if stdout.Len() != 0 {
 			t.Fatalf("engine-cmd %v wrote %q to stdout", args, stdout.String())
 		}
-		if stderr.String() != "crew: engine-cmd <pane_current_command>\n" {
+		if stderr.String() != "crew: engine-cmd <pane_current_command> [<pane_pid> <@crew_sup>]\n" {
 			t.Fatalf("engine-cmd %v stderr = %q", args, stderr.String())
 		}
 	}
@@ -58,5 +60,38 @@ func TestEngineCmdAgreesWithRoster(t *testing.T) {
 		if got := RunEngineCmd([]string{cmd}, &stderr); got != want {
 			t.Errorf("engine-cmd %q = %d, roster.IsEngineCmd says %d", cmd, got, want)
 		}
+	}
+}
+
+func TestEngineCmdWithPaneStamp(t *testing.T) {
+	stamp, pid, _ := supctltest.Fixture(t)
+	spid := strconv.Itoa(pid)
+	staleStamp, stalePID, killStale := supctltest.Fixture(t)
+	killStale()
+	cases := []struct {
+		name   string
+		args   []string
+		code   int
+		stderr string
+	}{
+		{"live crew", []string{"crew", spid, stamp}, 0, ""},
+		{"engine command ignores the stamp", []string{"claude", spid, ""}, 0, ""},
+		{"stale stamp", []string{"crew", strconv.Itoa(stalePID), staleStamp}, 1, ""},
+		{"non-numeric pid", []string{"crew", "abc", stamp}, 1, ""},
+		{"not crew", []string{"bash", spid, stamp}, 1, ""},
+		{"two arguments read the command only", []string{"crew", spid}, 1, ""},
+		{"two arguments, engine command", []string{"claude", spid}, 0, ""},
+		{"four arguments read the command only", []string{"crew", spid, stamp, "x"}, 1, ""},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			var stderr bytes.Buffer
+			if code := RunEngineCmd(c.args, &stderr); code != c.code {
+				t.Errorf("engine-cmd %v = %d, want %d", c.args, code, c.code)
+			}
+			if stderr.String() != c.stderr {
+				t.Errorf("stderr = %q, want %q", stderr.String(), c.stderr)
+			}
+		})
 	}
 }

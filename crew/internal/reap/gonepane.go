@@ -61,7 +61,7 @@ func (r *run) gonePane(ctx context.Context) {
 	if err != nil || strings.TrimSpace(wins) == "" {
 		return
 	}
-	panes, err := r.p.Tmux.Run(ctx, "list-panes", "-a", "-F", "#{window_id}\t#{pane_id}\t#{pane_current_command}\t#{pane_current_path}")
+	panes, err := r.p.Tmux.Run(ctx, "list-panes", "-a", "-F", livePanesFormat)
 	if err != nil {
 		return
 	}

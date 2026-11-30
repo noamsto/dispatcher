@@ -61,6 +61,8 @@ type armFixture struct {
 	remote func(host string, argv []string, _ bool) int
 	// sender is Options.Sender; zero checks nothing.
 	sender sender.Probes
+	// sup, when set, is a headless lead's supervisor (Deps.SupStatus/SupSend).
+	sup *fakeSup
 }
 
 const (
@@ -118,6 +120,9 @@ func (f *armFixture) run(req Request) int {
 		return nil
 	}
 	deps.Clock = f.clock()
+	if f.sup != nil {
+		deps.SupStatus, deps.SupSend = f.sup.status, f.sup.send
+	}
 	if f.holdLock != "" {
 		if err := os.MkdirAll(f.lockDir(), 0o755); err != nil {
 			f.t.Fatal(err)

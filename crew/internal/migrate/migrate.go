@@ -77,7 +77,7 @@ var (
 // bundleStamp is the UTC time format naming a bundle dir.
 const bundleStamp = "20060102T150405Z"
 
-const panesFormat = "#{window_id}\t#{pane_id}\t#{pane_current_command}\t#{pane_current_path}"
+const panesFormat = "#{window_id}\t#{pane_id}\t#{pane_current_command}\t#{pane_current_path}\t#{pane_pid}\t#{@crew_sup}"
 
 // run is one crew migrate call past its shared prelude.
 type run struct {
@@ -197,8 +197,16 @@ func (r *run) guardOK(err error) bool {
 // "pane <id> (<cmd>)", else "".
 func (r *run) enginePane(ctx context.Context, wt string) string {
 	for line := range strings.SplitSeq(tmux.Output(ctx, r.o.Tmux, "list-panes", "-a", "-F", panesFormat), "\n") {
-		f := strings.SplitN(line, "\t", 4)
-		if len(f) == 4 && f[3] == wt && roster.IsEngineCmd(f[2]) {
+		f := strings.Split(line, "\t")
+		// Rows from before the pane pid and stamp were appended carry neither.
+		if len(f) == 4 {
+			f = append(f, "", "")
+		}
+		if len(f) != 6 || f[3] != wt {
+			continue
+		}
+		pid, _ := strconv.Atoi(f[4]) // 0 never names a supervisor's parent
+		if roster.PaneRunsEngine(f[2], pid, f[5]) {
 			return "pane " + f[1] + " (" + f[2] + ")"
 		}
 	}

@@ -45,7 +45,9 @@ type watchScript struct {
 	// anchor is what the #908 sender check sees; zero checks nothing, which is
 	// how every other run here reaches the loop.
 	anchor sender.Probes
-	req    Request
+	// sup is the --sup supervisor reads; zero keeps the real ones.
+	sup SupProbes
+	req Request
 	// bus seeds the log before the run starts, with rows built from the
 	// harness's clock seed.
 	bus func(h *harness) []string
@@ -103,6 +105,7 @@ func watchRun(t *testing.T, s watchScript) (*harness, []string) {
 	}
 	o := h.options()
 	o.Sender = s.anchor
+	o.Sup = s.sup
 	if s.load != nil || s.top != "" {
 		newProbes := o.NewProbes
 		reads := 0

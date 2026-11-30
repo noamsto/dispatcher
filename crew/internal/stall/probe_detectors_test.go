@@ -16,6 +16,7 @@ import (
 
 	"github.com/noamsto/dispatcher/crew/internal/nudge"
 	"github.com/noamsto/dispatcher/crew/internal/stall/probe"
+	"github.com/noamsto/dispatcher/crew/internal/supctl/supctltest"
 )
 
 // pdWatch is a watch started at the clock seed, for driving detector ticks by
@@ -485,6 +486,35 @@ func TestD5LaunchNotStarted(t *testing.T) {
 		t.Errorf("pane command read %d times after the engine was seen", n)
 	}
 	wantRows(t, h, "blocked|"+d5Detail, "working|stalled: launch-not-started cleared")
+}
+
+func TestD5PaneRunsEngine(t *testing.T) {
+	stamp, pid, _ := supctltest.Fixture(t)
+	staleStamp, stalePID, killStale := supctltest.Fixture(t)
+	killStale()
+	for _, c := range []struct {
+		name  string
+		cmd   string
+		pid   int
+		stamp string
+		seen  bool
+	}{
+		{"engine command", "claude", 0, "", true},
+		{"crew with a live stamp", "crew", pid, stamp, true},
+		{"crew with a stale stamp", "crew", stalePID, staleStamp, false},
+		{"crew with a stamp copied to another pane", "crew", os.Getppid(), stamp, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			f := newFake()
+			f.paneCmd, f.panePID, f.paneStamp = c.cmd, c.pid, c.stamp
+			h, w := pdWatch(t, f, Request{Target: "feat/x", Pane: ptr("%1")})
+			pdOK(t, w, 150, 0, w.probePre)
+			if w.engineSeen != c.seen {
+				t.Errorf("engineSeen = %v, want %v", w.engineSeen, c.seen)
+			}
+			wantRows(t, h)
+		})
+	}
 }
 
 func TestD5Cases(t *testing.T) {
@@ -960,5 +990,42 @@ func TestBusReadsAreBounded(t *testing.T) {
 	delete(seen, tailRead)
 	for unbounded := range seen {
 		t.Errorf("bus read %s is unbounded", unbounded)
+	}
+}
+
+// A role pane's engine is judged as D5's is: by command, or a `crew` pane whose
+// stamp names its own live supervisor. Only a seen engine makes the bare shell
+// after it an exit.
+func TestRoleEndOfLifePaneRunsEngine(t *testing.T) {
+	stamp, pid, _ := supctltest.Fixture(t)
+	staleStamp, stalePID, killStale := supctltest.Fixture(t)
+	killStale()
+	for _, c := range []struct {
+		name  string
+		cmd   string
+		pid   int
+		stamp string
+		seen  bool
+	}{
+		{"engine command", "claude", 0, "", true},
+		{"crew with a live stamp", "crew", pid, stamp, true},
+		{"crew with a stale stamp", "crew", stalePID, staleStamp, false},
+		{"crew with a stamp copied to another pane", "crew", os.Getppid(), stamp, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			f := newFake()
+			h, w := pdWatch(t, f, Request{Target: "role:feat/x:rev", Pane: ptr("%1"), Engine: ptr("claude")})
+			f.paneCmd, f.panePID, f.paneStamp = c.cmd, c.pid, c.stamp
+			pdOK(t, w, 0, 0, w.probePre)
+			if w.engineSeen != c.seen {
+				t.Errorf("engineSeen = %v, want %v", w.engineSeen, c.seen)
+			}
+			f.paneCmd, f.panePID, f.paneStamp = "bash", 0, ""
+			err := pdTick(t, w, 500, 1, w.probePre)
+			if code, isExit := codeOf(err); isExit != c.seen || code != 0 || !isExit && err != nil {
+				t.Errorf("back at a shell: err %v, want exit=%v", err, c.seen)
+			}
+			wantRows(t, h)
+		})
 	}
 }

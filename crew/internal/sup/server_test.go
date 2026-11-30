@@ -14,6 +14,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -159,6 +160,7 @@ type testPoster struct {
 	mu    sync.Mutex
 	n     int
 	check func()
+	rows  [][2]string // state, detail
 }
 
 func (p *testPoster) Exited(context.Context) error {
@@ -176,6 +178,55 @@ func (p *testPoster) count() int {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	return p.n
+}
+
+func (p *testPoster) Status(_ context.Context, state, detail string, _ bool) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.rows = append(p.rows, [2]string{state, detail})
+	return nil
+}
+
+// NewestOwn is the newest row this poster wrote: nothing else writes as the worker.
+func (p *testPoster) NewestOwn(context.Context) (string, string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if len(p.rows) == 0 {
+		return "", ""
+	}
+	return p.rows[len(p.rows)-1][0], supSource
+}
+
+// statuses is each status row but the start row as "<state> <detail>".
+func (p *testPoster) statuses() []string {
+	var out []string
+	for _, r := range p.all() {
+		if !strings.HasPrefix(r, "working sup: start ") {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+// starts is each `sup: start` row's detail.
+func (p *testPoster) starts() []string {
+	var out []string
+	for _, r := range p.all() {
+		if d, ok := strings.CutPrefix(r, "working sup: start "); ok {
+			out = append(out, "sup: start "+d)
+		}
+	}
+	return out
+}
+
+func (p *testPoster) all() []string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	var out []string
+	for _, r := range p.rows {
+		out = append(out, r[0]+" "+r[1])
+	}
+	return out
 }
 
 type supHarness struct {
@@ -1146,5 +1197,128 @@ func TestGateMismatchRefusesResume(t *testing.T) {
 	h.refusedWith(t, Request{Verb: "resume"}, "pi gate")
 	if st := h.ok(t, Request{Verb: "status"}); st.State != statePaused {
 		t.Fatalf("state after refused resume = %s", st.State)
+	}
+}
+
+// fakeTmux records each tmux call and fails every one with err; a
+// display-message answers panePID.
+type fakeTmux struct {
+	mu      sync.Mutex
+	calls   [][]string
+	err     error
+	panePID string
+}
+
+func (f *fakeTmux) Run(_ context.Context, args ...string) (string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.calls = append(f.calls, args)
+	if len(args) > 0 && args[0] == "display-message" {
+		return f.panePID + "\n", f.err
+	}
+	return "", f.err
+}
+
+func (f *fakeTmux) runs() [][]string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.calls)
+}
+
+func TestStampPane(t *testing.T) {
+	tm := &fakeTmux{panePID: "4100"}
+	h := startHarness(t, func(c *Config) { c.Pane, c.Tmux, c.parentPID = "%7", tm, func() int { return 4100 } })
+	want := []string{"set-option", "-p", "-t", "%7", "@crew_sup", filepath.Join(h.dir, SupFile)}
+	if got := tm.runs(); len(got) != 2 || !slices.Equal(got[0], []string{"display-message", "-p", "-t", "%7", "#{pane_pid}"}) ||
+		!slices.Equal(got[1], want) {
+		t.Fatalf("tmux calls %q, want the pane pid read then %q", got, want)
+	}
+	if !filepath.IsAbs(want[5]) {
+		t.Fatalf("stamp %q is not absolute", want[5])
+	}
+	if rows := h.rows(t, "error"); len(rows) != 0 {
+		t.Fatalf("error rows %v", rows)
+	}
+}
+
+func TestStampPaneFailureJournaled(t *testing.T) {
+	tm := &fakeTmux{err: errors.New("no server running")}
+	h := startHarness(t, func(c *Config) { c.Pane, c.Tmux = "%7", tm })
+	rows := h.rows(t, "error")
+	if len(rows) != 1 || rows[0]["text"] != "pane stamp: no server running" {
+		t.Fatalf("error rows %v", rows)
+	}
+	if rep := h.ok(t, Request{Verb: "send", Text: "one", Wait: true}); rep.Text != "echo:one" {
+		t.Fatalf("send after a failed stamp = %+v", rep)
+	}
+}
+
+// A supervisor nested under another pane's engine inherits its TMUX_PANE; its
+// stamp could never be live there, so it leaves the pane's own stamp alone.
+func TestStampPaneSkipsForeignPane(t *testing.T) {
+	tm := &fakeTmux{panePID: "4100"}
+	h := startHarness(t, func(c *Config) { c.Pane, c.Tmux, c.parentPID = "%7", tm, func() int { return 5200 } })
+	for _, call := range tm.runs() {
+		if call[0] == "set-option" {
+			t.Fatalf("stamped a foreign pane: %q", tm.runs())
+		}
+	}
+	rows := h.rows(t, "error")
+	if len(rows) != 1 || rows[0]["text"] != "pane stamp: pane %7 is not this supervisor's parent" {
+		t.Fatalf("error rows %v", rows)
+	}
+}
+
+func TestStampPaneNoneWithoutPane(t *testing.T) {
+	tm := &fakeTmux{}
+	startHarness(t, func(c *Config) { c.Tmux = tm })
+	if got := tm.runs(); len(got) != 0 {
+		t.Fatalf("tmux calls %q without a pane", got)
+	}
+}
+
+func TestStartRowPostedOnce(t *testing.T) {
+	host, _ := os.Hostname()
+	for _, c := range []struct {
+		name string
+		prev *SupRecord
+		want string
+	}{
+		{"first run", nil, ""},
+		{"prev ended", &SupRecord{PID: 77, Host: "h0", Start: "s77", Ended: true}, " prev 77@h0 ended"},
+		{"prev gone", &SupRecord{PID: 78, Host: "h0", Start: "s78"}, " prev 78@h0 gone"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			h := newHarness(t, nil)
+			if c.prev != nil {
+				if err := PrepareDir(h.dir); err != nil {
+					t.Fatal(err)
+				}
+				if err := WriteSession(h.dir, Session{Engine: "fake", Sup: *c.prev}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			h.start(t)
+			h.ok(t, Request{Verb: "pause"})
+			h.ok(t, Request{Verb: "resume"})
+			want := fmt.Sprintf("sup: start fake sess-1 pid %d@%s%s", os.Getpid(), host, c.want)
+			if got := h.poster.starts(); len(got) != 1 || got[0] != want {
+				t.Fatalf("start rows %q, want [%q]", got, want)
+			}
+			if all := h.poster.all(); all[0] != "working "+want {
+				t.Fatalf("first row %q", all[0])
+			}
+		})
+	}
+}
+
+func TestStartRowRolePostsNone(t *testing.T) {
+	h := startHarness(t, func(c *Config) { c.Worker = "role:feat/x:critic" })
+	h.cancel()
+	if err := h.wait(t); err != nil {
+		t.Fatal(err)
+	}
+	if got := h.poster.all(); len(got) != 0 {
+		t.Fatalf("role posted %q", got)
 	}
 }

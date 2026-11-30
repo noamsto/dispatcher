@@ -19,13 +19,14 @@ import (
 	"github.com/noamsto/dispatcher/crew/internal/proc"
 	"github.com/noamsto/dispatcher/crew/internal/proc/proctest"
 	"github.com/noamsto/dispatcher/crew/internal/sender"
+	"github.com/noamsto/dispatcher/crew/internal/supctl/supctltest"
 	"github.com/noamsto/dispatcher/crew/internal/tmux/tmuxtest"
 	"github.com/noamsto/dispatcher/crew/internal/wtgit"
 )
 
 const (
 	mb      = "feat/m"
-	panes   = "list-panes -a -F #{window_id}\t#{pane_id}\t#{pane_current_command}\t#{pane_current_path}"
+	panes   = "list-panes -a -F #{window_id}\t#{pane_id}\t#{pane_current_command}\t#{pane_current_path}\t#{pane_pid}\t#{@crew_sup}"
 	windows = "list-windows -a -F #{window_id} #{pane_current_path} #{@worktree}"
 	nowUnix = int64(1_800_000_000)
 )
@@ -379,7 +380,7 @@ func TestSnapshotRefusals(t *testing.T) {
 		f.noArtifacts()
 	}
 
-	f.tmux[panes] = "@5\t%5\tclaude\t" + f.wt
+	f.tmux[panes] = "@5\t%5\tclaude\t" + f.wt + "\t0\t"
 	refused("crew migrate: refusing snapshot feat/m — an engine is running there\n", f.main)
 	f.tmux[panes] = ""
 
@@ -621,7 +622,7 @@ func TestStopFailsNamingTheSurvivor(t *testing.T) {
 
 	// An engine pane that outlives kill-window is a survivor too.
 	f.procs.Procs = map[int]proctest.Proc{}
-	f.tmux[panes] = "@5\t%5\tclaude\t" + f.wt
+	f.tmux[panes] = "@5\t%5\tclaude\t" + f.wt + "\t0\t"
 	if rc := f.stop(0); rc != 1 || !strings.Contains(f.stderr.String(), "pane %5 (claude) still runs in "+f.wt) {
 		t.Fatalf("rc=%d stderr=%q", rc, f.stderr.String())
 	}
@@ -636,5 +637,49 @@ func TestStopRefusesAWorker(t *testing.T) {
 	}
 	if len(f.procs.Killed()) != 0 {
 		t.Fatal("killed for a worker")
+	}
+}
+
+func TestEnginePaneRunsEngine(t *testing.T) {
+	stamp, pid, kill := supctltest.Fixture(t)
+	tests := []struct {
+		name  string
+		cmd   string
+		pid   int
+		stamp string
+		stale bool
+		want  string
+	}{
+		{"engine command", "claude", pid, "", false, "pane %5 (claude)"},
+		{"crew with live stamp", "crew", pid, stamp, false, "pane %5 (crew)"},
+		{"crew with copied stamp", "crew", pid + 1, stamp, false, ""},
+		{"crew without stamp", "crew", pid, "", false, ""},
+		{"crew with stale stamp", "crew", pid, stamp, true, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if tt.stale {
+				kill()
+			}
+			f := newFx(t)
+			f.tmux[panes] = fmt.Sprintf("@5\t%%5\t%s\t%s\t%d\t%s", tt.cmd, f.wt, tt.pid, tt.stamp)
+			r := &run{o: f.opts()}
+			if got := r.enginePane(t.Context(), f.wt); got != tt.want {
+				t.Fatalf("enginePane = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+// A row in the format before the pane pid and stamp were appended is a pane
+// with neither: an engine by its command only.
+func TestEnginePaneOldShapeRow(t *testing.T) {
+	for cmd, want := range map[string]string{"claude": "pane %5 (claude)", "crew": ""} {
+		f := newFx(t)
+		f.tmux[panes] = fmt.Sprintf("@5\t%%5\t%s\t%s", cmd, f.wt)
+		r := &run{o: f.opts()}
+		if got := r.enginePane(t.Context(), f.wt); got != want {
+			t.Errorf("%s: enginePane = %q, want %q", cmd, got, want)
+		}
 	}
 }

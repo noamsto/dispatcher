@@ -2,6 +2,7 @@ package tmuxtest
 
 import (
 	"regexp"
+	"strconv"
 	"strings"
 )
 
@@ -19,6 +20,7 @@ type Window struct {
 // lacks falls through to its window's, as tmux's does.
 type Pane struct {
 	ID, Index, Command string
+	PID                int
 	Opts               map[string]string
 }
 
@@ -167,6 +169,8 @@ func (s *Server) expand(format string, w *Window, p *Pane) string {
 				return p.ID
 			case "pane_index":
 				return p.Index
+			case "pane_pid":
+				return strconv.Itoa(p.PID)
 			case "pane_current_command":
 				return p.Command
 			}

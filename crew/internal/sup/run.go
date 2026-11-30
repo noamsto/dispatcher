@@ -109,16 +109,39 @@ func (t *escalations) newID() string {
 	}
 }
 
+// open lists every pending escalation in the table, whichever run asked,
+// oldest first.
+func (t *escalations) open() []Escalation {
+	t.mu.Lock()
+	var out []Escalation
+	for _, e := range t.table {
+		if e.State == EscPending {
+			out = append(out, e.Escalation)
+		}
+	}
+	t.mu.Unlock()
+	slices.SortFunc(out, oldestFirst)
+	return out
+}
+
+func oldestFirst(a, b Escalation) int {
+	return cmp.Or(a.Issued.Compare(b.Issued), strings.Compare(a.ID, b.ID))
+}
+
 // Run owns one started engine. Every event is recorded and journaled; engine
 // requests go to Policy off the event pump, so a slow decision or a held
 // escalation never stalls other events.
 type Run struct {
 	Engine  event.Engine
+	Name    string            // engine name ("claude", "pi"): picks the shell tool `crew await` runs in
 	Policy  Policy            // nil denies every request (DenyAll)
 	Journal *Journal          // required
 	Mon     *liveness.Monitor // optional; Start creates one with no silence limit
 	Budget  time.Duration     // escalation hold; zero selects DefaultBudget
 	Table   *escalations      // optional, shared across runs; Start creates one
+	// OnChange, when set, runs after an escalation is issued, answered or
+	// expired, with the table unlocked.
+	OnChange func()
 
 	mu       sync.Mutex
 	events   []event.Event
@@ -126,6 +149,7 @@ type Run struct {
 	notify   chan struct{}
 	finished bool
 	done     chan struct{}
+	awaits   awaits
 
 	// Guarded by Table.mu.
 	npending int
@@ -183,6 +207,7 @@ func (r *Run) record(ev event.Event) {
 	r.Mon.Observe(ev)
 	r.mu.Lock()
 	r.events = append(r.events, ev)
+	r.awaits.observe(r.Name, ev)
 	r.wake()
 	r.mu.Unlock()
 	r.row(string(ev.Kind), "", eventFields(ev))
@@ -294,6 +319,7 @@ func (r *Run) escalate(req *event.Request, reason string) {
 	r.row("escalate", id, map[string]any{
 		"engine_id": req.ID, "class": req.Class, "tool": req.Tool, "input": req.Input, "reason": reason,
 	})
+	r.changed()
 	if closed {
 		r.expire(id, ReasonChildGone)
 	}
@@ -344,7 +370,9 @@ func (r *Run) Settle(id string, d event.Decision) (Escalation, error) {
 		return Escalation{}, err
 	}
 	sent, err := e.run.deliver(e.Req, id, d, "")
-	return r.applied(e, sent), err
+	settled := r.applied(e, sent)
+	r.changed()
+	return settled, err
 }
 
 func (r *Run) expire(id, reason string) {
@@ -358,6 +386,13 @@ func (r *Run) expire(id, reason string) {
 	})
 	sent, _ := e.run.deliver(e.Req, id, d, "")
 	r.applied(e, sent)
+	r.changed()
+}
+
+func (r *Run) changed() {
+	if r.OnChange != nil {
+		r.OnChange()
+	}
 }
 
 // ExpireAll denies every pending escalation of this run with reason and
@@ -387,9 +422,7 @@ func (r *Run) Lookup(id string) (Escalation, bool) {
 // Pending lists this run's pending escalations, oldest first.
 func (r *Run) Pending() []Escalation {
 	out := r.pending()
-	slices.SortFunc(out, func(a, b Escalation) int {
-		return cmp.Or(a.Issued.Compare(b.Issued), strings.Compare(a.ID, b.ID))
-	})
+	slices.SortFunc(out, oldestFirst)
 	return out
 }
 
@@ -403,6 +436,13 @@ func (r *Run) pending() []Escalation {
 		}
 	}
 	return out
+}
+
+// AwaitOpen reports whether the worker is inside a `crew await` shell call.
+func (r *Run) AwaitOpen() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.awaits.any()
 }
 
 func (r *Run) Events() []event.Event {

@@ -148,7 +148,7 @@ func TestPaneCmd(t *testing.T) {
 			t.Errorf("PaneCmd = %q, want claude (output survives a nonzero rc)", got)
 		}
 	})
-	list := "list-panes -a -F #{pane_id}\t#{pane_current_command}\t#{pane_pid}"
+	list := "list-panes -a -F #{pane_id}\t#{pane_current_command}\t#{pane_pid}\t#{@crew_sup}"
 	for _, c := range []struct {
 		name string
 		tm   *tmuxtest.Fake
@@ -167,7 +167,7 @@ func TestPaneCmd(t *testing.T) {
 }
 
 func TestPaneCmdEffective(t *testing.T) {
-	list := "list-panes -a -F #{pane_id}\t#{pane_current_command}\t#{pane_pid}"
+	list := "list-panes -a -F #{pane_id}\t#{pane_current_command}\t#{pane_pid}\t#{@crew_sup}"
 	never := func(context.Context) string { t.Error("Procs read"); return "" }
 	table := func(s string) func(context.Context) string { return func(context.Context) string { return s } }
 	for _, c := range []struct {
@@ -588,5 +588,25 @@ func TestCancelledBeforeStart(t *testing.T) {
 	p := Default(envOf(map[string]string{"CREW_STALL_SAMPLE_CMD": "printf x"}, nil))
 	if text, alive := p.Sample(ctx); text != "" || alive {
 		t.Errorf("Sample on a cancelled ctx = %q, %v; want empty, false", text, alive)
+	}
+}
+
+func TestPaneInfo(t *testing.T) {
+	list := "list-panes -a -F #{pane_id}\t#{pane_current_command}\t#{pane_pid}\t#{@crew_sup}"
+	for _, c := range []struct {
+		name string
+		row  string
+		want Pane
+	}{
+		{"stamped crew pane", "%7\tcrew\t20\t/s/sup.json", Pane{Cmd: "crew", PID: 20, Stamp: "/s/sup.json"}},
+		{"empty stamp keeps its field", "%7\tclaude\t20\t", Pane{Cmd: "claude", PID: 20}},
+		{"unparsable pid", "%7\tfish\tx\t/s", Pane{Cmd: "fish", Stamp: "/s"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			p := Probes{Env: envOf(nil, nil), Tmux: &tmuxtest.Fake{Out: map[string]string{list: c.row}}}
+			if got := p.PaneInfo(context.Background()); got != c.want {
+				t.Errorf("PaneInfo = %+v, want %+v", got, c.want)
+			}
+		})
 	}
 }

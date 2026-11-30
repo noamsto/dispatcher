@@ -15,8 +15,12 @@ import (
 	"github.com/noamsto/dispatcher/crew/internal/bus"
 	"github.com/noamsto/dispatcher/crew/internal/lock"
 	"github.com/noamsto/dispatcher/crew/internal/nudge"
+	"github.com/noamsto/dispatcher/crew/internal/proc"
 	"github.com/noamsto/dispatcher/crew/internal/proc/proctest"
 	"github.com/noamsto/dispatcher/crew/internal/sender"
+	"github.com/noamsto/dispatcher/crew/internal/sup"
+	"github.com/noamsto/dispatcher/crew/internal/supctl"
+	"github.com/noamsto/dispatcher/crew/internal/supctl/supctltest"
 	"github.com/noamsto/dispatcher/crew/internal/testjson"
 	"github.com/noamsto/dispatcher/crew/internal/tmux/tmuxtest"
 )
@@ -953,6 +957,50 @@ func TestReplyNoNudgePostsOnly(t *testing.T) {
 		t.Fatalf("started %v, want none", calls)
 	}
 	tr.wantRow(t, row("c1", "worker:feat/x#s1-1", "go"))
+}
+
+// A headless lead (a live supervisor for its branch) gets the same detached wait:
+// the arm, not reply, picks the lane. --no-nudge still starts none.
+func TestReplyToAHeadlessLeadStartsTheSameWait(t *testing.T) {
+	for _, noNudge := range []bool{false, true} {
+		tr := setup(t)
+		claudeWorker(t, tr)
+		stamp, _, _ := supctltest.Fixture(t)
+		sj, err := supctl.ReadSupJSON(filepath.Dir(stamp), os.Getuid())
+		if err != nil {
+			t.Fatal(err)
+		}
+		c, err := tr.paths.Crew("c1")
+		if err != nil {
+			t.Fatal(err)
+		}
+		key, err := sup.WorkerKey("worker:feat/x")
+		if err != nil {
+			t.Fatal(err)
+		}
+		dir := sup.SupDir(c.Dir, key)
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		supctltest.WriteSupJSON(t, filepath.Join(dir, supctl.SupFile), sj)
+		if _, ok := supctl.LiveWorker(dir, proc.OS{}); !ok {
+			t.Fatal("the fixture supervisor is not live")
+		}
+
+		var calls []nudgeCall
+		errs, code := tr.runReq(t, Options{Nudge: nudgeRecorder(&calls, nil)}, Request{To: "worker:feat/x", Body: "go", NoNudge: noNudge})
+		if code != 0 {
+			t.Fatalf("no-nudge %v: code %d: %s", noNudge, code, errs)
+		}
+		var want []nudgeCall
+		if !noNudge {
+			want = []nudgeCall{{[]string{"nudge", "--crew", "c1", "--wait", "--", "worker:feat/x#s1-1"}, filepath.Join(tr.paths.Dir, "nudge-wait.log")}}
+		}
+		if !reflect.DeepEqual(calls, want) {
+			t.Errorf("no-nudge %v: nudge calls = %v, want %v (stderr %q)", noNudge, calls, want, errs)
+		}
+		tr.wantRow(t, row("c1", "worker:feat/x#s1-1", "go"))
+	}
 }
 
 // Only claude and pi have a wait loop worth starting; another engine is named

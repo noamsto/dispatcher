@@ -294,7 +294,7 @@ func TestPortBFinishedGridWindowReleasedThenReclaimed(t *testing.T) {
 	}
 	const (
 		winsKey  = "list-windows -a -F #{window_id}\t#{@crew_name}\t#{pane_current_path}"
-		paneKey  = "list-panes -a -F #{window_id}\t#{pane_id}\t#{pane_current_command}"
+		paneKey  = "list-panes -a -F #{window_id}\t#{pane_id}\t#{pane_current_command}\t#{pane_pid}\t#{@crew_sup}"
 		panePath = panesKey
 	)
 	f.tmux[winsKey] = "@23\tsage\t" + f.wt

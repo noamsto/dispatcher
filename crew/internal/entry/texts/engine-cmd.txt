@@ -1,9 +1,13 @@
-usage: crew engine-cmd <pane_current_command>
+usage: crew engine-cmd <pane_current_command> [<pane_pid> <@crew_sup>]
 
-Whether a tmux pane command is an engine (claude, codex, cursor-agent, pi, node).
+Whether a tmux pane command is an engine (claude, codex, cursor-agent, pi, node),
+or `crew` running the live headless supervisor its pane's @crew_sup stamp names.
 Exit 0 when it is, 1 when it is not; prints nothing.
 
   <pane_current_command>  tmux's #{pane_current_command}; a leading dot and a
                           -wrapped suffix are tolerated
+  <pane_pid> <@crew_sup>  tmux's #{pane_pid} and #{@crew_sup}; give both or
+                          neither. Needed to recognise the headless lane
 
   crew engine-cmd node && echo engine
+  crew engine-cmd crew 4242 ~/.local/state/crew/crews/c1/sup/worker_feat_x.123/sup.json && echo headless

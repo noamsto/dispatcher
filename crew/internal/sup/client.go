@@ -3,17 +3,14 @@ package sup
 import (
 	"bufio"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
-	"net"
 	"os"
-	"path/filepath"
 	"strings"
-	"syscall"
 
 	"github.com/noamsto/dispatcher/crew/internal/bus"
+	"github.com/noamsto/dispatcher/crew/internal/supctl"
 )
 
 // Locate returns the supervisor dir of worker, resolving the crew from
@@ -38,70 +35,10 @@ func Locate(ctx context.Context, cwd, crewFlag, worker string) (string, error) {
 	return SupDir(c.Dir, key), nil
 }
 
-// socketOf reads sup.json under dir and returns its socket path only when the
-// socket is ours and closed to group and others, inside a dir that is too.
-func socketOf(dir string) (string, error) {
-	sj, err := ReadSupJSON(dir)
-	if errors.Is(err, os.ErrNotExist) {
-		return "", errors.New("no supervisor running")
-	}
-	if err != nil {
-		return "", err
-	}
-	if err := checkDir(filepath.Dir(sj.Socket)); err != nil {
-		return "", err
-	}
-	fi, err := os.Lstat(sj.Socket)
-	if err != nil {
-		return "", err
-	}
-	if fi.Mode().Type() != os.ModeSocket {
-		return "", fmt.Errorf("%s: not a socket", sj.Socket)
-	}
-	if st, ok := fi.Sys().(*syscall.Stat_t); !ok || int(st.Uid) != currentUID() {
-		return "", fmt.Errorf("%s: not owned by uid %d", sj.Socket, currentUID())
-	}
-	if fi.Mode().Perm()&0o077 != 0 {
-		return "", fmt.Errorf("%s: mode %v is open to group or others", sj.Socket, fi.Mode().Perm())
-	}
-	return sj.Socket, nil
-}
+func socketOf(dir string) (string, error) { return supctl.SocketOf(dir, currentUID()) }
 
-// Call writes req as one line to the socket at sock and reads the one-line
-// reply. A refusal is a Reply with OK false, not an error.
 func Call(ctx context.Context, sock string, req Request) (Reply, error) {
-	var rep Reply
-	var d net.Dialer
-	conn, err := d.DialContext(ctx, "unix", sock)
-	if err != nil {
-		return rep, err
-	}
-	defer func() { _ = conn.Close() }()
-	stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
-	defer stop()
-
-	req.V = ProtocolV
-	b, err := json.Marshal(req)
-	if err != nil {
-		return rep, err
-	}
-	if _, err := conn.Write(append(b, '\n')); err != nil {
-		return rep, err
-	}
-	line, err := bufio.NewReader(conn).ReadBytes('\n')
-	if err != nil {
-		if ctx.Err() != nil {
-			return rep, ctx.Err()
-		}
-		return rep, fmt.Errorf("supervisor closed without a reply: %w", err)
-	}
-	if err := json.Unmarshal(line, &rep); err != nil {
-		return rep, fmt.Errorf("bad reply: %w", err)
-	}
-	if rep.V != ProtocolV {
-		return Reply{}, fmt.Errorf("supervisor speaks protocol v%d, want v%d", rep.V, ProtocolV)
-	}
-	return rep, nil
+	return supctl.Call(ctx, sock, req)
 }
 
 // TTYOpener opens the human's terminal; the allow flow reads its confirmation there.

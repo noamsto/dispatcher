@@ -140,7 +140,7 @@ func TestStaleNotStale(t *testing.T) {
 		}},
 		{"engine pane", func(f *fx) {
 			f.dirty("done", threeDays, claim5())
-			f.tmux["list-panes -a -F #{window_id}\t#{pane_id}\t#{pane_current_command}\t#{pane_current_path}"] = "@1\t%1\tclaude\t" + f.wt
+			f.tmux["list-panes -a -F #{window_id}\t#{pane_id}\t#{pane_current_command}\t#{pane_current_path}\t#{pane_pid}\t#{@crew_sup}"] = "@1\t%1\tclaude\t" + f.wt
 		}},
 		{"working worker", func(f *fx) { f.dirty("working", threeDays, claim5()) }},
 		{"blocked worker", func(f *fx) { f.dirty("blocked", threeDays, claim5()) }},

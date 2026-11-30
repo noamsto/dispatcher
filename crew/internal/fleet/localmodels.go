@@ -8,13 +8,14 @@ import (
 	"io"
 	"math"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/noamsto/dispatcher/crew/internal/roster"
 	"github.com/noamsto/dispatcher/crew/internal/tmux"
 )
 
-const localModelFormat = "#{@crew_model}\x1f#{pane_current_command}"
+const localModelFormat = "#{@crew_model}\x1f#{pane_current_command}\x1f#{pane_pid}\x1f#{@crew_sup}"
 
 // LocalModel is one localModels entry: its concurrency cap and the engine
 // panes running on it.
@@ -30,9 +31,17 @@ type LocalModel struct {
 func localModelUse(ctx context.Context, c tmux.Client, entries map[string]int) []LocalModel {
 	use := map[string]int{}
 	for line := range strings.SplitSeq(tmux.Output(ctx, c, "list-panes", "-a", "-F", localModelFormat), "\n") {
-		model, cmd, ok := strings.Cut(line, "\x1f")
-		if _, listed := entries[model]; ok && listed && roster.IsEngineCmd(cmd) {
-			use[model]++
+		f := strings.Split(line, "\x1f")
+		// Rows from before the pane pid and stamp were appended carry neither.
+		if len(f) == 2 {
+			f = append(f, "", "")
+		}
+		if len(f) != 4 {
+			continue
+		}
+		pid, _ := strconv.Atoi(f[2]) // 0 never names a supervisor's parent
+		if _, listed := entries[f[0]]; listed && roster.PaneRunsEngine(f[1], pid, f[3]) {
+			use[f[0]]++
 		}
 	}
 	models := make([]LocalModel, 0, len(entries))

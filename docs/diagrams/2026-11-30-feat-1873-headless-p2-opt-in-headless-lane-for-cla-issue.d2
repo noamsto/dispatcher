@@ -1,0 +1,21 @@
+direction: right
+
+dispatch: "dispatch.sh\nL1/L2: engine TUI typed into pane" {shape: rectangle}
+pane: "worker pane\npane_current_command = claude|pi" {shape: rectangle}
+sup: "crew sup run (P1)\nsocket, escalation table, policy\nnot launched by anything" {shape: rectangle; style.stroke-dash: 4}
+
+rd11: "RD11 callers\nroster.IsEngineCmd / crew engine-cmd\nreap, roster, fleet, stall d5,\n_chrome_holders, resume, migrate" {shape: rectangle}
+idle: "RD8 idle checks\ncapture-pane frames" {shape: rectangle}
+nudge: "crew reply / nudge / d6\nsend-keys into the TUI" {shape: rectangle}
+bus: "crew bus" {shape: cylinder}
+
+dispatch -> pane: "types launch line"
+rd11 -> pane: "command name only"
+idle -> pane: "reads frame"
+nudge -> pane: "types inbox line"
+
+gap1: "a crew sup pane reads as\nno engine: reap reclaims it,\nChrome slot freed" {shape: text; style.font-color: "#b00020"}
+gap2: "escalations never reach\nthe bus; no delivery loop" {shape: text; style.font-color: "#b00020"}
+rd11 -> gap1: {style.stroke-dash: 3}
+sup -> gap2: {style.stroke-dash: 3}
+sup -> bus: "only exited" {style.stroke-dash: 3}

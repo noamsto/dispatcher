@@ -10,12 +10,14 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/noamsto/dispatcher/crew/internal/clock"
 	"github.com/noamsto/dispatcher/crew/internal/git"
+	"github.com/noamsto/dispatcher/crew/internal/supctl/supctltest"
 	"github.com/noamsto/dispatcher/crew/internal/tmux/tmuxtest"
 )
 
@@ -66,7 +68,7 @@ func (f *loadFixture) loadavg(s string) {
 
 // pane adds one list-panes row.
 func (f *loadFixture) pane(cmd, name, branch, role, path string) {
-	f.panes = append(f.panes, strings.Join([]string{cmd, name, branch, role, path}, "\x1f"))
+	f.panes = append(f.panes, strings.Join([]string{cmd, name, branch, role, path, "0", ""}, "\x1f"))
 }
 
 // worktree makes a directory whose WORKER_TASK.md carries tier ("" writes none).
@@ -619,5 +621,49 @@ func TestLoadTierOnlyFromARegularFile(t *testing.T) {
 	}
 	if _, w := tierOf(dev); w != 2 {
 		t.Errorf("device weighs %d", w)
+	}
+}
+
+func TestLoadLeadPaneRunsEngine(t *testing.T) {
+	stamp, pid, kill := supctltest.Fixture(t)
+	tests := []struct {
+		name  string
+		cmd   string
+		pid   int
+		stamp string
+		stale bool
+		want  int
+	}{
+		{"engine command", "claude", pid, "", false, 1},
+		{"crew with live stamp", "crew", pid, stamp, false, 1},
+		{"crew with copied stamp", "crew", pid + 1, stamp, false, 0},
+		{"crew without stamp", "crew", pid, "", false, 0},
+		{"crew with stale stamp", "crew", pid, stamp, true, 0},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if tt.stale {
+				kill()
+			}
+			f := newLoadFixture(t)
+			f.panes = append(f.panes, strings.Join([]string{tt.cmd, "amber", "feat/1-a", "", f.worktree("wt", "standard"), strconv.Itoa(tt.pid), tt.stamp}, "\x1f"))
+			doc, _, _, _ := f.load(LoadRequest{Budget: new(20)})
+			if len(doc.Leads) != tt.want {
+				t.Errorf("leads %d, want %d", len(doc.Leads), tt.want)
+			}
+		})
+	}
+}
+
+// A row in the format before the pane pid and stamp were appended is a pane
+// with neither: an engine by its command only.
+func TestLoadLeadPaneOldShapeRow(t *testing.T) {
+	for cmd, want := range map[string]int{"claude": 1, "crew": 0} {
+		f := newLoadFixture(t)
+		f.panes = append(f.panes, strings.Join([]string{cmd, "amber", "feat/1-a", "", f.worktree("wt", "standard")}, "\x1f"))
+		doc, _, _, _ := f.load(LoadRequest{Budget: new(20)})
+		if len(doc.Leads) != want {
+			t.Errorf("%s: leads %d, want %d", cmd, len(doc.Leads), want)
+		}
 	}
 }

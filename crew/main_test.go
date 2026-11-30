@@ -1557,7 +1557,7 @@ func TestRunConvertedSubcommands(t *testing.T) {
 	e := env{getwd: func() (string, error) { return repo, nil }, probes: noTouchProbes()}
 
 	const (
-		engineCmdUsage = "crew: engine-cmd <pane_current_command>\n"
+		engineCmdUsage = "crew: engine-cmd <pane_current_command> [<pane_pid> <@crew_sup>]\n"
 		occupantsUsage = "crew: occupants <worktree-path>\n"
 	)
 	for _, tc := range []struct {
@@ -2389,6 +2389,7 @@ func TestParseSpellingsAreIdentical(t *testing.T) {
 		{"stall-watch --runaway-tokens", []string{"stall-watch", "feat/x", "--runaway-tokens", "12"}, []string{"stall-watch", "feat/x", "--runaway-tokens=12"}, false},
 		{"stall-watch --budget-refresh", []string{"stall-watch", "feat/x", "--budget-refresh", "13"}, []string{"stall-watch", "feat/x", "--budget-refresh=13"}, false},
 		{"stall-watch bools", []string{"stall-watch", "feat/x", "--no-budget", "--no-nudge"}, []string{"stall-watch", "feat/x", "--no-budget=true", "--no-nudge=true"}, false},
+		{"stall-watch --sup", []string{"stall-watch", "feat/x", "--sup"}, []string{"stall-watch", "feat/x", "--sup=true"}, false},
 		{"stall-watch --engine trailing", []string{"stall-watch", "feat/x", "--pane", "%1", "--engine"}, []string{"stall-watch", "feat/x", "--pane", "%1", "--engine="}, false},
 		{"role-watch --pane", []string{"role-watch", "reviewer", "--pane", "%1"}, []string{"role-watch", "reviewer", "--pane=%1"}, false},
 		{"role-watch --branch", []string{"role-watch", "reviewer", "--branch", "feat/x"}, []string{"role-watch", "reviewer", "--branch=feat/x"}, false},

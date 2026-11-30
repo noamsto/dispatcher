@@ -40,9 +40,9 @@ func TestOccupantsFiltersAndShape(t *testing.T) {
 	got := Occupants(context.Background(), p, "/wt/a", "%0")
 	want := []Occupant{
 		{Window: "@1", Name: "worker", Pane: "%2", Command: ".claude-wrapped", Engine: true,
-			Panes: []PaneCmd{{"%2", ".claude-wrapped"}, {"%3", "codex"}}},
+			Panes: []PaneCmd{{"%2", ".claude-wrapped", ""}, {"%3", "codex", ""}}},
 		{Window: "@6", Name: "shellonly"},
-		{Window: "@7", Name: "two", Pane: "%7", Command: "pi", Engine: true, Panes: []PaneCmd{{"%7", "pi"}}},
+		{Window: "@7", Name: "two", Pane: "%7", Command: "pi", Engine: true, Panes: []PaneCmd{{"%7", "pi", ""}}},
 	}
 	if !equalOcc(got, want) {
 		t.Fatalf("occupants:\n got %+v\nwant %+v", got, want)
@@ -50,7 +50,7 @@ func TestOccupantsFiltersAndShape(t *testing.T) {
 	wantCalls := []string{
 		"display-message -p -t %0 #{window_id}",
 		"list-windows -a -F #{window_id}\t#{@crew_name}\t#{pane_current_path}",
-		"list-panes -a -F #{window_id}\t#{pane_id}\t#{pane_current_command}",
+		"list-panes -a -F #{window_id}\t#{pane_id}\t#{pane_current_command}\t#{pane_pid}\t#{@crew_sup}",
 	}
 	if calls := tm.Calls(); !slices.Equal(calls, wantCalls) {
 		t.Fatalf("tmux calls:\n got %q\nwant %q", calls, wantCalls)
@@ -118,7 +118,7 @@ func equalOcc(a, b []Occupant) bool {
 
 func TestOccupantsJSON(t *testing.T) {
 	got := rowLine(occupantsJSON([]Occupant{
-		{Window: "@1", Name: "w", Pane: "%2", Command: "claude", Engine: true, Panes: []PaneCmd{{"%2", "claude"}}},
+		{Window: "@1", Name: "w", Pane: "%2", Command: "claude", Engine: true, Panes: []PaneCmd{{"%2", "claude", ""}}},
 		{Window: "@6", Name: "s"},
 	}))
 	sameJSON(t, got, `[

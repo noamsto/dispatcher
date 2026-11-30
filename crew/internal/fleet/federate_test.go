@@ -2140,3 +2140,22 @@ func TestProjectWorkerAcceptsMigrated(t *testing.T) {
 		t.Errorf("projectWorker dropped a migrated row: %v", row)
 	}
 }
+
+// A headless worker's newest row may be its supervisor's: a working row, or
+// the blocked escalation it posts as the worker.
+func TestProjectWorkerAcceptsSupRows(t *testing.T) {
+	for _, state := range []string{"working", "blocked"} {
+		raw := map[string]json.RawMessage{
+			"branch": json.RawMessage(`"feat/x"`),
+			"state":  json.RawMessage(`"` + state + `"`),
+			"source": json.RawMessage(`"sup"`),
+		}
+		if state == "blocked" {
+			raw["blocked"] = json.RawMessage(`{"since":1,"cycle":null,"budget_left_s":null,"source":"worker","answered":false}`)
+		}
+		row := projectWorker(raw)
+		if row == nil || row["source"] != "sup" || row["state"] != state {
+			t.Errorf("%s: projectWorker dropped a sup row: %v", state, row)
+		}
+	}
+}

@@ -45,10 +45,14 @@ func TestKeyCollisionsAndSession(t *testing.T) {
 	if err != nil || s != a {
 		t.Fatalf("#s not dropped: %q %v want %q", s, err, a)
 	}
+	// Real session ids are s<start>-<pid> (bus.IsSessionID).
+	if s, err := WorkerKey("worker:feat/a-b#s1796044525-2658742"); err != nil || s != a {
+		t.Fatalf("real session id not dropped: %q %v want %q", s, err, a)
+	}
 	if _, err := WorkerKey("role:feat/x:reviewer"); err != nil {
 		t.Fatal(err)
 	}
-	for _, bad := range []string{"", "worker:", "worker:a b", "role:x", "role:a:b:c", "feat/x", "worker:a#sx"} {
+	for _, bad := range []string{"", "worker:", "worker:a b", "role:x", "role:a:b:c", "feat/x", "worker:a#sx", "worker:a#s1-", "worker:a#s1-2-3"} {
 		if _, err := WorkerKey(bad); err == nil {
 			t.Errorf("WorkerKey(%q) accepted", bad)
 		}

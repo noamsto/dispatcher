@@ -30,13 +30,14 @@ import (
 	"github.com/noamsto/dispatcher/crew/internal/roster"
 	"github.com/noamsto/dispatcher/crew/internal/sessions"
 	"github.com/noamsto/dispatcher/crew/internal/stall/probe"
+	"github.com/noamsto/dispatcher/crew/internal/supctl"
 	"github.com/noamsto/dispatcher/crew/internal/tmux"
 	"github.com/noamsto/dispatcher/crew/internal/tmuxstamp"
 )
 
 // line is `_nudge_line`, typed literally: the lead's own shell expands the variable its
 // engine environment exports, so nothing bus- or branch-derived is ever typed.
-const line = `crew inbox "$CREW_WORKER_ID"`
+const line = supctl.InboxLine
 
 // ContinueLine is what D9 offers a pi lead stopped by a truncated response or a
 // provider error. Constant for the same reason as line: the watchdog never
@@ -131,6 +132,10 @@ type Deps struct {
 	// Delivered reports whether the lead's read mark has advanced past req's msg; nil
 	// skips the check, as the watchdog's callers do.
 	Delivered func(ctx context.Context, req PaneRequest) bool
+	// SupStatus and SupSend are a headless lead's supervisor under dir: its
+	// status, and a send of text as the lead's next user message.
+	SupStatus func(ctx context.Context, dir string) (supctl.Reply, error)
+	SupSend   func(ctx context.Context, dir, text string) (supctl.Reply, error)
 }
 
 // Pane types one line into a provably idle, empty input box and submits it. It prints
@@ -497,13 +502,20 @@ func anchorGate(ctx context.Context, d Deps, req PaneRequest) (string, bool) {
 	if err != nil {
 		return "anchor: cannot read tmux pane command", false
 	}
-	if !roster.IsEngineCmd(cmd) {
+	if !roster.IsEngineCmd(cmd) && !headlessPane(ctx, d, req.Pane, cmd) {
 		who := cmd
 		if who == "" {
 			who = "no command"
 		}
 		return "anchor: " + req.Pane + " is not running an engine (" + who + ")", false
 	}
+	return sessionGate(d, req)
+}
+
+// sessionGate is the anchor gate's session check, which needs no pane: req's
+// session is still its branch's live newest.
+func sessionGate(d Deps, req PaneRequest) (string, bool) {
+	branch := branchOf(req.Session)
 	last, err := foldNewest(d, branch, req.Crew)
 	if err != nil || last == nil || rowText(last, "worker_id") != req.Session || isTrue(last, "terminal") {
 		return "anchor: " + req.Session + " is not the live newest session on " + branch, false
@@ -567,4 +579,17 @@ func isTrue(v any, key string) bool {
 	m, _ := v.(map[string]any)
 	b, _ := m[key].(bool)
 	return b
+}
+
+// headlessPane reports a pane whose command is a live headless supervisor; the
+// pid and stamp are read only for a pane that is not an engine by name, so the
+// pane lane's reads stay as they were.
+func headlessPane(ctx context.Context, d Deps, pane, cmd string) bool {
+	pidText, _, err1 := tmuxstamp.Field(ctx, d.Tmux, pane, "#{pane_pid}")
+	stamp, _, err2 := tmuxstamp.Field(ctx, d.Tmux, pane, "#{@crew_sup}")
+	if err1 != nil || err2 != nil {
+		return false
+	}
+	pid, _ := strconv.Atoi(pidText) // 0 never names a supervisor's parent
+	return roster.PaneRunsEngine(cmd, pid, stamp)
 }

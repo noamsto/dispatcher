@@ -55,10 +55,10 @@ func (r *run) discardBranch(ctx context.Context) int {
 	default:
 		return r.refuse("latest status is " + c.state)
 	}
-	r.live = r.p.tmuxOut(ctx, "list-panes", "-a", "-F", "#{window_id}\t#{pane_id}\t#{pane_current_command}\t#{pane_current_path}")
+	r.live = r.p.tmuxOut(ctx, "list-panes", "-a", "-F", livePanesFormat)
 	for line := range strings.SplitSeq(r.live, "\n") {
-		f := fields(line, 4)
-		if f[2] != "" && paneIsEngineAt(f[2]+" "+f[3], wt) {
+		f := fields(line, 6)
+		if f[2] != "" && paneIsEngineAt(f[2], f[4], f[5], f[3], wt) {
 			return r.refuse("an engine is running there")
 		}
 	}
