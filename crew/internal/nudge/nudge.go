@@ -132,6 +132,10 @@ type Deps struct {
 	// Delivered reports whether the lead's read mark has advanced past req's msg; nil
 	// skips the check, as the watchdog's callers do.
 	Delivered func(ctx context.Context, req PaneRequest) bool
+	// SupStatus and SupSend are a headless lead's supervisor under dir: its
+	// status, and a send of text as the lead's next user message.
+	SupStatus func(ctx context.Context, dir string) (supctl.Reply, error)
+	SupSend   func(ctx context.Context, dir, text string) (supctl.Reply, error)
 }
 
 // Pane types one line into a provably idle, empty input box and submits it. It prints

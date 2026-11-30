@@ -12,11 +12,13 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"time"
 
 	"github.com/noamsto/dispatcher/crew/internal/bus"
 	"github.com/noamsto/dispatcher/crew/internal/clock"
 	"github.com/noamsto/dispatcher/crew/internal/git"
 	"github.com/noamsto/dispatcher/crew/internal/stall/probe"
+	"github.com/noamsto/dispatcher/crew/internal/supctl"
 	"github.com/noamsto/dispatcher/crew/internal/tmux"
 	"github.com/noamsto/dispatcher/crew/internal/unread"
 )
@@ -62,8 +64,22 @@ func PaneDeps(paths bus.Paths, crew func() string, stderr io.Writer, clk clock.C
 		Getenv: os.Getenv,
 		Clock:  clk,
 		Warn:   func(msg string) { _, _ = fmt.Fprintln(stderr, msg) },
+		SupSend: func(ctx context.Context, dir, text string) (supctl.Reply, error) {
+			sock, err := supctl.SocketOf(dir, os.Getuid())
+			if err != nil {
+				return supctl.Reply{}, err
+			}
+			ctx, cancel := context.WithTimeout(ctx, supSendTimeout)
+			defer cancel()
+			return supctl.Call(ctx, sock, supctl.Request{Verb: "send", Text: text})
+		},
+		SupStatus: supctl.Status,
 	}
 }
+
+// supSendTimeout bounds a send: the engine accepts it at once, between turns or
+// queued mid-turn, so a supervisor that does not answer is wedged.
+const supSendTimeout = 10 * time.Second
 
 // crewLog is the log the crew's rows live in, the repo log while no crew is
 // named.
