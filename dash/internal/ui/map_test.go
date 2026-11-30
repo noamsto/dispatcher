@@ -1498,23 +1498,85 @@ func TestMapKeepsHJKLSelectionKeysAtZoom(t *testing.T) {
 
 func TestMapOffscreenSelectionRecentresTheView(t *testing.T) {
 	g := loadMapGeometry(t)
-	r, m := zoomedRig(t, g)
 	away := withView(g, zoomView(2, 0.5, 0.5))
 	away.Planets = slices.Clone(g.Planets)
 	away.Planets[2].CX, away.Planets[2].FX, away.Planets[2].FY = -100, 0.9, 0.2
+	r, m := zoomedRig(t, away)
 	coral := "crew roster-render --map --crew c1 --px 1000x500 --out " + mapOut + " --select feat/102-coral --zoom 2 --center "
-	r.respondArgv(coral+"0.5000,0.5000", away)
 	home := withView(g, zoomView(2, 0.75, 0.25))
 	r.respondArgv(coral+"0.7500,0.2500", home)
 	n := renders(r.fake)
 
 	r.press(m, keyRune('l'))
 
-	if got := renders(r.fake) - n; got != 2 {
-		t.Fatalf("%d renders after selecting an off-screen planet, want the step and one recentre", got)
+	if got := renders(r.fake) - n; got != 1 {
+		t.Fatalf("%d renders after selecting an off-screen planet, want one", got)
 	}
 	if got := lastRender(r.fake); got != coral+"0.7500,0.2500" {
 		t.Fatalf("recentre rendered %q", got)
+	}
+}
+
+func TestMapWheelIgnoredOutsideTheImage(t *testing.T) {
+	r := newMapRig(t, false, true)
+	m := r.open()
+	n := renders(r.fake)
+	for _, y := range []int{-1, 29, 30} {
+		r.press(m, tea.MouseMsg{X: 3, Y: y, Action: tea.MouseActionPress, Button: tea.MouseButtonWheelUp})
+	}
+	r.press(m, tea.MouseMsg{X: 500, Y: 4, Action: tea.MouseActionPress, Button: tea.MouseButtonWheelUp})
+	if renders(r.fake) != n {
+		t.Fatalf("wheel outside the image rendered")
+	}
+}
+
+// deferred sends msg and returns the render result its Cmd would deliver,
+// without delivering it.
+func deferred(t *testing.T, m Model, msg tea.Msg) (Model, mapRenderedMsg) {
+	t.Helper()
+	nm, cmd := m.Update(msg)
+	for _, out := range flattenCmd(cmd) {
+		if rm, ok := out.(mapRenderedMsg); ok {
+			return nm.(Model), rm
+		}
+	}
+	t.Fatalf("no render for %v", msg)
+	return nm.(Model), mapRenderedMsg{}
+}
+
+func TestMapPanWhileRenderInFlightIsKept(t *testing.T) {
+	g := loadMapGeometry(t)
+	r, m := zoomedRig(t, g)
+	stale := withView(g, zoomView(2, 0.5, 0.5))
+	r.respondArgv(mapBaseArgv+" --zoom 2 --center 0.6250,0.5000", stale)
+	r.respondArgv(mapBaseArgv+" --zoom 2 --center 0.7500,0.5000", withView(g, zoomView(2, 0.75, 0.5)))
+
+	m, first := deferred(t, m, keyRune('L'))
+	nm, cmd := m.Update(keyRune('L'))
+	m = nm.(Model)
+	if cmd != nil {
+		t.Fatalf("second pan started a render while one was in flight")
+	}
+	nm, cmd = m.Update(first)
+	r.run(nm.(Model), cmd)
+
+	if got := lastRender(r.fake); got != mapBaseArgv+" --zoom 2 --center 0.7500,0.5000" {
+		t.Fatalf("follow-up rendered %q, want both pans", got)
+	}
+}
+
+func TestMapZoomWhileRenderInFlightIsKept(t *testing.T) {
+	g := loadMapGeometry(t)
+	r, m := zoomedRig(t, g)
+	r.respondArgv(mapBaseArgv+" --zoom 2 --center 0.6250,0.5000", withView(g, zoomView(2, 0.5, 0.5)))
+
+	m, first := deferred(t, m, keyRune('L'))
+	nm, _ := m.Update(keyRune('-'))
+	nm, cmd := nm.Update(first)
+	r.run(nm.(Model), cmd)
+
+	if got := lastRender(r.fake); !strings.Contains(got, "--zoom 1.5 ") {
+		t.Fatalf("follow-up rendered %q, want the zoomed-out view", got)
 	}
 }
 
@@ -1663,11 +1725,11 @@ func TestMapKeysHelpAdvertisesZoomAndPanOnlyWhenZoomed(t *testing.T) {
 		}
 		return strings.Join(s, " ")
 	}
-	if got := help(m); !strings.Contains(got, "+/-") || !strings.Contains(got, "0") || strings.Contains(got, "HJKL") {
+	if got := help(m); !strings.Contains(got, "+/-") || strings.Contains(got, " 0") || strings.Contains(got, "HJKL") {
 		t.Fatalf("help at zoom 1: %q", got)
 	}
 	_, m = zoomedRig(t, loadMapGeometry(t))
-	if got := help(m); !strings.Contains(got, "HJKL") {
+	if got := help(m); !strings.Contains(got, "HJKL 0") {
 		t.Fatalf("help when zoomed: %q", got)
 	}
 }

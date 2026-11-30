@@ -59,6 +59,7 @@ type mapRenderedMsg struct {
 	gen    int
 	crewID string
 	place  mapgeom.Placement
+	vp     mapgeom.Viewport // the view the render was asked for
 	geom   mapgeom.Geometry
 	err    error
 }
@@ -192,6 +193,12 @@ func (v mapView) Update(msg tea.Msg) (view, tea.Cmd) {
 		if msg.Action != tea.MouseActionPress || !v.stored || v.mode != modeNormal {
 			return v, nil
 		}
+		left, top := v.origin()
+		x, y := msg.X-left, msg.Y-top
+		cols, rows := v.visible(v.boxW)
+		if x < 0 || y < 0 || x >= cols || y >= rows {
+			return v, nil
+		}
 		switch msg.Button {
 		case tea.MouseButtonWheelUp:
 			return v.zoomBy((*mapgeom.Viewport).ZoomIn)
@@ -199,12 +206,6 @@ func (v mapView) Update(msg tea.Msg) (view, tea.Cmd) {
 			return v.zoomBy((*mapgeom.Viewport).ZoomOut)
 		case tea.MouseButtonLeft:
 		default:
-			return v, nil
-		}
-		left, top := v.origin()
-		x, y := msg.X-left, msg.Y-top
-		cols, rows := v.visible(v.boxW)
-		if x >= cols || y >= rows {
 			return v, nil
 		}
 		i := mapgeom.Hit(v.geom, v.place, x, y)
@@ -361,11 +362,15 @@ func (v *mapView) step(d int) tea.Cmd {
 }
 
 func (v *mapView) selectPlanet(i int) tea.Cmd {
-	key := v.geom.Planets[i].Key()
+	p := v.geom.Planets[i]
+	key := p.Key()
 	if key == v.sel {
 		return nil
 	}
 	v.sel = key
+	if v.offscreen(p) {
+		v.vp.CenterOn(p.FX, p.FY)
+	}
 	return v.request()
 }
 
@@ -459,7 +464,7 @@ func (v mapView) renderCmd(gen int, crewID string, sel mapgeom.PlanetKey, vp map
 	}
 	ctx, runner := v.acts.ctx, v.acts.runner
 	return func() tea.Msg {
-		msg := mapRenderedMsg{gen: gen, crewID: crewID, place: p}
+		msg := mapRenderedMsg{gen: gen, crewID: crewID, place: p, vp: vp}
 		out, err := runArgv(ctx, runner, "", argv)
 		if err != nil {
 			msg.err = err
@@ -480,7 +485,11 @@ func (v *mapView) accept(msg mapRenderedMsg) tea.Cmd {
 		v.drop()
 		return nil
 	}
-	v.vp.Adopt(msg.geom.View)
+	// Adopt the renderer's clamped view only if the view did not move while the
+	// render ran; otherwise it would undo the newer zoom or pan.
+	if msg.vp == v.vp {
+		v.vp.Adopt(msg.geom.View)
+	}
 	id := v.deps.IDBase + 1
 	if v.curID == id {
 		id++
@@ -597,11 +606,11 @@ func (v mapView) Keys() []key.Binding {
 		key.NewBinding(key.WithKeys("m"), key.WithHelp("m", "reply")),
 		key.NewBinding(key.WithKeys("n"), key.WithHelp("n", "nudge")),
 	}
-	keys = append(keys,
-		key.NewBinding(key.WithKeys("+", "=", "-"), key.WithHelp("+/-", "zoom")),
-		key.NewBinding(key.WithKeys("0"), key.WithHelp("0", "reset")))
+	keys = append(keys, key.NewBinding(key.WithKeys("+", "=", "-"), key.WithHelp("+/-", "zoom")))
 	if v.vp.Zoom > 1 {
-		keys = append(keys, key.NewBinding(key.WithKeys("H", "J", "K", "L"), key.WithHelp("HJKL", "pan")))
+		keys = append(keys,
+			key.NewBinding(key.WithKeys("H", "J", "K", "L"), key.WithHelp("HJKL", "pan")),
+			key.NewBinding(key.WithKeys("0"), key.WithHelp("0", "reset")))
 	}
 	if len(v.crewIDs()) > 1 {
 		keys = append(keys, key.NewBinding(key.WithKeys("c"), key.WithHelp("c", "crew")))
