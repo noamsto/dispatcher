@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -183,21 +184,51 @@ func TestMapFrames(t *testing.T) {
 			t.Errorf("missing frame: %v", err)
 		}
 	}
-	seen := map[string]map[string]bool{}
-	attrs := regexp.MustCompile(`(stroke-dashoffset|opacity)="([^"]*)"`)
-	for _, sv := range svgs {
-		if strings.Contains(sv, "<animate") {
-			t.Error("a frame still carries an animation")
-		}
-		for _, m := range attrs.FindAllStringSubmatch(sv, -1) {
-			if seen[m[1]] == nil {
-				seen[m[1]] = map[string]bool{}
-			}
-			seen[m[1]][m[2]] = true
-		}
+	// Frame i is sampled at period*i/n, so the loop is seamless: no frame sits
+	// at t=period. Renders run in parallel, so compare the set of frames. The
+	// leading space anchors out fill-opacity and stroke-opacity.
+	dashRe := regexp.MustCompile(`\sstroke-dashoffset="([^"]*)"`)
+	opRe := regexp.MustCompile(`\sopacity="([^"]*)"`)
+	wantDash := []string{"0", "-6", "0", "-6"}
+	wantGlow := []string{"0.85", "0.5", "0.15", "0.5"}
+	if len(svgs) != 4 {
+		t.Fatalf("%d renders, want 4", len(svgs))
 	}
-	if len(svgs) != 4 || len(seen["stroke-dashoffset"]) < 2 || len(seen["opacity"]) < 3 {
-		t.Errorf("%d renders, attribute values %v, want varying dashoffset and opacity", len(svgs), seen)
+	var gotFrames, wantFrames []string
+	for i, sv := range svgs {
+		if strings.Contains(sv, "<animate") {
+			t.Errorf("render %d still carries an animation", i)
+		}
+		dashes := dashRe.FindAllStringSubmatch(sv, -1)
+		if len(dashes) == 0 {
+			t.Fatalf("render %d: no flow stroke-dashoffset", i)
+		}
+		for _, m := range dashes[1:] {
+			if m[1] != dashes[0][1] {
+				t.Errorf("render %d: stroke-dashoffset %s and %s differ", i, dashes[0][1], m[1])
+			}
+		}
+		var ops []string
+		for _, m := range opRe.FindAllStringSubmatch(sv, -1) {
+			ops = append(ops, m[1])
+		}
+		glow := ""
+		for _, g := range wantGlow {
+			if slices.Contains(ops, g) {
+				glow = g
+				break
+			}
+		}
+		if glow == "" {
+			t.Fatalf("render %d: opacity values %v hold no glow value", i, ops)
+		}
+		gotFrames = append(gotFrames, dashes[0][1]+"/"+glow)
+		wantFrames = append(wantFrames, wantDash[i]+"/"+wantGlow[i])
+	}
+	slices.Sort(gotFrames)
+	slices.Sort(wantFrames)
+	if !slices.Equal(gotFrames, wantFrames) {
+		t.Errorf("frames (dashoffset/glow opacity) %v, want %v", gotFrames, wantFrames)
 	}
 }
 

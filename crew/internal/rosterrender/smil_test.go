@@ -73,3 +73,40 @@ func TestSampleSMILFreezesOverCap(t *testing.T) {
 		t.Error("animate left behind")
 	}
 }
+
+func TestSMILUnsampleableLeavesBaseUntouched(t *testing.T) {
+	flow := anim("stroke-dashoffset", "0;-12", "0.9s")
+	for _, tc := range []struct {
+		name string
+		tag  string
+	}{
+		{"from to", `<animate attributeName="opacity" from="0.85" to="0.15" dur="1s" repeatCount="indefinite"/>`},
+		{"keyTimes", `<animate attributeName="opacity" values="0.2;0.9" keyTimes="0;1" dur="1s" repeatCount="indefinite"/>`},
+		{"calcMode", `<animate attributeName="opacity" values="0.2;0.9" calcMode="discrete" dur="1s" repeatCount="indefinite"/>`},
+		{"begin", `<animate attributeName="opacity" values="0.2;0.9" begin="0.5s" dur="1s" repeatCount="indefinite"/>`},
+		{"by", `<animate attributeName="opacity" values="0.2;0.9" by="0.1" dur="1s" repeatCount="indefinite"/>`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			svg := `<rect opacity="0.7">` + tc.tag + `</rect>`
+			if got := sampleSMIL(svg, 500); got != `<rect opacity="0.7"></rect>` {
+				t.Errorf("got %s", got)
+			}
+			if p := smilPeriodMS(svg); p != 0 {
+				t.Errorf("period %d, want 0", p)
+			}
+			with := `<path>` + flow + `</path>` + svg
+			if p := smilPeriodMS(with); p != 900 {
+				t.Errorf("period with sibling %d, want 900", p)
+			}
+		})
+	}
+}
+
+func TestSampleSMILRowKeepsIndexAlignment(t *testing.T) {
+	svg := `<path d="M0,0">` + anim("stroke-dashoffset", "0;-12", "0.9s") + `</path>` +
+		`<rect x="1">` + anim("opacity", "0.85;0.15;0.85", "1800ms") + `</rect>`
+	want := `<path d="M0,0" stroke-dashoffset="-6"></path><rect x="1" opacity="0.5"></rect>`
+	if got := strings.ReplaceAll(sampleSMIL(svg, 450), "\n", ""); got != want {
+		t.Errorf("got  %s\nwant %s", got, want)
+	}
+}

@@ -19,8 +19,10 @@ var (
 )
 
 // smilAnim is one <animate> as element() writes it. Only a single number with
-// an s or ms duration and numeric values can be sampled; anything else (colours,
-// multi-number lists, transforms) freezes at its first value.
+// an s or ms duration and numeric values can be sampled; colours, multi-number
+// lists and transforms freeze at their first value. An <animate> without values,
+// or with from, to, by, keyTimes, calcMode or begin, cannot be sampled
+// correctly: it is dropped and leaves the base attribute alone (first is empty).
 type smilAnim struct {
 	attr   string
 	first  string
@@ -34,6 +36,8 @@ func parseAnim(tag string) smilAnim {
 	var values, dur string
 	for _, m := range attrRe.FindAllStringSubmatch(tag, -1) {
 		switch m[1] {
+		case "from", "to", "by", "keyTimes", "calcMode", "begin":
+			return smilAnim{}
 		case "attributeName":
 			a.attr = m[2]
 		case "values":
@@ -156,7 +160,9 @@ func sampleSMIL(svg string, tMS float64) string {
 		for range animateRe.FindAllString(m[3], -1) {
 			a := all[next]
 			next++
-			attrs = setAttr(attrs, a.attr, a.valueAt(tMS))
+			if a.first != "" {
+				attrs = setAttr(attrs, a.attr, a.valueAt(tMS))
+			}
 		}
 		return "<" + m[1] + " " + attrs + "></" + m[4] + ">"
 	})
