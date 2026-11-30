@@ -161,9 +161,9 @@ jobs:
         run: nix develop -c bats --filter-tags timing tests/secret-read-guard.bats
 
   # The workflow has no `paths` filter, so the mutation check decides for itself:
-  # a pull request mutates only the rows whose file or test_file it changed, while
-  # a push to main and the nightly run sweep every row, because every pin costs a
-  # bats run.
+  # a pull request mutates only the rows whose file or test_file it changed (every
+  # row if it changes the manifest or the tool), while a push to main and the
+  # nightly run sweep every row, because every pin costs a bats run.
   trust-pins:
     runs-on: ubuntu-latest
     steps:
