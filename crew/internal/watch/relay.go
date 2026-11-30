@@ -12,6 +12,7 @@ import (
 	"github.com/noamsto/dispatcher/crew/internal/jsonval"
 	"github.com/noamsto/dispatcher/crew/internal/playbook"
 	"github.com/noamsto/dispatcher/crew/internal/spill"
+	"github.com/noamsto/dispatcher/crew/internal/wake"
 )
 
 const defaultHeartbeat = "30"
@@ -44,6 +45,7 @@ func Relay(req RelayRequest, paths bus.Paths, stdout, stderr io.Writer, o Option
 		o.Clock.Now = time.Now
 	}
 	o.Clock.CrewClock = "" // this park never reads $CREW_CLOCK
+	stubbed := o.Sleep != nil
 	if o.Sleep == nil {
 		o.Sleep = o.Clock.Sleep
 	}
@@ -56,6 +58,11 @@ func Relay(req RelayRequest, paths bus.Paths, stdout, stderr io.Writer, o Option
 	if msg != "" {
 		say(stderr, "%s\n", msg)
 		return 1
+	}
+	if !stubbed {
+		w := wake.NewWaker(c.bc.Log)
+		defer func() { _ = w.Close() }()
+		o.Sleep = wake.Sleeper(w, o.Clock)
 	}
 	c.stamp = true
 	beatText := orDefault(req.Heartbeat, defaultHeartbeat)

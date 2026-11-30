@@ -1,0 +1,17 @@
+direction: right
+log: events.jsonl {shape: cylinder}
+bw: buswatch module (new, shared)\nWaker: dir watch, name filter, 250 ms wake gap {style.fill: "#d4f4dd"}
+wake: crew/internal/wake (new)\nSleeper: probe interval, SleepCtx under wake ctx {style.fill: "#d4f4dd"}
+watch: watch.go / relay.go
+await: await.go
+render: rosterrender/daemon.go
+stream: stream (inherits via child watch)
+dashw: dash imports buswatch {style.fill: "#d4f4dd"}
+log -> bw: fsnotify event on directory
+bw -> wake: cancels sleep ctx
+wake -> watch
+wake -> await
+wake -> render
+stream -> watch: child
+bw -> dashw
+log -> watch: 2 s poll stays {style.stroke-dash: 3}

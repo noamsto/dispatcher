@@ -15,6 +15,7 @@ import (
 	"github.com/noamsto/dispatcher/crew/internal/clock"
 	"github.com/noamsto/dispatcher/crew/internal/marks"
 	"github.com/noamsto/dispatcher/crew/internal/testjson"
+	"github.com/noamsto/dispatcher/crew/internal/wake"
 )
 
 // now is 1800000000, the second every fixture's virtual clock starts at, so a
@@ -756,5 +757,42 @@ func TestBadIntervalExits(t *testing.T) {
 		Request{Me: me, Timeout: "300", Interval: "not-an-interval"})
 	if code != 1 {
 		t.Errorf("code %d", code)
+	}
+}
+
+// An append ends the real sleep early: the interval is far past the bound.
+func TestAppendWakesTheAwait(t *testing.T) {
+	p := fixture(t)
+	if !wake.Available(p.Log) {
+		t.Skip("fsnotify watch refused")
+	}
+	writeLog(t, p)
+	done := make(chan struct{})
+	var out, errB bytes.Buffer
+	var code int
+	go func() {
+		defer close(done)
+		code = Run(Request{Me: me, Timeout: "20", Interval: "30"}, p, &out, &errB, Options{
+			CrewID: func() string { return "c1" },
+			Clock:  clock.Clock{Now: time.Now},
+		})
+	}()
+	time.Sleep(300 * time.Millisecond)
+	row := msg(1785951264000, disp, me, "answer")
+	f, err := os.OpenFile(p.Log, os.O_APPEND|os.O_WRONLY, 0o644)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.WriteString(row + "\n"); err != nil {
+		t.Fatal(err)
+	}
+	_ = f.Close()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the await slept on after an append")
+	}
+	if code != 0 || out.String() != want(t, row) {
+		t.Errorf("code %d stdout %q stderr %q", code, out.String(), errB.String())
 	}
 }

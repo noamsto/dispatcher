@@ -16,9 +16,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/noamsto/dispatcher/buswatch"
 	"github.com/noamsto/dispatcher/crew/internal/bus"
 	"github.com/noamsto/dispatcher/crew/internal/jqrun"
 	"github.com/noamsto/dispatcher/crew/internal/testjson"
+	"github.com/noamsto/dispatcher/crew/internal/wake"
 )
 
 // base is the wall clock every fixture starts at. watch never reads
@@ -1294,5 +1296,119 @@ func TestAnsweredDoesNotWake(t *testing.T) {
 	stdout, stderr, code, _ := run(t, p, Request{Since: since("0"), Timeout: "1", Interval: "1"})
 	if code != 0 || stdout != "" || !strings.Contains(stderr, "no new events") {
 		t.Fatalf("code %d stdout %q stderr %q", code, stdout, stderr)
+	}
+}
+
+// An append to the log ends the real sleep early: the interval is far longer
+// than the test's bound, so only the wake can return in time.
+func TestAppendWakesTheParkedWatch(t *testing.T) {
+	p := fixture(t)
+	if !wake.Available(p.Log) {
+		t.Skip("fsnotify watch refused")
+	}
+	writeLog(t, p)
+	done := make(chan struct{})
+	var out, errB bytes.Buffer
+	var code int
+	go func() {
+		defer close(done)
+		code = Run(Request{Since: since("0"), Timeout: "20", Interval: "30"}, p, &out, &errB,
+			Options{CrewID: func() string { return "c1" }})
+	}()
+	time.Sleep(300 * time.Millisecond)
+	f, err := os.OpenFile(p.Log, os.O_APPEND|os.O_WRONLY, 0o644)
+	if err != nil {
+		t.Fatal(err)
+	}
+	row := status(1785951264000, "worker:feat/x#s1-1", "done", "", "")
+	if _, err := f.WriteString(row + "\n"); err != nil {
+		t.Fatal(err)
+	}
+	_ = f.Close()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the park slept on after an append")
+	}
+	if code != 0 || out.String() != want(t, 1785951264000, row) {
+		t.Errorf("code %d stdout %q stderr %q", code, out.String(), errB.String())
+	}
+}
+
+// A silent or refused watch leaves the reader's own poll in charge: an append
+// is still delivered within a short interval.
+func TestPollDeliversWhenTheWatchIsSilent(t *testing.T) {
+	orig := wake.NewWaker
+	wake.NewWaker = func(string) *buswatch.Waker { return buswatch.NewSilentWaker() }
+	t.Cleanup(func() { wake.NewWaker = orig })
+	p := fixture(t)
+	writeLog(t, p)
+	done := make(chan struct{})
+	var out, errB bytes.Buffer
+	var code int
+	go func() {
+		defer close(done)
+		code = Run(Request{Since: since("0"), Timeout: "20", Interval: "0.2"}, p, &out, &errB,
+			Options{CrewID: func() string { return "c1" }})
+	}()
+	time.Sleep(300 * time.Millisecond)
+	f, err := os.OpenFile(p.Log, os.O_APPEND|os.O_WRONLY, 0o644)
+	if err != nil {
+		t.Fatal(err)
+	}
+	row := status(1785951264000, "worker:feat/x#s1-1", "done", "", "")
+	if _, err := f.WriteString(row + "\n"); err != nil {
+		t.Fatal(err)
+	}
+	_ = f.Close()
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("the poll did not deliver without a wake")
+	}
+	if code != 0 || out.String() != want(t, 1785951264000, row) {
+		t.Errorf("code %d stdout %q stderr %q", code, out.String(), errB.String())
+	}
+}
+
+// End to end, a rejected interval exits 1 even with an event already buffered.
+// It cannot tell the probe from one extra loop pass; wake.TestBadIntervalSurvivesBufferedEvent
+// is the guard for the probe itself.
+func TestBufferedEventDoesNotHideBadInterval(t *testing.T) {
+	p := fixture(t)
+	writeLog(t, p)
+	if !wake.Available(p.Log) {
+		t.Skip("fsnotify watch refused")
+	}
+	orig := wake.NewWaker
+	wake.NewWaker = func(path string) *buswatch.Waker {
+		w := buswatch.NewWaker(path)
+		f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+		if err != nil {
+			t.Error(err)
+			return w
+		}
+		_, err = f.WriteString("\n")
+		_ = f.Close()
+		if err != nil {
+			t.Error(err)
+		}
+		time.Sleep(200 * time.Millisecond)
+		return w
+	}
+	t.Cleanup(func() { wake.NewWaker = orig })
+	done := make(chan int, 1)
+	go func() {
+		var out, errB bytes.Buffer
+		done <- Run(Request{Since: since("0"), Timeout: "5", Interval: "not-an-interval"}, p, &out, &errB,
+			Options{CrewID: func() string { return "c1" }})
+	}()
+	select {
+	case code := <-done:
+		if code != 1 {
+			t.Errorf("code %d, want 1", code)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("watch did not exit")
 	}
 }

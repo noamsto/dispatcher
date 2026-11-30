@@ -112,8 +112,16 @@
             name = "crew-go";
             pname = "crew-go";
             version = "0.1.0";
-            src = ./crew;
-            vendorHash = "sha256-yO+jJqXbVbudQYBRWzp/L5iKc0EjFDcl1Bje04kl8Ok=";
+            # buswatch is a sibling module crew replaces to ../buswatch, so the
+            # source root holds both. Its vendored source is part of this hash:
+            # any buswatch edit needs the crew-go, crew-dash and buswatch-tests
+            # vendorHashes refreshed.
+            src = pkgs.lib.fileset.toSource {
+              root = ./.;
+              fileset = pkgs.lib.fileset.unions [./crew ./buswatch];
+            };
+            modRoot = "crew";
+            vendorHash = "sha256-/VCEfrnkySoQ2w7ENbWD2yVMsVkVOPOQR8uTwpauzPk=";
             # stall-watch sources the two libs dispatch.sh shares, under the
             # pinned bash (the interpreter writeShellApplication gives crew);
             # `crew class` and the rate sweep run model-resolve under it too; the
@@ -222,8 +230,12 @@
             name = "crew-dash";
             pname = "crew-dash";
             version = "0.1.0";
-            src = ./dash;
-            vendorHash = "sha256-WPVx681G2FvS38pDI8p2WvDm4udZmBX5yCltlRTI81g=";
+            src = pkgs.lib.fileset.toSource {
+              root = ./.;
+              fileset = pkgs.lib.fileset.unions [./dash ./buswatch];
+            };
+            modRoot = "dash";
+            vendorHash = "sha256-6wwAX/8SX406dhvE/udaCLZtQKpTbTbEr6LgrIBrJrg=";
             ldflags = ["-s" "-w" "-X main.dispatchConfigBin=${dispatchConfig}/bin/dispatch-config"];
             nativeBuildInputs = [pkgs.makeWrapper];
             # The copy-paste quoting test round-trips through fish and fails
@@ -528,6 +540,17 @@
           # `nix flake check` only evaluates packages, not builds them — these
           # make it build, which runs buildGoModule's `go test ./...` (doCheck).
           inherit (config.packages) crew-dash crew-go;
+
+          # buswatch is vendored into crew-go and crew-dash, whose tests do not
+          # run its own suite.
+          buswatch-tests = pkgs.buildGoModule {
+            name = "buswatch-tests";
+            pname = "buswatch-tests";
+            version = "0.1.0";
+            src = ./buswatch;
+            vendorHash = "sha256-Gt+D69n3xUiZDkV6yClL3mJFIAELl9JWPF49JYTdLH0=";
+            installPhase = "touch $out";
+          };
 
           # Runs adapters/claude-code/plugin/hooks/*.test.ts, which nothing else
           # in CI executes.

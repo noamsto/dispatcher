@@ -46,6 +46,7 @@ import (
 	"github.com/noamsto/dispatcher/crew/internal/playbook"
 	"github.com/noamsto/dispatcher/crew/internal/sender"
 	"github.com/noamsto/dispatcher/crew/internal/spill"
+	"github.com/noamsto/dispatcher/crew/internal/wake"
 )
 
 //go:embed watch.jq
@@ -118,6 +119,7 @@ func Run(req Request, paths bus.Paths, stdout, stderr io.Writer, o Options) int 
 		o.Clock.Now = time.Now
 	}
 	o.Clock.CrewClock = "" // this park never reads $CREW_CLOCK
+	stubbed := o.Sleep != nil
 	if o.Sleep == nil {
 		o.Sleep = o.Clock.Sleep
 	}
@@ -137,6 +139,11 @@ func Run(req Request, paths bus.Paths, stdout, stderr io.Writer, o Options) int 
 	if err := os.MkdirAll(cdir, 0o755); err != nil {
 		say(stderr, "crew: %v\n", err)
 		return 1
+	}
+	if !stubbed {
+		w := wake.NewWaker(c.bc.Log)
+		defer func() { _ = w.Close() }()
+		o.Sleep = wake.Sleeper(w, o.Clock)
 	}
 
 	// `stream` stops and retries by sending TERM to this process while it is

@@ -25,6 +25,7 @@ import (
 	"github.com/noamsto/dispatcher/crew/internal/marks"
 	"github.com/noamsto/dispatcher/crew/internal/sender"
 	"github.com/noamsto/dispatcher/crew/internal/spill"
+	"github.com/noamsto/dispatcher/crew/internal/wake"
 )
 
 //go:embed await.jq
@@ -106,6 +107,13 @@ func Run(req Request, paths bus.Paths, stdout, stderr io.Writer, o Options) int 
 	// while this await polls does not shrink what this caller is owed.
 	delivered := marks.Read(cr.State, crew, c.me)
 
+	sleep := o.Clock.Sleep
+	if o.Clock.CrewClock == "" {
+		w := wake.NewWaker(cr.Log)
+		defer func() { _ = w.Close() }()
+		sleep = wake.Sleeper(w, o.Clock)
+	}
+
 	for {
 		if rows := due(cr.Log, crew, c, delivered); len(rows) > 0 {
 			enc := json.NewEncoder(stdout)
@@ -133,7 +141,7 @@ func Run(req Request, paths bus.Paths, stdout, stderr io.Writer, o Options) int 
 				(now-start)/1000, c.me, fromNote(c.from))
 			return 0
 		}
-		if err := o.Clock.Sleep(c.interval, stderr); err != nil {
+		if err := sleep(c.interval, stderr); err != nil {
 			return 1
 		}
 	}

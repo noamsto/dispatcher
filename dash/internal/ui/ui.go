@@ -15,7 +15,7 @@ import (
 	"github.com/charmbracelet/lipgloss"
 	"github.com/muesli/termenv"
 
-	"github.com/noamsto/dispatcher/dash/internal/buswatch"
+	"github.com/noamsto/dispatcher/buswatch"
 	"github.com/noamsto/dispatcher/dash/internal/data"
 )
 
