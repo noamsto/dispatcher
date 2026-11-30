@@ -1,0 +1,31 @@
+direction: right
+
+classes: {
+  new: {style: {stroke: "#1a7f37"; stroke-width: 2}}
+}
+
+dispatch: "dispatch --headless (B)\nrefuses codex/cursor, --host,\nfresh seams, migrate, code-mode, advisor\nlane:headless on the row" {class: new}
+pane: "worker pane" {
+  sup: "crew sup run --policy tool\nstamps @crew_sup\nposts sup: start" {class: new}
+  child: "claude -p / pi rpc\nCREW_SUP=1"
+  sup -> child: "stdio"
+}
+supctl: "supctl (A, leaf)\nLiveStamp: sup.json ok, pid+token,\nppid == pane_pid\nStatus / Idle / Call" {class: new}
+rd11: "RD11 callers (A Go, B shell)\nPaneRunsEngine / crew engine-cmd cmd pid stamp" {class: new}
+idle: "reap / release / stall release\nidle = status verb" {class: new}
+stall: "stall-watch --sup (A)\nframe detectors + d5 off\ndead: supervisor gone" {class: new}
+nudge: "nudge arm (A)\nunread gate kept; sup send\nwhen not awaiting" {class: new}
+guard: "tmux-server guard (B)\nCREW_SUP=1 denies; notify skip" {class: new}
+bus: "crew bus" {shape: cylinder}
+proto: "watchdog / blocked-replies (B)\ncrew sup show -> respond deny|answer\nallow relayed to human" {class: new}
+
+dispatch -> pane.sup: "launch line"
+rd11 -> supctl
+idle -> supctl
+stall -> supctl
+nudge -> supctl
+supctl -> pane.sup: "socket"
+pane.sup -> bus: "blocked [req id] / re-stamps /\nworking / exited"
+bus -> pane.sup: "delivery loop:\nunread + no await -> inbox line"
+guard -> pane.child: "hooks"
+bus -> proto
