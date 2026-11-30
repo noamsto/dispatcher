@@ -1,0 +1,36 @@
+direction: down
+
+classes: {
+  proc: {style: {stroke: "#1565C0"; stroke-width: 2}}
+  new: {style: {stroke: "#2E7D32"; stroke-width: 3; bold: true}}
+  store: {shape: cylinder; style: {stroke: "#757575"; stroke-width: 2}}
+  det: {style: {stroke: "#E65100"; stroke-width: 2; stroke-dash: 3}}
+  legacy: {style: {stroke: "#757575"; stroke-width: 2; stroke-dash: 3}}
+  future: {style: {stroke: "#2E7D32"; stroke-width: 2; stroke-dash: 5}}
+}
+
+owner: "owner" {shape: person}
+tmux: "tmux pane" {class: proc}
+remote: "Claude Code Remote Control\nclaude.ai · phone (new)" {class: new}
+super: "super agent (new)\nclaude or pi\ndispatcher of one layout-2 crew\nspans repos" {class: new}
+legacy: "retired as default\noverseer model session\nper-repo dispatcher sessions\n(opt-in until SA6)" {class: legacy}
+bus: "crew bus\ncrew · dispatch" {class: store}
+workers: "workers\npane lane today\nheadless crew sup later\ncritics/reviewers as subagents" {class: proc}
+remotehost: "remote hosts\ndispatch --host" {class: proc}
+det: "deterministic layer (no model)\nfleet stream · reap timer\ncrew stall-watch · queue · holds" {class: det}
+front: "front end (future)\nhost process + control socket" {class: future}
+
+owner -> tmux
+owner -> remote
+tmux -> super
+remote -> super
+super -> bus: "dispatch · crew merge\ncrew reply" {style.animated: true}
+bus -> workers: "events · msgs"
+workers -> bus: "blocked · pr_open" {style.animated: true}
+bus -> super: wakes
+workers -> remotehost: "dispatch --host"
+det -> bus: reads
+det -> workers: "reap · stall-watch"
+det -> super: "fleet alerts"
+legacy -> bus: "opt-in lane" {style.stroke-dash: 3}
+front -> super: attaches {style.stroke-dash: 5}
