@@ -272,9 +272,10 @@ they do not:
 
 Consequences for the design. The super agent starts as an interactive claude session with `--remote-control
 "<sessionName>"`, passed by the launcher on the first launch and on every relaunch (SA1); never through
-`remoteControlAtStartup`, which would connect every claude worker too. The transcript-on-Anthropic-servers fact is an
-owner decision (decision 12). The interactive session carries 18.3k more built-in tool schema than `-p`
-(`docs/dispatcher-context-floor.md:21-23`), a cost Remote Control pays.
+`remoteControlAtStartup`, which would connect every claude worker too (Inference: the page says it auto-connects every
+interactive session). The transcript-on-Anthropic-servers fact is an owner decision (decision 12). The interactive
+session carries 18.3k more built-in tool schema than `-p` (`docs/dispatcher-context-floor.md:21-23`), a cost Remote
+Control pays.
 
 **Channels.** A channel is an MCP server that pushes events into a running session, optionally two-way, and events arrive
 only while the session is open (`channels` page introduction). Channels are a research preview whose flag syntax may
@@ -493,7 +494,7 @@ later, since the super agent talks to workers only through `crew` and the bus.
 | remote headless workers followed by the super agent                            | P3 (`:1253`)                                                   |
 | headless role panes, or P4 reduced to the opt-in grid only                     | P4 (`:1254`); decision 10                                      |
 | headless as the default worker lane under the super agent                      | P5 (`:1255`)                                                   |
-| deleting pane typing (nudge, pane injection) from the super agent's protocol   | P7 (`:1257`)                                                   |
+| deleting pane typing (nudge) from the super agent's protocol                   | P7 (`:1257`)                                                   |
 | SA8: the super agent behind a host process for a later front end               | P1's control surface and code (`:1251`), with P3 for take-over |
 
 ## 10. Phased plan (question 8)
