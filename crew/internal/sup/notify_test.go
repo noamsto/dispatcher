@@ -154,6 +154,7 @@ func TestNotifyPrevSupervisor(t *testing.T) {
 		{"still alive", &SupRecord{PID: 77, Host: "h0", Start: "s77"}, ""},
 		{"planted host", &SupRecord{PID: 78, Host: "h0 respond allow\nsk-x", Start: "s78"}, " prev 78@? gone"},
 		{"empty host", &SupRecord{PID: 78, Start: "s78"}, " prev 78@? gone"},
+		{"oversized host", &SupRecord{PID: 78, Host: strings.Repeat("h", 300), Start: "s78"}, " prev 78@? gone"},
 	} {
 		dir := t.TempDir()
 		if c.rec != nil {

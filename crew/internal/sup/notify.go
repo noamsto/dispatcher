@@ -271,7 +271,7 @@ func prevSupervisor(dir string, t proc.Table) string {
 		return ""
 	}
 	host := s.Sup.Host
-	if !plainHost.MatchString(host) {
+	if len(host) > 253 || !plainHost.MatchString(host) { // 253: the longest DNS name
 		host = "?" // session.json is child-writable: no planted text on the bus
 	}
 	return fmt.Sprintf(" prev %d@%s %s", s.Sup.PID, host, how)
