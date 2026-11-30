@@ -1495,8 +1495,6 @@ _handoff_prompt() {
 # but a signal kill, where remux_keep leaves the stamp for the restore. The
 # same trap closes the dash even then: the dispatcher is gone either way, and a
 # --fresh handoff stays in the relaunch loop, so it never fires the trap.
-# The super agent's combined system prompt lives in a private dir of its own,
-# removed by the same EXIT trap (or its own, outside that block).
 super_tmp=""
 [ "$super" = 0 ] || super_tmp=$(mktemp -d)
 if [ -n "${TMUX:-}" ] && [ -n "${TMUX_PANE:-}" ] && [ "$overseer" = 0 ]; then

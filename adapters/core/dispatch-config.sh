@@ -43,8 +43,8 @@
 # superAgent.remoteControl (boolean, default false) passes --remote-control to
 # the claude `dispatcher --super` launch; superAgent.homeHost (optional) is the
 # one host `--super` runs on; superAgent.sessionName (optional, default
-# `super · <host>`, at most 80 characters, not starting with `-`) is the Remote Control session name. They are honoured from
-# every layer and have no env var.
+# `super · <host>`, at most 80 characters, not starting with `-`) is the Remote
+# Control session name. They are honoured from every layer and have no env var.
 # cleanup.auto (boolean, default true) lets `crew cleanup --auto` archive and
 # remove stale worktrees whose issue or PR has settled; cleanup.autoAfterDays
 # (positive integer, default 14) is the grace period since the worker's last
