@@ -1794,3 +1794,40 @@ recorded_worker_repo() {
   [ ! -e "$SENTINEL" ]
   run ! grep -q '^remote-run' "$CREW_LOG"
 }
+
+@test "permission-check: shared policy case table grammar rows" {
+  local cases="$BATS_TEST_DIRNAME/../crew/internal/sup/policy/testdata/cases.json"
+  local rows="$BATS_TEST_TMPDIR/grammar-rows.jsonl" id cmd want reason n=0
+  jq -c '.[] | select(.tags | index("grammar"))' "$cases" >"$rows"
+  printf 'art\n' >"$CREW/artifacts/$BRANCH/n.md"
+  cp "$SUB_LOG" "$BATS_TEST_TMPDIR/sub.orig"
+  while IFS= read -r row; do
+    id=$(jq -r .id <<<"$row")
+    want=$(jq -r .want <<<"$row")
+    reason=$(jq -r .reason <<<"$row")
+    cmd=$(jq -r .input.command <<<"$row")
+    cmd=${cmd//\{wt\}/$WT}
+    cmd=${cmd//\{art\}/$CREW/artifacts/$BRANCH}
+    cmd=${cmd//\{grant\}/$GRANT}
+    cmd=${cmd//\{ro\}/$RO}
+    cp "$BATS_TEST_TMPDIR/sub.orig" "$SUB_LOG"
+    rm -f "$TMUX_LOG" "$TMUX_LOG.captures"
+    try "$cmd"
+    case $want in
+    allow_once) { [ "$status" -eq 0 ] && [ "$output" = allow-once ]; } || {
+      echo "row $id: status=$status output=$output" >&2
+      return 1
+    } ;;
+    escalate) { [ "$status" -eq 1 ] && [[ "$output" == "human: "* ]] && [[ "$output" == *"$reason"* ]]; } || {
+      echo "row $id: want refusal containing '$reason', got status=$status output=$output" >&2
+      return 1
+    } ;;
+    *)
+      echo "row $id: unexpected want $want" >&2
+      return 1
+      ;;
+    esac
+    n=$((n + 1))
+  done <"$rows"
+  [ "$n" -ge 20 ]
+}
