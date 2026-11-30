@@ -3,7 +3,8 @@ usage: crew relay [--since TS] [--states a,b,c] [--interval S] [--heartbeat S] [
 Follow this bus and print {"cursor":TS,"events":[…]} batch lines as events qualify,
 with a {"relay":"heartbeat","ts":MS} line when nothing has for a while. Runs until
 its reader closes the pipe. Unlike watch it holds no lock and writes no cursor file;
-the cursor lives in the reader, which passes it back as --since.
+the cursor lives in the reader, which passes it back as --since. Each event carries
+"offset", the byte offset just past its line in the remote's log.
 
   --since      Cursor to read from (default 0)
   --states     States that qualify (default blocked,pr_open,done,failed,exited);

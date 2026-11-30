@@ -167,7 +167,7 @@ func logSize(t *testing.T, s *side) int64 {
 
 func logEpoch(t *testing.T, s *side) string {
 	t.Helper()
-	e, err := LogEpoch(s.paths.Log)
+	e, err := bus.LogEpoch(s.paths.Log)
 	if err != nil || e == "" {
 		t.Fatalf("LogEpoch = %q, %v", e, err)
 	}

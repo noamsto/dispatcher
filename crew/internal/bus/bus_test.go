@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -751,5 +752,48 @@ func TestEventsFromLinesSkipsOnlyBadLines(t *testing.T) {
 	}
 	if got := docJSON(t, evs[0].Doc); got != `{"crew_id":"c1","kind":"msg","ts":1}` {
 		t.Errorf("doc = %s", got)
+	}
+}
+
+func TestEventEnd(t *testing.T) {
+	cases := map[string]struct {
+		bom   bool
+		lines []string
+	}{
+		"plain":      {lines: []string{`{"a":1}`, `{"b":2}`}},
+		"bom":        {bom: true, lines: []string{`{"a":1}`, `{"b":2}`}},
+		"blank line": {lines: []string{`{"a":1}`, ``, `{"b":2}`}},
+		"crlf":       {lines: []string{`{"a":1}` + "\r", `{"b":2}  `}},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "events.jsonl")
+			content := strings.Join(tc.lines, "\n") + "\n"
+			var want []int64
+			end := int64(0)
+			if tc.bom {
+				content = "\xef\xbb\xbf" + content
+				end = 3
+			}
+			for _, l := range tc.lines {
+				end += int64(len(l)) + 1
+				if l != "" {
+					want = append(want, end)
+				}
+			}
+			writeFile(t, path, content)
+			evs, err := ReadEvents(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(evs) != len(want) {
+				t.Fatalf("%d events, want %d", len(evs), len(want))
+			}
+			for i, e := range evs {
+				if e.End != want[i] {
+					t.Errorf("event %d End = %d, want %d", i, e.End, want[i])
+				}
+			}
+		})
 	}
 }

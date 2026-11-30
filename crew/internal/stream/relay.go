@@ -404,7 +404,9 @@ func (r *relay) forward(text string) {
 	}
 }
 
-// label is the batch with host on it and on each event. A "stream" key would
+// label is the batch with host on it and on each event, and an id naming each
+// event by its log offset on the remote when the remote stamped one (an older
+// remote does not; its events pass through without an id). A "stream" key would
 // make it read as one of the stream's own lines, so it is dropped, and repo is
 // the loop's own label or nothing.
 func (r *relay) label(text string, obj map[string]json.RawMessage, err error) (line, cursor string, ok bool) {
@@ -425,6 +427,9 @@ func (r *relay) label(text string, obj map[string]json.RawMessage, err error) (l
 			return "", "", false
 		}
 		e["host"] = r.host
+		if off, ok := e["offset"].(json.Number); ok && ascii.IsDigits(off.String()) {
+			e["id"] = map[string]any{"host": r.host, "crew": r.rs.crew, "offset": off}
+		}
 	}
 	// An older remote crew prints its events unescaped.
 	obj["events"] = json.RawMessage(encode(invisible.Value(b.Events)))

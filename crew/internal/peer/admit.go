@@ -3,18 +3,14 @@ package peer
 import (
 	"bufio"
 	"bytes"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"io/fs"
 	"os"
 	"sort"
 	"strconv"
 	"strings"
-	"syscall"
 	"time"
 	"unicode/utf8"
 
@@ -280,7 +276,7 @@ func Export(log string, since int64, sinceEpoch, toHost string, now time.Time) (
 		return nil, 0, false, "", err
 	}
 	defer func() { _ = f.Close() }()
-	if epoch, err = epochOf(f); err != nil {
+	if epoch, err = bus.Epoch(f); err != nil {
 		return nil, 0, false, "", err
 	}
 	if changed(sinceEpoch, epoch) {
@@ -312,42 +308,6 @@ func Export(log string, since int64, sinceEpoch, toHost string, now time.Time) (
 // changed reports whether a log's epoch went from old to new; "" is unknown,
 // never a change.
 func changed(old, new string) bool { return old != "" && new != "" && old != new }
-
-// LogEpoch is the epoch of the log at path; a missing log's is "".
-func LogEpoch(path string) (string, error) {
-	f, err := os.Open(path)
-	if errors.Is(err, fs.ErrNotExist) {
-		return "", nil
-	}
-	if err != nil {
-		return "", err
-	}
-	defer func() { _ = f.Close() }()
-	return epochOf(f)
-}
-
-// epochOf names one incarnation of a log: its inode and first line, so a
-// truncate-and-rewrite and a rename-replace each give a new epoch while appends
-// keep it. A log without a complete first line has an unknown epoch, "", so the
-// first row landing never reads as a reset. It reads with ReadAt, leaving f's
-// offset alone.
-func epochOf(f *os.File) (string, error) {
-	st, err := f.Stat()
-	if err != nil {
-		return "", err
-	}
-	buf := make([]byte, bus.LineMax+1) // a line of LineMax bytes ends its newline at the next byte
-	n, err := f.ReadAt(buf, 0)
-	if err != nil && err != io.EOF {
-		return "", err
-	}
-	first, _, ok := bytes.Cut(buf[:n], []byte("\n"))
-	if !ok {
-		return "", nil
-	}
-	sum := sha256.Sum256(fmt.Appendf(nil, "%d\n%s", st.Sys().(*syscall.Stat_t).Ino, first))
-	return hex.EncodeToString(sum[:16]), nil
-}
 
 // ExportDrop is why a peer sync to toHost would not export row, "" when it
 // would. A msg is addressed to its host, so the host decides its identity.

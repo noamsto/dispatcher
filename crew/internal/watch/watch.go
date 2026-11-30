@@ -90,6 +90,8 @@ type call struct {
 	since, timeout                                     int64
 	hosts                                              *sender.OverseerHosts
 	bc                                                 bus.Crew
+	// stamp puts each event's log offset on it as "offset" (relay only).
+	stamp bool
 }
 
 // bind resolves the call's crew, "" or the refusal check gives a bad id.
@@ -216,6 +218,8 @@ func Run(req Request, paths bus.Paths, stdout, stderr io.Writer, o Options) int 
 // deliver is one fold pass: a qualifying batch is printed, flushed and only
 // then does the cursor advance. found reports a batch; rc is the exit status.
 func deliver(paths bus.Paths, c call, o Options, stdout, stderr io.Writer, orphaned func() bool) (found bool, rc int) {
+	// Taken before the fold so the offset never passes the rows it folded.
+	pos, posErr := bus.Position(c.bc.Log)
 	folded, ok := fold(c.bc.Log, c)
 	if !ok {
 		return false, 0
@@ -243,6 +247,9 @@ func deliver(paths bus.Paths, c call, o Options, stdout, stderr io.Writer, orpha
 		return true, 1
 	}
 	writeCursor(c.bc.Dir, filepath.Join(c.bc.Dir, "cursor"), cursorText(out))
+	if posErr == nil {
+		_ = bus.WriteOffsetCursor(c.bc.Dir, filepath.Join(c.bc.Dir, "offset-cursor"), pos)
+	}
 	return true, 0
 }
 
@@ -382,7 +389,13 @@ func fold(path string, c call) (map[string]any, bool) {
 	for i, ev := range events {
 		in[i] = ev.Doc
 		if m, ok := ev.Doc.(map[string]any); ok {
-			in[i], _ = sender.ForeignOverseer(m, c.hosts)
+			row, _ := sender.ForeignOverseer(m, c.hosts)
+			if c.stamp {
+				// Set on the row the session reads, which is a fresh map for a
+				// refused overseer row; replaces any "offset" the row carried.
+				row["offset"] = json.Number(strconv.FormatInt(ev.End, 10))
+			}
+			in[i] = row
 		}
 	}
 	states := make([]any, len(c.states))

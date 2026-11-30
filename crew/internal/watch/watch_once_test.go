@@ -55,6 +55,46 @@ func TestOnceEmptyLeavesCursor(t *testing.T) {
 	}
 }
 
+func TestOnceWritesOffsetCursor(t *testing.T) {
+	p := fixture(t)
+	writeLog(t, p, status(5, "worker:feat/x#s1-1", "working", "", ""))
+	offsetFile := filepath.Join(p.CrewDir("c1"), "offset-cursor")
+
+	if oc, _, _, _ := once(t, p, Options{}, Request{}); oc != Empty {
+		t.Fatalf("outcome %v, want Empty", oc)
+	}
+	if _, ok := bus.ReadOffsetCursor(offsetFile); ok {
+		t.Error("an Empty pass wrote an offset cursor")
+	}
+
+	row := status(1785951264000, "worker:feat/x#s1-1", "done", "", "")
+	writeLog(t, p, status(5, "worker:feat/x#s1-1", "working", "", ""), row)
+	oc, stdout, _, _ := once(t, p, Options{}, Request{})
+	if oc != Delivered {
+		t.Fatalf("outcome %v, want Delivered", oc)
+	}
+	wantPos, err := bus.Position(p.Log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, ok := bus.ReadOffsetCursor(offsetFile)
+	if !ok || got != wantPos || got.Gen == "" {
+		t.Errorf("offset cursor = %+v, %v; want %+v", got, ok, wantPos)
+	}
+	if c := cursorOf(t, p, "c1"); c != "1785951264000" {
+		t.Errorf("cursor = %q", c)
+	}
+	var batch struct{ Events []map[string]any }
+	if err := json.Unmarshal([]byte(stdout), &batch); err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range batch.Events {
+		if _, has := e["offset"]; has {
+			t.Errorf("crew watch event carries offset: %v", e)
+		}
+	}
+}
+
 func TestOnceRepoLabel(t *testing.T) {
 	p := fixture(t)
 	writeLog(t, p, status(7, "worker:feat/x#s1-1", "done", "", ""))

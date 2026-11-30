@@ -57,6 +57,7 @@ func Relay(req RelayRequest, paths bus.Paths, stdout, stderr io.Writer, o Option
 		say(stderr, "%s\n", msg)
 		return 1
 	}
+	c.stamp = true
 	beatText := orDefault(req.Heartbeat, defaultHeartbeat)
 	if !ascii.IsDigits(beatText) || parseIntSaturate(beatText) == 0 {
 		say(stderr, "crew: --heartbeat must be a positive integer number of seconds\n")

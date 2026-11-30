@@ -56,6 +56,11 @@ func appendRow(t *testing.T, p bus.Paths, row string) func() {
 	}
 }
 
+// stamped is row as relay prints it: with its own line end as "offset".
+func stamped(row string, end int) string {
+	return strings.TrimSuffix(row, "}") + `,"offset":` + itoa(int64(end)) + "}"
+}
+
 func TestRelayBatchMatchesWatch(t *testing.T) {
 	p := fixture(t)
 	writeLog(t, p, status(1785951264000, "worker:feat/x#s1-1", "blocked", "need input", ""))
@@ -68,8 +73,41 @@ func TestRelayBatchMatchesWatch(t *testing.T) {
 	if code != 1 {
 		t.Fatalf("code = %d", code)
 	}
-	if got != watched {
-		t.Errorf("relay = %s, watch = %s", got, watched)
+	row := status(1785951264000, "worker:feat/x#s1-1", "blocked", "need input", "")
+	if want := want(t, 1785951264000, stamped(row, len(row)+1)); got != want {
+		t.Errorf("relay = %s, want %s", got, want)
+	}
+	if strings.Contains(watched, `"offset"`) {
+		t.Errorf("watch events carry offset: %s", watched)
+	}
+}
+
+func TestRelayStampsEachRowWithItsLineEnd(t *testing.T) {
+	p := fixture(t)
+	rows := []string{
+		status(1785951264000, "worker:feat/x#s1-1", "blocked", "one", ""),
+		overseerRow(1785951265000, "overseer:evil"),
+		status(1785951266000, "worker:feat/x#s1-1", "done", "", ""),
+	}
+	writeLog(t, p, rows...)
+
+	got, _, _ := relayRun(t, p, RelayRequest{Since: since("0")})
+	var batch struct{ Events []map[string]any }
+	if err := json.Unmarshal([]byte(strings.TrimSpace(got)), &batch); err != nil {
+		t.Fatalf("%v in %q", err, got)
+	}
+	if len(batch.Events) != len(rows) {
+		t.Fatalf("%d events, want %d: %s", len(batch.Events), len(rows), got)
+	}
+	if batch.Events[1]["refused"] == nil {
+		t.Fatalf("overseer row was not refused: %v", batch.Events[1])
+	}
+	end := 0
+	for i, row := range rows {
+		end += len(row) + 1
+		if off, _ := batch.Events[i]["offset"].(float64); int(off) != end {
+			t.Errorf("event %d offset = %v, want %d", i, batch.Events[i]["offset"], end)
+		}
 	}
 }
 
@@ -80,7 +118,8 @@ func TestRelayAdvancesItsCursorInMemory(t *testing.T) {
 	writeLog(t, p, first)
 
 	got, _, _ := relayRun(t, p, RelayRequest{Since: since("0")}, appendRow(t, p, second))
-	if want := want(t, 1785951264000, first) + want(t, 1785951265000, second); got != want {
+	end1 := len(first) + 1
+	if want := want(t, 1785951264000, stamped(first, end1)) + want(t, 1785951265000, stamped(second, end1+len(second)+1)); got != want {
 		t.Errorf("relay = %s, want %s", got, want)
 	}
 }
