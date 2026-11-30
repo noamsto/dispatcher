@@ -162,9 +162,9 @@ func (w *watch) publishPaneState(state, detail, source string) {
 // dead:. A turn that hangs with its engine still resident never reaches dead:
 // through quiet: — only a vanished process does.
 func (w *watch) engineAlive() (bool, error) {
-	cmd := w.p.PaneCmd(w.ctx)
+	pane := w.p.PaneInfo(w.ctx)
 	if err := w.cancelled(); err != nil {
 		return false, err
 	}
-	return cmd != "" && roster.IsEngineCmd(cmd), nil
+	return pane.Cmd != "" && roster.PaneRunsEngine(pane.Cmd, pane.PID, pane.Stamp), nil
 }

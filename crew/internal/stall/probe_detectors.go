@@ -251,14 +251,15 @@ func isShellCmd(cmd string) bool {
 // failed. Once an engine has been seen this never fires again: an engine that
 // exits later is quiet:/dead: territory.
 func (w *watch) d5() error {
-	if w.engineSeen || w.suppressed || w.cfg.roleMode {
+	if w.engineSeen || w.suppressed || w.cfg.roleMode || w.cfg.sup {
 		return nil
 	}
-	pcmd := w.p.PaneCmd(w.ctx)
+	pane := w.p.PaneInfo(w.ctx)
+	pcmd := pane.Cmd
 	if err := w.cancelled(); err != nil {
 		return err
 	}
-	if pcmd != "" && roster.IsEngineCmd(pcmd) {
+	if pcmd != "" && roster.PaneRunsEngine(pcmd, pane.PID, pane.Stamp) {
 		w.engineSeen = true
 		if w.pd.d5At != 0 {
 			if err := w.postClear("stalled: launch-not-started"); err != nil {
@@ -293,11 +294,12 @@ func (w *watch) roleEOL() error {
 	if !w.cfg.roleMode {
 		return nil
 	}
-	pcmd := w.p.PaneCmd(w.ctx)
+	pane := w.p.PaneInfo(w.ctx)
+	pcmd := pane.Cmd
 	if err := w.cancelled(); err != nil {
 		return err
 	}
-	if pcmd != "" && roster.IsEngineCmd(pcmd) {
+	if pcmd != "" && roster.PaneRunsEngine(pcmd, pane.PID, pane.Stamp) {
 		w.engineSeen = true
 	} else if w.engineSeen && isShellCmd(pcmd) {
 		return exitCode(0)
@@ -405,6 +407,9 @@ func (w *watch) unreadOldest() (int64, string, bool) {
 // autoNudge is D6's nudge half; true skips this tick's verdict.
 func (w *watch) autoNudge() (bool, error) {
 	pd := &w.pd
+	if w.cfg.sup {
+		return false, nil
+	}
 	typing := false
 	switch w.bus.state {
 	case "", "working":

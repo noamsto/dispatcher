@@ -801,6 +801,7 @@ type stallWatchCmd struct {
 	BudgetRefresh *string `name:"budget-refresh"`
 	NoBudget      bool    `name:"no-budget"`
 	NoNudge       bool    `name:"no-nudge"`
+	Sup           bool    `name:"sup"`
 }
 
 type adoptCmd struct {

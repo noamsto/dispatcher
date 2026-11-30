@@ -551,7 +551,7 @@ func stallRequest(p crewArgs) stall.Request {
 		Release: c.Release, BudgetRefresh: c.BudgetRefresh, Stall: c.Stall, Window: c.Window,
 		Idle: c.Idle, Dead: c.Dead, MaxLife: c.MaxLife, Load: c.Load, BgWait: c.BgWait,
 		Launch: c.Launch, Unread: c.Unread, RunawayHits: c.RunawayHits, RunawayTokens: c.RunawayTokens,
-		NoBudget: c.NoBudget, NoNudge: c.NoNudge,
+		NoBudget: c.NoBudget, NoNudge: c.NoNudge, Sup: c.Sup,
 	}
 }
 

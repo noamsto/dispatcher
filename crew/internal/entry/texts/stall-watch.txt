@@ -2,7 +2,7 @@ usage: crew stall-watch <worker-id|branch|role:branch:role> --pane <id> [--engin
                         [--grace S] [--stall S] [--window S] [--interval S] [--idle S]
                         [--dead S] [--max-life S] [--load S] [--release S] [--bg-wait S]
                         [--launch S] [--unread S] [--runaway-hits N] [--runaway-tokens N]
-                        [--no-budget] [--budget-refresh S] [--no-nudge]
+                        [--no-budget] [--budget-refresh S] [--no-nudge] [--sup]
 
 Lifetime-scoped liveness watchdog: the bus reflects only what a worker posts, so
 one parked on a prompt looks exactly like one that is working.
@@ -30,6 +30,8 @@ one parked on a prompt looks exactly like one that is working.
   --no-budget       Turn off the quota-window detector (dispatch's --ignore-budget)
   --budget-refresh  Refresh the engine budget cache every S (default 900)
   --no-nudge        Do not auto-nudge a lead past an overdue directive or role verdict
+  --sup             Headless worker: judge liveness from its supervisor (process and
+                    journal), not the pane; the frame detectors and auto-nudge are off
 
 Every detector posts a recoverable blocked state; only quiet: and turn-stall:
 escalate, and only after the second --dead evidence check.

@@ -97,6 +97,21 @@ func TestFlagsParse(t *testing.T) {
 	}
 }
 
+func TestSupFlag(t *testing.T) {
+	req := Request{Target: "feat/x", Pane: ptr("%2"), Sup: true}
+	c, err := parseArgs(req, func() string { return "c1" })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !c.sup {
+		t.Errorf("--sup not set: %+v", c)
+	}
+	req.Sup = false
+	if c, _ = parseArgs(req, func() string { return "c1" }); c.sup {
+		t.Errorf("sup set without --sup: %+v", c)
+	}
+}
+
 func TestIdentity(t *testing.T) {
 	cases := []struct {
 		arg                          string

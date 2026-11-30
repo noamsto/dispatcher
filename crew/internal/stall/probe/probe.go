@@ -261,32 +261,50 @@ func (p Probes) SampleColored(ctx context.Context) string {
 	return text
 }
 
-// PaneCmd is the pane's effective command. tmux-remux restores a pane as
-// `<shell> -c <cmd>`; a non-interactive shell has no job control, so the engine
-// stays in the shell's process group and #{pane_current_command} names the
-// shell. For a shell pane the engine is looked up among its descendants.
-func (p Probes) PaneCmd(ctx context.Context) string {
+// Pane is what the watch reads of its pane to tell whether an engine runs in
+// it: the effective command, the pane's pid and its @crew_sup stamp.
+type Pane struct {
+	Cmd   string
+	PID   int
+	Stamp string
+}
+
+// PaneCmd is the pane's effective command; see PaneInfo.
+func (p Probes) PaneCmd(ctx context.Context) string { return p.PaneInfo(ctx).Cmd }
+
+// PaneInfo is the pane's effective command with its pid and @crew_sup stamp.
+// tmux-remux restores a pane as `<shell> -c <cmd>`; a non-interactive shell has
+// no job control, so the engine stays in the shell's process group and
+// #{pane_current_command} names the shell. For a shell pane the engine is
+// looked up among its descendants.
+func (p Probes) PaneInfo(ctx context.Context) Pane {
 	if c := p.Getenv("CREW_STALL_PROC_CMD"); c != "" {
 		text, _ := runSeam(ctx, c)
-		return text
+		return Pane{Cmd: text}
 	}
-	rows := tmux.Output(ctx, p.Tmux, "list-panes", "-a", "-F", "#{pane_id}\t#{pane_current_command}\t#{pane_pid}")
+	rows := tmux.Output(ctx, p.Tmux, "list-panes", "-a", "-F", "#{pane_id}\t#{pane_current_command}\t#{pane_pid}\t#{@crew_sup}")
 	for row := range strings.SplitSeq(rows, "\n") {
-		id, rest, _ := strings.Cut(row, "\t")
-		if id != p.Pane {
+		f := strings.SplitN(row, "\t", 4)
+		if f[0] != p.Pane {
 			continue
 		}
-		cmd, pidText, _ := strings.Cut(rest, "\t")
-		pid, err := strconv.Atoi(pidText)
-		if !proc.IsShell(cmd) || err != nil || pid <= 1 || p.Procs == nil {
-			return cmd
+		for len(f) < 4 {
+			f = append(f, "")
+		}
+		pid, err := strconv.Atoi(f[2])
+		if err != nil {
+			pid = 0
+		}
+		pane := Pane{Cmd: f[1], PID: pid, Stamp: f[3]}
+		if !proc.IsShell(pane.Cmd) || pid <= 1 || p.Procs == nil {
+			return pane
 		}
 		if engine := engineBelow(p.Procs(ctx), pid); engine != "" {
-			return engine
+			pane.Cmd = engine
 		}
-		return cmd
+		return pane
 	}
-	return ""
+	return Pane{}
 }
 
 const (

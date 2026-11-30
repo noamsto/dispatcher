@@ -70,9 +70,11 @@ func (w *watch) finishedRelease() error {
 			prevChange = t
 		}
 		if t-w.bus.ts/1000 >= w.cfg.release {
-			if w.cfg.engine == "claude" || w.cfg.engine == "pi" {
+			if w.cfg.sup || w.cfg.engine == "claude" || w.cfg.engine == "pi" {
 				idle := false
-				if w.cfg.engine == "pi" {
+				if w.cfg.sup {
+					idle = w.supIdle()
+				} else if w.cfg.engine == "pi" {
 					_, idle = frame.PiIdleReason(plain)
 				} else {
 					colored := w.p.SampleColored(w.ctx)

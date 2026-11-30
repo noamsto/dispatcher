@@ -89,6 +89,9 @@ var (
 
 // frameDetect runs D1, D2, D1b, D7, D3, D0 and D9 on this tick's frame.
 func (w *watch) frameDetect() error {
+	if w.cfg.sup {
+		return nil
+	}
 	for _, d := range []func() error{w.d1, w.d2, w.d1b, w.d7, w.d3, w.d0, w.d9} {
 		if err := d(); err != nil {
 			return err

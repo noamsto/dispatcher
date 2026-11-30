@@ -46,6 +46,7 @@ type Options struct {
 	BudgetFile string        // ${XDG_DATA_HOME:-$HOME/.local/share}/crew/engine-budget.json
 	PID        int           // lock owner ($$)
 	Sender     sender.Probes // the sender check's reads; zero checks nothing
+	Sup        SupProbes     // --sup's supervisor reads
 }
 
 // exitCode ends the watch with that status: every `exit` in the arm is one.
@@ -77,6 +78,7 @@ type watch struct {
 
 	fd frameDet
 	pd probeDet
+	sc supState
 }
 
 // Run is the arm: it returns the status the arm exited with.
@@ -118,6 +120,7 @@ func Run(ctx context.Context, req Request, paths bus.Paths, stderr io.Writer, o 
 			}, mode)
 		}
 	}
+	w.o.Sup = w.o.Sup.withDefaults(cfg.crew, cfg.fromID)
 	w.cfg.budgetOn = w.decideBudget(ctx)
 	// A non-claude role watch has only D8 and its end-of-life exit live; with
 	// D8 off nothing is left, and the pane's @crew_state belongs to dispatch's
@@ -228,7 +231,7 @@ func (w *watch) run() error {
 		w.quietFor = w.now - w.lastChange
 		w.bgwait = w.cfg.sigBgwait && w.quietFor < w.cfg.bgWait && frame.IsBgWait(text)
 
-		for _, step := range []func() error{w.probePre, w.frameDetect, w.d6, w.escalate} {
+		for _, step := range []func() error{w.probePre, w.supCheck, w.frameDetect, w.d6, w.escalate} {
 			if err := step(); err != nil {
 				return err
 			}
