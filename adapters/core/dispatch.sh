@@ -4978,6 +4978,27 @@ if [ -n "$gh_issue$linear_id" ] && { [ -z "$gh_issue" ] || [ -z "$linear_id" ]; 
   _bundle_carry "${gh_issue:-$linear_id}"
 fi
 
+# _gh_pr_view <flag label> <pr> <json fields> — `gh pr view` for --pr/--base.
+# On failure prints a rate limit with its reset time, or gh's own stderr and the
+# could-not-resolve line, to stderr and returns 1. The EXIT trap is set later,
+# so the stderr capture is removed inline.
+_gh_pr_view() {
+  local label=$1 prn=$2 fields=$3 err rc=0
+  err=$(mktemp)
+  gh pr view "$prn" --json "$fields" 2>"$err" || rc=$?
+  if [ "$rc" -ne 0 ]; then
+    local msg
+    if msg=$(crew gh-rate-limit <"$err" 2>/dev/null); then
+      echo "dispatch: $label: $msg" >&2
+    else
+      cat "$err" >&2
+      echo "dispatch: $label: could not resolve PR $prn" >&2
+    fi
+  fi
+  rm -f "$err"
+  [ "$rc" -eq 0 ]
+}
+
 # A numeric --base is a PR to stack on: resolved to its head branch before the
 # claim gate and mint mode's `gh issue create`, so a refused PR (merged, closed,
 # fork head) never strands a `dispatched` label or mints an orphan issue.
@@ -4987,10 +5008,7 @@ if [ -n "$base_flag" ] && [[ $base_flag =~ ^[0-9]+$ ]]; then
     echo "dispatch: --base PR number must be a positive integer" >&2
     exit 1
   }
-  base_pr_json=$(gh pr view "$base_flag" --json headRefName,state,isCrossRepository) || {
-    echo "dispatch: --base $base_flag: could not resolve PR $base_flag" >&2
-    exit 1
-  }
+  base_pr_json=$(_gh_pr_view "--base $base_flag" "$base_flag" headRefName,state,isCrossRepository) || exit 1
   base_pr_head=$(printf '%s' "$base_pr_json" | jq -r '.headRefName // empty')
   base_pr_state=$(printf '%s' "$base_pr_json" | jq -r .state)
   base_pr_cross=$(printf '%s' "$base_pr_json" | jq -r .isCrossRepository)
@@ -5208,10 +5226,7 @@ wt_post_switch='post-switch.tmux=""'
 # --pr resolves the head ref; the switch itself happens after the gate below, so
 # a refusal costs no worktree and no window.
 if [ -n "$pr_number" ]; then
-  pr_json=$(gh pr view "$pr_number" --json headRefName,headRefOid,baseRefName,isCrossRepository,state,mergeCommit,body) || {
-    echo "dispatch: --pr $pr_number: could not resolve PR $pr_number" >&2
-    exit 1
-  }
+  pr_json=$(_gh_pr_view "--pr $pr_number" "$pr_number" headRefName,headRefOid,baseRefName,isCrossRepository,state,mergeCommit,body) || exit 1
   pr_body=$(printf '%s' "$pr_json" | jq -r '.body // empty')
   pr_state=$(printf '%s' "$pr_json" | jq -r .state)
   [ "$pr_state" = OPEN ] || {

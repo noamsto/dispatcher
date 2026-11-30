@@ -632,3 +632,61 @@ func TestMergeableWait(t *testing.T) {
 		})
 	}
 }
+
+func TestRateLimitRefusal(t *testing.T) {
+	const resetCall = "api rate_limit --jq [.resources[] | select(.remaining == 0) | .reset] | max // empty"
+	limited := &gh.RunError{Err: errors.New("exit status 1"), Stderr: "gh: API rate limit exceeded for user ID 1."}
+	tests := []struct {
+		name  string
+		limit string // the call that is rate limited
+		reset string // the answer to the reset lookup; empty fails it
+		want  []string
+	}{
+		{"pr view", viewIn, "1795000000", []string{"GitHub rate limit hit; resets at 2026-11-18T11:06:40Z (in ", "; wait until then before retrying"}},
+		{"pr view, reset unknown", viewIn, "", []string{"GitHub rate limit hit; reset time unknown; wait until then before retrying"}},
+		{"base check runs", runsIn, "1795000000", []string{"resets at 2026-11-18T11:06:40Z (in ", "; wait until then before retrying"}},
+		{"base job lookup", jobIn("5"), "1795000000", []string{"resets at 2026-11-18T11:06:40Z (in ", "; wait until then before retrying"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			paths := bus.Paths{Common: dir, Dir: dir, Log: filepath.Join(dir, "events.jsonl")}
+			if err := os.WriteFile(paths.Log, []byte(okRow+"\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			g := &ghtest.Fake{Func: func(args []string) (string, error) {
+				switch k := strings.Join(args, " "); k {
+				case tt.limit:
+					return "", limited
+				case resetCall:
+					if tt.reset == "" {
+						return "", errors.New("exit status 1")
+					}
+					return tt.reset, nil
+				case viewIn:
+					return view("OPEN", "false", "MERGEABLE", okRoll), nil
+				case runsIn:
+					return runFailed + "5", nil
+				}
+				return "", fmt.Errorf("no answer for %v", args)
+			}}
+			git := &gittest.Fake{Func: func(string, []string) (string, error) { return "", nil }}
+			var stdout, stderr bytes.Buffer
+			code := merge.Run(context.Background(), merge.Request{PR: "7"}, paths, &stdout, &stderr, merge.Options{GH: g, Git: git, Dir: dir, Reply: reply.Options{Clock: clock.FromEnv()}})
+			if code != 1 {
+				t.Errorf("code = %d, want 1", code)
+			}
+			for _, w := range tt.want {
+				if !strings.Contains(stderr.String(), w) {
+					t.Errorf("stderr = %q, want it to contain %q", stderr.String(), w)
+				}
+			}
+			if strings.Contains(stderr.String(), "failed") || strings.Contains(stderr.String(), "could not read") || strings.Contains(stderr.String(), "is red") {
+				t.Errorf("stderr = %q, want the rate limit named instead of the bare failure", stderr.String())
+			}
+			if slices.Contains(g.Calls(), mergeG) {
+				t.Error("merged despite the refusal")
+			}
+		})
+	}
+}

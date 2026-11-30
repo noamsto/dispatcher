@@ -1,0 +1,15 @@
+direction: right
+merge: crew merge\n(merge.go readPR, base check-runs, neverStarted)
+dispatch: dispatch --pr/--base\n(_gh_pr_view)
+client: gh.Exec.Run\nkeeps stderr in *RunError {style.stroke: green}
+cls: gh.RateLimited + ResetOf\n(ratelimit.go) {style.stroke: green}
+sub: crew gh-rate-limit\n(stdin → message) {style.stroke: green}
+gh: gh CLI / forged
+merge -> client
+client -> gh
+client -> cls: stderr
+cls -> merge: "rate limit, resets at <UTC> (in Ns)" {style.stroke: green}
+dispatch -> gh
+dispatch -> sub: gh stderr
+sub -> cls
+cls -> gh: "api rate_limit (5s bound)"

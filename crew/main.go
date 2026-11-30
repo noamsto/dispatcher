@@ -199,7 +199,7 @@ func routeHelp(sub string, args []string, stdout, stderr io.Writer) (int, bool) 
 var subcommands = []string{
 	"id", "new", "engine-cmd", "occupants",
 	"where", "identity", "resolve-target", "crews", "register", "deregister", "init", "log", "sessions", "inbox",
-	"roster", "report", "retro", "rate", "fleet", "stack", "roster-render", "pi-agent-dir",
+	"roster", "report", "retro", "rate", "fleet", "stack", "roster-render", "pi-agent-dir", "gh-rate-limit",
 	"adopt", "index", "await", "dash", "git-baseline", "merge",
 	"git-guard", "help", "hold", "msg", "nudge", "queue", "policy",
 	"pr-watch", "reap", "reap-autosweep", "cleanup",
@@ -214,7 +214,7 @@ var typedSubcommands = map[string]bool{
 	"where": true, "identity": true, "resolve-target": true, "crews": true, "register": true,
 	"deregister": true, "init": true, "log": true, "sessions": true, "inbox": true,
 	"roster": true, "report": true, "retro": true, "rate": true, "fleet": true,
-	"stack": true, "roster-render": true, "pi-agent-dir": true,
+	"stack": true, "roster-render": true, "pi-agent-dir": true, "gh-rate-limit": true,
 	"status": true, "msg": true, "reply": true, "hold": true, "queue": true, "policy": true,
 	"nudge": true, "await": true, "watch": true, "relay": true, "stream": true,
 	"git-guard": true, "git-baseline": true, "reap": true, "reap-autosweep": true, "cleanup": true,
@@ -270,6 +270,7 @@ type root struct {
 	Stack        stackCmd        `cmd:"" name:"stack" help:"Cut points and rebase plans of a stack."`
 	RosterRender rosterRenderCmd `cmd:"" name:"roster-render" help:"The per-crew diagram daemon."`
 	PiAgentDir   argvCmd         `cmd:"" name:"pi-agent-dir" help:"The pi agent dir."`
+	GHRateLimit  argvCmd         `cmd:"" name:"gh-rate-limit" help:"Name a GitHub rate limit in gh's stderr." hidden:""`
 
 	Status statusCmd `cmd:"" name:"status" help:"Post a worker's state."`
 	Msg    argvCmd   `cmd:"" name:"msg" help:"Post a message."`
@@ -923,6 +924,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, e env) in
 		return entry.RunDash(args, stderr, entry.DefaultDashOptions())
 	case "pi-agent-dir":
 		return piagentdir.Run(stdout, stderr, piagentdir.DefaultOptions())
+	case "gh-rate-limit":
+		return runGHRateLimit(ctx, e.stdin, stdout, stderr)
 	}
 
 	cwd, err := e.getwd()

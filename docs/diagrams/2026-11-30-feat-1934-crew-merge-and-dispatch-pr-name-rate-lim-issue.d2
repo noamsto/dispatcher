@@ -1,0 +1,14 @@
+direction: right
+merge: crew merge\n(merge.go readPR)
+dispatch: dispatch --pr/--base\n(dispatch.sh gh pr view)
+client: gh.Exec.Run\n(gh.go; stderr dropped)
+forged: forged pr view\n--max-age 0
+gh: gh CLI
+limit: GitHub rate limit
+merge -> client: pr view
+client -> forged
+forged -> gh
+dispatch -> gh: pr view
+gh -> limit: 403/429 "API rate limit exceeded"
+limit -> merge: "gh pr view failed: exit status 1" {style.stroke: red}
+limit -> dispatch: "could not resolve PR" {style.stroke: red}

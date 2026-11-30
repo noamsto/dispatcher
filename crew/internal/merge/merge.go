@@ -205,6 +205,9 @@ func Run(ctx context.Context, req Request, paths bus.Paths, stdout, stderr io.Wr
 	out, err := o.GH.Run(ctx, "api", "--paginate", "repos/{owner}/{repo}/commits/"+p.BaseRefName+"/check-runs?per_page=100",
 		"--jq", `.check_runs[] | [.name, .status, .conclusion, .details_url] | @tsv`)
 	if err != nil {
+		if code, limited := refuseRateLimit(ctx, err, o, refuse); limited {
+			return code
+		}
 		return refuse("could not read %s's check runs: %v", p.BaseRefName, err)
 	}
 	var ignored int
@@ -221,9 +224,15 @@ func Run(ctx context.Context, req Request, paths bus.Paths, stdout, stderr io.Wr
 		}
 		// Only `failure` is classified: a workflow file that fails to start never
 		// gets a runner either, and that base really is broken.
-		if strings.EqualFold(f[2], "failure") && neverStarted(ctx, o.GH, f[3]) {
-			ignored++
-			continue
+		if strings.EqualFold(f[2], "failure") {
+			never, err := neverStarted(ctx, o.GH, f[3])
+			if code, limited := refuseRateLimit(ctx, err, o, refuse); limited {
+				return code
+			}
+			if never {
+				ignored++
+				continue
+			}
 		}
 		return refuse("base %s is red (%s: %s); fix the base before merging", p.BaseRefName, f[0], f[2])
 	}
@@ -302,6 +311,9 @@ func viewPR(ctx context.Context, number string, wait bool, o Options, refuse fun
 func readPR(ctx context.Context, number string, o Options, refuse func(string, ...any) int) (pr, int) {
 	out, err := o.GH.Run(ctx, "pr", "view", number, "--json", "state,isDraft,mergeable,headRefOid,baseRefName,url,statusCheckRollup")
 	if err != nil {
+		if code, limited := refuseRateLimit(ctx, err, o, refuse); limited {
+			return pr{}, code
+		}
 		return pr{}, refuse("gh pr view failed: %v", err)
 	}
 	var p pr
@@ -309,6 +321,17 @@ func readPR(ctx context.Context, number string, o Options, refuse func(string, .
 		return pr{}, refuse("unreadable gh pr view output: %v", err)
 	}
 	return p, 0
+}
+
+// refuseRateLimit refuses naming the rate limit when err is one; limited is
+// false for any other failure.
+func refuseRateLimit(ctx context.Context, err error, o Options, refuse func(string, ...any) int) (code int, limited bool) {
+	var re *gh.RunError
+	if !errors.As(err, &re) || !gh.RateLimited(re.Stderr) {
+		return 0, false
+	}
+	reset, known := gh.ResetOf(ctx, o.GH)
+	return refuse("%s; wait until then before retrying", gh.RateLimitMessage(reset, known, time.Now())), true
 }
 
 // loadPolicy reads the named policy through the injected loader, so a missing
@@ -327,20 +350,21 @@ func loadPolicy(name string, o Options) (policy.Record, error) {
 // neverStarted reports whether the Actions job behind a failed base check run
 // never reached a runner, which makes its failure no evidence about the base.
 // A check run that is not an Actions job, and any lookup that is not a clean
-// answer, counts as started: the base is cleared only on a real answer.
-func neverStarted(ctx context.Context, c gh.Client, detailsURL string) bool {
+// answer, counts as started: the base is cleared only on a real answer. The
+// lookup's error is returned so a rate limit can be told from the rest.
+func neverStarted(ctx context.Context, c gh.Client, detailsURL string) (bool, error) {
 	id := actionsJobID(detailsURL)
 	if id == "" {
-		return false
+		return false, nil
 	}
 	out, err := c.Run(ctx, "api", "repos/{owner}/{repo}/actions/jobs/"+id,
 		"--jq", `[.runner_name, (.steps | length)] | @tsv`)
 	if err != nil {
-		return false
+		return false, err
 	}
 	// jq's @tsv leaves an empty first field for a null or empty runner_name.
 	f := strings.Split(strings.TrimRight(out, "\n"), "\t")
-	return len(f) == 2 && f[0] == "" && f[1] == "0"
+	return len(f) == 2 && f[0] == "" && f[1] == "0", nil
 }
 
 // actionsJobID is the Actions job a check run belongs to, from its details_url
