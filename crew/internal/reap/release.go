@@ -245,9 +245,10 @@ func releaseGap() time.Duration {
 // finished worker's windows is not provably idle. Every pane is sampled twice,
 // one gap apart: claude and pi panes must pass their idle check on both with identical
 // text; other engines have no idle signature, so they need an unchanged frame
-// and no prompt. An unreadable pane keeps.
+// and no prompt; a headless supervisor's status must say idle on both. An
+// unreadable pane keeps.
 func framesBusy(ctx context.Context, p Probes, occ []Occupant) (string, bool) {
-	var panes, cmds, plain, colored []string
+	var panes, cmds, stamps, plain, colored []string
 	for _, o := range occ {
 		for _, pc := range o.Panes {
 			if pc.Pane == "" {
@@ -255,6 +256,15 @@ func framesBusy(ctx context.Context, p Probes, occ []Occupant) (string, bool) {
 			}
 			panes = append(panes, pc.Pane)
 			cmds = append(cmds, pc.Command)
+			stamps = append(stamps, pc.Stamp)
+			if pc.Stamp != "" {
+				if why, idle := p.supIdle(ctx, pc.Stamp); !idle {
+					return pc.Pane + " is not idle (" + why + ")", true
+				}
+				plain = append(plain, "")
+				colored = append(colored, "")
+				continue
+			}
 			text := capture(ctx, p, pc.Pane, false)
 			plain = append(plain, text)
 			colored = append(colored, capture(ctx, p, pc.Pane, true))
@@ -268,6 +278,12 @@ func framesBusy(ctx context.Context, p Probes, occ []Occupant) (string, bool) {
 	}
 	p.Sleep(releaseGap())
 	for i, pane := range panes {
+		if stamps[i] != "" {
+			if why, idle := p.supIdle(ctx, stamps[i]); !idle {
+				return pane + " is not idle (" + why + ")", true
+			}
+			continue
+		}
 		engine := strings.TrimSuffix(strings.TrimPrefix(cmds[i], "."), "-wrapped")
 		if capture(ctx, p, pane, false) != plain[i] {
 			return pane + " is still changing", true

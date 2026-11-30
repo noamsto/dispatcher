@@ -245,36 +245,52 @@ func (r *run) isAncestor(ctx context.Context, branch, head string) int {
 	return shellStatus(cmd.Run())
 }
 
-// enginePane is one `live` row running an engine in the candidate's worktree.
-type enginePane struct{ win, pane, cmd string }
+// livePanesFormat is the `list-panes -a` row every r.live writer reads. The pane
+// pid and @crew_sup stamp tell a headless supervisor's `crew` pane from a shell.
+const livePanesFormat = "#{window_id}\t#{pane_id}\t#{pane_current_command}\t#{pane_current_path}\t#{pane_pid}\t#{@crew_sup}"
 
-// idleSample is a provably idle claude or pi pane's window, pane and first capture.
+// enginePane is one `live` row running an engine in the candidate's worktree.
+// stamp is set only for a headless supervisor's pane (see supStamp).
+type enginePane struct{ win, pane, cmd, stamp string }
+
+// idleSample is a provably idle engine pane's window, pane and first capture;
+// a headless pane carries its stamp instead of a capture.
 type idleSample struct {
-	win, pane, engine, frame string
-	terminal                 bool
+	win, pane, engine, frame, stamp string
+	terminal                        bool
 }
 
 // enginePanes is the live panes running an engine at exactly wt.
 func (r *run) enginePanes(wt string) []enginePane {
 	var out []enginePane
 	for line := range strings.SplitSeq(r.live, "\n") {
-		f := fields(line, 4)
-		if f[0] == "" || !paneIsEngineAt(f[2]+" "+f[3], wt) {
+		f := fields(line, 6)
+		if f[0] == "" || !paneIsEngineAt(f[2], f[4], f[5], f[3], wt) {
 			continue
 		}
-		out = append(out, enginePane{f[0], f[1], f[2]})
+		out = append(out, enginePane{f[0], f[1], f[2], supStamp(f[2], f[5])})
 	}
 	return out
 }
 
-// paneIsEngineAt is `_pane_is_engine_at`: the path after the row's first space
-// must equal wt exactly; the command before it must be an engine.
-func paneIsEngineAt(row, wt string) bool {
-	cmd, path, found := strings.Cut(row, " ")
-	if !found {
-		path = row
+// paneIsEngineAt is `_pane_is_engine_at`: the pane's path must equal wt
+// exactly, and the pane must run an engine (roster.PaneRunsEngine).
+func paneIsEngineAt(cmd, pid, stamp, path, wt string) bool {
+	if path != wt {
+		return false
 	}
-	return path == wt && roster.IsEngineCmd(cmd)
+	n, _ := strconv.Atoi(pid) // 0 never names a supervisor's parent
+	return roster.PaneRunsEngine(cmd, n, stamp)
+}
+
+// supStamp is the @crew_sup stamp of a pane roster.PaneRunsEngine admitted, when
+// that pane is a headless supervisor's: its command is no engine, so only a
+// live stamp admitted it.
+func supStamp(cmd, stamp string) string {
+	if roster.IsEngineCmd(cmd) {
+		return ""
+	}
+	return stamp
 }
 
 // fields splits a tmux row on tabs into exactly n cells by position.
@@ -288,9 +304,9 @@ func fields(line string, n int) []string {
 
 // idleEngines is the engine-pane keep ladder: a branch with an engine in its
 // tree is reclaimed only when it is done (or pr_open) with nothing posted since,
-// and every engine pane is a claude or pi pane provably idle on its first sample. The
-// idle samples come back for the re-check before the kill; false has noted why
-// the branch is kept.
+// and every engine pane is a claude or pi pane provably idle on its first sample,
+// or a headless supervisor whose status says idle. The idle samples come back
+// for the re-check before the kill; false has noted why the branch is kept.
 func (r *run) idleEngines(ctx context.Context, c *candidate) ([]idleSample, bool) {
 	panes := r.enginePanes(c.wtpath)
 	if len(panes) == 0 {
@@ -309,6 +325,14 @@ func (r *run) idleEngines(ctx context.Context, c *candidate) ([]idleSample, bool
 	if keep == "" {
 		for _, p := range panes {
 			engine := strings.TrimSuffix(strings.TrimPrefix(p.cmd, "."), "-wrapped")
+			if p.stamp != "" {
+				if why, ok := r.p.supIdle(ctx, p.stamp); !ok {
+					keep = why
+					break
+				}
+				idle = append(idle, idleSample{win: p.win, pane: p.pane, engine: engine, stamp: p.stamp, terminal: terminal})
+				continue
+			}
 			if engine != "claude" && engine != "pi" {
 				keep = p.cmd + " has no idle signature"
 				break
@@ -325,7 +349,7 @@ func (r *run) idleEngines(ctx context.Context, c *candidate) ([]idleSample, bool
 			if engine == "claude" && terminal && r.markerless(ctx, p.pane, plain) {
 				markerless = true
 			}
-			idle = append(idle, idleSample{p.win, p.pane, engine, plain, terminal})
+			idle = append(idle, idleSample{win: p.win, pane: p.pane, engine: engine, frame: plain, terminal: terminal})
 		}
 	}
 	if keep == "" && markerless {
@@ -534,8 +558,8 @@ func splitMark(line string) (mark, rest string) {
 
 // killIdle kills the idle-engine windows, role panes with them. The first
 // sample is seconds stale by now (gh, git status): a pane that changed at all,
-// or a branch that posted since, keeps everything. False has noted why the
-// branch is kept.
+// a headless supervisor no longer idle, or a branch that posted since, keeps
+// everything. False has noted why the branch is kept.
 func (r *run) killIdle(ctx context.Context, c *candidate, idle []idleSample) bool {
 	if !r.guardOK(gitguard.Check(r.paths.Common, c.admin, r.stderr)) ||
 		!r.guardOK(gitguard.CheckCwd(r.paths.Common, r.trusted, r.stderr)) {
@@ -544,6 +568,13 @@ func (r *run) killIdle(ctx context.Context, c *candidate, idle []idleSample) boo
 	}
 	resample := ""
 	for _, s := range idle {
+		if s.stamp != "" {
+			if why, ok := r.p.supIdle(ctx, s.stamp); !ok {
+				resample = why
+				break
+			}
+			continue
+		}
 		plain := r.p.tmuxOut(ctx, "capture-pane", "-p", "-t", s.pane)
 		if _, ok := r.paneIdle(ctx, s.engine, s.pane, plain, s.terminal); plain != s.frame || !ok {
 			resample = "pane changed between samples"

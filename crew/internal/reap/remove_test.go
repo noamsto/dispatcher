@@ -20,7 +20,7 @@ import (
 	"github.com/noamsto/dispatcher/crew/internal/wtgit"
 )
 
-const panesKey = "list-panes -a -F #{window_id}\t#{pane_id}\t#{pane_current_command}\t#{pane_current_path}"
+const panesKey = "list-panes -a -F #{window_id}\t#{pane_id}\t#{pane_current_command}\t#{pane_current_path}\t#{pane_pid}\t#{@crew_sup}"
 
 func gitOut(t *testing.T, dir string, args ...string) string {
 	t.Helper()

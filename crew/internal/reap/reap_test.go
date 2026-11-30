@@ -22,6 +22,7 @@ import (
 	"github.com/noamsto/dispatcher/crew/internal/gitguard"
 	"github.com/noamsto/dispatcher/crew/internal/lock"
 	"github.com/noamsto/dispatcher/crew/internal/proc/proctest"
+	"github.com/noamsto/dispatcher/crew/internal/supctl"
 	"github.com/noamsto/dispatcher/crew/internal/tmux/tmuxtest"
 	"github.com/noamsto/dispatcher/crew/internal/wtgit"
 )
@@ -55,6 +56,9 @@ type fx struct {
 	sleeps         int
 	rateCwd        []string
 	stdout, stderr bytes.Buffer
+
+	// supStatus, when set, answers the headless status probe.
+	supStatus func(ctx context.Context, stamp string) (supctl.Reply, error)
 }
 
 func newFx(t *testing.T) *fx {
@@ -181,7 +185,8 @@ func (f *fx) opts() Options {
 				f.appended = append(f.appended, line)
 				return nil
 			},
-			Getenv: func(k string) string { return f.env[k] },
+			Getenv:    func(k string) string { return f.env[k] },
+			supStatus: f.supStatus,
 		},
 		PID:  os.Getpid(),
 		Self: "/nonexistent/crew-go",
@@ -507,7 +512,7 @@ func TestOrphanWindowSelfWindowKept(t *testing.T) {
 func TestOrphanWindowBusyPaneKept(t *testing.T) {
 	f := newFx(t)
 	f.mergedOrphan()
-	f.tmux["list-panes -a -F #{window_id}\t#{pane_id}\t#{pane_current_command}"] = "@9\t%2\tclaude"
+	f.tmux["list-panes -a -F #{window_id}\t#{pane_id}\t#{pane_current_command}\t#{pane_pid}\t#{@crew_sup}"] = "@9\t%2\tclaude"
 	f.tmux["capture-pane -p -t %2"] = "✢ Thinking… (3s)"
 	f.tmux["capture-pane -e -p -t %2"] = "✢ Thinking… (3s)"
 	if rc := f.reap(f.main, Request{}); rc != 0 {
@@ -515,7 +520,7 @@ func TestOrphanWindowBusyPaneKept(t *testing.T) {
 	}
 	f.wantKept()
 
-	delete(f.tmux, "list-panes -a -F #{window_id}\t#{pane_id}\t#{pane_current_command}")
+	delete(f.tmux, "list-panes -a -F #{window_id}\t#{pane_id}\t#{pane_current_command}\t#{pane_pid}\t#{@crew_sup}")
 	delete(f.tmux, "capture-pane -p -t %2")
 	delete(f.tmux, "capture-pane -e -p -t %2")
 	f.tmux["list-windows -a -F #{window_id}\t#{window_active}\t#{session_attached}\t#{window_activity}"] =
@@ -660,7 +665,7 @@ func TestIdleEngineWindow(t *testing.T) {
 	f := newFx(t)
 	f.bus(status("done", prURL, 0))
 	f.gh["pr view "+prURL+" --json state --jq .state"] = "MERGED"
-	f.tmux["list-panes -a -F #{window_id}\t#{pane_id}\t#{pane_current_command}\t#{pane_current_path}"] =
+	f.tmux["list-panes -a -F #{window_id}\t#{pane_id}\t#{pane_current_command}\t#{pane_current_path}\t#{pane_pid}\t#{@crew_sup}"] =
 		"@5\t%5\tclaude\t" + f.wt + "\n@5\t%6\t.claude-wrapped\t" + f.wt + "\n@4\t%4\tclaude\t" + f.wt + "x"
 	for _, p := range []string{"%5", "%6"} {
 		f.tmux["capture-pane -p -t "+p] = idle
@@ -702,7 +707,7 @@ func TestIdleCompactedDoneWindow(t *testing.T) {
 	f := newFx(t)
 	f.bus(status("done", prURL, 0))
 	f.gh["pr view "+prURL+" --json state --jq .state"] = "MERGED"
-	f.tmux["list-panes -a -F #{window_id}\t#{pane_id}\t#{pane_current_command}\t#{pane_current_path}"] = "@5\t%5\tclaude\t" + f.wt
+	f.tmux["list-panes -a -F #{window_id}\t#{pane_id}\t#{pane_current_command}\t#{pane_current_path}\t#{pane_pid}\t#{@crew_sup}"] = "@5\t%5\tclaude\t" + f.wt
 
 	idle := frameWith("")
 	f.tmux["capture-pane -p -t %5"] = idle
@@ -750,7 +755,7 @@ func TestIdlePiEngineWindow(t *testing.T) {
 	f := newFx(t)
 	f.bus(status("done", prURL, 0))
 	f.gh["pr view "+prURL+" --json state --jq .state"] = "MERGED"
-	f.tmux["list-panes -a -F #{window_id}\t#{pane_id}\t#{pane_current_command}\t#{pane_current_path}"] = "@5\t%5\tpi\t" + f.wt
+	f.tmux["list-panes -a -F #{window_id}\t#{pane_id}\t#{pane_current_command}\t#{pane_current_path}\t#{pane_pid}\t#{@crew_sup}"] = "@5\t%5\tpi\t" + f.wt
 
 	f.tmux["capture-pane -p -t %5"] = idle
 	f.reap(f.main, Request{DryRun: true})
@@ -777,7 +782,7 @@ func TestIdleEngineKeepReasons(t *testing.T) {
 	f := newFx(t)
 	f.bus(status("done", prURL, 0))
 	f.gh["pr view "+prURL+" --json state --jq .state"] = "MERGED"
-	panes := "list-panes -a -F #{window_id}\t#{pane_id}\t#{pane_current_command}\t#{pane_current_path}"
+	panes := "list-panes -a -F #{window_id}\t#{pane_id}\t#{pane_current_command}\t#{pane_current_path}\t#{pane_pid}\t#{@crew_sup}"
 
 	f.tmux[panes] = "@5\t%5\tcodex\t" + f.wt
 	f.reap(f.main, Request{})
@@ -797,7 +802,7 @@ func TestIdleReleaseWritesRowAndAbortsOnAppendError(t *testing.T) {
 	f.bus(status("done", "", 600))
 	f.ghFail["pr list --head feat/r --state all --json url,state,headRefOid,isCrossRepository"] = true
 	f.tmux["list-windows -a -F #{window_id}\t#{@crew_name}\t#{pane_current_path}"] = "@5\tworker\t" + f.wt
-	f.tmux["list-panes -a -F #{window_id}\t#{pane_id}\t#{pane_current_command}"] = "@5\t%5\tzsh"
+	f.tmux["list-panes -a -F #{window_id}\t#{pane_id}\t#{pane_current_command}\t#{pane_pid}\t#{@crew_sup}"] = "@5\t%5\tzsh"
 	if rc := f.reap(f.main, Request{Quiet: true}); rc != 0 {
 		t.Fatalf("rc=%d stderr=%q", rc, f.stderr.String())
 	}

@@ -29,7 +29,7 @@ func (f *fx) noKill() {
 // stubOccupied makes the rb worktree's window @23 occupied by a pane running cmd.
 func (f *fx) stubOccupied(cmd string) {
 	f.tmux["list-windows -a -F #{window_id}\t#{@crew_name}\t#{pane_current_path}"] = "@23\tsage\t" + f.wt
-	f.tmux["list-panes -a -F #{window_id}\t#{pane_id}\t#{pane_current_command}"] = "@23\t%33\t" + cmd
+	f.tmux["list-panes -a -F #{window_id}\t#{pane_id}\t#{pane_current_command}\t#{pane_pid}\t#{@crew_sup}"] = "@23\t%33\t" + cmd
 }
 
 // wantOccupied guards the release tests below: an empty occupancy would make a

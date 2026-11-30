@@ -24,7 +24,7 @@ const (
 	portAStateKey   = "pr view " + prURL + " --json state --jq .state"
 	portAHeadKey    = "pr view " + prURL + " --json headRefOid --jq .headRefOid"
 	portAWinsKey    = "list-windows -a -F #{window_id}\t#{@crew_name}\t#{pane_current_path}"
-	portAPanes3Key  = "list-panes -a -F #{window_id}\t#{pane_id}\t#{pane_current_command}"
+	portAPanes3Key  = "list-panes -a -F #{window_id}\t#{pane_id}\t#{pane_current_command}\t#{pane_pid}\t#{@crew_sup}"
 )
 
 func (f *fx) portAExists(path string) bool {
