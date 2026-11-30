@@ -28,9 +28,10 @@ super -> bus: "dispatch · crew merge\ncrew reply" {style.animated: true}
 bus -> workers: "events · msgs"
 workers -> bus: "blocked · pr_open" {style.animated: true}
 bus -> super: wakes
-workers -> remotehost: "dispatch --host"
+super -> remotehost: "dispatch --host"
+remotehost -> bus: "relay (streaming lane)"
 det -> bus: reads
 det -> workers: "reap · stall-watch"
-det -> super: "fleet alerts"
+det -> super: "fleet alerts (overseer lane follow)"
 legacy -> bus: "opt-in lane" {style.stroke-dash: 3}
 front -> super: attaches {style.stroke-dash: 5}

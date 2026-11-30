@@ -7,24 +7,28 @@ front end attach to the same core, what it keeps across a restart, how its conte
 repos and hosts, what differs on claude and pi, and how it lands against the headless worker phases. Issue: #1949. The
 owner direction is recorded at `.github:ecosystem/ownership-map.md:1289@14181691` and decided in Q11 at `:1364`.
 
-**Status.** Proposal, not implemented. This document changes nothing outside `docs/`. Every command, flag, file, setting
-and identity it names that does not exist at the pin is a proposal. Proposals: the launcher mode `dispatcher --super`,
-its env marker `CREW_SUPER=<host>` and pane stamp `@crew_role super`; the protocol add-on
-`adapters/core/protocols/SUPER_AGENT.md` with its `SUPER_AGENT.claude.md` and `SUPER_AGENT.pi.md` variants, appended
-after the dispatcher protocol; the settings block `superAgent` with its keys `remoteControl`, `homeHost` and
-`sessionName`; the launcher passing `--remote-control "<sessionName>"` to claude on the first launch and on every
-`--fresh` relaunch; the no-`--roles` dispatch default for the super agent; the Go sender rule that lets a
-`dispatcher:<crew>` session marked `CREW_SUPER=<this host>` pass the federation gate of `crew fleet status` and the
-`crew fleet prio` gate, with its trust-table rows; the convenience flag `crew merge --repo <path>`; the durable standing
-notes file `standing-notes.md` in the crew's store and its verbs `crew notes set <file>` and `crew notes show`; the
-down notifier, a user timer `dispatcher-super-watch`; the pi extension `adapters/pi/extensions/crew-lane/` that runs the
-crew stream in the background and wakes the session; loading the existing `adapters/pi/extensions/subagent/` in the pi
-dispatcher launch; the host process `crew super host` with its control socket `$XDG_RUNTIME_DIR/crew/super/<crew>.sock`
-and verbs `status`, `send`, `interrupt` and `stop`; the launcher flag `dispatcher --super --host-process` that selects
-that host process; the `crew-lane` message `customType` the pi extension sends; the refusal of `CREW_SUPER` together with
-`CREW_OVERSEER`, at launch and in `dispatch`; the SA6 default flip that makes `--super` the documented default entry; the
-verification gates `SV1`-`SV5`; and the phases `SA1`-`SA8`. The phase table also relies on headless proposals that
-this document does not introduce: `crew sup show`, `crew sup respond` and the P1 control surface.
+**Status.** Proposal, not implemented. This document changes nothing outside `docs/`. Every command, flag,
+file, setting and identity it names that does not exist at the pin is a proposal. Proposals: the launcher mode
+`dispatcher --super`, its env marker `CREW_SUPER=<host>` and pane stamp `@crew_role super`; the protocol add-on
+`adapters/core/protocols/SUPER_AGENT.md` with its `SUPER_AGENT.claude.md` and `SUPER_AGENT.pi.md` variants,
+appended after the dispatcher protocol; the settings block `superAgent` with its keys `remoteControl`,
+`homeHost` and `sessionName`; the launcher passing `--remote-control "<sessionName>"` to claude on the first
+launch when `superAgent.remoteControl` is on, and on every `--fresh` relaunch while the Remote Control marker
+`remote-control.on` in the crew dir is set; the super agent's dispatch default of no `--grid`/`--roles` and
+`--no-grid` on deep tasks; the super agent arming `crew fleet stream --overseer --follow` as a second lane; the
+refusal of `$HOME` as the `--super` launch cwd; the Go sender rule that lets a `dispatcher:<crew>` session marked
+`CREW_SUPER=<this host>` pass the federation gate of `crew fleet status` and the `crew fleet prio` gate, with its
+trust-table rows; the convenience flag `crew merge --repo <path>`; the durable standing notes file `standing-notes.md`
+in the crew's store and its verbs `crew notes set <file>` and `crew notes show`; the down notifier, a user timer
+`dispatcher-super-watch`; the pi extension `adapters/pi/extensions/crew-lane/` that runs the crew stream in the
+background and wakes the session; loading the existing `adapters/pi/extensions/subagent/` in the pi dispatcher
+launch; the host process `crew super host` with its control socket `$XDG_RUNTIME_DIR/crew/super/<crew>.sock`
+and verbs `status`, `send`, `interrupt` and `stop`, with its fail-closed peer check on `send`; the launcher
+flag `dispatcher --super --host-process` that selects that host process; the `crew-lane` message `customType`
+the pi extension sends; the refusal of `CREW_SUPER` together with `CREW_OVERSEER`, at launch and in `dispatch`;
+the SA6 default flip that makes `--super` the documented default entry; the verification gates `SV1`-`SV6`; and
+the phases `SA1`-`SA8`. The phase table also relies on headless proposals that this document does not introduce:
+`crew sup show`, `crew sup respond` and the P1 control surface.
 
 **Pinned revision.** `faee12bd`. Every in-repo `path:line` citation is at this commit. Check one with
 `git show faee12bd:<path>` (for a range, pipe it to `sed -n 'A,Bp'`). Line numbers stay valid at the pin after `main`
@@ -178,13 +182,27 @@ same words typed into the dispatcher's pane. The owner still visits dispatcher p
 
 **How it works.** The super agent is the dispatcher of one layout-2 crew that spans repos: launched outside any repo
 (`adapters/core/dispatcher.sh:1129-1133`), it dispatches into each repo by `cd <repo> && dispatch …` and reads one lane
-for all of them (`DISPATCHER_PROTOCOL.claude.md:157`). It takes over the overseer's reporting job, reading the fleet view
-on demand (`crew fleet status --json`, `crew fleet queue --json`) and the deterministic layer's alerts. The overseer model
-session stops being the default; per-repo dispatcher sessions remain an opt-in lane until the soak phase (SA6).
+for all of them (`DISPATCHER_PROTOCOL.claude.md:157`). The launch folder is the folder holding the repos, never `$HOME`
+(7.1). It takes over the overseer's reporting job, reading the fleet view on demand (`crew fleet status --json`,
+`crew fleet queue --json`) and the deterministic layer's alerts. The overseer model session stops being the default;
+per-repo dispatcher sessions remain an opt-in lane until the soak phase (SA6).
+
+Fleet alerts need an arm. Only an overseer follow starts the daemon lane (1.2), so with the overseer session retired
+nothing would run it. Proposal SA1: the claude super agent arms `crew fleet stream --overseer --follow` as a second
+`Monitor` lane beside its crew lane, with the overseer protocol's re-arm rules (`OVERSEER_PROTOCOL.claude.md:26-27`); on
+pi the SA2 crew-lane extension follows it too. Measured at the pin, the lane has no identity gate of its own: `crew fleet
+stream` runs it without a sender check (`crew/main.go:1712-1726`; `crew/internal/stream/overseer.go:70-100`). Its status
+read is the production one (`crew/main.go:1859-1865`), which federates only under `CREW_OVERSEER` with a passing
+`overseer:<host>` sender check (`crew/internal/fleet/status.go:317-332`). So under the super agent the lane reports local
+transitions only, until SA3's `CREW_SUPER` rule also opens that read, including in a daemon the super agent started,
+since the daemon inherits the follow's environment (`crew/internal/stream/overseer_follow.go:377-378`). The lane also
+carries msgs to `overseer:<host>` (`crew/internal/stream/overseer.go:1-3`), which the super agent reads as data. One
+daemon serves the host and a newer follow takes over an older one (`OVERSEER_PROTOCOL.claude.md:27`), so while a legacy
+overseer session runs on the host the super agent does not arm the lane.
 
 **What it reuses.** The dispatcher protocol, launcher, `--fresh` handoff, crew store, cursor, and every `crew` verb a
-dispatcher already uses; the deterministic layer unchanged; the overseer daemon lane for fleet-wide alerts while legacy
-dispatchers remain.
+dispatcher already uses; the deterministic layer unchanged; the overseer daemon lane for fleet-wide alerts, now armed by
+the super agent.
 
 **Failure modes.** One conversational point: when the super agent is down, nothing merges, answers a worker or
 dispatches (5.4). Context grows faster, since one session sees every repo's traffic (section 6). Authority is
@@ -268,10 +286,11 @@ they do not:
 | answering a permission dialog from the phone                                                                                                                            | unverified  | Inference from the two rows above; the page never says "approve" (SV1)                       |
 | interrupting a running turn from the phone                                                                                                                              | unverified  | Inference: not stated; only stopping a background subagent is (SV1)                          |
 | a `dispatcher --fresh` relaunch keeps the phone attached                                                                                                                | unverified  | Inference: a relaunch is a new process and a new conversation, so a new remote session (SV2) |
-| use with `claude -p` stream-json (a host process)                                                                                                                       | unverified  | Inference: the page covers interactive and server modes only                                 |
+| use with `claude -p` stream-json (a host process)                                                                                                                       | unverified  | Inference: the page covers interactive and server modes only (SV6)                           |
 
-Consequences for the design. The super agent starts as an interactive claude session with `--remote-control
-"<sessionName>"`, passed by the launcher on the first launch and on every relaunch (SA1); never through
+Consequences for the design. The super agent starts as an interactive claude session. Remote Control comes from
+`--remote-control "<sessionName>"`, which the launcher passes on the first launch when `superAgent.remoteControl` is on
+and on every relaunch while Remote Control is active (SA1, section 6), or from `/remote-control` later; never through
 `remoteControlAtStartup`, which would connect every claude worker too (Inference: the page says it auto-connects every
 interactive session). The transcript-on-Anthropic-servers fact is an owner decision (decision 12). The interactive
 session carries 18.3k more built-in tool schema than `-p` (`docs/dispatcher-context-floor.md:21-23`), a cost Remote
@@ -294,12 +313,26 @@ Two seams for a richer front end (web or native):
 | seam                                                         | how                                                                                                                                                                                                                       | for                                                                                                   | against                                                                                                                                                                                                    |
 | ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | (i) the bus                                                  | the front end posts owner messages to the super agent's inbox and reads its replies from the log                                                                                                                          | no new process; works on every engine                                                                 | bus `from` is self-asserted (`docs/headless-workers-redesign.md:881`, B8), so bus text can never carry owner authority (`DISPATCHER_PROTOCOL.claude.md:250`); the front end becomes a second-class channel |
-| (ii) the engine's structured interface behind a host process | `crew super host` owns the engine child over claude stream-json or pi RPC (`pi:docs/rpc.md:1-10`) and exposes a control socket, the pattern of `crew sup`'s control surface (`docs/headless-workers-redesign.md:785-800`) | the owner's words enter as a user turn, as in the TUI; one socket for any front end; reuses P1's code | needs headless P1's control surface; the engine runs non-interactively, so Remote Control is lost (3.3, last unverified row)                                                                               |
+| (ii) the engine's structured interface behind a host process | `crew super host` owns the engine child over claude stream-json or pi RPC (`pi:docs/rpc.md:1-10`) and exposes a control socket, the pattern of `crew sup`'s control surface (`docs/headless-workers-redesign.md:785-800`) | the owner's words enter as a user turn, as in the TUI; one socket for any front end; reuses P1's code | needs headless P1's control surface; the engine runs non-interactively, so, Inference (3.3, unverified last row), Remote Control is lost (SV6)                                                             |
 
 Recommend (ii), in SA8 after headless P1-P3. Owner authority comes from the human's own words in the session; a host
 process that hands the front end's text to the engine as a user turn keeps that, while bus text cannot. The tension:
-Remote Control needs the interactive claude process, and (ii) drives it non-interactively. Until the owner chooses
-(decision 3), SA8 is a separate launch mode, so the tmux plus Remote Control path stays the default.
+Inference (3.3, unverified last row): Remote Control needs the interactive claude process, and (ii) drives it
+non-interactively; SV6 checks it. Until the owner chooses (decision 3), SA8 is a separate launch mode, so the tmux plus
+Remote Control path stays the default.
+
+`send` on the super socket is authority-bearing, unlike headless P1's `send`, which any same-uid peer may call, the
+child included, and which only labels a descendant's text with origin `child` (`docs/headless-workers-redesign.md:800`);
+the refusing descendant check guards only the decision-changing verbs `respond` and `resume` (`:816-821`). The
+headless design refuses bus content as user turns because bus text "could pass for owner authorization" (`:880-882`);
+a worker's `send` would be the same hole. So SA8 gives `send` a fail-closed peer check like headless 3.7's: refuse a
+peer it cannot place, the engine child and its descendants, and any peer anchored in a crew-stamped pane or carrying
+`CREW_WORKER_ID` or `CREW_ROLE_ID` (the sender check's anchors, `crew/internal/sender/sender.go:1-12`, `:148-154`);
+then require either a front-end credential the host process issued at launch or a peer with a controlling terminal,
+as headless 3.8 requires for an allow (`docs/headless-workers-redesign.md:929-932`). `status`, `interrupt` and `stop` stay uid only: they report
+or stop work. The limit is headless I8's: the credential and the terminal are what a same-uid client shows, so a
+process that speaks the socket directly can forge them (`:1200`). The seam carries owner authority as far as the
+TUI pane does (Inference: any same-uid process can type into that pane with `tmux send-keys`), no further.
 
 ### 3.5 Permission escalations and owner authority
 
@@ -317,10 +350,17 @@ blocking subagent batch for standard and deep (`:158`, `:167`). A role pane repl
 exists: a critic pane replaces the `spec-plan-critic` workflow, and the native review roster "always runs, grid or not";
 a `reviewer` pane only adds a cross-engine second opinion (`adapters/core/protocols/WORKER_GRID.md:9-13`).
 
-Decision. The super agent dispatches without `--roles` by default, so every worker runs its critics and reviewers as
-subagents; a role pane is an explicit opt-in, for example a cross-engine reviewer pane on a risky change. This needs no
-worker change. Effect on headless P4, "headless role panes" (`docs/headless-workers-redesign.md:1254`): with panes
-opt-in, P4 can shrink to the opt-in grid only (decision 10).
+One exception at the pin: a deep task gets a role grid by default. Unless the dispatch passes `--plan provided`, `--grid`,
+`--roles` or `--no-grid`, `dispatch` turns on a `spec-critic,plan-critic` grid for `tier = deep`
+(`adapters/core/dispatch.sh:4620-4635`; help text "--no-grid No role grid (suppresses the deep critics default)",
+`:54`; `DISPATCHER_PROTOCOL.claude.md:136`). So dispatching without `--roles` alone leaves deep workers with critic panes.
+
+Proposal. The super agent's protocol dispatches with no `--grid` or `--roles` and adds `--no-grid` on every deep task
+(SA1), so every worker runs its critics and reviewers as subagents; a role pane is an explicit opt-in, for example a
+cross-engine reviewer pane on a risky change. This changes no `dispatch` default and no worker; per-repo dispatchers keep
+the deep critics default. Effect on headless P4, "headless role panes" (`docs/headless-workers-redesign.md:1254`): once
+deep dispatches default to no grid (the super agent's `--no-grid`, or a later flip of the `dispatch` default), panes are
+opt-in and P4 can shrink to the opt-in grid only (decision 10).
 
 The super agent's own subagents. It writes no code, so it runs no critic gate of its own. On claude it uses the Agent tool
 for heavy reads (Explore), as the dispatcher can today. On pi the dispatcher launch loads no subagent extension
@@ -379,9 +419,13 @@ notice on a channel the owner picks (decision 5).
 
 Measured base. The dispatcher median context is 107k at turn 1, 212k at turn 100 and 307k at turn 200, with a 704k
 peak; 645 of 911 notification wakes were idle and their turns are 33.9% of dispatcher integral
-(`docs/context-budget.md:424-441`). The floor is 125.7k interactive, of which the protocol is 63.1k, and a launch profile
-cuts 23.0k (`docs/dispatcher-context-floor.md:15-29`); the claude launch applies that profile today
-(`adapters/core/dispatcher.sh:1395-1434`). A restart every 100 turns saves 41.0% at R = 10k (`docs/context-budget.md:443-448`).
+(`docs/context-budget.md:424-441`). The floor was 125.7k interactive, of which the protocol was 63.1k, and a launch
+profile cuts 23.0k (`docs/dispatcher-context-floor.md:15-29`); the claude launch applies that profile today
+(`adapters/core/dispatcher.sh:1395-1434`). Those figures were measured before the per-engine protocol split, against a
+171,457-byte `DISPATCHER_PROTOCOL.md` (`docs/dispatcher-context-floor.md:18-20`). Estimated at the pin: the claude launch
+reads `DISPATCHER_PROTOCOL.claude.md`, 66,994 bytes (`wc -c` at the pin), about 24.6k tokens at the floor doc's 2.72
+bytes per token (`docs/dispatcher-context-floor.md:221`), so the protocol share of today's floor is well under 63.1k. A
+restart every 100 turns saves 41.0% at R = 10k (`docs/context-budget.md:443-448`).
 
 Estimated: a super agent covering k crews' traffic wakes about k times as often as one dispatcher, so it reaches a given
 turn count k times sooner. Method: wakes are per worker event, and one lane covers all repos
@@ -402,9 +446,16 @@ token, `docs/dispatcher-context-floor.md:221`, or roughly 40-70 lines of the 222
 
 Remote Control and relaunch. Compaction keeps the process and the remote session; devices see it (3.3). A `--fresh`
 relaunch ends the process, which takes the remote session offline (`rc#limitations`, "Limitations"). So the launcher passes
-`--remote-control "<sessionName>"` on every relaunch, with the same name so the phone's session list shows one entry name
-(`rc#connect-from-another-device`, "Connect from another device", title order). Whether the phone follows to the new
-session without the owner picking it is unverified (SV2); SA1 ships with SV2 as its gate.
+`--remote-control "<sessionName>"` on a relaunch whenever Remote Control was active, with the same name so the phone's
+session list shows one entry name (`rc#connect-from-another-device`, "Connect from another device", title order).
+"Active" is a marker, `remote-control.on` in the crew dir: the launcher writes it when `superAgent.remoteControl` is on;
+when the owner turns Remote Control on with `/remote-control` (decision 12's on-demand default) or off, the protocol has
+the super agent write or remove it at the owner's word, since Inference: the Remote Control page names no signal a
+launcher or hook could read to detect an on-demand session. The relaunch loop re-passes `--remote-control` while the
+marker exists, so a batch-boundary `--fresh` while the owner is away keeps the phone's session instead of dropping it
+silently (SA5 would not notice: the process is alive). A missed marker (the owner never said) still drops it; SV2 checks
+both paths. Whether the phone follows to the new session without the owner picking it is unverified (SV2); SA1 ships with
+SV2 as its gate.
 
 ## 7. Multi-repo and multi-host (question 5)
 
@@ -415,7 +466,11 @@ crew log. Policy and standing approvals are per repo (2.3), so the super agent r
 --policy <name> --crew <id>`; `crew merge --repo <path>` (SA4) would do the `cd` for it and is a convenience only. A
 standing approval the owner gives in chat names its repo, and the standing notes record it per repo. The launch runs
 outside any repo, as the overseer does; the claude launch pre-trusts the cwd only inside a repo
-(`adapters/core/dispatcher.sh:1439-1441`), so SA1 pre-trusts the home folder.
+(`adapters/core/dispatcher.sh:1439-1441`, through `_claude_pretrust`, which stamps `hasTrustDialogAccepted` in
+`~/.claude.json`, `adapters/core/launcher-common.sh:1257-1266`). So SA1 pre-trusts the launch folder (the folder holding
+the repos, not `$HOME`) and refuses `$HOME` as the launch cwd. Inference, from strings in the installed Claude Code
+binary, not its published docs: the home folder's trust is never recorded, and its dialog's answer holds for one session
+only, so a stamp would not hold and a `--fresh` relaunch from `~` would stop on the trust dialog unattended.
 
 ### 7.2 Remote workers
 
@@ -478,8 +533,9 @@ Phase table: `docs/headless-workers-redesign.md:1251-1257`.
 **Ships before headless.** None of these touch a worker's lane; they work with pane-lane workers now and headless workers
 later, since the super agent talks to workers only through `crew` and the bus.
 
-- SA1 launch mode, `SUPER_AGENT` protocol add-on, cross-repo crew, overseer absorption, Remote Control flag on every
-  relaunch, no-`--roles` default (workers already run critics as subagents without panes, section 4).
+- SA1 launch mode, `SUPER_AGENT` protocol add-on, cross-repo crew, overseer absorption with the fleet-lane arm, Remote
+  Control flag on every relaunch while the marker is set, no `--grid`/`--roles` and `--no-grid` on deep tasks (workers
+  then run critics as subagents without panes, section 4).
 - SA2 pi crew-lane extension and the subagent extension in the pi launch.
 - SA3 the `CREW_SUPER` identity rule.
 - SA4 standing notes and `crew merge --repo`.
@@ -505,26 +561,27 @@ Each phase merges and reverts alone, and each has an off switch until SA6's defa
 path across Go, shell and protocol, +819 / -70; #1848 one more session record, +133 / -18; #1776 a new store behind an
 opt-in setting, +5,264 / -264).
 
-| id  | goal                                         | changes by area                                                                                                                                                                                                                                                                                                                                                                                                                                                         | depends on                 | off switch / revert                        | tier                                       | size (est.)                                 |
-| --- | -------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------- | ------------------------------------------ | ------------------------------------------ | ------------------------------------------- |
-| SA1 | launch mode and protocol                     | Shell: `dispatcher --super` (claude and pi; outside a repo; layout-2 crew; exports `CREW_SUPER`; pre-trusts the folder; passes `--remote-control "<sessionName>"` when `superAgent.remoteControl` is on, on the first launch and in the relaunch loop). Protocol: `SUPER_AGENT.md` and variants (reporting duties from the overseer, cross-repo dispatch and merge from the PR's repo, no `--roles` default, never allow). Tests: bats for the launcher. Gates SV1, SV2 | none                       | do not pass `--super`; revert              | standard                                   | 600-1,200: #1804's shape plus launcher arms |
-| SA2 | pi parity                                    | TS: `adapters/pi/extensions/crew-lane/` (stream child, `pi.sendMessage` with `triggerTurn`). Shell: `-e` for the crew-lane and subagent extensions in the pi dispatcher launch. Protocol: the pi variant drops the park and allows `--host`. Gate SV3                                                                                                                                                                                                                   | SA1                        | omit the `-e` flags; the park lane returns | standard                                   | 500-1,200: #1777's scale, one delivery path |
-| SA3 | federated reads for the super agent          | Go: the `CREW_SUPER` sender rule (7.3) in `crew/internal/sender`, `crew/internal/fleet/status.go` and `prio.go`; trust-table tests. Shell: `dispatch` refuses `CREW_SUPER` with `CREW_OVERSEER`. Gate SV4                                                                                                                                                                                                                                                               | SA1                        | unset `CREW_SUPER`; revert                 | standard (security-adjacent: claude)       | 300-700: a sender rule and its table tests  |
-| SA4 | durable standing notes and merge convenience | Go: `crew notes set` and `crew notes show` writing `standing-notes.md` mode 0600; `crew merge --repo <path>`. Protocol: rewrite notes at quiet points, read on start                                                                                                                                                                                                                                                                                                    | SA1                        | protocol stops calling it; revert          | standard                                   | 300-700: #1848's scale twice                |
-| SA5 | optional: down notifier                      | Nix: user timer `dispatcher-super-watch`. Go or shell: the check (registration, pid, live workers, `blocked` rows) and the notice on the channel decision 5 picks                                                                                                                                                                                                                                                                                                       | SA1; decision 5            | disable the timer                          | standard                                   | 200-600                                     |
-| SA6 | soak, then defaults                          | Soak: SV1-SV4 passed and 10-20 batches of daily use without a lost worker answer or a missed merge (Estimated criterion). Flip: the docs and `dispatcher` help name `--super` as the default entry; the overseer session and per-repo dispatchers become opt-in (decisions 7, 8)                                                                                                                                                                                        | SA1-SA4                    | flip the docs back; both lanes still work  | trivial in code; the soak is calendar time | 150-600: #1804's flip shape                 |
-| SA7 | answer headless escalations                  | Protocol: `crew sup show` and `crew sup respond` with deny or answer only, relay every allow to the owner (3.5)                                                                                                                                                                                                                                                                                                                                                         | headless P2                | revert the protocol text                   | standard                                   | 200-500                                     |
-| SA8 | super agent behind a host process            | Go: `crew super host` owning the engine child over stream-json or pi RPC, socket `$XDG_RUNTIME_DIR/crew/super/<crew>.sock` with `status`, `send`, `interrupt`, `stop`, reusing P1's control-surface code. Shell: `dispatcher --super --host-process`. Gate SV5                                                                                                                                                                                                          | headless P1-P3; decision 3 | do not pass the flag; the TUI lane stays   | deep                                       | 2,000-4,000: between #1777 and #1776        |
+| id  | goal                                         | changes by area                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       | depends on                 | off switch / revert                        | tier                                       | size (est.)                                 |
+| --- | -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------- | ------------------------------------------ | ------------------------------------------ | ------------------------------------------- |
+| SA1 | launch mode and protocol                     | Shell: `dispatcher --super` (claude and pi; outside a repo; layout-2 crew; exports `CREW_SUPER`; pre-trusts the launch folder holding the repos and refuses `$HOME` as the cwd (7.1); passes `--remote-control "<sessionName>"` on the first launch when `superAgent.remoteControl` is on, and in the relaunch loop while the `remote-control.on` marker is set (section 6)). Protocol: `SUPER_AGENT.md` and variants (reporting duties from the overseer, arming `crew fleet stream --overseer --follow` as a second Monitor lane unless a legacy overseer runs on the host (2.3), writing and removing the Remote Control marker at the owner's word, cross-repo dispatch and merge from the PR's repo, no `--grid`/`--roles` and `--no-grid` on deep tasks (section 4), never allow). Tests: bats for the launcher. Gates SV1, SV2 | none                       | do not pass `--super`; revert              | standard                                   | 600-1,200: #1804's shape plus launcher arms |
+| SA2 | pi parity                                    | TS: `adapters/pi/extensions/crew-lane/` (stream child, plus a `crew fleet stream --overseer --follow` child (2.3), `pi.sendMessage` with `triggerTurn`). Shell: `-e` for the crew-lane and subagent extensions in the pi dispatcher launch. Protocol: the pi variant drops the park and allows `--host`. Gate SV3                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     | SA1                        | omit the `-e` flags; the park lane returns | standard                                   | 500-1,200: #1777's scale, one delivery path |
+| SA3 | federated reads for the super agent          | Go: the `CREW_SUPER` sender rule (7.3) in `crew/internal/sender`, `crew/internal/fleet/status.go` (including the fleet lane's status read, 2.3) and `prio.go`; trust-table tests. Shell: `dispatch` refuses `CREW_SUPER` with `CREW_OVERSEER`. Gate SV4                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               | SA1                        | unset `CREW_SUPER`; revert                 | standard (security-adjacent: claude)       | 300-700: a sender rule and its table tests  |
+| SA4 | durable standing notes and merge convenience | Go: `crew notes set` and `crew notes show` writing `standing-notes.md` mode 0600; `crew merge --repo <path>`. Protocol: rewrite notes at quiet points, read on start                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  | SA1                        | protocol stops calling it; revert          | standard                                   | 300-700: #1848's scale twice                |
+| SA5 | optional: down notifier                      | Nix: user timer `dispatcher-super-watch`. Go or shell: the check (registration, pid, live workers, `blocked` rows) and the notice on the channel decision 5 picks                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     | SA1; decision 5            | disable the timer                          | standard                                   | 200-600                                     |
+| SA6 | soak, then defaults                          | Soak: SV1-SV4 passed and 10-20 batches of daily use without a lost worker answer or a missed merge (Estimated criterion). Flip: the docs and `dispatcher` help name `--super` as the default entry; the overseer session and per-repo dispatchers become opt-in (decisions 7, 8)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      | SA1-SA4                    | flip the docs back; both lanes still work  | trivial in code; the soak is calendar time | 150-600: #1804's flip shape                 |
+| SA7 | answer headless escalations                  | Protocol: `crew sup show` and `crew sup respond` with deny or answer only, relay every allow to the owner (3.5)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       | headless P2                | revert the protocol text                   | standard                                   | 200-500                                     |
+| SA8 | super agent behind a host process            | Go: `crew super host` owning the engine child over stream-json or pi RPC, socket `$XDG_RUNTIME_DIR/crew/super/<crew>.sock` with `status`, `send`, `interrupt`, `stop`, reusing P1's control-surface code with a fail-closed peer check and a front-end credential or controlling terminal on `send` (3.4). Shell: `dispatcher --super --host-process`. Gates SV5, SV6                                                                                                                                                                                                                                                                                                                                                                                                                                                                 | headless P1-P3; decision 3 | do not pass the flag; the TUI lane stays   | deep                                       | 2,000-4,000: between #1777 and #1776        |
 
 Verification gates:
 
-| gate | checks                                                                                                               | phase |
-| ---- | -------------------------------------------------------------------------------------------------------------------- | ----- |
-| SV1  | from the phone: answer the super agent's own permission prompt and `AskUserQuestion`; interrupt a running turn       | SA1   |
-| SV2  | after `dispatcher --fresh`, the phone reaches the new session by its name; push arrives for a decision               | SA1   |
-| SV3  | pi crew-lane: an idle pi session wakes on a worker event; typed input interleaves; a `--host` worker is followed     | SA2   |
-| SV4  | `CREW_SUPER` federates; a worker or role with `CREW_SUPER` set is refused; `CREW_SUPER` with `CREW_OVERSEER` refused | SA3   |
-| SV5  | a front end's `send` arrives as a user turn; a bus message claiming approval changes nothing                         | SA8   |
+| gate | checks                                                                                                                                                                                                           | phase |
+| ---- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----- |
+| SV1  | from the phone: answer the super agent's own permission prompt and `AskUserQuestion`; interrupt a running turn                                                                                                   | SA1   |
+| SV2  | after `dispatcher --fresh`, the phone reaches the new session by its name, with the setting on and with an on-demand `/remote-control` plus the marker; push arrives for a decision                              | SA1   |
+| SV3  | pi crew-lane: an idle pi session wakes on a worker event; typed input interleaves; a `--host` worker is followed                                                                                                 | SA2   |
+| SV4  | `CREW_SUPER` federates; a worker or role with `CREW_SUPER` set is refused; `CREW_SUPER` with `CREW_OVERSEER` refused                                                                                             | SA3   |
+| SV5  | a front end's `send` arrives as a user turn; a bus message claiming approval changes nothing; a `send` from a worker (a descendant of the engine child, a crew-stamped pane, or `CREW_WORKER_ID` set) is refused | SA8   |
+| SV6  | whether Remote Control works with a host-process (stream-json) session                                                                                                                                           | SA8   |
 
 ## 11. Open decisions for the owner
 
@@ -535,9 +592,10 @@ Verification gates:
    per host. Recommendation: one per owner. Why: one conversation is the point of the direction; `--host` already
    follows remote workers on a streaming lane, and SA3 gives the cross-host read view.
 3. **Remote Control or the host-process seam for a later front end.** Options: stay interactive with Remote Control;
-   move to `crew super host` (SA8) and lose Remote Control; offer both as launch modes. Recommendation: both, interactive
-   by default. Why: Remote Control works now; the host process needs headless P1-P3 and is the only seam where a front
-   end's words carry owner authority (3.4).
+   move to `crew super host` (SA8) and, Inference (3.3, unverified row; SV6), lose Remote Control; offer both as launch
+   modes. Recommendation: both, interactive by default. Why: Remote Control works now; the host process needs headless
+   P1-P3 and is the seam where a front end's words can carry owner authority, as far as the TUI pane's do and only behind
+   the peer-checked `send` of 3.4 (same-uid limit included).
 4. **A phone-side allow path for worker escalations.** Options: none (the owner goes to a terminal or dash); a
    confirmation flow on the phone built into SA8's front end; relay through Remote Control's own permission prompt.
    Recommendation: none now; revisit with SA8. Why: today's allow path is a controlling terminal by design
@@ -558,12 +616,16 @@ Verification gates:
    Recommendation: per repo. Why: a policy is an approval for one repo's merges; crew-wide would let one approval reach
    repos the owner did not name (2.3).
 10. **Effect on headless P4.** Options: P4 as planned; P4 reduced to the explicit opt-in grid. Recommendation: reduce P4
-    to the opt-in path. Why: with no `--roles` by default, workers run critics and reviewers as subagents, and role panes
-    are rare (section 4; `docs/headless-workers-redesign.md:1254`).
+    to the opt-in path once deep dispatches default to no grid (the super agent's `--no-grid`, SA1, or a flip of the
+    `dispatch` default, `adapters/core/dispatch.sh:4620-4635`). Why: with no grid by default, workers run critics and
+    reviewers as subagents, and role panes are rare (section 4; `docs/headless-workers-redesign.md:1254`); while deep
+    tasks keep the critics default, P4 cannot shrink.
 11. **Default engine and model for the super agent.** Options: claude opus high (the dispatcher default,
     `adapters/core/defaults.json:413`); claude sonnet; pi. Recommendation: claude opus high. Why: it is the only engine
     with Remote Control and a streaming lane today; pi becomes equal on lanes after SA2 but stays tmux-only.
 12. **Transcript on Anthropic servers while Remote Control is connected.** Options: accept; enable Remote Control only
     on demand with `/remote-control`; never. Recommendation: on demand by default (`superAgent.remoteControl` off), on
-    when the owner leaves the desk. Why: the transcript holds worker details and quoted owner instructions
-    (`rc#connection-and-security`, "Connection and security").
+    when the owner leaves the desk; the owner tells the super agent, which sets the `remote-control.on` marker so every
+    relaunch re-passes `--remote-control` until the owner turns it off (section 6). Why: the transcript holds worker
+    details and quoted owner instructions (`rc#connection-and-security`, "Connection and security"); without the marker a
+    batch-boundary `--fresh` while the owner is away would drop the phone silently.
