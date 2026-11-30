@@ -87,7 +87,6 @@ func TestParseCommandAllowed(t *testing.T) {
 func TestParseCommandRefusals(t *testing.T) {
 	const F = "/w/README.md"
 	for _, tc := range []struct{ cmd, want string }{
-		// lex
 		{"cat /w/*.md", "lex: a character outside the allowed set"},
 		{"rg x /w/?", "lex: a character outside the allowed set"},
 		{"cd ~ && cat x", "lex: a character outside the allowed set"},
@@ -101,7 +100,6 @@ func TestParseCommandRefusals(t *testing.T) {
 		{"cat " + F + " |& wc -l", "lex: || and |& are not allowed"},
 		{"cat " + F + " &", "lex: a lone & is not allowed"},
 		{"cat " + F + " & cat " + F, "lex: a lone & is not allowed"},
-		// grammar
 		{"", "grammar: empty command"},
 		{"cat " + F + " ;", "grammar: empty command"},
 		{"; cat " + F, "grammar: empty command"},

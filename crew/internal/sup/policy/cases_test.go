@@ -129,8 +129,7 @@ func (w caseWorld) tag(t *testing.T, name string) bool {
 func (w caseWorld) substitute(raw string) string {
 	return strings.NewReplacer(
 		"{wt}", w.wt, "{art}", w.art, "{grant}", w.grant, "{ro}", w.ro, "{crew}", w.crew, "{sup}", w.sup,
-		"{sock}", w.sock, "{state}", w.state, "{policy}", w.policy, "{home}", w.home, "{crew2}", w.crew2,
-		"{l2}", w.l2, "{out}", w.out, "{root}", w.root,
+		"{sock}", w.sock, "{policy}", w.policy, "{crew2}", w.crew2, "{l2}", w.l2, "{out}", w.out,
 	).Replace(raw)
 }
 
@@ -193,8 +192,7 @@ var (
 	caseWants         = []string{"allow_once", "deny", "escalate"}
 	grammarWorldFree  = []string{"{wt}", "{art}", "{grant}", "{ro}"}
 	casePlaceholderRe = []string{
-		"{wt}", "{art}", "{grant}", "{ro}", "{crew}", "{sup}", "{sock}", "{state}", "{policy}", "{home}",
-		"{crew2}", "{l2}", "{out}", "{root}",
+		"{wt}", "{art}", "{grant}", "{ro}", "{crew}", "{sup}", "{sock}", "{policy}", "{crew2}", "{l2}", "{out}",
 	}
 )
 
