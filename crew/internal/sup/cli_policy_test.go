@@ -1,0 +1,141 @@
+package sup
+
+import (
+	"bytes"
+	"context"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// runPolicy calls RunRun over fx's repo with a tool-policy request edited by
+// edit; every case here refuses before a child starts.
+func runPolicy(t *testing.T, fx *e2eFx, edit func(*RunRequest, *RunOptions)) (int, string) {
+	t.Helper()
+	req := RunRequest{
+		Crew: e2eCrew, Worker: e2eWorker, Engine: "claude", Work: fx.repo, Session: e2eSession,
+		Argv: []string{"claude"}, Policy: "tool", Branch: "feat/e2e",
+	}
+	env := map[string]string{"HOME": fx.home, "XDG_STATE_HOME": filepath.Join(fx.home, "state")}
+	o := RunOptions{
+		Getwd:      func() (string, error) { return fx.repo, nil },
+		Getenv:     func(k string) string { return env[k] },
+		Environ:    func() []string { return nil },
+		GrantRoots: func(context.Context) ([]string, error) { return nil, nil },
+		Build:      Build{GatePath: fx.gate, GateSHA256: fx.gateSHA},
+	}
+	edit(&req, &o)
+	var se bytes.Buffer
+	code := RunRun(context.Background(), req, &bytes.Buffer{}, &se, o)
+	return code, se.String()
+}
+
+func TestRunPolicyFlagsRefused(t *testing.T) {
+	notDir := filepath.Join(t.TempDir(), "file")
+	if err := os.WriteFile(notDir, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cases := []struct {
+		name string
+		edit func(*RunRequest, *RunOptions)
+		code int
+		want string
+	}{
+		{"unknown policy", func(r *RunRequest, _ *RunOptions) { r.Policy = "allow-all" }, exitUsage, "--policy must be deny-all or tool"},
+		{"tool without branch", func(r *RunRequest, _ *RunOptions) { r.Branch = "" }, exitUsage, "--policy tool requires --branch"},
+		{"branch mismatch", func(r *RunRequest, _ *RunOptions) { r.Branch = "feat/other" }, exitUsage, "is not the branch of --worker"},
+		{"branch without tool", func(r *RunRequest, _ *RunOptions) { r.Policy = "" }, exitUsage, "need --policy tool"},
+		{"ro-root without tool", func(r *RunRequest, _ *RunOptions) { r.Policy, r.Branch, r.RORoots = "deny-all", "", []string{"/"} }, exitUsage, "need --policy tool"},
+		{"dotdot branch", func(r *RunRequest, _ *RunOptions) {
+			r.Worker, r.Branch = "worker:feat/../x#s1", "feat/../x"
+		}, exitRefused, "empty, . or .. component"},
+		{"empty component", func(r *RunRequest, _ *RunOptions) {
+			r.Worker, r.Branch = "role:feat//x:critic", "feat//x"
+		}, exitRefused, "empty, . or .. component"},
+		{"relative ro-root", func(r *RunRequest, _ *RunOptions) { r.RORoots = []string{"rel/dir"} }, exitRefused, "is not absolute"},
+		{"missing ro-root", func(r *RunRequest, _ *RunOptions) { r.RORoots = []string{"/nonexistent/ro"} }, exitRefused, "not an existing directory"},
+		{"file ro-root", func(r *RunRequest, _ *RunOptions) { r.RORoots = []string{notDir} }, exitRefused, "not an existing directory"},
+		{"relative XDG_STATE_HOME", func(_ *RunRequest, o *RunOptions) {
+			o.Getenv = func(k string) string {
+				return map[string]string{"HOME": "/home/x", "XDG_STATE_HOME": "state"}[k]
+			}
+		}, exitRefused, "XDG_STATE_HOME"},
+		{"relative HOME", func(_ *RunRequest, o *RunOptions) {
+			o.Getenv = func(k string) string { return map[string]string{"HOME": "home"}[k] }
+		}, exitRefused, "HOME \"home\" is not absolute"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			fx := newE2E(t)
+			code, errs := runPolicy(t, fx, tc.edit)
+			if code != tc.code || !strings.Contains(errs, tc.want) {
+				t.Fatalf("exit %d stderr %q, want exit %d naming %q", code, errs, tc.code, tc.want)
+			}
+		})
+	}
+}
+
+func TestRunToolPolicyRefusesWorkAtHome(t *testing.T) {
+	fx := newE2E(t)
+	code, errs := runPolicy(t, fx, func(_ *RunRequest, o *RunOptions) {
+		o.Getenv = func(k string) string { return map[string]string{"HOME": fx.repo}[k] }
+	})
+	if code != exitRefused || !strings.Contains(errs, "contains home") {
+		t.Fatalf("exit %d stderr %q, want a refusal naming home", code, errs)
+	}
+}
+
+func TestWorkerBranch(t *testing.T) {
+	if got := workerBranch("role:feat/x:critic"); got != "feat/x" {
+		t.Errorf("role branch %q", got)
+	}
+	if got := workerBranch("worker:feat/x#s2"); got != "feat/x" {
+		t.Errorf("worker branch %q", got)
+	}
+}
+
+func TestRunPiGateRefused(t *testing.T) {
+	isolate(t)
+	good := writeGate(t, "gate")
+	for name, b := range map[string]Build{
+		"empty":    {},
+		"mismatch": {GatePath: good.Path, GateSHA256: strings.Repeat("0", 64)},
+		"missing":  {GatePath: filepath.Join(t.TempDir(), "gone.ts"), GateSHA256: good.SHA256},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var se bytes.Buffer
+			code := RunRun(context.Background(), RunRequest{
+				Crew: e2eCrew, Worker: e2eWorker, Engine: "pi", Work: t.TempDir(), Session: e2eSession, Argv: []string{"pi"},
+			}, &bytes.Buffer{}, &se, RunOptions{Build: b})
+			if code != exitRefused || !strings.Contains(se.String(), "crew: sup run: pi gate: ") {
+				t.Fatalf("exit %d stderr %q, want a pi gate refusal", code, se.String())
+			}
+		})
+	}
+}
+
+func TestGrantRootsFromEnv(t *testing.T) {
+	got, err := grantRoots(func(k string) string {
+		return map[string]string{"DISPATCH_GRANT_ROOTS": "/a::/b:"}[k]
+	})(context.Background())
+	if err != nil || strings.Join(got, ",") != "/a,/b" {
+		t.Fatalf("roots %q err %v", got, err)
+	}
+}
+
+func TestGrantRootsFromConfig(t *testing.T) {
+	bin := filepath.Join(t.TempDir(), "dispatch-config")
+	if err := os.WriteFile(bin, []byte("#!/bin/sh\necho '{\"grantRoots\":[\"/g1\",\"/g2\"]}'\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("DISPATCH_CONFIG_BIN", bin)
+	got, err := grantRoots(func(string) string { return "" })(context.Background())
+	if err != nil || strings.Join(got, ",") != "/g1,/g2" {
+		t.Fatalf("roots %q err %v", got, err)
+	}
+	t.Setenv("DISPATCH_CONFIG_BIN", filepath.Join(t.TempDir(), "missing"))
+	if got, err := grantRoots(func(string) string { return "" })(context.Background()); err == nil || got != nil {
+		t.Fatalf("missing resolver: roots %q err %v, want an error and none", got, err)
+	}
+}

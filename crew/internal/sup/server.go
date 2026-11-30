@@ -58,6 +58,7 @@ type Config struct {
 	Opts       event.Options // the first launch; Inherit is replaced by session.lock
 	PromptFile string        // sent as the first user message when set
 	Policy     Policy        // nil denies every request
+	Gate       *GateCheck    // verified before every child launch when set
 	Poster     Poster        // nil posts nothing
 	Factory    func(event.Options) (event.Engine, error)
 	Peers      peer.Source
@@ -328,6 +329,11 @@ func (s *server) start() error {
 // launch starts a child on sid holding session.lock; callers hold cmdMu or
 // have not started serving yet.
 func (s *server) launch(sid string, resume bool) (*Run, error) {
+	if s.cfg.Gate != nil {
+		if err := s.cfg.Gate.Verify(); err != nil {
+			return nil, fmt.Errorf("pi gate: %w", err)
+		}
+	}
 	s.mu.Lock()
 	sl := s.sessLock
 	s.launching = true

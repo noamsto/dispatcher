@@ -352,8 +352,14 @@ func responseFields(r *event.Request, d event.Decision) map[string]any {
 		}
 		return map[string]any{"cancelled": true}
 	case event.ClassPermission:
+		switch d.Verdict {
+		case "allow_once", "allow_session":
+			return map[string]any{"value": "allow"}
+		case "deny":
+			return map[string]any{"value": "deny"}
+		}
 	}
-	return map[string]any{"value": string(d.Verdict)}
+	return map[string]any{"cancelled": true}
 }
 
 // answerValue is the single chosen option of an answer decision.

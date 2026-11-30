@@ -244,3 +244,18 @@ func TestSupJSONRefusals(t *testing.T) {
 		}
 	})
 }
+
+func TestSocketDirIsSocketPathDir(t *testing.T) {
+	_, run := isolate(t)
+	d, err := SocketDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := SocketPath("/crew", "k")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d != filepath.Join(run, "crew", "sup") || filepath.Dir(p) != d {
+		t.Fatalf("SocketDir %s, SocketPath %s", d, p)
+	}
+}

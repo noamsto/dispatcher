@@ -56,8 +56,8 @@ func fakeChild() {
 		case "prompt":
 			_ = out.Encode(map[string]any{"type": "agent_start"})
 			_ = out.Encode(map[string]any{"type": "extension_ui_request", "id": "p1", "method": "select",
-				"title":   `hsup-permission {"kind":"bash","tool":"bash","command":"touch x","input":{"command":"touch x"}}`,
-				"options": []string{"allow_once", "allow_session", "deny"}})
+				"title":   `hsup-permission {"tool":"bash","input":{"command":"touch x"},"cwd":"/w"}`,
+				"options": []string{"allow", "deny"}})
 			r := read()
 			text := fmt.Sprint(r["value"])
 			if r["value"] == "deny" {
@@ -189,6 +189,22 @@ func TestPlanSelectMapsDecisions(t *testing.T) {
 	}
 }
 
+func TestDecodeGatePermission(t *testing.T) {
+	evs := decodeFile(t, "gate-permission.jsonl")
+	if len(evs) != 2 {
+		t.Fatalf("got %d events, want 2", len(evs))
+	}
+	w := evs[0]
+	if w.Tool != "write" || w.Detail.Kind != "write" || w.Detail.Path != "/x/y" || string(w.Req.Input) != `{"path":"/x/y","content":"z"}` {
+		t.Errorf("write = %+v input %s", w, w.Req.Input)
+	}
+	// The gate's claimed classification is ignored.
+	c := evs[1]
+	if c.Tool != "write" || c.Detail.Kind != "write" || c.Detail.Path != "/x/real" {
+		t.Errorf("claimed = %+v", c)
+	}
+}
+
 func TestRespondFields(t *testing.T) {
 	bash := &event.Request{ID: "x", Class: event.ClassPermission, Detail: event.Detail{Kind: "bash"}}
 	ask := &event.Request{ID: "x", Class: event.ClassQuestion, Detail: event.Detail{Kind: "ask"}}
@@ -198,8 +214,9 @@ func TestRespondFields(t *testing.T) {
 		d    event.Decision
 		want map[string]any
 	}{
-		{"allow_once", bash, event.Decision{Verdict: "allow_once"}, map[string]any{"value": "allow_once"}},
-		{"allow_session", bash, event.Decision{Verdict: "allow_session"}, map[string]any{"value": "allow_session"}},
+		{"allow_once", bash, event.Decision{Verdict: "allow_once"}, map[string]any{"value": "allow"}},
+		{"allow_session", bash, event.Decision{Verdict: "allow_session"}, map[string]any{"value": "allow"}},
+		{"unknown verdict", bash, event.Decision{Verdict: "answer"}, map[string]any{"cancelled": true}},
 		{"deny", bash, event.Decision{Verdict: "deny", Reason: "no"}, map[string]any{"value": "deny"}},
 		{"ask", ask, event.Decision{Verdict: "answer", Answers: map[string]string{"Pick": "red"}}, map[string]any{"value": "red"}},
 		{"ask unanswered", ask, event.Decision{Verdict: "deny"}, map[string]any{"cancelled": true}},
@@ -357,7 +374,7 @@ func TestFakeChildRoundTrip(t *testing.T) {
 				case event.KindTurnStart, event.KindToolStart, event.KindToolResult, event.KindRetry, event.KindError, event.KindExit, event.KindUnknownRequest:
 				}
 			}
-			want := string(verdict)
+			want := "allow"
 			if verdict == "deny" {
 				want = "deny:because"
 			}

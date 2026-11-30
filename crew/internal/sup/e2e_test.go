@@ -35,6 +35,9 @@ const (
 	e2eWorkEnv    = "SUP_E2E_WORK"
 	e2eEscalate   = "SUP_E2E_ESCALATE"
 	e2ePeerReqEnv = "SUP_E2E_PEER_REQ"
+	e2eGateEnv    = "SUP_E2E_GATE"
+	e2eGateSHAEnv = "SUP_E2E_GATE_SHA256"
+	e2ePolicyEnv  = "SUP_E2E_POLICY"
 
 	e2eSession = "0b8f4f0e-6c3a-4d6e-9d0a-5b1c2d3e4f50"
 	e2eCrew    = "e2e1"
@@ -64,7 +67,16 @@ func TestHelperE2ESupRun(t *testing.T) {
 		Work: os.Getenv(e2eWorkEnv), Session: e2eSession,
 		Argv: []string{os.Args[0], "-test.run=^TestHelperE2EFake" + strings.ToUpper(engine[:1]) + engine[1:] + "$", "--"},
 	}
-	var o RunOptions
+	if p := os.Getenv(e2ePolicyEnv); p != "" {
+		req.Policy = p
+		if p == "tool" {
+			req.Branch = workerBranch(req.Worker)
+		}
+	}
+	o := RunOptions{
+		Build:      Build{GatePath: os.Getenv(e2eGateEnv), GateSHA256: os.Getenv(e2eGateSHAEnv)},
+		GrantRoots: func(context.Context) ([]string, error) { return nil, nil },
+	}
 	if os.Getenv(e2eEscalate) == "1" {
 		o.Policy = e2eEscalatePolicy{}
 	}
@@ -362,6 +374,8 @@ func (b *e2eBuf) String() string {
 type e2eFx struct {
 	home, run, repo, out string
 	crewDir, supDir, log string
+	gate, gateSHA        string
+	policy               string // RunRequest.Policy of the supervisors start launches
 }
 
 func newE2E(t *testing.T) *e2eFx {
@@ -390,9 +404,11 @@ func newE2E(t *testing.T) *e2eFx {
 		t.Fatal(err)
 	}
 	crewDir := filepath.Join(common, "crew", "crews", e2eCrew)
+	gate := writeGate(t, "e2e gate")
 	return &e2eFx{
 		home: home, run: run, repo: repo, out: t.TempDir(),
 		crewDir: crewDir, supDir: SupDir(crewDir, key), log: filepath.Join(common, "crew", "events.jsonl"),
+		gate: gate.Path, gateSHA: gate.SHA256,
 	}
 }
 
@@ -411,6 +427,7 @@ func (fx *e2eFx) command(engine string, escalate bool) (*exec.Cmd, *e2eBuf) {
 		"XDG_CACHE_HOME="+filepath.Join(fx.home, "cache"), "XDG_RUNTIME_DIR="+fx.run,
 		e2eOutEnv+"="+fx.out, e2eCrewEnv+"="+e2eCrew, e2eWorkerEnv+"="+e2eWorker,
 		e2eEngineEnv+"="+engine, e2eWorkEnv+"="+fx.repo, e2eEscalate+"="+map[bool]string{true: "1", false: "0"}[escalate],
+		e2eGateEnv+"="+fx.gate, e2eGateSHAEnv+"="+fx.gateSHA, e2ePolicyEnv+"="+fx.policy,
 	)
 	stderr := &e2eBuf{}
 	cmd.Stderr = stderr
@@ -616,8 +633,9 @@ func e2eWantAll(t *testing.T, what, got string, wants ...string) {
 	}
 }
 
-func runE2EDefaultDeny(t *testing.T, engine string) {
+func runE2EDefaultDeny(t *testing.T, engine, policy string) {
 	fx := newE2E(t)
+	fx.policy = policy
 	s := fx.start(t, engine, false)
 
 	st := fx.must(t, VerbRequest{Verb: "status"})
@@ -666,9 +684,36 @@ func runE2EDefaultDeny(t *testing.T, engine string) {
 	}
 }
 
-func TestRunDefaultDenyClaude(t *testing.T) { runE2EDefaultDeny(t, "claude") }
+func TestRunDefaultDenyClaude(t *testing.T) { runE2EDefaultDeny(t, "claude", "") }
 
-func TestRunDefaultDenyPi(t *testing.T) { runE2EDefaultDeny(t, "pi") }
+func TestRunDefaultDenyPi(t *testing.T) { runE2EDefaultDeny(t, "pi", "") }
+
+func TestRunExplicitDenyAll(t *testing.T) { runE2EDefaultDeny(t, "claude", "deny-all") }
+
+// TestRunToolPolicyDecides starts --policy tool and checks a request reaches
+// the tool policy rather than the default deny.
+func TestRunToolPolicyDecides(t *testing.T) {
+	for _, engine := range []string{"claude", "pi"} {
+		t.Run(engine, func(t *testing.T) {
+			fx := newE2E(t)
+			fx.policy = "tool"
+			s := fx.start(t, engine, false)
+
+			fx.must(t, VerbRequest{Verb: "send", Text: "ask"})
+			e2eWait(t, "a decision or an escalation", func() bool {
+				return strings.Contains(fx.readOut("child.log"), "decided") ||
+					e2ePendingLine.MatchString(fx.verb(VerbRequest{Verb: "status"}).out)
+			})
+			if strings.Contains(fx.readOut("child.log"), DefaultDenyReason) {
+				t.Fatalf("--policy tool fell back to the default deny:\n%s", fx.readOut("child.log"))
+			}
+			if m := e2ePendingLine.FindStringSubmatch(fx.verb(VerbRequest{Verb: "status"}).out); m != nil {
+				fx.must(t, VerbRequest{Verb: "respond", Req: m[1], Verdict: "deny", Reason: "e2e"})
+			}
+			fx.stop(t, s)
+		})
+	}
+}
 
 func TestRunRespondCLITwin(t *testing.T) {
 	answers := map[string]map[string]string{

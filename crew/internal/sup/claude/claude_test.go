@@ -817,3 +817,36 @@ func TestWebRuleDomainValidated(t *testing.T) {
 		}
 	}
 }
+
+func TestPermissionDecisionFields(t *testing.T) {
+	// The recorded perm_* fixtures carry blocked_path but no decision_reason keys,
+	// so the decision fields are also covered with inline frames.
+	tests := []struct {
+		name, file, line, reason, reasonType, blocked string
+	}{
+		{name: "recorded bash", file: "perm_bash", blocked: "/work/made-by-probe.txt"},
+		{name: "recorded write", file: "perm_write", blocked: "/outside/w.txt"},
+		{name: "recorded read keys absent", file: "perm_read"},
+		{name: "other", line: `{"type":"control_request","request_id":"req-d1","request":{"subtype":"can_use_tool","tool_name":"Write","input":{"file_path":"/x"},"decision_reason":"needs review","decision_reason_type":"other","tool_use_id":"toolu_d1"}}`, reason: "needs review", reasonType: "other"},
+		{name: "workingDir", line: `{"type":"control_request","request_id":"req-d2","request":{"subtype":"can_use_tool","tool_name":"Write","input":{"file_path":"/x"},"decision_reason":"outside working directory","decision_reason_type":"workingDir","blocked_path":"/x","tool_use_id":"toolu_d2"}}`, reason: "outside working directory", reasonType: "workingDir", blocked: "/x"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			var evs []event.Event
+			if tc.file != "" {
+				evs = decodeFile(t, tc.file)
+			} else {
+				var err error
+				evs, err = Decode([]byte(tc.line), time.Unix(0, 0))
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+			one(t, evs, event.KindPermission)
+			r := evs[0].Req
+			if r.DecisionReason != tc.reason || r.DecisionReasonType != tc.reasonType || r.BlockedPath != tc.blocked {
+				t.Errorf("reason %q type %q blocked %q; want %q %q %q", r.DecisionReason, r.DecisionReasonType, r.BlockedPath, tc.reason, tc.reasonType, tc.blocked)
+			}
+		})
+	}
+}

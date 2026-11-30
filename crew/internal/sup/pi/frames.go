@@ -257,25 +257,17 @@ func (d *decoder) uiRequest(f frame, raw []byte, ev func(event.Kind) event.Event
 	eff.events = append(eff.events, e)
 }
 
-// permissionDetail parses the JSON gate.ts embeds in the select title.
+// permissionDetail decodes the gate's tool and input and classifies the call
+// itself: any classification the gate sends is ignored.
 func permissionDetail(payload string) (event.Detail, string, json.RawMessage) {
 	var p struct {
-		Kind    string          `json:"kind"`
-		Tool    string          `json:"tool"`
-		Command string          `json:"command"`
-		Path    string          `json:"path"`
-		URL     string          `json:"url"`
-		Domain  string          `json:"domain"`
-		Server  string          `json:"server"`
-		Input   json.RawMessage `json:"input"`
+		Tool  string          `json:"tool"`
+		Input json.RawMessage `json:"input"`
 	}
 	if json.Unmarshal([]byte(payload), &p) != nil {
 		return event.Detail{Kind: "other"}, "", nil
 	}
-	if p.Kind == "" {
-		p.Kind = "other"
-	}
-	return event.Detail{Kind: p.Kind, Command: p.Command, Path: p.Path, URL: p.URL, Domain: p.Domain, Server: p.Server}, p.Tool, p.Input
+	return toolDetail(p.Tool, p.Input), p.Tool, p.Input
 }
 
 func toolDetail(tool string, args json.RawMessage) event.Detail {

@@ -4,24 +4,32 @@ import (
 	"context"
 
 	"github.com/noamsto/dispatcher/crew/internal/sup/event"
+	"github.com/noamsto/dispatcher/crew/internal/sup/policy"
 )
 
 // DefaultDenyReason is the reason DenyAll gives every request.
 const DefaultDenyReason = "crew sup: default deny (no policy)"
 
-// Outcome is a policy's answer to a request. When Escalate is false, Verdict
-// is allow_once, allow_session or deny; when true, a human answers via respond.
-type Outcome struct {
-	Verdict  event.Verdict
-	Escalate bool
-	Reason   string
-}
+// Outcome is a policy's answer to a request; see policy.Outcome.
+type Outcome = policy.Outcome
 
 // Policy decides engine requests. Recheck runs again at answer time, before an
 // escalated request is settled with a human's decision.
 type Policy interface {
 	Decide(*event.Request) Outcome
 	Recheck(*event.Request, event.Decision) error
+}
+
+// Observer is an optional Policy extension that sees every recorded event. It
+// is called from several goroutines.
+type Observer interface {
+	Observe(event.Event)
+}
+
+// Granter is an optional Policy extension consulted after an allow is settled;
+// it returns the verdict to report as applied.
+type Granter interface {
+	Grant(*event.Request, event.Verdict) event.Verdict
 }
 
 // DenyAll denies every request; `crew sup run` wires it until a policy exists.

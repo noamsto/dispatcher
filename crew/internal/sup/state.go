@@ -148,9 +148,9 @@ func ownedByMe(name string, fi os.FileInfo) error {
 	return nil
 }
 
-// SocketPath returns the control-socket path for key under crewDir, creating
-// and checking the 0700 crew/ and crew/sup/ dirs of the chosen root.
-func SocketPath(crewDir, key string) (string, error) {
+// SocketDir returns the directory holding control sockets, creating and
+// checking the 0700 crew/ and crew/sup/ dirs of the chosen root.
+func SocketDir() (string, error) {
 	root, err := socketRoot()
 	if err != nil {
 		return "", err
@@ -160,6 +160,16 @@ func SocketPath(crewDir, key string) (string, error) {
 		return "", err
 	}
 	if err := prepare(dir); err != nil {
+		return "", err
+	}
+	return dir, nil
+}
+
+// SocketPath returns the control-socket path for key under crewDir, creating
+// and checking the 0700 crew/ and crew/sup/ dirs of the chosen root.
+func SocketPath(crewDir, key string) (string, error) {
+	dir, err := SocketDir()
+	if err != nil {
 		return "", err
 	}
 	sum := sha256.Sum256([]byte(crewDir + "\x00" + key))

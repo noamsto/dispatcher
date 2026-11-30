@@ -116,8 +116,9 @@
             vendorHash = "sha256-dF2223KjiGRYntbeDRMMDSWdwW/gkEfAZFFCJroAusk=";
             # stall-watch sources the two libs dispatch.sh shares, under the
             # pinned bash (the interpreter writeShellApplication gives crew);
-            # `crew class` and the rate sweep run model-resolve under it too.
-            ldflags = ["-s" "-w" "-X main.bashBin=${pkgs.bash}/bin/bash" "-X main.budgetGateLib=${./adapters/core/budget-gate.sh}" "-X main.publicLeakGuard=${./adapters/core/public-leak-guard.sh}" "-X main.localModelsLib=${./adapters/core/local-models.sh}" "-X main.modelResolveScript=${./adapters/core/model-resolve.sh}"];
+            # `crew class` and the rate sweep run model-resolve under it too; the
+            # supervisor's pi gate and the two guards it runs are baked the same way.
+            ldflags = ["-s" "-w" "-X main.bashBin=${pkgs.bash}/bin/bash" "-X main.budgetGateLib=${./adapters/core/budget-gate.sh}" "-X main.publicLeakGuard=${./adapters/core/public-leak-guard.sh}" "-X main.localModelsLib=${./adapters/core/local-models.sh}" "-X main.modelResolveScript=${./adapters/core/model-resolve.sh}" "-X main.supGatePath=${./adapters/pi/extensions/sup-gate/index.ts}" "-X main.supGateSHA256=${builtins.hashFile "sha256" ./adapters/pi/extensions/sup-gate/index.ts}" "-X main.secretReadGuard=${./adapters/core/secret-read-guard.sh}" "-X main.tmuxServerGuard=${./adapters/core/tmux-server-guard.sh}"];
             nativeCheckInputs = [pkgs.git pkgs.ps];
             postInstall = "mv $out/bin/crew $out/bin/crew-go";
           };
@@ -193,8 +194,10 @@
           crew = let
             # gnused, findutils, curl, betterleaks: the public-leak guard
             # `crew retro --sweep` runs on issue text; betterleaks is what scans for
-            # secrets, so dropping it silently weakens the guard.
-            runtimeInputs = (with pkgs; [git jq coreutils gnugrep tmux gtrash procps resvg gnused findutils curl betterleaks]) ++ [pr-watch dispatch-config crew-dash refresh-budget];
+            # secrets, so dropping it silently weakens the guard. gawk, jq: the secret-read
+            # and tmux-server guards `crew sup run` runs; a missing one makes every
+            # guarded call deny.
+            runtimeInputs = (with pkgs; [git jq coreutils gnugrep tmux gtrash procps resvg gnused findutils curl betterleaks gawk]) ++ [pr-watch dispatch-config crew-dash refresh-budget];
           in
             pkgs.runCommand "crew" {nativeBuildInputs = [pkgs.makeWrapper];} ''
               mkdir -p $out/bin
@@ -479,6 +482,48 @@
               grep -Eq '^# pass [1-9]' test.log
               touch $out
             '';
+
+          # The supervisor's pi gate extension, typechecked like the subagent one.
+          sup-gate-typecheck = import ./nix/pi-subagent-typecheck.nix {
+            inherit pkgs;
+            name = "sup-gate-typecheck";
+            pi = inputs.nixpkgs-pi.legacyPackages.${system}.pi-coding-agent;
+            contract = ./adapters/pi/extensions/subagent/contract.txt;
+            src = ./adapters/pi/extensions/sup-gate;
+          };
+
+          # The gate's tests import typebox at runtime, so node_modules is pi's,
+          # symlinked rather than copied.
+          sup-gate-behaviour = let
+            pi = inputs.nixpkgs-pi.legacyPackages.${system}.pi-coding-agent;
+            root = "${pi}/lib/node_modules/pi-monorepo";
+          in
+            assert pkgs.lib.versionAtLeast pkgs.nodejs.version "22.18";
+              pkgs.runCommand "sup-gate-behaviour" {
+                nativeBuildInputs = [pkgs.nodejs pkgs.gnugrep];
+              } ''
+                work=$(mktemp -d)
+                ln -s ${root}/node_modules "$work/node_modules"
+                cp ${./adapters/pi/extensions/sup-gate}/*.ts "$work/"
+                printf '{"type":"module"}\n' >"$work/package.json"
+                cd "$work"
+                set -o pipefail
+                timeout 300 node --test --test-force-exit --test-reporter=tap | tee test.log
+                grep -Eq '^# pass [1-9]' test.log
+                touch $out
+              '';
+
+          # The values crewGo bakes via ldflags must survive into the binary.
+          sup-gate-baked = pkgs.runCommand "sup-gate-baked" {nativeBuildInputs = [pkgs.gnugrep];} ''
+            for v in \
+              ${./adapters/pi/extensions/sup-gate/index.ts} \
+              ${builtins.hashFile "sha256" ./adapters/pi/extensions/sup-gate/index.ts} \
+              ${./adapters/core/secret-read-guard.sh} \
+              ${./adapters/core/tmux-server-guard.sh}; do
+              grep -qF -- "$v" ${config.packages.crew-go}/bin/crew-go || { echo "crew-go does not embed $v" >&2; exit 1; }
+            done
+            touch $out
+          '';
 
           # `nix flake check` only evaluates packages, not builds them — these
           # make it build, which runs buildGoModule's `go test ./...` (doCheck).

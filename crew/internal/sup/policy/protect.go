@@ -1,0 +1,210 @@
+package policy
+
+import (
+	"fmt"
+	"path/filepath"
+	"strings"
+)
+
+// spellings returns path cleaned and, when it resolves, its physical form.
+func spellings(path string) []string {
+	out := []string{filepath.Clean(path)}
+	if t := resolve(out[0]); t.OK && t.Resolved != out[0] {
+		out = append(out, t.Resolved)
+	}
+	return out
+}
+
+// under reports whether path is at or under root, comparing exactly.
+func under(path, root string) bool {
+	path, root = filepath.Clean(path), filepath.Clean(root)
+	if root == "/" {
+		return strings.HasPrefix(path, "/")
+	}
+	return path == root || strings.HasPrefix(path, root+"/")
+}
+
+// underFold is under with both sides ASCII-lowercased: on a case-insensitive
+// filesystem a case variant names the same file, and folding only widens a deny.
+func underFold(path, root string) bool {
+	return under(strings.ToLower(path), strings.ToLower(root))
+}
+
+func underAnyFold(path string, roots []string) bool {
+	for _, r := range roots {
+		if underFold(path, r) {
+			return true
+		}
+	}
+	return false
+}
+
+// supShape reports whether path holds the adjacent components crew/sup or
+// crew/crews/<any>/sup, the sup dirs of every layout-1 and layout-2 crew.
+func supShape(path string) bool {
+	comps := strings.Split(strings.ToLower(filepath.Clean(path)), "/")
+	for i := 0; i+1 < len(comps); i++ {
+		if comps[i] != "crew" {
+			continue
+		}
+		if comps[i+1] == "sup" {
+			return true
+		}
+		if comps[i+1] == "crews" && i+3 < len(comps) && comps[i+3] == "sup" {
+			return true
+		}
+	}
+	return false
+}
+
+// protectedAny returns the rule that denies every file tool, read included,
+// on this one spelling of a path.
+func (p *Policy) protectedAny(path string) (string, bool) {
+	for _, r := range []struct{ rule, root string }{
+		{"sup root", p.supRoot},
+		{"socket dir", p.c.SocketDir},
+		{"policy root", p.policyRoot},
+	} {
+		if underAnyFold(path, spellings(r.root)) {
+			return r.rule, true
+		}
+	}
+	if supShape(path) {
+		return "sup shape", true
+	}
+	return "", false
+}
+
+// protectedWrite returns the rule that denies a write or edit on this one
+// spelling of a path.
+func (p *Policy) protectedWrite(path string) (string, bool) {
+	if rule, ok := p.protectedAny(path); ok {
+		return rule, true
+	}
+	for _, r := range p.c.RORoots {
+		if underAnyFold(path, spellings(r)) {
+			return "read-only root", true
+		}
+	}
+	for _, wt := range []string{p.work, p.lexWork} {
+		for _, name := range []string{".claude", ".mcp.json", ".pi", ".git"} {
+			if underFold(path, filepath.Join(wt, name)) {
+				return "worktree " + name, true
+			}
+		}
+	}
+	crew := spellings(p.c.CrewDir)
+	if !underAnyFold(path, crew) {
+		return "", false
+	}
+	// The carve-out is exact: folding would widen an allow. Its physical form
+	// is derived from the crew dir's, not resolved itself, so an artifacts dir
+	// swapped for a link cannot carve out the link's target.
+	for _, c := range crew {
+		if under(path, filepath.Join(c, "artifacts", p.c.Branch)) {
+			return "", false
+		}
+	}
+	return "crew dir", true
+}
+
+// protectTargets returns the first protected spelling among ts: each target's
+// lexical form and, when it resolved, its physical form.
+func (p *Policy) protectTargets(ts []Target, write bool) (string, bool) {
+	check := p.protectedAny
+	if write {
+		check = p.protectedWrite
+	}
+	for _, t := range ts {
+		resolved, ss := "unresolvable", []string{t.Lexical}
+		if t.OK {
+			resolved = t.Resolved
+			ss = append(ss, t.Resolved)
+		}
+		for _, s := range ss {
+			if s == "" {
+				continue
+			}
+			if rule, ok := check(s); ok {
+				return fmt.Sprintf("protected target %s: %s (resolved %s)", rule, t.Lexical, resolved), true
+			}
+		}
+	}
+	return "", false
+}
+
+// boundary reports whether c separates shell words or path components.
+func boundary(c byte) bool {
+	return strings.IndexByte(" \t\n'\"=;|&()<>`/{},*?[]\\", c) >= 0
+}
+
+// wordAt reports whether needle occurs in s with a boundary (or the string's
+// edge) before it and, when after is set, after it too.
+func wordAt(s, needle string, after bool) bool {
+	for i := 0; ; {
+		j := strings.Index(s[i:], needle)
+		if j < 0 {
+			return false
+		}
+		start, end := i+j, i+j+len(needle)
+		if (start == 0 || boundary(s[start-1])) && (!after || end == len(s) || boundary(s[end])) {
+			return true
+		}
+		i = start + 1
+	}
+}
+
+// endsAt reports whether needle occurs in s ending at the string's edge, a
+// boundary, or a `$` that starts a quote or expansion, whatever precedes it.
+func endsAt(s, needle string) bool {
+	for i := 0; ; {
+		j := strings.Index(s[i:], needle)
+		if j < 0 {
+			return false
+		}
+		end := i + j + len(needle)
+		if end == len(s) || boundary(s[end]) || s[end] == '$' {
+			return true
+		}
+		i += j + 1
+	}
+}
+
+// piBashLexical returns why a pi bash command names a protected target. It is
+// a best-effort string match, not a boundary: a shell reaches any path the uid
+// can, however it is spelled.
+func (p *Policy) piBashLexical(cmd string) (string, bool) {
+	s := strings.ToLower(cmd)
+	var needles []string
+	for _, root := range []string{p.supRoot, p.c.SocketDir, p.policyRoot} {
+		needles = append(needles, spellings(root)...)
+	}
+	for _, c := range spellings(p.crewsRoot) {
+		needles = append(needles, c+"/")
+	}
+	needles = append(needles, "crew/sup", "/crew/crews/", "session.lock", "sup.lock", ".pi/", ".claude/")
+	for _, n := range needles {
+		if strings.Contains(s, strings.ToLower(n)) {
+			return fmt.Sprintf("pi bash names a protected target: %s", n), true
+		}
+	}
+	// The allows (.claude.md, .claude-plugin) differ from the names only after
+	// them, so a flag or quote glued before the name must not hide it.
+	for _, n := range []string{".claude", ".mcp.json"} {
+		if endsAt(s, n) {
+			return "pi bash names a protected target: " + n, true
+		}
+	}
+	if wordAt(s, ".pi", true) {
+		return "pi bash names a protected target: .pi", true
+	}
+	if wordAt(s, ".git/", false) {
+		return "pi bash names a protected target: .git/", true
+	}
+	for _, wt := range []string{p.work, p.lexWork} {
+		if gitfile := strings.ToLower(wt + "/.git"); wordAt(s, gitfile, true) {
+			return fmt.Sprintf("pi bash names a protected target: %s", wt+"/.git"), true
+		}
+	}
+	return "", false
+}

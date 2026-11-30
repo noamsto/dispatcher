@@ -71,6 +71,12 @@ type Request struct {
 	Detail Detail
 	Tool   string
 	Input  json.RawMessage
+	// DecisionReason is claude's can_use_tool decision_reason.
+	DecisionReason string
+	// DecisionReasonType is claude's decision_reason_type; absent decodes to "".
+	DecisionReasonType string
+	// BlockedPath is claude's blocked_path, raw.
+	BlockedPath string
 }
 
 type Verdict string // allow_once | allow_session | deny | answer

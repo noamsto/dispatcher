@@ -3,9 +3,9 @@ usage: crew sup <run|status|send|interrupt|show|respond|pause|resume|stop> ...
 Supervise one headless engine child (claude or pi) and talk to its supervisor.
 run holds the foreground until teardown; every other verb calls the running
 supervisor of <worker> over its control socket and prints the reply. Every
-permission request is denied by default and journalled. <worker> is a full or
-session-free worker id; --crew picks the crew when the caller's context does
-not name it.
+permission request is denied by default (see --policy) and journalled.
+<worker> is a full or session-free worker id; --crew picks the crew when the
+caller's context does not name it.
 
   run        --crew <id> --worker <id> --engine claude|pi --work <dir>
              --session <uuid> [--resume] [--prompt-file <f>] -- <argv>...
@@ -13,6 +13,13 @@ not name it.
              sets -p/--print, the stream-json flags, --verbose, --permission-prompt-tool,
              --session-id and --resume (claude), and --mode and --session-id (pi) itself,
              and refuses an argv that already carries one.
+             [--policy deny-all|tool] picks who decides requests: deny-all
+             (the default) denies every one; tool decides them by the tool
+             policy and escalates the rest. tool needs --branch <b>, the
+             branch of --worker, and takes repeatable --ro-root <dir>, absolute
+             existing dirs the worker may read. It refuses a work dir that is
+             /, $HOME or holds it. --engine pi refuses unless the crew-go
+             build's pi gate is present and unchanged.
   status     <worker>: the supervisor's state
   send       <worker> <text> [--wait]: type a message to the child
   interrupt  <worker>: interrupt the child's turn

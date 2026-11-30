@@ -1901,6 +1901,12 @@ var (
 	// modelResolveScript is model-resolve.sh, baked by flake.nix; the class
 	// check and `crew class` run it. MODEL_RESOLVE_SCRIPT overrides it.
 	modelResolveScript string
+	// The pi gate, its sha256 and the two guard scripts `crew sup run` pins. No
+	// env override: a security boundary takes only build values.
+	supGatePath     string
+	supGateSHA256   string
+	secretReadGuard string
+	tmuxServerGuard string
 )
 
 // reapOptions is the production reap.Options: the OS probes, this process, and
@@ -2058,7 +2064,11 @@ func runSup(ctx context.Context, parsed crewArgs, e env, stdout, stderr io.Write
 		return sup.RunRun(ctx, sup.RunRequest{
 			Crew: r.Crew, Worker: r.Worker, Engine: r.Engine, Work: r.Work, Session: r.Session,
 			Resume: r.Resume, PromptFile: r.PromptFile, Argv: r.Argv,
-		}, stdout, stderr, sup.RunOptions{Proc: e.proc, Getwd: e.getwd})
+			Policy: r.Policy, Branch: r.Branch, RORoots: r.RORoot,
+		}, stdout, stderr, sup.RunOptions{Proc: e.proc, Getwd: e.getwd, Build: sup.Build{
+			GatePath: supGatePath, GateSHA256: supGateSHA256,
+			SecretReadGuard: secretReadGuard, TmuxServerGuard: tmuxServerGuard, Bash: bashBin,
+		}})
 	}
 	req := sup.VerbRequest{Verb: verb}
 	switch verb {

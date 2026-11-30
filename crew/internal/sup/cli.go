@@ -6,18 +6,22 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/noamsto/dispatcher/crew/internal/bus"
 	"github.com/noamsto/dispatcher/crew/internal/proc"
+	"github.com/noamsto/dispatcher/crew/internal/remote"
 	"github.com/noamsto/dispatcher/crew/internal/sup/claude"
 	"github.com/noamsto/dispatcher/crew/internal/sup/event"
 	"github.com/noamsto/dispatcher/crew/internal/sup/peer"
 	"github.com/noamsto/dispatcher/crew/internal/sup/pi"
+	"github.com/noamsto/dispatcher/crew/internal/sup/policy"
 )
 
 // Exit codes of the entry points.
@@ -39,14 +43,24 @@ type RunRequest struct {
 	Resume     bool
 	PromptFile string
 	Argv       []string
+	Policy     string // "", "deny-all" or "tool"; "" is deny-all
+	Branch     string
+	RORoots    []string
 }
+
+// Build holds the paths and hash the crew-go build pins.
+type Build struct{ GatePath, GateSHA256, SecretReadGuard, TmuxServerGuard, Bash string }
 
 // RunOptions are the seams of RunRun; zero values select the real ones.
 type RunOptions struct {
-	Policy Policy // nil denies everything; a test seam, no flag sets it
-	Proc   proc.Table
-	Peers  peer.Source
-	Getwd  func() (string, error)
+	Policy     Policy // wins over RunRequest.Policy when set; a test seam, no flag sets it
+	Proc       proc.Table
+	Peers      peer.Source
+	Getwd      func() (string, error)
+	Build      Build
+	Getenv     func(string) string
+	Environ    func() []string
+	GrantRoots func(context.Context) ([]string, error)
 }
 
 func say(w io.Writer, format string, a ...any) { _, _ = fmt.Fprintf(w, format, a...) }
@@ -62,6 +76,15 @@ func RunRun(ctx context.Context, req RunRequest, stdout, stderr io.Writer, o Run
 	}
 	if o.Getwd == nil {
 		o.Getwd = os.Getwd
+	}
+	if o.Getenv == nil {
+		o.Getenv = os.Getenv
+	}
+	if o.Environ == nil {
+		o.Environ = os.Environ
+	}
+	if o.GrantRoots == nil {
+		o.GrantRoots = grantRoots(o.Getenv)
 	}
 	for _, f := range []struct{ name, v string }{
 		{"--crew", req.Crew}, {"--worker", req.Worker}, {"--engine", req.Engine},
@@ -95,6 +118,10 @@ func RunRun(ctx context.Context, req RunRequest, stdout, stderr io.Writer, o Run
 		say(stderr, "crew: sup run: no engine command after --\n")
 		return exitUsage
 	}
+	if msg := policyUsage(req); msg != "" {
+		say(stderr, "crew: sup run: %s\n", msg)
+		return exitUsage
+	}
 	opts := event.Options{Argv: req.Argv, Work: req.Work, SessionID: req.Session, Resume: req.Resume}
 	if _, err := args(opts); err != nil {
 		say(stderr, "crew: sup run: %v\n", err)
@@ -105,6 +132,15 @@ func RunRun(ctx context.Context, req RunRequest, stdout, stderr io.Writer, o Run
 			say(stderr, "crew: sup run: --prompt-file: %v\n", err)
 			return exitRefused
 		}
+	}
+	var gate *GateCheck
+	if req.Engine == "pi" {
+		gate = &GateCheck{Path: o.Build.GatePath, SHA256: o.Build.GateSHA256}
+		if err := gate.Verify(); err != nil {
+			say(stderr, "crew: sup run: pi gate: %v\n", err)
+			return exitRefused
+		}
+		opts.GatePath = gate.Path
 	}
 
 	cwd, err := o.Getwd()
@@ -125,20 +161,128 @@ func RunRun(ctx context.Context, req RunRequest, stdout, stderr io.Writer, o Run
 		say(stderr, "crew: sup run: %v\n", err)
 		return exitRefused
 	}
-	policy := o.Policy
-	if policy == nil {
-		policy = DenyAll{}
+	pol := o.Policy
+	if pol == nil {
+		if pol, err = selectPolicy(ctx, req, opts.Work, crew.Dir, o, stderr); err != nil {
+			say(stderr, "crew: sup run: %v\n", err)
+			return exitRefused
+		}
 	}
 	cfg := Config{
 		Crew: crew, Worker: req.Worker, Engine: req.Engine, Opts: opts, PromptFile: req.PromptFile,
-		Policy: policy, Poster: busPoster{log: crew.Log, crew: crew.ID, worker: req.Worker},
-		Factory: factory, Peers: o.Peers, Proc: o.Proc,
+		Policy: pol, Poster: busPoster{log: crew.Log, crew: crew.ID, worker: req.Worker},
+		Factory: factory, Peers: o.Peers, Proc: o.Proc, Gate: gate,
 	}
 	if err := cfg.Serve(ctx); err != nil {
 		say(stderr, "crew: sup run: %v\n", err)
 		return exitRefused
 	}
 	return exitOK
+}
+
+// policyUsage is the flag misuse of --policy, --branch and --ro-root.
+func policyUsage(req RunRequest) string {
+	switch req.Policy {
+	case "", "deny-all":
+		if req.Branch != "" || len(req.RORoots) > 0 {
+			return "--branch and --ro-root need --policy tool"
+		}
+	case "tool":
+		if req.Branch == "" {
+			return "--policy tool requires --branch"
+		}
+		if b := workerBranch(req.Worker); req.Branch != b {
+			return fmt.Sprintf("--branch %q is not the branch of --worker %q", req.Branch, req.Worker)
+		}
+	default:
+		return fmt.Sprintf("--policy must be deny-all or tool (got %q)", req.Policy)
+	}
+	return ""
+}
+
+// workerBranch is the branch a worker or role id names, "" for neither.
+func workerBranch(id string) string {
+	if m := workerID.FindStringSubmatch(id); m != nil {
+		return m[1]
+	}
+	if roleID.MatchString(id) {
+		return strings.Split(id, ":")[1]
+	}
+	return ""
+}
+
+// selectPolicy builds the policy --policy names over the absolute work dir.
+func selectPolicy(ctx context.Context, req RunRequest, work, crewDir string, o RunOptions, stderr io.Writer) (Policy, error) {
+	if req.Policy != "tool" {
+		return DenyAll{}, nil
+	}
+	// The worker id regex admits these, and the branch names the artifacts dir.
+	if strings.HasPrefix(req.Branch, "/") || slices.ContainsFunc(strings.Split(req.Branch, "/"), func(c string) bool {
+		return c == "" || c == "." || c == ".."
+	}) {
+		return nil, fmt.Errorf("--branch %q has an empty, . or .. component", req.Branch)
+	}
+	for _, r := range req.RORoots {
+		if !filepath.IsAbs(r) {
+			return nil, fmt.Errorf("--ro-root %q is not absolute", r)
+		}
+		if fi, err := os.Stat(r); err != nil || !fi.IsDir() {
+			return nil, fmt.Errorf("--ro-root %q is not an existing directory", r)
+		}
+	}
+	// bus.StateRoot silently falls back to HOME past a relative XDG_STATE_HOME,
+	// which other tools may still honour.
+	if x := o.Getenv("XDG_STATE_HOME"); x != "" && !filepath.IsAbs(x) {
+		return nil, fmt.Errorf("XDG_STATE_HOME %q is not absolute", x)
+	}
+	home := o.Getenv("HOME")
+	if !filepath.IsAbs(home) {
+		return nil, fmt.Errorf("HOME %q is not absolute", home)
+	}
+	sock, err := SocketDir()
+	if err != nil {
+		return nil, err
+	}
+	roots, err := o.GrantRoots(ctx)
+	if err != nil {
+		say(stderr, "crew: sup run: grant roots: %v; granting none\n", err)
+		roots = nil
+	}
+	env := o.Environ()
+	p, err := policy.New(policy.Context{
+		Engine: req.Engine, Work: work, Branch: req.Branch, CrewDir: crewDir, SocketDir: sock,
+		StateRoot: bus.StateRoot(o.Getenv), Home: home, GrantRoots: roots, RORoots: req.RORoots,
+		WorkerID: req.Worker,
+		Guards: policy.Guards{
+			SecretRead: o.Build.SecretReadGuard, TmuxServer: o.Build.TmuxServerGuard, Bash: o.Build.Bash, Env: env,
+		},
+		Git: "git", Environ: env,
+	})
+	if err != nil {
+		return nil, err
+	}
+	return p, nil
+}
+
+// grantRoots reads DISPATCH_GRANT_ROOTS, else dispatch-config's grantRoots.
+func grantRoots(getenv func(string) string) func(context.Context) ([]string, error) {
+	return func(ctx context.Context) ([]string, error) {
+		if v := getenv("DISPATCH_GRANT_ROOTS"); v != "" {
+			return slices.DeleteFunc(strings.Split(v, ":"), func(s string) bool { return s == "" }), nil
+		}
+		bin := remote.ConfigBin()
+		out, err := exec.CommandContext(ctx, bin).Output()
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", bin, err)
+		}
+		var settings struct {
+			GrantRoots []string `json:"grantRoots"`
+		}
+		if err := json.Unmarshal(out, &settings); err != nil {
+			return nil, fmt.Errorf("%s: %w", bin, err)
+		}
+		return settings.GrantRoots, nil
+	}
 }
 
 func readableFile(path string) error {

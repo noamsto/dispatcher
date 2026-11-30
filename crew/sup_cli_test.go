@@ -57,3 +57,24 @@ func TestSupRunArgvKeepsFlagsAfterDashDash(t *testing.T) {
 		t.Fatalf("argv %q crew %q", got, r.Sup.Run.Crew)
 	}
 }
+
+func TestSupRunPolicyFlags(t *testing.T) {
+	var r root
+	var capture passthroughCmd
+	p, err := newCrewParser(&r, &capture)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.Parse([]string{"sup", "run", "--policy", "tool", "--branch", "feat/x", "--ro-root", "/a,b", "--ro-root", "/c", "--", "claude"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(r.Sup.Run.RORoot, "|"); r.Sup.Run.Policy != "tool" || r.Sup.Run.Branch != "feat/x" || got != "/a,b|/c" {
+		t.Fatalf("policy %q branch %q ro-roots %q", r.Sup.Run.Policy, r.Sup.Run.Branch, got)
+	}
+
+	code, _, errs := crewRun(t, noCwdEnv, "sup", "run", "--crew", "c1", "--worker", "worker:feat/x#s1", "--engine", "claude",
+		"--work", "/w", "--session", "6f1c2b7e-0d3a-4c1e-9a55-2f0b8e4d7a10", "--policy", "allow-all", "--", "claude")
+	if code != exitUsage || !strings.Contains(errs, "--policy must be deny-all or tool") {
+		t.Fatalf("crew sup run --policy allow-all = %d %q, want usage exit %d", code, errs, exitUsage)
+	}
+}
