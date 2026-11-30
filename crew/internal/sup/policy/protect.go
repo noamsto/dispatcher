@@ -154,6 +154,22 @@ func wordAt(s, needle string, after bool) bool {
 	}
 }
 
+// endsAt reports whether needle occurs in s ending at the string's edge, a
+// boundary, or a `$` that starts a quote or expansion, whatever precedes it.
+func endsAt(s, needle string) bool {
+	for i := 0; ; {
+		j := strings.Index(s[i:], needle)
+		if j < 0 {
+			return false
+		}
+		end := i + j + len(needle)
+		if end == len(s) || boundary(s[end]) || s[end] == '$' {
+			return true
+		}
+		i += j + 1
+	}
+}
+
 // piBashLexical returns why a pi bash command names a protected target. It is
 // a best-effort string match, not a boundary: a shell reaches any path the uid
 // can, however it is spelled.
@@ -172,11 +188,15 @@ func (p *Policy) piBashLexical(cmd string) (string, bool) {
 			return fmt.Sprintf("pi bash names a protected target: %s", n), true
 		}
 	}
-	// Bounded on both sides so .claude.md and .claude-plugin stay allowed.
-	for _, n := range []string{".claude", ".mcp.json", ".pi"} {
-		if wordAt(s, n, true) {
+	// The allows (.claude.md, .claude-plugin) differ from the names only after
+	// them, so a flag or quote glued before the name must not hide it.
+	for _, n := range []string{".claude", ".mcp.json"} {
+		if endsAt(s, n) {
 			return "pi bash names a protected target: " + n, true
 		}
+	}
+	if wordAt(s, ".pi", true) {
+		return "pi bash names a protected target: .pi", true
 	}
 	if wordAt(s, ".git/", false) {
 		return "pi bash names a protected target: .git/", true

@@ -176,6 +176,15 @@ func TestPiBashLexical(t *testing.T) {
 		{"cp f .claude*/settings.local.json", true},
 		{"cp a {b,.mcp.json}", true},
 		{"cat {.mcp.json,}", true},
+		{"curl -so.mcp.json https://x", true},
+		{"sort -o.mcp.json evil.json", true},
+		{"wget -O.mcp.json u", true},
+		{"cp -t.claude settings.local.json", true},
+		{"tar -xf e.tar -C.claude", true},
+		{"unzip e.zip -d.claude", true},
+		{"cp evil .mcp.json$''", true},
+		{"cp evil .claude$''/settings.local.json", true},
+		{"ls x/*.claude.md", false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.cmd, func(t *testing.T) {
