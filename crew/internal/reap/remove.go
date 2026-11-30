@@ -15,6 +15,7 @@ import (
 
 	"github.com/noamsto/dispatcher/crew/internal/claimindex"
 	"github.com/noamsto/dispatcher/crew/internal/filekind"
+	"github.com/noamsto/dispatcher/crew/internal/gh"
 	"github.com/noamsto/dispatcher/crew/internal/gitguard"
 	"github.com/noamsto/dispatcher/crew/internal/proc"
 	"github.com/noamsto/dispatcher/crew/internal/tmux"
@@ -517,7 +518,7 @@ func (r *run) releaseLabels(ctx context.Context, c *candidate) {
 	}
 	closing := strings.Join(c.issues, " ")
 	if c.mode != "issue" {
-		out, err := r.p.Gh.Combined(ctx, "pr", "view", c.pr, "--json", "closingIssuesReferences", "--jq", ".closingIssuesReferences[].number")
+		out, err := r.p.Gh.Combined(gh.Cached(ctx), "pr", "view", c.pr, "--json", "closingIssuesReferences", "--jq", ".closingIssuesReferences[].number")
 		if err != nil {
 			r.note("could not resolve closing issues for PR " + c.pr + " (" + c.branch + "): " + out)
 			out = ""

@@ -50,6 +50,7 @@ type fx struct {
 	mu             sync.Mutex
 	calls          []string
 	ghCwd          []string
+	ghFake         *ghtest.Fake // the Gh probe of the latest opts()
 	appended       []string
 	sleeps         int
 	rateCwd        []string
@@ -142,6 +143,7 @@ func (f *fx) dropWindow(w string) {
 }
 
 func (f *fx) opts() Options {
+	f.ghFake = &ghtest.Fake{Func: f.ghCall}
 	return Options{
 		Probes: Probes{
 			Git: git.Exec{},
@@ -153,7 +155,7 @@ func (f *fx) opts() Options {
 				}
 				return f.tmux[key], nil
 			}},
-			Gh: &ghtest.Fake{Func: f.ghCall},
+			Gh: f.ghFake,
 			Gtrash: func(_ context.Context, p string) {
 				f.record("gtrash put " + p)
 				_ = os.RemoveAll(p)
