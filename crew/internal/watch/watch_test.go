@@ -1371,7 +1371,9 @@ func TestPollDeliversWhenTheWatchIsSilent(t *testing.T) {
 	}
 }
 
-// A buffered event must not hide a rejected interval: the watch still exits 1.
+// End to end, a rejected interval exits 1 even with an event already buffered.
+// It cannot tell the probe from one extra loop pass; wake.TestBadIntervalSurvivesBufferedEvent
+// is the guard for the probe itself.
 func TestBufferedEventDoesNotHideBadInterval(t *testing.T) {
 	p := fixture(t)
 	writeLog(t, p)
