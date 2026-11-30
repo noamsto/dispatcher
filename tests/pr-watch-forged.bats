@@ -79,8 +79,8 @@ seed() {
   echo "$output" | jq -e '.changed | sort == ["thread_at","thread_n"]'
   echo "$output" | jq -e '.state.thread_n == 1 and .state.thread_at == "2026-08-04T10:00:00Z"'
   grep -q 'reviewThreads' "$BATS_TEST_TMPDIR/forged-pr.log"
-  ! grep -q '^api' "$STUB_LOG"
-  ! grep -q '^pr' "$STUB_LOG"
+  run ! grep -q '^api' "$STUB_LOG"
+  run ! grep -q '^pr' "$STUB_LOG"
 }
 
 @test "forged: the baseline poll reads fresh" {
@@ -91,6 +91,17 @@ seed() {
 @test "forged: a truncated thread falls back to gh api" {
   seed
   echo '[{"comments":[{"createdAt":"2026-08-04T10:00:00Z"}],"commentsTruncated":true}]' >"$FORGED_THREADS"
+  printf '%s\n' '2026-08-05T10:00:00Z' >"$GH_THREADS"
+  run run_pr_watch 42 --repo o/r --timeout 30 --interval 1
+  [ "$status" -eq 0 ]
+  grep -q '^api' "$STUB_LOG"
+  echo "$output" | jq -e '.state.thread_at == "2026-08-05T10:00:00Z" and .state.thread_n == 1'
+}
+
+@test "forged: an answer without reviewThreads falls back to gh api" {
+  seed
+  # shellcheck disable=SC2016
+  stub_forged 'exit 1' 'cat "$GH_VIEW"; exit 0'
   printf '%s\n' '2026-08-05T10:00:00Z' >"$GH_THREADS"
   run run_pr_watch 42 --repo o/r --timeout 30 --interval 1
   [ "$status" -eq 0 ]
@@ -124,5 +135,5 @@ seed() {
   run --separate-stderr run_pr_watch 42 --repo o/r --timeout 3 --interval 1
   [ "$status" -eq 0 ]
   [ "$(wc -l <"$BATS_TEST_TMPDIR/forged-pr.log")" -ge 2 ]
-  ! sed -n 2p "$BATS_TEST_TMPDIR/forged-pr.log" | grep -q -- '--max-age'
+  run ! grep -q -- '--max-age' <(sed -n 2p "$BATS_TEST_TMPDIR/forged-pr.log")
 }

@@ -18,10 +18,9 @@
 # With forged present, PR state and review threads come from one `forged pr view`
 # (shared cache; a poll after a forged event bypasses it, a plain interval poll
 # may use it). Any forged failure or truncated thread list falls back to
-# `gh pr view` + `gh api .../comments`. Upgrade nuance: forged thread comments
-# carry no updatedAt, so thread_at is the newest createdAt rather than
-# updated_at // created_at; a cursor fires once at most, and only if a thread
-# comment was edited after creation.
+# `gh pr view` + `gh api .../comments`. Both paths use comment created time for
+# thread_at, so an edit no longer moves it. The only one-time fire is on upgrade,
+# for a cursor whose thread comment was edited after creation.
 #
 # The shebang + `set -euo pipefail` are prepended by writeShellApplication, so
 # this file is only the body.
@@ -120,7 +119,7 @@ _poll() { # [max-age] -> fingerprint JSON, non-zero when the PR could not be rea
   [ -z "${1:-}" ] || age=(--max-age "$1")
   if command -v forged >/dev/null 2>&1 &&
     view=$(forged pr view "$pr" -R "$repo" --json "$_pr_fields,reviewThreads" ${age[@]+"${age[@]}"} 2>/dev/null) &&
-    jq -e 'any(.reviewThreads[]?; .commentsTruncated == true) | not' <<<"$view" >/dev/null; then
+    jq -e '(.reviewThreads | type == "array") and (any(.reviewThreads[]; .commentsTruncated == true) | not)' <<<"$view" >/dev/null; then
     threads=$(jq -r '.reviewThreads[]?.comments[]?.createdAt' <<<"$view")
   else
     view=$(gh pr view "$pr" --repo "$repo" --json "$_pr_fields") || return 1
@@ -128,7 +127,7 @@ _poll() { # [max-age] -> fingerprint JSON, non-zero when the PR could not be rea
     # own endpoint — no `gh pr view` field carries them. --paginate: the newest
     # reply on a long thread is on the last page.
     threads=$(gh api "repos/$repo/pulls/$pr/comments" --paginate \
-      -q '.[] | (.updated_at // .created_at)') || return 1
+      -q '.[] | .created_at') || return 1
   fi
   printf '%s' "$view" | jq -c \
     --arg thread_at "$(printf '%s\n' "$threads" | sort | tail -1)" \
