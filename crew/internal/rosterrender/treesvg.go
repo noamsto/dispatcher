@@ -27,9 +27,8 @@ const (
 	flowDur      = "0.9s"
 	blockedDur   = "1.8s"
 	blockedMinOp = 0.35
-	// The crawl period must divide with the 0.9s flow and 1.8s blocked/glow periods within
-	// smil.go's maxLoopMS cap or the sampler freezes it in the Map frames; 3.6s is the
-	// smallest such period near 3s (LCM 3600).
+	// 3.6s, not 3s: with the 0.9s and 1.8s loops the shared period stays at
+	// 3600ms, under smil.go's maxLoopMS, so the Map frames keep the crawl.
 	heldDur        = "3.6s"
 	flashDur       = "0.5s"
 	flashExtraPen  = 2.0
