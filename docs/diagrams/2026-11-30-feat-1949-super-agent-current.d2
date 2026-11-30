@@ -1,0 +1,25 @@
+direction: down
+
+classes: {
+  proc: {style: {stroke: "#1565C0"; stroke-width: 2}}
+  store: {shape: cylinder; style: {stroke: "#757575"; stroke-width: 2}}
+  det: {style: {stroke: "#E65100"; stroke-width: 2; stroke-dash: 3}}
+}
+
+owner: "owner\ntmux panes" {shape: person}
+disp: "dispatcher sessions\none per crew, usually per repo\nclaude or pi TUI" {class: proc}
+over: "overseer session\none per host, no dispatch\ndispatcher --overseer" {class: proc}
+bus: "crew bus\nevents.jsonl · crew CLI" {class: store}
+workers: "workers\nseparate processes\ntmux panes + grid role panes" {class: proc}
+det: "deterministic layer (no model)\ncrew fleet stream --overseer\ncrew reap --fleet timer\ncrew stall-watch\nfleet queue · holds" {class: det}
+
+owner -> disp: "chat · approvals"
+owner -> over: "chat (optional)"
+disp -> bus: "dispatch · crew reply\ncrew merge" {style.animated: true}
+bus -> workers: "events · msgs"
+workers -> bus: "blocked · pr_open" {style.animated: true}
+bus -> disp: wakes
+over -> disp: "crew overseer msg\n(advice only)"
+det -> over: "fleet stream --overseer" {style.animated: true}
+det -> workers: "reap · stall-watch"
+det -> bus: reads
