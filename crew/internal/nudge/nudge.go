@@ -30,13 +30,14 @@ import (
 	"github.com/noamsto/dispatcher/crew/internal/roster"
 	"github.com/noamsto/dispatcher/crew/internal/sessions"
 	"github.com/noamsto/dispatcher/crew/internal/stall/probe"
+	"github.com/noamsto/dispatcher/crew/internal/supctl"
 	"github.com/noamsto/dispatcher/crew/internal/tmux"
 	"github.com/noamsto/dispatcher/crew/internal/tmuxstamp"
 )
 
 // line is `_nudge_line`, typed literally: the lead's own shell expands the variable its
 // engine environment exports, so nothing bus- or branch-derived is ever typed.
-const line = `crew inbox "$CREW_WORKER_ID"`
+const line = supctl.InboxLine
 
 // ContinueLine is what D9 offers a pi lead stopped by a truncated response or a
 // provider error. Constant for the same reason as line: the watchdog never
