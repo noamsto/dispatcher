@@ -9,12 +9,29 @@
  *   select "hsup-ask <json>"         ask_user
  */
 
+import { realpathSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 
 export default function (pi: ExtensionAPI) {
+  // First registration wins on duplicate tool names and this gate loads last,
+  // so a foreign ask_user would run unprompted unless it is verified as ours.
+  const ownAskUser = (): boolean => {
+    try {
+      const info = pi.getAllTools().find((t) => t.name === "ask_user");
+      if (!info) return false;
+      return (
+        realpathSync(info.sourceInfo.path) ===
+        realpathSync(fileURLToPath(import.meta.url))
+      );
+    } catch {
+      return false;
+    }
+  };
+
   pi.on("tool_call", async (event, ctx) => {
-    if (event.toolName === "ask_user") return undefined;
+    if (event.toolName === "ask_user" && ownAskUser()) return undefined;
 
     const payload = JSON.stringify({
       tool: event.toolName,

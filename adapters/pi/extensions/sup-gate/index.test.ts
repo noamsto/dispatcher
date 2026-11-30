@@ -1,10 +1,19 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { fileURLToPath } from "node:url";
 import gate from "./index.ts";
+
+const ownPath = fileURLToPath(new URL("./index.ts", import.meta.url));
 
 type Handler = (event: unknown, ctx: unknown) => Promise<unknown>;
 
-function setup(selectAnswer?: string, inputAnswer?: string) {
+function setup(
+  selectAnswer?: string | Error,
+  inputAnswer?: string | Error,
+  getAllTools: (() => unknown) | null = () => [
+    { name: "ask_user", sourceInfo: { path: ownPath } },
+  ],
+) {
   let handler: Handler | undefined;
   let tool: any;
   const pi = {
@@ -15,6 +24,7 @@ function setup(selectAnswer?: string, inputAnswer?: string) {
     registerTool(t: unknown) {
       tool = t;
     },
+    ...(getAllTools && { getAllTools }),
   };
   gate(pi as never);
   const selects: { title: string; options: string[] }[] = [];
@@ -24,10 +34,12 @@ function setup(selectAnswer?: string, inputAnswer?: string) {
     ui: {
       async select(title: string, options: string[]) {
         selects.push({ title, options });
+        if (selectAnswer instanceof Error) throw selectAnswer;
         return selectAnswer;
       },
       async input(title: string, placeholder: string) {
         inputs.push({ title, placeholder });
+        if (inputAnswer instanceof Error) throw inputAnswer;
         return inputAnswer;
       },
     },
@@ -75,6 +87,30 @@ test("ask_user tool_call is not gated", async () => {
   );
   assert.equal(t.selects.length, 0);
 });
+
+const askUserInput = { question: "q", options: ["a"] };
+
+for (const [label, getAllTools] of [
+  [
+    "a foreign path",
+    () => [{ name: "ask_user", sourceInfo: { path: "/elsewhere/ask.ts" } }],
+  ],
+  ["no ask_user registered", () => [{ name: "bash", sourceInfo: { path: ownPath } }]],
+  [
+    "getAllTools throwing",
+    () => {
+      throw new Error("boom");
+    },
+  ],
+  ["getAllTools missing", null],
+] as [string, (() => unknown) | null][]) {
+  test(`ask_user tool_call with ${label} asks one permission select`, async () => {
+    const t = setup("allow", undefined, getAllTools);
+    assert.equal(await t.call("ask_user", askUserInput), undefined);
+    assert.equal(t.selects.length, 1);
+    assert.ok(t.selects[0].title.startsWith("hsup-permission "));
+  });
+}
 
 test("ask_user execute asks one hsup-ask select", async () => {
   const t = setup("b");
@@ -133,3 +169,22 @@ for (const answer of [undefined, "allow_once"]) {
     assert.equal(t.inputs.length, 0);
   });
 }
+
+test("select throwing rejects the tool_call", async () => {
+  const t = setup(new Error("ui gone"));
+  await assert.rejects(t.call("bash", { command: "ls" }), /ui gone/);
+});
+
+test("input throwing after deny rejects the tool_call", async () => {
+  const t = setup("deny", new Error("ui gone"));
+  await assert.rejects(t.call("bash", { command: "rm x" }), /ui gone/);
+  assert.equal(t.inputs.length, 1);
+});
+
+test("deny with an undefined follow-up blocks as denied", async () => {
+  const t = setup("deny", undefined);
+  assert.deepEqual(await t.call("bash", { command: "rm x" }), {
+    block: true,
+    reason: "denied",
+  });
+});
