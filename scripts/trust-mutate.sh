@@ -3,6 +3,7 @@
 #
 #   trust-mutate.sh [--manifest <tsv>] [--jobs <n>] [--list] [ID...]
 #   trust-mutate.sh --affected <base-ref>
+#   trust-mutate.sh --affected-ids <base-ref>
 #
 # tests/trust-pins.tsv has one line per mutation site: a row ID may repeat when
 # a guard is invoked at several sites. Columns (tab separated, `#` lines skipped):
@@ -25,7 +26,9 @@
 #
 # --list prints each resolved site and exits. --affected prints `yes` when a
 # path changed since <base-ref> is in the manifest's file or test_file column
-# (or is the manifest or this tool), else `no`.
+# (or is the manifest or this tool), else `no`. --affected-ids prints the unique
+# IDs of rows whose file or test_file changed, `all` when the manifest or this
+# tool changed or the diff fails, and nothing when no row is affected.
 #
 # Exit: 0 all pins red, 1 a pin failed or a row is unusable, 2 usage.
 set -euo pipefail
@@ -40,6 +43,7 @@ ids=()
 usage() {
   echo "usage: $0 [--manifest <tsv>] [--jobs <n>] [--list] [ID...]" >&2
   echo "       $0 --affected <base-ref>" >&2
+  echo "       $0 --affected-ids <base-ref>" >&2
   exit 2
 }
 
@@ -62,6 +66,12 @@ while (($#)); do
   --affected)
     (($# >= 2)) || usage
     mode=affected
+    base=$2
+    shift 2
+    ;;
+  --affected-ids)
+    (($# >= 2)) || usage
+    mode=affected_ids
     base=$2
     shift 2
     ;;
@@ -128,6 +138,23 @@ if [ "$mode" = affected ]; then
   }
   watched="$manifest"$'\n'"scripts/trust-mutate.sh"$'\n'"$(printf '%s\n' "${r_file[@]}" "${r_tfile[@]}")"
   if grep -qxFf <(printf '%s\n' "$watched") <<<"$changed"; then echo yes; else echo no; fi
+  exit 0
+fi
+
+if [ "$mode" = affected_ids ]; then
+  changed="$(git diff --name-only "$base"...HEAD)" || {
+    echo all
+    exit 0
+  }
+  if grep -qxFf <(printf '%s\n' "$manifest" "scripts/trust-mutate.sh") <<<"$changed"; then
+    echo all
+    exit 0
+  fi
+  for i in "${!r_id[@]}"; do
+    if grep -qxF -e "${r_file[$i]}" -e "${r_tfile[$i]}" <<<"$changed"; then
+      echo "${r_id[$i]}"
+    fi
+  done | sort -u
   exit 0
 fi
 

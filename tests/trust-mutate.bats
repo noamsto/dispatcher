@@ -82,3 +82,58 @@ mutate() {
   [ "$status" -eq 1 ]
   [[ $output == *"FAIL    G"*"site not found"*"nope.sh"* ]]
 }
+
+# affected_ids <file>...: commits the fixture rows as the base, then changes the
+# given files in a second commit and runs --affected-ids against the base.
+affected_ids() {
+  git -C "$REPO" add -A
+  git -C "$REPO" -c user.name=t -c user.email=t@t commit -qm base
+  local f
+  for f in "$@"; do echo "# touched" >>"$REPO/$f"; done
+  git -C "$REPO" add -A
+  git -C "$REPO" -c user.name=t -c user.email=t@t commit -qm change
+  run --separate-stderr bash "$REPO/scripts/trust-mutate.sh" --manifest pins.tsv --affected-ids HEAD~1
+}
+
+affected_ids_rows() {
+  printf '%b\n' \
+    'A\tlib.sh\tguard a\t1\ttrue\ttests/inner.bats\tf refuses\t"$status" -eq 1' \
+    'B\tpeer.sh\tguard b\t1\tthen\ttests/inner.bats\tf refuses\t"$status" -eq 1' \
+    'C\tlib.sh\tguard a\t2\ttrue\ttests/inner.bats\tf refuses\t"$status" -eq 1' \
+    >"$REPO/pins.tsv"
+}
+
+@test "trust-mutate: affected-ids prints only the rows whose guarded file changed" {
+  affected_ids_rows
+  affected_ids lib.sh
+  [ "$status" -eq 0 ]
+  [ "$output" = $'A\nC' ]
+}
+
+@test "trust-mutate: affected-ids prints every row whose test file changed" {
+  affected_ids_rows
+  affected_ids tests/inner.bats
+  [ "$status" -eq 0 ]
+  [ "$output" = $'A\nB\nC' ]
+}
+
+@test "trust-mutate: affected-ids prints all when the manifest changed" {
+  affected_ids_rows
+  affected_ids pins.tsv
+  [ "$status" -eq 0 ]
+  [ "$output" = all ]
+}
+
+@test "trust-mutate: affected-ids prints nothing for an unrelated change" {
+  affected_ids_rows
+  affected_ids README.md
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+}
+
+@test "trust-mutate: affected-ids prints all when the diff cannot be read" {
+  affected_ids_rows
+  run --separate-stderr bash "$REPO/scripts/trust-mutate.sh" --manifest pins.tsv --affected-ids no-such-ref
+  [ "$status" -eq 0 ]
+  [ "$output" = all ]
+}

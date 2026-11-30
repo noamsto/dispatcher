@@ -3,6 +3,8 @@ on:
   push:
     branches: [main]
   pull_request:
+  schedule:
+    - cron: "17 3 * * *"
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
@@ -173,17 +175,25 @@ jobs:
         continue-on-error: true
         with:
           name: dispatcher
-      - name: manifest paths changed?
+      # A pull request mutates only the rows it touches; a push to main and the
+      # nightly run have no ids, so they sweep every row.
+      - name: rows affected by this pull request
         id: affected
+        if: github.event_name == 'pull_request'
         shell: bash
         env:
-          BASE_REF: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || github.event.before }}
+          BASE_REF: origin/${{ github.base_ref }}
         run: |
-          run=$(bash scripts/trust-mutate.sh --affected "$BASE_REF")
-          echo "run=$run" >>"$GITHUB_OUTPUT"
+          ids=$(bash scripts/trust-mutate.sh --affected-ids "$BASE_REF" | tr '\n' ' ')
+          echo "ids=$ids" >>"$GITHUB_OUTPUT"
       - name: trust-boundary mutation check
-        if: steps.affected.outputs.run == 'yes'
-        run: nix develop -c bash scripts/trust-mutate.sh
+        if: github.event_name != 'pull_request' || steps.affected.outputs.ids != ''
+        env:
+          IDS: ${{ steps.affected.outputs.ids }}
+        run: |
+          read -ra ids <<<"$IDS"
+          if [ "${ids[0]:-}" = all ]; then ids=(); fi
+          nix develop -c bash scripts/trust-mutate.sh "${ids[@]}"
 
   flake-check:
     runs-on: ubuntu-latest
