@@ -43,7 +43,7 @@
 # superAgent.remoteControl (boolean, default false) passes --remote-control to
 # the claude `dispatcher --super` launch; superAgent.homeHost (optional) is the
 # one host `--super` runs on; superAgent.sessionName (optional, default
-# `super · <host>`) is the Remote Control session name. They are honoured from
+# `super · <host>`, at most 80 characters, not starting with `-`) is the Remote Control session name. They are honoured from
 # every layer and have no env var.
 # cleanup.auto (boolean, default true) lets `crew cleanup --auto` archive and
 # remove stale worktrees whose issue or PR has settled; cleanup.autoAfterDays
@@ -796,7 +796,7 @@ printf '%s\n' "$base" "$user" "$locked" "$env_layer" | jq -n --argjson show_orig
   | need(["superAgent"]; "an object"; type == "object")
   | need(["superAgent", "remoteControl"]; "a boolean"; type == "boolean")
   | need(["superAgent", "homeHost"]; "a host name (letters, digits, \"-\")"; type == "string" and test("^[A-Za-z0-9][A-Za-z0-9-]*$"))
-  | need(["superAgent", "sessionName"]; "a non-empty string of at most 80 characters without control characters"; type == "string" and length > 0 and length <= 80 and (test("[[:cntrl:]]") | not))
+  | need(["superAgent", "sessionName"]; "a non-empty string of at most 80 characters, not starting with \"-\", without control characters"; type == "string" and length > 0 and length <= 80 and (startswith("-") | not) and (test("[[:cntrl:]]") | not))
   | need(["repoTrackers"]; "an object of strings"; type == "object" and all(.[]; type == "string"))
   | need(["orgTrackers"]; "an object of strings"; type == "object" and all(.[]; type == "string"))
   | need(["workerDeniedMcpServers"]; "an array of MCP server names (letters, digits, \"_\", \"-\")"; string_array and all(.[]; test("^[A-Za-z0-9_-]+$")))

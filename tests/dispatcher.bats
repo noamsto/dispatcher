@@ -3667,9 +3667,13 @@ _super_assert_protocol() {
   cmp "$BATS_TEST_TMPDIR/want-protocol" "$2"
 }
 
-_super_arg_after() { sed -n "/^ARG $2\$/{n;s/^ARG //;p;}" "$STUB_DIR/argv.$1"; }
-
 _super_has_arg() { grep -qxF -- "ARG $2" "$STUB_DIR/argv.$1"; }
+
+# The Remote Control name rides in the flag's own word: the value is optional,
+# so a separate word starting with - would parse as the next flag.
+_super_rc_name() { sed -n 's/^ARG --remote-control=//p' "$STUB_DIR/argv.$1"; }
+
+_super_no_rc() { ! grep -q '^ARG --remote-control' "$STUB_DIR/argv.$1"; }
 
 _super_marker() { echo "$XDG_STATE_HOME/crew/crews/$1/remote-control.on"; }
 
@@ -3780,6 +3784,23 @@ _super_env_row() {
   [ "$set_line" -lt "$engine" ] && [ "$engine" -lt "$clear_line" ]
 }
 
+@test "super: a launch that fails after the stamp, before the engine, still clears it" {
+  _super_setup
+  cat >"$STUB_DIR/crew" <<'EOF'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >>"$STUB_LOG"
+[ "$1" != register ] || exit 1
+exec "$CREW" "$@"
+EOF
+  TMUX=/tmp/fake,1,0 TMUX_PANE=%4 CREW_ID=c1 run --separate-stderr run_launcher --super
+  [ "$status" -ne 0 ]
+  [ "$(_launches)" = 0 ]
+  set_line=$(grep -nx 'set-option -p -t %4 @crew_role super' "$STUB_LOG" | cut -d: -f1)
+  register_line=$(grep -n '^register ' "$STUB_LOG" | cut -d: -f1)
+  clear_line=$(grep -nx 'set-option -pu -t %4 @crew_role' "$STUB_LOG" | tail -1 | cut -d: -f1)
+  [ "$set_line" -lt "$register_line" ] && [ "$register_line" -lt "$clear_line" ]
+}
+
 @test "super: a pi launch appends the combined prompt, has no Remote Control and says so" {
   _super_setup
   _super_engine pi
@@ -3790,7 +3811,7 @@ _super_env_row() {
   [ "$(cat "$STUB_DIR/env.1")" = "CREW_SUPER=$SUPER_HOST CREW_OVERSEER=UNSET RC=UNSET" ]
   _super_assert_protocol pi "$STUB_DIR/protocol.1"
   _super_has_arg 1 --append-system-prompt
-  if _super_has_arg 1 --remote-control; then return 1; fi
+  _super_no_rc 1
   [ ! -e "$(_super_marker c1)" ]
 }
 
@@ -3808,14 +3829,14 @@ _super_env_row() {
   _super_settings '{"superAgent":{"remoteControl":true,"sessionName":"my phone"}}'
   CREW_ID=c1 run --separate-stderr run_launcher --super
   [ "$status" -eq 0 ]
-  [ "$(_super_arg_after 1 --remote-control)" = "my phone" ]
+  [ "$(_super_rc_name 1)" = "my phone" ]
   [ -f "$(_super_marker c1)" ] && [ ! -L "$(_super_marker c1)" ]
   [ "$(cat "$STUB_DIR/env.1")" = "CREW_SUPER=$SUPER_HOST CREW_OVERSEER=UNSET RC=$(_super_marker c1)" ]
   rm "$STUB_DIR/launches"
   _super_settings '{"superAgent":{"remoteControl":true}}'
   CREW_ID=c2 run --separate-stderr run_launcher --super
   [ "$status" -eq 0 ]
-  [ "$(_super_arg_after 1 --remote-control)" = "super · $SUPER_HOST" ]
+  [ "$(_super_rc_name 1)" = "super · $SUPER_HOST" ]
 }
 
 @test "super: a --fresh relaunch re-passes --remote-control while the marker the session made exists" {
@@ -3825,8 +3846,8 @@ _super_env_row() {
   CREW_ID=c-sa run --separate-stderr run_launcher --super
   [ "$status" -eq 0 ]
   [ "$(_launches)" = 2 ]
-  if _super_has_arg 1 --remote-control; then return 1; fi
-  [ "$(_super_arg_after 2 --remote-control)" = "super · $SUPER_HOST" ]
+  _super_no_rc 1
+  [ "$(_super_rc_name 2)" = "super · $SUPER_HOST" ]
   [ -f "$(_super_marker c-sa)" ]
 }
 
@@ -3836,8 +3857,8 @@ _super_env_row() {
   CREW_ID=c-sa run --separate-stderr run_launcher --super
   [ "$status" -eq 0 ]
   [ "$(_launches)" = 2 ]
-  if _super_has_arg 1 --remote-control; then return 1; fi
-  if _super_has_arg 2 --remote-control; then return 1; fi
+  _super_no_rc 1
+  _super_no_rc 2
 }
 
 @test "super: a stale marker is removed by a non-fresh launch with the setting off" {
@@ -3851,7 +3872,73 @@ _super_env_row() {
   CREW_ID=c-sa run --separate-stderr run_launcher --super
   [ "$status" -eq 0 ]
   [ ! -e "$(_super_marker c-sa)" ]
-  if _super_has_arg 1 --remote-control; then return 1; fi
+  _super_no_rc 1
+}
+
+# _super_crash <id> [launcher args...] — a launch of crew <id> from the cwd
+# whose engine dies by a signal, so the crew stays registered and reads dead;
+# the engine stub is reset for the next launch.
+_super_crash() {
+  local id=$1
+  shift
+  _super_engine claude 'exit 137'
+  CREW_ID=$id run --separate-stderr run_launcher "$@"
+  [ "$status" -eq 137 ]
+  rm "$STUB_DIR/launches"
+  _super_engine claude
+}
+
+# _super_minted <id> — the launch minted a crew instead of re-attaching to <id>.
+_super_minted() {
+  [ "$status" -eq 0 ]
+  [[ "$stderr" != *"re-attached"* ]]
+  [[ "$output" == *"crew id: "* && "$output" != *"crew id: $1"* ]]
+}
+
+@test "super: a crash relaunch keeps the marker the setting wrote, though the setting is now off" {
+  _super_setup
+  _super_settings '{"superAgent":{"remoteControl":true}}'
+  _super_crash c-sa --super
+  [[ "$stderr" == *"'cd '$PWD' && dispatcher --relaunch c-sa' restarts it"* ]]
+  [ -f "$(_super_marker c-sa)" ]
+  _super_settings '{}'
+  CREW_ID=c-sa run --separate-stderr run_launcher --fresh --no-note --super
+  [ "$status" -eq 0 ]
+  [ "$(_launches)" = 1 ]
+  [ -f "$(_super_marker c-sa)" ]
+  [ "$(_super_rc_name 1)" = "super · $SUPER_HOST" ]
+}
+
+@test "super: a plain launch outside a repo mints rather than re-attach to the super agent's dead crew" {
+  _super_setup
+  _super_crash c-sa --super
+  run --separate-stderr run_launcher
+  _super_minted c-sa
+}
+
+@test "super: --super mints rather than adopt a dead plain crew registered outside a repo" {
+  _super_setup
+  _super_crash c-pl
+  run --separate-stderr run_launcher --super
+  _super_minted c-pl
+}
+
+@test "super: --super from its launch folder re-attaches to its own dead crew" {
+  _super_setup
+  _super_crash c-sa --super
+  run --separate-stderr run_launcher --super
+  [ "$status" -eq 0 ]
+  [[ "$stderr" == *"re-attached to crew c-sa"* ]]
+  [[ "$output" == *"crew id: c-sa"* ]]
+}
+
+@test "super: --super from another folder does not adopt a super agent launched elsewhere" {
+  _super_setup
+  _super_crash c-sa --super
+  mkdir "$BATS_TEST_TMPDIR/other-repos"
+  cd "$BATS_TEST_TMPDIR/other-repos"
+  run --separate-stderr run_launcher --super
+  _super_minted c-sa
 }
 
 @test "super: a symlink at the marker path does not turn Remote Control on" {
@@ -3864,7 +3951,7 @@ ln -s "$BATS_TEST_TMPDIR/real-file" "$DISPATCHER_RC_MARKER"
   [ "$status" -eq 0 ]
   [ "$(_launches)" = 2 ]
   [ -L "$(_super_marker c-sa)" ]
-  if _super_has_arg 2 --remote-control; then return 1; fi
+  _super_no_rc 2
 }
 
 @test "super: every relaunch rebuilds the combined system prompt from the store renders" {
@@ -3900,7 +3987,7 @@ ln -s "$BATS_TEST_TMPDIR/real-file" "$DISPATCHER_RC_MARKER"
 @test "super: --relaunch from another folder than the recorded one refuses, naming it" {
   _relaunch_setup
   begin_rows
-  keep_row other-folder _bad_record_row '{"agent":"claude","model":"opus","effort":"high","autocompact":"auto","super":true,"cwd":"/nonexistent/repos"}' "launched from /nonexistent/repos — run --relaunch from there"
+  keep_row other-folder _bad_record_row '{"agent":"claude","model":"opus","effort":"high","autocompact":"auto","super":true,"cwd":"/nonexistent/repos"}' "its launch record names '/nonexistent/repos' as the launch folder — run --relaunch from the folder you launched it from"
   keep_row relative-cwd _bad_record_row '{"agent":"claude","model":"opus","effort":"high","autocompact":"auto","super":true,"cwd":"repos"}' "launch record cwd"
   keep_row no-cwd _bad_record_row '{"agent":"claude","model":"opus","effort":"high","autocompact":"auto","super":true}' "launch record cwd"
   keep_row non-boolean _bad_record_row '{"agent":"claude","model":"opus","effort":"high","autocompact":"auto","super":"yes"}' "launch record super"

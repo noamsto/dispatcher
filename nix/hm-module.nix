@@ -667,11 +667,12 @@ in {
       };
 
       sessionName = lib.mkOption {
-        type = lib.types.nullOr lib.types.str;
+        type = lib.types.nullOr (lib.types.strMatching "[^-[:cntrl:]][^[:cntrl:]]{0,79}");
         default = null;
         example = "super phone";
         description = ''
-          The Remote Control session name of the super agent. Set, it lands
+          The Remote Control session name of the super agent, at most 80
+          characters, not starting with `-`, no control characters. Set, it lands
           as `superAgent.sessionName` in the locked settings layer. Unset
           (the default, `super · <host>`), the user settings file governs.
         '';

@@ -696,7 +696,8 @@ if [ -n "$relaunch_id" ]; then
     rec_super=1
     [[ $rec_cwd == /* ]] || _bad_record cwd "$rec_cwd"
     if [ "$(pwd -P)" != "$rec_cwd" ]; then
-      echo "dispatcher: --relaunch: crew $CREW_ID is the super agent launched from $rec_cwd — run --relaunch from there" >&2
+      shown=${rec_cwd:0:80}
+      echo "dispatcher: --relaunch: crew $CREW_ID is the super agent; its launch record names ${shown@Q} as the launch folder — run --relaunch from the folder you launched it from" >&2
       exit 1
     fi
     ;;
@@ -1032,13 +1033,24 @@ _pane_for_pid() {
   return 0
 }
 
+# _crew_is_super <id> [<cwd>] — 0 when crew <id>'s launch record marks it the
+# super agent (launched from <cwd>, when given); a missing or unreadable record
+# is not. The record is worker-writable, so cwd is only compared.
+_crew_is_super() {
+  local dir
+  dir=$(crew where --dir --crew "$1" 2>/dev/null) || return 1
+  jq -e --arg cwd "${2:-}" '.super == true and ($cwd == "" or .cwd == $cwd)' "$dir/launch" >/dev/null 2>&1
+}
+
 # _reattach_or_switch — one read of the table, three outcomes: hand the client
 # to a live dispatcher's pane and exit, adopt the most recently active crew by
 # exporting CREW_ID, or fall through (no crews) so the caller mints.
 _reattach_or_switch() {
   local table row_id row_last _row_first _row_workers row_pid row_alive
   local first_id='' newest='' live_id='' live_pid='' pane='' adopt
-  local header=1
+  local header=1 here in_repo=1
+  here=$(pwd -P)
+  git rev-parse --git-common-dir >/dev/null 2>&1 || in_repo=0
   # A failed read must not read as an empty table: that would mint beside crews
   # that are still there.
   if ! table=$(crew crews --home 2>/dev/null); then
@@ -1051,6 +1063,14 @@ _reattach_or_switch() {
       continue
     fi
     [ -n "$row_id" ] || continue
+    # Outside a repo `--home` lists every crew registered outside one: the super
+    # agent re-attaches only to its own crew from this folder, and a plain
+    # dispatcher never to a super agent's.
+    if [ "$super" = 1 ]; then
+      _crew_is_super "$row_id" "$here" || continue
+    elif [ "$in_repo" = 0 ] && _crew_is_super "$row_id"; then
+      continue
+    fi
     [ -n "$first_id" ] || first_id=$row_id
     # Rows come back sorted by recency, so the first numeric last_event_s is the
     # smallest. `—` means the crew has no events at all: last, never first.
@@ -1175,6 +1195,9 @@ fi
 if [ "$overseer" = 0 ] && [ -n "${TMUX:-}" ]; then
   if [ "$super" = 1 ]; then
     tmux set-option -p -t "$TMUX_PANE" @crew_role super
+    # Until the full EXIT trap below replaces this one, an early exit must not
+    # leave the pane stamped super.
+    trap 'tmux set-option -pu -t "$TMUX_PANE" @crew_role 2>/dev/null || true' EXIT
   else
     tmux set-option -pu -t "$TMUX_PANE" @crew_role 2>/dev/null || true
   fi
@@ -1597,7 +1620,9 @@ while :; do
     # Only a regular file counts: a symlink planted in the worker-writable crew
     # dir must not switch Remote Control on.
     if [ "$super" = 1 ] && [ -f "$rc_marker" ] && [ ! -L "$rc_marker" ]; then
-      set -- "$@" --remote-control "$rc_name"
+      # One word: the flag's value is optional, so a separate name starting
+      # with - would parse as the next flag.
+      set -- "$@" "--remote-control=$rc_name"
     fi
     # An unstamped checkout stops the session on Claude Code's workspace-trust
     # dialog; both spellings of the cwd are stamped since the store keys by one.
@@ -1701,7 +1726,7 @@ done
 if [ "$registers" = 1 ]; then
   if [ "$rc" -ge 128 ] && [ "$rc" != 130 ]; then
     relaunch_hint="dispatcher --relaunch $CREW_ID"
-    [ "$super" = 0 ] || relaunch_hint="cd $PWD && $relaunch_hint"
+    [ "$super" = 0 ] || relaunch_hint="cd ${PWD@Q} && $relaunch_hint"
     echo "dispatcher: the engine died by a signal (exit $rc); crew $CREW_ID stays registered and reads dead — '$relaunch_hint' restarts it" >&2
     remux_keep=1
     exit "$rc"

@@ -14,9 +14,7 @@ Dispatch with no `--grid` and no `--roles`, and pass `--no-grid` on every deep d
 
 ## Remote hosts
 
-Send remote work with `dispatch --host <name>`.
-
-The park rule stands: never use `--host`.
+You park, so a remote worker's events never reach you: never use `--host`. Tell the owner remote work needs the claude super agent for now.
 
 ## Reporting
 
@@ -24,9 +22,10 @@ You take over the overseer's reporting.
 
 - Post a digest on demand and at batch boundaries, built from `crew fleet status --json` and `crew fleet queue --json`.
 - Run `crew reap --fleet` only on the owner's ask.
-- Flag a dead or deaf legacy dispatcher. Relaunch it only with `dispatcher --relaunch`, on the owner's yes.
+- Flag a dead or deaf legacy dispatcher. Relaunch it only with `dispatcher --relaunch <crew>` (add `--repo <path>` for a legacy layout-1 crew), on the owner's yes.
 - Until the `CREW_SUPER` sender rule lands, the fleet read covers this host only.
 - Never run `crew fleet prio`; it is overseer-gated.
+- `crew roster` and `crew policy list` refuse outside a git repo: run them as `cd <repo> && crew roster $CREW_ID` from any repo.
 
 ## Fleet lane
 
@@ -42,4 +41,4 @@ Never approve a permission prompt and never relay an allow on the owner's behalf
 
 ## Handoff
 
-Run `dispatcher --fresh --note <file>` as usual. The launcher keeps `--super`, `CREW_SUPER` and the marker. The note also lists the repos in flight.
+Run `dispatcher --fresh --note <file>` as usual. The launcher keeps `--super` and `CREW_SUPER`. The note also lists the repos in flight.

@@ -404,7 +404,7 @@ default would enable it.
 
 `programs.dispatcher.superAgent.{remoteControl,homeHost,sessionName}` pin the
 matching `superAgent` keys in the locked layer; unset, they are not written (see
-`dispatcher --super` above).
+`dispatcher --super` below).
 
 ### Lean claude dispatcher
 
@@ -929,8 +929,10 @@ dispatcher protocol. Remote Control: with `superAgent.remoteControl` on, the
 claude launch passes `--remote-control "<sessionName>"` (default `super · <host>`)
 and writes `remote-control.on` in the crew dir; every `--fresh` relaunch re-passes
 it while that marker exists, and the session writes or removes the marker only at
-the owner's word. Settings: `superAgent.remoteControl` (default false),
-`superAgent.homeHost` and `superAgent.sessionName`.
+the owner's word. A launch without `--fresh` resets the marker to the setting:
+written when it is on (claude), removed otherwise. Settings:
+`superAgent.remoteControl` (default false), `superAgent.homeHost` and
+`superAgent.sessionName` (at most 80 characters, not starting with `-`).
 
 The `overseer` command resolves the repos root as the `overseer.root` setting,
 else the first entry of `$CREW_SWEEP_ROOTS`, else `$HOME`; it errors with exit 2

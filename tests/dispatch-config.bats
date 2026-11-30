@@ -914,7 +914,7 @@ EOF
     [[ "$stderr" == *"superAgent.homeHost must be a host name"* ]]
   done
   long=$(printf 'x%.0s' {1..81})
-  for bad in '' "$long" 'a\nb'; do
+  for bad in '' "$long" 'a\nb' '-x'; do
     user_settings "{\"superAgent\":{\"sessionName\":\"$bad\"}}"
     run --separate-stderr "$CONFIG"
     [ "$status" -eq 1 ]
