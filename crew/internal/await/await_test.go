@@ -15,6 +15,7 @@ import (
 	"github.com/noamsto/dispatcher/crew/internal/clock"
 	"github.com/noamsto/dispatcher/crew/internal/marks"
 	"github.com/noamsto/dispatcher/crew/internal/testjson"
+	"github.com/noamsto/dispatcher/crew/internal/wake"
 )
 
 // now is 1800000000, the second every fixture's virtual clock starts at, so a
@@ -762,6 +763,9 @@ func TestBadIntervalExits(t *testing.T) {
 // An append ends the real sleep early: the interval is far past the bound.
 func TestAppendWakesTheAwait(t *testing.T) {
 	p := fixture(t)
+	if !wake.Available(p.Log) {
+		t.Skip("fsnotify watch refused")
+	}
 	writeLog(t, p)
 	done := make(chan struct{})
 	var out, errB bytes.Buffer

@@ -6,7 +6,6 @@ import (
 	"io"
 	"time"
 
-	"github.com/noamsto/dispatcher/buswatch"
 	"github.com/noamsto/dispatcher/crew/internal/ascii"
 	"github.com/noamsto/dispatcher/crew/internal/bus"
 	"github.com/noamsto/dispatcher/crew/internal/invisible"
@@ -61,7 +60,7 @@ func Relay(req RelayRequest, paths bus.Paths, stdout, stderr io.Writer, o Option
 		return 1
 	}
 	if !stubbed {
-		w := buswatch.NewWaker(c.bc.Log)
+		w := wake.NewWaker(c.bc.Log)
 		defer func() { _ = w.Close() }()
 		o.Sleep = wake.Sleeper(w, o.Clock)
 	}

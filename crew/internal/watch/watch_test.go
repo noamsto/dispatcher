@@ -16,9 +16,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/noamsto/dispatcher/buswatch"
 	"github.com/noamsto/dispatcher/crew/internal/bus"
 	"github.com/noamsto/dispatcher/crew/internal/jqrun"
 	"github.com/noamsto/dispatcher/crew/internal/testjson"
+	"github.com/noamsto/dispatcher/crew/internal/wake"
 )
 
 // base is the wall clock every fixture starts at. watch never reads
@@ -1301,6 +1303,9 @@ func TestAnsweredDoesNotWake(t *testing.T) {
 // than the test's bound, so only the wake can return in time.
 func TestAppendWakesTheParkedWatch(t *testing.T) {
 	p := fixture(t)
+	if !wake.Available(p.Log) {
+		t.Skip("fsnotify watch refused")
+	}
 	writeLog(t, p)
 	done := make(chan struct{})
 	var out, errB bytes.Buffer
@@ -1327,5 +1332,64 @@ func TestAppendWakesTheParkedWatch(t *testing.T) {
 	}
 	if code != 0 || out.String() != want(t, 1785951264000, row) {
 		t.Errorf("code %d stdout %q stderr %q", code, out.String(), errB.String())
+	}
+}
+
+// A silent or refused watch leaves the reader's own poll in charge: an append
+// is still delivered within a short interval.
+func TestPollDeliversWhenTheWatchIsSilent(t *testing.T) {
+	orig := wake.NewWaker
+	wake.NewWaker = func(string) *buswatch.Waker { return buswatch.NewSilentWaker() }
+	t.Cleanup(func() { wake.NewWaker = orig })
+	p := fixture(t)
+	writeLog(t, p)
+	done := make(chan struct{})
+	var out, errB bytes.Buffer
+	var code int
+	go func() {
+		defer close(done)
+		code = Run(Request{Since: since("0"), Timeout: "20", Interval: "0.2"}, p, &out, &errB,
+			Options{CrewID: func() string { return "c1" }})
+	}()
+	time.Sleep(300 * time.Millisecond)
+	f, err := os.OpenFile(p.Log, os.O_APPEND|os.O_WRONLY, 0o644)
+	if err != nil {
+		t.Fatal(err)
+	}
+	row := status(1785951264000, "worker:feat/x#s1-1", "done", "", "")
+	if _, err := f.WriteString(row + "\n"); err != nil {
+		t.Fatal(err)
+	}
+	_ = f.Close()
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("the poll did not deliver without a wake")
+	}
+	if code != 0 || out.String() != want(t, 1785951264000, row) {
+		t.Errorf("code %d stdout %q stderr %q", code, out.String(), errB.String())
+	}
+}
+
+// A buffered event must not hide a rejected interval: the watch still exits 1.
+func TestBufferedEventDoesNotHideBadInterval(t *testing.T) {
+	p := fixture(t)
+	if !wake.Available(p.Log) {
+		t.Skip("fsnotify watch refused")
+	}
+	writeLog(t, p)
+	done := make(chan int, 1)
+	go func() {
+		var out, errB bytes.Buffer
+		done <- Run(Request{Since: since("0"), Timeout: "5", Interval: "not-an-interval"}, p, &out, &errB,
+			Options{CrewID: func() string { return "c1" }})
+	}()
+	select {
+	case code := <-done:
+		if code != 1 {
+			t.Errorf("code %d, want 1", code)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("watch did not exit")
 	}
 }

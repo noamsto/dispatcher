@@ -109,3 +109,24 @@ func TestWakerParentCancelEndsCtx(t *testing.T) {
 		t.Fatal("parent cancel did not end ctx")
 	}
 }
+
+func TestWakerBurstYieldsOneWakePerGap(t *testing.T) {
+	ch := make(chan struct{}, 8)
+	w := wakerWith(&stubWatcher{ch: ch})
+	w.minGap = 150 * time.Millisecond
+	var fired []time.Time
+	for range 3 {
+		ctx, stop := w.WakeCtx(context.Background())
+		ch <- struct{}{}
+		if !waitDone(t, ctx, 2*time.Second) {
+			t.Fatal("no wake")
+		}
+		fired = append(fired, time.Now())
+		stop()
+	}
+	for i := 1; i < len(fired); i++ {
+		if gap := fired[i].Sub(fired[i-1]); gap < 140*time.Millisecond {
+			t.Errorf("wakes %d and %d only %v apart", i-1, i, gap)
+		}
+	}
+}

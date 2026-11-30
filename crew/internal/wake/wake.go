@@ -4,6 +4,7 @@ package wake
 import (
 	"context"
 	"io"
+	"time"
 
 	"github.com/noamsto/dispatcher/buswatch"
 	"github.com/noamsto/dispatcher/crew/internal/clock"
@@ -21,13 +22,42 @@ func Wait(base context.Context, w *buswatch.Waker, sleep func(context.Context) e
 	return false, err
 }
 
+// NewWaker is buswatch.NewWaker; tests replace it to refuse or silence the watch.
+var NewWaker = buswatch.NewWaker
+
+// validateWindow bounds the probe run of the real sleep that checks an
+// interval before any wake can hide a rejection.
+const validateWindow = 100 * time.Millisecond
+
 // Sleeper is c.SleepCtx cut short by w: a wake returns nil, as an elapsed
-// interval does, and every other error passes through unchanged.
+// interval does, and every other error passes through unchanged. A wake ctx
+// that is already done would fail the child's start and mask `sleep`'s own
+// rejection of the interval, so the first call runs the real sleep once under a
+// short deadline of its own: a rejected interval exits within it and
+// propagates, a valid one is cut off by the deadline.
 func Sleeper(w *buswatch.Waker, c clock.Clock) func(interval string, stderr io.Writer) error {
+	validated := c.CrewClock != ""
 	return func(interval string, stderr io.Writer) error {
+		if !validated {
+			validated = true
+			vctx, cancel := context.WithTimeout(context.Background(), validateWindow)
+			err := c.SleepCtx(vctx, interval, stderr)
+			expired := vctx.Err() != nil
+			cancel()
+			if err != nil && !expired {
+				return err
+			}
+		}
 		_, err := Wait(context.Background(), w, func(ctx context.Context) error {
 			return c.SleepCtx(ctx, interval, stderr)
 		})
 		return err
 	}
+}
+
+// Available reports whether the fsnotify watch on path's log is accepted here.
+func Available(path string) bool {
+	w := NewWaker(path)
+	defer func() { _ = w.Close() }()
+	return w.Active()
 }

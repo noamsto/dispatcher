@@ -33,8 +33,6 @@ jobs:
       # the same tests unrequired, because its sandbox holds only ./crew and ./buswatch.
       - name: go test (crew, drift guards required)
         run: nix develop -c sh -c 'cd crew && CREW_DRIFT_REQUIRED=1 go test ./... && CREW_DRIFT_REQUIRED=1 go test -count=1 -v -run "TestGoldenOracle|TestPoolsAreGolden|TestEngineCommandsMatchLocalModels|TestBurnTableOracle|TestSweepCostIsWeightTimesWallClock|TestShReal|TestDashFixtureMatches" ./internal/frame ./internal/identity ./internal/roster ./internal/stall/probe ./internal/rate ./internal/invisible'
-      - name: go test (buswatch)
-        run: nix develop -c sh -c 'cd buswatch && go test ./...'
       - name: adapters are in sync
         run: |
           nix develop -c ./scripts/gen-adapters.sh

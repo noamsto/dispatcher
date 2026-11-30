@@ -18,7 +18,6 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/noamsto/dispatcher/buswatch"
 	"github.com/noamsto/dispatcher/crew/internal/bus"
 	"github.com/noamsto/dispatcher/crew/internal/clock"
 	"github.com/noamsto/dispatcher/crew/internal/invisible"
@@ -110,7 +109,7 @@ func Run(req Request, paths bus.Paths, stdout, stderr io.Writer, o Options) int 
 
 	sleep := o.Clock.Sleep
 	if o.Clock.CrewClock == "" {
-		w := buswatch.NewWaker(cr.Log)
+		w := wake.NewWaker(cr.Log)
 		defer func() { _ = w.Close() }()
 		sleep = wake.Sleeper(w, o.Clock)
 	}

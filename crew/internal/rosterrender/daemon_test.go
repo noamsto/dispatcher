@@ -16,6 +16,7 @@ import (
 	"github.com/noamsto/dispatcher/crew/internal/git/gittest"
 	"github.com/noamsto/dispatcher/crew/internal/proc/proctest"
 	"github.com/noamsto/dispatcher/crew/internal/tmux/tmuxtest"
+	"github.com/noamsto/dispatcher/crew/internal/wake"
 )
 
 // loop is a daemon run driven by fakes: the clock is a file the fake sleep
@@ -733,6 +734,9 @@ func TestPassWritesOnlyWhenTheDiagramChanges(t *testing.T) {
 // pass instead of reading the shortened wait as its exit.
 func TestAppendWakesTheDaemonWithoutEndingIt(t *testing.T) {
 	l := newLoop(t)
+	if !wake.Available(l.paths.Log) {
+		t.Skip("fsnotify watch refused")
+	}
 	l.seed(t)
 	l.panes = l.cdir() + "\tc1\tfeat/1-a\tspec-critic\tidle\t\n"
 	var calls int

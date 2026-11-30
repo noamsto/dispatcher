@@ -70,7 +70,7 @@ func (o Options) daemon(ctx context.Context, paths bus.Paths, cdir string, c cal
 	// keeps the plain interval.
 	var w *buswatch.Waker
 	if bc, err := paths.Crew(c.crew); err == nil {
-		w = buswatch.NewWaker(bc.Log)
+		w = wake.NewWaker(bc.Log)
 		defer func() { _ = w.Close() }()
 	}
 
