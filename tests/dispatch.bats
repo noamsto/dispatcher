@@ -18445,15 +18445,17 @@ _auto_route_state() {
 @test "auto: a real class outside the row's admits is skipped for the next route" {
   stub_launch_bins
   _auto_crew_stub
-  # deep admits standard and premium; cheap is a real class it does not admit.
+  # standard admits standard and premium here; cheap is a real class it does not admit.
+  printf '#!/usr/bin/env bash\n"%s" | jq -c '"'"'.classes.claude.tiers.standard.admits = ["standard","premium"]'"'"'\n' "$DISPATCH_CONFIG_BIN" >"$BATS_TEST_TMPDIR/config-narrow-standard"
+  chmod +x "$BATS_TEST_TMPDIR/config-narrow-standard"
   _auto_route_state '.routes = {
-    "claude/deep/plan=required,spec_clean=false": {default: "cheap", suspended: null},
-    "claude/deep/plan=required": {default: "standard", suspended: null}}'
-  DISPATCH_PROFILE=personal run --separate-stderr run_dispatch deep @auto --effort medium --crew-id c1 42 "auto cheap skip"
+    "claude/standard/plan=required,spec_clean=false": {default: "cheap", suspended: null},
+    "claude/standard/plan=required": {default: "standard", suspended: null}}'
+  DISPATCH_CONFIG_BIN="$BATS_TEST_TMPDIR/config-narrow-standard" DISPATCH_PROFILE=personal run --separate-stderr run_dispatch standard @auto --effort medium --crew-id c1 42 "auto cheap skip"
   [ "$status" -eq 0 ]
-  [[ "$stderr" == *"route claude/deep/plan=required,spec_clean=false names class @cheap, which deep does not admit; skipped"* ]]
+  [[ "$stderr" == *"route claude/standard/plan=required,spec_clean=false names class @cheap, which standard does not admit; skipped"* ]]
   jq -e 'select(.kind == "dispatch" and .branch == "feat/42-auto-cheap-skip") |
-    .model == "sonnet" and .route == {rule: "claude/deep/plan=required", source: "route"}' \
+    .model == "sonnet" and .route == {rule: "claude/standard/plan=required", source: "route"}' \
     "$TEST_REPO/.git/crew/events.jsonl"
 }
 
