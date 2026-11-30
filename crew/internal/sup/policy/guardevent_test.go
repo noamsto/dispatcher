@@ -176,6 +176,24 @@ func TestRunGuards(t *testing.T) {
 	}
 }
 
+// The supervisor's own env lacks CREW_SUP=1 (only the engine child gets it),
+// yet the guards judge a supervised tool call.
+func TestRunGuardsSetsCrewSup(t *testing.T) {
+	bash := bashPath(t)
+	want := writeStub(t, `[[ ${CREW_SUP-unset} == 1 ]] || { echo "CREW_SUP=${CREW_SUP-unset}" >&2; exit 1; }`)
+	r := &event.Request{Engine: "claude", Tool: "Bash", Input: json.RawMessage(`{"command":"ls"}`)}
+	for _, inherited := range []string{"", "CREW_SUP=0"} {
+		env := []string{"PATH=" + os.Getenv("PATH")}
+		if inherited != "" {
+			env = append(env, inherited)
+		}
+		g := Guards{SecretRead: want, TmuxServer: want, Bash: bash, Env: env}
+		if deny, reason := guardPolicy(t, g).runGuards(context.Background(), r, nil); deny {
+			t.Fatalf("Guards.Env with %q: runGuards denied %q, want CREW_SUP=1 in the guard env", inherited, reason)
+		}
+	}
+}
+
 func TestRunGuardsBashNeedsWorkerID(t *testing.T) {
 	bash := bashPath(t)
 	pass := writeStub(t, "exit 0")
@@ -239,6 +257,8 @@ func TestRunGuardsReal(t *testing.T) {
 		{"pi read .env via a second spelling", &event.Request{Engine: "pi", Tool: "read"}, []string{readme, envFile}, "secret-read-guard: Reading "},
 		{"cat .env", &event.Request{Engine: "claude", Tool: "Bash", Input: json.RawMessage(`{"command":"cat ` + envFile + `"}`)}, nil, "secret-read-guard: This prints credential-file content"},
 		{"tmux kill-server", &event.Request{Engine: "pi", Tool: "bash", Input: json.RawMessage(`{"command":"tmux kill-server"}`)}, nil, "tmux-server-guard: This tmux command reaches the live tmux server"},
+		{"tmux new-window", &event.Request{Engine: "pi", Tool: "bash", Input: json.RawMessage(`{"command":"tmux new-window"}`)}, nil, "tmux-server-guard: This tmux command opens a pane"},
+		{"crew sup respond", &event.Request{Engine: "claude", Tool: "Bash", Input: json.RawMessage(`{"command":"crew sup respond w r1 deny --reason x"}`)}, nil, "tmux-server-guard: This runs 'crew sup respond'"},
 		{"read README", &event.Request{Engine: "claude", Tool: "Read"}, []string{readme}, ""},
 		{"plain bash", &event.Request{Engine: "claude", Tool: "Bash", Input: json.RawMessage(`{"command":"ls -la"}`)}, nil, ""},
 	}

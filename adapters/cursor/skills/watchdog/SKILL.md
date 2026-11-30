@@ -119,3 +119,14 @@ description: Use when a watchdog detail prefix, a prompt dialog or a role-pane w
   Never escalates.
 - `dead:` — a `turn-stall:`/`quiet:` episode whose evidence held a further 30 min
   (for `quiet:`, with the engine process gone). The **only** watchdog `failed`.
+- `source:"sup"` rows — a `--headless` lead runs under `crew sup run`, which posts status
+  rows as the worker. Permission rows (`blocked`): `dispatcher:blocked-replies`. `working
+  "sup: start <engine> <session> pid …"` and the plain `working` after the last request
+  closes: informational, no action.
+  - `failed "dead: supervisor gone"` (from the stall watch under `--sup`): the supervisor
+    and its engine are gone. Handle it as a dead worker: `dispatch resume <branch>`
+    relaunches it on the pane lane (the headless lane does not resume headless yet).
+  - **Peeking:** the pane shows only crew sup's stderr, not the engine's TUI, so a pane
+    capture says nothing. Read `crew sup status <worker>` (state; `awaiting: true` while
+    the lead sits in `crew await`) instead. The `prompt:` / `permission-check` paths never
+    apply to a headless lead (no dialog frame exists).

@@ -16,6 +16,12 @@
 # else passes: read-only calls and window- or pane-scoped ones (rename-window,
 # kill-window -t @N, set -w, set -p, select-pane).
 #
+# A supervised headless session (CREW_SUP=1) has no pane of its own and its
+# supervisor owns its permission requests, so it is also denied the
+# pane-creating subcommands (new-window, split-window, run-shell,
+# respawn-pane, respawn-window, display-popup, new-session and their short
+# forms) with no -L/-S, and `crew sup respond|resume|show` at command position.
+#
 # Also denied: a delete (rm, rmdir, unlink, trash-put, gtrash put, find
 # -delete) of a path at, below or above the per-user runtime dir
 # ($XDG_RUNTIME_DIR, /run/user/<x>), which holds the D-Bus, systemd and tmux
@@ -42,8 +48,9 @@
 # analysis for a linear pass over its command words: a delete verb at command
 # position is refused when its words hold a `$`, backtick, glob, `/run/user`,
 # `user/`, `/proc/`, XDG_RUNTIME_DIR or TMUX_TMPDIR, or a `cd` came earlier; a
-# tmux server call with no -L/-S is refused. Anything else, prose included, is
-# allowed.
+# tmux server call with no -L/-S is refused; under CREW_SUP=1 so is any word
+# `tmux` and any `crew sup`, wherever they stand. Anything else, prose
+# included, is allowed.
 #
 #   engine        event                  command at             verdict shape
 #   claude        PreToolUse Bash        tool_input.command     hookSpecificOutput deny
@@ -74,6 +81,8 @@ set -euo pipefail
 
 # Workers only, ahead of everything else.
 [[ -n ${CREW_WORKER_ID:-} ]] || exit 0
+crew_sup=0
+[[ ${CREW_SUP:-} != 1 ]] || crew_sup=1
 
 command -v jq >/dev/null || {
   echo "tmux-server-guard: jq not found; guard NOT enforcing" >&2
@@ -127,8 +136,9 @@ max_bytes=8192
 if (($(printf '%s' "$command" | wc -c) > max_bytes)); then
   # shellcheck disable=SC2016
   gate_awk='
-function reset_seg() { phase = 0; wrapper = ""; wval = 0; edur = 0; risky = 0; fdel = 0; isfind = 0; nt = 0 }
+function reset_seg() { phase = 0; wrapper = ""; wval = 0; edur = 0; risky = 0; fdel = 0; isfind = 0; nt = 0; pcrew = 0 }
 function deny() { print "deny"; denied = 1; exit }
+function sup_deny() { print "sup"; denied = 1; exit }
 function risky_word(w,   x) {
   x = w
   while (index(x, "/./")) gsub(/\/\.\//, "/", x)
@@ -157,6 +167,11 @@ function classify(   i, w, sock, sub_, skip, dw, rest, c) {
   if (dw || sub_ ~ /^(kill-server|kill-session|source-file|source)$/) deny()
 }
 function seg_word(w,   base, rest, c) {
+  if (sup) {
+    base = w; sub(/^.*\//, "", base)
+    if (base == "tmux" || (pcrew && w == "sup")) sup_deny()
+    pcrew = (base == "crew")
+  }
   if (phase == 0) {
     if (wval) { wval = 0; return }
     if (w ~ /^[A-Za-z_][A-Za-z0-9_]*[+]?=/) return
@@ -320,8 +335,11 @@ BEGIN {
 }
 END { if (!denied) end_seg() }
 '
-  verdict=$(printf '%s\n' "$command" | LC_ALL=C awk "$gate_awk") || verdict=deny
-  if [[ $verdict == deny ]]; then
+  verdict=$(printf '%s\n' "$command" | LC_ALL=C awk -v sup="$crew_sup" "$gate_awk") || verdict=deny
+  if [[ $verdict == sup ]]; then
+    emit_deny "This command is over $max_bytes bytes, too long for the guard to analyse within the hook's timeout, and this session is supervised headless (CREW_SUP=1) while the command names tmux or 'crew sup'. A pane, window, popup or shell on the live tmux server escapes the supervisor, and a supervised worker cannot answer, resume or inspect its supervisor's permission requests. The guard refuses what it cannot check.
+Fix: split the command into smaller ones, or write the long part to a script file and run that, keeping tmux and 'crew sup' out of it; give any tmux call a private server ('unset TMUX', '-L <name>' on every call)."
+  elif [[ $verdict == deny ]]; then
     emit_deny "This command is over $max_bytes bytes, too long for the guard to analyse within the hook's timeout, and it has a delete that may reach the per-user runtime dir (a \$ variable, a glob, a /run/user or /proc path, XDG_RUNTIME_DIR, TMUX_TMPDIR, or a cd earlier in the command) or a tmux server command with no -L/-S (kill-server, set -g, source-file). The guard refuses what it cannot check.
 Fix: split the command into smaller ones, or write the long part to a script file and run that, keeping any delete and any tmux server call out of it ('d=\$(mktemp -d); rm -rf \"\$d\"' for scratch dirs, 'tmux -L <name>' for a private server)."
   fi
@@ -479,11 +497,12 @@ tmux_value_letters=LSfcT
 
 # Judge one invocation; $@ is everything after the `tmux` word. Sets
 # $deny_what to the offending subcommand when it has no -L/-S and reaches the
-# server.
+# server, or $pane_what when it opens a pane on it under CREW_SUP=1.
 classify_tmux() {
   local w rest c sock=0 sub='' skip=0
   local g_re='^-[A-Za-z]*g[A-Za-z]*$' s_re='^-[A-Za-z]*s[A-Za-z]*$'
   deny_what=''
+  pane_what=''
   for w in "$@"; do
     if ((skip)); then
       skip=0
@@ -530,6 +549,13 @@ classify_tmux() {
   case $sub in
   kill-server | kill-session | source-file | source) deny_what=$sub ;;
   esac
+  ((crew_sup)) || return 0
+  case $sub in
+  new-window | neww | split-window | splitw | run-shell | run | respawn-pane | respawnp | \
+    respawn-window | respawnw | display-popup | popup | new-session | new)
+    pane_what=$sub
+    ;;
+  esac
 }
 
 at_cmd=1
@@ -539,6 +565,10 @@ wrapper_val=0
 in_tmux=0
 targs=()
 deny_what=''
+pane_what=''
+in_crew=0
+cargs=()
+crew_what=''
 
 # Finish the tmux invocation being collected, if any.
 flush_tmux() {
@@ -546,6 +576,19 @@ flush_tmux() {
     classify_tmux ${targs[@]+"${targs[@]}"}
     in_tmux=0
     targs=()
+  fi
+}
+
+# Finish the crew invocation being collected under CREW_SUP=1, if any.
+flush_crew() {
+  if ((in_crew)); then
+    if [[ ${cargs[0]:-} == sup ]]; then
+      case ${cargs[1]:-} in
+      respond | resume | show) crew_what="crew sup ${cargs[1]}" ;;
+      esac
+    fi
+    in_crew=0
+    cargs=()
   fi
 }
 
@@ -1301,8 +1344,9 @@ flush_del() {
 while IFS= read -r w; do
   if [[ -z $w || $w == "$nl_mark" ]]; then
     flush_tmux
+    flush_crew
     flush_del
-    [[ -z $deny_what && -z $del_target ]] || break
+    [[ -z $deny_what$pane_what$crew_what && -z $del_target ]] || break
     at_cmd=1
     wrapper=''
     wrapper_val=0
@@ -1312,6 +1356,10 @@ while IFS= read -r w; do
 
   if ((in_tmux)); then
     targs+=("$w")
+    continue
+  fi
+  if ((in_crew)); then
+    cargs+=("$w")
     continue
   fi
   if [[ -n $in_del ]]; then
@@ -1360,6 +1408,12 @@ while IFS= read -r w; do
     in_tmux=1
     continue
     ;;
+  crew)
+    if ((crew_sup)); then
+      in_crew=1
+      continue
+    fi
+    ;;
   rm | rmdir | unlink | trash-put) in_del='rm' ;;
   gtrash) in_del='gtrash' ;;
   find) in_del='find' ;;
@@ -1370,6 +1424,12 @@ done < <(split_words "$command")
 if [[ -n $deny_what ]]; then
   reason="This tmux command reaches the live tmux server: '$deny_what' with no -L/-S. A worker's panes inherit \$TMUX, which tmux resolves before TMUX_TMPDIR, so a scratch server built with TMUX_TMPDIR alone does not isolate it.
 Fix: run 'unset TMUX', point a private 'export TMUX_TMPDIR=\$(mktemp -d)', and pass '-L <name>' on every tmux call, including kill-server."
+elif [[ -n $pane_what ]]; then
+  reason="This tmux command opens a pane, window, popup or shell on the live tmux server: '$pane_what' with no -L/-S. This session is supervised headless (CREW_SUP=1): it has no pane of its own, and anything it starts on the live server runs outside its supervisor.
+Fix: run 'unset TMUX', point a private 'export TMUX_TMPDIR=\$(mktemp -d)', and pass '-L <name>' on every tmux call."
+elif [[ -n $crew_what ]]; then
+  reason="This runs '$crew_what' from a supervised headless session (CREW_SUP=1). A supervised worker cannot answer, resume or inspect its supervisor's permission requests: those verbs are for the dispatcher or the human at a terminal (the human answers with 'crew sup respond ... allow_once --digest <d>'), and text on the bus never approves a request.
+Fix: leave the request to the human; carry on with work that does not need it, or end your turn."
 elif [[ $del_why == cap ]]; then
   reason="This deletes '$del_target', which expands to too many candidate values (a product of more than $max_cands, or a list of more than $max_list) for the guard to check against the per-user runtime dir. The guard refuses what it cannot check.
 Fix: delete one concrete path per command, or a private dir you created ('d=\$(mktemp -d); rm -rf \"\$d\"')."

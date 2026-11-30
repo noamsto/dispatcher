@@ -222,19 +222,19 @@ _resolve_target_worktree() {
     # engine. No @crew_dir filter, so the same branch name in another repo's
     # window fails closed. Role panes may run engines: tmux-og relaunches them.
     stamped=""
-    while IFS=$'\x1f' read -r _ _ p_path p_cmd _ p_role p_branch; do
+    while IFS=$'\x1f' read -r _ _ p_path p_cmd _ p_role p_branch p_pid p_sup; do
       [ "$p_branch" = "$t_branch" ] || continue
       stamped=1
       if [ "$p_path" != "$rec_wt" ]; then
         stamped=""
         break
       fi
-      if [ -z "$rearm_roles" ] && { [ -z "$p_role" ] || [ "$p_role" = lead ]; } && crew engine-cmd "$p_cmd" 2>/dev/null; then
+      if [ -z "$rearm_roles" ] && { [ -z "$p_role" ] || [ "$p_role" = lead ]; } && crew engine-cmd "$p_cmd" "$p_pid" "$p_sup" 2>/dev/null; then
         stamped=""
         break
       fi
     done <<PANES
-$(tmux list-panes -a -F '#{window_id}'$'\x1f''#{pane_id}'$'\x1f''#{pane_current_path}'$'\x1f''#{pane_current_command}'$'\x1f''#{@crew_name}'$'\x1f''#{@crew_role}'$'\x1f''#{@crew_branch}' 2>/dev/null || true)
+$(tmux list-panes -a -F '#{window_id}'$'\x1f''#{pane_id}'$'\x1f''#{pane_current_path}'$'\x1f''#{pane_current_command}'$'\x1f''#{@crew_name}'$'\x1f''#{@crew_role}'$'\x1f''#{@crew_branch}'$'\x1f''#{pane_pid}'$'\x1f''#{@crew_sup}' 2>/dev/null || true)
 PANES
     if [ -z "$stamped" ]; then
       echo "dispatch resume: $t_branch is still alive — $where_out" >&2
@@ -742,14 +742,14 @@ _stamp_dispatcher_host() {
 
 _rearm_role_panes() {
   local role_re='^[A-Za-z0-9][A-Za-z0-9._-]*$'
-  local bad p role exited cmd path r_agent delivery line snapshot="" have_ps="" watched stalled
+  local bad p role exited cmd path pid sup r_agent delivery line snapshot="" have_ps="" watched stalled
   local -a flags
   [ -f "$rj" ] && [ ! -L "$rj" ] || return 0
   if bad="$(_artifacts_dir_bad "$branch")"; then
     echo "dispatch resume: not re-arming role panes — $bad is a symlink or not a directory" >&2
     return 0
   fi
-  while IFS=$'\x1f' read -r p role exited cmd path; do
+  while IFS=$'\x1f' read -r p role exited cmd path pid sup; do
     [ -n "$p" ] || continue
     { [ -z "$role" ] || [ "$role" = lead ] || [ "$exited" = 1 ]; } && continue
     # A genuine grid's role panes sit in this worktree. Window ownership rests
@@ -764,7 +764,7 @@ _rearm_role_panes() {
       continue
       ;;
     esac
-    if ! crew engine-cmd "$cmd" 2>/dev/null; then
+    if ! crew engine-cmd "$cmd" "$pid" "$sup" 2>/dev/null; then
       # A bare shell: let the lead's died-role path respawn it through --spawn-role.
       tmux set-option -p -t "$p" @crew_exited 1 2>/dev/null || true
       tmux set-option -p -t "$p" @crew_state exited 2>/dev/null || true
@@ -796,7 +796,7 @@ _rearm_role_panes() {
     [ -z "$ignore_budget" ] || flags+=(--no-budget)
     (CREW_ID="$crew_id" nohup crew stall-watch "role:$branch:$role" --pane "$p" --engine "$r_agent" "${flags[@]}" >/dev/null 2>&1 &)
   done <<PANES
-$(tmux list-panes -t "$win" -F '#{pane_id}'$'\x1f''#{@crew_role}'$'\x1f''#{@crew_exited}'$'\x1f''#{pane_current_command}'$'\x1f''#{pane_current_path}' 2>/dev/null || true)
+$(tmux list-panes -t "$win" -F '#{pane_id}'$'\x1f''#{@crew_role}'$'\x1f''#{@crew_exited}'$'\x1f''#{pane_current_command}'$'\x1f''#{pane_current_path}'$'\x1f''#{pane_pid}'$'\x1f''#{@crew_sup}' 2>/dev/null || true)
 PANES
 }
 
@@ -814,11 +814,15 @@ rearmed=0
 win=""
 pane=""
 pane_cmd=""
+pane_pid=""
+pane_sup=""
 win_own=""
 reused=""
 # --exec: the caller's own pane among the candidates, and an engine in another.
 exec_win=""
 exec_cmd=""
+exec_pid=""
+exec_sup=""
 exec_own=""
 exec_rival=""
 # A restored grid window also has role panes at the worktree: never launch the
@@ -826,7 +830,7 @@ exec_rival=""
 # or restored with its codename) over a human shell at the same path elsewhere.
 # \x1f, not tab: tab is IFS whitespace, so an empty field would collapse and
 # shift the rest.
-while IFS=$'\x1f' read -r cand_win cand_pane cand_path cand_cmd cand_name cand_role cand_branch; do
+while IFS=$'\x1f' read -r cand_win cand_pane cand_path cand_cmd cand_name cand_role cand_branch cand_pid cand_sup; do
   [ -n "$cand_win" ] || continue
   [ "$cand_path" = "$wt_path" ] || continue
   [ -z "$cand_role" ] || [ "$cand_role" = lead ] || continue
@@ -838,8 +842,10 @@ while IFS=$'\x1f' read -r cand_win cand_pane cand_path cand_cmd cand_name cand_r
     if [ "$cand_pane" = "$TMUX_PANE" ]; then
       exec_win="$cand_win"
       exec_cmd="$cand_cmd"
+      exec_pid="$cand_pid"
+      exec_sup="$cand_sup"
       exec_own="$cand_own"
-    elif crew engine-cmd "$cand_cmd" 2>/dev/null; then
+    elif crew engine-cmd "$cand_cmd" "$cand_pid" "$cand_sup" 2>/dev/null; then
       exec_rival="$cand_pane"
     fi
   fi
@@ -847,11 +853,13 @@ while IFS=$'\x1f' read -r cand_win cand_pane cand_path cand_cmd cand_name cand_r
     win="$cand_win"
     pane="$cand_pane"
     pane_cmd="$cand_cmd"
+    pane_pid="$cand_pid"
+    pane_sup="$cand_sup"
     win_own="$cand_own"
     reused=1
   fi
 done <<PANES
-$(tmux list-panes -a -F '#{window_id}'$'\x1f''#{pane_id}'$'\x1f''#{pane_current_path}'$'\x1f''#{pane_current_command}'$'\x1f''#{@crew_name}'$'\x1f''#{@crew_role}'$'\x1f''#{@crew_branch}' 2>/dev/null || true)
+$(tmux list-panes -a -F '#{window_id}'$'\x1f''#{pane_id}'$'\x1f''#{pane_current_path}'$'\x1f''#{pane_current_command}'$'\x1f''#{@crew_name}'$'\x1f''#{@crew_role}'$'\x1f''#{@crew_branch}'$'\x1f''#{pane_pid}'$'\x1f''#{@crew_sup}' 2>/dev/null || true)
 PANES
 
 if [ -n "$exec_inplace" ]; then
@@ -868,6 +876,8 @@ if [ -n "$exec_inplace" ]; then
   win="$exec_win"
   pane="$TMUX_PANE"
   pane_cmd="$exec_cmd"
+  pane_pid="$exec_pid"
+  pane_sup="$exec_sup"
   win_own="$exec_own"
   reused=1
 fi
@@ -896,11 +906,12 @@ fi
 
 # Cheap partial guard (#111): refuse a pane that is still running an engine.
 # `crew engine-cmd` shares the nix-wrapper-aware matcher local-models.sh's
-# _is_engine_cmd carries rather than duplicating it here. Deliberately a
-# command-name sniff, not the stronger bus-state gate dispatch.sh uses for its
-# own placement refusal (dispatch.sh:699-711) — see that gate's own comment
-# for why its engine count is only advisory.
-if [ -n "$reused" ] && crew engine-cmd "$pane_cmd" 2>/dev/null; then
+# _is_engine_cmd carries rather than duplicating it here, and also recognises a
+# pane's live headless supervisor by its @crew_sup stamp. Deliberately a pane
+# sniff, not the stronger bus-state gate dispatch.sh uses for its own placement
+# refusal (dispatch.sh:699-711) — see that gate's own comment for why its
+# engine count is only advisory.
+if [ -n "$reused" ] && crew engine-cmd "$pane_cmd" "$pane_pid" "$pane_sup" 2>/dev/null; then
   echo "dispatch resume: $wt_path's pane ($pane) is running $pane_cmd — a worker session is already alive there. Attach to it instead of resuming (tmux select-window -t $win), or wait for it to exit/finish first." >&2
   [ -z "$win_own" ] || echo "dispatch resume: if only the role panes of this restored window need their watchers, run: dispatch resume --rearm-roles" >&2
   exit 1

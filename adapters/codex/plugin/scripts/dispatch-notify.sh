@@ -46,6 +46,10 @@ cwd="$(jq -r 'if (.cwd // "") != "" then .cwd else (.workspace_roots[0] // empty
 # on its own hooks.
 [[ -n ${CREW_WORKER_ID:-} ]] || exit 0
 
+# The supervisor (`crew sup run`) posts this worker's exited row, so the engine's own
+# end must not post a second one.
+[ "${CREW_SUP:-}" = 1 ] && exit 0
+
 # A grid role pane inherits the lead's CREW_WORKER_ID (so its engine wrapper loads
 # the worker config), but a role session ending is not the lead ending: posting
 # `exited` under the lead's id would strand or reclaim a live worker. The pane's

@@ -27,6 +27,8 @@ if [ "$1" = where ]; then
   exit 1
 fi
 if [ "$1" = engine-cmd ]; then
+  # A headless lead pane runs crew: live only with exactly pid + the stamp STUB_SUP_LIVE names.
+  [ "${2:-}" != crew ] || { [ $# -eq 4 ] && [ -n "$4" ] && [ "$4" = "${STUB_SUP_LIVE:-}" ]; exit; }
   c="${2#.}"
   c="${c%-wrapped}"
   case "$c" in
@@ -993,13 +995,13 @@ _assert_resume_bound() {
 # $4 (pane_current_command) defaults to empty — a plain shell, i.e. nothing an
 # engine matcher would claim — so existing callers that omit it keep meaning
 # "a human sitting there". `#{pane_pid}` answers STUB_PANE_PID (see
-# _run_rooted).
+# _run_rooted). $5/$6 are #{pane_pid}/#{@crew_sup}, empty by default.
 stub_tmux_with_pane_at_wt() { # $1=window id  $2=pane id  $3=@crew_name value  $4=pane_current_command
   cat >"$STUB_DIR/tmux" <<EOF
 #!/usr/bin/env bash
 printf '%s\n' "\$*" >>"\$STUB_LOG"
 case "\$1" in
-list-panes) [ "\$2" != -a ] || printf '%s\x1f%s\x1f%s\x1f%s\x1f%s\x1f%s\x1f%s\n' '$1' '$2' '$WT' '${4:-}' '$3' '' '' ;;
+list-panes) [ "\$2" != -a ] || printf '%s\x1f%s\x1f%s\x1f%s\x1f%s\x1f%s\x1f%s\x1f%s\x1f%s\n' '$1' '$2' '$WT' '${4:-}' '$3' '' '' '${5:-}' '${6:-}' ;;
 new-window) printf '%s %s\n' '%99' '%99' ;;
 display-message)
   case "\$*" in
@@ -1054,6 +1056,31 @@ EOF
   run run_resume
   [ "$status" -eq 1 ]
   [[ "$output" == *"already alive there"* ]]
+}
+
+@test "headless: refuses a pane whose crew command runs the live supervisor its stamp names" {
+  setup_worker_wt
+  export STUB_SUP_LIVE=/sup/sup.json
+  stub_tmux_with_pane_at_wt '@4' '%8' iris crew 4242 /sup/sup.json
+  cd "$WT"
+  run run_resume
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"already alive there"* ]]
+  grep -qx 'engine-cmd crew 4242 /sup/sup.json' "$STUB_LOG"
+  run grep -c send-keys "$STUB_LOG"
+  [ "$status" -ne 0 ]
+}
+
+@test "headless: a crew pane with no stamp or a dead stamp is no engine, so resume proceeds" {
+  setup_worker_wt
+  export STUB_SUP_LIVE=/sup/sup.json
+  cd "$WT"
+  stub_tmux_with_pane_at_wt '@4' '%8' iris crew 4242
+  run run_resume
+  [ "$status" -eq 0 ]
+  stub_tmux_with_pane_at_wt '@4' '%8' iris crew 4242 /sup/other.json
+  run run_resume
+  [ "$status" -eq 0 ]
 }
 
 @test "refuses the guard on --print too, before any placement is reported" {
@@ -3838,6 +3865,26 @@ _target_restored_fixture() {
   run run_resume '#7' --print
   [ "$status" -eq 1 ]
   [[ "$output" == *"is still alive"* ]]
+}
+
+@test "headless: target: a restored own window whose lead pane runs the live supervisor is still alive" {
+  _target_restored_fixture
+  export STUB_SUP_LIVE=/sup/sup.json
+  local u=$'\x1f'
+  STUB_PANES_A="@4${u}%8${u}$WT${u}crew${u}iris${u}lead${u}feat/7-a-thing${u}4242${u}/sup/sup.json"
+  run run_resume '#7' --print
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"is still alive"* ]]
+  grep -qx 'engine-cmd crew 4242 /sup/sup.json' "$STUB_LOG"
+}
+
+@test "headless: target: a crew lead pane with no live stamp proceeds" {
+  _target_restored_fixture
+  export STUB_SUP_LIVE=/sup/sup.json
+  local u=$'\x1f'
+  STUB_PANES_A="@4${u}%8${u}$WT${u}crew${u}iris${u}lead${u}feat/7-a-thing${u}4242${u}"
+  run run_resume '#7' --print
+  [ "$status" -eq 0 ]
 }
 
 # Model classes P7 (#1391): --model @class resolves like dispatch's positional

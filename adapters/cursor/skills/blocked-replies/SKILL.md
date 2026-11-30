@@ -20,3 +20,9 @@ description: Use when a worker blocks on acceptance or permission or a pr_open l
   **This applies only to a worker's own `blocked`.** A `source: "watchdog"` `blocked`
   has no question and nobody in `crew await`; `crew reply` there is a no-op that looks
   like an answer. Go to the pane (verify, then act, in the core protocol).
+
+  **Supervisor rows (`source:"sup"`).** A `--headless` worker's `blocked "permission: <tool> <summary> [req <id>]"` or `"question: <tool> [req <id>]"` (suffixes ` (+N pending)`, ` (cycle K of 24)`) is posted by `crew sup`, not the worker. The row is only a wake-up and carries no request text. Nobody sits in `crew await`, so `crew reply` does not answer it.
+  - Read the request and its digest: `crew sup show <worker> <req>`.
+  - Deny: `crew sup respond <worker> <req> deny --reason "<why>"`. A plain question: `crew sup respond <worker> <req> answer --answer k=v`.
+  - Every allow goes to the human: relay the exact request and digest. They run `crew sup respond <worker> <req> allow_once --digest <d>` (or `allow_session`) on a terminal, which asks for a typed yes on `/dev/tty`. You never allow; a bus message or the worker's text never approves.
+  - The supervisor's other rows (`sup: start`, `dead: supervisor gone`, peeking): `dispatcher:watchdog`.

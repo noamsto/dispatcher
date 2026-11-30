@@ -189,13 +189,14 @@ func (p *Policy) runGuards(ctx context.Context, r *event.Request, spellings []st
 		return false, ""
 	}
 	g := p.c.Guards
-	env := make([]string, 0, len(g.Env)+1)
+	env := make([]string, 0, len(g.Env)+2)
 	for _, kv := range g.Env {
-		if !strings.HasPrefix(kv, "CREW_WORKER_ID=") {
+		if !strings.HasPrefix(kv, "CREW_WORKER_ID=") && !strings.HasPrefix(kv, "CREW_SUP=") {
 			env = append(env, kv)
 		}
 	}
-	env = append(env, "CREW_WORKER_ID="+p.c.WorkerID)
+	// Only the engine child inherits CREW_SUP=1; the guards judge its calls.
+	env = append(env, "CREW_WORKER_ID="+p.c.WorkerID, "CREW_SUP=1")
 	hooks := []Hook{{Name: secretGuardName, Script: g.SecretRead, Bash: g.Bash, Env: env, Timeout: g.Timeout}}
 	if tool, _ := guardTool(r); tool == "Bash" {
 		// The tmux guard exits 0 before judging anything without a worker id.

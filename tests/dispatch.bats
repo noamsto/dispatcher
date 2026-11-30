@@ -35,6 +35,11 @@ gh-rate-limit) exec "$CREW_REAL" "$@" ;;
 role-watch) exec "$CREW_REAL" "$@" ;;
 index) exec "$CREW_REAL" "$@" ;;
 where) case "${2:-}" in --log | --dir) exec "$CREW_REAL" "$@" ;; esac ;;
+engine-cmd)
+  case "${2:-}" in claude | codex | cursor-agent | node | pi) exit 0 ;; esac
+  [ "$#" -eq 4 ] && [ "$2" = crew ] && [ -n "${STUB_SUP_STAMP:-}" ] && [ "$4" = "$STUB_SUP_STAMP" ] && exit 0
+  exit 1
+  ;;
 esac
 exit 0
 EOF
@@ -3208,7 +3213,7 @@ local_holder_tmux() {
 if [ "$1" = list-panes ] && [ "$2" = -a ] && [[ $* == *@crew_model* ]]; then
   printf '%s\n' "$*" >>"$STUB_LOG"
   for ((i = 0; i < ${HOLDERS:-1}; i++)); do
-    printf 'lemonade/Qwen3.8-Flash-Next-MTP\x1fpi\x1fslate%s\x1ffeat/1-x\x1f\n' "${i#0}"
+    printf 'lemonade/Qwen3.8-Flash-Next-MTP\x1fpi\x1fslate%s\x1ffeat/1-x\x1f\x1f4242\x1f\n' "${i#0}"
   done
   exit 0
 fi
@@ -17147,7 +17152,7 @@ chrome_holder_tmux() {
 #!/usr/bin/env bash
 if [ "$1" = list-panes ] && [ "$2" = -a ] && [[ $* == *@crew_chrome* ]]; then
   printf '%s\n' "$*" >>"$STUB_LOG"
-  printf '%b\n' "${CHROME_PANES:-1\x1fclaude\x1fslate\x1ffeat/1-x\x1f\x1f/crews/a/crew}"
+  printf '%b\n' "${CHROME_PANES:-1\x1fclaude\x1fslate\x1ffeat/1-x\x1f\x1f/crews/a/crew\x1f4242\x1f}"
   exit 0
 fi
 exec "$STUB_DIR/tmux-inner" "$@"
@@ -17492,6 +17497,61 @@ EOF
   [ "$status" -eq 1 ]
   [[ "$output" == *"in use by slate (feat/1-x)"* ]]
   run ! grep -q send-keys "$STUB_LOG"
+}
+
+# headless_holder_tmux wraps whatever tmux stub is in place so both holder scans
+# see one `crew` lead pane (pid 4242) carrying $HEADLESS_SUP as its @crew_sup
+# stamp.
+headless_holder_tmux() {
+  mv "$STUB_DIR/tmux" "$STUB_DIR/tmux-inner"
+  cat >"$STUB_DIR/tmux" <<'EOF'
+#!/usr/bin/env bash
+if [ "$1" = list-panes ] && [ "$2" = -a ] && [[ $* == *@crew_chrome* ]]; then
+  printf '1\x1fcrew\x1fslate\x1ffeat/1-x\x1f\x1f/crews/a/crew\x1f4242\x1f%s\n' "${HEADLESS_SUP:-}"
+  exit 0
+fi
+if [ "$1" = list-panes ] && [ "$2" = -a ] && [[ $* == *@crew_model* ]]; then
+  printf 'lemonade/Qwen3.8-Flash-Next-MTP\x1fcrew\x1fslate\x1ffeat/1-x\x1f\x1f4242\x1f%s\n' "${HEADLESS_SUP:-}"
+  exit 0
+fi
+exec "$STUB_DIR/tmux-inner" "$@"
+EOF
+  chmod +x "$STUB_DIR/tmux"
+}
+
+@test "headless holders: counts a headless lead holding Chrome" {
+  stub_launch_bins
+  headless_holder_tmux
+  export STUB_SUP_STAMP=/crews/a/sup.json HEADLESS_SUP=/crews/a/sup.json
+  DISPATCH_PRECHECK=1 run run_dispatch standard sonnet --agent claude --effort medium --no-grid --crew-id c1 --chrome "t"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"dispatch: --chrome: Claude in Chrome is in use by slate (feat/1-x)"* ]]
+  grep -qxF -- 'engine-cmd crew 4242 /crews/a/sup.json' "$STUB_LOG"
+}
+
+@test "headless holders: counts a headless lead holding a local slot" {
+  local_lane_fixture
+  headless_holder_tmux
+  export STUB_SUP_STAMP=/crews/a/sup.json HEADLESS_SUP=/crews/a/sup.json
+  DISPATCH_PRECHECK=1 run run_dispatch trivial "$LOCAL_ID" --agent pi --effort medium --crew-id c1 "t"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"has no free slot (1/1 in use: slate (feat/1-x lead))"* ]]
+  grep -qxF -- 'engine-cmd crew 4242 /crews/a/sup.json' "$STUB_LOG"
+}
+
+@test "headless holders: a crew pane with no stamp is not a holder" {
+  stub_launch_bins
+  headless_holder_tmux
+  export STUB_SUP_STAMP=/crews/a/sup.json HEADLESS_SUP=
+  DISPATCH_PRECHECK=1 run run_dispatch standard sonnet --agent claude --effort medium --no-grid --crew-id c1 --chrome "t"
+  [ "$status" -eq 0 ]
+  run ! grep -q 'engine-cmd' "$STUB_LOG"
+
+  local_lane_fixture
+  : >"$STUB_LOG"
+  DISPATCH_PRECHECK=1 run run_dispatch trivial "$LOCAL_ID" --agent pi --effort medium --crew-id c1 "t"
+  [ "$status" -eq 0 ]
+  run ! grep -q 'engine-cmd' "$STUB_LOG"
 }
 
 # ---- dispatch's crew-id abort ----
@@ -19858,6 +19918,180 @@ assert_no_code_mode_scaffold() {
   grep -q 'capture-pane .*-t %1' "$STUB_LOG"
   # let the 1s watch finish so no process outlives the test
   sleep 3
+}
+
+# --- headless (#1873): opt-in supervised lane ---
+
+assert_no_headless_scaffold() {
+  [ ! -d "$TEST_REPO/.dispatch-wt" ] || [ -z "$(ls -A "$TEST_REPO/.dispatch-wt")" ] || return 1
+  [ ! -e "$TEST_REPO/.git/crew/events.jsonl" ] || ! grep -q '"kind":"dispatch"' "$TEST_REPO/.git/crew/events.jsonl" || return 1
+  ! grep -Eq '^(switch|new-window|remote-run .*-- dispatch standard)' "$STUB_LOG"
+}
+
+# headless_refusal <fragment> <dispatch args…> — dispatch exits 1 with the
+# message on stderr and has scaffolded nothing.
+headless_refusal() {
+  local fragment="$1"
+  shift
+  run --separate-stderr run_dispatch "$@"
+  [ "$status" -eq 1 ] || { echo "want status 1, got $status: $stderr"; return 1; }
+  [[ "$stderr" == *"$fragment"* ]] || { echo "want '$fragment' in: $stderr"; return 1; }
+  assert_no_headless_scaffold
+}
+
+@test "headless: --headless is refused for codex and cursor before scaffolding" {
+  stub_launch_bins
+  local spec
+  for spec in codex:gpt-5.6-terra cursor:composer-2.5; do
+    DISPATCH_PROFILE=personal DISPATCH_ENGINES="claude codex cursor pi" \
+      headless_refusal "claude and pi only" standard "${spec#*:}" --agent "${spec%%:*}" --effort medium --no-grid --crew-id c1 --headless 42 "t" || return 1
+  done
+}
+
+@test "headless: --headless is refused with --host before the remote dispatch runs" {
+  stub_launch_bins
+  _host_crew_stub
+  headless_refusal "not with --host until P3" standard sonnet --agent claude --effort medium --no-grid --crew-id c1 --host h1 --headless 42 "t"
+}
+
+@test "headless: --headless is refused for a migrated worker" {
+  stub_launch_bins
+  DISPATCH_MIGRATE_DIR="$(mktemp -d "$BATS_TEST_TMPDIR/migrate.XXXXXX")" \
+    headless_refusal "migrated worker" standard sonnet --agent claude --effort medium --no-grid --crew-id c1 --headless 42 "t"
+}
+
+@test "headless: --headless is refused with --code-mode before the code-mode checks" {
+  stub_launch_bins
+  headless_refusal "cannot combine with --code-mode" standard sonnet --agent claude --effort medium --no-grid --crew-id c1 --code-mode --headless 42 "t"
+}
+
+@test "headless: --headless is refused with --advisor" {
+  stub_launch_bins
+  headless_refusal "cannot combine with --advisor" standard sonnet --agent claude --effort medium --no-grid --crew-id c1 --advisor opus --headless 42 "t"
+}
+
+@test "headless: --headless is refused with --fresh-seams" {
+  stub_launch_bins
+  _fs_launcher
+  DISPATCH_PROFILE=work \
+    headless_refusal "not with fresh seams" standard sonnet --agent claude --effort medium --no-grid --crew-id c1 --fresh-seams --headless 42 "t"
+}
+
+@test "headless: under DISPATCH_PRECHECK the refusals before the precheck exit are reported and the fresh-seams one is not" {
+  stub_launch_bins
+  _host_crew_stub
+  _fs_launcher
+  export DISPATCH_PRECHECK=1
+  DISPATCH_PROFILE=personal DISPATCH_ENGINES="claude codex cursor pi" \
+    headless_refusal "claude and pi only" standard gpt-5.6-terra --agent codex --effort medium --no-grid --crew-id c1 --headless 42 "t" || return 1
+  DISPATCH_PROFILE=personal DISPATCH_ENGINES="claude codex cursor pi" \
+    headless_refusal "claude and pi only" standard composer-2.5 --agent cursor --effort medium --no-grid --crew-id c1 --headless 42 "t" || return 1
+  headless_refusal "not with --host until P3" standard sonnet --agent claude --effort medium --no-grid --crew-id c1 --host h1 --headless 42 "t" || return 1
+  DISPATCH_MIGRATE_DIR="$(mktemp -d "$BATS_TEST_TMPDIR/migrate.XXXXXX")" \
+    headless_refusal "migrated worker" standard sonnet --agent claude --effort medium --no-grid --crew-id c1 --headless 42 "t" || return 1
+  headless_refusal "cannot combine with --code-mode" standard sonnet --agent claude --effort medium --no-grid --crew-id c1 --code-mode --headless 42 "t" || return 1
+  headless_refusal "cannot combine with --advisor" standard sonnet --agent claude --effort medium --no-grid --crew-id c1 --advisor opus --headless 42 "t" || return 1
+  DISPATCH_PROFILE=work run --separate-stderr run_dispatch standard sonnet --agent claude --effort medium --no-grid --crew-id c1 --fresh-seams --headless 42 "t"
+  [ "$status" -eq 0 ]
+  [[ "$stderr" != *"not with fresh seams"* ]]
+}
+
+# _hl_norm <var> <logged line> — set <var> to the line with the send-keys
+# framing removed, the prompt word replaced by <PROMPT> and the paths and ids
+# that differ per run replaced by placeholders.
+_hl_norm() {
+  local -n _out="$1"
+  local l="$2" src
+  src="$(cd "$BATS_TEST_DIRNAME/.." && pwd -P)"
+  l="${l#send-keys -t %1 }"
+  l="${l% Enter}"
+  l="${l%% \'Read WORKER_TASK.md*} <PROMPT>"
+  l="${l//"$TEST_REPO"/<REPO>}"
+  l="${l//"$BATS_TEST_TMPDIR"/<TMP>}"
+  l="${l//"$BATS_TEST_DIRNAME/.."/<SRC>}"
+  l="${l//"$src"/<SRC>}"
+  _out="$(sed -E "s#$_lead_uuid_re#<SID>#; s#(dispatch-feat-42-headless-lau-|/tmux/)[0-9a-f]{8}#\\1<HASH>#g" <<<"$l")"
+}
+
+# _hl_assert_supervised <line> <engine> <worker> <sid> <ro-root dir>… — the
+# launch line runs the engine under crew sup run: the env prefix first, then
+# the supervisor's flags with the prompt in a 0600 file, then the engine argv
+# with neither --session-id nor the prompt. Leaves the prompt file in $hl_pf.
+_hl_assert_supervised() {
+  local line="$1" engine="$2" worker="$3" sid="$4" crew wt ro="" d
+  shift 4
+  crew="$(_fs_crew_dir)"
+  wt="$TEST_REPO/.dispatch-wt/feat-42-headless-launch"
+  for d in "$@"; do
+    ro+=" --ro-root '$d'"
+  done
+  [[ "$line" == *"DISPATCHER_PROTOCOL_DIR="*" crew sup run --crew 'c1' --worker '$worker' --engine $engine --work '$wt' --session '$sid' --prompt-file '$crew/launch/prompt."* ]]
+  [[ "${line%%crew sup run*}" != *" $engine --name "* ]]
+  hl_pf="${line#*--prompt-file \'}"
+  hl_pf="${hl_pf%%\'*}"
+  [[ "$line" == *"' --policy tool --branch 'feat/42-headless-launch'$ro -- $engine --name iris --model "* ]]
+  [[ "$line" != *"--session-id"* ]]
+  [[ "$line" != *\' ]]
+  [[ "$(<"$hl_pf")" == "Read WORKER_TASK.md and run it end-to-end."* ]]
+  [ -n "$(find "$hl_pf" -perm 600)" ]
+}
+
+@test "headless launch: a claude lead runs under crew sup run with the prompt in a 0600 file" {
+  stub_launch_bins
+  export DISPATCHER_REVIEWERS_DIR="$TEST_REPO/harness-reviewers" DISPATCHER_CRITICS_DIR="$TEST_REPO/harness-critics"
+  mkdir -p "$DISPATCHER_REVIEWERS_DIR" "$DISPATCHER_CRITICS_DIR"
+  run run_dispatch standard sonnet --agent claude --effort medium --no-grid --headless --crew-id c1 42 "headless launch"
+  [ "$status" -eq 0 ]
+  crew="$(_fs_crew_dir)"
+  worker="$(_fs_row .worker_id | tr -d '"')"
+  sid="$(_fs_row .engine_session | tr -d '"')"
+  wt="$TEST_REPO/.dispatch-wt/feat-42-headless-launch"
+  line="$(grep -F -- 'crew sup run' <(launch_log))"
+  line="${line% Enter}"
+  _hl_assert_supervised "$line" claude "$worker" "$sid" "$DISPATCHER_PROTOCOL_DIR" "$DISPATCHER_SKILLS_DIR" "$DISPATCHER_REVIEWERS_DIR" "$DISPATCHER_CRITICS_DIR"
+  [[ "$line" == *" -- claude --name iris --model sonnet --effort medium "* ]]
+  # The deny rules are asserted unquoted, so the test holds for any quoting.
+  plain="${line//[\'\\]/}"
+  [[ "$plain" == *" --setting-sources user --disallowedTools Edit(/$wt/.claude/**) Write(/$wt/.claude/**) Edit(/$wt/.mcp.json) Write(/$wt/.mcp.json) --append-system-prompt-file "* ]]
+  assert_add_dir_terminated "$line"
+  [[ "$line" == *" --permission-mode auto" || "$line" == *" --permission-mode auto --no-chrome" ]]
+  [ "$(_fs_row .lane)" = '"headless"' ]
+  [ "$(cat "$crew/leads/feat/42-headless-launch")" = "claude $sid" ]
+  wait_for_log "stall-watch $worker --pane"
+  watch=" $(grep -F -- "stall-watch $worker --pane" "$STUB_LOG") "
+  [[ "$watch" == *" --engine claude "* && "$watch" == *" --sup "* ]]
+}
+
+@test "headless launch: a pi lead runs under crew sup run keeping its env, extension and skills" {
+  stub_launch_bins
+  DISPATCH_PROFILE=personal run run_dispatch standard openrouter/deepseek/deepseek-v4-flash --agent pi --effort high --no-grid --headless --crew-id c1 42 "headless launch"
+  [ "$status" -eq 0 ]
+  worker="$(_fs_row .worker_id | tr -d '"')"
+  sid="$(_fs_row .engine_session | tr -d '"')"
+  line="$(grep -F -- 'crew sup run' <(launch_log))"
+  line="${line% Enter}"
+  _hl_assert_supervised "$line" pi "$worker" "$sid" "$DISPATCHER_PROTOCOL_DIR" "$DISPATCHER_SKILLS_DIR"
+  [[ "$line" == *" PI_CODING_AGENT_DIR=$HOME/.pi/dispatcher-worker crew sup run --crew 'c1' "* ]]
+  [[ "$line" == *" -- pi --name iris --model openrouter/deepseek/deepseek-v4-flash --thinking high "* ]]
+  [[ "$line" == *" --no-approve -e $DISPATCHER_PI_DIR/extensions/subagent/index.ts "* ]]
+  [[ "$line" != *"--setting-sources"* && "$line" != *"--disallowedTools"* ]]
+  [ "$(_fs_row .lane)" = '"headless"' ]
+}
+
+@test "headless launch: without --headless the claude launch line and row are as before" {
+  stub_launch_bins
+  run run_dispatch standard sonnet --agent claude --effort medium --no-grid --crew-id c1 42 "headless launch"
+  [ "$status" -eq 0 ]
+  [ "$(_fs_row 'has("lane")')" = false ]
+  line="$(grep -F -- 'claude --name iris ' <(launch_log))"
+  [[ "$line" == *" 'Read WORKER_TASK.md and run it end-to-end."* ]]
+  [[ "$line" != *"crew sup run"* && "$line" != *"--setting-sources"* ]]
+  _hl_norm got "$line"
+  IFS= read -r -d '' golden <<'GOLDEN' || true
+-u DISPATCHER_REVIEWERS_DIR -u DISPATCHER_CRITICS_DIR DISPATCHER_PROTOCOL_DIR=<REPO>/protocols DISPATCHER_SKILLS_DIR=<REPO>/harness-skills DISPATCHER_PI_DIR=<SRC>/adapters/pi DISPATCH_GRANT_ROOTS=: GIT_EDITOR=true GIT_SEQUENCE_EDITOR=: env -u AGENT_BROWSER_AUTO_CONNECT -u AGENT_BROWSER_CDP -u AGENT_BROWSER_PROFILE -u AGENT_BROWSER_PROVIDER -u AGENT_BROWSER_EXTENSIONS -u AGENT_BROWSER_ARGS -u AGENT_BROWSER_INIT_SCRIPTS -u AGENT_BROWSER_PLUGINS -u AGENT_BROWSER_STATE -u AGENT_BROWSER_RESTORE -u AGENT_BROWSER_SESSION_NAME -u AGENT_BROWSER_NAMESPACE -u AGENT_BROWSER_SOCKET_DIR AGENT_BROWSER_SESSION=dispatch-feat-42-headless-lau-<HASH> AGENT_BROWSER_CONFIG=<SRC>/adapters/core/agent-browser-worker.json TMUX_TMPDIR=<TMP>/cache/dispatcher/tmux/<HASH> ENABLE_CLAUDEAI_MCP_SERVERS=false CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION=false CLAUDE_CODE_SUBAGENT_EFFORT=low claude --name iris --model sonnet --effort medium --session-id <SID>   --settings \{\"enabledPlugins\":\{\"superpowers@superpowers-dev\":false\,\"agent-smith@agent-smith\":false\,\"frontend-design@claude-plugins-official\":false\,\"refactoring-agent@xdg-claude\":false\,\"commit-commands@claude-code-plugins\":false\,\"resolved@resolved\":false\,\"context-efficient-tools@xdg-claude\":false\}\,\"permissions\":\{\"deny\":\[\"mcp__plugin_hm_playwright__\*\"\,\"mcp__plugin_hm_firefox-devtools__\*\"\,\"mcp__claude-in-chrome__\*\"\]\}\} --add-dir <REPO>/protocols --add-dir <REPO>/harness-skills --add-dir <REPO>/.git/crew/artifacts/feat/42-headless-launch --disallowedTools Edit\(/<REPO>/protocols/\*\*\) Edit\(/<REPO>/harness-skills/\*\*\) --append-system-prompt-file <REPO>/protocols/WORKER_PROTOCOL.claude.md --permission-mode auto --no-chrome <PROMPT>
+GOLDEN
+  golden="${golden%$'\n'}"
+  [ "$got" = "$golden" ] || { printf 'got:    %s\nwant:   %s\n' "$got" "$golden"; return 1; }
 }
 
 @test "advisor: --advisor opus on a sonnet lead reaches the launch line, the row and the cohort" {

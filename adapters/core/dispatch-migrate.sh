@@ -323,13 +323,13 @@ fi
 
 # _engine_live — a lead pane of this branch, at its recorded worktree, runs an engine.
 _engine_live() {
-  local p_branch p_role p_path p_cmd
-  while IFS=$'\x1f' read -r p_branch p_role p_path p_cmd; do
+  local p_branch p_role p_path p_cmd p_pid p_sup
+  while IFS=$'\x1f' read -r p_branch p_role p_path p_cmd p_pid p_sup; do
     [ "$p_branch" = "$branch" ] && [ "$p_path" = "$wt" ] || continue
     [ -z "$p_role" ] || [ "$p_role" = lead ] || continue
-    crew engine-cmd "$p_cmd" 2>/dev/null && return 0
+    crew engine-cmd "$p_cmd" "$p_pid" "$p_sup" 2>/dev/null && return 0
   done <<PANES
-$(tmux list-panes -a -F '#{@crew_branch}'$'\x1f''#{@crew_role}'$'\x1f''#{pane_current_path}'$'\x1f''#{pane_current_command}' 2>/dev/null || true)
+$(tmux list-panes -a -F '#{@crew_branch}'$'\x1f''#{@crew_role}'$'\x1f''#{pane_current_path}'$'\x1f''#{pane_current_command}'$'\x1f''#{pane_pid}'$'\x1f''#{@crew_sup}' 2>/dev/null || true)
 PANES
   return 1
 }

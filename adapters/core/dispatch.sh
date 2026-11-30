@@ -46,6 +46,8 @@ Engine and roles
                           comma-separated or repeated (none: no catalog server)
   --chrome                Claude in Chrome for the claude lead (owner's browser; one per
                           machine; with --host, only to a hosts.NAME.chrome host)
+  --headless              Run the claude or pi lead under the crew sup supervisor (opt-in; no
+                          TUI in the pane)
   --code-mode             Claude Code Mode for the claude lead (trial lane; needs the
                           owner's one-time opt-in)
   --advisor MODEL         Advisor model the claude lead consults (fable|opus|sonnet|haiku or a
@@ -1622,7 +1624,7 @@ _chrome_released() {
 
 # _chrome_holders — one `<name> (<branch>)` line per live lead pane holding
 # Claude in Chrome: @crew_chrome stamped 1, @crew_role empty or `lead`, and the
-# pane still running an engine (_is_engine_cmd). Under DISPATCH_PRECHECK, the
+# pane still running an engine (_pane_runs_engine). Under DISPATCH_PRECHECK, the
 # pane whose crew dir and branch both match DISPATCH_CHROME_SELF
 # (`<realpath crew dir>\x1f<branch>`) is skipped: resume's own pane is judged by
 # resume's live-lead guard, and a branch name alone could match another repo's.
@@ -1633,15 +1635,15 @@ _chrome_released() {
 # live engine), nor is reaped with a live engine. No tmux server yields no
 # lines, status 0. Fields are \x1f-separated, as in _local_holders.
 _chrome_holders() {
-  local flag cmd name lbranch role ldir self="" finished
+  local flag cmd name lbranch role ldir pid sup self="" finished
   local -A finished_by_dir=()
   [ -z "${DISPATCH_PRECHECK:-}" ] || self="${DISPATCH_CHROME_SELF:-}"
-  { tmux list-panes -a -F '#{@crew_chrome}'$'\x1f''#{pane_current_command}'$'\x1f''#{@crew_name}'$'\x1f''#{@crew_branch}'$'\x1f''#{@crew_role}'$'\x1f''#{@crew_dir}' 2>/dev/null || true; } |
-    while IFS=$'\x1f' read -r flag cmd name lbranch role ldir; do
+  { tmux list-panes -a -F '#{@crew_chrome}'$'\x1f''#{pane_current_command}'$'\x1f''#{@crew_name}'$'\x1f''#{@crew_branch}'$'\x1f''#{@crew_role}'$'\x1f''#{@crew_dir}'$'\x1f''#{pane_pid}'$'\x1f''#{@crew_sup}' 2>/dev/null || true; } |
+    while IFS=$'\x1f' read -r flag cmd name lbranch role ldir pid sup; do
       [ "$flag" = 1 ] || continue
       [ -z "$role" ] || [ "$role" = lead ] || continue
       [ -z "$self" ] || [ -z "$ldir" ] || [ "$(realpath -m -- "$ldir")"$'\x1f'"$lbranch" != "$self" ] || continue
-      _is_engine_cmd "$cmd" || continue
+      _pane_runs_engine "$cmd" "$pid" "$sup" || continue
       if [ -n "$ldir" ]; then
         if [ -z "${finished_by_dir[$ldir]+x}" ]; then
           finished_by_dir[$ldir]="$(_chrome_released "$ldir/events.jsonl")"
@@ -3656,6 +3658,7 @@ mcp_profile=""
 chrome=""
 code_mode=""
 advisor=""
+headless=""
 grid_roles=""
 grid_flag=""
 grid_lazy=""
@@ -3749,6 +3752,10 @@ while [ $# -gt 0 ]; do
     ;;
   --chrome)
     chrome=1
+    shift
+    ;;
+  --headless)
+    headless=1
     shift
     ;;
   --no-grid)
@@ -4120,6 +4127,30 @@ fi
 if [ -n "${DISPATCH_MIGRATE_DIR:-}" ] && [ -n "$remote_host" ]; then
   echo "dispatch: DISPATCH_MIGRATE_DIR cannot combine with --host — it is set by crew remote-exec on the host a migration lands on" >&2
   exit 1
+fi
+# P2 ships the lane for local claude and pi leads only; the other engines, a
+# remote or migrated worker, and the TUI-reading or unverified flags stay off it.
+if [ -n "$headless" ]; then
+  if [ "$agent" = codex ] || [ "$agent" = cursor ]; then
+    echo "dispatch: --headless supports claude and pi only; codex and cursor stay on the pane lane" >&2
+    exit 1
+  fi
+  if [ -n "$remote_host" ]; then
+    echo "dispatch: --headless is not with --host until P3" >&2
+    exit 1
+  fi
+  if [ -n "${DISPATCH_MIGRATE_DIR:-}" ]; then
+    echo "dispatch: --headless is not with a migrated worker until P3 (DISPATCH_MIGRATE_DIR is set)" >&2
+    exit 1
+  fi
+  if [ -n "$code_mode" ]; then
+    echo "dispatch: --headless cannot combine with --code-mode — its launch watch reads the TUI frame, which a headless pane does not have" >&2
+    exit 1
+  fi
+  if [ -n "$advisor" ]; then
+    echo "dispatch: --headless cannot combine with --advisor — the advisor flag is unverified under claude -p stream-json" >&2
+    exit 1
+  fi
 fi
 
 if [ "$model" = @auto ] && [ -n "$remote_host" ]; then
@@ -4970,6 +5001,10 @@ if _fresh_seams_requested; then
   else
     fresh_seams=true
   fi
+fi
+if [ -n "$headless" ] && [ "$fresh_seams" = true ]; then
+  echo "dispatch: --headless is not with fresh seams until P3 — pass --no-fresh-seams or drop --headless" >&2
+  exit 1
 fi
 
 # A minted issue's body is the spec's summary — its text before the first `##`
@@ -6122,6 +6157,7 @@ line=$(jq -nc --arg crew "$crew_id" --arg branch "$branch" --arg session "$sessi
   --argjson also_closes_explicit "$also_closes_explicit_empty" \
   --argjson chrome "$([ -n "$chrome" ] && echo true || echo false)" \
   --argjson code_mode "$([ -n "$code_mode" ] && echo true || echo false)" \
+  --argjson headless "$([ -n "$headless" ] && echo true || echo false)" \
   --arg advisor "$advisor" \
   --argjson fresh_seams "$fresh_seams" \
   --arg pushed_oid "$pushed_oid" \
@@ -6136,6 +6172,7 @@ line=$(jq -nc --arg crew "$crew_id" --arg branch "$branch" --arg session "$sessi
    + if (($also_closes | length) > 0 or $also_closes_explicit) then {also_closes:$also_closes} else {} end
    + if $chrome then {chrome:true} else {} end
    + if $code_mode then {code_mode:true} else {} end
+   + if $headless then {lane:"headless"} else {} end
    + if $advisor != "" then {advisor:$advisor} else {} end
    + if $fresh_seams then {fresh_seams:true} else {} end
    + if $pushed_oid != "" then {pushed_oid:$pushed_oid} else {} end
@@ -6820,8 +6857,44 @@ _fresh_seams_prefix() {
   _fs_out="$_ql --engine $agent --crew-dir $_qd --branch $_qb --note $_qn --sid $_qs --prompt $_qp --execute-prompt $_qe --review-prompt $_qr -- "
 }
 
+# _sup_ro_roots <var> — the ` --ro-root <dir>` flags crew sup run takes: the
+# protocol, skills, reviewers and critics dirs launch_dir_args would grant.
+_sup_ro_roots() {
+  local -n _ro_out="$1"
+  local _d _q
+  _ro_out=""
+  for _d in "$PROTOCOL_DIR" "$SKILLS_DIR" "$REVIEWERS_DIR" "$CRITICS_DIR"; do
+    [[ $_d == /* ]] && [ -d "$_d" ] || continue
+    shell_quote _q "$_d"
+    _ro_out+=" --ro-root $_q"
+  done
+}
+
+# _sup_prefix <var> <engine> <prompt> — the `crew sup run … -- ` words the
+# engine argv follows, with <prompt> in a 0600 file the supervisor sends as the
+# lead's first user message.
+_sup_prefix() {
+  local -n _sp="$1"
+  local _pf _roots _qc _qw _qwt _qs _qf _qb
+  write_launch_prompt _pf "$3"
+  _sup_ro_roots _roots
+  shell_quote _qc "$crew_id"
+  shell_quote _qw "$worker_id"
+  shell_quote _qwt "$wt_path"
+  shell_quote _qs "$lead_sid"
+  shell_quote _qf "$_pf"
+  shell_quote _qb "$branch"
+  _sp="crew sup run --crew $_qc --worker $_qw --engine $2 --work $_qwt --session $_qs --prompt-file $_qf --policy tool --branch $_qb$_roots -- "
+}
+
 # An armed lead's launcher supplies the session id and the prompt on every run.
+# A headless lead's supervisor owns the session id and sends the prompt as the
+# first user message, so its argv carries neither (crew sup refuses
+# --session-id); --setting-sources user and the deny rules keep settings and
+# MCP config planted in the worktree out.
 fresh_prefix=""
+sup_prefix=""
+headless_args=""
 lead_sid_args=" --session-id $lead_sid"
 lead_prompt_arg=""
 
@@ -6884,10 +6957,13 @@ elif [ "$agent" = pi ]; then
   if [ "$fresh_seams" = true ]; then
     _fresh_seams_prefix fresh_prefix "$prompt" "$process_authority"
     lead_sid_args=""
+  elif [ -n "$headless" ]; then
+    _sup_prefix sup_prefix pi "$prompt"
+    lead_sid_args=""
   else
     lead_prompt_arg=" $quoted_prompt"
   fi
-  launch_cmd="${git_env}$(worker_browser_env "$branch" "$wt_path" "$agent_browser_worker_config")${tmux_env}PI_CODING_AGENT_DIR=$quoted_dir $(_pi_subagent_lane_env "$model")${fresh_prefix}pi --name $q_agent_name --model $model --thinking $(_local_thinking "$settings" "$model" "$effort")$lead_sid_args --append-system-prompt $PROTOCOL_DIR/WORKER_PROTOCOL.pi.md --no-approve -e $q_pi_ext$(pi_skill_args "$wt_path")$mcp_args$lead_prompt_arg"
+  launch_cmd="${git_env}$(worker_browser_env "$branch" "$wt_path" "$agent_browser_worker_config")${tmux_env}PI_CODING_AGENT_DIR=$quoted_dir $(_pi_subagent_lane_env "$model")${fresh_prefix}${sup_prefix}pi --name $q_agent_name --model $model --thinking $(_local_thinking "$settings" "$model" "$effort")$lead_sid_args --append-system-prompt $PROTOCOL_DIR/WORKER_PROTOCOL.pi.md --no-approve -e $q_pi_ext$(pi_skill_args "$wt_path")$mcp_args$lead_prompt_arg"
 else
   prompt="Read WORKER_TASK.md and run it end-to-end.${first_action_note}${push_mandate}${plan_note}${resume_note}${grid_note}${protocol_note}${owner_note}${migrate_note}"
   if [ "$engine_context" = resumed ]; then
@@ -6910,6 +6986,13 @@ else
   if [ "$fresh_seams" = true ]; then
     _fresh_seams_prefix fresh_prefix "$prompt" ""
     lead_sid_args=""
+  elif [ -n "$headless" ]; then
+    _sup_prefix sup_prefix claude "$prompt"
+    lead_sid_args=""
+    headless_args=" --setting-sources user --disallowedTools"
+    for _rule in "Edit(/$wt_path/.claude/**)" "Write(/$wt_path/.claude/**)" "Edit(/$wt_path/.mcp.json)" "Write(/$wt_path/.mcp.json)"; do
+      printf -v headless_args '%s %q' "$headless_args" "$_rule"
+    done
   else
     lead_prompt_arg=" $quoted_prompt"
   fi
@@ -6917,7 +7000,7 @@ else
   if [ -n "$advisor" ]; then
     printf -v advisor_arg ' --advisor %q' "$advisor"
   fi
-  launch_cmd="${git_env}$(worker_browser_env "$branch" "$wt_path" "$agent_browser_worker_config")${tmux_env}$(claude_lean_env)$(claude_subagent_effort_env "$effort")${fresh_prefix}claude --name $q_agent_name --model $model --effort $effort$advisor_arg$lead_sid_args $mcp_flag$mcp_args $xreview_mcp --settings $(claude_worker_plugin_settings "$settings" "$chrome" "$code_mode")$(launch_dir_args claude "$branch") --append-system-prompt-file $PROTOCOL_DIR/WORKER_PROTOCOL.claude.md --permission-mode auto$(claude_chrome_flag "$chrome")$lead_prompt_arg"
+  launch_cmd="${git_env}$(worker_browser_env "$branch" "$wt_path" "$agent_browser_worker_config")${tmux_env}$(claude_lean_env)$(claude_subagent_effort_env "$effort")${fresh_prefix}${sup_prefix}claude --name $q_agent_name --model $model --effort $effort$advisor_arg$lead_sid_args $mcp_flag$mcp_args $xreview_mcp --settings $(claude_worker_plugin_settings "$settings" "$chrome" "$code_mode")$(launch_dir_args claude "$branch")$headless_args --append-system-prompt-file $PROTOCOL_DIR/WORKER_PROTOCOL.claude.md --permission-mode auto$(claude_chrome_flag "$chrome")$lead_prompt_arg"
 fi
 write_launch_script launch_line "$launch_cmd"
 # Role grid: split the task window into one pane per role. Each role pane parks
@@ -6985,6 +7068,7 @@ fi
 # The subshell orphans it: dispatch may run inside another worker's stamped pane.
 stall_flags=()
 [ -n "$ignore_budget" ] && stall_flags+=(--no-budget)
+[ -z "$headless" ] || stall_flags+=(--sup)
 (CREW_ID="$crew_id" nohup crew stall-watch "$worker_id" --pane "$pane" --engine "$agent" "${stall_flags[@]}" >/dev/null 2>&1 &)
 [ -z "$code_mode" ] || spawn_code_mode_watch "$worker_id" "$crew_id" "$pane" "$launch_line"
 # A human dispatching from an exited worker's pane (its env carries CREW_ID)
