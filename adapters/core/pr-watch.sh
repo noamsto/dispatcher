@@ -15,6 +15,14 @@
 # then only the backstop period, and the sole mechanism when forged is missing or
 # its stream fails. An event is a hint to re-poll, never a change by itself.
 #
+# With forged present, PR state and review threads come from one `forged pr view`
+# (shared cache; a poll after a forged event bypasses it, a plain interval poll
+# may use it). Any forged failure or truncated thread list falls back to
+# `gh pr view` + `gh api .../comments`. Upgrade nuance: forged thread comments
+# carry no updatedAt, so thread_at is the newest createdAt rather than
+# updated_at // created_at; a cursor fires once at most, and only if a thread
+# comment was edited after creation.
+#
 # The shebang + `set -euo pipefail` are prepended by writeShellApplication, so
 # this file is only the body.
 
@@ -106,15 +114,22 @@ mkdir -p "$state_dir"
 # `checks` collapses the rollup to one aggregate conclusion on purpose: a
 # babysitter cares that CI flipped, not that one of nine checks moved from
 # queued to running while the rest are still pending.
-_poll() { # -> fingerprint JSON, non-zero when gh could not be read
-  local view threads
-  view=$(gh pr view "$pr" --repo "$repo" \
-    --json headRefOid,state,reviewDecision,latestReviews,statusCheckRollup,comments,baseRefName,baseRefOid,mergeable) || return 1
-  # Review-thread replies are the whole point of the watch and live on their own
-  # endpoint — no `gh pr view` field carries them. --paginate: the newest reply
-  # on a long thread is on the last page.
-  threads=$(gh api "repos/$repo/pulls/$pr/comments" --paginate \
-    -q '.[] | (.updated_at // .created_at)') || return 1
+_pr_fields=headRefOid,state,reviewDecision,latestReviews,statusCheckRollup,comments,baseRefName,baseRefOid,mergeable
+_poll() { # [max-age] -> fingerprint JSON, non-zero when the PR could not be read
+  local view threads age=()
+  [ -z "${1:-}" ] || age=(--max-age "$1")
+  if command -v forged >/dev/null 2>&1 &&
+    view=$(forged pr view "$pr" -R "$repo" --json "$_pr_fields,reviewThreads" ${age[@]+"${age[@]}"} 2>/dev/null) &&
+    jq -e 'any(.reviewThreads[]?; .commentsTruncated == true) | not' <<<"$view" >/dev/null; then
+    threads=$(jq -r '.reviewThreads[]?.comments[]?.createdAt' <<<"$view")
+  else
+    view=$(gh pr view "$pr" --repo "$repo" --json "$_pr_fields") || return 1
+    # Review-thread replies are the whole point of the watch and live on their
+    # own endpoint — no `gh pr view` field carries them. --paginate: the newest
+    # reply on a long thread is on the last page.
+    threads=$(gh api "repos/$repo/pulls/$pr/comments" --paginate \
+      -q '.[] | (.updated_at // .created_at)') || return 1
+  fi
   printf '%s' "$view" | jq -c \
     --arg thread_at "$(printf '%s\n' "$threads" | sort | tail -1)" \
     --argjson thread_n "$(printf '%s' "$threads" | grep -c . || true)" '
@@ -159,7 +174,7 @@ _settle() { # GitHub computes mergeable lazily, so unknown keeps the last known 
 # The first poll must succeed: it is the baseline, and a bad PR number or a
 # missing gh auth is a caller error, not something to spin on until timeout.
 # Later failures are transient by assumption and keep the park alive.
-cur=$(_poll) || {
+cur=$(_poll 0) || {
   echo "pr-watch: could not read PR $pr in $repo" >&2
   exit 1
 }
@@ -208,12 +223,14 @@ _pw_sleep() {
 # the remainder, so a broken forged never becomes a busy loop.
 _pw_fdir=""
 _pw_fpid=""
+_pw_woke=0 # 1 when the last wait ended on a forged event (or a dead stream): re-poll fresh
 _pw_reap() {
   [ -z "$_pw_fpid" ] || kill "$_pw_fpid" 2>/dev/null || true
   [ -z "$_pw_fdir" ] || rm -rf -- "$_pw_fdir"
 }
 trap _pw_reap EXIT
 _pw_wait() {
+  _pw_woke=0
   if [ -n "${PR_WATCH_CLOCK:-}" ] || ! command -v forged >/dev/null 2>&1; then
     _pw_sleep "$1"
     return
@@ -234,6 +251,9 @@ _pw_wait() {
   _pw_fpid=""
   rm -rf -- "$_pw_fdir"
   _pw_fdir=""
+  if [ "$got" -eq 1 ] || { [ "$rrc" -le 128 ] && [ "$rc" -ne 124 ]; }; then
+    _pw_woke=1
+  fi
   [ "$got" -eq 0 ] || return 0
   [ "$rrc" -le 128 ] || return 0
   [ "$rc" -ne 124 ] || return 0
@@ -269,7 +289,9 @@ while :; do
     exit 0
   }
   _pw_wait "$interval"
-  if next=$(_poll); then
+  fresh=""
+  [ "$_pw_woke" -eq 0 ] || fresh=0
+  if next=$(_poll "$fresh"); then
     cur="$next"
     _settle
   fi

@@ -484,6 +484,17 @@ _bounded_out() {
   _wait_bounded "$!" "${DISPATCH_CLAIM_LS_REMOTE_TIMEOUT_S:-20}"
 }
 
+# _forged_pr <view|list> <args…> — `pr view|list` through forged's shared cache
+# when forged is installed, else gh. `--max-age 0` forces a fresh read: the
+# callers gate a claim or a launch on the answer.
+_forged_pr() {
+  if command -v forged >/dev/null 2>&1; then
+    forged pr "$@" --max-age 0
+  else
+    gh pr "$@"
+  fi
+}
+
 # _age_text <seconds> — a short human age. Days only from two days up, so the
 # default 86400 threshold reads as the 24h the usage text names.
 _age_text() {
@@ -560,7 +571,7 @@ _claim_origin_hit() {
   if [ -z "$why" ]; then
     if ! tmp="$(mktemp "${TMPDIR:-/tmp}/dispatch-claim.XXXXXX")"; then
       why="could not check for an open PR"
-    elif ! _bounded_out "$tmp" gh pr list --state open --head "$b" --json number ||
+    elif ! _bounded_out "$tmp" _forged_pr list --state open --head "$b" --json number ||
       ! prs="$(jq -rs 'if length == 1 and (.[0] | type) == "array" then (.[0] | map(.number | tostring) | join(", #")) else error("not an array") end' "$tmp" 2>/dev/null)"; then
       why="could not check for an open PR"
     elif [ -n "$prs" ]; then
@@ -4985,7 +4996,7 @@ fi
 _gh_pr_view() {
   local label=$1 prn=$2 fields=$3 err rc=0
   err=$(mktemp)
-  gh pr view "$prn" --json "$fields" 2>"$err" || rc=$?
+  _forged_pr view "$prn" --json "$fields" 2>"$err" || rc=$?
   if [ "$rc" -ne 0 ]; then
     local msg
     if msg=$(crew gh-rate-limit <"$err" 2>/dev/null); then
