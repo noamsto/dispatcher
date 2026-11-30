@@ -129,6 +129,9 @@ type Event struct {
 	Branch  string
 	Session string
 	Doc     any
+	// End is the file offset just past the row's line and its newline, BOM
+	// included.
+	End int64
 }
 
 func newEvent(doc any) Event {
@@ -176,20 +179,48 @@ func stringField(obj map[string]any, key string) string {
 // alongside the error. NaN and Infinity are not JSON, so a value holding one is
 // a syntax error.
 func decodeValues(data []byte) ([]any, error) {
-	dec := json.NewDecoder(bytes.NewReader(bytes.TrimPrefix(data, []byte("\xef\xbb\xbf"))))
+	vs, _, err := decodeValuesEnds(data)
+	return vs, err
+}
+
+// decodeValuesEnds is decodeValues plus each value's end offset in data: past
+// the newline that closes its line. Only spaces, tabs and one CR are assumed
+// between a value and that newline; a value not followed by one ends at itself.
+func decodeValuesEnds(data []byte) ([]any, []int64, error) {
+	body := bytes.TrimPrefix(data, []byte("\xef\xbb\xbf"))
+	bom := int64(len(data) - len(body))
+	dec := json.NewDecoder(bytes.NewReader(body))
 	dec.UseNumber()
 	var vs []any
+	var ends []int64
 	for {
 		var v any
 		switch err := dec.Decode(&v); err {
 		case nil:
 			vs = append(vs, v)
+			ends = append(ends, bom+lineEnd(body, dec.InputOffset()))
 		case io.EOF:
-			return vs, nil
+			return vs, ends, nil
 		default:
-			return vs, err
+			return vs, ends, err
 		}
 	}
+}
+
+// lineEnd is the offset past the newline that follows off, or off when
+// something else does.
+func lineEnd(body []byte, off int64) int64 {
+	i := off
+	for i < int64(len(body)) && (body[i] == ' ' || body[i] == '\t') {
+		i++
+	}
+	if i < int64(len(body)) && body[i] == '\r' {
+		i++
+	}
+	if i < int64(len(body)) && body[i] == '\n' {
+		return i + 1
+	}
+	return off
 }
 
 // ReadEvents reads the whole log as `jq -s` does. A missing log, or one that is
@@ -216,10 +247,11 @@ func ReadEventsTolerant(path string) ([]Event, error) {
 	if err != nil {
 		return nil, &OpenError{Path: path, Err: err}
 	}
-	vs, decErr := decodeValues(data)
+	vs, ends, decErr := decodeValuesEnds(data)
 	evs := make([]Event, len(vs))
 	for i, v := range vs {
 		evs[i] = newEvent(v)
+		evs[i].End = ends[i]
 	}
 	if decErr != nil {
 		return evs, &DecodeError{Path: path, Err: decErr}

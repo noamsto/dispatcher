@@ -137,7 +137,7 @@ func serve(stdin io.Reader, o ServeOptions) (Response, error) {
 	// this side need not resend them, unless Since or Ack predate our log's
 	// epoch. An unreadable epoch is unknown: the state write below must not
 	// wait on it.
-	own, _ := LogEpoch(o.Paths.Log)
+	own, _ := bus.LogEpoch(o.Paths.Log)
 	if changed(req.SinceEpoch, own) || changed(st.AckEpoch, own) {
 		st.Ack = 0
 	} else {

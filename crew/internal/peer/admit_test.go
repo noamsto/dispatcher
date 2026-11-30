@@ -246,7 +246,7 @@ func TestExportSinceBeyondSizeReadsFromStart(t *testing.T) {
 // epochs is the log's epoch from LogEpoch and from Export, which must agree.
 func epochs(t *testing.T, log string) string {
 	t.Helper()
-	got, err := LogEpoch(log)
+	got, err := bus.LogEpoch(log)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -313,7 +313,7 @@ func TestEpochOfALineAtTheBusCap(t *testing.T) {
 func TestExportRestartsOnChangedEpoch(t *testing.T) {
 	p := newBus(t)
 	ends := writeLines(t, p.Log, msgLine("one"), msgLine("two"))
-	current, err := LogEpoch(p.Log)
+	current, err := bus.LogEpoch(p.Log)
 	if err != nil {
 		t.Fatal(err)
 	}
