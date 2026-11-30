@@ -12,7 +12,7 @@ sh: "dispatch.sh: bash keeps the order and every side effect" {
   model: "model round\n(C1, now)" { class: round }
   lead: "gates chrome (C2b)\nthen lead-budget (C2)" { class: round }
   topo: "role topology\n(bash)" { class: bash }
-  targets: "gates targets\n(C2): pace, role budget\nholder, slot, local: C2b" { class: round }
+  targets: "gates targets\n(C2): pace, role budget\nslot, local, holder: C2b" { class: round }
   mk: "mkdir crew dir" { class: bash }
   fleet: "gates fleet\n(C2)" { class: round }
   guard: "claim bundle, guard\n(C3, after bus phase 6)" { class: later }
