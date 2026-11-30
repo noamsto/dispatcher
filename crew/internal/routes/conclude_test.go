@@ -284,8 +284,8 @@ func TestConcludeProposesACostlierWinner(t *testing.T) {
 }
 
 // TestConcludeADeepTrialWritesNoRoute: routing covers the standard and trivial
-// tiers only, so a deep trial concludes and proposes the promote without ever
-// writing a route that would put a cheaper model in front of deep work.
+// tiers only, so a deep trial concludes with no route written and no promote
+// hint, since Promote refuses the deep tier.
 func TestConcludeADeepTrialWritesNoRoute(t *testing.T) {
 	f := newFixture(t)
 	tr := trialFor("t-1", trialCohortSpec)
@@ -299,8 +299,8 @@ func TestConcludeADeepTrialWritesNoRoute(t *testing.T) {
 	if !strings.Contains(got, "standard won trial t-1; deep is not routed") {
 		t.Errorf("stderr = %q, want the deep refusal", got)
 	}
-	if !strings.Contains(got, "crew rate: route claude deep "+trialCohortSpec+": standard won trial t-1; deep is not routed — crew route promote claude deep "+trialCohortSpec+" standard") {
-		t.Errorf("stderr = %q", got)
+	if !strings.Contains(got, "crew rate: route claude deep "+trialCohortSpec+": standard won trial t-1; deep is not routed") || strings.Contains(got, "crew route promote") {
+		t.Errorf("stderr = %q, want the deep refusal with no promote hint", got)
 	}
 	if f.trialState("t-1") != Concluded || len(f.load().Routes) != 0 {
 		t.Errorf("state = %s, routes = %+v", f.trialState("t-1"), f.load().Routes)
