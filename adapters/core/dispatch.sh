@@ -389,6 +389,89 @@ _ensure_dispatched_label() {
     --description "Claimed by a dispatcher crew; a worker is on it" >/dev/null 2>&1 || true
 }
 
+# _gh_or_rest <op> <gh args...> -- <gh api args...> — runs the GraphQL `gh` form;
+# when it fails with a GitHub rate limit, runs the REST `gh api` form instead.
+# Prints the stdout of whichever ran. A GraphQL failure that is not a rate limit
+# replays its stderr and keeps its exit code, as the bare call did.
+_gh_or_rest() {
+  local op=$1 err out rc=0 gql=()
+  shift
+  while [ "$1" != -- ]; do
+    gql+=("$1")
+    shift
+  done
+  shift
+  err=$(mktemp)
+  out=$(gh "${gql[@]}" 2>"$err") || rc=$?
+  if [ "$rc" -ne 0 ] && crew gh-rate-limit <"$err" >/dev/null 2>&1; then
+    echo "dispatch: GraphQL rate-limited; using REST for $op" >&2
+    if out=$(gh api "$@"); then rc=0; else rc=$?; fi
+  elif [ "$rc" -ne 0 ]; then
+    cat "$err" >&2
+  fi
+  rm -f "$err"
+  [ -z "$out" ] || printf '%s\n' "$out"
+  return "$rc"
+}
+
+# _gh_issue_labels <issue> — one label name per line.
+_gh_issue_labels() {
+  _gh_or_rest "issue labels" issue view "$1" --json labels --jq '.labels[].name' -- \
+    "repos/{owner}/{repo}/issues/$1" --jq '.labels[].name'
+}
+
+# _gh_issue_label_add <issue> <label> / _gh_issue_label_remove — same contract.
+_gh_issue_label_add() {
+  _gh_or_rest "label add" issue edit "$1" --add-label "$2" -- \
+    -X POST "repos/{owner}/{repo}/issues/$1/labels" --silent -f "labels[]=$2"
+}
+
+_gh_issue_label_remove() {
+  _gh_or_rest "label remove" issue edit "$1" --remove-label "$2" -- \
+    -X DELETE "repos/{owner}/{repo}/issues/$1/labels/$2" --silent
+}
+
+# _gh_issue_comment <issue> <body>
+_gh_issue_comment() {
+  _gh_or_rest "issue comment" issue comment "$1" --body "$2" -- \
+    "repos/{owner}/{repo}/issues/$1/comments" --silent -f "body=$2"
+}
+
+# _gh_issue_create_rest <title> <body> [<parent issue>] — the REST form of
+# `gh issue create`, prints the new issue's URL. A parent is linked after the
+# create, by the child's database id, which is what sub_issues takes.
+_gh_issue_create_rest() {
+  local title=$1 body=$2 parent=${3:-} login json
+  login=$(gh api user --jq .login) || return 1
+  json=$(gh api "repos/{owner}/{repo}/issues" -f "title=$title" -f "body=$body" \
+    -f "assignees[]=$login") || return 1
+  # The issue exists once it is created, so a failed link warns rather than
+  # hiding its URL from the caller.
+  if [ -n "$parent" ] &&
+    ! gh api -X POST "repos/{owner}/{repo}/issues/$parent/sub_issues" --silent \
+      -F "sub_issue_id=$(printf '%s' "$json" | jq .id)"; then
+    echo "dispatch: created the issue but could not link it under #$parent" >&2
+  fi
+  printf '%s\n' "$json" | jq -r .html_url
+}
+
+# _gh_issue_create <title> <body> [<parent issue>] — prints the new issue's URL;
+# empty and a non-zero status when both forms fail.
+_gh_issue_create() {
+  local title=$1 body=$2 parent=${3:-} err out rc=0 pargs=()
+  [ -z "$parent" ] || pargs=(--parent "$parent")
+  err=$(mktemp)
+  out=$(gh issue create --assignee @me --title "$title" --body "$body" \
+    ${pargs[@]+"${pargs[@]}"} 2>"$err") || rc=$?
+  if [ "$rc" -ne 0 ] && crew gh-rate-limit <"$err" >/dev/null 2>&1; then
+    echo "dispatch: GraphQL rate-limited; using REST for issue create" >&2
+    if out=$(_gh_issue_create_rest "$title" "$body" "$parent"); then rc=0; else rc=$?; fi
+  fi
+  rm -f "$err"
+  [ -z "$out" ] || printf '%s\n' "$out"
+  return "$rc"
+}
+
 # _branch_finished <events-file> <branch> [<git-dir>] — 0 when <branch>'s newest
 # session's latest status is `reaped` by `crew reap` and the branch has no local
 # ref. The newest session is the newest dispatch row's worker followed through
@@ -1067,7 +1150,7 @@ _bundle_carry() {
 # before the exemption is weighed.
 _claim_check_extra() {
   local n="$1" labels recorded existing evidence
-  labels="$(gh issue view "$n" --json labels --jq '.labels[].name')" || {
+  labels="$(_gh_issue_labels "$n")" || {
     echo "dispatch: could not read labels for issue #$n" >&2
     exit 1
   }
@@ -1215,7 +1298,7 @@ ${prefix}| | |
 <!-- dispatched -->
 EOF
   )"
-  gh issue comment "$issue" --body "$body" >/dev/null 2>&1 || {
+  _gh_issue_comment "$issue" "$body" >/dev/null 2>&1 || {
     echo "dispatch: could not post dispatch-context comment on issue #$issue (non-fatal)" >&2
   }
 }
@@ -4994,23 +5077,32 @@ if [ -n "$gh_issue$linear_id" ] && { [ -z "$gh_issue" ] || [ -z "$linear_id" ]; 
   _bundle_carry "${gh_issue:-$linear_id}"
 fi
 
+# _gh_pr_rest <pr> — the pull request as `gh pr view --json` names its fields,
+# so callers read either form the same way.
+_gh_pr_rest() {
+  gh api "repos/{owner}/{repo}/pulls/$1" --jq '{headRefName: .head.ref, headRefOid: .head.sha, baseRefName: .base.ref, isCrossRepository: (.head.repo.full_name != .base.repo.full_name), state: (if .merged then "MERGED" else (.state | ascii_upcase) end), mergeCommit: (if .merged then {oid: .merge_commit_sha} else null end), body: .body}'
+}
+
 # _gh_pr_view <flag label> <pr> <json fields> — `gh pr view` for --pr/--base.
-# On failure prints a rate limit with its reset time, or gh's own stderr and the
-# could-not-resolve line, to stderr and returns 1. The EXIT trap is set later,
-# so the stderr capture is removed inline.
+# On a rate limit, falls back to REST. On failure prints a rate limit with its
+# reset time, or gh's own stderr and the could-not-resolve line, to stderr and
+# returns 1. The EXIT trap is set later, so the stderr capture is removed inline.
 _gh_pr_view() {
-  local label=$1 prn=$2 fields=$3 err rc=0
+  local label=$1 prn=$2 fields=$3 err out msg rc=0
   err=$(mktemp)
   _select_pr_cmd
-  "${_pr_cmd[@]}" view "$prn" --json "$fields" "${_pr_age[@]}" 2>"$err" || rc=$?
-  if [ "$rc" -ne 0 ]; then
-    local msg
-    if msg=$(crew gh-rate-limit <"$err" 2>/dev/null); then
-      echo "dispatch: $label: $msg" >&2
-    else
-      cat "$err" >&2
-      echo "dispatch: $label: could not resolve PR $prn" >&2
-    fi
+  out=$("${_pr_cmd[@]}" view "$prn" --json "$fields" "${_pr_age[@]}" 2>"$err") || rc=$?
+  if [ "$rc" -ne 0 ] && crew gh-rate-limit <"$err" >/dev/null 2>&1; then
+    echo "dispatch: GraphQL rate-limited; using REST for pr view" >&2
+    if out=$(_gh_pr_rest "$prn"); then rc=0; fi
+  fi
+  if [ "$rc" -eq 0 ]; then
+    printf '%s\n' "$out"
+  elif msg=$(crew gh-rate-limit <"$err" 2>/dev/null); then
+    echo "dispatch: $label: $msg" >&2
+  else
+    cat "$err" >&2
+    echo "dispatch: $label: could not resolve PR $prn" >&2
   fi
   rm -f "$err"
   [ "$rc" -eq 0 ]
@@ -5137,7 +5229,7 @@ fi
 # compare-and-swap, so this narrows that race rather than closing it.
 if [ -n "$gh_issue" ]; then
   _ensure_dispatched_label
-  issue_labels="$(gh issue view "$gh_issue" --json labels --jq '.labels[].name')" || {
+  issue_labels="$(_gh_issue_labels "$gh_issue")" || {
     echo "dispatch: could not read labels for issue #$gh_issue" >&2
     exit 1
   }
@@ -5198,12 +5290,12 @@ if [ -n "$gh_issue" ]; then
       '{ts:(now*1000|floor), crew_id:$crew, kind:"claim-issue", issue:$issue, branch:$branch, pid:($pid|tonumber), repo:$repo}')
     _crew_append "$line"
     _claim_index_append "$claim_n" "$branch"
-    if ! gh issue edit "$claim_n" --add-label dispatched; then
+    if ! _gh_issue_label_add "$claim_n" dispatched; then
       echo "dispatch: could not claim issue #$claim_n (adding the 'dispatched' label failed)" >&2
-      [ -n "${claim_had_label[$claim_i]}" ] || gh issue edit "$claim_n" --remove-label dispatched >/dev/null 2>&1 || true
+      [ -n "${claim_had_label[$claim_i]}" ] || _gh_issue_label_remove "$claim_n" dispatched >/dev/null 2>&1 || true
       claim_undone=()
       for claim_m in ${claim_added[@]+"${claim_added[@]}"}; do
-        if gh issue edit "$claim_m" --remove-label dispatched >/dev/null 2>&1; then
+        if _gh_issue_label_remove "$claim_m" dispatched >/dev/null 2>&1; then
           claim_undone+=("#$claim_m")
         else
           echo "dispatch: could not remove the 'dispatched' label from issue #$claim_m — remove it by hand" >&2
@@ -5289,9 +5381,7 @@ else
     # $branch was already computed by the hoist above the claim gate.
     closes="Closes #$gh_issue"
   else
-    parent_args=()
-    [ -z "$parent_issue" ] || parent_args=(--parent "$parent_issue")
-    url=$(gh issue create --assignee @me --title "$title" --body "$mint_body" ${parent_args[@]+"${parent_args[@]}"} 2>/dev/null || true)
+    url=$(_gh_issue_create "$title" "$mint_body" "$parent_issue" || true)
     num=$(printf '%s' "$url" | sed -nE 's#.*/([0-9]+)$#\1#p')
     [ -n "$num" ] || {
       echo "dispatch: could not create a GitHub issue (issues disabled?). Pass a Linear id, e.g. dispatch $tier $model ENG-1234 $title" >&2
@@ -5309,7 +5399,7 @@ else
       '{ts:(now*1000|floor), crew_id:$crew, kind:"claim-issue", issue:$issue, branch:$branch, pid:($pid|tonumber), repo:$repo}')
     _crew_append "$line"
     _claim_index_append "$num" "$branch"
-    gh issue edit "$num" --add-label dispatched || {
+    _gh_issue_label_add "$num" dispatched || {
       echo "dispatch: created issue #$num but could not claim it (adding the 'dispatched' label failed)" >&2
       exit 1
     }

@@ -19,6 +19,7 @@ setup() {
 printf '%s\n' "$*" >>"$STUB_LOG"
 case "$1" in
 pi-agent-dir) exec "$CREW_REAL" pi-agent-dir ;;
+gh-rate-limit) exec "$CREW_REAL" "$@" ;;
 esac
 exit 0
 EOF
@@ -95,6 +96,7 @@ printf '%s\n' "$*" >>"$STUB_LOG"
 case "$1" in
 identity) printf '%s\n' '{"name":"iris","color":"blue","tmux":"colour33"}' ;;
 pi-agent-dir) exec "$CREW_REAL" pi-agent-dir ;;
+gh-rate-limit) exec "$CREW_REAL" "$@" ;;
 esac
 exit 0
 EOF

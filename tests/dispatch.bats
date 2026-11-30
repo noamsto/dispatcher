@@ -200,6 +200,7 @@ stub_pr_bins() { # <head-branch> [base-branch]
 printf '%s\n' "$*" >>"$STUB_LOG"
 case "$*" in
 api\ rate_limit*) echo 4102444800 ;;
+api\ repos/*/pulls/*) exit 1 ;;
 pr\ view\ *)
   [ -z "${PR_FAIL_ERR:-}" ] || {
     printf '%s\n' "$PR_FAIL_ERR" >&2
@@ -9342,6 +9343,7 @@ printf '%s\n' "$*" >>"$STUB_LOG"
 case "$*" in
 repo\ view\ *) printf '%s\n' "${STUB_DEFAULT_BRANCH:-main}" ;;
 api\ rate_limit*) echo 4102444800 ;;
+api\ repos/*/pulls/*) exit 1 ;;
 pr\ view\ 7\ *)
   [ -z "${STUB_PR_FAIL:-}" ] || {
     printf '%s\n' "${STUB_PR_ERR:-}" >&2
@@ -9538,6 +9540,72 @@ EOF
   [ "$claim_line" -lt "$reap_line" ]
   [ "$claim_line" -lt "$switch_line" ]
   grep -q 'new-window' "$STUB_LOG"
+}
+
+# stub_gh_rate_limited — the GraphQL forms (gh issue *, gh pr view) fail with
+# $GQL_ERR, default a rate limit; the REST forms answer. Labels read back empty,
+# a mint is #77, and PR 99 is an open PR on $PR_HEAD at $PR_HEAD_OID.
+stub_gh_rate_limited() {
+  cat >"$STUB_DIR/gh" <<'EOF'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >>"$STUB_LOG"
+case "$*" in
+issue\ *|pr\ view\ *)
+  printf '%s\n' "${GQL_ERR:-GraphQL: API rate limit already exceeded for user ID 1}" >&2
+  exit 1
+  ;;
+repo\ view\ *) echo main ;;
+pr\ list\ *) echo '[]' ;;
+api\ user*) echo octo ;;
+api\ repos/*/issues\ -f*) printf '{"id":555,"html_url":"https://github.com/o/r/issues/77"}\n' ;;
+api\ repos/*/pulls/99*)
+  printf '{"head":{"ref":"%s","sha":"%s","repo":{"full_name":"o/r"}},"base":{"ref":"extract","repo":{"full_name":"o/r"}},"state":"open","merged":false,"merge_commit_sha":"29b5f99","body":""}\n' "$PR_HEAD" "$PR_HEAD_OID" | jq "${@: -1}"
+  ;;
+esac
+exit 0
+EOF
+  chmod +x "$STUB_DIR/gh"
+}
+
+@test "rate: claim reads and adds the label over REST when GraphQL is rate-limited" {
+  stub_launch_bins
+  stub_gh_rate_limited
+  DISPATCH_PROFILE=personal run run_dispatch standard sonnet --effort medium --crew-id c1 42 "title"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"using REST for issue labels"* ]]
+  [[ "$output" == *"using REST for label add"* ]]
+  grep -q 'api -X POST repos/{owner}/{repo}/issues/42/labels' "$STUB_LOG"
+}
+
+@test "rate: mint creates the issue over REST when GraphQL is rate-limited" {
+  mint_spec
+  stub_launch_bins
+  stub_gh_rate_limited
+  DISPATCH_PROFILE=personal run run_dispatch standard sonnet --effort medium --crew-id c1 "mint me"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"using REST for issue create"* ]]
+  grep -q 'api repos/{owner}/{repo}/issues -f' "$STUB_LOG"
+  grep -q 'api -X POST repos/{owner}/{repo}/issues/77/labels' "$STUB_LOG"
+}
+
+@test "rate: --pr reads the PR over REST when GraphQL is rate-limited" {
+  stub_pr_bins eng-7691-foo
+  stub_gh_rate_limited
+  DISPATCH_PROFILE=personal run run_dispatch standard sonnet --effort medium --pr 99 --crew-id c1 "Review PR 99"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"using REST for pr view"* ]]
+  grep -q 'api repos/{owner}/{repo}/pulls/99' "$STUB_LOG"
+}
+
+@test "rate: a GraphQL failure that is not a rate limit does not fall back to REST" {
+  stub_launch_bins
+  stub_gh_rate_limited
+  export GQL_ERR='GraphQL: Could not resolve to an Issue'
+  DISPATCH_PROFILE=personal run run_dispatch standard sonnet --effort medium --crew-id c1 42 "title"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"Could not resolve to an Issue"* ]]
+  [[ "$output" == *"could not read labels for issue #42"* ]]
+  run ! grep -q '^api ' "$STUB_LOG"
 }
 
 # origin_claim_shims — log every git call and every crew call to $STUB_LOG so the
