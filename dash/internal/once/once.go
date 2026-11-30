@@ -533,6 +533,9 @@ func rosterCrewLines(c data.RosterCrew) []line {
 			out = append(out, line{style: "n", text: "  " + padRow(r, widths, left)})
 		}
 	}
+	if c.QueuedError != nil {
+		out = append(out, line{style: "n", text: "  queued unavailable: " + cleanText(*c.QueuedError)})
+	}
 	if c.HoldsError != nil {
 		out = append(out, line{style: "n", text: "  holds unavailable: " + cleanText(*c.HoldsError)})
 	} else {

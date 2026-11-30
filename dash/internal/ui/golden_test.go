@@ -117,3 +117,18 @@ func TestGoldenRunsDetail80x24(t *testing.T) {
 func TestGoldenSettings(t *testing.T) {
 	goldenSizesAt(t, "settings", func() Model { return newTestModel(t) }, goldenTabSettings, [][2]int{{80, 24}, {120, 40}})
 }
+
+func TestGoldenLiveQueued(t *testing.T) {
+	snap := loadQueuedSnapshot(t)
+	goldenSizes(t, "live_queued", func() Model { return testModel(snap) }, goldenTabLive)
+}
+
+func TestQueuedAttentionLine(t *testing.T) {
+	asciiProfile(t)
+	out := sized(testModel(loadQueuedSnapshot(t)), 160, 40).View()
+	for _, want := range []string{"1 hold · 2 queued", "queued q1: #12 — Add retries after q0,#9", "queued q2: Tidy docs", "crew c3: queued unavailable: queue boom"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("missing %q in:\n%s", want, out)
+		}
+	}
+}
