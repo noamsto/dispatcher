@@ -880,3 +880,45 @@ func TestStampedArchiveWithLogFinalizedNotPruned(t *testing.T) {
 		t.Errorf("stamp = %d %v, want %d", ms, ok, e.now.UnixMilli())
 	}
 }
+
+// A finalize that fails after the fold leaves no stamp, so the folded archive
+// is not pruned on the stale one.
+func TestFinalizeFailureAfterFoldDropsStaleStamp(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root removes the read-only scratch dir")
+	}
+	e := newEnv(t)
+	e.settings.PruneDays = 30
+	arch := e.archived(t, "c1", e.ago(3*365*24*time.Hour))
+	data := msgRow(e.ago(400*24*time.Hour), "c1") + "\n"
+	write(t, arch+"/events.jsonl", data)
+	write(t, arch+"/stream.x/held", "x")
+	if err := os.Chmod(arch+"/stream.x", 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(arch+"/stream.x", 0o755) })
+
+	out, errOut, code := e.run(t, Request{})
+	if code != 1 || !strings.Contains(errOut, "archive/c1: remove scratch") {
+		t.Fatalf("code %d, stdout %q, stderr %q", code, out, errOut)
+	}
+	if !exists(arch) || strings.Contains(out, "pruned c1") {
+		t.Fatalf("folded archive pruned; stdout %q", out)
+	}
+	if got := gunzip(t, arch+"/events.jsonl.gz"); got != data {
+		t.Errorf("gz = %q, want %q", got, data)
+	}
+	if exists(arch + "/archived") {
+		t.Error("half-finished archive kept the stale stamp")
+	}
+
+	if err := os.Chmod(arch+"/stream.x", 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if out, errOut, code := e.run(t, Request{}); code != 0 || out != "archived c1\n" {
+		t.Fatalf("code %d, stdout %q, stderr %q", code, out, errOut)
+	}
+	if ms, ok := readStamp(arch); !exists(arch) || !ok || ms != e.now.UnixMilli() {
+		t.Errorf("archive kept %v, stamp = %d %v, want %d", exists(arch), ms, ok, e.now.UnixMilli())
+	}
+}

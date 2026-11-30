@@ -177,6 +177,13 @@ func (p *pass) finish(id, dir string) {
 // finalize folds the log into the .gz, removes scratch, stamps the archive and
 // writes the machine row, in that order; each step is safe to repeat.
 func finalize(state, dir, id string, now time.Time) error {
+	// Once the fold removes the log, a stale stamp would date this archive for
+	// pruning; dropped first, the archive stays unfinished until a stamp lands.
+	if _, err := os.Lstat(filepath.Join(dir, logName)); err == nil {
+		if err := os.Remove(filepath.Join(dir, stampName)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return fmt.Errorf("stale stamp: %w", err)
+		}
+	}
 	if err := foldLog(dir); err != nil {
 		return fmt.Errorf("fold log: %w", err)
 	}
