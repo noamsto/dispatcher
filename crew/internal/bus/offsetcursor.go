@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
-	"io"
 	"io/fs"
 	"os"
 )
@@ -96,9 +95,31 @@ func Position(log string) (OffsetCursor, error) {
 	if err != nil {
 		return OffsetCursor{}, err
 	}
-	data, err := io.ReadAll(f)
+	off, err := lastLineEnd(f)
 	if err != nil {
 		return OffsetCursor{}, err
 	}
-	return OffsetCursor{Gen: gen, Off: int64(bytes.LastIndexByte(data, '\n') + 1)}, nil
+	return OffsetCursor{Gen: gen, Off: off}, nil
+}
+
+// lastLineEnd is the offset just past the last newline in f, found by reading
+// backwards in LineMax chunks so a poll costs the torn tail, not the log.
+func lastLineEnd(f *os.File) (int64, error) {
+	st, err := f.Stat()
+	if err != nil {
+		return 0, err
+	}
+	buf := make([]byte, LineMax)
+	for end := st.Size(); end > 0; {
+		start := max(end-int64(len(buf)), 0)
+		chunk := buf[:end-start]
+		if _, err := f.ReadAt(chunk, start); err != nil {
+			return 0, err
+		}
+		if i := bytes.LastIndexByte(chunk, '\n'); i >= 0 {
+			return start + int64(i) + 1, nil
+		}
+		end = start
+	}
+	return 0, nil
 }

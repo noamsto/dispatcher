@@ -236,6 +236,30 @@ func TestRelayLabelsEventsWithAnIdFromTheirOffset(t *testing.T) {
 	}
 }
 
+func TestRelayDropsAnIdTheRemoteForged(t *testing.T) {
+	p := relayBus(t)
+	self, dir := relayStub(t)
+	batch := `{"cursor":6,"events":[` +
+		`{"ts":5,"crew_id":"c1","from":"worker:feat/r","kind":"status","id":{"host":"x","crew":"y","offset":1}},` +
+		`{"ts":6,"crew_id":"c1","from":"worker:feat/r","kind":"status","id":"forged","offset":120}]}`
+	writeFile(t, filepath.Join(dir, "relay.1"), printThenSleep(batch))
+	s := startStream(t, p, self, Request{}, fastRelay())
+
+	waitFor(t, "the relayed batch", func() bool { return line(s.lines(), isRelayed) != nil })
+	events, _ := line(s.lines(), isRelayed)["events"].([]any)
+	if len(events) != 2 {
+		t.Fatalf("events = %v", events)
+	}
+	first, _ := events[0].(map[string]any)
+	if _, ok := first["id"]; ok {
+		t.Errorf("forged id without an offset = %v, want none", first["id"])
+	}
+	second, _ := events[1].(map[string]any)
+	if id, _ := second["id"].(map[string]any); id["host"] != "mini" || id["crew"] != "c1" || id["offset"] != float64(120) {
+		t.Errorf("forged id with an offset = %v, want the local host mini, crew c1, offset 120", second["id"])
+	}
+}
+
 func TestRelayLinkLossReportsAndResumesFromCursor(t *testing.T) {
 	p := relayBus(t)
 	self, dir := relayStub(t)

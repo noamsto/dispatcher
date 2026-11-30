@@ -143,3 +143,16 @@ func TestPositionCompleteLinesOnly(t *testing.T) {
 		t.Fatalf("after completing the line Off = %d, want 16", c.Off)
 	}
 }
+
+func TestPositionLongTornTail(t *testing.T) {
+	log := filepath.Join(t.TempDir(), "events.jsonl")
+	writeFile(t, log, `{"n":1}`+"\n"+`{"n":2}`+"\n"+strings.Repeat("x", 3*LineMax+17))
+	c, err := Position(log)
+	if err != nil || c.Off != 16 {
+		t.Fatalf("long torn tail Position = %+v, %v; want off 16", c, err)
+	}
+	writeFile(t, log, strings.Repeat("x", 3*LineMax))
+	if c, err := Position(log); err != nil || c.Off != 0 {
+		t.Fatalf("no newline Position = %+v, %v; want off 0", c, err)
+	}
+}
