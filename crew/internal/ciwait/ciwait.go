@@ -141,6 +141,7 @@ func Run(ctx context.Context, req Request, stdout, stderr io.Writer, o Options) 
 			case failed:
 				say(stdout, "PR %s: %s\n", req.PR, detail)
 				return exitFailure
+			case waiting:
 			}
 		}
 
