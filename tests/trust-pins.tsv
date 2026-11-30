@@ -126,13 +126,13 @@ SP10	crew/internal/sup/policy/protect.go	[]string{".claude", ".mcp.json"	1	[]str
 SP11	crew/internal/sup/policy/decide.go	if !t.OK {	2	if false {	crew/internal/sup/policy/decide_test.go	^TestDecideOrder$	want escalate containing "unresolvable"
 SP12	crew/internal/sup/policy/decide.go	if done {	2	if false && done {	crew/internal/sup/policy/decide_test.go	^TestRecheckLinkSwap$	want protected
 SP13	crew/internal/sup/policy/adddir.go	shUnder(p, c) || shUnder(c, p)	1	false && shUnder(p, c) || false && shUnder(c, p)	crew/internal/sup/policy/adddir_test.go	^TestAddDirOK$	inside crew dir: AddDirOK(
-HL1	adapters/core/dispatch.sh	if [ "$agent" = codex ] || [ "$agent" = cursor ]; then	1	if false; then	tests/dispatch.bats	^headless: --headless is refused for codex and cursor	want status 1
-HL2	adapters/core/dispatch.sh	if [ -n "$remote_host" ]; then	1	if false; then	tests/dispatch.bats	^headless: --headless is refused with --host	want status 1
-HL3	adapters/core/dispatch.sh	if [ -n "$headless" ] && [ "$fresh_seams" = true ]; then	1	if false; then	tests/dispatch.bats	^headless: --headless is refused with --fresh-seams	want status 1
-HL4	adapters/core/dispatch.sh	if [ -n "${DISPATCH_MIGRATE_DIR:-}" ]; then	1	if false; then	tests/dispatch.bats	^headless: --headless is refused for a migrated worker	want status 1
+HL1	adapters/core/dispatch.sh	if [ "$agent" = codex ] || [ "$agent" = cursor ]; then	1	if false; then	tests/dispatch.bats	^headless: --headless is refused for codex and cursor	want '--headless supports claude and pi only' in:
+HL2	adapters/core/dispatch.sh	if [ -n "$remote_host" ]; then	1	if false; then	tests/dispatch.bats	^headless: --headless is refused with --host	want 'not with --host until P3' in:
+HL3	adapters/core/dispatch.sh	if [ -n "$headless" ] && [ "$fresh_seams" = true ]; then	1	if false; then	tests/dispatch.bats	^headless: --headless is refused with --fresh-seams	want 'not with fresh seams' in:
+HL4	adapters/core/dispatch.sh	if [ -n "${DISPATCH_MIGRATE_DIR:-}" ]; then	1	if false; then	tests/dispatch.bats	^headless: --headless is refused for a migrated worker	want 'migrated worker' in:
 HL5	adapters/core/dispatch.sh	if [ -n "$code_mode" ]; then	2	if false; then	tests/dispatch.bats	^headless: --headless is refused with --code-mode	want 'cannot combine with --code-mode' in:
-HL6	adapters/core/dispatch.sh	if [ -n "$advisor" ]; then	1	if false; then	tests/dispatch.bats	^headless: --headless is refused with --advisor	want status 1
+HL6	adapters/core/dispatch.sh	if [ -n "$advisor" ]; then	1	if false; then	tests/dispatch.bats	^headless: --headless is refused with --advisor	want 'cannot combine with --advisor' in:
 HL7	adapters/core/dispatch-notify.sh	[ "${CREW_SUP:-}" = 1 ] && exit 0	1	true	tests/dispatch-notify.bats	^notify: CREW_SUP=1 posts no exited row	cmp -s "$LOG" "$before"
 HL8	adapters/core/tmux-server-guard.sh	((crew_sup)) || return 0	1	return 0	tests/tmux-server-guard.bats	^CREW_SUP=1: denies pane-creating tmux calls	supervised headless
-HL9	adapters/core/tmux-server-guard.sh	crew_what="crew sup ${cargs[1]}"	1	true	tests/tmux-server-guard.bats	^CREW_SUP=1: denies crew sup respond, resume and show	cannot answer, resume or inspect
+HL9	adapters/core/tmux-server-guard.sh	crew_what="crew sup ${cargs[i]}"	1	true	tests/tmux-server-guard.bats	^crew sup verbs: every worker is denied respond, resume and show	cannot answer, resume or inspect
 HL10	crew/internal/supctl/stamp.go	if parent, ok := t.Parent(sj.PID); !ok || parent != panePID {	1	if parent, ok := t.Parent(sj.PID); !ok || false && parent != panePID {	crew/internal/supctl/stamp_test.go	^TestLiveStamp$	LiveStamp(

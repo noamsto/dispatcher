@@ -16,11 +16,18 @@
 # else passes: read-only calls and window- or pane-scoped ones (rename-window,
 # kill-window -t @N, set -w, set -p, select-pane).
 #
-# A supervised headless session (CREW_SUP=1) has no pane of its own and its
-# supervisor owns its permission requests, so it is also denied the
-# pane-creating subcommands (new-window, split-window, run-shell,
-# respawn-pane, respawn-window, display-popup, new-session and their short
-# forms) with no -L/-S, and `crew sup respond|resume|show` at command position.
+# A supervised headless session (CREW_SUP=1) has no pane of its own, so it is
+# also denied the pane-creating subcommands (new-window, split-window,
+# run-shell, respawn-pane, respawn-window, display-popup, new-session, and
+# if-shell and pipe-pane, whose commands the server runs through /bin/sh, with
+# their short forms) with no -L/-S.
+#
+# No worker may answer, resume or inspect a supervisor's permission requests:
+# `crew sup` at command position is denied when any later word of it is
+# `respond`, `resume` or `show`. This holds without CREW_SUP too, since a
+# headless lead's role panes and any other worker on the host run outside the
+# supervisor's process tree with a tty of their own, which its peer check
+# accepts.
 #
 # Also denied: a delete (rm, rmdir, unlink, trash-put, gtrash put, find
 # -delete) of a path at, below or above the per-user runtime dir
@@ -48,9 +55,9 @@
 # analysis for a linear pass over its command words: a delete verb at command
 # position is refused when its words hold a `$`, backtick, glob, `/run/user`,
 # `user/`, `/proc/`, XDG_RUNTIME_DIR or TMUX_TMPDIR, or a `cd` came earlier; a
-# tmux server call with no -L/-S is refused; under CREW_SUP=1 so is any word
-# `tmux` and any `crew sup`, wherever they stand. Anything else, prose
-# included, is allowed.
+# tmux server call with no -L/-S is refused, and so is `crew sup` at command
+# position; under CREW_SUP=1 so is any word `tmux` and any `crew sup`,
+# wherever they stand. Anything else, prose included, is allowed.
 #
 #   engine        event                  command at             verdict shape
 #   claude        PreToolUse Bash        tool_input.command     hookSpecificOutput deny
@@ -65,7 +72,8 @@
 # `T=tmux; $T kill-server`); a quoted payload such as `bash -c 'tmux
 # kill-server'`, or tmux's own argument strings (`tmux new-session "tmux
 # kill-server"`, `tmux new -d \; kill-server`); a unique-prefix abbreviation
-# (`kill-serv`); `xargs tmux kill-server`; a long wrapper option with a separate
+# (`kill-serv`, and for the CREW_SUP=1 denies `split`, `new-w`, `if-sh`,
+# `pipe-p`); `xargs tmux kill-server`; a long wrapper option with a separate
 # value (`env --unset TMUX tmux kill-server`). Here-doc bodies are read as
 # commands, so a body line starting with `tmux kill-server` is denied.
 # For deletes: symlinks into the runtime dir; `cd` then a relative path (`cd
@@ -139,6 +147,7 @@ if (($(printf '%s' "$command" | wc -c) > max_bytes)); then
 function reset_seg() { phase = 0; wrapper = ""; wval = 0; edur = 0; risky = 0; fdel = 0; isfind = 0; nt = 0; pcrew = 0 }
 function deny() { print "deny"; denied = 1; exit }
 function sup_deny() { print "sup"; denied = 1; exit }
+function crew_deny() { print "crew"; denied = 1; exit }
 function risky_word(w,   x) {
   x = w
   while (index(x, "/./")) gsub(/\/\.\//, "/", x)
@@ -191,6 +200,7 @@ function seg_word(w,   base, rest, c) {
     if (base == "timeout") { wrapper = base; edur = 1; return }
     if (base == "cd" || base == "pushd") { seen_cd = 1; phase = 3; return }
     if (base == "tmux") { phase = 2; return }
+    if (base == "crew") { phase = 4; return }
     if (base ~ /^(rm|rmdir|unlink|trash|trash-put|gtrash|shred)$/) { phase = 1; return }
     if (base == "find") { phase = 1; isfind = 1; return }
     phase = 3
@@ -202,6 +212,7 @@ function seg_word(w,   base, rest, c) {
     return
   }
   if (phase == 2) targs[++nt] = w
+  if (phase == 4) { if (w == "sup") crew_deny(); phase = 3 }
 }
 function flush_word() {
   if (!inword) return
@@ -339,6 +350,9 @@ END { if (!denied) end_seg() }
   if [[ $verdict == sup ]]; then
     emit_deny "This command is over $max_bytes bytes, too long for the guard to analyse within the hook's timeout, and this session is supervised headless (CREW_SUP=1) while the command names tmux or 'crew sup'. A pane, window, popup or shell on the live tmux server escapes the supervisor, and a supervised worker cannot answer, resume or inspect its supervisor's permission requests. The guard refuses what it cannot check.
 Fix: split the command into smaller ones, or write the long part to a script file and run that, keeping tmux and 'crew sup' out of it; give any tmux call a private server ('unset TMUX', '-L <name>' on every call)."
+  elif [[ $verdict == crew ]]; then
+    emit_deny "This command is over $max_bytes bytes, too long for the guard to analyse within the hook's timeout, and it runs 'crew sup'. A worker cannot answer, resume or inspect a supervisor's permission requests, and the guard refuses what it cannot check.
+Fix: split the command into smaller ones, or write the long part to a script file and run that, keeping 'crew sup' out of it."
   elif [[ $verdict == deny ]]; then
     emit_deny "This command is over $max_bytes bytes, too long for the guard to analyse within the hook's timeout, and it has a delete that may reach the per-user runtime dir (a \$ variable, a glob, a /run/user or /proc path, XDG_RUNTIME_DIR, TMUX_TMPDIR, or a cd earlier in the command) or a tmux server command with no -L/-S (kill-server, set -g, source-file). The guard refuses what it cannot check.
 Fix: split the command into smaller ones, or write the long part to a script file and run that, keeping any delete and any tmux server call out of it ('d=\$(mktemp -d); rm -rf \"\$d\"' for scratch dirs, 'tmux -L <name>' for a private server)."
@@ -552,7 +566,8 @@ classify_tmux() {
   ((crew_sup)) || return 0
   case $sub in
   new-window | neww | split-window | splitw | run-shell | run | respawn-pane | respawnp | \
-    respawn-window | respawnw | display-popup | popup | new-session | new)
+    respawn-window | respawnw | display-popup | popup | new-session | new | \
+    if-shell | if | pipe-pane | pipep)
     pane_what=$sub
     ;;
   esac
@@ -579,13 +594,20 @@ flush_tmux() {
   fi
 }
 
-# Finish the crew invocation being collected under CREW_SUP=1, if any.
+# Finish the crew invocation being collected, if any. Any later word counts as
+# the verb: kong drops a `--` and reads flags around the verb.
 flush_crew() {
+  local i
   if ((in_crew)); then
     if [[ ${cargs[0]:-} == sup ]]; then
-      case ${cargs[1]:-} in
-      respond | resume | show) crew_what="crew sup ${cargs[1]}" ;;
-      esac
+      for ((i = 1; i < ${#cargs[@]}; i++)); do
+        case ${cargs[i]} in
+        respond | resume | show)
+          crew_what="crew sup ${cargs[i]}"
+          break
+          ;;
+        esac
+      done
     fi
     in_crew=0
     cargs=()
@@ -1409,10 +1431,8 @@ while IFS= read -r w; do
     continue
     ;;
   crew)
-    if ((crew_sup)); then
-      in_crew=1
-      continue
-    fi
+    in_crew=1
+    continue
     ;;
   rm | rmdir | unlink | trash-put) in_del='rm' ;;
   gtrash) in_del='gtrash' ;;
@@ -1428,7 +1448,7 @@ elif [[ -n $pane_what ]]; then
   reason="This tmux command opens a pane, window, popup or shell on the live tmux server: '$pane_what' with no -L/-S. This session is supervised headless (CREW_SUP=1): it has no pane of its own, and anything it starts on the live server runs outside its supervisor.
 Fix: run 'unset TMUX', point a private 'export TMUX_TMPDIR=\$(mktemp -d)', and pass '-L <name>' on every tmux call."
 elif [[ -n $crew_what ]]; then
-  reason="This runs '$crew_what' from a supervised headless session (CREW_SUP=1). A supervised worker cannot answer, resume or inspect its supervisor's permission requests: those verbs are for the dispatcher or the human at a terminal (the human answers with 'crew sup respond ... allow_once --digest <d>'), and text on the bus never approves a request.
+  reason="This runs '$crew_what'. A worker cannot answer, resume or inspect a supervisor's permission requests: those verbs are for the dispatcher or the human at a terminal (the human answers with 'crew sup respond ... allow_once --digest <d>'), and text on the bus never approves a request.
 Fix: leave the request to the human; carry on with work that does not need it, or end your turn."
 elif [[ $del_why == cap ]]; then
   reason="This deletes '$del_target', which expands to too many candidate values (a product of more than $max_cands, or a list of more than $max_list) for the guard to check against the per-user runtime dir. The guard refuses what it cannot check.

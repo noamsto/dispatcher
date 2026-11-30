@@ -15,20 +15,19 @@ const engineCmdUsage = "crew: engine-cmd <pane_current_command> [<pane_pid> <@cr
 // 0 is the answer. The table is roster's, pinned against `_is_engine_cmd` by
 // TestEngineCommandsMatchCrewSh. Given exactly three arguments, the pane's pid
 // and `@crew_sup` stamp follow, and a `crew` pane running its live headless
-// supervisor is an engine too; any other count reads the first only, as before.
+// supervisor is an engine too, and an unparsable pid only rules that out, so an
+// engine name still answers 0; any other count reads the first only, as before.
 func RunEngineCmd(args []string, stderr io.Writer) int {
 	if len(args) == 0 || args[0] == "" {
 		say(stderr, "%s", engineCmdUsage)
 		return exitFailure
 	}
+	ok := roster.IsEngineCmd(args[0])
 	if len(args) == 3 {
-		pid, err := strconv.Atoi(args[1])
-		if err == nil && roster.PaneRunsEngine(args[0], pid, args[2]) {
-			return 0
-		}
-		return exitFailure
+		pid, _ := strconv.Atoi(args[1]) // 0 never names a supervisor's parent
+		ok = roster.PaneRunsEngine(args[0], pid, args[2])
 	}
-	if roster.IsEngineCmd(args[0]) {
+	if ok {
 		return 0
 	}
 	return exitFailure

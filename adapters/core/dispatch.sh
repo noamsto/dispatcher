@@ -6891,7 +6891,8 @@ _sup_prefix() {
 # A headless lead's supervisor owns the session id and sends the prompt as the
 # first user message, so its argv carries neither (crew sup refuses
 # --session-id); --setting-sources user and the deny rules keep settings and
-# MCP config planted in the worktree out.
+# MCP config planted in the worktree out, and also drop the repo's CLAUDE.md,
+# rules and project skills for a headless claude lead.
 fresh_prefix=""
 sup_prefix=""
 headless_args=""

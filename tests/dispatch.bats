@@ -19934,8 +19934,8 @@ headless_refusal() {
   local fragment="$1"
   shift
   run --separate-stderr run_dispatch "$@"
-  [ "$status" -eq 1 ] || { echo "want status 1, got $status: $stderr"; return 1; }
   [[ "$stderr" == *"$fragment"* ]] || { echo "want '$fragment' in: $stderr"; return 1; }
+  [ "$status" -eq 1 ] || { echo "want status 1, got $status: $stderr"; return 1; }
   assert_no_headless_scaffold
 }
 
@@ -19944,7 +19944,7 @@ headless_refusal() {
   local spec
   for spec in codex:gpt-5.6-terra cursor:composer-2.5; do
     DISPATCH_PROFILE=personal DISPATCH_ENGINES="claude codex cursor pi" \
-      headless_refusal "claude and pi only" standard "${spec#*:}" --agent "${spec%%:*}" --effort medium --no-grid --crew-id c1 --headless 42 "t" || return 1
+      headless_refusal "--headless supports claude and pi only" standard "${spec#*:}" --agent "${spec%%:*}" --effort medium --no-grid --crew-id c1 --headless 42 "t" || return 1
   done
 }
 
@@ -19983,9 +19983,9 @@ headless_refusal() {
   _fs_launcher
   export DISPATCH_PRECHECK=1
   DISPATCH_PROFILE=personal DISPATCH_ENGINES="claude codex cursor pi" \
-    headless_refusal "claude and pi only" standard gpt-5.6-terra --agent codex --effort medium --no-grid --crew-id c1 --headless 42 "t" || return 1
+    headless_refusal "--headless supports claude and pi only" standard gpt-5.6-terra --agent codex --effort medium --no-grid --crew-id c1 --headless 42 "t" || return 1
   DISPATCH_PROFILE=personal DISPATCH_ENGINES="claude codex cursor pi" \
-    headless_refusal "claude and pi only" standard composer-2.5 --agent cursor --effort medium --no-grid --crew-id c1 --headless 42 "t" || return 1
+    headless_refusal "--headless supports claude and pi only" standard composer-2.5 --agent cursor --effort medium --no-grid --crew-id c1 --headless 42 "t" || return 1
   headless_refusal "not with --host until P3" standard sonnet --agent claude --effort medium --no-grid --crew-id c1 --host h1 --headless 42 "t" || return 1
   DISPATCH_MIGRATE_DIR="$(mktemp -d "$BATS_TEST_TMPDIR/migrate.XXXXXX")" \
     headless_refusal "migrated worker" standard sonnet --agent claude --effort medium --no-grid --crew-id c1 --headless 42 "t" || return 1
@@ -20053,6 +20053,12 @@ _hl_assert_supervised() {
   # The deny rules are asserted unquoted, so the test holds for any quoting.
   plain="${line//[\'\\]/}"
   [[ "$plain" == *" --setting-sources user --disallowedTools Edit(/$wt/.claude/**) Write(/$wt/.claude/**) Edit(/$wt/.mcp.json) Write(/$wt/.mcp.json) --append-system-prompt-file "* ]]
+  # Plain text cannot tell a quoted glob from a bare one the shell would expand
+  # or choke on, so the line is parsed back into the argv the shell would build.
+  eval "hl_argv=(${line#*' -- claude '})"
+  for rule in "Edit(/$wt/.claude/**)" "Write(/$wt/.claude/**)" "Edit(/$wt/.mcp.json)" "Write(/$wt/.mcp.json)"; do
+    printf '%s\n' "${hl_argv[@]}" | grep -qxF -- "$rule"
+  done
   assert_add_dir_terminated "$line"
   [[ "$line" == *" --permission-mode auto" || "$line" == *" --permission-mode auto --no-chrome" ]]
   [ "$(_fs_row .lane)" = '"headless"' ]
