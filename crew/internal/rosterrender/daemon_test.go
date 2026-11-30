@@ -516,6 +516,9 @@ func TestDaemonExitsAfterTheQuietWindow(t *testing.T) {
 		if l.slept < 5 || l.slept > 8 {
 			t.Errorf("exited after %d ticks, want the 5s window and no more", l.slept)
 		}
+		if _, err := os.Stat(l.diagramPath()); !os.IsNotExist(err) {
+			t.Errorf("the drained crew's diagram outlived its renderer (%v)", err)
+		}
 	})
 	t.Run("live crew outlasts it", func(t *testing.T) {
 		l := newLoop(t)
@@ -565,6 +568,19 @@ func TestDaemonExitsAfterTheQuietWindow(t *testing.T) {
 			t.Errorf("a draining crew started a new build: %d hops", len(l.hops))
 		}
 	})
+}
+
+// TestOnceRenderKeepsItsDiagram: a --once render has no renderer to retire, so the
+// diagram it drew stays in the carousel.
+func TestOnceRenderKeepsItsDiagram(t *testing.T) {
+	l := newLoop(t)
+	l.seed(t)
+	if code, stderr := l.once(Request{}); code != exitOK {
+		t.Fatalf("code = %d, stderr %q", code, stderr)
+	}
+	if _, err := os.Stat(l.diagramPath()); err != nil {
+		t.Errorf("a --once render removed its diagram: %v", err)
+	}
 }
 
 // TestDaemonKeepsTheLastLiveCountWhenAPassFails: one malformed line must not read
@@ -663,6 +679,9 @@ func TestDaemonExitsWhenItLosesTheLock(t *testing.T) {
 	if l.slept > 3 {
 		t.Errorf("kept running after losing the lock: %d ticks", l.slept)
 	}
+	if _, err := os.Stat(l.diagramPath()); !os.IsNotExist(err) {
+		t.Errorf("a deregistered crew's diagram outlived its renderer (%v)", err)
+	}
 }
 
 // TestDaemonReleasesOnlyItsOwnLock: the old bash `_lock_release` was an
@@ -685,6 +704,9 @@ func TestDaemonReleasesOnlyItsOwnLock(t *testing.T) {
 	}
 	if got := l.lockOwner(); got != "4242" {
 		t.Errorf("the new owner's lock was removed: %q", got)
+	}
+	if _, err := os.Stat(l.diagramPath()); err != nil {
+		t.Errorf("the renderer that lost its lock removed the new owner's diagram: %v", err)
 	}
 }
 
