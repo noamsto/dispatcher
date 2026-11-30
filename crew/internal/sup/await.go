@@ -27,6 +27,8 @@ func awaitOpen(engine string, evs []event.Event) bool {
 			}
 		case event.KindToolResult:
 			delete(open, ev.ToolUseID)
+		case event.KindInit, event.KindTurnStart, event.KindText, event.KindPermission, event.KindTurnEnd,
+			event.KindRetry, event.KindError, event.KindExit, event.KindUnknownRequest:
 		}
 	}
 	return len(open) > 0
