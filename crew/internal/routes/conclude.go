@@ -228,6 +228,8 @@ func concludeTrial(st *State, id string, rows []any, s classes.Settings, now int
 	ww, wok := classes.ClassWeight(winner)
 	tw, tok := classes.ClassWeight(tierClass)
 	switch other, clash := overlapping(m, key); {
+	case t.Tier == "deep":
+		return proposed("deep is not routed")
 	case !s.AutoRoute(t.Engine, t.Tier):
 		return proposed("auto-routing is off")
 	case !wok || !tok || ww > tw:

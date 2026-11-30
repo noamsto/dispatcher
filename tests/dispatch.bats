@@ -18536,6 +18536,16 @@ _auto_route_state() {
   run ! grep -qE '^(new-window|split-window)|^trial |issue edit' "$STUB_LOG"
 }
 
+@test "auto: tier deep refuses @auto before scaffolding" {
+  stub_launch_bins
+  _auto_crew_stub
+  DISPATCH_PROFILE=personal run --separate-stderr run_dispatch deep @auto --effort medium --crew-id c1 42 "auto refused deep"
+  [ "$status" -eq 1 ]
+  [[ "$stderr" == *"dispatch: @auto is refused with tier deep (routing covers standard and trivial only)"*"; name a model"* ]]
+  assert_no_code_mode_scaffold
+  run ! grep -qE '^(new-window|split-window)|^trial |issue edit' "$STUB_LOG"
+}
+
 @test "auto: either arm failing a gate refuses @auto with nothing reserved" {
   stub_launch_bins
   _auto_crew_stub
@@ -18554,11 +18564,13 @@ EOF
   [ "$status" -eq 1 ]
   [[ "$stderr" == *"dispatch: @auto refused — $gate @cheap (claude-haiku-5-high) fails a gate: model 'claude-haiku-5-high' is an effort-suffixed cursor id"*"; name a model"* ]]
   _auto_state_unchanged
-  # The tier gate: deep does not admit @cheap.
-  _auto_trial_state plan=required premium cheap '.trials[0].tier = "deep"'
-  run --separate-stderr run_dispatch deep @auto --effort high --crew-id c1 42 "auto gate"
+  # The tier gate: the settings resolver narrows standard's row to @standard and @premium, which excludes @cheap.
+  printf '#!/usr/bin/env bash\n"%s" | jq -c '"'"'.classes.claude.tiers.standard.admits = ["standard","premium"]'"'"'\n' "$DISPATCH_CONFIG_BIN" >"$BATS_TEST_TMPDIR/config-narrow-standard"
+  chmod +x "$BATS_TEST_TMPDIR/config-narrow-standard"
+  _auto_trial_state plan=required premium cheap
+  DISPATCH_CONFIG_BIN="$BATS_TEST_TMPDIR/config-narrow-standard" run --separate-stderr run_dispatch standard @auto --effort high --crew-id c1 42 "auto gate"
   [ "$status" -eq 1 ]
-  [[ "$stderr" == *"dispatch: @auto refused — $gate @cheap (haiku) fails a gate: class @cheap (haiku) is not deep's row for --agent claude — deep admits @standard, @premium; expected "*"; name a model"* ]]
+  [[ "$stderr" == *"dispatch: @auto refused — $gate @cheap (haiku) fails a gate: class @cheap (haiku) is not standard's row for --agent claude — standard admits @standard, @premium; expected "*"; name a model"* ]]
   _auto_state_unchanged
   # The sonnet cap.
   _auto_trial_state plan=required cheap standard

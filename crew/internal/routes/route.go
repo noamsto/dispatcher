@@ -138,6 +138,9 @@ func Promote(engine, tier, cohort, class, repo string, rows []any, env classes.E
 	if engine != "claude" {
 		return fmt.Errorf("routes are claude-only in v1 (O13); engine %q is refused", engine)
 	}
+	if err := routedTier(tier); err != nil {
+		return err
+	}
 	cohort, err := canonicalCohort(cohort)
 	if err != nil {
 		return err

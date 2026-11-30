@@ -283,6 +283,30 @@ func TestConcludeProposesACostlierWinner(t *testing.T) {
 	}
 }
 
+// TestConcludeADeepTrialWritesNoRoute: routing covers the standard and trivial
+// tiers only, so a deep trial concludes and proposes the promote without ever
+// writing a route that would put a cheaper model in front of deep work.
+func TestConcludeADeepTrialWritesNoRoute(t *testing.T) {
+	f := newFixture(t)
+	tr := trialFor("t-1", trialCohortSpec)
+	tr.Tier = "deep"
+	tr.Arms = []string{"standard", "premium"}
+	tr.StartedTS = f.env.Now().UnixMilli()
+	std, prem := committed(&tr, "standard", 5), committed(&tr, "premium", 5)
+	f.seed(tr)
+	rows := append(armRows(std, burn(1)), armRows(prem, burn(4))...)
+	got := f.conclude(rows)
+	if !strings.Contains(got, "standard won trial t-1; deep is not routed") {
+		t.Errorf("stderr = %q, want the deep refusal", got)
+	}
+	if !strings.Contains(got, "crew rate: route claude deep "+trialCohortSpec+": standard won trial t-1; deep is not routed — crew route promote claude deep "+trialCohortSpec+" standard") {
+		t.Errorf("stderr = %q", got)
+	}
+	if f.trialState("t-1") != Concluded || len(f.load().Routes) != 0 {
+		t.Errorf("state = %s, routes = %+v", f.trialState("t-1"), f.load().Routes)
+	}
+}
+
 func TestConcludeRespectsAVeto(t *testing.T) {
 	f := newFixture(t)
 	tr, rows := f.cheapWins(5)

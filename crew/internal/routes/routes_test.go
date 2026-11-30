@@ -139,6 +139,18 @@ func TestStartWritesAndAnnounces(t *testing.T) {
 
 func contains(s, sub string) bool { return strings.Contains(s, sub) }
 
+// tierAdmits rewrites the claude standard tier's admits, so a test can check
+// class admission on a tier routing covers.
+func tierAdmits(admits ...string) func(map[string]any) {
+	return func(cfg map[string]any) {
+		kept := make([]any, 0, len(admits))
+		for _, a := range admits {
+			kept = append(kept, a)
+		}
+		cfg["tiers"].(map[string]any)["standard"].(map[string]any)["admits"] = kept
+	}
+}
+
 func TestStartRefusals(t *testing.T) {
 	tests := []struct {
 		name  string
@@ -146,7 +158,11 @@ func TestStartRefusals(t *testing.T) {
 		want  string
 	}{
 		{"non-claude engine", func(_ *fixture, s *StartSpec) { s.Engine = "codex" }, "O13"},
-		{"unadmitted arm", func(_ *fixture, s *StartSpec) { s.Tier = "deep"; s.Arms = []string{"cheap", "premium"} }, "not admitted"},
+		{"unadmitted arm", func(f *fixture, s *StartSpec) {
+			f.withSettings(tierAdmits("standard"))
+			s.Arms = []string{"cheap", "premium"}
+		}, "not admitted"},
+		{"deep tier", func(_ *fixture, s *StartSpec) { s.Tier = "deep"; s.Arms = []string{"standard", "premium"} }, "standard and trivial tiers only"},
 		{"worker session", func(f *fixture, _ *StartSpec) { f.vars["CREW_WORKER_ID"] = "w1" }, "CREW_WORKER_ID"},
 		{"same arms", func(_ *fixture, s *StartSpec) { s.Arms = []string{"cheap", "@cheap"} }, "different"},
 		{"unknown cohort key", func(_ *fixture, s *StartSpec) { s.Cohort = "color=red" }, "unknown key"},
