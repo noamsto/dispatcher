@@ -229,6 +229,10 @@ EOF
 stub_forged() {
   cat >"$STUB_DIR/forged" <<EOF2
 #!/usr/bin/env bash
+if [ "\$1" = pr ]; then
+  echo "\$*" >>"$CASE_TMP/forged-pr.log"
+  exit 1
+fi
 echo "\$*" >>"$FORGED_LOG"
 $1
 EOF2

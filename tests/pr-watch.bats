@@ -42,10 +42,15 @@ EOF
   set_view aaa11 OPEN SUCCESS
 }
 
-# forged stub: logs each invocation, then runs the given body.
+# forged stub: `watch` logs to forged.log and runs $1; `pr` logs to
+# forged-pr.log and runs $2 (default: fail, so pr-watch falls back to gh).
 stub_forged() {
   cat >"$STUB_DIR/forged" <<EOF
 #!/usr/bin/env bash
+if [ "\$1" = pr ]; then
+  echo "\$*" >>"$BATS_TEST_TMPDIR/forged-pr.log"
+  ${2:-exit 1}
+fi
 echo "\$*" >>"$BATS_TEST_TMPDIR/forged.log"
 $1
 EOF
