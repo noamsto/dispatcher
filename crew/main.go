@@ -8,6 +8,7 @@ import (
 	"bufio"
 	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -2091,6 +2092,33 @@ func probes(ctx context.Context, cwd string) roster.Probes {
 	}
 }
 
+// respondAnswersFile reads a JSON object of question to option. Keys and values
+// pass through verbatim, so worker-written text never needs shell quoting.
+func respondAnswersFile(path string) (map[string]string, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, errors.Unwrap(err)
+	}
+	var raw map[string]*string
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return nil, fmt.Errorf("not a JSON object of strings: %w", err)
+	}
+	if len(raw) == 0 {
+		return nil, errors.New("holds no answers")
+	}
+	answers := make(map[string]string, len(raw))
+	for k, v := range raw {
+		if k == "" {
+			return nil, errors.New("has an empty question")
+		}
+		if v == nil {
+			return nil, fmt.Errorf("answer to %q is not a string", k)
+		}
+		answers[k] = *v
+	}
+	return answers, nil
+}
+
 func runSup(ctx context.Context, parsed crewArgs, e env, stdout, stderr io.Writer) int {
 	c := parsed.typed.Sup
 	verb := strings.Fields(parsed.cmd)[1]
@@ -2131,6 +2159,14 @@ func runSup(ctx context.Context, parsed crewArgs, e env, stdout, stderr io.Write
 		for _, a := range r.Answer {
 			k, v, _ := strings.Cut(a, "=")
 			req.Answers[k] = v
+		}
+		if r.AnswersFile != "" {
+			answers, err := respondAnswersFile(r.AnswersFile)
+			if err != nil {
+				say(stderr, "crew: sup respond: --answers-file %s: %v\n", r.AnswersFile, err)
+				return exitUsage
+			}
+			req.Answers = answers
 		}
 	case "stop":
 		s := c.Stop

@@ -654,13 +654,14 @@ type supShowCmd struct {
 }
 
 type supRespondCmd struct {
-	Crew    string   `name:"crew"`
-	Digest  string   `name:"digest"`
-	Reason  string   `name:"reason"`
-	Answer  []string `name:"answer"`
-	Worker  string   `arg:"" optional:"" name:"worker"`
-	Req     string   `arg:"" optional:"" name:"req"`
-	Verdict string   `arg:"" optional:"" name:"verdict"`
+	Crew        string   `name:"crew"`
+	Digest      string   `name:"digest"`
+	Reason      string   `name:"reason"`
+	Answer      []string `name:"answer"`
+	AnswersFile string   `name:"answers-file"`
+	Worker      string   `arg:"" optional:"" name:"worker"`
+	Req         string   `arg:"" optional:"" name:"req"`
+	Verdict     string   `arg:"" optional:"" name:"verdict"`
 }
 
 type supStopCmd struct {
@@ -1584,6 +1585,9 @@ func validate(sub string, r *root) *refusal {
 			return fail(merge.Usage)
 		}
 	case "sup respond":
+		if c := r.Sup.Respond; len(c.Answer) > 0 && c.AnswersFile != "" {
+			return &refusal{"crew: sup respond: --answer and --answers-file cannot be combined (" + supUsage + ")", exitUsage}
+		}
 		for _, a := range r.Sup.Respond.Answer {
 			if k, _, ok := strings.Cut(a, "="); !ok || k == "" {
 				return &refusal{fmt.Sprintf("crew: sup respond: --answer %q is not k=v (%s)", a, supUsage), exitUsage}
