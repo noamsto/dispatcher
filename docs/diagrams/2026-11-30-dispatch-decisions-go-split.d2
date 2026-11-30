@@ -10,13 +10,16 @@ classes: {
 sh: "dispatch.sh: bash keeps the order and every side effect" {
   parse: "parse argv\n(C4, after headless P5)" { class: later }
   model: "model round\n(C1, now)" { class: round }
-  pre: "gates pre: pace, budget\n(C2, after C1)\nchrome, slot: C2b" { class: round }
-  mk: "mkdir crew dir\nlabel ensure" { class: bash }
+  lead: "gates lead-budget\n(C2, after C1)" { class: round }
+  topo: "role topology\n(bash)" { class: bash }
+  targets: "gates targets\n(C2): pace, role budget\nchrome, slot: C2b" { class: round }
+  mk: "mkdir crew dir" { class: bash }
   fleet: "gates fleet\n(C2)" { class: round }
-  claim: "claim round\n(C3, after bus phase 6)" { class: later }
+  lbl: "label ensure" { class: bash }
+  claim: "claim round\n(C3, after bus phase 6)\nbash runs ls-remote" { class: later }
   wt: "wt switch\nworktree" { class: bash }
   launch: "engine launch" { class: bash }
-  parse -> model -> pre -> mk -> fleet -> claim -> wt -> launch
+  parse -> model -> lead -> topo -> targets -> mk -> fleet -> lbl -> claim -> wt -> launch
 }
 
 resume: "dispatch-resume.sh\nprecheck" { class: bash }
@@ -24,8 +27,9 @@ resume: "dispatch-resume.sh\nprecheck" { class: bash }
 plan: "crew dispatch-plan <round>\n(Go, new)" { class: new }
 
 sh.model <-> plan: "input JSON / plan JSON v:1"
-sh.pre <-> plan
+sh.lead <-> plan
+sh.targets <-> plan
 sh.fleet <-> plan
 sh.claim <-> plan: { style.stroke-dash: 4 }
 sh.parse <-> plan: { style.stroke-dash: 4 }
-resume -> plan: "model, gates pre"
+resume -> plan: "model, gates lead-budget, targets"
