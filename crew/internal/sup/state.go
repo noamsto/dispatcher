@@ -32,7 +32,7 @@ const maxSocketPath = 100
 var currentUID = os.Getuid
 
 var (
-	workerID = regexp.MustCompile(`^worker:([^\s:#]+)(?:#s[0-9]+)?$`)
+	workerID = regexp.MustCompile(`^worker:([^\s:#]+)(?:#s[0-9]+(?:-[0-9]+)?)?$`)
 	roleID   = regexp.MustCompile(`^role:[^\s:#]+:[^\s:#]+$`)
 )
 
