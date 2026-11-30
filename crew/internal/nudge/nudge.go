@@ -498,7 +498,7 @@ func anchorGate(ctx context.Context, d Deps, req PaneRequest) (string, bool) {
 	if err != nil {
 		return "anchor: cannot read tmux pane command", false
 	}
-	if !roster.IsEngineCmd(cmd) {
+	if !roster.IsEngineCmd(cmd) && !headlessPane(ctx, d, req.Pane, cmd) {
 		who := cmd
 		if who == "" {
 			who = "no command"
@@ -568,4 +568,17 @@ func isTrue(v any, key string) bool {
 	m, _ := v.(map[string]any)
 	b, _ := m[key].(bool)
 	return b
+}
+
+// headlessPane reports a pane whose command is a live headless supervisor; the
+// pid and stamp are read only for a pane that is not an engine by name, so the
+// pane lane's reads stay as they were.
+func headlessPane(ctx context.Context, d Deps, pane, cmd string) bool {
+	pidText, _, err1 := tmuxstamp.Field(ctx, d.Tmux, pane, "#{pane_pid}")
+	stamp, _, err2 := tmuxstamp.Field(ctx, d.Tmux, pane, "#{@crew_sup}")
+	if err1 != nil || err2 != nil {
+		return false
+	}
+	pid, _ := strconv.Atoi(pidText) // 0 never names a supervisor's parent
+	return roster.PaneRunsEngine(cmd, pid, stamp)
 }

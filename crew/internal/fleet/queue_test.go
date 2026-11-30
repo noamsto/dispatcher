@@ -225,7 +225,7 @@ func (f *queueFix) fleetTick(crew, holder string, ageS int64) {
 }
 
 func (f *queueFix) pane(cmd, name, branch, role, path string) {
-	f.panes = append(f.panes, strings.Join([]string{cmd, name, branch, role, path}, "\x1f"))
+	f.panes = append(f.panes, strings.Join([]string{cmd, name, branch, role, path, "0", ""}, "\x1f"))
 }
 
 // lead is a live lead of tier on branch feat/<name>, in a worktree of its own.

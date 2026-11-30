@@ -7,11 +7,13 @@ import (
 	"errors"
 	"maps"
 	"os"
+	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/noamsto/dispatcher/crew/internal/git"
 	"github.com/noamsto/dispatcher/crew/internal/git/gittest"
+	"github.com/noamsto/dispatcher/crew/internal/supctl/supctltest"
 	"github.com/noamsto/dispatcher/crew/internal/tmux/tmuxtest"
 )
 
@@ -39,6 +41,8 @@ type trustCase struct {
 	cmd      string
 	role     string
 	crew     string
+	pid      int    // pane_pid
+	stamp    string // @crew_sup
 	frames   []string
 	accept   func(context.Context) (bool, error)
 	gone     bool // tmux reports pane %7 as gone
@@ -75,7 +79,7 @@ func (tc *trustCase) answer(args []string) (string, error) {
 		if tc.gone {
 			return "", errors.New("can't find pane: %7")
 		}
-		return strings.Join([]string{"%7", tc.cmd, tc.path, tc.role, tc.crew}, "\x1f"), nil
+		return strings.Join([]string{"%7", tc.cmd, tc.path, tc.role, tc.crew, strconv.Itoa(tc.pid), tc.stamp}, "\x1f"), nil
 	case "capture-pane":
 		if tc.capErr != nil {
 			return "", tc.capErr
@@ -357,5 +361,36 @@ func TestTrustSenderRefusalReadsNothing(t *testing.T) {
 	}
 	if calls := tc.tmuxPane.Calls(); len(calls) != 0 || read {
 		t.Fatalf("pane calls %q, settings read %v; want neither", calls, read)
+	}
+}
+
+func TestTrustTargetPaneRunsEngine(t *testing.T) {
+	stamp, pid, kill := supctltest.Fixture(t)
+	tests := []struct {
+		name  string
+		cmd   string
+		pid   int
+		stamp string
+		stale bool
+		want  bool
+	}{
+		{"engine command", "claude", pid, "", false, true},
+		{"crew with live stamp", "crew", pid, stamp, false, true},
+		{"crew with copied stamp", "crew", pid + 1, stamp, false, false},
+		{"crew without stamp", "crew", pid, "", false, false},
+		{"crew with stale stamp", "crew", pid, stamp, true, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if tt.stale {
+				kill()
+			}
+			tc := newTrustCase(t)
+			tc.cmd, tc.pid, tc.stamp = tt.cmd, tt.pid, tt.stamp
+			_, code, _ := trustTarget(t.Context(), "%7", tc.opts())
+			if got := code == 0; got != tt.want {
+				t.Fatalf("code = %d, engine = %v, want %v", code, got, tt.want)
+			}
+		})
 	}
 }

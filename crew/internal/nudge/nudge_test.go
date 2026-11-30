@@ -14,6 +14,7 @@ import (
 
 	"github.com/noamsto/dispatcher/crew/internal/clock"
 	"github.com/noamsto/dispatcher/crew/internal/frame"
+	"github.com/noamsto/dispatcher/crew/internal/supctl/supctltest"
 	"github.com/noamsto/dispatcher/crew/internal/tmux/tmuxtest"
 )
 
@@ -54,6 +55,9 @@ type fakePane struct {
 	srv        *tmuxtest.Server
 	enterFails bool
 	keysFail   bool
+	// panePID and crewSup are every pane's #{pane_pid} and @crew_sup.
+	panePID int
+	crewSup string
 }
 
 func (f *fakePane) frameAt(i int) string {
@@ -131,8 +135,8 @@ func (f *fakePane) model() *tmuxtest.Server {
 		c := cols(row, 4)
 		w := win(c[0])
 		w.Panes = append(w.Panes, tmuxtest.Pane{
-			ID: c[1], Index: strconv.Itoa(len(w.Panes) + 1), Command: c[3],
-			Opts: map[string]string{"@crew_role": c[2]},
+			ID: c[1], Index: strconv.Itoa(len(w.Panes) + 1), Command: c[3], PID: f.panePID,
+			Opts: map[string]string{"@crew_role": c[2], "@crew_sup": f.crewSup},
 		})
 	}
 	return srv
@@ -1051,5 +1055,37 @@ func TestPaneAgentFinishedChangedAfterConfirm(t *testing.T) {
 	}
 	if got := keys(p); len(got) != 0 {
 		t.Errorf("typed into a changed frame: %q", got)
+	}
+}
+
+func TestAnchorGatePaneRunsEngine(t *testing.T) {
+	stamp, pid, kill := supctltest.Fixture(t)
+	wins, _ := anchored()
+	tests := []struct {
+		name  string
+		cmd   string
+		pid   int
+		stamp string
+		stale bool
+		want  bool
+	}{
+		{"engine command", "claude", pid, "", false, true},
+		{"crew with live stamp", "crew", pid, stamp, false, true},
+		{"crew with copied stamp", "crew", pid + 1, stamp, false, false},
+		{"crew without stamp", "crew", pid, "", false, false},
+		{"crew with stale stamp", "crew", pid, stamp, true, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if tt.stale {
+				kill()
+			}
+			p := &fakePane{windows: wins, panes: "@7\t%9\tlead\t" + tt.cmd, panePID: tt.pid, crewSup: tt.stamp}
+			b := &fakeBus{rows: sessionRows(t, idleReq, "working")}
+			why, ok := anchorGate(context.Background(), newDeps(p, b, nil), req("claude"))
+			if ok != tt.want {
+				t.Errorf("anchorGate = (%q, %v), want ok %v", why, ok, tt.want)
+			}
+		})
 	}
 }

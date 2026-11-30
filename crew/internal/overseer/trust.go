@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/noamsto/dispatcher/crew/internal/bus"
@@ -30,7 +31,7 @@ const (
 	exitTyped        = 3 // typed, and the dialog is still shown
 	exitNoticeFailed = 4 // typed and the dialog cleared, but the notice failed
 
-	trustFormat = "#{pane_id}\x1f#{pane_current_command}\x1f#{pane_current_path}\x1f#{@crew_role}\x1f#{@crew_id}"
+	trustFormat = "#{pane_id}\x1f#{pane_current_command}\x1f#{pane_current_path}\x1f#{@crew_role}\x1f#{@crew_id}\x1f#{pane_pid}\x1f#{@crew_sup}"
 	// trustPoll × trustPolls is how long the dialog has to clear after the Enter.
 	trustPoll  = "0.5"
 	trustPolls = 6
@@ -114,14 +115,15 @@ func trustTarget(ctx context.Context, pane string, o Options) (trustPane, int, s
 	}
 	out, err := o.Tmux.Run(ctx, "display-message", "-p", "-t", pane, trustFormat)
 	f := strings.Split(out, "\x1f")
-	if err != nil || len(f) != 5 || f[0] != pane {
+	if err != nil || len(f) != 7 || f[0] != pane {
 		return trustPane{}, exitFailure, "no pane " + pane + " on this host's tmux server"
 	}
 	p := trustPane{id: f[0], cmd: f[1], path: f[2], role: f[3], crew: f[4]}
 	if p.role == "overseer" {
 		return trustPane{}, exitRefused, "pane " + pane + " is the overseer's own pane"
 	}
-	if !roster.IsEngineCmd(p.cmd) {
+	pid, _ := strconv.Atoi(f[5]) // 0 never names a supervisor's parent
+	if !roster.PaneRunsEngine(p.cmd, pid, f[6]) {
 		who := p.cmd
 		if who == "" {
 			who = "no command"
