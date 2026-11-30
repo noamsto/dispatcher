@@ -2,7 +2,7 @@
 
 **Purpose.** Decide how to restructure `adapters/core/dispatch.sh`: the module boundaries, the language of each part, and the order to move it in. Issue: #1428.
 
-**Status.** Proposal, not implemented. This document changes nothing in `adapters/core/`, `crew/`, the tests or `flake.nix`.
+**Status.** Proposal, not implemented. This document changes nothing in `adapters/core/`, `crew/`, the tests or `flake.nix`. Revisited at `5168e46a` in `docs/dispatch-decisions-go.md`, which re-measures the file and plans design C.
 
 **Pinned revision.** `e9da5bef`. Every `path:line` citation and every size is at this commit. Check a citation with `git show e9da5bef:<path>`. Line numbers stay valid at the pin after `main` moves; they do not track `main`.
 
@@ -446,6 +446,7 @@ Count: 36 rows (counted from the table): 32 strong, 2 weak, 2 none. Together wit
 - A language-level requirement: hosts where `bash` 5 semantics or the bash runtime cannot be assumed, which would make A's cost necessary.
 - Test speed as the owner's top priority: the `tests/dispatch.bats` table-driven sweeps are fork-bound and bash-bound (`docs/test-harness-decision.md:202-206`).
 - If S6 costs more than 3.0 times the 766 lines outside the extracted block, or if behaviour cannot be kept across the cut-over in S7, stop and keep role-watch in bash, with the classifiers moved out only if that alone is worth it.
+- Revisited after S9 (#1970): the feature-cost signal holds at `5168e46a` (14 of 25 feature commits repeated one decision in two or more places), and `docs/dispatch-decisions-go.md` plans design C slices with their deferrals.
 
 ## 4. Migration slices
 
