@@ -1,0 +1,21 @@
+direction: right
+title: "Layout-2 crews today: nothing ever leaves crews/" {near: top-center; shape: text; style.font-size: 20}
+
+register: "crew register\n(only creator of meta.json)"
+dereg: "crew deregister\nremoves pid/pane only,\nkeeps the dir"
+crews: "state/crew/crews/<id>/\nmeta.json, events.jsonl, ..." {shape: cylinder}
+archive: "state/crew/archive/<id>/\n(no writer)" {shape: cylinder; style.stroke-dash: 4}
+machine: "state/crew/machine/<yyyy-mm>.jsonl\n(no writer)" {shape: cylinder; style.stroke-dash: 4}
+resolver: "bus.Paths.Crew\nresolve.go:57\nrefuses archive/<id> (ArchivedError)"
+rebuild: "bus.IndexRebuild\nindex.go:152\nreads crews/ + archive/"
+sweep: "rate runSweep\nsweep.go:89\nrepo-wide; gh failures exit 0;\nbranch-winner drops older crew"
+gap: "missing: lifecycle derivation,\narchive move, prune, gc row" {style.fill: "#fde2e2"; style.stroke: "#c0392b"}
+
+register -> crews: creates
+dereg -> crews: leaves it (grows forever)
+resolver -> archive: checks
+rebuild -> crews
+rebuild -> archive
+sweep -> crews: reads via RepoCrewRows
+gap -> archive: nothing moves here
+gap -> machine: nothing writes here
