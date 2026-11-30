@@ -10,6 +10,7 @@ source "$BATS_TEST_DIRNAME/coverage.bash"
 setup() {
   GUARD="$BATS_TEST_DIRNAME/../adapters/core/tmux-server-guard.sh"
   export CREW_WORKER_ID='worker:feat/1332-guard#s1'
+  unset CREW_SUP
 }
 
 run_guard() {
@@ -717,4 +718,107 @@ long_command() { # <tail>: filler over the limit, then <tail>
   assert_allow
   assert_within parens-delete 1000 "$(printf '(%.0s' $(seq 12000))"$'\n'"rm -rf /run/user/1000/tmux-1000"
   assert_block 'split the command'
+}
+
+# A supervised headless worker (CREW_SUP=1) has no pane of its own. No worker
+# may touch a supervisor's permission requests, supervised or not: a headless
+# lead's role panes inherit CREW_WORKER_ID but not CREW_SUP.
+SUP_PANE_CMDS=('new-window x' 'neww' 'split-window' 'splitw' "run-shell 'x'" 'run' 'respawn-pane' 'respawnp'
+  'respawn-window' 'respawnw' 'display-popup' 'popup' 'new-session -d' 'new'
+  'if-shell true neww' 'if -F 1 "new-window -d"' 'pipe-pane -t %1 cat' 'pipep -t %1 cat')
+SUP_CREW_DENY=('crew sup respond w r1 deny --reason x' 'crew sup resume w' 'crew sup show w r1'
+  'echo ok; crew sup respond w r1 deny --reason x' 'crew sup -- show w r1'
+  'crew sup -- respond w r1 allow_once --digest d' 'crew sup --crew c1 respond w r1 deny --reason x'
+  'crew sup -- resume w')
+
+@test "CREW_SUP=1: denies pane-creating tmux calls with no -L/-S" {
+  export CREW_SUP=1
+  local sub
+  for sub in "${SUP_PANE_CMDS[@]}"; do
+    run run_guard <<<"$(pi_bash "tmux $sub")"
+    echo "pi: tmux $sub"
+    assert_block 'supervised headless'
+    assert_block "'${sub%% *}'"
+    run run_guard <<<"$(claude_bash "tmux $sub")"
+    echo "claude: tmux $sub"
+    assert_block 'supervised headless'
+  done
+}
+
+@test "CREW_SUP=1: allows pane-creating tmux calls on a private server" {
+  export CREW_SUP=1
+  local sub
+  for sub in "${SUP_PANE_CMDS[@]}"; do
+    run run_guard <<<"$(pi_bash "tmux -L x $sub")"
+    echo "tmux -L x $sub"
+    assert_allow
+    run run_guard <<<"$(pi_bash "tmux -S /tmp/s $sub")"
+    echo "tmux -S /tmp/s $sub"
+    assert_allow
+  done
+}
+
+@test "CREW_SUP=1: without it, or with CREW_SUP=0, the pane denies are off" {
+  local cmd sup
+  for sup in unset 0; do
+    if [[ $sup == unset ]]; then unset CREW_SUP; else export CREW_SUP=$sup; fi
+    for cmd in "${SUP_PANE_CMDS[@]/#/tmux }"; do
+      run run_guard <<<"$(pi_bash "$cmd")"
+      echo "CREW_SUP=$sup: $cmd"
+      assert_allow
+    done
+  done
+}
+
+@test "crew sup verbs: every worker is denied respond, resume and show, allowed status and send" {
+  local cmd sup
+  for sup in unset 0 1; do
+    if [[ $sup == unset ]]; then unset CREW_SUP; else export CREW_SUP=$sup; fi
+    for cmd in "${SUP_CREW_DENY[@]}" 'sudo crew sup show w r1' '/usr/bin/crew sup resume w'; do
+      run run_guard <<<"$(pi_bash "$cmd")"
+      echo "CREW_SUP=$sup: $cmd"
+      assert_block 'cannot answer, resume or inspect'
+    done
+    for cmd in 'crew sup status w' 'crew sup send w hello' 'echo crew sup respond w r1'; do
+      run run_guard <<<"$(pi_bash "$cmd")"
+      echo "CREW_SUP=$sup: $cmd"
+      assert_allow
+    done
+  done
+}
+
+@test "CREW_SUP=1: the size gate refuses a long command naming crew sup or tmux" {
+  runtime_env
+  local tail
+  for tail in 'crew sup respond w r1 deny --reason x' 'tmux new-window' 'tmux -L x new-window' \
+    'echo "crew" sup respond' $'crew \\\n  sup show w r1'; do
+    export CREW_SUP=1
+    run run_guard <<<"$(claude_bash "$(long_command "$tail")")"
+    echo "CREW_SUP=1: $tail"
+    assert_block 'split the command'
+    assert_block 'CREW_SUP=1'
+  done
+  unset CREW_SUP
+  run run_guard <<<"$(claude_bash "$(long_command 'tmux new-window')")"
+  assert_allow
+}
+
+@test "crew sup verbs: the size gate refuses a long crew sup for every worker" {
+  runtime_env
+  local tail sup
+  for sup in unset 0; do
+    if [[ $sup == unset ]]; then unset CREW_SUP; else export CREW_SUP=$sup; fi
+    for tail in 'crew sup respond w r1 deny --reason x' 'crew sup status w' 'sudo crew sup show w r1' \
+      '/usr/bin/crew sup resume w' $'crew \\\n  sup show w r1'; do
+      run run_guard <<<"$(claude_bash "$(long_command "$tail")")"
+      echo "CREW_SUP=$sup: $tail"
+      assert_block 'split the command'
+      assert_block "'crew sup'"
+    done
+    for tail in 'echo crew sup respond w r1' 'crew msg w sup'; do
+      run run_guard <<<"$(claude_bash "$(long_command "$tail")")"
+      echo "CREW_SUP=$sup: $tail"
+      assert_allow
+    done
+  done
 }

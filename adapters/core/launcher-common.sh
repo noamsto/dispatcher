@@ -929,6 +929,19 @@ remux_clear() {
   tmux set-option -pu -t "$1" @remux_relaunch_pinned 2>/dev/null || true
 }
 
+# _launch_dir_ready — create $crew_dir/launch 0700.
+_launch_dir_ready() {
+  local _dir="$crew_dir/launch"
+  # mkdir -p succeeds on a symlink to a dir, and every write would land in its target.
+  if [ -L "$_dir" ] || { [ -e "$_dir" ] && [ ! -d "$_dir" ]; }; then
+    echo "dispatch: $_dir is a symlink or not a directory — refusing to write a launch script" >&2
+    exit 1
+  fi
+  # shellcheck disable=SC2174 # $crew_dir already exists; -m only needs to reach the new leaf, and chmod below covers a pre-existing one too
+  mkdir -p -m 700 "$_dir"
+  chmod 700 "$_dir"
+}
+
 # write_launch_script <var> <cmdline> [exit] — write <cmdline> into a fresh 0700
 # script under $crew_dir/launch and set <var> to the short line that runs it. A
 # new pane's shell is often not reading yet when send-keys types into it, and
@@ -952,14 +965,7 @@ remux_clear() {
 write_launch_script() {
   local -n _launch="$1"
   local _dir="$crew_dir/launch" _file _quoted
-  # mkdir -p succeeds on a symlink to a dir, and every write would land in its target.
-  if [ -L "$_dir" ] || { [ -e "$_dir" ] && [ ! -d "$_dir" ]; }; then
-    echo "dispatch: $_dir is a symlink or not a directory — refusing to write a launch script" >&2
-    exit 1
-  fi
-  # shellcheck disable=SC2174 # $crew_dir already exists; -m only needs to reach the new leaf, and chmod below covers a pre-existing one too
-  mkdir -p -m 700 "$_dir"
-  chmod 700 "$_dir"
+  _launch_dir_ready
   find "$_dir" -type f -name 'launch.*' -mtime +7 -delete 2>/dev/null || true
   # An exit.* deletes itself when its engine returns, but a reaped pane never
   # runs it, so the file leaks (#343). Reclaim an old exit.* only once the pane
@@ -996,6 +1002,20 @@ write_launch_script() {
   chmod 700 "$_file"
   shell_quote _quoted "$_file"
   _launch="bash $_quoted"
+}
+
+# write_launch_prompt <var> <text> — write <text> into a fresh 0600 file under
+# $crew_dir/launch and set <var> to its path: crew sup reads the lead's first
+# message from a file, and the prompt carries the task, so it stays owner-only.
+# Files older than a week are pruned on the way in.
+write_launch_prompt() {
+  local -n _prompt_file="$1"
+  local _dir="$crew_dir/launch" _file
+  _launch_dir_ready
+  find "$_dir" -type f -name 'prompt.*' -mtime +7 -delete 2>/dev/null || true
+  _file="$(umask 077 && mktemp "$_dir/prompt.XXXXXX")"
+  printf '%s' "$2" >"$_file"
+  _prompt_file="$_file"
 }
 
 # _artifacts_dir_bad <branch> — succeed, printing the first offender, when a

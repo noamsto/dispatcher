@@ -38,6 +38,7 @@ complete -c dispatch -n 'not __fish_seen_subcommand_from resume migrate' -l agen
 complete -c dispatch -n 'not __fish_seen_subcommand_from resume migrate' -l mcp -r -f -d 'MCP for the lead'
 complete -c dispatch -n 'not __fish_seen_subcommand_from resume migrate' -l chrome -d 'Claude in Chrome for the claude lead'
 complete -c dispatch -n 'not __fish_seen_subcommand_from resume migrate' -l code-mode -d 'Claude Code Mode for the claude lead (trial)'
+complete -c dispatch -n 'not __fish_seen_subcommand_from resume migrate' -l headless -d 'Run the claude or pi lead under the crew sup supervisor'
 complete -c dispatch -n 'not __fish_seen_subcommand_from resume migrate' -l advisor -r -f -a 'fable opus sonnet haiku' -d 'Advisor model for the claude lead'
 complete -c dispatch -n 'not __fish_seen_subcommand_from resume migrate' -l grid -d 'Role grid derived from the tier'
 complete -c dispatch -n 'not __fish_seen_subcommand_from resume migrate' -l no-grid -d 'No role grid'

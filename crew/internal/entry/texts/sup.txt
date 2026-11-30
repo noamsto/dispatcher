@@ -26,7 +26,11 @@ caller's context does not name it.
   interrupt  <worker>: interrupt the child's turn
   show       <worker> <req>: one pending request, with its digest
   respond    <worker> <req> <verdict> [--digest d] [--reason r] [--answer k=v]...
-             verdict is allow_once, allow_session, deny or answer
+             [--answers-file f]
+             verdict is allow_once, allow_session, deny or answer.
+             --answers-file reads the answers from f as a JSON object
+             {"<question>": "<option>"}, so worker-written text never passes
+             through a shell; not with --answer
   pause      <worker>: hold decisions
   resume     <worker>: release a pause
   stop       <worker> [--drain] [--grace <duration>]: tear the supervisor down

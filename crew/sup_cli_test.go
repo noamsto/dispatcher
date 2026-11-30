@@ -1,7 +1,10 @@
 package main
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 )
 
@@ -76,5 +79,116 @@ func TestSupRunPolicyFlags(t *testing.T) {
 		"--work", "/w", "--session", "6f1c2b7e-0d3a-4c1e-9a55-2f0b8e4d7a10", "--policy", "allow-all", "--", "claude")
 	if code != exitUsage || !strings.Contains(errs, "--policy must be deny-all or tool") {
 		t.Fatalf("crew sup run --policy allow-all = %d %q, want usage exit %d", code, errs, exitUsage)
+	}
+}
+
+func TestSupRespondAnswersFileFlag(t *testing.T) {
+	var r root
+	var capture passthroughCmd
+	p, err := newCrewParser(&r, &capture)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.Parse([]string{"sup", "respond", "w", "r1", "answer", "--answers-file", "/x"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := r.Sup.Respond.AnswersFile; got != "/x" {
+		t.Fatalf("AnswersFile %q, want /x", got)
+	}
+}
+
+func TestSupRespondRefusesAnswerWithAnswersFile(t *testing.T) {
+	code, _, errs := crewRun(t, noCwdEnv, "sup", "respond", "w", "r1", "answer", "--answer", "a=b", "--answers-file", "/x")
+	if code != exitUsage || !strings.Contains(errs, "--answer and --answers-file cannot be combined") {
+		t.Fatalf("crew sup respond = %d %q, want exit %d naming both flags", code, errs, exitUsage)
+	}
+}
+
+func TestRespondAnswersFileDecodesVerbatim(t *testing.T) {
+	const q = "Keep the user's config? $(x)=y\nline two"
+	path := filepath.Join(t.TempDir(), "answers.json")
+	if err := os.WriteFile(path, []byte(`{"Keep the user's config? $(x)=y\nline two": " Yes, keep it "}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	got, err := respondAnswersFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[q] != " Yes, keep it " {
+		t.Fatalf("answers %q, want the one verbatim pair", got)
+	}
+}
+
+func TestRespondAnswersFileRefusesBadInput(t *testing.T) {
+	dir := t.TempDir()
+	for name, body := range map[string]string{
+		"array":    `["a"]`,
+		"number":   `{"a": 1}`,
+		"null":     `{"a": null}`,
+		"empty":    `{}`,
+		"emptykey": `{"": "b"}`,
+		"invalid":  `{"a": `,
+		"trailing": `{"a": "b"} x`,
+	} {
+		path := filepath.Join(dir, name+".json")
+		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := respondAnswersFile(path); err == nil {
+			t.Errorf("%s: %q decoded to %q, want an error", name, body, got)
+		}
+	}
+	if got, err := respondAnswersFile(filepath.Join(dir, "missing.json")); err == nil {
+		t.Errorf("missing file decoded to %q, want an error", got)
+	}
+}
+
+func TestRespondAnswersFileRefusesUnsafeFiles(t *testing.T) {
+	dir := t.TempDir()
+	valid := filepath.Join(dir, "valid.json")
+	if err := os.WriteFile(valid, []byte(`{"a": "b"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(dir, "link.json")
+	if err := os.Symlink(valid, link); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := respondAnswersFile(link); err == nil {
+		t.Errorf("symlink decoded to %q, want an error", got)
+	}
+
+	fifo := filepath.Join(dir, "fifo.json")
+	if err := syscall.Mkfifo(fifo, 0o600); err != nil {
+		t.Logf("mkfifo unavailable: %v", err)
+	} else if got, err := respondAnswersFile(fifo); err == nil {
+		t.Errorf("fifo decoded to %q, want an error", got)
+	}
+
+	big := filepath.Join(dir, "big.json")
+	body := `{"a": "` + strings.Repeat("x", 1<<20) + `"}`
+	if err := os.WriteFile(big, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := respondAnswersFile(big); err == nil {
+		t.Errorf("file over 1 MiB decoded to %d answers, want an error", len(got))
+	}
+}
+
+func TestRespondAnswersFileErrorsEchoNoWorkerText(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "answers.json")
+	for _, body := range []string{
+		`{"\u001b]52;c;x\u0007": 1}`,
+		`{"\u001b]52;c;x\u0007": null}`,
+	} {
+		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		_, err := respondAnswersFile(path)
+		if err == nil {
+			t.Fatalf("%s decoded, want an error", body)
+		}
+		if msg := err.Error(); strings.ContainsAny(msg, "\x1b\x07") || strings.Contains(msg, "52;c;x") {
+			t.Errorf("%s: error %q echoes worker-written text", body, msg)
+		}
 	}
 }

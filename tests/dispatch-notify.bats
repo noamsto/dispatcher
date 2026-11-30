@@ -7,7 +7,8 @@ setup() {
   # The suite runs from a dispatched worker session, which exports CREW_WORKER_ID.
   # Inheriting it would make the session-less cases below pass against the very
   # fallback they exist to pin.
-  unset CREW_WORKER_ID CREW_ID
+  # A supervised engine exports CREW_SUP=1, which would silence every exited case below.
+  unset CREW_WORKER_ID CREW_ID CREW_SUP
   # setup_repo leaves HEAD unborn, and the hook's `git rev-parse --abbrev-ref HEAD`
   # then exits 128 and resolves the branch to '?'.
   git commit --allow-empty -qm init
@@ -162,6 +163,40 @@ stub_tmux() {
   seed_status working
 
   CREW_WORKER_ID='worker:feat/x#s1-1' run run_notify
+  [ "$status" -eq 0 ]
+
+  tail -1 "$LOG" | jq -e '.from == "worker:feat/x#s1-1" and .body.state == "exited"'
+}
+
+@test "notify: CREW_SUP=1 posts no exited row and pings nothing for a supervised session" {
+  stub_tmux
+  task_doc %9
+  seed_status working
+  before="$BATS_TEST_TMPDIR/events.before"
+  cp "$LOG" "$before"
+
+  CREW_WORKER_ID='worker:feat/x#s1-1' CREW_SUP=1 run run_notify
+  [ "$status" -eq 0 ]
+
+  cmp -s "$LOG" "$before"
+  run ! grep -q display-message "$STUB_LOG"
+}
+
+@test "notify: CREW_SUP=0 still posts exited" {
+  task_doc
+  seed_status working
+
+  CREW_WORKER_ID='worker:feat/x#s1-1' CREW_SUP=0 run run_notify
+  [ "$status" -eq 0 ]
+
+  tail -1 "$LOG" | jq -e '.from == "worker:feat/x#s1-1" and .body.state == "exited"'
+}
+
+@test "notify: an empty CREW_SUP still posts exited" {
+  task_doc
+  seed_status working
+
+  CREW_WORKER_ID='worker:feat/x#s1-1' CREW_SUP= run run_notify
   [ "$status" -eq 0 ]
 
   tail -1 "$LOG" | jq -e '.from == "worker:feat/x#s1-1" and .body.state == "exited"'

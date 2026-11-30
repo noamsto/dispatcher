@@ -8,6 +8,7 @@ import (
 	"bufio"
 	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -18,6 +19,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/alecthomas/kong"
@@ -2092,6 +2094,48 @@ func probes(ctx context.Context, cwd string) roster.Probes {
 	}
 }
 
+// respondAnswersFile reads a JSON object of question to option. Keys and values
+// pass through verbatim, so worker-written text never needs shell quoting, and
+// no error echoes them: the caller prints these messages to a terminal.
+func respondAnswersFile(path string) (map[string]string, error) {
+	// O_NOFOLLOW: the file is the caller's private one, never a symlink swapped
+	// under it. O_NONBLOCK keeps open from hanging on a FIFO before Stat refuses it.
+	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK|syscall.O_NOFOLLOW, 0)
+	if err != nil {
+		return nil, errors.Unwrap(err)
+	}
+	defer func() { _ = f.Close() }()
+	if fi, err := f.Stat(); err != nil || !fi.Mode().IsRegular() {
+		return nil, errors.New("is not a regular file")
+	}
+	const maxAnswersFile = 1 << 20
+	data, err := io.ReadAll(io.LimitReader(f, maxAnswersFile+1))
+	if err != nil {
+		return nil, errors.New("cannot be read")
+	}
+	if len(data) > maxAnswersFile {
+		return nil, errors.New("is larger than 1 MiB")
+	}
+	var raw map[string]*string
+	if json.Unmarshal(data, &raw) != nil {
+		return nil, errors.New("is not a JSON object of string answers")
+	}
+	if len(raw) == 0 {
+		return nil, errors.New("holds no answers")
+	}
+	answers := make(map[string]string, len(raw))
+	for k, v := range raw {
+		if k == "" {
+			return nil, errors.New("has an empty question")
+		}
+		if v == nil {
+			return nil, errors.New("has an answer that is not a string")
+		}
+		answers[k] = *v
+	}
+	return answers, nil
+}
+
 func runSup(ctx context.Context, parsed crewArgs, e env, stdout, stderr io.Writer) int {
 	c := parsed.typed.Sup
 	verb := strings.Fields(parsed.cmd)[1]
@@ -2132,6 +2176,14 @@ func runSup(ctx context.Context, parsed crewArgs, e env, stdout, stderr io.Write
 		for _, a := range r.Answer {
 			k, v, _ := strings.Cut(a, "=")
 			req.Answers[k] = v
+		}
+		if r.AnswersFile != "" {
+			answers, err := respondAnswersFile(r.AnswersFile)
+			if err != nil {
+				say(stderr, "crew: sup respond: --answers-file %s: %v\n", r.AnswersFile, err)
+				return exitUsage
+			}
+			req.Answers = answers
 		}
 	case "stop":
 		s := c.Stop

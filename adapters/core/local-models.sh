@@ -28,17 +28,26 @@ _is_engine_cmd() {
   return 1
 }
 
+# _pane_runs_engine <cmd> <pane_pid> <@crew_sup> — the pane runs an engine, or
+# crew running the live headless supervisor its stamp names. A pane with no
+# stamp never calls crew.
+_pane_runs_engine() {
+  _is_engine_cmd "$1" && return 0
+  [ -n "${3:-}" ] || return 1
+  crew engine-cmd "$1" "$2" "$3" >/dev/null 2>&1
+}
+
 # _local_holders <id> — one `<name> (<branch> <role>)` line per live tmux pane
 # holding the id's slot: @crew_model equals the id and the pane still runs an
-# engine (_is_engine_cmd). No tmux server yields no lines, status 0. Fields are
-# \x1f-separated, not tab: tab is IFS whitespace, so `read` would collapse an
-# empty @crew_role.
+# engine (_pane_runs_engine). No tmux server yields no lines, status 0. Fields
+# are \x1f-separated, not tab: tab is IFS whitespace, so `read` would collapse
+# an empty @crew_role.
 _local_holders() {
-  local model cmd name branch role
-  { tmux list-panes -a -F '#{@crew_model}'$'\x1f''#{pane_current_command}'$'\x1f''#{@crew_name}'$'\x1f''#{@crew_branch}'$'\x1f''#{@crew_role}' 2>/dev/null || true; } |
-    while IFS=$'\x1f' read -r model cmd name branch role; do
+  local model cmd name branch role pid sup
+  { tmux list-panes -a -F '#{@crew_model}'$'\x1f''#{pane_current_command}'$'\x1f''#{@crew_name}'$'\x1f''#{@crew_branch}'$'\x1f''#{@crew_role}'$'\x1f''#{pane_pid}'$'\x1f''#{@crew_sup}' 2>/dev/null || true; } |
+    while IFS=$'\x1f' read -r model cmd name branch role pid sup; do
       [ "$model" = "$1" ] || continue
-      _is_engine_cmd "$cmd" || continue
+      _pane_runs_engine "$cmd" "$pid" "$sup" || continue
       printf '%s (%s %s)\n' "${name:-?}" "${branch:-?}" "${role:-lead}"
     done
   return 0

@@ -1,0 +1,33 @@
+direction: right
+
+classes: {
+  shell: {style: {stroke: "#1565C0"; stroke-width: 2}}
+  go: {style: {stroke: "#2E7D32"; stroke-width: 2}}
+}
+
+dispatch: "dispatch.sh\n--headless flag + refusals" {class: good}
+refuse: "refused: codex/cursor\n--host, fresh seams, migrate\ncode-mode, advisor" {class: warn}
+script: "launch script\ncrew sup run ... -- engine" {class: good}
+pane: "tmux pane shell\nexecs crew (parent = pane pid)" {class: shell}
+sup: "crew sup run\nstamps @crew_sup" {class: go}
+engine: "claude -p | pi rpc\nCREW_SUP=1" {class: go}
+holders: "_pane_runs_engine\n_local/_chrome_holders" {class: good}
+resume: "resume / migrate\ncrew engine-cmd cmd pid sup" {class: good}
+notify: "dispatch-notify.sh\nCREW_SUP=1: exit 0" {class: good}
+guard: "tmux-server-guard.sh\nsup subcommand denies" {class: good}
+policy: "runGuards env\n+ CREW_SUP=1" {class: good}
+stall: "crew stall-watch --sup" {class: good}
+row: "dispatch row\nlane: headless" {class: good}
+
+dispatch -> refuse: "before worktree switch"
+dispatch -> row
+dispatch -> script: "prompt file 0600" {style.animated: true}
+script -> pane: "typed bash launch.X" {style.animated: true}
+pane -> sup: exec {style.animated: true}
+sup -> engine: "spawns child" {style.animated: true}
+dispatch -> stall
+holders -> sup: "live stamp check"
+resume -> sup: "live stamp check"
+engine -> notify: "hooks see CREW_SUP"
+engine -> guard: "plugin hook"
+sup -> policy -> guard: "own tool policy"

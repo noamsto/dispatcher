@@ -29,7 +29,7 @@ type Guards struct {
 	SecretRead string        // "" denies every guarded request
 	TmuxServer string        // "" denies bash requests
 	Bash       string        // shell that runs the guard scripts
-	Env        []string      // full env for the guard child; CREW_WORKER_ID is overridden to WorkerID
+	Env        []string      // full env for the guard child; CREW_WORKER_ID is overridden to WorkerID and CREW_SUP to 1
 	Timeout    time.Duration // 0 means DefaultHookTimeout
 }
 

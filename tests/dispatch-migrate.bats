@@ -852,6 +852,30 @@ EOF
   [ ! -s "$SSH_CMDS" ]
 }
 
+@test "headless: a lead pane running the live supervisor its stamp names counts as a live engine" {
+  start_local_worker
+  local real_tmux
+  real_tmux="$(mktemp "$STUB_DIR/tmux.XXXXXX")"
+  mv -f "$STUB_DIR/tmux" "$real_tmux"
+  cat >"$STUB_DIR/tmux" <<EOF
+#!/usr/bin/env bash
+case "\$*" in
+*'#{@crew_sup}'*) printf '%s\\x1f%s\\x1f%s\\x1f%s\\x1f%s\\x1f%s\\n' '$BRANCH' lead '$LWT' crew 4242 /sup/sup.json; exit 0 ;;
+esac
+exec '$real_tmux' "\$@"
+EOF
+  chmod +x "$STUB_DIR/tmux"
+  crew_intercept 'engine-cmd\ crew\ *' '[ "$#" -eq 4 ] && [ "$4" = "$(cat '"$BATS_TEST_TMPDIR"'/sup-live 2>/dev/null)" ] && exit 0; exit 1'
+
+  migrate 7 --host mini
+  [ "$status" -eq 2 ]
+  [[ $stderr == *"$BRANCH has no live engine pane to ask"* ]]
+  printf '/sup/sup.json' >"$BATS_TEST_TMPDIR/sup-live"
+  DISPATCH_MIGRATE_CANCEL_GRACE=1 migrate 7 --host mini --wait 2
+  [ "$status" -eq 3 ]
+  [[ $stderr == *"worker did not quiesce within 2s"* ]]
+}
+
 @test "dispatch migrate refuses a worker with --add-dir grants, naming them" {
   start_local_worker
   sed -i "/^crew_id: /a add_dir: $BATS_TEST_TMPDIR/granted" "$LWT/WORKER_TASK.md"
