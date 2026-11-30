@@ -73,9 +73,12 @@
 # kill-server'`, or tmux's own argument strings (`tmux new-session "tmux
 # kill-server"`, `tmux new -d \; kill-server`); a unique-prefix abbreviation
 # (`kill-serv`, and for the CREW_SUP=1 denies `split`, `new-w`, `if-sh`,
-# `pipe-p`); `xargs tmux kill-server`; a long wrapper option with a separate
-# value (`env --unset TMUX tmux kill-server`). Here-doc bodies are read as
-# commands, so a body line starting with `tmux kill-server` is denied.
+# `pipe-p`); for CREW_SUP=1, a tmux format job (`#(cmd)` inside a format
+# argument, as in `tmux display -p '#(cmd)'`, which the server runs through
+# /bin/sh) and `send-keys` into another pane; `xargs tmux kill-server`; a long
+# wrapper option with a separate value (`env --unset TMUX tmux kill-server`).
+# Here-doc bodies are read as commands, so a body line starting with `tmux
+# kill-server` is denied.
 # For deletes: symlinks into the runtime dir; `cd` then a relative path (`cd
 # "$XDG_RUNTIME_DIR" && rm -rf tmux-1000`); `mv`, `shred`, `rsync --delete`;
 # `xargs rm` and `find -exec rm`; operands after an unquoted command

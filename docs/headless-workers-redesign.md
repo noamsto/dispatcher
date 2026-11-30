@@ -31,8 +31,8 @@ digest it prints, the `digest` argument of `respond` (`--digest <d>` on the CLI)
 controlling terminal and the dash action's equivalent; the server-set `send` origin (`bus`, `tty`, `cli`, `child`); a
 fail-closed ancestry walk for the peer check (a new function beside `proc.AncestorsOf`) and the peer pinned at accept with
 `SO_PEERPIDFD` or `pidfd_open`; a `CREW_SUP=1` rule set in the tmux-server guard and in the policy's lexical rules that
-denies window-, pane- and session-creating tmux commands against the live server and `crew sup respond`, `resume` and
-`show`; argv-prefix entries for `crew sup status` and `crew sup takeover` in `crew remote-run`'s allowlist, and no other
+denies window-, pane- and session-creating tmux commands against the live server, and a guard rule for every worker
+session (`CREW_WORKER_ID`) that denies `crew sup respond`, `resume` and `show`; argv-prefix entries for `crew sup status` and `crew sup takeover` in `crew remote-run`'s allowlist, and no other
 `sup` verb there; the policy's fail-closed guard hook runner; the claude child's `--setting-sources user` and its `Edit`
 and `Write` deny rules on the worktree's `.claude/**` and `.mcp.json`; the protected targets `.claude/`, `.mcp.json` and
 `.pi/` in the worktree; verification gate `V8`; open question 10's multi-token bash session rule; from sections 4-7: the
@@ -853,8 +853,10 @@ which this design does not add. Three measures narrow it; the third is the backs
 
 - **tmux and lexical denies.** For `CREW_SUP=1` sessions the tmux-server guard and the policy's lexical rules also deny, for
   a tmux call with no `-L` or `-S` of its own (the live server), `new-window`, `split-window`, `run-shell`, `respawn-pane`,
-  `respawn-window`, `display-popup` and `new-session`, and any command line naming `crew sup respond`, `crew sup resume` or
-  `crew sup show`. Both are speed bumps over the command string: the guard lists what it cannot classify, such as a quoted
+  `respawn-window`, `display-popup`, `new-session`, `if-shell` and `pipe-pane`. The verb deny, any command line naming
+  `crew sup respond`, `crew sup resume` or `crew sup show`, applies to every guarded worker session, not only `CREW_SUP=1`:
+  a headless lead's role panes and other workers carry `CREW_WORKER_ID` without `CREW_SUP` and pass the supervisor's peer
+  check as non-descendants with a tty. Both are speed bumps over the command string: the guard lists what it cannot classify, such as a quoted
   payload or a command word built from a variable (`adapters/core/tmux-server-guard.sh:56-62`). V8 (3.8) checks that the
   rules break no worker workflow.
 - **`remote-run` stays narrow.** Its allowlist admits `dispatch`, `permission-check` and the `crew` subcommands in
