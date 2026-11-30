@@ -3,6 +3,7 @@ package wake
 
 import (
 	"context"
+	"errors"
 	"io"
 	"time"
 
@@ -33,8 +34,9 @@ const validateWindow = 100 * time.Millisecond
 // interval does, and every other error passes through unchanged. A wake ctx
 // that is already done would fail the child's start and mask `sleep`'s own
 // rejection of the interval, so the first call runs the real sleep once under a
-// short deadline of its own: a rejected interval exits within it and
-// propagates, a valid one is cut off by the deadline.
+// short deadline of its own: a rejected interval returns its own error and
+// propagates; a valid one is cut off by the deadline, or finishes inside it if
+// shorter, and the wake-aware sleep then runs.
 func Sleeper(w *buswatch.Waker, c clock.Clock) func(interval string, stderr io.Writer) error {
 	validated := c.CrewClock != ""
 	return func(interval string, stderr io.Writer) error {
@@ -42,9 +44,8 @@ func Sleeper(w *buswatch.Waker, c clock.Clock) func(interval string, stderr io.W
 			validated = true
 			vctx, cancel := context.WithTimeout(context.Background(), validateWindow)
 			err := c.SleepCtx(vctx, interval, stderr)
-			expired := vctx.Err() != nil
 			cancel()
-			if err != nil && !expired {
+			if err != nil && !errors.Is(err, context.DeadlineExceeded) {
 				return err
 			}
 		}

@@ -1374,10 +1374,27 @@ func TestPollDeliversWhenTheWatchIsSilent(t *testing.T) {
 // A buffered event must not hide a rejected interval: the watch still exits 1.
 func TestBufferedEventDoesNotHideBadInterval(t *testing.T) {
 	p := fixture(t)
+	writeLog(t, p)
 	if !wake.Available(p.Log) {
 		t.Skip("fsnotify watch refused")
 	}
-	writeLog(t, p)
+	orig := wake.NewWaker
+	wake.NewWaker = func(path string) *buswatch.Waker {
+		w := buswatch.NewWaker(path)
+		f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+		if err != nil {
+			t.Error(err)
+			return w
+		}
+		_, err = f.WriteString("\n")
+		_ = f.Close()
+		if err != nil {
+			t.Error(err)
+		}
+		time.Sleep(200 * time.Millisecond)
+		return w
+	}
+	t.Cleanup(func() { wake.NewWaker = orig })
 	done := make(chan int, 1)
 	go func() {
 		var out, errB bytes.Buffer
