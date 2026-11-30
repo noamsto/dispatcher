@@ -93,6 +93,7 @@ func (s *server) status() Reply {
 	if state == stateRunning {
 		rep.Turn = turn(run.Mon.Status())
 	}
+	rep.Awaiting = awaitOpen(s.cfg.Engine, run.Events())
 	now := time.Now()
 	for _, e := range run.Pending() {
 		rep.Pending = append(rep.Pending, Pending{
@@ -165,6 +166,11 @@ func (s *server) send(req Request, p peer.Placement) Reply {
 	if p.Err != nil || p.Descendant {
 		origin = "child"
 	}
+	return s.sendAs(origin, req.Text, req.Wait)
+}
+
+// sendAs delivers text as a user message and journals who sent it.
+func (s *server) sendAs(origin, text string, wait bool) Reply {
 	run, err := s.running()
 	if err != nil {
 		return refused("send: " + err.Error())
@@ -174,11 +180,12 @@ func (s *server) send(req Request, p peer.Placement) Reply {
 		delivered = "mid-turn"
 	}
 	mark := run.Mark()
-	if err := run.Send(req.Text); err != nil {
+	if err := run.Send(text); err != nil {
 		return refused("send: " + err.Error())
 	}
+	_ = s.journal.Row("send", s.sessionID(), "", map[string]any{"origin": origin, "delivered": delivered})
 	rep := Reply{OK: true, Delivered: delivered, Origin: origin}
-	if !req.Wait {
+	if !wait {
 		return rep
 	}
 	end, err := s.waitTurnEnd(run, mark, 0, false)

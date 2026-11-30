@@ -34,6 +34,7 @@ type Reply struct {
 	JournalDropped int64     `json:"journal_dropped,omitempty"`
 	JournalError   string    `json:"journal_error,omitempty"`
 	Pending        []Pending `json:"pending,omitempty"`
+	Awaiting       bool      `json:"awaiting,omitempty"`
 	Delivered      string    `json:"delivered,omitempty"`
 	Origin         string    `json:"origin,omitempty"`
 	Text           string    `json:"text,omitempty"`
