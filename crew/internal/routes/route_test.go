@@ -105,11 +105,11 @@ func TestPromoteRefusals(t *testing.T) {
 		engine, tier, cohort, class string
 		want                        string
 	}{
-		"engine":   {"codex", "standard", routeCohort, "cheap", "claude-only"},
-		"class":    {"claude", "deep", routeCohort, "cheap", "not admitted"},
-		"tier":     {"claude", "bogus", routeCohort, "cheap", "no tier bogus"},
-		"cohort":   {"claude", "standard", "bogus=1", "cheap", "unknown key"},
-		"conflict": {"claude", "standard", "spec_clean=true", "standard", "conflicting routes: claude/standard/spec_clean=true overlaps existing route " + key},
+		"engine":    {"codex", "standard", routeCohort, "cheap", "claude-only"},
+		"tier deep": {"claude", "deep", routeCohort, "premium", "standard and trivial tiers only"},
+		"tier":      {"claude", "bogus", routeCohort, "cheap", "no tier bogus"},
+		"cohort":    {"claude", "standard", "bogus=1", "cheap", "unknown key"},
+		"conflict":  {"claude", "standard", "spec_clean=true", "standard", "conflicting routes: claude/standard/spec_clean=true overlaps existing route " + key},
 	} {
 		err := Promote(c.engine, c.tier, c.cohort, c.class, "", nil, f.env)
 		if err == nil || !strings.Contains(err.Error(), c.want) {
@@ -119,6 +119,23 @@ func TestPromoteRefusals(t *testing.T) {
 	if f.bytes(StatePath(f.env.Getenv)) != before || len(f.busRows()) != 0 {
 		t.Error("a refused promote changed state or announced")
 	}
+
+	// A class the settings exclude is refused on a tier routing covers; it gets
+	// its own fixture so the narrowed admits do not reach the cases above.
+	t.Run("class", func(t *testing.T) {
+		f := newFixture(t)
+		f.withSettings(tierAdmits("standard", "premium"))
+		err := Promote("claude", "standard", routeCohort, "cheap", "", nil, f.env)
+		if err == nil || !strings.Contains(err.Error(), "not admitted") {
+			t.Errorf("err = %v, want %q", err, "not admitted")
+		}
+		if got := f.bytes(StatePath(f.env.Getenv)); got != "" {
+			t.Errorf("route-state written despite refusal: %q", got)
+		}
+		if n := len(f.busRows()); n != 0 {
+			t.Errorf("bus rows = %d, want 0", n)
+		}
+	})
 	if err := Promote("claude", "standard", "plan=provided,spec_clean=true", "standard", "", nil, f.env); err != nil {
 		t.Errorf("a more specific route conflicts: %v", err)
 	}

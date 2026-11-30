@@ -246,11 +246,25 @@ func Status(id string, env classes.Env) ([]Trial, []string, error) {
 	return st.Trials[i : i+1], warnings, nil
 }
 
+// routedTier is the error routing's writers return for a tier routing does not
+// cover: on deep a concluded trial or a route could put the lead one rung below
+// the tier row's premium model, which the rule that a cheap model never leads
+// deep work forbids.
+func routedTier(tier string) error {
+	if tier == "deep" {
+		return fmt.Errorf("routing covers the standard and trivial tiers only; tier %q is refused", tier)
+	}
+	return nil
+}
+
 // Start declares a routing trial and announces it.
 func Start(spec StartSpec, env classes.Env) (Trial, error) {
 	env = env.WithDefaults()
 	if spec.Engine != "claude" {
 		return Trial{}, fmt.Errorf("routing trials are claude-only in v1 (O13); engine %q is refused", spec.Engine)
+	}
+	if err := routedTier(spec.Tier); err != nil {
+		return Trial{}, err
 	}
 	cohort, err := canonicalCohort(spec.Cohort)
 	if err != nil {

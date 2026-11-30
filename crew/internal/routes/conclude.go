@@ -211,6 +211,10 @@ func concludeTrial(st *State, id string, rows []any, s classes.Settings, now int
 	stats := map[string]classes.Stats{a: sa, b: sb}
 	why := fmt.Sprintf("trial %s: %s", classes.CleanID(t.ID), classes.Numbers(stats[winner], stats[loser]))
 	w := classes.CleanID(winner)
+	if t.Tier == "deep" {
+		return fmt.Sprintf("%s concluded: %s won (%s); no route written: deep is not routed", label, w, why),
+			fmt.Sprintf("crew rate: route %s %s %s: %s won trial %s; deep is not routed", t.Engine, t.Tier, t.Cohort, w, classes.CleanID(t.ID)), nil
+	}
 	promote := fmt.Sprintf("crew route promote %s %s %s %s", t.Engine, t.Tier, t.Cohort, w)
 	proposed := func(reason string) (string, string, error) {
 		return fmt.Sprintf("%s concluded: %s won (%s); no route written: %s; owner: %s", label, w, why, reason, promote),

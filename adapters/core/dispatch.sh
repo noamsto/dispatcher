@@ -4077,6 +4077,7 @@ if [ "$model" = @auto ]; then
   [ "$agent" = claude ] || auto_refused="--agent $agent (routing trials are claude-only)"
   [ -z "${DISPATCH_TRIAL:-}" ] || auto_refused="DISPATCH_TRIAL (only dispatch resume's precheck carries a trial, beside a resolved model)"
   [ -z "${DISPATCH_CLASS_SIGIL:-}" ] || auto_refused="DISPATCH_CLASS_SIGIL (it carries a resolved class, never @auto)"
+  [ "$tier" != deep ] || auto_refused="tier deep (routing covers standard and trivial only)"
   if [ -n "$auto_refused" ]; then
     echo "dispatch: @auto is refused with $auto_refused; name a model" >&2
     exit 1
