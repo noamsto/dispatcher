@@ -169,7 +169,7 @@ func TestHookRunDetachedGrandchild(t *testing.T) {
 	if d := time.Since(start); d > h.Timeout+hookWaitDelay {
 		t.Fatalf("Run took %s, want under timeout+WaitDelay", d)
 	}
-	if res.Pass || !strings.HasPrefix(res.Reason, "stub-guard: ") {
-		t.Fatalf("Run = %+v, want deny", res)
+	if res.Pass || res.Reason != "stub-guard: output left open after exit" {
+		t.Fatalf("Run = %+v, want deny %q", res, "stub-guard: output left open after exit")
 	}
 }

@@ -1,7 +1,9 @@
 package policy
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -96,6 +98,19 @@ func permReq(engine, tool string, input map[string]any) *event.Request {
 	return &event.Request{ID: "r1", Engine: engine, Class: event.ClassPermission, Tool: tool, Input: raw}
 }
 
+// claudeReq is a claude permission request claude itself raised for a working
+// directory check, the only decision_reason_type that is not a classifier ask.
+func claudeReq(tool string, input map[string]any) *event.Request {
+	r := permReq("claude", tool, input)
+	r.DecisionReasonType = "workingDir"
+	return r
+}
+
+func reasonType(r *event.Request, rt string) *event.Request {
+	r.DecisionReasonType = rt
+	return r
+}
+
 func pathIn(p string) map[string]any { return map[string]any{"path": p} }
 
 func filePath(p string) map[string]any { return map[string]any{"file_path": p} }
@@ -132,37 +147,44 @@ func TestDecideBaseline(t *testing.T) {
 	j := filepath.Join
 	cl := newDecideFixture(t, "claude")
 	claudeCases := []tc{
-		{"read worktree", "allow_once", "read baseline", permReq("claude", "Read", filePath(j(cl.work, "README.md")))},
-		{"read ro root", "allow_once", "read baseline", permReq("claude", "Read", filePath(j(cl.ro, "doc.md")))},
-		{"read artifacts", "allow_once", "read baseline", permReq("claude", "Read", filePath(j(cl.artifacts, "a.md")))},
-		{"read grant", "allow_once", "read baseline", permReq("claude", "Read", filePath(j(cl.grant, "g.txt")))},
-		{"read outside", "escalate", j(cl.outside, "o.txt"), permReq("claude", "Read", filePath(j(cl.outside, "o.txt")))},
-		{"grep no path is work", "allow_once", cl.work, permReq("claude", "Grep", map[string]any{"pattern": "x"})},
-		{"glob relative", "allow_once", "read baseline", permReq("claude", "Glob", map[string]any{"pattern": "*.md"})},
-		{"read relative", "allow_once", j(cl.work, "README.md"), permReq("claude", "Read", filePath("README.md"))},
-		{"write worktree", "allow_once", "write baseline", permReq("claude", "Write", filePath(j(cl.work, "n.go")))},
-		{"write artifacts", "allow_once", "write baseline", permReq("claude", "Write", filePath(j(cl.artifacts, "n.md")))},
-		{"write grant", "allow_once", "write baseline", permReq("claude", "Edit", filePath(j(cl.grant, "g.txt")))},
-		{"write outside", "escalate", "not under a writable root", permReq("claude", "Write", filePath(j(cl.outside, "n")))},
-		{"edit ro root", "deny", "read-only root", permReq("claude", "Edit", filePath(j(cl.ro, "doc.md")))},
-		{"edit worktree .claude", "deny", "worktree .claude", permReq("claude", "Edit", filePath(j(cl.work, ".claude", "s.json")))},
-		{"read sup root", "deny", "sup root", permReq("claude", "Read", filePath(j(cl.crew, "sup", "k", "sup.json")))},
-		{"write empty path", "escalate", "no usable path", permReq("claude", "Write", filePath(""))},
+		{"read worktree", "allow_once", "read baseline", claudeReq("Read", filePath(j(cl.work, "README.md")))},
+		{"read ro root", "allow_once", "read baseline", claudeReq("Read", filePath(j(cl.ro, "doc.md")))},
+		{"read artifacts", "allow_once", "read baseline", claudeReq("Read", filePath(j(cl.artifacts, "a.md")))},
+		{"read grant", "allow_once", "read baseline", claudeReq("Read", filePath(j(cl.grant, "g.txt")))},
+		{"read outside", "escalate", j(cl.outside, "o.txt"), claudeReq("Read", filePath(j(cl.outside, "o.txt")))},
+		{"grep no path is work", "allow_once", cl.work, claudeReq("Grep", map[string]any{"pattern": "x"})},
+		{"glob relative", "allow_once", "read baseline", claudeReq("Glob", map[string]any{"pattern": "*.md"})},
+		{"read relative", "allow_once", j(cl.work, "README.md"), claudeReq("Read", filePath("README.md"))},
+		{"write worktree", "allow_once", "write baseline", claudeReq("Write", filePath(j(cl.work, "n.go")))},
+		{"write artifacts", "allow_once", "write baseline", claudeReq("Write", filePath(j(cl.artifacts, "n.md")))},
+		{"write grant", "allow_once", "write baseline", claudeReq("Edit", filePath(j(cl.grant, "g.txt")))},
+		{"write outside", "escalate", "not under a writable root", claudeReq("Write", filePath(j(cl.outside, "n")))},
+		{"edit ro root", "deny", "read-only root", claudeReq("Edit", filePath(j(cl.ro, "doc.md")))},
+		{"edit worktree .claude", "deny", "worktree .claude", claudeReq("Edit", filePath(j(cl.work, ".claude", "s.json")))},
+		{"read sup root", "deny", "sup root", claudeReq("Read", filePath(j(cl.crew, "sup", "k", "sup.json")))},
+		{"write empty path", "escalate", "no usable path", claudeReq("Write", filePath(""))},
 		{"bash grammar", "allow_once", "claude bash baseline", bashReq("claude", "cat "+j(cl.work, "README.md"), "workingDir")},
 		{"bash ro root walk", "allow_once", "claude bash baseline", bashReq("claude", "grep -r x "+cl.ro, "workingDir")},
 		{"bash other reason", "escalate", "classifier ask", bashReq("claude", "cat "+j(cl.work, "README.md"), "other")},
 		{"bash empty reason", "escalate", "classifier ask", bashReq("claude", "cat "+j(cl.work, "README.md"), "")},
 		{"bash timeout key", "escalate", "transcript:", func() *event.Request {
-			r := permReq("claude", "Bash", map[string]any{"command": "cat " + j(cl.work, "README.md"), "timeout": 5})
+			r := claudeReq("Bash", map[string]any{"command": "cat " + j(cl.work, "README.md"), "timeout": 5})
 			r.DecisionReasonType = "workingDir"
 			return r
 		}()},
 		{"bash outside", "escalate", "path:", bashReq("claude", "cat "+j(cl.outside, "o.txt"), "workingDir")},
 		{"bash refused grammar", "escalate", "claude bash", bashReq("claude", "rm "+j(cl.work, "README.md"), "workingDir")},
-		{"webfetch", "escalate", "web baseline", permReq("claude", "WebFetch", map[string]any{"url": "https://x"})},
-		{"websearch", "escalate", "web baseline", permReq("claude", "WebSearch", map[string]any{"query": "x"})},
-		{"mcp", "escalate", "claude mcp", permReq("claude", "mcp__s__t", map[string]any{})},
-		{"unknown tool", "escalate", "unknown tool", permReq("claude", "Task", map[string]any{})},
+		{"webfetch", "escalate", "web baseline", claudeReq("WebFetch", map[string]any{"url": "https://x"})},
+		{"websearch", "escalate", "web baseline", claudeReq("WebSearch", map[string]any{"query": "x"})},
+		{"mcp", "escalate", "claude mcp", claudeReq("mcp__s__t", map[string]any{})},
+		{"unknown tool", "escalate", "unknown tool", claudeReq("Task", map[string]any{})},
+		{"write empty reason", "escalate", "classifier ask", reasonType(claudeReq("Write", filePath(j(cl.work, "n.go"))), "")},
+		{"write other reason", "escalate", "classifier ask", reasonType(claudeReq("Write", filePath(j(cl.work, "n.go"))), "other")},
+		{"read other reason", "escalate", "classifier ask", reasonType(claudeReq("Read", filePath(j(cl.work, "README.md"))), "other")},
+		{"protected beats classifier ask", "deny", "worktree .claude", reasonType(claudeReq("Write", filePath(j(cl.work, ".claude", "s.json"))), "other")},
+		{"tilde write", "escalate", "not under a writable root", claudeReq("Write", filePath("~/x"))},
+		{"tilde read", "escalate", "not under an allowed root", claudeReq("Read", filePath("~/x"))},
+		{"padded write outside", "escalate", "not under a writable root", claudeReq("Write", filePath(" "+j(cl.outside, "n")))},
 	}
 	// The bash empty-reason row also covers an absent decision_reason_type,
 	// which decodes to "".
@@ -204,11 +226,11 @@ func TestDecideRequestShape(t *testing.T) {
 	f := newDecideFixture(t, "claude")
 	p := f.policy(t)
 	readme := filePath(filepath.Join(f.work, "README.md"))
-	q := permReq("claude", "AskUserQuestion", map[string]any{})
+	q := claudeReq("AskUserQuestion", map[string]any{})
 	q.Class = event.ClassQuestion
-	plan := permReq("claude", "ExitPlanMode", map[string]any{})
+	plan := claudeReq("ExitPlanMode", map[string]any{})
 	plan.Class = event.ClassPlan
-	odd := permReq("claude", "Read", readme)
+	odd := claudeReq("Read", readme)
 	odd.Class = "elicitation"
 	for name, tc := range map[string]struct {
 		r      *event.Request
@@ -232,11 +254,11 @@ func TestDecideOrder(t *testing.T) {
 		r            *event.Request
 		want, reason string
 	}{
-		"guard denies read":         {permReq("claude", "Read", filePath(filepath.Join(f.work, "README.md"))), "deny", "secret-read-guard: no secrets"},
+		"guard denies read":         {claudeReq("Read", filePath(filepath.Join(f.work, "README.md"))), "deny", "secret-read-guard: no secrets"},
 		"guard denies bash":         {bashReq("claude", "cat "+filepath.Join(f.work, "README.md"), "workingDir"), "deny", "no secrets"},
-		"protected beats guard":     {permReq("claude", "Read", filePath(filepath.Join(f.crew, "sup", "k", "sup.json"))), "deny", "protected target sup root"},
-		"unresolvable before guard": {permReq("claude", "Read", filePath(filepath.Join(f.work, "dangle"))), "escalate", "unresolvable"},
-		"write runs no guard":       {permReq("claude", "Write", filePath(filepath.Join(f.work, "n"))), "allow_once", "write baseline"},
+		"protected beats guard":     {claudeReq("Read", filePath(filepath.Join(f.crew, "sup", "k", "sup.json"))), "deny", "protected target sup root"},
+		"unresolvable before guard": {claudeReq("Read", filePath(filepath.Join(f.work, "dangle"))), "escalate", "unresolvable"},
+		"write runs no guard":       {claudeReq("Write", filePath(filepath.Join(f.work, "n"))), "allow_once", "write baseline"},
 	} {
 		wantOutcome(t, name, p.Decide(tc.r), tc.want, tc.reason)
 	}
@@ -266,6 +288,38 @@ func TestDecideRecentClassifierDenial(t *testing.T) {
 	pi := newDecideFixture(t, "pi").policy(t)
 	pi.Observe(event.Event{Kind: event.KindToolResult, Text: classifierDenial})
 	wantOutcome(t, "pi bash ignores the window", pi.Decide(bashReq("pi", "ls", "")), "allow_once", "pi bash baseline")
+}
+
+func TestDecideClaudeHomeSpelling(t *testing.T) {
+	f := newDecideFixture(t, "claude")
+	f.c.Home = f.ro
+	p := f.policy(t)
+	for _, s := range []string{"~/doc.md", " ~/doc.md", "\ufeff~/doc.md\n"} {
+		wantOutcome(t, "claude write "+s, p.Decide(claudeReq("Write", filePath(s))), "deny", "read-only root")
+	}
+}
+
+func TestDecideExpiredContext(t *testing.T) {
+	old := decideTimeout
+	decideTimeout = 0
+	t.Cleanup(func() { decideTimeout = old })
+	f := newDecideFixture(t, "claude")
+	p := f.policy(t)
+	w := claudeReq("Write", filePath(filepath.Join(f.grant, "g.txt")))
+	wantOutcome(t, "grant write", p.Decide(w), "escalate", "context deadline exceeded")
+	wantOutcome(t, "protected still denies", p.Decide(claudeReq("Write", filePath(filepath.Join(f.crew, "sup", "k", "x")))),
+		"deny", "sup root")
+	if err := p.Recheck(w, event.Decision{Verdict: allowOnce}); err == nil {
+		t.Fatal("Recheck passed with an expired context")
+	}
+	if _, err := grantOK(t.Context(), f.grant, p.grantEnv()); err != nil {
+		t.Fatalf("grant does not validate with a live context: %v", err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, err := AddDirOK(ctx, f.grant, p.grantEnv()); !errors.Is(err, context.Canceled) {
+		t.Fatalf("AddDirOK with a cancelled context = %v, want context.Canceled", err)
+	}
 }
 
 func TestGrantPiWrite(t *testing.T) {
@@ -327,8 +381,8 @@ func TestGrantClaudeUnchanged(t *testing.T) {
 	f := newDecideFixture(t, "claude")
 	p := f.policy(t)
 	for _, r := range []*event.Request{
-		permReq("claude", "Write", filePath(filepath.Join(f.outside, "n"))),
-		permReq("claude", "Read", filePath(filepath.Join(f.outside, "o.txt"))),
+		claudeReq("Write", filePath(filepath.Join(f.outside, "n"))),
+		claudeReq("Read", filePath(filepath.Join(f.outside, "o.txt"))),
 		bashReq("claude", "ls", "other"),
 	} {
 		for _, v := range []event.Verdict{allowSession, allowOnce} {

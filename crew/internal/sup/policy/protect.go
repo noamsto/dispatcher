@@ -166,14 +166,17 @@ func (p *Policy) piBashLexical(cmd string) (string, bool) {
 	for _, c := range spellings(p.crewsRoot) {
 		needles = append(needles, c+"/")
 	}
-	needles = append(needles, "crew/sup", "/crew/crews/", "session.lock", "sup.lock", ".claude", ".mcp.json", ".pi/")
+	needles = append(needles, "crew/sup", "/crew/crews/", "session.lock", "sup.lock", ".pi/")
 	for _, n := range needles {
 		if strings.Contains(s, strings.ToLower(n)) {
 			return fmt.Sprintf("pi bash names a protected target: %s", n), true
 		}
 	}
-	if wordAt(s, ".pi", true) {
-		return "pi bash names a protected target: .pi", true
+	// Bounded on both sides so .claude.md and .claude-plugin stay allowed.
+	for _, n := range []string{".claude", ".mcp.json", ".pi"} {
+		if wordAt(s, n, true) {
+			return "pi bash names a protected target: " + n, true
+		}
 	}
 	if wordAt(s, ".git/", false) {
 		return "pi bash names a protected target: .git/", true

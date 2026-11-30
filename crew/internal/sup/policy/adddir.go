@@ -70,10 +70,10 @@ func AddDirOK(ctx context.Context, dir string, e GrantEnv) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if err := secretChainsOK(p, e); err != nil {
+	if err := secretChainsOK(ctx, p, e); err != nil {
 		return "", err
 	}
-	links, err := grantScan(p)
+	links, err := grantScan(ctx, p)
 	if err != nil {
 		return "", err
 	}
@@ -90,7 +90,7 @@ func AddDirOK(ctx context.Context, dir string, e GrantEnv) (string, error) {
 		return "", err
 	}
 	if len(hino) > 0 {
-		hl, own, err := hardLinkIn(p, hino)
+		hl, own, err := hardLinkIn(ctx, p, hino)
 		if err != nil {
 			return "", err
 		}
@@ -98,7 +98,7 @@ func AddDirOK(ctx context.Context, dir string, e GrantEnv) (string, error) {
 			return "", fmt.Errorf("%s holds hard link %s to git hooks or config file %s; grant a dir without it", p, hl, own)
 		}
 	}
-	if err := grantLinksOK(p, links, chains, hino); err != nil {
+	if err := grantLinksOK(ctx, p, links, chains, hino); err != nil {
 		return "", err
 	}
 	return p, nil
@@ -183,7 +183,7 @@ func insideGrantRoot(p, h, hs string, roots []string) bool {
 // secretChainsOK walks every symlink up to two levels inside each existing
 // secrets dir: a grant holding a hop could retarget it, and one inside the
 // final target exposes what the link names.
-func secretChainsOK(p string, e GrantEnv) error {
+func secretChainsOK(ctx context.Context, p string, e GrantEnv) error {
 	h, err := realpathE(e.Home)
 	if err != nil {
 		return err
@@ -194,7 +194,7 @@ func secretChainsOK(p string, e GrantEnv) error {
 			continue
 		}
 		var links []string
-		err := find(d, findOpts{followStart: true, maxDepth: 2}, func(path string, fi fs.FileInfo, _ int) (bool, error) {
+		err := find(ctx, d, findOpts{followStart: true, maxDepth: 2}, func(path string, fi fs.FileInfo, _ int) (bool, error) {
 			if fi.Mode()&fs.ModeSymlink != 0 {
 				links = append(links, path)
 			}
@@ -223,10 +223,10 @@ func secretChainsOK(p string, e GrantEnv) error {
 
 // grantScan refuses a grant holding a .git or .claude entry (itself
 // included) and returns its symlinks, staying on p's filesystem.
-func grantScan(p string) ([]string, error) {
+func grantScan(ctx context.Context, p string) ([]string, error) {
 	var links []string
 	var hit string
-	err := find(p, findOpts{maxDepth: -1, xdev: true}, func(path string, fi fs.FileInfo, _ int) (bool, error) {
+	err := find(ctx, p, findOpts{maxDepth: -1, xdev: true}, func(path string, fi fs.FileInfo, _ int) (bool, error) {
 		if name := path[strings.LastIndexByte(path, '/')+1:]; name == ".git" || name == ".claude" {
 			hit = path
 			return true, nil
@@ -308,7 +308,7 @@ func statDev(path string) (uint64, error) {
 // hardLinkIn is `_hard_link_in`: the first regular file under dir, on dir's
 // filesystem, sharing an inode with a protected file, and that file. dir is
 // not scanned when no protected file is on its device.
-func hardLinkIn(dir string, hino map[string]string) (hl, own string, err error) {
+func hardLinkIn(ctx context.Context, dir string, hino map[string]string) (hl, own string, err error) {
 	d, err := statDev(dir)
 	if err != nil {
 		return "", "", fmt.Errorf("cannot stat %s: %w", dir, err)
@@ -321,7 +321,7 @@ func hardLinkIn(dir string, hino map[string]string) (hl, own string, err error) 
 	if !hit {
 		return "", "", nil
 	}
-	err = find(dir, findOpts{maxDepth: -1, xdev: true}, func(path string, fi fs.FileInfo, _ int) (bool, error) {
+	err = find(ctx, dir, findOpts{maxDepth: -1, xdev: true}, func(path string, fi fs.FileInfo, _ int) (bool, error) {
 		st := fi.Sys().(*syscall.Stat_t)
 		if !fi.Mode().IsRegular() || uint64(st.Nlink) < 2 {
 			return false, nil
@@ -341,7 +341,7 @@ func hardLinkIn(dir string, hino map[string]string) (hl, own string, err error) 
 // grantLinksOK resolves every symlink in the grant: git reports protected dirs
 // resolved, so a link whose outside target holds a protected hop, lies inside
 // a protected target, or reaches a hard link of a protected file is refused.
-func grantLinksOK(p string, links []string, c chains, hino map[string]string) error {
+func grantLinksOK(ctx context.Context, p string, links []string, c chains, hino map[string]string) error {
 	var hdirs, hlinks []string
 	for _, l := range links {
 		res, err := realpathM(l)
@@ -370,7 +370,7 @@ func grantLinksOK(p string, links []string, c chains, hino map[string]string) er
 			}
 		}
 	}
-	return outsideHardLinksOK(p, hdirs, hlinks, hino)
+	return outsideHardLinksOK(ctx, p, hdirs, hlinks, hino)
 }
 
 func linkOverlap(lt string, c chains) string {
@@ -389,7 +389,7 @@ func linkOverlap(lt string, c chains) string {
 
 // outsideHardLinksOK scans each outside dir a grant link names once; a nested
 // dir is dropped only when an ancestor's same-filesystem scan reaches it.
-func outsideHardLinksOK(p string, hdirs, hlinks []string, hino map[string]string) error {
+func outsideHardLinksOK(ctx context.Context, p string, hdirs, hlinks []string, hino map[string]string) error {
 	rep := map[string]string{}
 	var order []string
 	for i, d := range hdirs {
@@ -410,7 +410,7 @@ func outsideHardLinksOK(p string, hdirs, hlinks []string, hino map[string]string
 		if reachedFromAncestor(d, order, dev) {
 			continue
 		}
-		hl, own, err := hardLinkIn(d, hino)
+		hl, own, err := hardLinkIn(ctx, d, hino)
 		if err != nil {
 			return err
 		}
@@ -578,8 +578,8 @@ type findOpts struct {
 }
 
 // find visits start and everything below it like find(1) without -L,
-// stopping when visit says so. Any read error fails the walk.
-func find(start string, o findOpts, visit func(path string, fi fs.FileInfo, depth int) (stop bool, err error)) error {
+// stopping when visit says so. Any read error, or ctx ending, fails the walk.
+func find(ctx context.Context, start string, o findOpts, visit func(path string, fi fs.FileInfo, depth int) (stop bool, err error)) error {
 	var fi fs.FileInfo
 	var err error
 	if o.followStart {
@@ -594,6 +594,9 @@ func find(start string, o findOpts, visit func(path string, fi fs.FileInfo, dept
 	rootDev := fi.Sys().(*syscall.Stat_t).Dev
 	var walk func(path string, fi fs.FileInfo, depth int) (bool, error)
 	walk = func(path string, fi fs.FileInfo, depth int) (bool, error) {
+		if err := ctx.Err(); err != nil {
+			return false, err
+		}
 		if depth >= o.minDepth {
 			if stop, err := visit(path, fi, depth); stop || err != nil {
 				return stop, err
@@ -758,12 +761,12 @@ func gitConfigFiles(ctx context.Context, e GrantEnv, a string) ([]string, error)
 
 // hookEntries is `_hook_entries`: every entry directly in dir that is a
 // symlink or a hard-linked regular file, since git runs hooks through them.
-func hookEntries(dir string) ([]string, error) {
+func hookEntries(ctx context.Context, dir string) ([]string, error) {
 	if fi, err := os.Stat(dir); err != nil || !fi.IsDir() {
 		return nil, nil
 	}
 	var out []string
-	err := find(dir, findOpts{followStart: true, minDepth: 1, maxDepth: 1}, func(path string, fi fs.FileInfo, _ int) (bool, error) {
+	err := find(ctx, dir, findOpts{followStart: true, minDepth: 1, maxDepth: 1}, func(path string, fi fs.FileInfo, _ int) (bool, error) {
 		if fi.Mode()&fs.ModeSymlink != 0 || (fi.Mode().IsRegular() && uint64(fi.Sys().(*syscall.Stat_t).Nlink) > 1) {
 			out = append(out, path)
 		}
@@ -786,7 +789,7 @@ func hooksPathDirs(ctx context.Context, e GrantEnv, wt, v string) ([]string, err
 			if err != nil {
 				return nil, err
 			}
-			entries, err := hookEntries(d)
+			entries, err := hookEntries(ctx, d)
 			if err != nil {
 				return nil, err
 			}
@@ -889,7 +892,7 @@ func repoProtected(ctx context.Context, e GrantEnv, a string) ([]string, error) 
 	for _, l := range lines {
 		out = append(out, joinRel(a, l))
 	}
-	entries, err := hookEntries(joinRel(a, lines[0]))
+	entries, err := hookEntries(ctx, joinRel(a, lines[0]))
 	if err != nil {
 		return nil, err
 	}

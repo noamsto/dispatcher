@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"unicode"
 
 	"github.com/noamsto/dispatcher/crew/internal/sup/event"
 )
@@ -101,21 +102,55 @@ func inputPaths(input json.RawMessage, keys []string) (paths []string, valid boo
 // normalize turns s into the targets to judge. Both the uncleaned join and its
 // lexically cleaned form are judged: the kernel resolves ".." physically, but
 // pi's path.resolve (and possibly claude's) collapses it before the open.
+// The raw string and the engine's own spelling of it are judged alike, so
+// whichever one the engine opens, the strictest verdict holds.
 func (p *Policy) normalize(engine, s string) []Target {
-	if engine == "pi" {
-		var ok bool
-		if s, ok = p.piSpelling(s); !ok {
-			return []Target{{Lexical: s}}
+	spelled := []string{s}
+	switch engine {
+	case "pi":
+		spelled = nil
+		for _, raw := range []string{s, trimJS(s)} {
+			ps, ok := p.piSpelling(raw)
+			if !ok {
+				return []Target{{Lexical: ps}}
+			}
+			spelled = append(spelled, ps)
+		}
+	case "claude":
+		spelled = append(spelled, p.expandHome(trimJS(s)))
+	}
+	var ts []Target
+	for _, s := range spelled {
+		if s == "" {
+			ts = append(ts, Target{})
+			continue
+		}
+		if !filepath.IsAbs(s) {
+			s = p.lexWork + "/" + s
+		}
+		ts = append(ts, resolve(s))
+		if c := filepath.Clean(s); c != s {
+			ts = append(ts, resolve(c))
 		}
 	}
-	if !filepath.IsAbs(s) {
-		s = p.lexWork + "/" + s
-	}
-	ts := []Target{resolve(s)}
-	if c := filepath.Clean(s); c != s {
-		ts = append(ts, resolve(c))
-	}
 	return ts
+}
+
+// trimJS is JavaScript's String.prototype.trim, which claude's file tools
+// apply to a path; unicode.IsSpace adds U+0085, which only widens what is
+// judged.
+func trimJS(s string) string {
+	return strings.TrimFunc(s, func(r rune) bool { return unicode.IsSpace(r) || r == '\ufeff' })
+}
+
+func (p *Policy) expandHome(s string) string {
+	switch {
+	case s == "~":
+		return p.c.Home
+	case strings.HasPrefix(s, "~/"):
+		return p.c.Home + s[1:]
+	}
+	return s
 }
 
 // piSpelling mirrors the spelling half of pi's normalizePath; ok is false for
@@ -136,13 +171,7 @@ func (p *Policy) piSpelling(s string) (string, bool) {
 		}
 		s = u.Path
 	}
-	switch {
-	case s == "~":
-		s = p.c.Home
-	case strings.HasPrefix(s, "~/"):
-		s = p.c.Home + s[1:]
-	}
-	return s, true
+	return p.expandHome(s), true
 }
 
 // resolve resolves the absolute, uncleaned path physically. A missing leaf

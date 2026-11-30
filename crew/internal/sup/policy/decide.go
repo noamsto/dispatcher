@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/noamsto/dispatcher/crew/internal/sup/event"
 )
@@ -22,6 +23,10 @@ const classifierDenial = "denied by the Claude Code auto mode classifier"
 // knownReasonTypes are the decision_reason_type values known not to be a
 // classifier ask; every other value, empty included, counts as one.
 var knownReasonTypes = map[string]bool{"workingDir": true}
+
+// decideTimeout bounds one Decide or Recheck: grant validation runs git and
+// walks the granted tree. A var so tests can expire it.
+var decideTimeout = 30 * time.Second
 
 type kind int
 
@@ -94,10 +99,22 @@ func (p *Policy) Decide(r *event.Request) Outcome {
 	if k == kindUnknown {
 		return escalate("unknown tool %q", r.Tool)
 	}
-	ctx := context.Background()
+	ctx, cancel := context.WithTimeout(context.Background(), decideTimeout)
+	defer cancel()
+	out := p.decide(ctx, r, k)
+	if err := ctx.Err(); err != nil && out.Verdict != verdictDeny {
+		return escalate("decide: %v", err)
+	}
+	return out
+}
+
+func (p *Policy) decide(ctx context.Context, r *event.Request, k kind) Outcome {
 	ts, out, done := p.screen(ctx, r, k)
 	if done {
 		return out
+	}
+	if r.Engine == "claude" && !knownReasonTypes[r.DecisionReasonType] {
+		return escalate("claude: classifier ask (decision_reason_type %q)", r.DecisionReasonType)
 	}
 	switch k {
 	case kindRead:
@@ -192,7 +209,16 @@ func (p *Policy) grantEnv() GrantEnv {
 func (p *Policy) roots(ctx context.Context, touched []string) ([]Root, error) {
 	in := RootsInput{Home: p.c.Home, Work: p.c.Work, CrewDir: p.c.CrewDir, Branch: p.c.Branch, RORoots: p.c.RORoots}
 	e := p.grantEnv()
-	return BuildRoots(in, touched, func(line string) (string, error) { return grantOK(ctx, line, e) })
+	return BuildRoots(in, touched, func(line string) (string, error) {
+		if err := ctx.Err(); err != nil {
+			return "", err
+		}
+		canon, err := grantOK(ctx, line, e)
+		if err == nil {
+			err = ctx.Err()
+		}
+		return canon, err
+	})
 }
 
 func targetsTouched(ts []Target) []string {
@@ -251,9 +277,6 @@ func underCanon(path string, roots []Root, immutableOK bool) bool {
 }
 
 func (p *Policy) claudeBash(ctx context.Context, r *event.Request) Outcome {
-	if !knownReasonTypes[r.DecisionReasonType] {
-		return escalate("claude bash: classifier ask (decision_reason_type %q)", r.DecisionReasonType)
-	}
 	if p.recentDenial() {
 		return escalate("claude bash: a recent tool result is a classifier denial")
 	}
@@ -284,9 +307,11 @@ func (p *Policy) Recheck(r *event.Request, d event.Decision) error {
 	if r.Class != event.ClassPermission {
 		return nil
 	}
-	_, out, done := p.screen(context.Background(), r, toolKind(r.Engine, r.Tool))
+	ctx, cancel := context.WithTimeout(context.Background(), decideTimeout)
+	defer cancel()
+	_, out, done := p.screen(ctx, r, toolKind(r.Engine, r.Tool))
 	if done {
 		return errors.New(out.Reason)
 	}
-	return nil
+	return ctx.Err()
 }

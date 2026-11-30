@@ -166,6 +166,11 @@ func TestPiBashLexical(t *testing.T) {
 		{"go test ./...", false},
 		{"cat " + filepath.Join(f.work, ".github", "x.yml"), false},
 		{"ls .pipeline", false},
+		{"git add adapters/core/protocols/WORKER_PROTOCOL.claude.md", false},
+		{"rg x adapters/claude-code/plugin/.claude-plugin/plugin.json", false},
+		{"cat '.claude/settings.json'", true},
+		{"ls ~/.claude", true},
+		{"cat x;cat .mcp.json", true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.cmd, func(t *testing.T) {
