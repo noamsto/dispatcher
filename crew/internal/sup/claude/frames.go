@@ -42,12 +42,14 @@ type block struct {
 }
 
 type controlRequest struct {
-	Subtype     string          `json:"subtype"`
-	ToolName    string          `json:"tool_name"`
-	Input       json.RawMessage `json:"input"`
-	BlockedPath string          `json:"blocked_path"`
-	ToolUseID   string          `json:"tool_use_id"`
-	MCPServer   *struct {
+	Subtype            string          `json:"subtype"`
+	ToolName           string          `json:"tool_name"`
+	Input              json.RawMessage `json:"input"`
+	DecisionReason     string          `json:"decision_reason"`
+	DecisionReasonType string          `json:"decision_reason_type"`
+	BlockedPath        string          `json:"blocked_path"`
+	ToolUseID          string          `json:"tool_use_id"`
+	MCPServer          *struct {
 		Name string `json:"name"`
 	} `json:"mcp_server"`
 }
@@ -191,7 +193,10 @@ func decodeControlRequest(f frame, mk func(event.Kind) event.Event) (event.Event
 	}
 	req := event.Request{
 		ID: f.RequestID, Engine: engineName, Class: class(cr.ToolName), Tool: cr.ToolName, Input: cr.Input,
-		Detail: detail(cr.ToolName, cr.Input, cr.BlockedPath, server),
+		Detail:             detail(cr.ToolName, cr.Input, cr.BlockedPath, server),
+		DecisionReason:     cr.DecisionReason,
+		DecisionReasonType: cr.DecisionReasonType,
+		BlockedPath:        cr.BlockedPath,
 	}
 	ev := mk(event.KindPermission)
 	ev.Tool, ev.ToolUseID, ev.Detail, ev.Req = req.Tool, cr.ToolUseID, req.Detail, &req
