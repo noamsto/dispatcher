@@ -1,0 +1,58 @@
+usage: crew gc [--dry-run]
+
+Retire ended layout-2 crews. A pass archives every crew under
+${XDG_STATE_HOME:-$HOME/.local/state}/crew/crews that has been ended for at
+least crewGc.graceDays: no live pid, tmux window, open dispatch, outstanding
+hold or held relay lock, and its newest activity (meta.created, the newest row,
+the log's mtime) at least that old. Each crew's rate observations are folded
+into the ratings of the repos it dispatched in first, then the crew moves with
+one rename to crew/archive/<id>, and the repo indexes are rebuilt. Machine-wide,
+so it runs outside a repo; one pass at a time (gc.lock.d).
+
+Settings (dispatch-config, the crewGc object):
+
+  crewGc.graceDays  Days a crew must have been ended. Default 7; 1..36500.
+  crewGc.pruneDays  Days after which archives and machine-log segments
+                    (machine/<yyyy-mm>.jsonl) are deleted, each after its
+                    machine row; 0..36500. A segment's age counts from the end
+                    of its month, and the current and previous months' segments
+                    are always kept. Default 0: pruning is off, and a prune is
+                    final, so it is the owner's opt-in.
+
+--dry-run prints what the pass would do and changes nothing.
+
+Output, one line each:
+
+  archived <id>                  crew moved to archive/<id>
+  pruned <id>                    archive deleted (pruneDays > 0)
+  pruned machine/<yyyy-mm>.jsonl machine-log segment deleted
+  kept <id>: <reason>            crew left in place: still inside grace, the
+                                 sweep failed (`sweep: <dir>: no origin
+                                 remote` among them), the log changed during
+                                 the sweep, archive/<id> exists, or `repo gone`
+  would archive|would prune ...  the same lines under --dry-run
+
+Errors go to stderr prefixed `crew gc: `. Exit 0 when the pass ran clean, 1 when
+any crew was kept for a failure (repo gone, sweep error) or a step failed.
+A crew kept by `repo gone: <path>` stays kept until that repo path exists again:
+restore or re-clone it there, or archive the crew by hand (its ratings are then
+not swept; the next pass finishes the archive):
+
+  S="${XDG_STATE_HOME:-$HOME/.local/state}/crew"
+  mkdir -p "$S/archive" && mv "$S/crews/<id>" "$S/archive/<id>"
+
+A crew kept by a persistent gh failure clears once gh answers, and one kept for
+no origin remote once the repo has one; either can take the same move.
+
+To restore an archive, move it back with one rename. Its pre-archive rows sit in
+events.jsonl.gz, which live readers do not read, so to resume the crew with its
+history also decompress them back and drop the stamp. Run `crew gc` first so the
+archive is finished (a finished archive has no events.jsonl); the guard below
+never overwrites a log that is still there:
+
+  S="${XDG_STATE_HOME:-$HOME/.local/state}/crew"
+  mv "$S/archive/<id>" "$S/crews/<id>"
+  [ -e "$S/crews/<id>/events.jsonl" ] || { gzip -dc "$S/crews/<id>/events.jsonl.gz" > "$S/crews/<id>/events.jsonl" && rm "$S/crews/<id>/events.jsonl.gz" "$S/crews/<id>/archived"; }
+
+  crew gc --dry-run
+  crew gc

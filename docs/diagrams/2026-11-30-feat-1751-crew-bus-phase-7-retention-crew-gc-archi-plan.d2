@@ -1,0 +1,33 @@
+direction: right
+title: "crew gc: one pass (new pieces in green)" {near: top-center; shape: text; style.font-size: 20}
+
+classes: {
+  new: {style.fill: "#e3f6e5"; style.stroke: "#2e7d32"}
+}
+
+cli: "crew gc [--dry-run]\nmain.go / commands.go / gc.txt" {class: new}
+settings: "crewGc.{graceDays:7, pruneDays:0}\ndefaults.json + dispatch-config.sh" {class: new}
+derive: "gc lifecycle\npid, @crew_id windows (tmux.NoServer),\ndispatch w/o reap, holds, relay locks,\ngrace" {class: new}
+crews: "state/crew/crews/<id>/" {shape: cylinder}
+sweep: "rate.SweepEvents\n(bus.CrewRepoRows per repo;\ngh failure = error)" {class: new}
+locked: "under gc.lock.d (bus.AcquireGCLock)" {
+  recheck: "re-check liveness,\nlog size+sha256" {class: new}
+  move: "os.Rename crews/<id> -> archive/<id>\nfinalize: multistream .gz,\nscratch list, archived stamp" {class: new}
+  prune: "prune archives + machine segments\nonly if pruneDays > 0" {class: new}
+  rebuild: "bus.IndexRebuildLocked" {class: new}
+}
+archive: "state/crew/archive/<id>/" {shape: cylinder}
+machine: "machine/<yyyy-mm>.jsonl\ngc rows" {shape: cylinder; class: new}
+resolver: "bus.Paths.Crew\nArchivedError -> adopt/stream/status refuse"
+
+cli -> settings: reads
+cli -> derive
+derive -> crews: reads
+derive -> sweep: ended past grace
+sweep -> locked.recheck: swept ok
+locked.recheck -> locked.move
+locked.move -> archive
+locked.move -> machine: gc row
+locked.prune -> archive: delete (off by default)
+locked.prune -> machine
+resolver -> archive: refuses id

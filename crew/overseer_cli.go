@@ -11,6 +11,7 @@ import (
 	"github.com/noamsto/dispatcher/crew/internal/cleanup"
 	"github.com/noamsto/dispatcher/crew/internal/clock"
 	"github.com/noamsto/dispatcher/crew/internal/fleet"
+	"github.com/noamsto/dispatcher/crew/internal/gc"
 	"github.com/noamsto/dispatcher/crew/internal/git"
 	"github.com/noamsto/dispatcher/crew/internal/overseer"
 	"github.com/noamsto/dispatcher/crew/internal/remote"
@@ -115,6 +116,39 @@ func readCleanupSettings(ctx context.Context) (cleanup.Settings, error) {
 		return cleanup.Settings{}, fmt.Errorf("%s: %w", bin, err)
 	}
 	return s.Cleanup, nil
+}
+
+// maxGcDays bounds crewGc's day counts, as dispatch-config does.
+const maxGcDays = 36500
+
+// readGcSettings runs dispatch-config for the .crewGc object. A field an older
+// config binary does not print takes its default.
+func readGcSettings(ctx context.Context) (gc.Settings, error) {
+	bin := remote.ConfigBin()
+	out, err := exec.CommandContext(ctx, bin).Output()
+	if err != nil {
+		return gc.Settings{}, fmt.Errorf("%s: %w", bin, err)
+	}
+	var s struct {
+		CrewGc struct {
+			GraceDays *int `json:"graceDays"`
+			PruneDays *int `json:"pruneDays"`
+		} `json:"crewGc"`
+	}
+	if err := json.Unmarshal(out, &s); err != nil {
+		return gc.Settings{}, fmt.Errorf("%s: %w", bin, err)
+	}
+	g := gc.Settings{GraceDays: 7}
+	if s.CrewGc.GraceDays != nil {
+		g.GraceDays = *s.CrewGc.GraceDays
+	}
+	if s.CrewGc.PruneDays != nil {
+		g.PruneDays = *s.CrewGc.PruneDays
+	}
+	if g.GraceDays <= 0 || g.PruneDays < 0 || g.GraceDays > maxGcDays || g.PruneDays > maxGcDays {
+		return gc.Settings{}, fmt.Errorf("crewGc: graceDays must be 1..%d and pruneDays 0..%d (got %d, %d)", maxGcDays, maxGcDays, g.GraceDays, g.PruneDays)
+	}
+	return g, nil
 }
 
 // servedRoot is the sweep root the far verbs walk besides the registry:

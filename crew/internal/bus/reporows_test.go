@@ -272,3 +272,36 @@ func TestRepoCrewRowsDropsOtherRepoDispatch(t *testing.T) {
 		t.Fatalf("Crews = %v, want feat/x owned by c1", got.Crews)
 	}
 }
+
+func TestCrewRepoRows(t *testing.T) {
+	f := newRepoFx(t)
+	f.crew("c1",
+		f.dispatch("c1", "feat/x", f.tag, 10),
+		`{"ts":11,"crew_id":"c1","kind":"status","branch":"feat/x"}`,
+		`{"ts":12,"crew_id":"c1","kind":"status","branch":"feat/z"}`,
+		`{"ts":13,"crew_id":"c1","kind":"reap","branch":"feat/x","repo":"/other/.git"}`,
+	)
+	f.crew("c2", f.dispatch("c2", "feat/x", f.tag, 20), `{"ts":21,"crew_id":"c2","kind":"status","branch":"feat/x"}`)
+	read := func(id string) ([]Event, map[string]float64) {
+		c, err := f.paths.Crew(id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		evs, err := ReadEvents(c.Log)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return CrewRepoRows(evs, id, f.tag)
+	}
+	rows, disp := read("c1")
+	if want := []string{"c1/dispatch/feat/x", "c1/status/feat/x"}; !reflect.DeepEqual(rowIDs(rows), want) {
+		t.Fatalf("c1 rows = %v, want %v", rowIDs(rows), want)
+	}
+	if !reflect.DeepEqual(disp, map[string]float64{"feat/x": 10}) {
+		t.Fatalf("c1 dispatched = %v", disp)
+	}
+	rows, _ = read("c2")
+	if want := []string{"c2/dispatch/feat/x", "c2/status/feat/x"}; !reflect.DeepEqual(rowIDs(rows), want) {
+		t.Fatalf("c2 rows = %v, want %v", rowIDs(rows), want)
+	}
+}

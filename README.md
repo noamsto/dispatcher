@@ -129,6 +129,25 @@ the last run's summary. To restore, `git fetch <archive>/commits.bundle <branch>
 `programs.dispatcher.cleanup.auto` is false; it re-queries `gh` per stale item every
 10 minutes.
 
+`crew gc` retires ended layout-2 crews, machine-wide and outside any repo. A pass
+archives every crew that has been ended for at least `crewGc.graceDays` (default 7):
+no live pid, tmux window, open dispatch, outstanding hold or held relay lock. Each
+crew's rate observations are swept into its repos' ratings first, then the crew moves
+with one rename to `crew/archive/<id>` and the repo indexes are rebuilt; a crew whose
+repo is gone, whose repo has no origin remote or whose sweep fails is kept and the
+run exits 1; archive such a crew by hand with `mkdir -p "$S/archive" && mv
+"$S/crews/<id>" "$S/archive/<id>"`, where `S="${XDG_STATE_HOME:-$HOME/.local/state}/crew"`,
+and the next pass finishes it. `crewGc.pruneDays` (default 0, off; at most 36500)
+deletes archives and machine-log segments older than that many days, a segment's age
+counting from the end of its month and the current and previous months' segments
+always kept; a prune is final, so it stays an explicit opt-in. `--dry-run` prints the
+`would archive` / `would prune` lines and changes nothing. To restore an archive, run
+`crew gc` first so it is finished, move it back with `mv "$S/archive/<id>" "$S/crews/<id>"`,
+then, only if `crews/<id>/events.jsonl` does not exist, `gzip -dc
+"$S/crews/<id>/events.jsonl.gz" > "$S/crews/<id>/events.jsonl"` and remove the `.gz`
+and the `archived` stamp, since live readers do not read the compressed history
+(`crew gc --help` has the guarded command).
+
 Three design notes worth knowing. `reap` gates on **the PR having landed**, never
 on elapsed time — a worker sits in `done` for as long as review takes, and a
 time-based sweep would delete live work. A claude or pi worker that reported `done` (or

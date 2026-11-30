@@ -2,7 +2,9 @@
 package tmux
 
 import (
+	"bytes"
 	"context"
+	"errors"
 	"io"
 	"os/exec"
 	"strings"
@@ -41,6 +43,24 @@ func (Exec) run(ctx context.Context, stdin io.Reader, args []string) (string, er
 	cmd.WaitDelay = 2 * time.Second
 	out, err := cmd.Output()
 	return strings.TrimRight(string(out), "\n"), err
+}
+
+// NoServer reports whether err from Run means this host has no tmux windows:
+// tmux ran and found no server listening on the socket (none running, or a
+// socket that is missing or refuses connections). A missing tmux binary and
+// every other failure, such as a socket tmux may not open, are not "no server":
+// the caller cannot tell what windows exist.
+func NoServer(err error) bool {
+	var exit *exec.ExitError
+	if !errors.As(err, &exit) {
+		return false
+	}
+	if bytes.Contains(exit.Stderr, []byte("no server running")) {
+		return true
+	}
+	return bytes.Contains(exit.Stderr, []byte("error connecting to")) &&
+		(bytes.Contains(exit.Stderr, []byte("(No such file or directory)")) ||
+			bytes.Contains(exit.Stderr, []byte("(Connection refused)")))
 }
 
 // Output is c.Run for a read whose failure is no output, as `$(tmux … || true)`

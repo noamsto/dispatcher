@@ -31,6 +31,7 @@ import (
 	"github.com/noamsto/dispatcher/crew/internal/entry"
 	"github.com/noamsto/dispatcher/crew/internal/fleet"
 	"github.com/noamsto/dispatcher/crew/internal/followups"
+	"github.com/noamsto/dispatcher/crew/internal/gc"
 	"github.com/noamsto/dispatcher/crew/internal/gh"
 	"github.com/noamsto/dispatcher/crew/internal/git"
 	"github.com/noamsto/dispatcher/crew/internal/gitguard"
@@ -200,7 +201,7 @@ var subcommands = []string{
 	"id", "new", "engine-cmd", "occupants",
 	"where", "identity", "resolve-target", "crews", "register", "deregister", "init", "log", "sessions", "inbox",
 	"roster", "report", "retro", "rate", "fleet", "stack", "roster-render", "pi-agent-dir", "gh-rate-limit",
-	"adopt", "index", "await", "dash", "git-baseline", "merge",
+	"adopt", "index", "gc", "await", "dash", "git-baseline", "merge",
 	"git-guard", "help", "hold", "msg", "nudge", "queue", "policy",
 	"pr-watch", "reap", "reap-autosweep", "cleanup",
 	"relay", "reply", "role-watch", "stall-watch", "status", "stream", "watch",
@@ -218,7 +219,7 @@ var typedSubcommands = map[string]bool{
 	"status": true, "msg": true, "reply": true, "hold": true, "queue": true, "policy": true,
 	"nudge": true, "await": true, "watch": true, "relay": true, "stream": true,
 	"git-guard": true, "git-baseline": true, "reap": true, "reap-autosweep": true, "cleanup": true,
-	"adopt": true, "index": true, "merge": true, "pr-watch": true, "role-watch": true, "stall-watch": true, "help": true,
+	"adopt": true, "index": true, "gc": true, "merge": true, "pr-watch": true, "role-watch": true, "stall-watch": true, "help": true,
 	"remote-run": true, "remote-exec": true, "dispatch-row": true, "peer-sync": true, "peer-claims": true, "decide": true, "decisions": true, "spec-lint": true,
 	"followups": true, "class": true, "trial": true, "ci": true, "route": true, "overseer": true, "sup": true, "migrate": true, "completion": true,
 }
@@ -306,6 +307,7 @@ type root struct {
 
 	Adopt adoptCmd `cmd:"" name:"adopt" help:"Re-attach to a crew already on disk."`
 	Index indexCmd `cmd:"" name:"index" help:"The repo index of layout-2 crews."`
+	Gc    gcCmd    `cmd:"" name:"gc" help:"Archive ended layout-2 crews; prune old archives when asked."`
 
 	Merge mergeCmd `cmd:"" name:"merge" help:"Merge a PR only when head, base and ledger are green."`
 
@@ -657,6 +659,33 @@ func runIndexAdd(ctx context.Context, id string, paths bus.Paths, stderr io.Writ
 	return 0
 }
 
+// runGc is `crew gc`: one pass over the state root, sweeping each crew's
+// ratings into its own repo before the crew is archived.
+func runGc(ctx context.Context, dryRun bool, e env, stdout, stderr io.Writer) int {
+	state := bus.StateRoot(os.Getenv)
+	procs := e.proc
+	if procs == nil {
+		procs = proc.OS{}
+	}
+	return gc.Run(ctx, gc.Request{DryRun: dryRun}, stdout, stderr, gc.Options{
+		State:    state,
+		Now:      e.now,
+		Proc:     procs,
+		Tmux:     tmux.Exec{},
+		Settings: readGcSettings,
+		Sweep: func(ctx context.Context, repo string, rows []bus.Event) error {
+			// Without an origin the rows cannot fold to the slug the store keys them by.
+			workdir := filepath.Dir(repo)
+			if git.Output(ctx, git.Exec{}, "", "-C", workdir, "config", "--get", "remote.origin.url") == "" {
+				return fmt.Errorf("%s: no origin remote", workdir)
+			}
+			return rate.SweepEvents(bus.PathsFor(repo).WithState(state), rows, workdir, stderr, rate.Options{})
+		},
+		SlugOf: func(common string) string { return remote.CloneSlug(ctx, common) },
+		Getenv: os.Getenv,
+	})
+}
+
 // runIndexRebuild is `crew index rebuild`: every repo index under the state
 // root, regenerated from the crews' own logs.
 func runIndexRebuild(ctx context.Context, stderr io.Writer) int {
@@ -848,6 +877,12 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, e env) in
 		if parsed.cmd == "index rebuild" {
 			return runIndexRebuild(ctx, stderr)
 		}
+	case "gc":
+		// Machine-wide like index rebuild: it runs before Locate, outside any repo.
+		if parsed.refusal != nil {
+			return refuse(stderr, parsed.refusal)
+		}
+		return runGc(ctx, parsed.typed.Gc.DryRun, e, stdout, stderr)
 	case "sup":
 		// Crew resolution happens inside sup, so it runs before Locate.
 		if parsed.refusal != nil {
