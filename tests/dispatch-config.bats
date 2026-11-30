@@ -891,6 +891,37 @@ EOF
   done
 }
 
+@test "superAgent defaults to no Remote Control; the user layer overrides it" {
+  run --separate-stderr "$CONFIG"
+  [ "$status" -eq 0 ]
+  jq -e '.superAgent == {"remoteControl": false}' <<<"$output"
+
+  user_settings '{"superAgent":{"remoteControl":true,"homeHost":"houston","sessionName":"super phone"}}'
+  run --separate-stderr "$CONFIG"
+  [ "$status" -eq 0 ]
+  jq -e '.superAgent == {"remoteControl": true, "homeHost": "houston", "sessionName": "super phone"}' <<<"$output"
+}
+
+@test "a non-boolean superAgent.remoteControl, a homeHost that is not a bare host name, or a bad sessionName is refused" {
+  user_settings '{"superAgent":{"remoteControl":"yes"}}'
+  run --separate-stderr "$CONFIG"
+  [ "$status" -eq 1 ]
+  [[ "$stderr" == *"superAgent.remoteControl must be a boolean"* ]]
+  for bad in '"mac.local"' '"my host"'; do
+    user_settings "{\"superAgent\":{\"homeHost\":$bad}}"
+    run --separate-stderr "$CONFIG"
+    [ "$status" -eq 1 ]
+    [[ "$stderr" == *"superAgent.homeHost must be a host name"* ]]
+  done
+  long=$(printf 'x%.0s' {1..81})
+  for bad in '' "$long" 'a\nb'; do
+    user_settings "{\"superAgent\":{\"sessionName\":\"$bad\"}}"
+    run --separate-stderr "$CONFIG"
+    [ "$status" -eq 1 ]
+    [[ "$stderr" == *"superAgent.sessionName must be a non-empty string of at most 80 characters"* ]]
+  done
+}
+
 @test "rosterDiagram.autoOpen defaults to true" {
   run --separate-stderr "$CONFIG"
   [ "$status" -eq 0 ]

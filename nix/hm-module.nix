@@ -26,6 +26,9 @@ self: {
   overseerLocked = lib.filterAttrs (_: v: v != null) {
     inherit (cfg.overseer) autoRelaunch autoStart acceptTrust digestEvery root;
   };
+  superAgentLocked = lib.filterAttrs (_: v: v != null) {
+    inherit (cfg.superAgent) remoteControl homeHost sessionName;
+  };
   cleanupLocked = lib.filterAttrs (_: v: v != null) {
     inherit (cfg.cleanup) auto;
   };
@@ -42,6 +45,7 @@ self: {
     // lib.optionalAttrs (anthropicLocked != {}) {anthropic = anthropicLocked;}
     // lib.optionalAttrs (cleanupLocked != {}) {cleanup = cleanupLocked;}
     // lib.optionalAttrs (overseerLocked != {}) {overseer = overseerLocked;}
+    // lib.optionalAttrs (superAgentLocked != {}) {superAgent = superAgentLocked;}
     // lib.optionalAttrs (cfg.anthropicCredits != null) {
       anthropicCredits = {
         balance_usd = cfg.anthropicCredits.balanceUsd;
@@ -632,6 +636,44 @@ in {
           it lands as `overseer.root` in the locked settings layer. Unset
           (the default), the command falls back to the first
           `CREW_SWEEP_ROOTS` entry, then `$HOME`.
+        '';
+      };
+    };
+
+    superAgent = {
+      remoteControl = lib.mkOption {
+        type = lib.types.nullOr lib.types.bool;
+        default = null;
+        example = true;
+        description = ''
+          Whether the claude `dispatcher --super` launch passes
+          `--remote-control`, so the super agent is reachable from the
+          Claude apps. Set, it lands as `superAgent.remoteControl` in the
+          locked settings layer. Unset (the default, false from the base
+          defaults), the user settings file governs.
+        '';
+      };
+
+      homeHost = lib.mkOption {
+        type = lib.types.nullOr (lib.types.strMatching "[A-Za-z0-9][A-Za-z0-9-]*");
+        default = null;
+        example = "houston";
+        description = ''
+          The one host `dispatcher --super` runs on, as the short host
+          name. Set, it lands as `superAgent.homeHost` in the locked
+          settings layer. Unset (the default), the super agent may run on
+          any host and the user settings file governs.
+        '';
+      };
+
+      sessionName = lib.mkOption {
+        type = lib.types.nullOr lib.types.str;
+        default = null;
+        example = "super phone";
+        description = ''
+          The Remote Control session name of the super agent. Set, it lands
+          as `superAgent.sessionName` in the locked settings layer. Unset
+          (the default, `super · <host>`), the user settings file governs.
         '';
       };
     };

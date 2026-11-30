@@ -40,7 +40,7 @@ bash "$root/scripts/gen-model-map-doc.sh"
 # The claude and pi leads read renders of every worker protocol file; codex and
 # cursor read the sources. Claude and pi dispatchers launch from their own renders.
 # The tmp files sit inside the rev-hashed protocol dir, so every exit path removes them.
-trap 'rm -f "$protocols"/.WORKER_*.tmp "$protocols"/.DISPATCHER_*.tmp "$protocols"/.OVERSEER_*.tmp' EXIT
+trap 'rm -f "$protocols"/.WORKER_*.tmp "$protocols"/.DISPATCHER_*.tmp "$protocols"/.OVERSEER_*.tmp "$protocols"/.SUPER_*.tmp' EXIT
 worker_stems=()
 for f in "$protocols"/WORKER_*.md; do
   case "$f" in *.claude.md | *.pi.md) continue ;; esac
@@ -71,6 +71,12 @@ bash "$root/scripts/render-engine.sh" claude "$protocols/OVERSEER_PROTOCOL.md" >
 mv "$otmp_claude" "$protocols/OVERSEER_PROTOCOL.claude.md"
 bash "$root/scripts/render-engine.sh" pi "$protocols/OVERSEER_PROTOCOL.md" >"$otmp_pi" || exit 1
 mv "$otmp_pi" "$protocols/OVERSEER_PROTOCOL.pi.md"
+stmp_claude="$protocols/.SUPER_AGENT.claude.md.tmp"
+stmp_pi="$protocols/.SUPER_AGENT.pi.md.tmp"
+bash "$root/scripts/render-engine.sh" claude "$protocols/SUPER_AGENT.md" >"$stmp_claude" || exit 1
+mv "$stmp_claude" "$protocols/SUPER_AGENT.claude.md"
+bash "$root/scripts/render-engine.sh" pi "$protocols/SUPER_AGENT.md" >"$stmp_pi" || exit 1
+mv "$stmp_pi" "$protocols/SUPER_AGENT.pi.md"
 
 # The protocol revision marker (#184, #193) is no longer a committed file:
 # the content hash of adapters/core/protocols (sorted `name:sha256;` entries,

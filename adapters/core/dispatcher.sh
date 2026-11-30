@@ -69,6 +69,8 @@ spawn_repo=""
 agent_set=0
 # --overseer: the one-per-host fleet session, started from the repos root.
 overseer=0
+# --super: the super agent, one crew spanning repos, from the folder holding them.
+super=0
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -150,6 +152,10 @@ while [ $# -gt 0 ]; do
     overseer=1
     shift
     ;;
+  --super)
+    super=1
+    shift
+    ;;
   --repo)
     relaunch_repo="${2:-}"
     [ -n "$relaunch_repo" ] || {
@@ -165,6 +171,10 @@ while [ $# -gt 0 ]; do
   esac
 done
 
+if [ "$super" = 1 ] && { [ "$overseer" = 1 ] || [ -n "$spawn_repo$relaunch_id" ]; }; then
+  echo "dispatcher: --super takes no --overseer, --spawn or --relaunch — it is its own launch mode" >&2
+  exit 2
+fi
 if [ -n "$spawn_repo" ] && { [ "$agent_set$overseer" != 00 ] ||
   [ -n "$model$effort$autocompact$note_src$task$relaunch_id$relaunch_repo" ] || [ "$new_crew$fresh$no_note" != 000 ]; }; then
   echo "dispatcher: --spawn takes no other flags or task words — the new crew starts on the launcher's defaults; relay work to it afterwards as a request" >&2
@@ -178,6 +188,40 @@ if [ -n "$relaunch_id" ] && { [ "$agent_set" = 1 ] || [ -n "$model$effort$autoco
   [ "$new_crew$fresh$no_note" != 000 ]; }; then
   echo "dispatcher: --relaunch takes no other flags or task words — the crew's launch record decides the engine and its flags" >&2
   exit 2
+fi
+
+if [ "$super" = 1 ] && [ "$agent_set" = 1 ]; then
+  case "$agent" in
+  codex | cursor)
+    echo "dispatcher: --super is claude and pi only" >&2
+    exit 2
+    ;;
+  esac
+fi
+if { [ "$super" = 1 ] && [ -n "${CREW_OVERSEER:-}" ]; } || { [ "$overseer" = 1 ] && [ -n "${CREW_SUPER:-}" ]; } ||
+  { [ -n "${CREW_SUPER:-}" ] && [ -n "${CREW_OVERSEER:-}" ]; }; then
+  echo "dispatcher: a session is the super agent or the overseer, never both (CREW_SUPER, CREW_OVERSEER, --super, --overseer)" >&2
+  exit 2
+fi
+if [ "$super" = 1 ]; then
+  if git rev-parse --git-common-dir >/dev/null 2>&1; then
+    echo "dispatcher: --super runs from the folder that holds your repos, not inside one — cd there first" >&2
+    exit 2
+  fi
+  here=$(pwd -P)
+  home_p=$(cd -- "$HOME" && pwd -P)
+  if [ "$here" = "$home_p" ]; then
+    echo "dispatcher: --super refuses \$HOME as its launch folder — Claude Code never records trust for the home folder, so a --fresh relaunch there would stop on its trust dialog; cd to the folder that holds your repos" >&2
+    exit 2
+  fi
+  if [ "$here" = / ] || [[ $home_p == "$here"/* ]]; then
+    echo "dispatcher: --super refuses $here, an ancestor of \$HOME — pre-trusting it would trust every folder below it; cd to the folder that holds your repos" >&2
+    exit 2
+  fi
+else
+  # A plain dispatcher started from the super agent's shell is neither the super
+  # agent nor the owner of its Remote Control marker.
+  unset CREW_SUPER DISPATCHER_RC_MARKER
 fi
 
 if [ "$overseer" = 1 ]; then
@@ -431,8 +475,9 @@ if [ "$fresh" = 1 ] && [ -n "${DISPATCHER_LAUNCHER_PID:-}" ]; then
   exit 1
 fi
 
-# _relaunch_argv <agent> <model> <effort> <autocompact> — set relaunch_cmd to
-# the argv that restarts a crashed dispatcher crew in place.
+# _relaunch_argv <agent> <model> <effort> <autocompact> <super> — set
+# relaunch_cmd to the argv that restarts a crashed dispatcher crew in place;
+# <super> 1 keeps --super.
 _relaunch_argv() {
   # env -u CREW_OVERSEER: the relaunched dispatcher must not inherit the
   # overseer's identity.
@@ -443,6 +488,7 @@ _relaunch_argv() {
   relaunch_cmd+=(--agent "$1" --model "$2")
   [ -z "$3" ] || relaunch_cmd+=(--effort "$3")
   relaunch_cmd+=(--autocompact "$4")
+  [ "$5" = 0 ] || relaunch_cmd+=(--super)
   # codex and cursor have no --fresh, so the recovery steps ride as the task.
   case "$1" in
   codex | cursor)
@@ -569,6 +615,8 @@ if [ -n "$relaunch_id" ]; then
 
   record="$crew_dir/launch"
   rec_from="crew $CREW_ID's launch record"
+  rec_super_raw=false
+  rec_cwd=""
   # Only a missing record falls back: a present one that fails validation is
   # worker-written data gone wrong, and refuses as before.
   if [ ! -e "$record" ]; then
@@ -611,6 +659,8 @@ if [ -n "$relaunch_id" ]; then
     rec_model=$(_record_field model) || exit 1
     rec_effort=$(_record_field effort) || exit 1
     rec_autocompact=$(_record_field autocompact) || exit 1
+    rec_super_raw=$(jq -c '.super // false' "$record")
+    rec_cwd=$(jq -r '.cwd // "" | if type == "string" then . else "" end' "$record")
   fi
   _bad_record() { # field value
     local shown=${2:0:40}
@@ -638,6 +688,20 @@ if [ -n "$relaunch_id" ]; then
   esac
   [ "$rec_autocompact" = auto ] || [[ $rec_autocompact =~ ^[1-9][0-9]*$ ]] ||
     _bad_record autocompact "$rec_autocompact"
+  # cwd is only compared, never a cd target: the record is worker-writable.
+  rec_super=0
+  case "$rec_super_raw" in
+  false) ;;
+  true)
+    rec_super=1
+    [[ $rec_cwd == /* ]] || _bad_record cwd "$rec_cwd"
+    if [ "$(pwd -P)" != "$rec_cwd" ]; then
+      echo "dispatcher: --relaunch: crew $CREW_ID is the super agent launched from $rec_cwd — run --relaunch from there" >&2
+      exit 1
+    fi
+    ;;
+  *) _bad_record super "$rec_super_raw" ;;
+  esac
 
   # A relaunch that keeps dying must not loop. The marker is worker-writable
   # too, so a non-numeric or future one counts as recent: refusing is the safe
@@ -662,7 +726,7 @@ if [ -n "$relaunch_id" ]; then
   mv -f -- "$marker_tmp" "$marker"
   old_pid=$(cat -- "$crew_dir/pid" 2>/dev/null) || old_pid=""
 
-  _relaunch_argv "$rec_agent" "$rec_model" "$rec_effort" "$rec_autocompact"
+  _relaunch_argv "$rec_agent" "$rec_model" "$rec_effort" "$rec_autocompact" "$rec_super"
   _start_in_window --relaunch "$old_pid" "${relaunch_cmd[@]}"
   echo "dispatcher: relaunched crew $CREW_ID in pane $pane"
   exit 0
@@ -748,7 +812,7 @@ if [ -n "$spawn_repo" ]; then
   _resolve_crew_dir "$common" || exit 1
   spawning=1
   # The new dispatcher must not inherit the overseer's or a worker's identity.
-  _start_in_window --spawn "" env -u CREW_OVERSEER -u CREW_WORKER_ID -u CREW_ROLE_ID dispatcher
+  _start_in_window --spawn "" env -u CREW_OVERSEER -u CREW_SUPER -u CREW_WORKER_ID -u CREW_ROLE_ID dispatcher
   echo "dispatcher: spawned crew $CREW_ID in pane $pane"
   exit 0
 fi
@@ -772,6 +836,14 @@ if [ "$agent_set" = 0 ]; then
     case "$agent" in
     codex | cursor)
       echo "dispatcher: --overseer is claude and pi only" >&2
+      exit 2
+      ;;
+    esac
+  fi
+  if [ "$super" = 1 ]; then
+    case "$agent" in
+    codex | cursor)
+      echo "dispatcher: --super is claude and pi only" >&2
       exit 2
       ;;
     esac
@@ -802,6 +874,13 @@ elif [ ! -f "$protocol" ]; then
   echo "dispatcher: missing protocol file $protocol${DISPATCHER_PROTOCOL_DIR:+ (DISPATCHER_PROTOCOL_DIR=$DISPATCHER_PROTOCOL_DIR)}; regenerate with scripts/gen-adapters.sh or point DISPATCHER_PROTOCOL_DIR at a dir that has it" >&2
   exit 1
 fi
+if [ "$super" = 1 ]; then
+  super_protocol="$PROTOCOL_DIR/SUPER_AGENT.$agent.md"
+  if [ ! -f "$super_protocol" ]; then
+    echo "dispatcher: SUPER_AGENT protocol missing: $super_protocol${DISPATCHER_PROTOCOL_DIR:+ (DISPATCHER_PROTOCOL_DIR=$DISPATCHER_PROTOCOL_DIR)}" >&2
+    exit 1
+  fi
+fi
 
 # Crew layout: the env wins for one launch, else the settings key (default 2).
 # Go's register reads only CREW_LAYOUT, so it gets it exported; CREW_ENGINE is
@@ -809,6 +888,21 @@ fi
 crew_layout=${CREW_LAYOUT:-}
 [ -n "$crew_layout" ] || crew_layout="$(jq -r '.crewLayout // 2 | tostring' <<<"$settings")"
 export CREW_LAYOUT=$crew_layout
+
+if [ "$super" = 1 ]; then
+  if [ "$crew_layout" != 2 ]; then
+    echo "dispatcher: --super needs a layout-2 crew (the crew layout here is $crew_layout: unset CREW_LAYOUT or set crewLayout 2)" >&2
+    exit 2
+  fi
+  super_host=$(uname -n)
+  super_host=${super_host%%.*}
+  home_host=$(jq -r '.superAgent.homeHost // empty' <<<"$settings")
+  if [ -n "$home_host" ] && [ "$home_host" != "$super_host" ]; then
+    echo "dispatcher: superAgent.homeHost is $home_host, not this host ($super_host) — the one super agent runs on its home host; launch it there or change the setting" >&2
+    exit 1
+  fi
+  export CREW_SUPER="$super_host"
+fi
 
 # First launch is never gated, and never prompts (overseer launches are
 # unattended): one stderr line, then carry on.
@@ -1079,7 +1173,11 @@ fi
 # per-branch worker windows it spawns. Guarded on $TMUX — the dispatcher can be
 # launched outside a tmux pane.
 if [ "$overseer" = 0 ] && [ -n "${TMUX:-}" ]; then
-  tmux set-option -pu -t "$TMUX_PANE" @crew_role 2>/dev/null || true
+  if [ "$super" = 1 ]; then
+    tmux set-option -p -t "$TMUX_PANE" @crew_role super
+  else
+    tmux set-option -pu -t "$TMUX_PANE" @crew_role 2>/dev/null || true
+  fi
   tmux set-window-option -t "$TMUX_PANE" pane-border-style "bg=#{@thm_bg},fg=#{@thm_mauve}"
   tmux set-window-option -t "$TMUX_PANE" pane-active-border-style "bg=#{@thm_bg},fg=#{@thm_mauve},bold"
   tmux set-window-option -t "$TMUX_PANE" pane-border-format " #[bold]dispatcher#[nobold] "
@@ -1111,6 +1209,8 @@ if [ "$overseer" = 1 ]; then
   session_name="overseer · $overseer_host · $(date '+%m-%d %H:%M')"
 elif [ -n "$task" ]; then
   session_name=$(_task_session_name "$task")
+elif [ "$super" = 1 ]; then
+  session_name="super · $super_host · $(date '+%m-%d %H:%M')"
 else
   session_name="dispatcher · $repo · $(date '+%m-%d %H:%M')"
 fi
@@ -1156,12 +1256,47 @@ if [ "$registers" = 1 ]; then
   if _plain_crew_id; then
     _resolve_crew_dir "${common_dir:-}" || exit 1
   fi
+  if [ "$super" = 1 ]; then
+    if [ -z "${crew_dir:-}" ]; then
+      # Registered already: leave the crew closed, not crashed.
+      crew deregister || true
+      echo "dispatcher: --super could not resolve crew $CREW_ID's dir" >&2
+      exit 1
+    fi
+    mkdir -p -- "$crew_dir"
+    rc_marker="$crew_dir/remote-control.on"
+    if [ "$agent" = claude ]; then
+      export DISPATCHER_RC_MARKER="$rc_marker"
+    else
+      unset DISPATCHER_RC_MARKER
+    fi
+    rc_setting=$(jq -r '.superAgent.remoteControl == true' <<<"$settings")
+    if [ "$fresh" = 0 ]; then
+      if [ "$agent" = claude ] && [ "$rc_setting" = true ]; then
+        # A fresh file moved into place replaces a planted symlink rather than
+        # writing through it.
+        rc_tmp=$(mktemp "$crew_dir/.rc.XXXXXX")
+        mv -f -- "$rc_tmp" "$rc_marker"
+      else
+        rm -f -- "$rc_marker"
+      fi
+    fi
+    if [ "$agent" = pi ] && [ "$rc_setting" = true ]; then
+      echo "dispatcher: superAgent.remoteControl is claude only — pi has no Remote Control" >&2
+    fi
+    rc_name=$(jq -r '.superAgent.sessionName // empty' <<<"$settings")
+    [ -n "$rc_name" ] || rc_name="super · $super_host"
+  fi
   if [ "$registered" = 1 ] && _plain_crew_id; then
     mkdir -p -- "$crew_dir"
     record_tmp=$(mktemp "$crew_dir/.launch.XXXXXX")
+    super_json=false
+    [ "$super" = 0 ] || super_json=true
     jq -n --arg agent "$agent" --arg model "${model:-$(orch_default model)}" \
       --arg effort "${effort:-$(orch_default effort)}" --arg autocompact "${ac:-auto}" \
-      '{agent: $agent, model: $model, effort: $effort, autocompact: $autocompact}' >"$record_tmp"
+      --argjson super "$super_json" --arg cwd "$(pwd -P)" \
+      '{agent: $agent, model: $model, effort: $effort, autocompact: $autocompact}
+        + (if $super then {super: true, cwd: $cwd} else {} end)' >"$record_tmp"
     mv -f -- "$record_tmp" "$crew_dir/launch"
   fi
 
@@ -1337,10 +1472,14 @@ _handoff_prompt() {
 # but a signal kill, where remux_keep leaves the stamp for the restore. The
 # same trap closes the dash even then: the dispatcher is gone either way, and a
 # --fresh handoff stays in the relaunch loop, so it never fires the trap.
+# The super agent's combined system prompt lives in a private dir of its own,
+# removed by the same EXIT trap (or its own, outside that block).
+super_tmp=""
+[ "$super" = 0 ] || super_tmp=$(mktemp -d)
 if [ -n "${TMUX:-}" ] && [ -n "${TMUX_PANE:-}" ] && [ "$overseer" = 0 ]; then
   remux_cmd=''
   if [ "$registered" = 1 ] && _plain_crew_id; then
-    _relaunch_argv "$agent" "${model:-$(orch_default model)}" "${effort:-$(orch_default effort)}" "${ac:-auto}"
+    _relaunch_argv "$agent" "${model:-$(orch_default model)}" "${effort:-$(orch_default effort)}" "${ac:-auto}" "$super"
     if remux_command remux_cmd "$PWD" "$CREW_ID" "${relaunch_cmd[@]}"; then
       remux_stamp "$TMUX_PANE" "$remux_cmd"
     else
@@ -1349,7 +1488,11 @@ if [ -n "${TMUX:-}" ] && [ -n "${TMUX_PANE:-}" ] && [ "$overseer" = 0 ]; then
   else
     remux_pin_clear "$TMUX_PANE"
   fi
-  trap '[ -n "${remux_keep:-}" ] || remux_clear "$TMUX_PANE"; _close_crew_dash_children "$TMUX_PANE"' EXIT
+  trap '[ -z "${super_tmp:-}" ] || rm -rf -- "$super_tmp"
+    [ "$super" = 0 ] || tmux set-option -pu -t "$TMUX_PANE" @crew_role 2>/dev/null || true
+    [ -n "${remux_keep:-}" ] || remux_clear "$TMUX_PANE"; _close_crew_dash_children "$TMUX_PANE"' EXIT
+elif [ "$super" = 1 ]; then
+  trap '[ -z "${super_tmp:-}" ] || rm -rf -- "$super_tmp"' EXIT
 fi
 
 # A side dash replaces the roster diagram beside the dispatcher pane from the
@@ -1370,8 +1513,23 @@ fi
 while :; do
   rc=0
   first_prompt=${handoff_prompt:-$task}
-  if [ -n "$handoff_prompt" ]; then
+  if [ -n "$handoff_prompt" ] && [ "$super" = 1 ]; then
+    session_name="super · $super_host · $(date '+%m-%d %H:%M') · handoff"
+  elif [ -n "$handoff_prompt" ]; then
     session_name="dispatcher · $repo · $(date '+%m-%d %H:%M') · handoff"
+  fi
+  launch_protocol=$protocol
+  if [ "$super" = 1 ]; then
+    # Rebuilt from the store renders before every engine start, so a copy changed
+    # during a session never becomes the next session's system prompt.
+    launch_protocol="$super_tmp/super-protocol.$agent.md"
+    protocol_tmp=$(mktemp "$super_tmp/.protocol.XXXXXX")
+    {
+      cat -- "$protocol"
+      echo
+      cat -- "$super_protocol"
+    } >"$protocol_tmp"
+    mv -f -- "$protocol_tmp" "$launch_protocol"
   fi
   case "$agent" in
   claude)
@@ -1379,7 +1537,7 @@ while :; do
     # unpinned dispatcher judges tier+engine+model on whatever the last cheap
     # session was toggled to. high, not xhigh — same reason codex holds at high
     # below: blocked workers wait on a bounded ~2h in-band window.
-    set -- --name "$session_name" --append-system-prompt-file "$protocol" \
+    set -- --name "$session_name" --append-system-prompt-file "$launch_protocol" \
       --model "${model:-$(orch_default model)}" --effort "${effort:-$(orch_default effort)}"
     [ -n "$ac" ] && [ "$ac" != auto ] && set -- "$@" --autocompact "$ac"
     # Claude in Chrome drives the owner's authenticated browser, so it is opt-in:
@@ -1436,9 +1594,14 @@ while :; do
     plugin_layer=""
     eval "plugin_layer=$(claude_worker_plugin_settings "$settings" "$chrome")"
     set -- "$@" --settings "$plugin_layer"
+    # Only a regular file counts: a symlink planted in the worker-writable crew
+    # dir must not switch Remote Control on.
+    if [ "$super" = 1 ] && [ -f "$rc_marker" ] && [ ! -L "$rc_marker" ]; then
+      set -- "$@" --remote-control "$rc_name"
+    fi
     # An unstamped checkout stops the session on Claude Code's workspace-trust
     # dialog; both spellings of the cwd are stamped since the store keys by one.
-    if [ "$overseer" = 0 ] && git rev-parse --git-common-dir >/dev/null 2>&1; then
+    if [ "$super" = 1 ] || { [ "$overseer" = 0 ] && git rev-parse --git-common-dir >/dev/null 2>&1; }; then
       trust_dirs=("$(pwd -P)")
       [ "$PWD" = "${trust_dirs[0]}" ] || trust_dirs+=("$PWD")
       _claude_pretrust "${trust_dirs[@]}" ||
@@ -1497,7 +1660,7 @@ while :; do
       --model "${model:-$(orch_default model)}" \
       --thinking "${effort:-$(orch_default effort)}" \
       --no-approve \
-      --append-system-prompt "$protocol"
+      --append-system-prompt "$launch_protocol"
     # --no-approve drops project-local resources; a raw-script run leaves
     # @skillsDir@ unsubstituted, so guard on the directory.
     if [ -d "$SKILLS_DIR" ]; then
@@ -1537,7 +1700,9 @@ done
 # 130 is excluded because it is also a Ctrl-C quit's exit status.
 if [ "$registers" = 1 ]; then
   if [ "$rc" -ge 128 ] && [ "$rc" != 130 ]; then
-    echo "dispatcher: the engine died by a signal (exit $rc); crew $CREW_ID stays registered and reads dead — 'dispatcher --relaunch $CREW_ID' restarts it" >&2
+    relaunch_hint="dispatcher --relaunch $CREW_ID"
+    [ "$super" = 0 ] || relaunch_hint="cd $PWD && $relaunch_hint"
+    echo "dispatcher: the engine died by a signal (exit $rc); crew $CREW_ID stays registered and reads dead — '$relaunch_hint' restarts it" >&2
     remux_keep=1
     exit "$rc"
   fi

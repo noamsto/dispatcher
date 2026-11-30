@@ -694,6 +694,18 @@ EOF
   [[ "$output" == $'claude\npi' ]]
 }
 
+@test "dispatch refuses when CREW_SUPER and CREW_OVERSEER are both set, but CREW_SUPER alone answers --engines" {
+  CREW_SUPER=h CREW_OVERSEER=h run run_dispatch standard sonnet --effort medium --crew-id c1 "t"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"never both"* ]]
+  CREW_SUPER=h CREW_OVERSEER=h run run_dispatch --engines
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"never both"* ]]
+  CREW_SUPER=h DISPATCH_ENGINES="claude pi" run run_dispatch --engines
+  [ "$status" -eq 0 ]
+  [[ "$output" == $'claude\npi' ]]
+}
+
 @test "--engines omits an engine whose CLI is missing" {
   rm "$STUB_DIR/codex"
   PATH="$(path_without_real codex)" DISPATCH_ENGINES="claude codex pi" run run_dispatch --engines

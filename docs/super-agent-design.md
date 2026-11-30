@@ -7,16 +7,11 @@ front end attach to the same core, what it keeps across a restart, how its conte
 repos and hosts, what differs on claude and pi, and how it lands against the headless worker phases. Issue: #1949. The
 owner direction is recorded at `.github:ecosystem/ownership-map.md:1289@14181691` and decided in Q11 at `:1364`.
 
-**Status.** Proposal, not implemented. This document changes nothing outside `docs/`. Every command, flag,
-file, setting and identity it names that does not exist at the pin is a proposal. Proposals: the launcher mode
-`dispatcher --super`, its env marker `CREW_SUPER=<host>` and pane stamp `@crew_role super`; the protocol add-on
-`adapters/core/protocols/SUPER_AGENT.md` with its `SUPER_AGENT.claude.md` and `SUPER_AGENT.pi.md` variants,
-appended after the dispatcher protocol; the settings block `superAgent` with its keys `remoteControl`,
-`homeHost` and `sessionName`; the launcher passing `--remote-control "<sessionName>"` to claude on the first
-launch when `superAgent.remoteControl` is on, and on every `--fresh` relaunch while the Remote Control marker
-`remote-control.on` in the crew dir is set; the super agent's dispatch default of no `--grid`/`--roles` and
-`--no-grid` on deep tasks; the super agent arming `crew fleet stream --overseer --follow` as a second lane; the
-refusal of `$HOME` as the `--super` launch cwd; the Go sender rule that lets a `dispatcher:<crew>` session marked
+**Status.** SA1 is implemented: the launcher mode `dispatcher --super` with `CREW_SUPER` and the `@crew_role super`
+stamp, the `superAgent` settings, the `--remote-control` passing and its marker, the refusal of `CREW_SUPER` together
+with `CREW_OVERSEER` at launch and in `dispatch`, and the `SUPER_AGENT` protocol add-on. The rest remains a proposal; the owner accepted every section-11 recommendation on 2026-11-30. This document
+changes nothing outside `docs/`. Every command, flag, file, setting and identity it names that did not exist at the
+pin was a proposal; the SA1 items now exist. Proposals: the Go sender rule that lets a `dispatcher:<crew>` session marked
 `CREW_SUPER=<this host>` pass the federation gate of `crew fleet status` and the `crew fleet prio` gate, with its
 trust-table rows; the convenience flag `crew merge --repo <path>`; the durable standing notes file `standing-notes.md`
 in the crew's store and its verbs `crew notes set <file>` and `crew notes show`; the down notifier, a user timer
@@ -25,8 +20,7 @@ background and wakes the session; loading the existing `adapters/pi/extensions/s
 launch; the host process `crew super host` with its control socket `$XDG_RUNTIME_DIR/crew/super/<crew>.sock`
 and verbs `status`, `send`, `interrupt` and `stop`, with its fail-closed peer check on `send`; the launcher
 flag `dispatcher --super --host-process` that selects that host process; the `crew-lane` message `customType`
-the pi extension sends; the refusal of `CREW_SUPER` together with `CREW_OVERSEER`, at launch and in `dispatch`;
-the SA6 default flip that makes `--super` the documented default entry; the verification gates `SV1`-`SV6`; and
+the pi extension sends; the SA6 default flip that makes `--super` the documented default entry; the verification gates `SV1`-`SV6`; and
 the phases `SA1`-`SA8`. The phase table also relies on headless proposals that this document does not introduce:
 `crew sup show`, `crew sup respond` and the P1 control surface.
 
@@ -590,6 +584,8 @@ Verification gates:
 | SV6  | whether Remote Control works with a host-process (stream-json) session                                                                                                                                           | SA8   |
 
 ## 11. Open decisions for the owner
+
+**Decided 2026-11-30:** the owner accepted all twelve recommendations below as written.
 
 1. **Topology.** Options: A front both, B absorb the overseer, C absorb the dispatchers. Recommendation: C. Why: one
    session that can act, one model session instead of two layers, and approvals in the one place the owner talks

@@ -2701,7 +2701,7 @@ _spawn_refuses() { # message [repo]
   grep -qx 'crews --home' "$STUB_LOG"
   _want_new_window_argv "$SPAWN_REPO"
   printf '%s\n' respawn-pane -k -t %9 -c "$SPAWN_REPO" -e CREW_ID=c-new -- \
-    env -u CREW_OVERSEER -u CREW_WORKER_ID -u CREW_ROLE_ID dispatcher \
+    env -u CREW_OVERSEER -u CREW_SUPER -u CREW_WORKER_ID -u CREW_ROLE_ID dispatcher \
     >"$BATS_TEST_TMPDIR/want.argv"
   diff "$BATS_TEST_TMPDIR/want.argv" "$STUB_DIR/respawn-pane.argv"
   [ -z "$(cat "$STUB_DIR/dispatcher.argv")" ]
@@ -3600,4 +3600,326 @@ EOF
   [ "$status" -eq 0 ]
   mapfile -t got <"$STUB_DIR/respawn-pane.argv"
   [ "${got[*]:9}" = "env -u CREW_OVERSEER dispatcher --fresh --no-note --agent pi --model openrouter/deepseek/deepseek-v4.1-flash --effort high --autocompact auto" ]
+}
+
+# ---- super: dispatcher --super ----
+
+# _super_engine <bin> [first-launch body] — an engine stub that keeps each
+# launch's argv (argv.N), the identity env it saw (env.N) and a copy of the
+# system prompt file it was handed (protocol.N, protocol-path.N), because the
+# launcher deletes the combined file at exit. Only the first launch runs the body.
+_super_engine() {
+  {
+    cat <<'EOF'
+#!/usr/bin/env bash
+n=$(($(cat "$STUB_DIR/launches" 2>/dev/null || echo 0) + 1))
+echo "$n" >"$STUB_DIR/launches"
+echo ENGINE >>"$STUB_LOG"
+printf 'ARG %s\n' "$@" >"$STUB_DIR/argv.$n"
+printf 'CREW_SUPER=%s CREW_OVERSEER=%s RC=%s\n' "${CREW_SUPER-UNSET}" "${CREW_OVERSEER-UNSET}" "${DISPATCHER_RC_MARKER-UNSET}" >"$STUB_DIR/env.$n"
+prev=""
+for a in "$@"; do
+  case $prev in
+  --append-system-prompt-file | --append-system-prompt)
+    printf '%s' "$a" >"$STUB_DIR/protocol-path.$n"
+    cp -- "$a" "$STUB_DIR/protocol.$n"
+    ;;
+  esac
+  prev=$a
+done
+[ "$n" = 1 ] || exit 0
+EOF
+    printf '%s\n' "${2:-}"
+  } >"$STUB_DIR/$1"
+  chmod +x "$STUB_DIR/$1"
+}
+
+# _super_setup — a folder outside any repo to launch from, the shipped
+# SUPER_AGENT renders next to the dispatcher fixtures, the real crew behind a
+# logging stub (a layout-2 launch outside a repo needs `crew where --dir`), and
+# a claude engine stub. The handoff exports are for the relaunch-loop cases.
+_super_setup() {
+  _real_crew_logged
+  export GIT_CEILING_DIRECTORIES="$BATS_TEST_TMPDIR"
+  SUPER_ROOT="$BATS_TEST_TMPDIR/repos"
+  mkdir -p "$SUPER_ROOT"
+  cd "$SUPER_ROOT"
+  unset CREW_SWEEP_ROOTS CREW_OVERSEER CREW_SUPER DISPATCHER_RC_MARKER
+  SUPER_HOST=$(uname -n)
+  SUPER_HOST=${SUPER_HOST%%.*}
+  SUPER_RENDERS="$BATS_TEST_DIRNAME/../adapters/core/protocols"
+  cp "$SUPER_RENDERS/SUPER_AGENT.claude.md" "$SUPER_RENDERS/SUPER_AGENT.pi.md" "$DISPATCHER_PROTOCOL_DIR/"
+  umask 077
+  export LAUNCHER HANDOFF_NOTE_SRC="$BATS_TEST_TMPDIR/note.md"
+  _super_engine claude
+}
+
+_super_settings() { printf '%s\n' "$1" >"$XDG_CONFIG_HOME/dispatcher/settings.json"; }
+
+# _super_assert_protocol <engine> <file> — the file is the dispatcher render,
+# one blank line, then the add-on render.
+_super_assert_protocol() {
+  {
+    cat "$DISPATCHER_PROTOCOL_DIR/DISPATCHER_PROTOCOL.$1.md"
+    echo
+    cat "$SUPER_RENDERS/SUPER_AGENT.$1.md"
+  } >"$BATS_TEST_TMPDIR/want-protocol"
+  cmp "$BATS_TEST_TMPDIR/want-protocol" "$2"
+}
+
+_super_arg_after() { sed -n "/^ARG $2\$/{n;s/^ARG //;p;}" "$STUB_DIR/argv.$1"; }
+
+_super_has_arg() { grep -qxF -- "ARG $2" "$STUB_DIR/argv.$1"; }
+
+_super_marker() { echo "$XDG_STATE_HOME/crew/crews/$1/remote-control.on"; }
+
+# _super_refuse_in <dir> <status> <message> args... — a refusal from <dir> that
+# launches and registers nothing.
+_super_refuse_in() {
+  local dir=$1
+  shift
+  cd "$dir"
+  _fresh_refusal_row "$@"
+}
+
+# _super_env_row <VAR=val ...> <message> args... — a refusal (exit 2) with
+# those vars exported.
+_super_env_row() {
+  local vars=$1 msg=$2
+  shift 2
+  # shellcheck disable=SC2163
+  export $vars
+  _fresh_refusal_row 2 "$msg" "$@"
+}
+
+@test "super: refuses \$HOME, and a folder that is an ancestor of it" {
+  _super_setup
+  begin_rows
+  keep_row home _super_refuse_in "$HOME" 2 "never records trust" --super
+  keep_row parent _super_refuse_in "$(dirname "$HOME")" 2 "an ancestor of \$HOME" --super
+  keep_row root _super_refuse_in / 2 "an ancestor of \$HOME" --super
+  finish_rows 3
+  [ ! -e "$HOME/.claude.json" ]
+}
+
+@test "super: refuses inside a git repo" {
+  _super_setup
+  cd "$TEST_REPO"
+  run run_launcher --super
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"not inside one"* ]]
+  [ ! -s "$STUB_LOG" ]
+}
+
+@test "super: refuses --overseer, --spawn, --relaunch, codex and cursor" {
+  _super_setup
+  begin_rows
+  keep_row overseer _fresh_refusal_row 2 "--super takes no --overseer, --spawn or --relaunch" --super --overseer
+  keep_row spawn _fresh_refusal_row 2 "--super takes no --overseer, --spawn or --relaunch" --super --spawn "$TEST_REPO"
+  keep_row relaunch _fresh_refusal_row 2 "--super takes no --overseer, --spawn or --relaunch" --super --relaunch c1
+  keep_row codex _fresh_refusal_row 2 "--super is claude and pi only" --super --agent codex
+  keep_row cursor _fresh_refusal_row 2 "--super is claude and pi only" --super --agent cursor
+  finish_rows 5
+  _super_settings '{"dispatcherAgent":"codex"}'
+  _fresh_refusal_row 2 "--super is claude and pi only" --super
+}
+
+@test "super: a session is the super agent or the overseer, never both, and nothing registers" {
+  _super_setup
+  begin_rows
+  keep_row super-env-overseer _super_env_row CREW_OVERSEER=h "never both" --super
+  keep_row overseer-env-super _super_env_row CREW_SUPER=h "never both" --overseer
+  keep_row both-env _super_env_row "CREW_SUPER=h CREW_OVERSEER=h" "never both"
+  finish_rows 3
+}
+
+@test "super: refuses a layout other than 2" {
+  _super_setup
+  CREW_LAYOUT=1 CREW_ID=c1 run run_launcher --super
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"--super needs a layout-2 crew (the crew layout here is 1"* ]]
+  if grep -q '^register ' "$STUB_LOG"; then return 1; fi
+}
+
+@test "super: superAgent.homeHost names the one host it runs on" {
+  _super_setup
+  _super_settings '{"superAgent":{"homeHost":"elsewhere"}}'
+  CREW_ID=c1 run run_launcher --super
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"superAgent.homeHost is elsewhere, not this host ($SUPER_HOST)"* ]]
+  if grep -q '^register ' "$STUB_LOG"; then return 1; fi
+  _super_settings "{\"superAgent\":{\"homeHost\":\"$SUPER_HOST\"}}"
+  CREW_ID=c1 run run_launcher --super
+  [ "$status" -eq 0 ]
+  [ "$(_launches)" = 1 ]
+}
+
+@test "super: a claude launch outside a repo registers, trusts the folder and appends the add-on to the system prompt" {
+  _super_setup
+  CREW_ID=c1 run --separate-stderr run_launcher --super
+  [ "$status" -eq 0 ]
+  [ "$(_launches)" = 1 ]
+  grep -q '^register ' "$STUB_LOG"
+  [ "$(cat "$STUB_DIR/env.1")" = "CREW_SUPER=$SUPER_HOST CREW_OVERSEER=UNSET RC=$(_super_marker c1)" ]
+  path=$(cat "$STUB_DIR/protocol-path.1")
+  [ -n "$path" ]
+  [[ "$path" != "$XDG_STATE_HOME"/* ]]
+  [ ! -e "$path" ]
+  _super_assert_protocol claude "$STUB_DIR/protocol.1"
+  grep -q -- "^ARG super · $SUPER_HOST · [0-9][0-9]-" "$STUB_DIR/argv.1"
+  jq -e --arg p "$(pwd -P)" '.projects[$p].hasTrustDialogAccepted == true' "$HOME/.claude.json"
+}
+
+@test "super: under tmux it stamps the pane super and clears the stamp on exit" {
+  _super_setup
+  TMUX=/tmp/fake,1,0 TMUX_PANE=%4 CREW_ID=c1 run --separate-stderr run_launcher --super
+  [ "$status" -eq 0 ]
+  set_line=$(grep -nx 'set-option -p -t %4 @crew_role super' "$STUB_LOG" | cut -d: -f1)
+  engine=$(grep -nx ENGINE "$STUB_LOG" | cut -d: -f1)
+  clear_line=$(grep -nx 'set-option -pu -t %4 @crew_role' "$STUB_LOG" | tail -1 | cut -d: -f1)
+  [ "$set_line" -lt "$engine" ] && [ "$engine" -lt "$clear_line" ]
+}
+
+@test "super: a pi launch appends the combined prompt, has no Remote Control and says so" {
+  _super_setup
+  _super_engine pi
+  _super_settings '{"superAgent":{"remoteControl":true}}'
+  CREW_ID=c1 run --separate-stderr run_launcher --super --agent pi
+  [ "$status" -eq 0 ]
+  [[ "$stderr" == *"superAgent.remoteControl is claude only — pi has no Remote Control"* ]]
+  [ "$(cat "$STUB_DIR/env.1")" = "CREW_SUPER=$SUPER_HOST CREW_OVERSEER=UNSET RC=UNSET" ]
+  _super_assert_protocol pi "$STUB_DIR/protocol.1"
+  _super_has_arg 1 --append-system-prompt
+  if _super_has_arg 1 --remote-control; then return 1; fi
+  [ ! -e "$(_super_marker c1)" ]
+}
+
+@test "super: a missing SUPER_AGENT render refuses before anything registers" {
+  _super_setup
+  rm "$DISPATCHER_PROTOCOL_DIR/SUPER_AGENT.claude.md"
+  CREW_ID=c1 run run_launcher --super
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"SUPER_AGENT protocol missing: $DISPATCHER_PROTOCOL_DIR/SUPER_AGENT.claude.md"* ]]
+  [ ! -s "$STUB_LOG" ]
+}
+
+@test "super: superAgent.remoteControl passes --remote-control with the session name and writes the marker" {
+  _super_setup
+  _super_settings '{"superAgent":{"remoteControl":true,"sessionName":"my phone"}}'
+  CREW_ID=c1 run --separate-stderr run_launcher --super
+  [ "$status" -eq 0 ]
+  [ "$(_super_arg_after 1 --remote-control)" = "my phone" ]
+  [ -f "$(_super_marker c1)" ] && [ ! -L "$(_super_marker c1)" ]
+  [ "$(cat "$STUB_DIR/env.1")" = "CREW_SUPER=$SUPER_HOST CREW_OVERSEER=UNSET RC=$(_super_marker c1)" ]
+  rm "$STUB_DIR/launches"
+  _super_settings '{"superAgent":{"remoteControl":true}}'
+  CREW_ID=c2 run --separate-stderr run_launcher --super
+  [ "$status" -eq 0 ]
+  [ "$(_super_arg_after 1 --remote-control)" = "super · $SUPER_HOST" ]
+}
+
+@test "super: a --fresh relaunch re-passes --remote-control while the marker the session made exists" {
+  _super_setup
+  _super_engine claude 'touch -- "$DISPATCHER_RC_MARKER"
+'"$_handoff_body"
+  CREW_ID=c-sa run --separate-stderr run_launcher --super
+  [ "$status" -eq 0 ]
+  [ "$(_launches)" = 2 ]
+  if _super_has_arg 1 --remote-control; then return 1; fi
+  [ "$(_super_arg_after 2 --remote-control)" = "super · $SUPER_HOST" ]
+  [ -f "$(_super_marker c-sa)" ]
+}
+
+@test "super: a --fresh relaunch without a marker passes no --remote-control" {
+  _super_setup
+  _super_engine claude "$_handoff_body"
+  CREW_ID=c-sa run --separate-stderr run_launcher --super
+  [ "$status" -eq 0 ]
+  [ "$(_launches)" = 2 ]
+  if _super_has_arg 1 --remote-control; then return 1; fi
+  if _super_has_arg 2 --remote-control; then return 1; fi
+}
+
+@test "super: a stale marker is removed by a non-fresh launch with the setting off" {
+  _super_setup
+  _super_settings '{"superAgent":{"remoteControl":true}}'
+  CREW_ID=c-sa run --separate-stderr run_launcher --super
+  [ "$status" -eq 0 ]
+  [ -f "$(_super_marker c-sa)" ]
+  rm "$STUB_DIR/launches"
+  _super_settings '{}'
+  CREW_ID=c-sa run --separate-stderr run_launcher --super
+  [ "$status" -eq 0 ]
+  [ ! -e "$(_super_marker c-sa)" ]
+  if _super_has_arg 1 --remote-control; then return 1; fi
+}
+
+@test "super: a symlink at the marker path does not turn Remote Control on" {
+  _super_setup
+  printf 'x\n' >"$BATS_TEST_TMPDIR/real-file"
+  _super_engine claude 'rm -f -- "$DISPATCHER_RC_MARKER"
+ln -s "$BATS_TEST_TMPDIR/real-file" "$DISPATCHER_RC_MARKER"
+'"$_handoff_body"
+  CREW_ID=c-sa run --separate-stderr run_launcher --super
+  [ "$status" -eq 0 ]
+  [ "$(_launches)" = 2 ]
+  [ -L "$(_super_marker c-sa)" ]
+  if _super_has_arg 2 --remote-control; then return 1; fi
+}
+
+@test "super: every relaunch rebuilds the combined system prompt from the store renders" {
+  _super_setup
+  _super_engine claude 'printf junk >"$(cat "$STUB_DIR/protocol-path.1")"
+'"$_handoff_body"
+  CREW_ID=c-sa run --separate-stderr run_launcher --super
+  [ "$status" -eq 0 ]
+  [ "$(_launches)" = 2 ]
+  _super_assert_protocol claude "$STUB_DIR/protocol.2"
+  [ ! -e "$(cat "$STUB_DIR/protocol-path.2")" ]
+}
+
+@test "super: the launch record carries super and cwd, a plain record neither" {
+  _super_setup
+  _launch_record_l2_stub claude
+  CREW_ID=c-sa run_launcher --super
+  [ "$(jq -r '.super' "$STUB_DIR/launch.json")" = true ]
+  [ "$(jq -r '.cwd' "$STUB_DIR/launch.json")" = "$(pwd -P)" ]
+  rm "$STUB_DIR/launch.json"
+  cd "$TEST_REPO"
+  CREW_ID=c-pl run_launcher
+  jq -e '(has("super") or has("cwd")) | not' "$STUB_DIR/launch.json"
+}
+
+@test "super: the remux pin under tmux relaunches with --super" {
+  _super_setup
+  _remux_launch claude --super
+  [ "$status" -eq 0 ]
+  [[ "$(_remux_set_lines)" == *"'--autocompact' '300000' '--super'" ]]
+}
+
+@test "super: --relaunch from another folder than the recorded one refuses, naming it" {
+  _relaunch_setup
+  begin_rows
+  keep_row other-folder _bad_record_row '{"agent":"claude","model":"opus","effort":"high","autocompact":"auto","super":true,"cwd":"/nonexistent/repos"}' "launched from /nonexistent/repos — run --relaunch from there"
+  keep_row relative-cwd _bad_record_row '{"agent":"claude","model":"opus","effort":"high","autocompact":"auto","super":true,"cwd":"repos"}' "launch record cwd"
+  keep_row no-cwd _bad_record_row '{"agent":"claude","model":"opus","effort":"high","autocompact":"auto","super":true}' "launch record cwd"
+  keep_row non-boolean _bad_record_row '{"agent":"claude","model":"opus","effort":"high","autocompact":"auto","super":"yes"}' "launch record super"
+  finish_rows 4
+}
+
+@test "super: --relaunch from the recorded folder restarts the super agent with --super" {
+  _relaunch_l2_setup outside
+  printf '{"agent":"claude","model":"opus","effort":"high","autocompact":"auto","super":true,"cwd":"%s"}\n' "$(pwd -P)" >"$C2/launch"
+  run run_launcher --relaunch c2
+  [ "$status" -eq 0 ]
+  live_pid=$(cat "$STUB_DIR/dispatcher.pid")
+  [ "$(tail -n 1 "$STUB_DIR/respawn-pane.argv")" = --super ]
+}
+
+@test "super: a plain launch drops an inherited CREW_SUPER and DISPATCHER_RC_MARKER" {
+  _super_setup
+  cd "$TEST_REPO"
+  CREW_SUPER=h DISPATCHER_RC_MARKER=/tmp/not-mine CREW_ID=c1 run run_launcher
+  [ "$status" -eq 0 ]
+  [ "$(cat "$STUB_DIR/env.1")" = "CREW_SUPER=UNSET CREW_OVERSEER=UNSET RC=UNSET" ]
 }
