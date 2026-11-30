@@ -645,9 +645,10 @@ type supVerbCmd struct {
 }
 
 type supPauseCmd struct {
-	Crew     string `name:"crew"`
-	Takeover bool   `name:"takeover" help:"Free the session for a take-over; prints the token that resume --after-takeover needs."`
-	Worker   string `arg:"" optional:"" name:"worker"`
+	Crew          string `name:"crew"`
+	Takeover      bool   `name:"takeover" help:"Free the session for a take-over; prints the token that resume --after-takeover needs."`
+	AfterTakeover string `name:"after-takeover" help:"Close a take-over whose TUI never took the session, leaving the worker paused."`
+	Worker        string `arg:"" optional:"" name:"worker"`
 }
 
 type supResumeCmd struct {

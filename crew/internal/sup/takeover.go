@@ -46,39 +46,63 @@ type TakeoverOptions struct {
 }
 
 var (
-	takeoverModel  = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._/:@\[\]-]{0,127}$`)
-	takeoverEffort = regexp.MustCompile(`^[a-z]{1,16}$`)
-	takeoverToken  = regexp.MustCompile(`^[0-9a-f]{16}$`)
-	takeoverPane   = regexp.MustCompile(`^%[0-9]+$`)
+	takeoverToken = regexp.MustCompile(`^[0-9a-f]{16}$`)
+	takeoverPane  = regexp.MustCompile(`^%[0-9]+$`)
 )
 
-// takeoverWrapper runs inside the new tmux window: the TUI under the
-// session.lock flock, then the hand-back. Its positional argv is
+// takeoverWrapper runs inside the new tmux window: it takes session.lock on
+// its own fd 9, runs the TUI as its foreground child without that fd, then
+// hands back. Its positional argv is
 // <sock> <chan> <lockfile> <flock> <crew> <crew-id> <worker> <branch> <token> -- <tui argv...>.
 const takeoverWrapper = `sock=$1 chan=$2 lockfile=$3 flock=$4 crew=$5 crewid=$6 worker=$7 branch=$8 token=$9
 shift 10
 rc=
+pidf=
+# reap stops the TUI with HUP, then TERM, about 10 s each, then KILL, and
+# returns once it is gone.
+# shellcheck disable=SC2329 # run by the EXIT trap
+reap() {
+	pid=
+	[ -n "$pidf" ] && read -r pid <"$pidf"
+	[ -n "$pid" ] || return 0
+	for sig in HUP TERM KILL; do
+		kill -s "$sig" "$pid" 2>/dev/null || return 0
+		i=0
+		while kill -0 "$pid" 2>/dev/null; do
+			if [ "$sig" != KILL ] && [ "$i" -ge 100 ]; then continue 2; fi
+			sleep 0.1
+			i=$((i + 1))
+		done
+		return 0
+	done
+}
 # shellcheck disable=SC2329 # run by the EXIT trap
 handback() {
 	trap '' HUP TERM
 	if [ -z "$rc" ]; then
-		# A killed window runs this trap on SIGHUP while flock and the TUI still
-		# hold session.lock; the kernel hangs them up only after this shell
-		# exits. Hang up the pane's process group now and wait for the lock
-		# before resuming.
-		kill -HUP 0
-		"$flock" -w 10 "$lockfile" true
+		# A signal (the window closing) ended this shell while the TUI may
+		# still write the session: the lock goes only once the TUI is gone.
+		reap
 		rc=129
 	fi
-	failed=0
+	exec 9>&-
+	[ -n "$pidf" ] && rm -f "$pidf"
+	failed=1
 	if [ "$rc" -eq 75 ]; then
 		echo "could not take session.lock; worker stays paused"
-		failed=1
+		if "$crew" sup pause --crew "$crewid" --after-takeover "$token" "$worker"; then
+			echo "resume it with: crew sup resume $worker"
+		else
+			echo "pause failed; recover with:"
+			echo "  crew sup resume $worker --after-takeover $token   (supervisor alive)"
+			echo "  dispatch resume $branch   (supervisor gone)"
+		fi
 	elif ! "$crew" sup resume --crew "$crewid" --after-takeover "$token" "$worker"; then
 		echo "resume failed; recover with:"
 		echo "  crew sup resume $worker   (supervisor alive, paused)"
 		echo "  dispatch resume $branch   (supervisor gone)"
-		failed=1
+	else
+		failed=0
 	fi
 	tmux -S "$sock" wait-for -S "$chan"
 	if [ "$failed" -eq 1 ] && [ -t 0 ]; then
@@ -88,7 +112,16 @@ handback() {
 }
 trap handback EXIT
 unset CLAUDECODE CLAUDE_CODE_CHILD_SESSION CLAUDE_CODE_ENTRYPOINT CLAUDE_CODE_SESSION_ID CLAUDE_CODE_EXECPATH CLAUDE_CODE_SUBAGENT_EFFORT CLAUDE_CODE_SSE_PORT CREW_WORKER_ID CREW_ID CREW_SUP TMUX TMUX_PANE "${!CREW_LEAD_@}"
-if "$flock" -o -n -E 75 "$lockfile" "$@"; then rc=0; else rc=$?; fi
+if ! { exec 9<>"$lockfile" && "$flock" -n -E 75 9; }; then
+	rc=75
+	exit 75
+fi
+pidf=$(mktemp)
+# Only this shell holds the lock: the TUI and its children never get fd 9,
+# so no process the hand-back cannot wait for keeps the session locked. The
+# TUI stays in the foreground, where it keeps the tty and SIGINT.
+# shellcheck disable=SC2016 # expanded by the inner bash
+if "$BASH" -c 'printf %s "$$" >"$0"; exec "$@"' "$pidf" "$@" 9>&-; then rc=0; else rc=$?; fi
 exit "$rc"
 `
 
@@ -170,19 +203,24 @@ func RunTakeover(ctx context.Context, req TakeoverRequest, stdout, stderr io.Wri
 		return fail("%v", err)
 	}
 	if !rep.OK {
-		return fail("%s", rep.Error)
+		say(stderr, "crew: sup takeover: %s\n", rep.Error)
+		if after, err := Call(ctx, sock, Request{Verb: "status"}); err == nil && after.OK && after.State == statePaused {
+			say(stderr, "crew: sup takeover: run `crew sup resume %s`\n", req.Worker)
+		}
+		return exitRefused
 	}
 	token := rep.Token
 	if !takeoverToken.MatchString(token) {
 		return fail("supervisor sent no usable take-over token")
 	}
 
+	var pane string
 	openErr := func() error {
-		sess, err := readTakeoverSession(dir)
+		sid, err := readTakeoverSessionID(dir)
 		if err != nil {
 			return err
 		}
-		script, err := takeoverLine(ctx, o.Dispatch, work, branch, sess)
+		script, err := takeoverLine(ctx, o.Dispatch, work, branch, sid)
 		if err != nil {
 			return err
 		}
@@ -204,14 +242,15 @@ func RunTakeover(ctx context.Context, req TakeoverRequest, stdout, stderr io.Wri
 			"bash", "-c", takeoverWrapper, "sup-takeover",
 			tmuxSock, chanName, filepath.Join(dir, SessionLockFile), o.Flock, crewBin, crewID, req.Worker, branch, token,
 			"--", "bash", script)
-		pane, err := tmuxOut(ctx, o.Tmux, args...)
+		out, err := tmuxOut(ctx, o.Tmux, args...)
 		if err != nil {
 			return fmt.Errorf("tmux new-window: %w", err)
 		}
-		if !takeoverPane.MatchString(pane) {
-			return fmt.Errorf("tmux new-window printed %q, want a pane id", pane)
+		if !takeoverPane.MatchString(out) {
+			return fmt.Errorf("tmux new-window printed %q, want a pane id", out)
 		}
-		say(stdout, "takeover: %s pane %s engine %s session %s\npane: %s\n", label, pane, st.Engine, sess.SessionID, pane)
+		pane = out
+		say(stdout, "takeover: %s pane %s engine %s session %s\npane: %s\n", label, pane, st.Engine, sid, pane)
 		if req.NoWait {
 			return nil
 		}
@@ -220,6 +259,11 @@ func RunTakeover(ctx context.Context, req TakeoverRequest, stdout, stderr io.Wri
 		}
 		return nil
 	}()
+	if openErr != nil && pane != "" {
+		// The wrapper is running and hands back itself when the TUI exits.
+		say(stderr, "crew: sup takeover: %v\ntakeover: window %s open; hand-back runs when the TUI exits\n", openErr, pane)
+		return exitRefused
+	}
 	if openErr != nil {
 		handBack(ctx, sock, req.Worker, token, stderr)
 		return fail("%v", openErr)
@@ -227,10 +271,23 @@ func RunTakeover(ctx context.Context, req TakeoverRequest, stdout, stderr io.Wri
 	if req.NoWait {
 		return exitOK
 	}
-	if after, err := Call(ctx, sock, Request{Verb: "status"}); err == nil && after.OK {
-		say(stdout, "state: %s\n", after.State)
+	after, err := Call(ctx, sock, Request{Verb: "status"})
+	switch {
+	case err != nil:
+		return fail("after take-over: %v", err)
+	case !after.OK:
+		return fail("after take-over: %s", after.Error)
 	}
-	return exitOK
+	say(stdout, "state: %s\n", after.State)
+	switch after.State {
+	case stateRunning:
+		return exitOK
+	case statePaused:
+		return fail("worker left paused; run `crew sup resume %s`", req.Worker)
+	case stateTakeover:
+		return fail("take-over still open; run `crew sup resume %s --after-takeover %s`", req.Worker, token)
+	}
+	return fail("worker left %s", after.State)
 }
 
 // handBack resumes the paused worker after a failed open and, when that fails
@@ -257,43 +314,29 @@ func handBack(ctx context.Context, sock, worker, token string, stderr io.Writer)
 	}
 }
 
-type takeoverSess struct {
-	SessionID string `json:"session_id"`
-	Model     string `json:"model"`
-	Effort    string `json:"effort"`
-}
-
-// readTakeoverSession reads only the three session.json fields the take-over
-// uses; bin, argv and the gate fields never reach the launch line.
-func readTakeoverSession(dir string) (takeoverSess, error) {
-	var s takeoverSess
+// readTakeoverSessionID reads only session_id: session.json is child-writable,
+// so its model, effort, bin, argv and gate fields never reach the launch line,
+// which takes them from the dispatcher's own task header.
+func readTakeoverSessionID(dir string) (string, error) {
+	var s struct {
+		SessionID string `json:"session_id"`
+	}
 	b, err := os.ReadFile(filepath.Join(dir, SessionFile))
 	if err != nil {
-		return s, err
+		return "", err
 	}
 	if err := json.Unmarshal(b, &s); err != nil {
-		return s, fmt.Errorf("%s: %w", SessionFile, err)
+		return "", fmt.Errorf("%s: %w", SessionFile, err)
 	}
-	switch {
-	case !sessionUUID.MatchString(s.SessionID):
-		return s, fmt.Errorf("%s: session_id is not a UUID", SessionFile)
-	case s.Model != "" && !takeoverModel.MatchString(s.Model):
-		return s, fmt.Errorf("%s: model %q has an unexpected shape", SessionFile, s.Model)
-	case s.Effort != "" && !takeoverEffort.MatchString(s.Effort):
-		return s, fmt.Errorf("%s: effort %q has an unexpected shape", SessionFile, s.Effort)
+	if !sessionUUID.MatchString(s.SessionID) {
+		return "", fmt.Errorf("%s: session_id is not a UUID", SessionFile)
 	}
-	return s, nil
+	return s.SessionID, nil
 }
 
 // takeoverLine asks dispatch for the TUI launch script and returns its path.
-func takeoverLine(ctx context.Context, dispatch []string, work, branch string, s takeoverSess) (string, error) {
-	args := append(append([]string{}, dispatch[1:]...), "--takeover-line", branch, "--session-id", s.SessionID)
-	if s.Model != "" {
-		args = append(args, "--model", s.Model)
-	}
-	if s.Effort != "" {
-		args = append(args, "--effort", s.Effort)
-	}
+func takeoverLine(ctx context.Context, dispatch []string, work, branch, sid string) (string, error) {
+	args := append(append([]string{}, dispatch[1:]...), "--takeover-line", branch, "--session-id", sid)
 	var out, errb bytes.Buffer
 	cmd := exec.CommandContext(ctx, dispatch[0], args...)
 	cmd.Dir, cmd.Stdout, cmd.Stderr = work, &out, &errb

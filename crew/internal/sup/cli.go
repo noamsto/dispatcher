@@ -382,7 +382,7 @@ type VerbRequest struct {
 	Grace   time.Duration
 
 	Takeover      bool   // pause: hold the worker for a take-over
-	AfterTakeover string // resume: the take-over token
+	AfterTakeover string // resume, or pause after a failed take-over: the take-over token
 }
 
 // VerbOptions are the seams of RunVerb; zero values select the real ones.
@@ -456,6 +456,8 @@ func verbUsage(req VerbRequest) string {
 		return "a request id is required"
 	case req.Verb == "respond" && !slices.Contains([]string{"allow_once", "allow_session", "deny", "answer"}, req.Verdict):
 		return "verdict must be allow_once, allow_session, deny or answer"
+	case req.Takeover && req.AfterTakeover != "":
+		return "--takeover and --after-takeover exclude each other"
 	case req.AfterTakeover != "" && !takeoverToken.MatchString(req.AfterTakeover):
 		return "--after-takeover must be a 16-digit lowercase hex token"
 	}

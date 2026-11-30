@@ -2163,7 +2163,7 @@ func runSup(ctx context.Context, parsed crewArgs, e env, stdout, stderr io.Write
 	case "interrupt":
 		req.Crew, req.Worker = c.Interrupt.Crew, c.Interrupt.Worker
 	case "pause":
-		req.Crew, req.Worker, req.Takeover = c.Pause.Crew, c.Pause.Worker, c.Pause.Takeover
+		req.Crew, req.Worker, req.Takeover, req.AfterTakeover = c.Pause.Crew, c.Pause.Worker, c.Pause.Takeover, c.Pause.AfterTakeover
 	case "resume":
 		req.Crew, req.Worker, req.AfterTakeover = c.Resume.Crew, c.Resume.Worker, c.Resume.AfterTakeover
 	case "send":

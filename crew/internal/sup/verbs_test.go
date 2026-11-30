@@ -607,6 +607,71 @@ func TestTakeoverProbeRefusesHeldLock(t *testing.T) {
 	}
 }
 
+func TestPauseAfterTakeoverCloses(t *testing.T) {
+	h := startHarness(t, nil)
+	h.refusedWith(t, Request{Verb: "pause", AfterTakeover: "0123456789abcdef"}, "takeover token mismatch")
+	tok := h.ok(t, Request{Verb: "pause", Takeover: true, Window: "%6"}).Token
+	h.refusedWith(t, Request{Verb: "pause", AfterTakeover: "0123456789abcdef"}, "takeover token mismatch")
+	if st := h.ok(t, Request{Verb: "status"}); st.State != stateTakeover {
+		t.Fatalf("wrong token changed state: %q", st.State)
+	}
+	if rep := h.ok(t, Request{Verb: "pause", AfterTakeover: tok}); rep.State != statePaused {
+		t.Fatalf("pause after takeover = %+v", rep)
+	}
+	if got := h.lastStatus(t); !regexp.MustCompile(`^blocked takeover: TUI could not take session.lock; paused since \d{4}-\d\d-\d\dT\d\d:\d\dZ$`).MatchString(got) {
+		t.Fatalf("hold row = %q", got)
+	}
+	if rows := h.rows(t, "pause"); len(rows) != 4 {
+		t.Fatalf("pause rows = %v", rows)
+	}
+	h.refusedWith(t, Request{Verb: "pause", AfterTakeover: tok}, "takeover token mismatch")
+	h.refusedWith(t, Request{Verb: "resume", AfterTakeover: tok}, "takeover token mismatch")
+	if rep := h.ok(t, Request{Verb: "resume"}); rep.State != stateRunning {
+		t.Fatalf("plain resume = %+v", rep)
+	}
+}
+
+func TestTakeoverPauseFailureHolds(t *testing.T) {
+	wantHold := func(t *testing.T, h *supHarness) {
+		t.Helper()
+		got := h.lastStatus(t)
+		if !strings.HasPrefix(got, "blocked takeover: pause failed: ") || !strings.Contains(got, "; paused since ") || strings.Contains(got, h.dir) {
+			t.Fatalf("hold row = %q", got)
+		}
+		if st := h.ok(t, Request{Verb: "status"}); st.State != statePaused {
+			t.Fatalf("state = %q", st.State)
+		}
+	}
+	t.Run("persist", func(t *testing.T) {
+		h := startHarness(t, nil)
+		sess := filepath.Join(h.dir, SessionFile)
+		if err := os.Remove(sess); err != nil {
+			t.Fatal(err)
+		}
+		// A non-empty directory in its place makes the rename over it fail.
+		if err := os.MkdirAll(filepath.Join(sess, "x"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.RemoveAll(sess) })
+		h.refusedWith(t, Request{Verb: "pause", Takeover: true, Window: "%7"}, "pause: ")
+		wantHold(t, h)
+	})
+	t.Run("probe", func(t *testing.T) {
+		h := startHarness(t, nil)
+		h.ok(t, Request{Verb: "pause"})
+		lockFile := filepath.Join(h.dir, SessionLockFile)
+		if err := os.Remove(lockFile); err != nil {
+			t.Fatal(err)
+		}
+		// The lock opens with O_NOFOLLOW: a symlink is an error, not ErrHeld.
+		if err := os.Symlink(filepath.Join(h.dir, "elsewhere"), lockFile); err != nil {
+			t.Fatal(err)
+		}
+		h.refusedWith(t, Request{Verb: "pause", Takeover: true, Window: "%8"}, "pause: "+SessionLockFile)
+		wantHold(t, h)
+	})
+}
+
 func TestResumeAfterTakeoverStaleToken(t *testing.T) {
 	h := startHarness(t, nil)
 	stale := h.ok(t, Request{Verb: "pause", Takeover: true}).Token

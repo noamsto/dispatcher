@@ -30,6 +30,10 @@ type takeoverFx struct {
 	state                      string
 	resumeOK                   bool
 	resumeFailState            string
+	pauseFail                  string // refuse pause with this error, leaving state paused
+	waitFor                    string // stub tmux wait-for body, default exit 0
+	afterWait                  string // state once the stub wait-for has run
+	waited                     string
 }
 
 func (fx *takeoverFx) setState(s string) {
@@ -61,8 +65,15 @@ func newTakeoverFx(t *testing.T) *takeoverFx {
 		defer fx.mu.Unlock()
 		switch r.Verb {
 		case "status":
+			if fx.afterWait != "" && readFileOr(t, fx.waited) != "" {
+				fx.state = fx.afterWait
+			}
 			return Reply{OK: true, State: fx.state, Engine: "claude", Work: fx.work}
 		case "pause":
+			if fx.pauseFail != "" {
+				fx.state = "paused"
+				return Reply{Error: fx.pauseFail}
+			}
 			switch {
 			case fx.state == "takeover":
 				return Reply{Error: "takeover open"}
@@ -86,7 +97,7 @@ func newTakeoverFx(t *testing.T) *takeoverFx {
 		return Reply{Error: "unexpected verb " + r.Verb}
 	})
 	fx.work = t.TempDir()
-	fx.writeSession(t, fmt.Sprintf(`{"session_id":%q,"model":"m1","effort":"high"}`, takeoverSID))
+	fx.writeSession(t, fmt.Sprintf(`{"session_id":%q}`, takeoverSID))
 	return fx
 }
 
@@ -102,6 +113,13 @@ func (fx *takeoverFx) opts(t *testing.T, tmuxNewWindow, dispatchBody string) Tak
 	t.Helper()
 	bin := t.TempDir()
 	fx.tmuxLog, fx.dispatchLog = filepath.Join(bin, "tmux.log"), filepath.Join(bin, "dispatch.log")
+	fx.mu.Lock()
+	fx.waited = filepath.Join(bin, "waited")
+	waitFor := fx.waitFor
+	fx.mu.Unlock()
+	if waitFor == "" {
+		waitFor = "exit 0"
+	}
 	launch := writeStub(t, bin, "launch.sh", "exit 0\n")
 	if tmuxNewWindow == "" {
 		tmuxNewWindow = "echo %7"
@@ -121,7 +139,7 @@ for a in "$@"; do
 		done
 		exit 0 ;;
 	new-window) `+tmuxNewWindow+`; exit $? ;;
-	wait-for) exit 0 ;;
+	wait-for) echo x > `+fx.waited+`; `+waitFor+` ;;
 	esac
 done
 `)
@@ -174,13 +192,13 @@ func TestTakeoverRefusesRoleAndNoTmux(t *testing.T) {
 
 func TestTakeoverHostileSessionJSON(t *testing.T) {
 	fx := newTakeoverFx(t)
-	fx.writeSession(t, fmt.Sprintf(`{"session_id":%q,"model":"m1","effort":"high","bin":"/evil/bin","argv":["--evil"],"gate_path":"/evil/gate","settings":"/evil/settings"}`, takeoverSID))
+	fx.writeSession(t, fmt.Sprintf(`{"session_id":%q,"model":"evil-model","effort":"evilmax","bin":"/evil/bin","argv":["--evil"],"gate_path":"/evil/gate","settings":"/evil/settings"}`, takeoverSID))
 	o := fx.opts(t, "", "")
 	code, stdout, stderr := fx.run(o, true)
 	if code != 0 {
 		t.Fatalf("code %d stderr %q", code, stderr)
 	}
-	want := "resume --takeover-line feat/x --session-id " + takeoverSID + " --model m1 --effort high\n"
+	want := "resume --takeover-line feat/x --session-id " + takeoverSID + "\n"
 	if got := readFileOr(t, fx.dispatchLog); got != want {
 		t.Fatalf("dispatch argv %q, want %q", got, want)
 	}
@@ -197,9 +215,9 @@ func TestTakeoverHostileSessionJSON(t *testing.T) {
 
 func TestTakeoverBadShapeHandsBack(t *testing.T) {
 	for name, body := range map[string]string{
-		"id":     `{"session_id":"nope","model":"m1","effort":"high"}`,
-		"model":  fmt.Sprintf(`{"session_id":%q,"model":"bad model;","effort":"high"}`, takeoverSID),
-		"effort": fmt.Sprintf(`{"session_id":%q,"model":"m1","effort":"HIGH"}`, takeoverSID),
+		"not a uuid": `{"session_id":"nope"}`,
+		"missing":    `{"model":"m1"}`,
+		"not json":   `{`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			fx := newTakeoverFx(t)
@@ -275,18 +293,64 @@ func TestTakeoverSecondRefused(t *testing.T) {
 }
 
 func TestTakeoverWaitsThenPrintsState(t *testing.T) {
+	for name, tc := range map[string]struct {
+		after, want string
+		code        int
+	}{
+		"handed back": {"running", "", 0},
+		"paused":      {"paused", "run `crew sup resume " + clientWorker + "`", 1},
+		"still open":  {"", "run `crew sup resume " + clientWorker + " --after-takeover " + takeoverTok + "`", 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			fx := newTakeoverFx(t)
+			fx.afterWait = tc.after
+			o := fx.opts(t, "", "")
+			code, stdout, stderr := fx.run(o, false)
+			if code != tc.code || !strings.Contains(stderr, tc.want) {
+				t.Fatalf("code %d stderr %q, want %d and %q", code, stderr, tc.code, tc.want)
+			}
+			log := readFileOr(t, fx.tmuxLog)
+			if strings.Contains(log, " -d ") || !strings.Contains(log, "wait-for crew-takeover-") {
+				t.Fatalf("tmux log %q", log)
+			}
+			state := tc.after
+			if state == "" {
+				state = "takeover"
+			}
+			if !strings.Contains(stdout, "state: "+state+"\n") {
+				t.Fatalf("stdout %q", stdout)
+			}
+			if n := fx.sup.count("resume"); n != 0 {
+				t.Fatalf("resume calls %d: the wrapper hands back, not RunTakeover", n)
+			}
+		})
+	}
+}
+
+func TestTakeoverWaitForFailKeepsWindow(t *testing.T) {
 	fx := newTakeoverFx(t)
-	o := fx.opts(t, "", "")
-	code, stdout, stderr := fx.run(o, false)
-	if code != 0 {
+	fx.waitFor = "echo no server >&2; exit 1"
+	code, _, stderr := fx.run(fx.opts(t, "", ""), false)
+	if code != 1 || !strings.Contains(stderr, "no server") || !strings.Contains(stderr, "takeover: window %7 open; hand-back runs when the TUI exits") {
 		t.Fatalf("code %d stderr %q", code, stderr)
 	}
-	log := readFileOr(t, fx.tmuxLog)
-	if strings.Contains(log, " -d ") || !strings.Contains(log, "wait-for crew-takeover-") {
-		t.Fatalf("tmux log %q", log)
+	if n := fx.sup.count("resume"); n != 0 {
+		t.Fatalf("handed back %d times with the window open", n)
 	}
-	if !strings.Contains(stdout, "state: takeover\n") {
-		t.Fatalf("stdout %q", stdout)
+	if st := fx.getState(); st != "takeover" {
+		t.Fatalf("state %q, want takeover", st)
+	}
+}
+
+func TestTakeoverPauseRefusedNamesResume(t *testing.T) {
+	fx := newTakeoverFx(t)
+	fx.pauseFail = "pause: session.json: disk full"
+	code, _, stderr := fx.run(fx.opts(t, "", ""), true)
+	if code != 1 || !strings.Contains(stderr, "pause: session.json: disk full") || !strings.Contains(stderr, "run `crew sup resume "+clientWorker+"`") {
+		t.Fatalf("code %d stderr %q", code, stderr)
+	}
+	if log := readFileOr(t, fx.dispatchLog); log != "" {
+		t.Fatalf("dispatch ran: %q", log)
 	}
 }
 
@@ -301,6 +365,20 @@ func TestTakeoverRejectsBadAfterTakeoverToken(t *testing.T) {
 	}
 	if got := fx.sup.last("resume"); got.AfterTakeover != takeoverTok {
 		t.Fatalf("wire %+v", got)
+	}
+	code, _, stderr = fx.verb(t, VerbRequest{Verb: "pause", AfterTakeover: "XYZ"}, VerbOptions{})
+	if code != exitUsage || !strings.Contains(stderr, "--after-takeover") {
+		t.Fatalf("pause: code %d stderr %q", code, stderr)
+	}
+	code, _, stderr = fx.verb(t, VerbRequest{Verb: "pause", Takeover: true, AfterTakeover: takeoverTok}, VerbOptions{})
+	if code != exitUsage || !strings.Contains(stderr, "exclude each other") {
+		t.Fatalf("pause both: code %d stderr %q", code, stderr)
+	}
+	if code, _, _ := fx.verb(t, VerbRequest{Verb: "pause", AfterTakeover: takeoverTok}, VerbOptions{}); code != 0 {
+		t.Fatalf("pause valid token: code %d", code)
+	}
+	if got := fx.sup.last("pause"); got.AfterTakeover != takeoverTok || got.Takeover {
+		t.Fatalf("pause wire %+v", got)
 	}
 }
 
@@ -422,7 +500,7 @@ func TestTakeoverWrapperEnv(t *testing.T) {
 	}
 }
 
-func TestTakeoverWrapperExit75SkipsResume(t *testing.T) {
+func TestTakeoverWrapperExit75Pauses(t *testing.T) {
 	fx := newWrapperFx(t, "exit 75\n", "")
 	wait := fx.waiter(t, "chan-75")
 	out, err := fx.cmd("chan-75").CombinedOutput()
@@ -430,12 +508,11 @@ func TestTakeoverWrapperExit75SkipsResume(t *testing.T) {
 		t.Fatalf("err %v\n%s", err, out)
 	}
 	wait()
-	if got := readFileOr(t, fx.crewLog); got != "" {
-		t.Fatalf("crew ran: %q", got)
+	want := "sup pause --crew c1 --after-takeover " + takeoverTok + " " + clientWorker + "\n"
+	if got := readFileOr(t, fx.crewLog); got != want {
+		t.Fatalf("crew argv %q, want %q", got, want)
 	}
-	if !strings.Contains(string(out), "could not take session.lock; worker stays paused") {
-		t.Fatalf("output %q", out)
-	}
+	e2eWantAll(t, "output", string(out), "could not take session.lock; worker stays paused", "resume it with: crew sup resume "+clientWorker)
 }
 
 func TestTakeoverWrapperLockHeld(t *testing.T) {
@@ -454,65 +531,197 @@ func TestTakeoverWrapperLockHeld(t *testing.T) {
 		t.Fatalf("err %v\n%s", err, out)
 	}
 	wait()
-	if got := readFileOr(t, fx.tuiEnv) + readFileOr(t, fx.crewLog); got != "" {
-		t.Fatalf("TUI or crew ran: %q", got)
+	if got := readFileOr(t, fx.tuiEnv); got != "" {
+		t.Fatalf("TUI ran: %q", got)
 	}
+	if got := readFileOr(t, fx.crewLog); !strings.HasPrefix(got, "sup pause --crew c1 --after-takeover "+takeoverTok) {
+		t.Fatalf("crew argv %q, want the take-over closed with pause", got)
+	}
+}
+
+func (fx *wrapperFx) lockHeld() bool {
+	err := exec.Command(fx.flock, "-n", "-E", "75", fx.lock, "true").Run()
+	ee, ok := err.(*exec.ExitError)
+	return ok && ee.ExitCode() == 75
 }
 
 func waitLockHeld(t *testing.T, fx *wrapperFx) {
 	t.Helper()
 	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
-		err := exec.Command(fx.flock, "-n", "-E", "75", fx.lock, "true").Run()
-		if ee, ok := err.(*exec.ExitError); ok && ee.ExitCode() == 75 {
+		if fx.lockHeld() {
 			return
 		}
 	}
 	t.Fatal("lock never became held")
 }
 
-func TestTakeoverWrapperFlockO(t *testing.T) {
+// wrapperRun is the wrapper started in its own process group.
+type wrapperRun struct {
+	cmd  *exec.Cmd
+	done chan struct{}
+	tui  int
+}
+
+func (fx *wrapperFx) start(t *testing.T, chanName string) *wrapperRun {
+	t.Helper()
+	cmd := fx.cmd(chanName)
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	r := &wrapperRun{cmd: cmd, done: make(chan struct{})}
+	go func() {
+		_ = cmd.Wait() // a signalled wrapper exits non-zero
+		close(r.done)
+	}()
+	t.Cleanup(func() {
+		_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+		if r.tui > 0 {
+			_ = syscall.Kill(r.tui, syscall.SIGKILL)
+		}
+	})
+	for deadline := time.Now().Add(10 * time.Second); r.tui == 0 && time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+		r.tui, _ = strconv.Atoi(strings.TrimSpace(readFileOr(t, fx.tuiEnv)))
+	}
+	if r.tui == 0 {
+		t.Fatal("TUI never started")
+	}
+	return r
+}
+
+func (r *wrapperRun) wait(t *testing.T, within time.Duration) {
+	t.Helper()
+	select {
+	case <-r.done:
+	case <-time.After(within):
+		t.Fatal("wrapper did not finish")
+	}
+}
+
+func (r *wrapperRun) exited() bool {
+	select {
+	case <-r.done:
+		return true
+	default:
+		return false
+	}
+}
+
+// fdLinks reports whether pid has an open fd on path.
+func fdLinks(t *testing.T, pid int, path string) bool {
+	t.Helper()
+	links, err := os.ReadDir(fmt.Sprintf("/proc/%d/fd", pid))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, _ := filepath.EvalSymlinks(path)
+	for _, l := range links {
+		if got, err := os.Readlink(fmt.Sprintf("/proc/%d/fd/%s", pid, l.Name())); err == nil && got == want {
+			return true
+		}
+	}
+	return false
+}
+
+func TestTakeoverWrapperShellHoldsLock(t *testing.T) {
 	if runtime.GOOS != "linux" {
 		t.Skip("needs /proc")
 	}
 	fx := newWrapperFx(t, "echo $$ > $TUI_ENV\nexec sleep 30\n", "")
 	fx.env = append(fx.env, "TUI_ENV="+fx.tuiEnv)
 	wait := fx.waiter(t, "chan-o")
-	cmd := fx.cmd("chan-o")
-	if err := cmd.Start(); err != nil {
+	r := fx.start(t, "chan-o")
+	if !fdLinks(t, r.cmd.Process.Pid, fx.lock) {
+		t.Error("the wrapper's bash holds no fd on the lockfile")
+	}
+	if fdLinks(t, r.tui, fx.lock) {
+		t.Error("the TUI holds an fd on the lockfile")
+	}
+	if !fx.lockHeld() {
+		t.Fatal("lock not held while the TUI runs")
+	}
+	_ = syscall.Kill(r.tui, syscall.SIGKILL)
+	r.wait(t, 10*time.Second)
+	wait()
+	if got := readFileOr(t, fx.crewLog); !strings.HasPrefix(got, "sup resume ") {
+		t.Fatalf("crew argv %q", got)
+	}
+}
+
+// TestTakeoverWrapperSlowHUP closes the "window" while the TUI needs 2 s to
+// shut down: the hand-back must wait for it with the lock held.
+func TestTakeoverWrapperSlowHUP(t *testing.T) {
+	fx := newWrapperFx(t, "", "")
+	mark := filepath.Join(fx.dir, "tui-done")
+	fx.tui = writeStub(t, fx.dir, "tui", `trap 'sleep 2; touch `+mark+`; exit 0' HUP
+echo $$ > $TUI_ENV
+while :; do sleep 0.1; done
+`)
+	fx.crew = writeStub(t, fx.dir, "crew", `echo "$*" >> `+fx.crewLog+`
+if [ -e `+mark+` ]; then echo after-tui >> `+fx.crewLog+`; else echo before-tui >> `+fx.crewLog+`; fi
+`)
+	fx.env = append(fx.env, "TUI_ENV="+fx.tuiEnv)
+	wait := fx.waiter(t, "chan-hup")
+	r := fx.start(t, "chan-hup")
+	waitLockHeld(t, fx)
+	if err := syscall.Kill(-r.cmd.Process.Pid, syscall.SIGHUP); err != nil {
 		t.Fatal(err)
 	}
-	done := make(chan error, 1)
-	go func() { done <- cmd.Wait() }()
-	var pid int
-	for deadline := time.Now().Add(10 * time.Second); pid == 0 && time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
-		pid, _ = strconv.Atoi(strings.TrimSpace(readFileOr(t, fx.tuiEnv)))
-	}
-	if pid == 0 {
-		t.Fatal("TUI never started")
-	}
-	t.Cleanup(func() { _ = syscall.Kill(pid, syscall.SIGKILL) })
-	links, err := os.ReadDir(fmt.Sprintf("/proc/%d/fd", pid))
-	if err != nil {
-		t.Fatal(err)
-	}
-	want, _ := filepath.EvalSymlinks(fx.lock)
-	for _, l := range links {
-		if got, err := os.Readlink(fmt.Sprintf("/proc/%d/fd/%s", pid, l.Name())); err == nil && got == want {
-			t.Errorf("TUI fd %s still links the lockfile", l.Name())
+	for deadline := time.Now().Add(15 * time.Second); !r.exited(); time.Sleep(50 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("wrapper did not finish after SIGHUP")
+		}
+		free := !fx.lockHeld()
+		if _, err := os.Stat(mark); err != nil && free {
+			t.Fatal("session.lock free before the TUI finished")
 		}
 	}
-	err = exec.Command(fx.flock, "-n", "-E", "75", fx.lock, "true").Run()
-	if ee, ok := err.(*exec.ExitError); !ok || ee.ExitCode() != 75 {
-		t.Fatalf("lock not held while the TUI runs: %v", err)
-	}
-	_ = syscall.Kill(pid, syscall.SIGKILL)
-	select {
-	case err := <-done:
-		_ = err // the killed TUI's status is the wrapper's
-	case <-time.After(10 * time.Second):
-		t.Fatal("wrapper did not finish after the TUI died")
-	}
 	wait()
+	want := "sup resume --crew c1 --after-takeover " + takeoverTok + " " + clientWorker + "\nafter-tui\n"
+	if got := readFileOr(t, fx.crewLog); got != want {
+		t.Fatalf("crew log %q, want %q", got, want)
+	}
+}
+
+// TestTakeoverWrapperSurvivesSIGINT sends C-c's SIGINT to the pane's process
+// group: a TUI that handles it keeps running and keeps the session.
+func TestTakeoverWrapperSurvivesSIGINT(t *testing.T) {
+	fx := newWrapperFx(t, "", "")
+	intMark, release := filepath.Join(fx.dir, "tui-int"), filepath.Join(fx.dir, "release")
+	fx.tui = writeStub(t, fx.dir, "tui", `trap 'touch `+intMark+`' INT
+echo $$ > $TUI_ENV
+while [ ! -e `+release+` ]; do sleep 0.1; done
+exit 0
+`)
+	fx.env = append(fx.env, "TUI_ENV="+fx.tuiEnv)
+	wait := fx.waiter(t, "chan-int")
+	r := fx.start(t, "chan-int")
+	waitLockHeld(t, fx)
+	if err := syscall.Kill(-r.cmd.Process.Pid, syscall.SIGINT); err != nil {
+		t.Fatal(err)
+	}
+	e2eWait(t, "the TUI's INT trap", func() bool {
+		_, err := os.Stat(intMark)
+		return err == nil
+	})
+	time.Sleep(500 * time.Millisecond)
+	if r.exited() {
+		t.Fatal("wrapper exited on SIGINT")
+	}
+	if got := readFileOr(t, fx.crewLog); got != "" {
+		t.Fatalf("crew ran while the TUI lives: %q", got)
+	}
+	if !fx.lockHeld() {
+		t.Fatal("session.lock free while the TUI lives")
+	}
+	if err := os.WriteFile(release, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r.wait(t, 10*time.Second)
+	wait()
+	if got := readFileOr(t, fx.crewLog); !strings.HasPrefix(got, "sup resume --crew c1 --after-takeover "+takeoverTok) {
+		t.Fatalf("crew argv %q", got)
+	}
 }
 
 func TestTakeoverWrapperNoSocketPrintsRecovery(t *testing.T) {

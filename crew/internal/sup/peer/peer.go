@@ -86,7 +86,9 @@ func Place(t proc.Table, src Source, c *net.UnixConn, self, childPGID int, decis
 		p.Err = err
 		return p
 	}
-	p.Descendant = slices.Contains(chain, self)
+	// The supervisor calling itself (take-over hand-back in its own pane) heads
+	// its own chain; SO_PEERCRED keeps a child from claiming that pid.
+	p.Descendant = pid != self && slices.Contains(chain, self)
 	if childPGID > 0 {
 		pgid, err := src.PGID(pid)
 		if err != nil {

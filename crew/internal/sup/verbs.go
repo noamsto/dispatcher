@@ -287,6 +287,9 @@ func (s *server) pause(req Request, p peer.Placement) Reply {
 	}
 	s.cmdMu.Lock()
 	defer s.cmdMu.Unlock()
+	if req.AfterTakeover != "" {
+		return s.closeTakeover(req.AfterTakeover)
+	}
 	s.mu.Lock()
 	run, state, stopping := s.run, s.state, s.stopping
 	s.mu.Unlock()
@@ -337,6 +340,9 @@ func (s *server) pause(req Request, p peer.Placement) Reply {
 		rerr = sl.Release()
 	}
 	if err := errors.Join(perr, rerr); err != nil {
+		if takeover {
+			s.holdPauseFailed(err)
+		}
 		return Reply{State: statePaused, SessionID: sid, Text: note, Error: "pause: " + err.Error()}
 	}
 	if !takeover {
@@ -359,7 +365,9 @@ func (s *server) openTakeover(sid, window, note string) Reply {
 		err = probe.Release()
 	}
 	if err != nil {
-		return refused(fmt.Sprintf("pause: %s: %v", SessionLockFile, err))
+		err = fmt.Errorf("%s: %w", SessionLockFile, err)
+		s.holdPauseFailed(err)
+		return refused("pause: " + err.Error())
 	}
 	s.mu.Lock()
 	s.state, s.token = stateTakeover, newToken()
@@ -367,6 +375,28 @@ func (s *server) openTakeover(sid, window, note string) Reply {
 	s.mu.Unlock()
 	s.notify.setHold(s.childCtx, "takeover: "+window+" since "+since, window, true)
 	return rep
+}
+
+// holdPauseFailed names a take-over pause that stopped the child but could not
+// open the take-over, so the paused worker shows on the bus.
+func (s *server) holdPauseFailed(err error) {
+	since := time.Now().UTC().Format("2006-01-02T15:04Z")
+	s.notify.setHold(s.childCtx, "takeover: pause failed: "+scrubText(s.scrub, err.Error())+"; paused since "+since, "", true)
+}
+
+// closeTakeover ends a take-over whose TUI never took session.lock: with the
+// matching token, takeover moves to paused, which a plain resume leaves.
+func (s *server) closeTakeover(tok string) Reply {
+	s.mu.Lock()
+	if s.state != stateTakeover || subtle.ConstantTimeCompare([]byte(tok), []byte(s.token)) != 1 {
+		s.mu.Unlock()
+		return refused("takeover token mismatch")
+	}
+	s.state, s.token = statePaused, ""
+	s.mu.Unlock()
+	since := time.Now().UTC().Format("2006-01-02T15:04Z")
+	s.notify.setHold(s.childCtx, "takeover: TUI could not take session.lock; paused since "+since, "", true)
+	return Reply{OK: true, State: statePaused, SessionID: s.sessionID()}
 }
 
 func newToken() string {
