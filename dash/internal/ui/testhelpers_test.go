@@ -60,6 +60,21 @@ func loadCrewErrSnapshot(t *testing.T) data.Snapshot {
 	return snap
 }
 
+// loadQueuedSnapshot reads a fixture with queued tasks on one crew and a
+// failed queue listing on another.
+func loadQueuedSnapshot(t *testing.T) data.Snapshot {
+	t.Helper()
+	raw, err := os.ReadFile("testdata/snapshot-queued.json")
+	if err != nil {
+		t.Fatalf("read fixture: %v", err)
+	}
+	var snap data.Snapshot
+	if err := json.Unmarshal(raw, &snap); err != nil {
+		t.Fatalf("unmarshal fixture: %v", err)
+	}
+	return snap
+}
+
 // assertWidth fails unless frame is exactly h lines, none wider than w cells.
 func assertWidth(t *testing.T, frame string, w, h int) {
 	t.Helper()

@@ -895,6 +895,8 @@
       ],
       "workers_error": null,
       "holds_error": null,
+      "queued": [],
+      "queued_error": null,
       "lane": "alive",
       "dispatcher": null
     },
@@ -989,6 +991,8 @@
       "holds": [],
       "workers_error": null,
       "holds_error": null,
+      "queued": [],
+      "queued_error": null,
       "lane": "dead",
       "dispatcher": null
     }

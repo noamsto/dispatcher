@@ -485,6 +485,9 @@ func overviewErrors(in Inputs, rows []WorkerRow) []string {
 		if c.HoldsError != nil {
 			errs = append(errs, fmt.Sprintf("crew %s: holds: %s", c.ID, *c.HoldsError))
 		}
+		if c.QueuedError != nil {
+			errs = append(errs, fmt.Sprintf("crew %s: queued: %s", c.ID, *c.QueuedError))
+		}
 		if c.Lane != nil && c.Lane.State == "unknown" {
 			errs = append(errs, fmt.Sprintf("crew %s: lane unknown: %s", c.ID, deref(c.Lane.Error)))
 		}

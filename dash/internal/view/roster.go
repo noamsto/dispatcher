@@ -25,6 +25,8 @@ type CrewRow struct {
 	Holds        []HoldRow         `json:"holds"`
 	WorkersError *string           `json:"workers_error"`
 	HoldsError   *string           `json:"holds_error"`
+	Queued       []QueueRow        `json:"queued"`
+	QueuedError  *string           `json:"queued_error"`
 	Lane         *string           `json:"lane"`
 	Dispatcher   *WorkerDispatcher `json:"dispatcher"`
 }
@@ -90,6 +92,13 @@ type WorkerRow struct {
 	CleanupRemove   string `json:"cleanup_remove,omitempty"`
 
 	stale bool
+}
+
+type QueueRow struct {
+	ID    string   `json:"id"`
+	Ref   *string  `json:"ref"`
+	Title string   `json:"title"`
+	After []string `json:"after"`
 }
 
 type HoldRow struct {
@@ -248,10 +257,15 @@ func BuildRoster(in Inputs) RosterView {
 			Holds:        make([]HoldRow, 0, len(c.Holds)),
 			WorkersError: c.WorkersError,
 			HoldsError:   c.HoldsError,
+			Queued:       make([]QueueRow, 0, len(c.Queued)),
+			QueuedError:  c.QueuedError,
 			Dispatcher:   dispatcherOf(c.Dispatcher),
 		}
 		for _, h := range c.Holds {
 			row.Holds = append(row.Holds, HoldRowOf(h, now))
+		}
+		for _, q := range c.Queued {
+			row.Queued = append(row.Queued, QueueRow{ID: q.ID, Ref: q.Task.Ref, Title: q.Task.Title, After: q.After})
 		}
 		if c.Lane != nil {
 			row.Lane = &c.Lane.State

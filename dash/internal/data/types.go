@@ -235,15 +235,32 @@ type LaneStatus struct {
 // otherwise that per-crew failure would be indistinguishable from a
 // genuinely idle crew or a crew with no holds. They're independent: a
 // holds failure must not blank out workers that loaded fine, and vice
-// versa.
+// versa. QueuedError is the same for `crew queue list --crew <id> --json`
+// and is independent of both.
 type RosterCrew struct {
 	ID           string           `json:"id"`
 	Workers      []map[string]any `json:"workers"`
 	Holds        []map[string]any `json:"holds"`
 	WorkersError *string          `json:"workers_error"`
 	HoldsError   *string          `json:"holds_error"`
+	Queued       []QueuedTask     `json:"queued"`
+	QueuedError  *string          `json:"queued_error"`
 	Lane         *LaneStatus      `json:"-"`
 	Dispatcher   *DispatcherLoc   `json:"-"`
+}
+
+// QueuedTask is one `crew queue list --json` row: a task filed, not yet
+// dispatched.
+type QueuedTask struct {
+	ID    string    `json:"id"`
+	Task  QueueTask `json:"task"`
+	After []string  `json:"after"`
+}
+
+type QueueTask struct {
+	Ref    *string `json:"ref"`
+	Branch *string `json:"branch"`
+	Title  string  `json:"title"`
 }
 
 // DispatcherLoc says where a crew's dispatcher lives relative to the bus the

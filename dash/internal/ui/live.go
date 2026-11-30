@@ -436,6 +436,9 @@ func (v liveView) tableView(w, h int) string {
 		for _, hd := range c.Holds {
 			body = append(body, truncateLine("  "+holdLine(hd), w))
 		}
+		for _, q := range c.Queued {
+			body = append(body, truncateLine("  "+queuedLine(q), w))
+		}
 	}
 
 	// An open prompt or confirm renders on the pane, so it outranks the body.
@@ -470,9 +473,10 @@ func (v liveView) attentionLines(w int) []string {
 			blocked++
 		}
 	}
-	holds := 0
+	holds, queued := 0, 0
 	for _, c := range v.roster.Crews {
 		holds += len(c.Holds)
+		queued += len(c.Queued)
 	}
 	var parts []string
 	if blocked > 0 {
@@ -484,6 +488,9 @@ func (v liveView) attentionLines(w int) []string {
 			noun = "hold"
 		}
 		parts = append(parts, fmt.Sprintf("%d %s", holds, noun))
+	}
+	if queued > 0 {
+		parts = append(parts, fmt.Sprintf("%d queued", queued))
 	}
 	if v.hiddenReaped > 0 {
 		parts = append(parts, fmt.Sprintf("%d reaped hidden", v.hiddenReaped))
@@ -499,6 +506,9 @@ func (v liveView) attentionLines(w int) []string {
 		}
 		if c.HoldsError != nil {
 			out = append(out, truncateLine(warnStyle.Render("crew "+id+": holds unavailable: "+cleanText(*c.HoldsError)), w))
+		}
+		if c.QueuedError != nil {
+			out = append(out, truncateLine(warnStyle.Render("crew "+id+": queued unavailable: "+cleanText(*c.QueuedError)), w))
 		}
 	}
 	return append(out, v.foreignLines(w)...)
@@ -920,6 +930,22 @@ func holdLine(h vm.HoldRow) string {
 	}
 	return "hold " + cleanText(h.ID) + ": " + cleanText(strOf(h.Engine)) + " " + cleanText(strOf(h.Window)) +
 		" until " + isoUTC(resetsAt) + " — " + cleanText(strOf(h.Title))
+}
+
+func queuedLine(q vm.QueueRow) string {
+	s := "queued " + cleanText(q.ID) + ": "
+	if q.Ref != nil {
+		s += cleanText(*q.Ref) + " — "
+	}
+	s += cleanText(q.Title)
+	if len(q.After) > 0 {
+		after := make([]string, len(q.After))
+		for i, a := range q.After {
+			after[i] = cleanText(a)
+		}
+		s += " after " + strings.Join(after, ",")
+	}
+	return s
 }
 
 // detailView windows the event list to h the same way tableView windows the
