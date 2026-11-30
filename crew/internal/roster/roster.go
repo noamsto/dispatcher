@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/noamsto/dispatcher/crew/internal/engines"
 	"github.com/noamsto/dispatcher/crew/internal/identity"
 	"github.com/noamsto/dispatcher/crew/internal/jqrun"
 	"github.com/noamsto/dispatcher/crew/internal/jsonval"
@@ -25,7 +26,7 @@ var finalProgram string
 
 // EngineCommands are the pane commands `_is_engine_cmd` accepts once a leading
 // "." and a trailing "-wrapped" are stripped.
-var EngineCommands = []string{"claude", "codex", "cursor-agent", "node", "pi"}
+var EngineCommands = engines.ProcessNames()
 
 // Probes are the external reads the arm makes, injected so a fold is a pure
 // function of the bus and its scripted tmux.

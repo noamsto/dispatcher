@@ -714,8 +714,11 @@ func TestEngineCommandsMatchLocalModels(t *testing.T) {
 	if len(got) == 0 {
 		t.Fatalf("no _is_engine_cmd case pattern found in %s", localModelsScript)
 	}
-	if !slices.Equal(got, EngineCommands) {
-		t.Errorf("EngineCommands drifted from local-models.sh:\n bash: %v\n go:   %v", got, EngineCommands)
+	want := slices.Clone(EngineCommands)
+	slices.Sort(got)
+	slices.Sort(want)
+	if !slices.Equal(got, want) {
+		t.Errorf("EngineCommands drifted from local-models.sh:\n bash: %v\n go:   %v", got, want)
 	}
 }
 

@@ -113,7 +113,7 @@
             pname = "crew-go";
             version = "0.1.0";
             src = ./crew;
-            vendorHash = "sha256-dF2223KjiGRYntbeDRMMDSWdwW/gkEfAZFFCJroAusk=";
+            vendorHash = "sha256-yO+jJqXbVbudQYBRWzp/L5iKc0EjFDcl1Bje04kl8Ok=";
             # stall-watch sources the two libs dispatch.sh shares, under the
             # pinned bash (the interpreter writeShellApplication gives crew);
             # `crew class` and the rate sweep run model-resolve under it too.
@@ -220,7 +220,7 @@
             pname = "crew-dash";
             version = "0.1.0";
             src = ./dash;
-            vendorHash = "sha256-0HYob9awE9cJYU/7J6WF7o6D6i4gmPMN0kyFuCpgpFA=";
+            vendorHash = "sha256-WPVx681G2FvS38pDI8p2WvDm4udZmBX5yCltlRTI81g=";
             ldflags = ["-s" "-w" "-X main.dispatchConfigBin=${dispatchConfig}/bin/dispatch-config"];
             nativeBuildInputs = [pkgs.makeWrapper];
             # The copy-paste quoting test round-trips through fish and fails

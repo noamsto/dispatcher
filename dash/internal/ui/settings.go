@@ -21,6 +21,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/noamsto/dispatcher/dash/internal/data"
+	"github.com/noamsto/dispatcher/dash/internal/engines"
 	vm "github.com/noamsto/dispatcher/dash/internal/view"
 )
 
@@ -63,7 +64,7 @@ func kpath(s ...string) []string { return s }
 
 var (
 	efforts = []string{"low", "medium", "high", "xhigh", "max"}
-	agents  = []string{"claude", "codex", "cursor", "pi"}
+	agents  = engines.Labels
 )
 
 // quickKnobs is the whole Settings tab; adding a knob is one line.
