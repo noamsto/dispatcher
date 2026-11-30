@@ -141,7 +141,20 @@ func contains(dir, path string) bool {
 }
 
 // workProtected refuses a Work at or under a protected root.
-func (p *Policy) workProtected() error { return nil }
+// Unlike a write target, Work gets no artifacts carve-out: it is refused
+// anywhere under the crew dir.
+func (p *Policy) workProtected() error {
+	crew := spellings(p.c.CrewDir)
+	for _, w := range []string{p.work, p.lexWork} {
+		if rule, ok := p.protectedWrite(w); ok {
+			return fmt.Errorf("crew sup policy: work %q is under a protected root (%s)", w, rule)
+		}
+		if underAnyFold(w, crew) {
+			return fmt.Errorf("crew sup policy: work %q is under the crew dir", w)
+		}
+	}
+	return nil
+}
 
 func (p *Policy) Decide(*event.Request) Outcome {
 	return Outcome{Escalate: true, Reason: "crew sup policy: not implemented"}
