@@ -485,15 +485,21 @@ The super agent posts as `dispatcher:<crew>` (it is that crew's dispatcher). Fed
 `CREW_OVERSEER` and an `overseer:<host>` sender check (`crew/internal/fleet/status.go:317-332`), and a session marked
 `CREW_OVERSEER` cannot dispatch (`adapters/core/dispatch.sh:131-140`) and posts as nothing but `overseer:<host>`
 (`crew/internal/sender/sender.go:9-12`). No existing identity both dispatches and federates. Proposal SA3: a Go sender rule
-for a session marked `CREW_SUPER=<this host>` with the pane stamp `@crew_role super`:
+for a session marked `CREW_SUPER=<this host>`, with no worker or role id, that is outside every crew pane or in the super
+agent's own pane stamped `@crew_role super`. That is the overseer's shape: its env half asks for the marker and no worker
+or role id (`crew/internal/sender/sender.go:161-176`) and its pane half for a caller outside every crew pane, refusing
+only a stamped pane of another role (`sender.go:199-203`), never requiring a stamp. The pane half cannot require the
+stamp: `spawnDaemon` starts the fleet-stream daemon with `Setsid: true`
+(`crew/internal/stream/overseer_follow.go:381`), so the daemon has no parent in the super agent's pane and passes only as
+a caller outside every crew pane. That is what lets the detached daemon federate.
 
-| check                          | today                         | with SA3                                                                                 |
-| ------------------------------ | ----------------------------- | ---------------------------------------------------------------------------------------- |
-| post as `dispatcher:<crew>`    | dispatcher session only       | unchanged; the super agent is that session                                               |
-| `crew fleet status` federation | overseer session only         | also a `dispatcher:<crew>` session marked `CREW_SUPER=<this host>`, no worker or role id |
-| `crew fleet prio`              | overseer session only         | also the `CREW_SUPER` session, still on the human's word                                 |
-| post as `overseer:<host>`      | overseer session only         | unchanged; `CREW_SUPER` never posts as it                                                |
-| `dispatch`                     | refused under `CREW_OVERSEER` | unchanged; `CREW_SUPER` and `CREW_OVERSEER` together are refused at launch               |
+| check                          | today                         | with SA3                                                                                                           |
+| ------------------------------ | ----------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| post as `dispatcher:<crew>`    | dispatcher session only       | unchanged; the super agent is that session                                                                         |
+| `crew fleet status` federation | overseer session only         | also a session marked `CREW_SUPER=<this host>`, no worker or role id, outside every crew pane or in the super pane |
+| `crew fleet prio`              | overseer session only         | also the `CREW_SUPER` session, still on the human's word                                                           |
+| post as `overseer:<host>`      | overseer session only         | unchanged; `CREW_SUPER` never posts as it                                                                          |
+| `dispatch`                     | refused under `CREW_OVERSEER` | unchanged; `CREW_SUPER` and `CREW_OVERSEER` together are refused at launch                                         |
 
 The rule stays a tripwire, not authentication (1.4). It widens read access and one queue knob; it grants no write the
 dispatcher lacks.
@@ -579,7 +585,7 @@ Verification gates:
 | SV1  | from the phone: answer the super agent's own permission prompt and `AskUserQuestion`; interrupt a running turn                                                                                                   | SA1   |
 | SV2  | after `dispatcher --fresh`, the phone reaches the new session by its name, with the setting on and with an on-demand `/remote-control` plus the marker; push arrives for a decision                              | SA1   |
 | SV3  | pi crew-lane: an idle pi session wakes on a worker event; typed input interleaves; a `--host` worker is followed                                                                                                 | SA2   |
-| SV4  | `CREW_SUPER` federates; a worker or role with `CREW_SUPER` set is refused; `CREW_SUPER` with `CREW_OVERSEER` refused                                                                                             | SA3   |
+| SV4  | `CREW_SUPER` federates, and so does a detached `crew fleet stream --overseer --daemon` started under `CREW_SUPER`; a worker or role with `CREW_SUPER` set is refused; `CREW_SUPER` with `CREW_OVERSEER` refused  | SA3   |
 | SV5  | a front end's `send` arrives as a user turn; a bus message claiming approval changes nothing; a `send` from a worker (a descendant of the engine child, a crew-stamped pane, or `CREW_WORKER_ID` set) is refused | SA8   |
 | SV6  | whether Remote Control works with a host-process (stream-json) session                                                                                                                                           | SA8   |
 
