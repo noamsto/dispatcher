@@ -31,7 +31,7 @@ type MapDeps struct {
 	Direct  bool
 	OutPath string // the PNG crew renders into
 	IDBase  int    // kitty.ID; the view alternates IDBase+1 and IDBase+2
-	// Animate asks for edge-flow frames and plays them; set only for kitty
+	// Animate asks for animation frames and plays them; set only for kitty
 	// reading the PNG by path (ghostty is left static).
 	Animate bool
 }
@@ -460,7 +460,7 @@ func (v mapView) renderCmd(gen int, crewID string, sel mapgeom.PlanetKey, vp map
 	}
 	argv = append(argv, vp.Args()...)
 	if v.deps.Animate && !v.deps.Direct {
-		argv = append(argv, "--frames", "8")
+		argv = append(argv, "--frames", "12")
 	}
 	ctx, runner := v.acts.ctx, v.acts.runner
 	return func() tea.Msg {

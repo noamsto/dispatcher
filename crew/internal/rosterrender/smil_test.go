@@ -1,0 +1,75 @@
+package rosterrender
+
+import (
+	"strings"
+	"testing"
+)
+
+func anim(attr, values, dur string) string {
+	return `<animate attributeName="` + attr + `" values="` + values + `" dur="` + dur + `" repeatCount="indefinite"/>`
+}
+
+func TestSampleSMIL(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		svg  string
+		t    float64
+		want string
+	}{
+		{"absent attribute", `<path d="M0,0">` + anim("stroke-dashoffset", "0;-12", "0.9s") + `</path>`, 450,
+			`<path d="M0,0" stroke-dashoffset="-6"></path>`},
+		{"wraps at dur", `<path d="M0,0">` + anim("stroke-dashoffset", "0;-12", "0.9s") + `</path>`, 900,
+			`<path d="M0,0" stroke-dashoffset="0"></path>`},
+		{"present attribute replaced", `<path stroke-width="3">` + anim("stroke-width", "3;5;3", "3s") + `</path>`, 1500,
+			`<path stroke-width="5"></path>`},
+		{"three values midpoint of first half", `<rect opacity="1">` + anim("opacity", "0.85;0.15;0.85", "1800ms") + `</rect>`, 450,
+			`<rect opacity="0.5"></rect>`},
+		{"unparseable values freeze at first", `<rect fill="#000">` + anim("fill", "#111;#222", "1s") + `</rect>`, 500,
+			`<rect fill="#111"></rect>`},
+		{"unparseable dur freezes at first", `<rect>` + anim("opacity", "0.2;0.9", "fast") + `</rect>`, 500,
+			`<rect opacity="0.2"></rect>`},
+		{"multi-number freezes", `<rect>` + anim("transform", "0 0;1 1", "1s") + `</rect>`, 500,
+			`<rect transform="0 0"></rect>`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := strings.ReplaceAll(sampleSMIL(tc.svg, tc.t), "\n", "")
+			if got != tc.want {
+				t.Errorf("got  %s\nwant %s", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestSmilPeriodMS(t *testing.T) {
+	wrap := func(a ...string) string { return "<path>" + strings.Join(a, "") + "</path>" }
+	flow, glow, pulse := anim("stroke-dashoffset", "0;-12", "0.9s"), anim("opacity", "1;0", "1.8s"), anim("stroke-width", "3;5;3", "3s")
+	for _, tc := range []struct {
+		name string
+		svg  string
+		want int
+	}{
+		{"none", "<path/>", 0},
+		{"flow and glow", wrap(flow, glow), 1800},
+		{"pulse frozen", wrap(flow, glow, pulse), 1800},
+		{"pulse alone", wrap(pulse), 3000},
+		{"over cap alone", wrap(anim("opacity", "0;1", "5s")), 0},
+		{"unparseable ignored", wrap(anim("fill", "#1;#2", "1s")), 0},
+	} {
+		if got := smilPeriodMS(tc.svg); got != tc.want {
+			t.Errorf("%s: period %d, want %d", tc.name, got, tc.want)
+		}
+	}
+}
+
+func TestSampleSMILFreezesOverCap(t *testing.T) {
+	svg := `<path>` + anim("stroke-dashoffset", "0;-12", "0.9s") + anim("opacity", "1;0", "1.8s") + anim("stroke-width", "3;5;3", "3s") + `</path>`
+	got := sampleSMIL(svg, 900)
+	for _, w := range []string{`stroke-dashoffset="0"`, `opacity="0.5"`, `stroke-width="3"`} {
+		if !strings.Contains(got, w) {
+			t.Errorf("missing %s in %s", w, got)
+		}
+	}
+	if strings.Contains(got, "<animate") {
+		t.Error("animate left behind")
+	}
+}

@@ -15,7 +15,7 @@ const modelNow = 1_800_000_000.0
 func emit(m map[string]any) (string, tree, legend) {
 	ps, lg := buildPlanets(m, modelNow)
 	t, _ := buildTree(ps, buildHolds(m), buildQueued(m), newSlotState(), lg, modelNow)
-	return renderTreeSVG(t, layoutTree(t), headerInfo{crew: "c", strip: stripText(lg)}, selection{}, nil), t, lg
+	return renderTreeSVG(t, layoutTree(t), headerInfo{crew: "c", strip: stripText(lg)}, selection{}), t, lg
 }
 
 // cardCount is how many cards a drawn svg holds, holds and queued tasks included.

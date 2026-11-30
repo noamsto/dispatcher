@@ -170,7 +170,7 @@ func pass(ctx context.Context, o Options, paths bus.Paths, cdir, crew string, no
 		return 0, err
 	}
 	live := fr.live
-	svg := renderTreeSVG(fr.b, layoutTree(fr.b), headerInfo{crew: crew, strip: stripText(fr.b.counts)}, selection{}, nil)
+	svg := renderTreeSVG(fr.b, layoutTree(fr.b), headerInfo{crew: crew, strip: stripText(fr.b.counts)}, selection{})
 
 	t := target(paths.Common, crew, o.RosterDir, o.Clock.Now)
 	pane := record(cdir, filePane)

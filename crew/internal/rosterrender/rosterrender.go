@@ -17,7 +17,6 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -188,7 +187,8 @@ type mapOut struct {
 	// View is the window actually drawn, after clamping.
 	View mapView `json:"view"`
 	// Frames lists every animation frame, the first being PNG, and PeriodMS the
-	// loop's length; both are absent when nothing flows.
+	// loop's length (the LCM of the SVG's animation durations, capped at 4000
+	// ms); both are absent when nothing animates.
 	Frames   []string `json:"frames,omitempty"`
 	PeriodMS int      `json:"period_ms,omitempty"`
 }
@@ -203,11 +203,10 @@ type mapView struct {
 	FH   float64 `json:"fh"`
 }
 
-const framePeriodMS = 900
-
-// renderFrames rasterizes n frames of the flow offset in parallel, at most
-// maxParallelFrames at a time, and returns them only if every one succeeded.
-func renderFrames(ctx context.Context, o Options, t tree, g treeGeom, hdr headerInfo, sel selection, crop *viewState, w, h, n int) ([][]byte, error) {
+// renderFrames rasterizes n samples of the animated svg across one period in
+// parallel, at most maxParallelFrames at a time, and returns them only if every
+// one succeeded.
+func renderFrames(ctx context.Context, o Options, svg string, period int, crop *viewState, w, h, n int) ([][]byte, error) {
 	const maxParallelFrames = 4
 	pngs := make([][]byte, n)
 	errs := make([]error, n)
@@ -219,12 +218,11 @@ func renderFrames(ctx context.Context, o Options, t tree, g treeGeom, hdr header
 		go func() {
 			defer wg.Done()
 			defer func() { <-sem }()
-			off := flowGap * i / n
-			svg := renderTreeSVG(t, g, hdr, sel, &off)
+			frame := sampleSMIL(svg, float64(period)*float64(i)/float64(n))
 			if crop != nil {
-				svg = cropSVG(svg, *crop)
+				frame = cropSVG(frame, *crop)
 			}
-			pngs[i], errs[i] = o.Probes.Resvg(ctx, []byte(svg), w, h)
+			pngs[i], errs[i] = o.Probes.Resvg(ctx, []byte(frame), w, h)
 		}()
 	}
 	wg.Wait()
@@ -277,15 +275,15 @@ func runMap(ctx context.Context, c call, paths bus.Paths, o Options) int {
 		V: 1, W: c.pxW, H: c.pxH, PNG: out, Planets: planets,
 		View: mapView{Zoom: c.zoom, FX: round4(v.fx), FY: round4(v.fy), FW: round4(v.fw), FH: round4(v.fh)},
 	}
+	svg := renderTreeSVG(fr.b, g, hdr, sel)
 	var pngs [][]byte
-	if c.frames > 0 && slices.ContainsFunc(fr.b.workers(), func(n *node) bool { return n.flow }) {
-		pngs, err = renderFrames(ctx, o, fr.b, g, hdr, sel, crop, c.pxW, c.pxH, c.frames)
+	if period := smilPeriodMS(svg); c.frames > 0 && period > 0 {
+		pngs, err = renderFrames(ctx, o, svg, period, crop, c.pxW, c.pxH, c.frames)
 		for i := range pngs {
 			mo.Frames = append(mo.Frames, framePath(out, i))
 		}
-		mo.PeriodMS = framePeriodMS
+		mo.PeriodMS = period
 	} else {
-		svg := renderTreeSVG(fr.b, g, hdr, sel, nil)
 		if crop != nil {
 			svg = cropSVG(svg, *crop)
 		}

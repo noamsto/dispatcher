@@ -7,9 +7,11 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 func near(a, b float64) bool { return math.Abs(a-b) < 1e-6 }
@@ -148,6 +150,7 @@ func TestMapZoomJSONAndZ1Identity(t *testing.T) {
 func TestMapFrames(t *testing.T) {
 	l := newLoop(t)
 	l.seedBus(t)
+	l.opts.Clock.Now = func() time.Time { return time.Unix(1791361230, 0) }
 	var stdout bytes.Buffer
 	l.opts.Stdout = &stdout
 	var mu sync.Mutex
@@ -172,31 +175,33 @@ func TestMapFrames(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []string{out, filepath.Join(dir, "m.1.png"), filepath.Join(dir, "m.2.png"), filepath.Join(dir, "m.3.png")}
-	if strings.Join(got.Frames, "|") != strings.Join(want, "|") || got.PeriodMS != 900 {
-		t.Errorf("frames %v period %d, want %v 900", got.Frames, got.PeriodMS, want)
+	if strings.Join(got.Frames, "|") != strings.Join(want, "|") || got.PeriodMS != 1800 {
+		t.Errorf("frames %v period %d, want %v 1800", got.Frames, got.PeriodMS, want)
 	}
 	for _, f := range want {
 		if _, err := os.Stat(f); err != nil {
 			t.Errorf("missing frame: %v", err)
 		}
 	}
-	offsets := map[string]bool{}
-	for _, s := range svgs {
-		if strings.Contains(s, `id="flow-`) && strings.Contains(s, "<animate attributeName=\"stroke-dashoffset\"") {
-			t.Error("a frame still animates the flow")
+	seen := map[string]map[string]bool{}
+	attrs := regexp.MustCompile(`(stroke-dashoffset|opacity)="([^"]*)"`)
+	for _, sv := range svgs {
+		if strings.Contains(sv, "<animate") {
+			t.Error("a frame still carries an animation")
 		}
-		for _, o := range []string{"0", "-3", "-6", "-9"} {
-			if strings.Contains(s, `stroke-dashoffset="`+o+`"`) {
-				offsets[o] = true
+		for _, m := range attrs.FindAllStringSubmatch(sv, -1) {
+			if seen[m[1]] == nil {
+				seen[m[1]] = map[string]bool{}
 			}
+			seen[m[1]][m[2]] = true
 		}
 	}
-	if len(svgs) != 4 || len(offsets) != 4 {
-		t.Errorf("%d renders, offsets %v, want 4 distinct", len(svgs), offsets)
+	if len(svgs) != 4 || len(seen["stroke-dashoffset"]) < 2 || len(seen["opacity"]) < 3 {
+		t.Errorf("%d renders, attribute values %v, want varying dashoffset and opacity", len(svgs), seen)
 	}
 }
 
-func TestMapFramesOmittedWithoutFlow(t *testing.T) {
+func TestMapFramesOmittedWithoutAnimation(t *testing.T) {
 	l := newLoop(t)
 	l.seed(t, dispatchEvent("feat/2-b", 1791360060000, "atlas", "blue", "colour32", "Bravo task", "standard", "codex", "gpt-5"),
 		statusEvent("worker:feat/2-b#s1", 1791362400000, "done", "", "", ""))
@@ -236,18 +241,6 @@ func TestMapFramesFailureIsAllOrNothing(t *testing.T) {
 	}
 	if ents, _ := os.ReadDir(dir); len(ents) != 0 {
 		t.Errorf("a failed render left %d files", len(ents))
-	}
-}
-
-func TestFlowOffsetStatic(t *testing.T) {
-	_, tr, g := treeFixtures[1].render(selection{})
-	off := 6
-	svg := renderTreeSVG(tr, g, headerInfo{crew: "c"}, selection{}, &off)
-	if !strings.Contains(svg, `stroke-dashoffset="-6"`) {
-		t.Error("static offset not written")
-	}
-	if strings.Contains(svg, `<animate attributeName="stroke-dashoffset"`) {
-		t.Error("flow still animated")
 	}
 }
 

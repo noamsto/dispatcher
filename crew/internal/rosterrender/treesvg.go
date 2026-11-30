@@ -32,10 +32,8 @@ const (
 // renderTreeSVG draws the tree laid out by g as a standalone SVG whose viewBox
 // is exactly the canvas. Ids come from indexes, never from bus text, and every
 // string is escaped. Motion is SMIL on the first frame's own shapes: the first
-// frame is complete without it. A non-nil flow is one animation frame's dash
-// travel (flowGap*i/N): the flow overlay sits there instead of animating, for
-// rasterizers that do not run SMIL.
-func renderTreeSVG(t tree, g treeGeom, hdr headerInfo, sel selection, flow *int) string {
+// frame is complete without it.
+func renderTreeSVG(t tree, g treeGeom, hdr headerInfo, sel selection) string {
 	var s strings.Builder
 	fmt.Fprintf(&s, `<svg xmlns="http://www.w3.org/2000/svg" width="%[1]s" height="%[2]s" viewBox="0 0 %[1]s %[2]s" font-family="'%[3]s'">`+"\n",
 		fmtNum(g.W), fmtNum(g.H), diagramFont)
@@ -47,7 +45,7 @@ func renderTreeSVG(t tree, g treeGeom, hdr headerInfo, sel selection, flow *int)
 		svgText(&s, g.waitLabel.x, g.waitLabel.y, 13, colLegend, "", "700", "queued and held")
 	}
 	for _, e := range g.edges {
-		writeEdge(&s, e, g, flow)
+		writeEdge(&s, e, g)
 	}
 	for _, st := range g.stacks {
 		writeStack(&s, st)
@@ -106,7 +104,7 @@ func writeGroup(s *strings.Builder, gg groupGeom) {
 	}
 }
 
-func writeEdge(s *strings.Builder, e edgeGeom, g treeGeom, flow *int) {
+func writeEdge(s *strings.Builder, e edgeGeom, g treeGeom) {
 	switch e.kind {
 	case edgeRow:
 		element(s, "path", `id="row-conn-`+strconv.Itoa(e.row)+`" `+pathAttrs(e.d, colLegend, rowStroke, ""))
@@ -133,9 +131,7 @@ func writeEdge(s *strings.Builder, e edgeGeom, g treeGeom, flow *int) {
 			stroke = colFailed
 		}
 		element(s, "path", pathAttrs(e.d, stroke, edgeStroke, ""))
-		if n.flow && flow != nil {
-			element(s, "path", `id="flow-`+strconv.Itoa(e.card)+`" `+pathAttrs(e.d, colWorking, 3, flowDash+` stroke-dashoffset="`+strconv.Itoa(-*flow)+`"`))
-		} else if n.flow {
+		if n.flow {
 			element(s, "path", `id="flow-`+strconv.Itoa(e.card)+`" `+pathAttrs(e.d, colWorking, 3, flowDash),
 				smil("stroke-dashoffset", "0;-"+strconv.Itoa(flowGap), flowDur))
 		}

@@ -30,7 +30,7 @@ func (f treeFixture) renderAs(mode treeMode, sel selection) (string, tree, treeG
 
 func drawTree(t tree, lg legend, sel selection) (string, tree, treeGeom) {
 	g := layoutTree(t)
-	return renderTreeSVG(t, g, headerInfo{crew: "crew 1792528057-3929", strip: stripText(lg)}, sel, nil), t, g
+	return renderTreeSVG(t, g, headerInfo{crew: "crew 1792528057-3929", strip: stripText(lg)}, sel), t, g
 }
 
 func fixtureLegend(done, failed int) legend {

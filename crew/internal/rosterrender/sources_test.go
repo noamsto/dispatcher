@@ -539,7 +539,7 @@ func TestMapNeverAsksGitHubAndDrawsTheCachedState(t *testing.T) {
 	if got := ciOf(t, fr, l.paths.Common, "feat/ci-1").ci; got != "pass" {
 		t.Fatalf("cached ci = %q, want pass", got)
 	}
-	want := renderTreeSVG(fr.b, layoutTree(fr.b), headerInfo{crew: l.crew}, selection{}, nil)
+	want := renderTreeSVG(fr.b, layoutTree(fr.b), headerInfo{crew: l.crew}, selection{})
 	if len(svgs) != 1 || svgs[0] != want {
 		t.Errorf("--map did not draw the cached frame:\n%s", svgs)
 	}
@@ -929,7 +929,7 @@ func TestSelectRepoRingsOnlyThatLanesWorker(t *testing.T) {
 		repo string
 		want int
 	}{{"", 2}, {"alpha", 1}, {"001", 1}, {"nowhere", 0}} {
-		out := renderTreeSVG(b, g, headerInfo{}, selection{branch: "feat/1-a", repo: tc.repo}, nil)
+		out := renderTreeSVG(b, g, headerInfo{}, selection{branch: "feat/1-a", repo: tc.repo})
 		if n := strings.Count(out, selectRing); n != tc.want {
 			t.Errorf("select-repo %q: %d rings, want %d", tc.repo, n, tc.want)
 		}

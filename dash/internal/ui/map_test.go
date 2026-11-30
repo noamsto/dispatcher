@@ -1700,7 +1700,7 @@ func animatedRig(t *testing.T) *mapRig {
 		delete(r.fake.Responses, k)
 	}
 	for _, sel := range []string{"", " --select feat/101-basil"} {
-		r.respondArgv("crew roster-render --map --crew c1 --px 1000x500 --out "+mapOut+sel+" --frames 8", g)
+		r.respondArgv("crew roster-render --map --crew c1 --px 1000x500 --out "+mapOut+sel+" --frames 12", g)
 	}
 	return r
 }
@@ -1708,8 +1708,8 @@ func animatedRig(t *testing.T) *mapRig {
 func TestMapFramesFlagOnlyWhenAnimatingFromFile(t *testing.T) {
 	r := animatedRig(t)
 	r.open()
-	if got := lastRender(r.fake); !strings.HasSuffix(got, " --frames 8") {
-		t.Fatalf("animating render %q lacks --frames 8", got)
+	if got := lastRender(r.fake); !strings.HasSuffix(got, " --frames 12") {
+		t.Fatalf("animating render %q lacks --frames 12", got)
 	}
 
 	plain := newMapRig(t, false, true)

@@ -28,9 +28,11 @@ it to the aeye carousel beside the recorded dispatcher pane.
   --center     The zoomed window's centre as canvas fractions FX,FY, each 0 to 1;
                clamped so the window stays on the canvas. The JSON's view is the
                window drawn, and each card's fx, fy its centre on the canvas
-  --frames     Draw N flow animation frames, 2 to 16: frame 0 is --out, frame i
-               is --out without .png plus .i.png. The JSON lists them as frames
-               with period_ms, and omits both when no worker's edge flows
+  --frames     Draw N animation frames, 2 to 16, sampled across the diagram's
+               SMIL animations over one loop: frame 0 is --out, frame i is --out
+               without .png plus .i.png. The JSON lists them as frames with
+               period_ms, the LCM of the animation durations capped at 4000 ms,
+               and omits both when nothing animates
   --select     Ring the card of this branch
   --select-repo
                Ring only the card of that repo's lane (the label the map
