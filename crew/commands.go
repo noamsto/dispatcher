@@ -623,6 +623,9 @@ type supRunCmd struct {
 	Session    string   `name:"session"`
 	Resume     bool     `name:"resume"`
 	PromptFile string   `name:"prompt-file"`
+	Policy     string   `name:"policy" help:"deny-all (default) or tool."`
+	Branch     string   `name:"branch" help:"The worker's branch; --policy tool requires it."`
+	RORoot     []string `name:"ro-root" sep:"none" help:"An absolute dir the tool policy lets the worker read; repeatable."`
 	Argv       []string `arg:"" optional:"" name:"argv"`
 }
 
