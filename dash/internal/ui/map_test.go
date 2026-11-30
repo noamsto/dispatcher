@@ -41,6 +41,7 @@ func loadMapGeometry(t *testing.T) mapgeom.Geometry {
 	if err != nil {
 		t.Fatal(err)
 	}
+	g.View = mapgeom.View{Zoom: 1, FX: 0.5, FY: 0.5, FW: 1, FH: 1} // what the renderer echoes at 1x
 	return g
 }
 
@@ -1385,5 +1386,288 @@ func TestMapSameImageAtNewSizeIsRetransmitted(t *testing.T) {
 	r.run(nm.(Model), cmd)
 	if got := strings.Count(r.tty.String(), "t=d"); got != before+1 {
 		t.Fatalf("a resized block kept the old placement: %d stores, want %d", got, before+1)
+	}
+}
+
+const mapBaseArgv = "crew roster-render --map --crew c1 --px 1000x500 --out " + mapOut + " --select feat/101-basil"
+
+// zoomView is the window the renderer echoes for zoom z centred at (fx, fy).
+func zoomView(z, fx, fy float64) mapgeom.View {
+	return mapgeom.View{Zoom: z, FX: fx, FY: fy, FW: 1 / z, FH: 1 / z}
+}
+
+// respondArgv answers the render whose argv is exactly key with g.
+func (r *mapRig) respondArgv(key string, g mapgeom.Geometry) {
+	r.t.Helper()
+	raw, err := json.Marshal(g)
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	r.fake.Responses[key] = ok(string(raw))
+}
+
+func withView(g mapgeom.Geometry, v mapgeom.View) mapgeom.Geometry {
+	g.View = v
+	return g
+}
+
+func TestMapZoomKeysChangeTheRenderArgv(t *testing.T) {
+	r := newMapRig(t, false, true)
+	g := loadMapGeometry(t)
+	r.respondArgv(mapBaseArgv+" --zoom 1.5 --center 0.5000,0.5000", withView(g, zoomView(1.5, 0.5, 0.5)))
+	r.respondArgv(mapBaseArgv+" --zoom 2 --center 0.5000,0.5000", withView(g, zoomView(2, 0.5, 0.5)))
+	r.respondArgv(mapBaseArgv+" --zoom 1.5 --center 0.5000,0.5000", withView(g, zoomView(1.5, 0.5, 0.5)))
+	m := r.open()
+
+	m = r.press(m, keyRune('+'))
+	if got := lastRender(r.fake); got != mapBaseArgv+" --zoom 1.5 --center 0.5000,0.5000" {
+		t.Fatalf("+ rendered %q", got)
+	}
+	m = r.press(m, keyRune('='))
+	if got := lastRender(r.fake); !strings.Contains(got, "--zoom 2 ") {
+		t.Fatalf("= rendered %q", got)
+	}
+	m = r.press(m, keyRune('-'))
+	if got := lastRender(r.fake); !strings.Contains(got, "--zoom 1.5 ") {
+		t.Fatalf("- rendered %q", got)
+	}
+	m = r.press(m, keyRune('0'))
+	if got := lastRender(r.fake); got != mapBaseArgv {
+		t.Fatalf("0 rendered %q, want the plain render", got)
+	}
+	n := renders(r.fake)
+	r.press(m, keyRune('0'))
+	r.press(m, keyRune('-'))
+	if renders(r.fake) != n {
+		t.Fatalf("0 and - at zoom 1 rendered again")
+	}
+}
+
+// zoomedRig is a rig opened and zoomed to 2x (via 1.5x), answering with g.
+func zoomedRig(t *testing.T, g mapgeom.Geometry) (*mapRig, Model) {
+	t.Helper()
+	r := newMapRig(t, false, true)
+	r.respondArgv(mapBaseArgv+" --zoom 1.5 --center 0.5000,0.5000", withView(g, zoomView(1.5, 0.5, 0.5)))
+	r.respondArgv(mapBaseArgv+" --zoom 2 --center 0.5000,0.5000", withView(g, zoomView(2, 0.5, 0.5)))
+	m := r.open()
+	m = r.press(m, keyRune('+'))
+	m = r.press(m, keyRune('+'))
+	return r, m
+}
+
+func TestMapPanIgnoredAtZoomOneAndMovesTheCentreWhenZoomed(t *testing.T) {
+	r := newMapRig(t, false, true)
+	m := r.open()
+	n := renders(r.fake)
+	for _, k := range []rune{'H', 'J', 'K', 'L'} {
+		m = r.press(m, keyRune(k))
+	}
+	if renders(r.fake) != n {
+		t.Fatalf("pan rendered at zoom 1")
+	}
+
+	r, m = zoomedRig(t, loadMapGeometry(t))
+	for key, want := range map[rune]string{
+		'L': "0.6250,0.5000",
+		'H': "0.3750,0.5000",
+		'J': "0.5000,0.6250",
+		'K': "0.5000,0.3750",
+	} {
+		r.respondArgv(mapBaseArgv+" --zoom 2 --center "+want, withView(loadMapGeometry(t), zoomView(2, 0.5, 0.5)))
+		r.press(m, keyRune(key))
+		if got := lastRender(r.fake); !strings.HasSuffix(got, "--center "+want) {
+			t.Fatalf("%c rendered %q, want centre %s", key, got, want)
+		}
+	}
+	r.respondArgv(mapBaseArgv+" --zoom 2 --center 0.6250,0.5000", withView(loadMapGeometry(t), zoomView(2, 0.5, 0.5)))
+	r.press(m, tea.KeyMsg{Type: tea.KeyShiftRight})
+	if got := lastRender(r.fake); !strings.HasSuffix(got, "--center 0.6250,0.5000") {
+		t.Fatalf("shift+right rendered %q", got)
+	}
+}
+
+func TestMapKeepsHJKLSelectionKeysAtZoom(t *testing.T) {
+	g := loadMapGeometry(t)
+	r, m := zoomedRig(t, g)
+	r.respondArgv("crew roster-render --map --crew c1 --px 1000x500 --out "+mapOut+" --select feat/102-coral --zoom 2 --center 0.5000,0.5000", withView(g, zoomView(2, 0.5, 0.5)))
+	m = r.press(m, keyRune('l'))
+	if got := mapSel(m); got != "feat/102-coral" {
+		t.Fatalf("l selected %q", got)
+	}
+}
+
+func TestMapOffscreenSelectionRecentresTheView(t *testing.T) {
+	g := loadMapGeometry(t)
+	r, m := zoomedRig(t, g)
+	away := withView(g, zoomView(2, 0.5, 0.5))
+	away.Planets = slices.Clone(g.Planets)
+	away.Planets[2].CX, away.Planets[2].FX, away.Planets[2].FY = -100, 0.9, 0.2
+	coral := "crew roster-render --map --crew c1 --px 1000x500 --out " + mapOut + " --select feat/102-coral --zoom 2 --center "
+	r.respondArgv(coral+"0.5000,0.5000", away)
+	home := withView(g, zoomView(2, 0.75, 0.25))
+	r.respondArgv(coral+"0.7500,0.2500", home)
+	n := renders(r.fake)
+
+	r.press(m, keyRune('l'))
+
+	if got := renders(r.fake) - n; got != 2 {
+		t.Fatalf("%d renders after selecting an off-screen planet, want the step and one recentre", got)
+	}
+	if got := lastRender(r.fake); got != coral+"0.7500,0.2500" {
+		t.Fatalf("recentre rendered %q", got)
+	}
+}
+
+func TestMapWheelZooms(t *testing.T) {
+	r := newMapRig(t, false, true)
+	g := loadMapGeometry(t)
+	r.respondArgv(mapBaseArgv+" --zoom 1.5 --center 0.5000,0.5000", withView(g, zoomView(1.5, 0.5, 0.5)))
+	m := r.open()
+	wheel := func(b tea.MouseButton) tea.MouseMsg {
+		return tea.MouseMsg{X: 3, Y: 4, Action: tea.MouseActionPress, Button: b}
+	}
+	m = r.press(m, wheel(tea.MouseButtonWheelUp))
+	if got := lastRender(r.fake); !strings.Contains(got, "--zoom 1.5 ") {
+		t.Fatalf("wheel up rendered %q", got)
+	}
+	m = r.press(m, wheel(tea.MouseButtonWheelDown))
+	if got := lastRender(r.fake); got != mapBaseArgv {
+		t.Fatalf("wheel down rendered %q", got)
+	}
+	n := renders(r.fake)
+	r.press(m, wheel(tea.MouseButtonWheelDown))
+	if renders(r.fake) != n {
+		t.Fatalf("wheel down at zoom 1 rendered")
+	}
+}
+
+func TestMapClickAfterZoomHitsTheZoomedGeometry(t *testing.T) {
+	g := loadMapGeometry(t)
+	zoomed := withView(g, zoomView(1.5, 0.5, 0.5))
+	zoomed.Planets = slices.Clone(g.Planets)
+	for i := range zoomed.Planets {
+		zoomed.Planets[i].CX, zoomed.Planets[i].CY = -500, -500
+	}
+	zoomed.Planets[1].CX, zoomed.Planets[1].CY = 700, 300
+	zoomed.Planets[3].CX, zoomed.Planets[3].CY = 300, 100
+	r := newMapRig(t, false, true)
+	r.respondArgv(mapBaseArgv+" --zoom 1.5 --center 0.5000,0.5000", zoomed)
+	r.respondArgv("crew roster-render --map --crew c1 --px 1000x500 --out "+mapOut+" --select feat/103-dune --zoom 1.5 --center 0.5000,0.5000", zoomed)
+	m := r.press(r.open(), keyRune('+'))
+
+	x, y := cellOf(g.Planets[3].CX, g.Planets[3].CY) // where the unzoomed planet was
+	m = r.press(m, click(x, y))
+	if got := mapSel(m); got != "feat/101-basil" {
+		t.Fatalf("click at the old position selected %q", got)
+	}
+	x, y = cellOf(300, 100)
+	m = r.press(m, click(x, y))
+	if got := mapSel(m); got != "feat/103-dune" {
+		t.Fatalf("click on the zoomed planet selected %q", got)
+	}
+}
+
+func TestMapViewportResetsOnCrewChange(t *testing.T) {
+	r, m := zoomedRig(t, loadMapGeometry(t))
+	m = r.press(m, keyRune('c'))
+	if got := lastRender(r.fake); strings.Contains(got, "--zoom") || !strings.Contains(got, "--crew c2") {
+		t.Fatalf("crew change rendered %q", got)
+	}
+	if z := m.views[mapTab].(mapView).vp.Zoom; z != 1 {
+		t.Fatalf("zoom %v after a crew change, want 1", z)
+	}
+}
+
+func animatedRig(t *testing.T) *mapRig {
+	t.Helper()
+	r := newMapRig(t, false, true)
+	r.deps.Map.Animate = true
+	g := loadMapGeometry(t)
+	g.Frames = []string{mapOut, "/tmp/crew-dash-map.1.png", "/tmp/crew-dash-map.2.png", "/tmp/crew-dash-map.3.png"}
+	g.PeriodMS = 800
+	for k := range r.fake.Responses {
+		delete(r.fake.Responses, k)
+	}
+	for _, sel := range []string{"", " --select feat/101-basil"} {
+		r.respondArgv("crew roster-render --map --crew c1 --px 1000x500 --out "+mapOut+sel+" --frames 8", g)
+	}
+	return r
+}
+
+func TestMapFramesFlagOnlyWhenAnimatingFromFile(t *testing.T) {
+	r := animatedRig(t)
+	r.open()
+	if got := lastRender(r.fake); !strings.HasSuffix(got, " --frames 8") {
+		t.Fatalf("animating render %q lacks --frames 8", got)
+	}
+
+	plain := newMapRig(t, false, true)
+	plain.open()
+	if got := lastRender(plain.fake); strings.Contains(got, "--frames") {
+		t.Fatalf("static render %q has --frames", got)
+	}
+
+	direct, _ := newDirectMapRig(t, false)
+	direct.deps.Map.Animate = true
+	direct.open()
+	if got := lastRender(direct.fake); strings.Contains(got, "--frames") {
+		t.Fatalf("direct render %q has --frames", got)
+	}
+}
+
+func TestMapAcceptWritesStoreFramesAnimate(t *testing.T) {
+	r := animatedRig(t)
+	r.open()
+	id := mapBase + 1
+	out := r.tty.String()
+	store := storeRe.FindString(out)
+	if store == "" {
+		t.Fatalf("no store in %q", out)
+	}
+	rest := out[strings.Index(out, store):]
+	end := strings.Index(rest, "\x1b\\") + 2
+	want := kitty.Delete(id, false) + rest[:end] +
+		kitty.Frame(id, "/tmp/crew-dash-map.1.png", 200, false) +
+		kitty.Frame(id, "/tmp/crew-dash-map.2.png", 200, false) +
+		kitty.Frame(id, "/tmp/crew-dash-map.3.png", 200, false) +
+		kitty.Animate(id, 200, false)
+	if out != want {
+		t.Fatalf("tty writes:\n got %q\nwant %q", out, want)
+	}
+}
+
+func TestMapDirectAndFramelessAcceptsStayStatic(t *testing.T) {
+	r, _ := newDirectMapRig(t, false)
+	g := loadMapGeometry(t)
+	g.Frames, g.PeriodMS = []string{"/tmp/a.png", "/tmp/b.png"}, 800
+	r.respond("c1", "1000x500", g)
+	r.open()
+	if out := r.tty.String(); strings.Contains(out, "a=f") || strings.Contains(out, "a=a") {
+		t.Fatalf("direct mode wrote animation: %q", out)
+	}
+
+	plain := newMapRig(t, false, true)
+	plain.open()
+	if out := plain.tty.String(); strings.Contains(out, "a=f") || strings.Contains(out, "a=a") {
+		t.Fatalf("frameless render wrote animation: %q", out)
+	}
+}
+
+func TestMapKeysHelpAdvertisesZoomAndPanOnlyWhenZoomed(t *testing.T) {
+	r := newMapRig(t, false, true)
+	m := r.open()
+	help := func(m Model) string {
+		var s []string
+		for _, k := range m.views[mapTab].(mapView).Keys() {
+			s = append(s, k.Help().Key)
+		}
+		return strings.Join(s, " ")
+	}
+	if got := help(m); !strings.Contains(got, "+/-") || !strings.Contains(got, "0") || strings.Contains(got, "HJKL") {
+		t.Fatalf("help at zoom 1: %q", got)
+	}
+	_, m = zoomedRig(t, loadMapGeometry(t))
+	if got := help(m); !strings.Contains(got, "HJKL") {
+		t.Fatalf("help when zoomed: %q", got)
 	}
 }

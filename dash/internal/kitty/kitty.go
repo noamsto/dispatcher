@@ -240,3 +240,18 @@ func Detect(getenv func(string) string, run Runner) (mode Mode, why string) {
 func kittyTerm(name string) bool {
 	return strings.HasPrefix(name, "xterm-kitty") || strings.HasPrefix(name, "xterm-ghostty")
 }
+
+// Frame returns the sequence that adds the PNG at path (t=f, a file on this
+// host) as the next animation frame of image id, shown for gapMS.
+func Frame(id int, path string, gapMS int, inTmux bool) string {
+	enc := base64.StdEncoding.EncodeToString([]byte(path))
+	return passthrough(fmt.Sprintf("\x1b_Gi=%d,a=f,f=100,t=f,z=%d,q=2;%s\x1b\\", id, gapMS, enc), inTmux)
+}
+
+// Animate sets the gap of the root frame of image id to gapMS, then starts the
+// animation looping (s=3 runs it, v=1 loops forever). Each escape is its own
+// tmux passthrough.
+func Animate(id, gapMS int, inTmux bool) string {
+	return passthrough(fmt.Sprintf("\x1b_Ga=a,i=%d,r=1,z=%d,q=2\x1b\\", id, gapMS), inTmux) +
+		passthrough(fmt.Sprintf("\x1b_Ga=a,i=%d,s=3,v=1,q=2\x1b\\", id), inTmux)
+}

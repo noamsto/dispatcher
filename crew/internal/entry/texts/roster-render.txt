@@ -1,7 +1,8 @@
 usage: crew roster-render --crew ID [--pane %N] [--no-open] [--once | --detach]
                           [--interval S] [--quiet S] [--legend full|counts|none]
        crew roster-render --map --crew ID --px WxH --out FILE [--select BRANCH]
-                                 [--select-repo LABEL]
+                                 [--select-repo LABEL] [--zoom Z] [--center FX,FY]
+                                 [--frames N]
 
 Draw the crew's roster diagram from the bus and its live role panes, and publish
 it to the aeye carousel beside the recorded dispatcher pane.
@@ -23,6 +24,13 @@ it to the aeye carousel beside the recorded dispatcher pane.
                and refuses every flag above but --crew
   --px         The PNG's size, WxH, each side 64 to 4096
   --out        The PNG's path
+  --zoom       Zoom into the map, 1 to 16 (default 1, the whole crew)
+  --center     The zoomed window's centre as canvas fractions FX,FY, each 0 to 1;
+               clamped so the window stays on the canvas. The JSON's view is the
+               window drawn, and each card's fx, fy its centre on the canvas
+  --frames     Draw N flow animation frames, 2 to 16: frame 0 is --out, frame i
+               is --out without .png plus .i.png. The JSON lists them as frames
+               with period_ms, and omits both when no worker's edge flows
   --select     Ring the card of this branch
   --select-repo
                Ring only the card of that repo's lane (the label the map

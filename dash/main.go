@@ -163,11 +163,38 @@ func resolveMap(runner data.Runner) (ui.MapDeps, func()) {
 		CellPx:  func() (int, int) { return cellW, cellH },
 		Capable: func() (bool, string) { return true, "" },
 		Direct:  mode == kitty.ModeDirect,
+		Animate: mode == kitty.ModeFile && isKittyTerm(run),
 		OutPath: png.Name(),
 		IDBase:  kitty.ID(host, os.Getenv("TMUX_PANE")),
 	}, func() {
 		_ = tty.Close()
-		_ = os.Remove(png.Name())
+		removeMapPNGs(png.Name())
+	}
+}
+
+// isKittyTerm is true for kitty itself; ghostty also passes Detect but is not
+// known to run animation frames. Under tmux the outer terminal's name comes
+// from the attached client.
+func isKittyTerm(run kitty.Runner) bool {
+	name := os.Getenv("TERM")
+	if os.Getenv("TMUX") != "" {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		out, err := run(ctx, "tmux", "display-message", "-p", "#{client_termname}")
+		if err != nil {
+			return false
+		}
+		name = strings.TrimSpace(string(out))
+	}
+	return strings.HasPrefix(name, "xterm-kitty")
+}
+
+// removeMapPNGs removes the map image and its animation frames
+// (<stem>.<i>.png beside it).
+func removeMapPNGs(out string) {
+	frames, _ := filepath.Glob(strings.TrimSuffix(out, ".png") + ".*.png")
+	for _, p := range append(frames, out) {
+		_ = os.Remove(p)
 	}
 }
 

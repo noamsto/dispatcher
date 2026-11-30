@@ -255,6 +255,7 @@ func TestMapOutputShapeAndReadingOrder(t *testing.T) {
 		W, H    int
 		PNG     string
 		Planets []map[string]any
+		View    map[string]float64
 	}
 	dec := json.NewDecoder(strings.NewReader(first))
 	dec.DisallowUnknownFields()
@@ -282,7 +283,7 @@ func TestMapOutputShapeAndReadingOrder(t *testing.T) {
 			keys = append(keys, k)
 		}
 		slices.Sort(keys)
-		if !slices.Equal(keys, []string{"branch", "cx", "cy", "hh", "hw", "name", "r"}) {
+		if !slices.Equal(keys, []string{"branch", "cx", "cy", "fx", "fy", "hh", "hw", "name", "r"}) {
 			t.Errorf("planet keys = %v", keys)
 		}
 	}

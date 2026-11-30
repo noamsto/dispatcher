@@ -333,10 +333,10 @@ func TestParseRejects(t *testing.T) {
 		{"duplicate branch", func(m map[string]any) { planetsOf(m)[1] = planet("a", 10, 10, 5) }, "duplicate"},
 		{"zero radius", func(m map[string]any) { planetsOf(m)[0] = planet("a", 10, 10, 0) }, "bad circle"},
 		{"negative radius", func(m map[string]any) { planetsOf(m)[0] = planet("a", 10, 10, -1) }, "bad circle"},
-		{"centre left of image", func(m map[string]any) { planetsOf(m)[0] = planet("a", -1, 10, 5) }, "outside"},
-		{"centre right of image", func(m map[string]any) { planetsOf(m)[0] = planet("a", 801, 10, 5) }, "outside"},
-		{"centre above image", func(m map[string]any) { planetsOf(m)[0] = planet("a", 10, -0.5, 5) }, "outside"},
-		{"centre below image", func(m map[string]any) { planetsOf(m)[0] = planet("a", 10, 601, 5) }, "outside"},
+		{"centre overflows float64", func(m map[string]any) {
+			planetsOf(m)[0] = planet("a", 10, 10, 5)
+			planetsOf(m)[0].(map[string]any)["cx"] = json.Number("1e999")
+		}, "map geometry"},
 		{"too many planets", func(m map[string]any) { m["planets"] = many }, "max"},
 		{"card width without height", func(m map[string]any) { planetsOf(m)[0].(map[string]any)["hw"] = 5 }, "bad card"},
 		{"card height without width", func(m map[string]any) { planetsOf(m)[0].(map[string]any)["hh"] = 5 }, "bad card"},
@@ -373,5 +373,66 @@ func TestParseAcceptsMaxPlanetsAndEmpty(t *testing.T) {
 
 	if g, err := Parse([]byte(`{"v":1,"w":10,"h":10,"png":"p","planets":[]}`)); err != nil || len(g.Planets) != 0 {
 		t.Errorf("no planets: %+v, %v", g, err)
+	}
+}
+
+func TestFinite(t *testing.T) {
+	if !finite(0, -1, 1e300) {
+		t.Error("finite rejected finite values")
+	}
+	for _, v := range []float64{math.NaN(), math.Inf(1), math.Inf(-1)} {
+		if finite(1, v) {
+			t.Errorf("finite accepted %v", v)
+		}
+	}
+}
+
+func TestParseAcceptsPlanetOutsideImage(t *testing.T) {
+	m := goodJSON()
+	planetsOf(m)[0].(map[string]any)["cx"] = -250
+	planetsOf(m)[0].(map[string]any)["cy"] = 9000
+	planetsOf(m)[0].(map[string]any)["fx"] = 0.1
+	planetsOf(m)[0].(map[string]any)["fy"] = 0.9
+	m["view"] = map[string]any{"zoom": 2, "fx": 0.25, "fy": 0.5, "fw": 0.5, "fh": 0.5}
+	m["frames"] = []string{"/tmp/m.png", "/tmp/m.1.png"}
+	m["period_ms"] = 900
+	data, _ := json.Marshal(m)
+	g, err := Parse(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p := g.Planets[0]; p.CX != -250 || p.FX != 0.1 || p.FY != 0.9 {
+		t.Errorf("planet = %+v", p)
+	}
+	if g.View != (View{Zoom: 2, FX: 0.25, FY: 0.5, FW: 0.5, FH: 0.5}) || len(g.Frames) != 2 || g.PeriodMS != 900 {
+		t.Errorf("geometry = %+v", g)
+	}
+}
+
+func TestHitZoomed(t *testing.T) {
+	// Zoomed window: one planet inside, one partly visible card at the right
+	// edge, two offscreen (left of and below the image).
+	g := Geometry{V: Version, W: 100, H: 40, Planets: []Planet{
+		{Branch: "in", CX: 30, CY: 20, R: 5},
+		{Branch: "edge", CX: 105, CY: 20, R: math.Hypot(10, 5), HW: 10, HH: 5},
+		{Branch: "left", CX: -50, CY: 20, R: 5},
+		{Branch: "below", CX: 30, CY: 500, R: 5},
+	}}
+	p := Placement{Cols: 10, Rows: 2, CellW: 10, CellH: 20}
+	if got := Hit(g, p, 3, 0); got != 0 {
+		t.Errorf("visible planet: Hit = %d, want 0", got)
+	}
+	if got := Hit(g, p, 9, 0); got != 1 {
+		t.Errorf("partly visible card at edge cell: Hit = %d, want 1", got)
+	}
+	if got := Hit(g, p, 8, 0); got != -1 {
+		t.Errorf("cell left of the edge card: Hit = %d, want -1", got)
+	}
+	for cx := range p.Cols {
+		for cy := range p.Rows {
+			if got := Hit(g, p, cx, cy); got == 2 || got == 3 {
+				t.Errorf("cell (%d,%d) hit offscreen planet %d", cx, cy, got)
+			}
+		}
 	}
 }

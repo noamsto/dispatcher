@@ -23,13 +23,19 @@ const (
 const (
 	errMapConflict = "crew: roster-render: --map and %s are mutually exclusive"
 	errMapRequires = "crew: roster-render: --map requires %s"
-	errMapOnly     = "crew: roster-render: --px, --select, --select-repo and --out need --map"
+	errMapOnly     = "crew: roster-render: --px, --select, --select-repo, --out, --zoom, --center and --frames need --map"
 	errMapPx       = "crew: roster-render: --px must be WxH with each side from 64 to 4096 pixels"
+	errMapZoom     = "crew: roster-render: --zoom must be a number from 1 to 16"
+	errMapCenter   = "crew: roster-render: --center must be FX,FY with each from 0 to 1"
+	errMapFrames   = "crew: roster-render: --frames must be an integer from 2 to 16"
 )
 
 const (
 	minMapPx = 64
 	maxMapPx = 4096
+
+	minZoom, maxZoom     = 1.0, 16.0
+	minFrames, maxFrames = 2, 16
 )
 
 const (
@@ -66,6 +72,11 @@ type call struct {
 	selectBranch string
 	selectRepo   string
 	out          string
+	// zoom and the centre (canvas fractions) are the view window; centred is
+	// whether --center was given. frames is 0 for a still.
+	zoom, fx, fy float64
+	centred      bool
+	frames       int
 }
 
 // Request is `crew roster-render`'s flags as the caller typed them. An empty
@@ -77,6 +88,9 @@ type Request struct {
 	// the branch to ring, narrowed to the repo lane SelectRepo when given.
 	Map                         bool
 	Px, Select, SelectRepo, Out string
+	// Zoom, Center ("FX,FY") and Frames are the map's view window and flow
+	// animation frame count.
+	Zoom, Center, Frames string
 }
 
 // check is the arm's refusals that follow its flag loop, in that order: a
@@ -86,7 +100,8 @@ func check(r Request) (call, string, int) {
 	if r.Map {
 		return checkMap(r)
 	}
-	if r.Px != "" || r.Select != "" || r.SelectRepo != "" || r.Out != "" {
+	if r.Px != "" || r.Select != "" || r.SelectRepo != "" || r.Out != "" ||
+		r.Zoom != "" || r.Center != "" || r.Frames != "" {
 		return call{}, errMapOnly, exitUsage
 	}
 	c := call{crew: r.Crew, pane: r.Pane, noOpen: r.NoOpen, once: r.Once, detach: r.Detach}
@@ -158,7 +173,35 @@ func checkMap(r Request) (call, string, int) {
 		return c, errMapPx, exitUsage
 	}
 	c.pxW, c.pxH = w, h
+	c.zoom, c.fx, c.fy = 1, 0.5, 0.5
+	if r.Zoom != "" {
+		if c.zoom, ok = parseFloatIn(r.Zoom, minZoom, maxZoom); !ok {
+			return c, errMapZoom, exitUsage
+		}
+	}
+	if r.Center != "" {
+		xs, ys, found := strings.Cut(r.Center, ",")
+		var okX, okY bool
+		c.fx, okX = parseFloatIn(xs, 0, 1)
+		c.fy, okY = parseFloatIn(ys, 0, 1)
+		if !found || !okX || !okY {
+			return c, errMapCenter, exitUsage
+		}
+		c.centred = true
+	}
+	if r.Frames != "" {
+		n, ok := positive(r.Frames)
+		if !ok || n < minFrames || n > maxFrames {
+			return c, errMapFrames, exitUsage
+		}
+		c.frames = int(n)
+	}
 	return c, "", exitOK
+}
+
+func parseFloatIn(s string, lo, hi float64) (float64, bool) {
+	v, err := strconv.ParseFloat(s, 64)
+	return v, err == nil && v >= lo && v <= hi
 }
 
 func parsePx(s string) (w, h int, ok bool) {

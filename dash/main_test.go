@@ -975,6 +975,28 @@ func TestSweepMapPNGs(t *testing.T) {
 	}
 }
 
+func TestRemoveMapPNGs(t *testing.T) {
+	dir := t.TempDir()
+	for _, n := range []string{"crew-dash-map-a.png", "crew-dash-map-a.1.png", "crew-dash-map-a.7.png", "crew-dash-map-b.png", "crew-dash-map-b.1.png"} {
+		if err := os.WriteFile(filepath.Join(dir, n), []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	removeMapPNGs(filepath.Join(dir, "crew-dash-map-a.png"))
+
+	for _, n := range []string{"crew-dash-map-a.png", "crew-dash-map-a.1.png", "crew-dash-map-a.7.png"} {
+		if _, err := os.Lstat(filepath.Join(dir, n)); !os.IsNotExist(err) {
+			t.Errorf("%s should be removed (err=%v)", n, err)
+		}
+	}
+	for _, n := range []string{"crew-dash-map-b.png", "crew-dash-map-b.1.png"} {
+		if _, err := os.Lstat(filepath.Join(dir, n)); err != nil {
+			t.Errorf("%s should be kept: %v", n, err)
+		}
+	}
+}
+
 func TestFleetCollectorNoRepoCommons(t *testing.T) {
 	status := `{"repos":[{"repo":"(no repo)","common":"","crews":[{"crew_id":"c9","dispatcher":{"state":"live"},"workers":[]}]}]}`
 	r := &data.FakeRunner{Responses: map[string]data.FakeResponse{

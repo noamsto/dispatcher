@@ -1,0 +1,294 @@
+package rosterrender
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"math"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+)
+
+func near(a, b float64) bool { return math.Abs(a-b) < 1e-6 }
+
+func TestViewWindow(t *testing.T) {
+	// A 1000x500 canvas in a 600x600 image: width fits, height is letterboxed.
+	const gW, gH, pxW, pxH = 1000.0, 500.0, 600, 600
+	s := min(pxW/gW, pxH/gH)
+	legendW, legendH := pxW/s, pxH/s
+
+	v := viewWindow(gW, gH, pxW, pxH, 1, 0.5, 0.5)
+	if !near(v.w, legendW) || !near(v.h, legendH) || !near(v.x, (gW-legendW)/2) || !near(v.y, (gH-legendH)/2) {
+		t.Errorf("zoom 1 window = %+v, want the legacy fit box %v x %v", v, legendW, legendH)
+	}
+	if !near(v.fx, 0.5) || !near(v.fy, 0.5) || !near(v.fw, 1) || !near(v.fh, legendH/gH) {
+		t.Errorf("zoom 1 echo = %+v", v)
+	}
+
+	v = viewWindow(gW, gH, pxW, pxH, 2, 0.5, 0.5)
+	if !near(v.w, legendW/2) || !near(v.h, legendH/2) {
+		t.Errorf("zoom 2 window %v x %v, want half the fit box", v.w, v.h)
+	}
+
+	// A far corner centre clamps so the window stays inside the canvas.
+	v = viewWindow(gW, gH, pxW, pxH, 2, 0, 0)
+	if !near(v.x, 0) || !near(v.fx, v.fw/2) {
+		t.Errorf("clamped at the top-left: %+v", v)
+	}
+	v = viewWindow(gW, gH, pxW, pxH, 2, 1, 1)
+	if !near(v.x+v.w, gW) || !near(v.fx, 1-v.fw/2) {
+		t.Errorf("clamped at the bottom-right: %+v", v)
+	}
+
+	// An axis whose window covers the canvas is pinned to the middle.
+	v = viewWindow(gW, gH, pxW, pxH, 1.2, 0.1, 0.9)
+	if v.fh < 1 && v.fh*1.2 < 1 {
+		t.Fatalf("fixture: height window %v should cover the canvas", v.fh)
+	}
+	if v.fh >= 1 && !near(v.fy, 0.5) {
+		t.Errorf("fy = %v, want pinned 0.5 where the window covers the axis", v.fy)
+	}
+}
+
+func TestMapGeometryZoom(t *testing.T) {
+	_, tr, g := treeFixtures[1].render(selection{})
+	const pxW, pxH = 1200, 800
+	legacy := mapGeometry(tr, g, pxW, pxH)
+
+	v := viewWindow(g.W, g.H, pxW, pxH, 2, 0, 0)
+	got := mapGeometryView(tr, g, pxW, v)
+	if len(got) != len(legacy) {
+		t.Fatalf("%d planets, want %d", len(got), len(legacy))
+	}
+	k := pxW / v.w
+	var outside bool
+	for i, p := range got {
+		c := g.cards[i].r
+		wantCx := (c.x + c.w/2 - v.x) * k
+		if math.Abs(p.Cx-wantCx) > 0.01 {
+			t.Errorf("planet %d cx = %v, want %v", i, p.Cx, wantCx)
+		}
+		if math.Abs(p.FX-(c.x+c.w/2)/g.W) > 0.001 || math.Abs(p.FY-(c.y+c.h/2)/g.H) > 0.001 {
+			t.Errorf("planet %d fx,fy = %v,%v is view dependent", i, p.FX, p.FY)
+		}
+		if p.Cx < 0 || p.Cx > pxW || p.Cy < 0 || p.Cy > pxH {
+			outside = true
+		}
+	}
+	if !outside {
+		t.Error("at zoom 2 in a corner some card should lie outside the image")
+	}
+	for i, p := range legacy {
+		if p.FX == 0 || p.FY == 0 {
+			t.Errorf("legacy planet %d lacks fx,fy", i)
+		}
+	}
+}
+
+func TestCropSVG(t *testing.T) {
+	svg := `<svg xmlns="x" width="10" height="20" viewBox="0 0 10 20"><rect/></svg>`
+	got := cropSVG(svg, viewState{x: 1.5, y: 2, w: 5, h: 6})
+	if !strings.Contains(got, `viewBox="1.5 2 5 6"`) || strings.Contains(got, `viewBox="0 0 10 20"`) || !strings.HasSuffix(got, "<rect/></svg>") {
+		t.Errorf("cropSVG = %q", got)
+	}
+}
+
+func TestMapZoomJSONAndZ1Identity(t *testing.T) {
+	l := newLoop(t)
+	l.seedBus(t)
+	var stdout bytes.Buffer
+	l.opts.Stdout = &stdout
+	var svgs []string
+	l.opts.Probes.Resvg = func(_ context.Context, svg []byte, _, _ int) ([]byte, error) {
+		svgs = append(svgs, string(svg))
+		return []byte("PNG"), nil
+	}
+	out := filepath.Join(t.TempDir(), "m.png")
+	run := func(extra func(*Request)) (m struct {
+		View    map[string]float64
+		Planets []map[string]any
+	}) {
+		t.Helper()
+		stdout.Reset()
+		req := Request{Crew: l.crew, Map: true, Px: "300x200", Out: out}
+		if extra != nil {
+			extra(&req)
+		}
+		if code := Run(context.Background(), req, l.paths, l.opts); code != exitOK {
+			t.Fatalf("code %d: %s", code, l.opts.Stderr.(*bytes.Buffer))
+		}
+		if err := json.Unmarshal(stdout.Bytes(), &m); err != nil {
+			t.Fatal(err)
+		}
+		return m
+	}
+	m := run(nil)
+	plain := svgs[0]
+	if m.View["zoom"] != 1 || m.View["fx"] != 0.5 || m.View["fy"] != 0.5 || m.View["fw"] <= 0 || m.View["fh"] <= 0 {
+		t.Errorf("zoom 1 view = %v", m.View)
+	}
+	if !strings.Contains(plain, `viewBox="0 0 `) {
+		t.Error("zoom 1 must keep the whole-canvas viewBox")
+	}
+	m = run(func(r *Request) { r.Zoom, r.Center = "2", "0.3,0.4" })
+	if m.View["zoom"] != 2 || m.View["fw"] >= 1 && m.View["fh"] >= 1 {
+		t.Errorf("zoom 2 view = %v", m.View)
+	}
+	if strings.Contains(svgs[1], `viewBox="0 0 `) {
+		t.Error("zoom 2 should crop the viewBox")
+	}
+	if _, ok := m.Planets[0]["fx"]; !ok {
+		t.Error("planet lacks fx")
+	}
+}
+
+func TestMapFrames(t *testing.T) {
+	l := newLoop(t)
+	l.seedBus(t)
+	var stdout bytes.Buffer
+	l.opts.Stdout = &stdout
+	var mu sync.Mutex
+	var svgs []string
+	l.opts.Probes.Resvg = func(_ context.Context, svg []byte, _, _ int) ([]byte, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		svgs = append(svgs, string(svg))
+		return []byte("PNG"), nil
+	}
+	dir := t.TempDir()
+	out := filepath.Join(dir, "m.png")
+	req := Request{Crew: l.crew, Map: true, Px: "300x200", Out: out, Frames: "4"}
+	if code := Run(context.Background(), req, l.paths, l.opts); code != exitOK {
+		t.Fatalf("code %d: %s", code, l.opts.Stderr.(*bytes.Buffer))
+	}
+	var got struct {
+		Frames   []string
+		PeriodMS int `json:"period_ms"`
+	}
+	if err := json.Unmarshal(stdout.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{out, filepath.Join(dir, "m.1.png"), filepath.Join(dir, "m.2.png"), filepath.Join(dir, "m.3.png")}
+	if strings.Join(got.Frames, "|") != strings.Join(want, "|") || got.PeriodMS != 900 {
+		t.Errorf("frames %v period %d, want %v 900", got.Frames, got.PeriodMS, want)
+	}
+	for _, f := range want {
+		if _, err := os.Stat(f); err != nil {
+			t.Errorf("missing frame: %v", err)
+		}
+	}
+	offsets := map[string]bool{}
+	for _, s := range svgs {
+		if strings.Contains(s, `id="flow-`) && strings.Contains(s, "<animate attributeName=\"stroke-dashoffset\"") {
+			t.Error("a frame still animates the flow")
+		}
+		for _, o := range []string{"0", "-3", "-6", "-9"} {
+			if strings.Contains(s, `stroke-dashoffset="`+o+`"`) {
+				offsets[o] = true
+			}
+		}
+	}
+	if len(svgs) != 4 || len(offsets) != 4 {
+		t.Errorf("%d renders, offsets %v, want 4 distinct", len(svgs), offsets)
+	}
+}
+
+func TestMapFramesOmittedWithoutFlow(t *testing.T) {
+	l := newLoop(t)
+	l.seed(t, dispatchEvent("feat/2-b", 1791360060000, "atlas", "blue", "colour32", "Bravo task", "standard", "codex", "gpt-5"),
+		statusEvent("worker:feat/2-b#s1", 1791362400000, "done", "", "", ""))
+	var stdout bytes.Buffer
+	l.opts.Stdout = &stdout
+	calls := 0
+	l.opts.Probes.Resvg = func(context.Context, []byte, int, int) ([]byte, error) { calls++; return []byte("PNG"), nil }
+	out := filepath.Join(t.TempDir(), "m.png")
+	if code := Run(context.Background(), Request{Crew: l.crew, Map: true, Px: "300x200", Out: out, Frames: "4"}, l.paths, l.opts); code != exitOK {
+		t.Fatalf("code %d: %s", code, l.opts.Stderr.(*bytes.Buffer))
+	}
+	if calls != 1 || strings.Contains(stdout.String(), `"frames"`) || strings.Contains(stdout.String(), "period_ms") {
+		t.Errorf("%d renders, stdout %s; want one render and no frames", calls, stdout.String())
+	}
+}
+
+func TestMapFramesFailureIsAllOrNothing(t *testing.T) {
+	l := newLoop(t)
+	l.seedBus(t)
+	var stdout bytes.Buffer
+	l.opts.Stdout = &stdout
+	var mu sync.Mutex
+	n := 0
+	l.opts.Probes.Resvg = func(context.Context, []byte, int, int) ([]byte, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		n++
+		if n == 3 {
+			return nil, os.ErrInvalid
+		}
+		return []byte("PNG"), nil
+	}
+	dir := t.TempDir()
+	code := Run(context.Background(), Request{Crew: l.crew, Map: true, Px: "300x200", Out: filepath.Join(dir, "m.png"), Frames: "4"}, l.paths, l.opts)
+	if code != exitFailure || stdout.Len() != 0 {
+		t.Errorf("code %d, stdout %q", code, stdout.String())
+	}
+	if ents, _ := os.ReadDir(dir); len(ents) != 0 {
+		t.Errorf("a failed render left %d files", len(ents))
+	}
+}
+
+func TestFlowOffsetStatic(t *testing.T) {
+	_, tr, g := treeFixtures[1].render(selection{})
+	off := 6
+	svg := renderTreeSVG(tr, g, headerInfo{crew: "c"}, selection{}, &off)
+	if !strings.Contains(svg, `stroke-dashoffset="-6"`) {
+		t.Error("static offset not written")
+	}
+	if strings.Contains(svg, `<animate attributeName="stroke-dashoffset"`) {
+		t.Error("flow still animated")
+	}
+}
+
+func TestMapViewFlagRefusals(t *testing.T) {
+	ok := Request{Crew: "c1", Map: true, Px: "640x480", Out: "/tmp/x.png"}
+	for _, tc := range []struct {
+		name string
+		f    func(*Request)
+		want string
+	}{
+		{"zoom low", func(r *Request) { r.Zoom = "0.5" }, errMapZoom},
+		{"zoom high", func(r *Request) { r.Zoom = "17" }, errMapZoom},
+		{"zoom nan", func(r *Request) { r.Zoom = "NaN" }, errMapZoom},
+		{"zoom text", func(r *Request) { r.Zoom = "x" }, errMapZoom},
+		{"center range", func(r *Request) { r.Center = "2,0" }, errMapCenter},
+		{"center text", func(r *Request) { r.Center = "x" }, errMapCenter},
+		{"center one", func(r *Request) { r.Center = "0.5" }, errMapCenter},
+		{"frames low", func(r *Request) { r.Frames = "1" }, errMapFrames},
+		{"frames high", func(r *Request) { r.Frames = "17" }, errMapFrames},
+		{"frames text", func(r *Request) { r.Frames = "x" }, errMapFrames},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := ok
+			tc.f(&r)
+			if _, msg, code := check(r); msg != tc.want || code != exitUsage {
+				t.Errorf("got %q %d, want %q", msg, code, tc.want)
+			}
+		})
+	}
+	for _, f := range []func(*Request){
+		func(r *Request) { r.Zoom = "2" }, func(r *Request) { r.Center = "0.1,0.2" }, func(r *Request) { r.Frames = "4" },
+	} {
+		r := Request{Crew: "c1"}
+		f(&r)
+		if _, msg, code := check(r); msg != errMapOnly || code != exitUsage {
+			t.Errorf("without --map got %q %d", msg, code)
+		}
+	}
+	r := ok
+	r.Zoom, r.Center, r.Frames = "16", "0,1", "16"
+	if c, msg, _ := check(r); msg != "" || c.zoom != 16 || c.fx != 0 || c.fy != 1 || c.frames != 16 {
+		t.Errorf("valid view refused: %q %+v", msg, c)
+	}
+}
