@@ -4685,3 +4685,206 @@ EOF
   grep -qx 'dispatcher_pane: %77' "$WT/WORKER_TASK.md"
   grep -q 'msg .* dispatcher:c1 .*do not re-dispatch it' "$STUB_LOG"
 }
+
+# The takeover-line refactor extracted the claude and pi builder arms; the
+# normal resume line must stay byte-identical (modulo per-run ids and paths).
+_normalize_launch_line() {
+  sed -e "s|$TEST_REPO|<R>|g" \
+    -e "s|$BATS_TEST_DIRNAME/\.\./|<T>/|g" \
+    -e "s|$(realpath -m "$BATS_TEST_DIRNAME/..")/|<T>/|g" \
+    -e 's|TMUX_TMPDIR=[^ ]*|TMUX_TMPDIR=<X>|' \
+    -e 's|CREW_WORKER_ID=[^ ]*|CREW_WORKER_ID=<W>|' \
+    -e 's|AGENT_BROWSER_SESSION=[^ ]*|AGENT_BROWSER_SESSION=<S>|'
+}
+
+@test "normal claude resume launch line is byte-identical" {
+  setup_worker_wt
+  stub_tmux_with_pane_at_wt '@4' '%8' iris
+  cd "$WT"
+  run run_resume
+  [ "$status" -eq 0 ]
+  diff <(launch_log | grep '^send-keys' | _normalize_launch_line) - <<'GOLDEN'
+send-keys -t %8 -u DISPATCHER_REVIEWERS_DIR -u DISPATCHER_CRITICS_DIR DISPATCHER_PROTOCOL_DIR=<R>/protocols DISPATCHER_SKILLS_DIR=<R>/harness-skills DISPATCHER_PI_DIR=<T>/adapters/pi DISPATCH_GRANT_ROOTS=: GIT_EDITOR=true GIT_SEQUENCE_EDITOR=: env -u AGENT_BROWSER_AUTO_CONNECT -u AGENT_BROWSER_CDP -u AGENT_BROWSER_PROFILE -u AGENT_BROWSER_PROVIDER -u AGENT_BROWSER_EXTENSIONS -u AGENT_BROWSER_ARGS -u AGENT_BROWSER_INIT_SCRIPTS -u AGENT_BROWSER_PLUGINS -u AGENT_BROWSER_STATE -u AGENT_BROWSER_RESTORE -u AGENT_BROWSER_SESSION_NAME -u AGENT_BROWSER_NAMESPACE -u AGENT_BROWSER_SOCKET_DIR AGENT_BROWSER_SESSION=<S> AGENT_BROWSER_CONFIG=<T>/adapters/core/agent-browser-worker.json TMUX_TMPDIR=<X> CREW_WORKER_ID=<W> CREW_ID=c1 ENABLE_CLAUDEAI_MCP_SERVERS=false CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION=false CLAUDE_CODE_SUBAGENT_EFFORT=low claude --continue --name iris --model sonnet --effort medium   --settings \{\"enabledPlugins\":\{\"superpowers@superpowers-dev\":false\,\"agent-smith@agent-smith\":false\,\"frontend-design@claude-plugins-official\":false\,\"refactoring-agent@xdg-claude\":false\,\"commit-commands@claude-code-plugins\":false\,\"resolved@resolved\":false\,\"context-efficient-tools@xdg-claude\":false\}\,\"permissions\":\{\"deny\":\[\"mcp__plugin_hm_playwright__\*\"\,\"mcp__plugin_hm_firefox-devtools__\*\"\,\"mcp__claude-in-chrome__\*\"\]\}\} --add-dir <R>/protocols --add-dir <R>/harness-skills --add-dir <R>/.git/crew/artifacts/feat/7-a-thing --disallowedTools Edit\(/<R>/protocols/\*\*\) Edit\(/<R>/harness-skills/\*\*\) --append-system-prompt-file <R>/protocols/WORKER_PROTOCOL.claude.md --permission-mode auto --no-chrome 'Read WORKER_TASK.md and continue it. Run your code review gate and record its review seam before you push. Push when pre-push passes; open a PR. You were interrupted mid-task and this session has been resumed. Before anything else, establish where you actually got to from git log, git status and any open PR on this branch — do not trust the last plan in your transcript as your current position. Then continue from the first genuinely unfinished step. If this branch already has an open PR, push to it rather than opening a second one. Protocol files (EVIDENCE_REVIEW.md, GRID_PROTOCOL.md, ...) live in <R>/protocols — also stamped as protocol_dir: in WORKER_TASK.md.' Enter
+GOLDEN
+}
+
+@test "normal pi resume launch line is byte-identical" {
+  setup_worker_wt
+  sed -i -e 's/^engine: claude/engine: pi/' -e 's|^model: sonnet|model: openrouter/deepseek/deepseek-v4-flash|' "$WT/WORKER_TASK.md"
+  stub_tmux_with_pane_at_wt '@4' '%8' iris
+  cd "$WT"
+  run run_resume
+  [ "$status" -eq 0 ]
+  diff <(launch_log | grep '^send-keys' | _normalize_launch_line) - <<'GOLDEN'
+send-keys -t %8 -u DISPATCHER_REVIEWERS_DIR -u DISPATCHER_CRITICS_DIR DISPATCHER_PROTOCOL_DIR=<R>/protocols DISPATCHER_SKILLS_DIR=<R>/harness-skills DISPATCHER_PI_DIR=<T>/adapters/pi DISPATCH_GRANT_ROOTS=: GIT_EDITOR=true GIT_SEQUENCE_EDITOR=: env -u AGENT_BROWSER_AUTO_CONNECT -u AGENT_BROWSER_CDP -u AGENT_BROWSER_PROFILE -u AGENT_BROWSER_PROVIDER -u AGENT_BROWSER_EXTENSIONS -u AGENT_BROWSER_ARGS -u AGENT_BROWSER_INIT_SCRIPTS -u AGENT_BROWSER_PLUGINS -u AGENT_BROWSER_STATE -u AGENT_BROWSER_RESTORE -u AGENT_BROWSER_SESSION_NAME -u AGENT_BROWSER_NAMESPACE -u AGENT_BROWSER_SOCKET_DIR AGENT_BROWSER_SESSION=<S> AGENT_BROWSER_CONFIG=<T>/adapters/core/agent-browser-worker.json TMUX_TMPDIR=<X> CREW_WORKER_ID=<W> CREW_ID=c1 PI_CODING_AGENT_DIR=<R>/.pi/dispatcher-worker pi --continue --name iris --model openrouter/deepseek/deepseek-v4-flash --thinking medium --append-system-prompt <R>/protocols/WORKER_PROTOCOL.pi.md --no-approve -e <T>/adapters/pi/extensions/subagent/index.ts --skill <R>/harness-skills 'Read WORKER_TASK.md and continue it. Run your code review gate and record its review seam before you push. Push when pre-push passes; open a PR. You were interrupted mid-task and this session has been resumed. Before anything else, establish where you actually got to from git log, git status and any open PR on this branch — do not trust the last plan in your transcript as your current position. Then continue from the first genuinely unfinished step. If this branch already has an open PR, push to it rather than opening a second one. Process authority: WORKER_PROTOCOL.md governs this worker session. When spawning execute subagents, grant implementation authority only — tell them not to re-derive worker process via skills, not to open PRs, and not to act as the worker. When spawning review subagents, grant review authority only — tell them not to fix the code, not to commit or push, not to open PRs, and not to act as the worker. Protocol files (EVIDENCE_REVIEW.md, GRID_PROTOCOL.md, ...) live in <R>/protocols — also stamped as protocol_dir: in WORKER_TASK.md.' Enter
+GOLDEN
+}
+
+# dispatch resume --takeover-line: the launch script for a human's TUI on a
+# headless lead's session, printed as its one-line path and nothing else.
+_takeover_sid=0a1b2c3d-1111-4222-8333-444455556666
+
+_takeover_fixture() {
+  setup_worker_wt
+  seed_dispatch_row feat/7-a-thing iris "$(uname -n)"
+  cd "$WT"
+}
+
+# _takeover_pi_fixture — a pi worker whose PATH `pi` is a wrapper naming the real
+# binary on a `bin=` line, with a compiled alternative on an indented one.
+_takeover_pi_fixture() {
+  _takeover_fixture
+  sed -i -e 's/^engine: claude/engine: pi/' -e 's|^model: sonnet|model: openrouter/deepseek/deepseek-v4-flash|' "$WT/WORKER_TASK.md"
+  REAL_PI="$BATS_TEST_TMPDIR/realpi/bin/pi"
+  mkdir -p "$(dirname "$REAL_PI")"
+  printf '#!/usr/bin/env bash\nexit 0\n' >"$REAL_PI"
+  chmod +x "$REAL_PI"
+  cat >"$STUB_DIR/pi" <<EOF2
+#!/usr/bin/env bash
+bin=$REAL_PI
+if [ -n "\${CREW_WORKER_ID:-}" ]; then
+  bin=$BATS_TEST_TMPDIR/pi-bolt/bin/pi-bolt
+fi
+exec "\$bin" "\$@"
+EOF2
+  chmod +x "$STUB_DIR/pi"
+}
+
+# _takeover_script_cmd <path> — the command the launch script execs.
+_takeover_script_cmd() {
+  sed -n 's/^exec env //p' "$1"
+}
+
+@test "takeover-line claude: script has --resume <sid>, --settings, launch dir args, --permission-mode auto, no ids, no prompt" {
+  _takeover_fixture
+  run --separate-stderr run_resume --takeover-line feat/7-a-thing --session-id "$_takeover_sid"
+  [ "$status" -eq 0 ]
+  [ "$(wc -l <<<"$output")" -eq 1 ]
+  [ -f "$output" ]
+  cmd="$(_takeover_script_cmd "$output")"
+  [[ $cmd == *" claude --resume $_takeover_sid --name iris --model sonnet --effort medium "* ]]
+  [[ $cmd == *" --settings "* ]]
+  [[ $cmd == *" --add-dir "* ]]
+  [[ $cmd == *" --permission-mode auto"* ]]
+  [[ $cmd != *CREW_WORKER_ID=* ]]
+  [[ $cmd != *CREW_ID=* ]]
+  [[ $cmd != *"--session-id"* ]]
+  [[ $cmd != *"--advisor"* ]]
+  [[ $cmd != *"Read WORKER_TASK.md"* ]]
+  [[ $cmd != *"'"* ]]
+}
+
+@test "takeover-line claude: --model and --effort override the header, a carried advisor and code mode are dropped" {
+  _takeover_fixture
+  jq -nc '{ts: 2, crew_id: "c1", kind: "dispatch", branch: "feat/7-a-thing", advisor: "opus", code_mode: true}' >>"$TEST_REPO/.git/crew/events.jsonl"
+  run --separate-stderr run_resume --takeover-line feat/7-a-thing --session-id "$_takeover_sid" --model opus --effort high
+  [ "$status" -eq 0 ]
+  cmd="$(_takeover_script_cmd "$output")"
+  [[ $cmd == *"--model opus --effort high "* ]]
+  [[ $cmd != *"--advisor"* ]]
+}
+
+@test "takeover-line pi: --session-id <sid>, real pi bin from the wrapper's bin= line, PI_CODING_AGENT_DIR, no ids, no prompt" {
+  _takeover_pi_fixture
+  run --separate-stderr run_resume --takeover-line feat/7-a-thing --session-id "$_takeover_sid"
+  [ "$status" -eq 0 ]
+  [ "$(wc -l <<<"$output")" -eq 1 ]
+  cmd="$(_takeover_script_cmd "$output")"
+  [[ $cmd == *" PI_CODING_AGENT_DIR="* ]]
+  [[ $cmd == *" $REAL_PI  --name iris --model openrouter/deepseek/deepseek-v4-flash --thinking medium --session-id $_takeover_sid "* ]]
+  [[ $cmd != *pi-bolt* ]]
+  [[ $cmd != *CREW_WORKER_ID=* ]]
+  [[ $cmd != *CREW_ID=* ]]
+  [[ $cmd != *"--continue"* ]]
+  [[ $cmd != *"Read WORKER_TASK.md"* ]]
+  [[ $cmd != *"'"* ]]
+}
+
+@test "takeover-line pi: a wrapper without a bin= line is refused" {
+  _takeover_pi_fixture
+  printf '#!/usr/bin/env bash\nexec /nowhere/bin/pi "$@"\n' >"$STUB_DIR/pi"
+  run --separate-stderr run_resume --takeover-line feat/7-a-thing --session-id "$_takeover_sid"
+  [ "$status" -eq 1 ]
+  [ -z "$output" ]
+  [[ $stderr == *"cannot find the real pi binary"* ]]
+}
+
+@test "takeover-line pi: a non-script pi is used as is" {
+  _takeover_pi_fixture
+  cp "$(type -P true)" "$STUB_DIR/pi"
+  run --separate-stderr run_resume --takeover-line feat/7-a-thing --session-id "$_takeover_sid"
+  [ "$status" -eq 0 ]
+  [[ "$(_takeover_script_cmd "$output")" == *" $STUB_DIR/pi  --name "* ]]
+}
+
+@test "takeover-line: no side effects" {
+  _takeover_fixture
+  local before_doc before_leads before_dirs
+  before_doc="$(cksum "$WT/WORKER_TASK.md")"
+  mkdir -p "$TEST_REPO/.git/crew/leads"
+  printf '%s\n' "$_takeover_sid" >"$TEST_REPO/.git/crew/leads/feat-7-a-thing"
+  before_leads="$(cksum "$TEST_REPO/.git/crew/leads/feat-7-a-thing")"
+  run --separate-stderr run_resume --takeover-line feat/7-a-thing --session-id "$_takeover_sid"
+  [ "$status" -eq 0 ]
+  [ "$(wc -l <<<"$output")" -eq 1 ]
+  [ -f "$output" ]
+  [[ $output == "$TEST_REPO/.git/crew/launch/"* ]]
+  run ! grep -E '^(new-window|set-option|set-window-option|send-keys)' "$STUB_LOG"
+  run ! grep -E '^(status|msg)( |$)' "$STUB_LOG"
+  [ "$(cksum "$WT/WORKER_TASK.md")" = "$before_doc" ]
+  [ "$(cksum "$TEST_REPO/.git/crew/leads/feat-7-a-thing")" = "$before_leads" ]
+  [ ! -e "$TEST_REPO/.git/crew/protocol-dirs" ]
+  [ "$(find "$TEST_REPO/.git/crew/leads" -type f | wc -l)" -eq 1 ]
+}
+
+@test "takeover-line refuses codex and cursor" {
+  local eng
+  for eng in codex cursor; do
+    _takeover_fixture
+    sed -i "s/^engine: claude/engine: $eng/" "$WT/WORKER_TASK.md"
+    run --separate-stderr run_resume --takeover-line feat/7-a-thing --session-id "$_takeover_sid"
+    [ "$status" -eq 1 ]
+    [ -z "$output" ]
+    [[ $stderr == *"supports claude and pi"* ]]
+    teardown_repo
+    setup
+  done
+}
+
+@test "takeover-line refuses a missing or non-UUID --session-id, and --session-id alone" {
+  _takeover_fixture
+  run --separate-stderr run_resume --takeover-line feat/7-a-thing --session-id not-a-uuid
+  [ "$status" -eq 1 ]
+  [[ $stderr == *"needs --session-id"* ]]
+  run --separate-stderr run_resume --takeover-line feat/7-a-thing --session-id "${_takeover_sid^^}"
+  [ "$status" -eq 1 ]
+  run --separate-stderr run_resume --takeover-line feat/7-a-thing
+  [ "$status" -eq 1 ]
+  run --separate-stderr run_resume --session-id "$_takeover_sid"
+  [ "$status" -eq 1 ]
+  [[ $stderr == *"only valid with --takeover-line"* ]]
+}
+
+@test "takeover-line refuses --exec, --print, --fresh, --chrome, --rearm-roles, --ignore-budget and extra words" {
+  _takeover_fixture
+  local flag
+  for flag in --exec --print --fresh --chrome --rearm-roles --ignore-budget continue; do
+    run --separate-stderr run_resume --takeover-line feat/7-a-thing --session-id "$_takeover_sid" "$flag"
+    [ "$status" -eq 1 ] || { echo "$flag: status $status"; return 1; }
+    [ -z "$output" ] || { echo "$flag: stdout $output"; return 1; }
+    [[ $stderr == *"does not combine"* ]] || { echo "$flag: $stderr"; return 1; }
+  done
+}
+
+@test "takeover-line works while the worker's pane runs crew sup" {
+  _target_restored_fixture
+  export STUB_SUP_LIVE=/sup/sup.json
+  local u=$'\x1f'
+  STUB_PANES_A="@4${u}%8${u}$WT${u}crew${u}iris${u}lead${u}feat/7-a-thing${u}4242${u}/sup/sup.json"
+  run --separate-stderr run_resume --takeover-line feat/7-a-thing --session-id "$_takeover_sid"
+  [ "$status" -eq 0 ]
+  [ -f "$output" ]
+  run --separate-stderr run_resume '#7' --print
+  [ "$status" -eq 1 ]
+  [[ $stderr == *"is still alive"* ]]
+}

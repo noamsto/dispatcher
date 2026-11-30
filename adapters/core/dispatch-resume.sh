@@ -26,6 +26,7 @@ _resume_help() {
 usage: dispatch resume [<target>] [--agent E] [--model M] [--effort E]
                      [--mcp P] [--chrome] [--fresh] [--print] [--rearm-roles]
                      [--exec] [--ignore-budget] [--ignore-map] [extra prompt...]
+       dispatch resume --takeover-line <branch> --session-id <uuid> [--model M] [--effort E]
 
 Relaunch the worker whose worktree you are standing in, continuing its own
 engine session, and re-run only the gates this command names.
@@ -50,6 +51,11 @@ engine session, and re-run only the gates this command names.
                       (the tmux-remux restore command)
   --ignore-budget     Spend past the quota stop (a human's spend decision)
   --ignore-map        Skip the tier-map model refusals (a human's model call)
+  --takeover-line B   Write the launch script for a human-driven TUI on worker branch B and
+                      print its path; launches nothing and touches no window or bus
+                      (claude or pi only; needs --session-id; refuses --exec, --print,
+                      --fresh, --chrome, --rearm-roles, --ignore-budget)
+  --session-id UUID   The engine session --takeover-line continues
   [extra prompt...]   Words appended to the carried task body for this run
 
   cd .dispatch-wt/feat-42-fix-the-roster-column && dispatch resume
@@ -187,6 +193,10 @@ _resolve_target_worktree() {
   host="$(cut -f3 <<<"$row")"
   t_crew="$(cut -f4 <<<"$row")"
   if [ "$(cut -f5 <<<"$row")" = 1 ]; then
+    [ -z "$takeover_line" ] || {
+      echo "dispatch resume: --takeover-line runs on the worker's own host; $t_branch is a remote worker" >&2
+      exit 1
+    }
     _resume_remote "$t_branch" "$host" "$t_crew"
   fi
   here="${HOSTNAME:-$(uname -n)}"
@@ -215,7 +225,7 @@ _resolve_target_worktree() {
     exit 1
   fi
   rec_wt="${hits[0]}"
-  if [ -n "$alive" ]; then
+  if [ -n "$alive" ] && [ -z "$takeover_line" ]; then
     # tmux-remux restores this worker's own window, which `crew where` still
     # sees. Proceed only when that window vouches for itself: every pane stamped
     # with the branch sits at the recorded worktree, and no lead pane runs an
@@ -244,6 +254,9 @@ PANES
   cd -- "$rec_wt" || exit 1
 }
 
+# The shape of an engine session id; the lead record is checked against it too.
+_uuid_re='^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+
 fresh=""
 do_print=""
 rearm_roles=""
@@ -255,6 +268,8 @@ model_flag=""
 effort_flag=""
 mcp_flag_val=""
 chrome=""
+takeover_line=""
+session_id=""
 extra=""
 target=""
 positional=()
@@ -324,6 +339,22 @@ while [ $# -gt 0 ]; do
     ignore_map=1
     shift
     ;;
+  --takeover-line)
+    takeover_line="${2:-}"
+    [ -n "$takeover_line" ] || {
+      usage
+      exit 1
+    }
+    shift 2
+    ;;
+  --session-id)
+    session_id="${2:-}"
+    [ -n "$session_id" ] || {
+      usage
+      exit 1
+    }
+    shift 2
+    ;;
   -*)
     usage
     exit 1
@@ -335,6 +366,23 @@ while [ $# -gt 0 ]; do
     ;;
   esac
 done
+
+# --takeover-line is the supervisor's one-shot: it names the worker by branch,
+# carries the session it hands over, and combines with no other launch mode.
+if [ -n "$takeover_line" ]; then
+  if [ -n "$exec_inplace$do_print$rearm_roles$fresh$chrome$ignore_budget" ] || [ "${#positional[@]}" -gt 0 ]; then
+    echo "dispatch resume: --takeover-line does not combine with --exec, --print, --fresh, --chrome, --rearm-roles, --ignore-budget or extra words" >&2
+    exit 1
+  fi
+  [[ $session_id =~ $_uuid_re ]] || {
+    echo "dispatch resume: --takeover-line needs --session-id <uuid>" >&2
+    exit 1
+  }
+  target="$takeover_line"
+elif [ -n "$session_id" ]; then
+  echo "dispatch resume: --session-id is only valid with --takeover-line" >&2
+  exit 1
+fi
 
 # --exec is the tmux-remux restore command, exec-only from the restore shell, so
 # there resume is the pane's root process and the pane dies with it.
@@ -659,6 +707,118 @@ if [ "$profile" = work ] && [ "$agent" = claude ] && [ "$tier" = deep ]; then
   xreview_mcp="--mcp-config $HOME/.config/claude-code/mcp-codex.json"
 fi
 
+# Fail closed: an empty PI_CODING_AGENT_DIR falls back to ~/.pi/agent,
+# so a broken seeder must abort before the worker ever launches against it.
+# Sets quoted_pi_dir and q_pi_ext for the pi launch line.
+_pi_agent_setup() {
+  local pi_agent_dir pi_subagent_ext
+  pi_agent_dir="$(crew pi-agent-dir)" || pi_agent_dir=""
+  case "$pi_agent_dir" in
+  /*) [ -d "$pi_agent_dir" ] || pi_agent_dir="" ;;
+  *) pi_agent_dir="" ;;
+  esac
+  [ -n "$pi_agent_dir" ] || {
+    echo "dispatch resume: could not seed the pi worker agent dir (crew pi-agent-dir) — refusing to launch pi against ~/.pi/agent" >&2
+    exit 1
+  }
+  printf -v quoted_pi_dir '%q' "$pi_agent_dir"
+  pi_subagent_ext="$PI_DIR/extensions/subagent/index.ts"
+  if [ ! -f "$pi_subagent_ext" ]; then
+    echo "dispatch resume: pi subagent extension missing: $pi_subagent_ext — set DISPATCHER_PI_DIR to an adapters/pi checkout or rebuild" >&2
+    exit 1
+  fi
+  printf -v q_pi_ext '%q' "$pi_subagent_ext"
+}
+
+# _takeover_pi_bin — print the real pi binary. The PATH `pi` is a wrapper that
+# injects the worker flags and, under CREW_WORKER_ID, a compiled alternative; a
+# human's TUI needs neither, so the binary it execs is named by its one
+# `bin=/…/bin/pi` line.
+_takeover_pi_bin() {
+  local pi_path line found="" n=0
+  pi_path="$(command -v pi)" || {
+    echo "dispatch resume: --takeover-line: pi is not on PATH" >&2
+    return 1
+  }
+  if [ "$(head -c2 -- "$pi_path")" != '#!' ]; then
+    printf '%s\n' "$pi_path"
+    return 0
+  fi
+  while IFS= read -r line || [ -n "$line" ]; do
+    [[ $line == *pi-bolt* ]] && continue
+    if [[ $line =~ ^[[:space:]]*bin=(/[^[:space:]]+/bin/pi)[[:space:]]*$ ]]; then
+      found="${BASH_REMATCH[1]}"
+      n=$((n + 1))
+    fi
+  done <"$pi_path"
+  if [ "$n" -ne 1 ] || [ ! -x "$found" ]; then
+    echo "dispatch resume: --takeover-line: cannot find the real pi binary behind $pi_path" >&2
+    return 1
+  fi
+  printf '%s\n' "$found"
+}
+
+# _l9_engine_line <with_ids 0|1> <cont> <sid_flag> <prompt> [<pi_bin>] — set
+# launch_cmd for the claude or pi lead. with_ids=0 is a human's TUI: no worker or
+# crew id in the env, so nothing in it reads as a worker, and no advisor.
+# <sid_flag> is a ready ` --session-id <id>` or empty; an empty <prompt> adds no
+# positional.
+_l9_engine_line() {
+  local with_ids="$1" cont="$2" sid_flag="$3" prompt="$4" pi_bin="${5:-pi}" ids="" prompt_arg="" advisor_arg=""
+  if [ "$with_ids" = 1 ]; then
+    ids="CREW_WORKER_ID=$q_worker_id CREW_ID=$q_crew_id "
+  fi
+  if [ -n "$prompt" ]; then
+    prompt_arg=" '$prompt'"
+  fi
+  if [ "$agent" = pi ]; then
+    launch_cmd="GIT_EDITOR=true GIT_SEQUENCE_EDITOR=: $(worker_browser_env "$branch" "$wt_path" "$agent_browser_worker_config")${tmux_env}${ids}PI_CODING_AGENT_DIR=$quoted_pi_dir $(_pi_subagent_lane_env "$model")$pi_bin $cont --name $q_agent_name --model $q_model --thinking $q_effort$sid_flag --append-system-prompt $PROTOCOL_DIR/WORKER_PROTOCOL.pi.md --no-approve -e $q_pi_ext$(pi_skill_args "$wt_path")$mcp_args$prompt_arg"
+    return 0
+  fi
+  if [ "$with_ids" = 1 ] && [ -n "$advisor" ]; then
+    printf -v advisor_arg ' --advisor %q' "$advisor"
+  fi
+  # Re-passing --append-system-prompt-file matters on a continue: it forces
+  # --system-prompt-snapshot off, so the worker protocol is applied fresh rather
+  # than replayed from the conversation's recorded prompt.
+  launch_cmd="GIT_EDITOR=true GIT_SEQUENCE_EDITOR=: $(worker_browser_env "$branch" "$wt_path" "$agent_browser_worker_config")${tmux_env}${ids}$(claude_lean_env)$(claude_subagent_effort_env "$effort")claude $cont --name $q_agent_name --model $q_model --effort $q_effort$advisor_arg$sid_flag $mcp_arg$mcp_args $xreview_mcp --settings $(claude_worker_plugin_settings "$settings" "$chrome" "$code_mode")$(launch_dir_args claude "$branch") --append-system-prompt-file $PROTOCOL_DIR/WORKER_PROTOCOL.claude.md --permission-mode auto$(claude_chrome_flag "$chrome")$prompt_arg"
+}
+
+# --takeover-line: the supervisor hands a headless lead's session to a human's
+# TUI. Nothing below the MCP block runs: no precheck, window, stamp, bus row,
+# task-doc rewrite, lead record or protocol-dirs record. Only the launch script
+# is written, and its path printed.
+if [ -n "$takeover_line" ]; then
+  case "$agent" in
+  claude | pi) ;;
+  *)
+    echo "dispatch resume: --takeover-line supports claude and pi workers; $branch runs $agent" >&2
+    exit 1
+    ;;
+  esac
+  # Headless refuses all three at dispatch, so none can be carried here.
+  code_mode=""
+  advisor=""
+  chrome=""
+  printf -v q_agent_name '%q' "$agent_name"
+  printf -v q_model '%q' "$model"
+  printf -v q_effort '%q' "$effort"
+  tmux_env="$(worker_tmux_env "$wt_path")" || exit 1
+  if [ "$agent" = pi ]; then
+    _pi_agent_setup
+    pi_bin="$(_takeover_pi_bin)" || exit 1
+    _l9_engine_line 0 "" " --session-id $session_id" "" "$pi_bin"
+  else
+    _l9_engine_line 0 "--resume $session_id" "" ""
+  fi
+  launch_path=""
+  write_launch_script launch_line "$launch_cmd"
+  # shellcheck disable=SC2154 # launch_line is set by write_launch_script's nameref
+  eval "launch_path=${launch_line#bash }"
+  printf '%s\n' "$launch_path"
+  exit 0
+fi
+
 # Every other pre-scaffold gate is dispatch's, run through its precheck exit
 # so there is exactly one copy of the profile, model-shape, effort-ceiling,
 # budget and rung rules. `dispatch` resolves from the ambient PATH: it lists
@@ -932,7 +1092,6 @@ fi
 #   lead_cont   flag(s) after the engine binary that select the session
 #   lead_sid    id for --session-id (claude/pi fresh launch; pi resume by id)
 #   lead_record id to write to the record once the launch is committed to
-_uuid_re='^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
 lead_rec="$crew_dir/leads/$branch"
 lead_cont=""
 lead_sid=""
@@ -1065,25 +1224,8 @@ if bad="$(_protocol_dirs_record_bad)"; then
 fi
 _record_protocol_dirs "$wt_path"
 
-# Fail closed: an empty PI_CODING_AGENT_DIR falls back to ~/.pi/agent,
-# so a broken seeder must abort before the worker ever launches against it.
 if [ "$agent" = pi ]; then
-  pi_agent_dir="$(crew pi-agent-dir)" || pi_agent_dir=""
-  case "$pi_agent_dir" in
-  /*) [ -d "$pi_agent_dir" ] || pi_agent_dir="" ;;
-  *) pi_agent_dir="" ;;
-  esac
-  [ -n "$pi_agent_dir" ] || {
-    echo "dispatch resume: could not seed the pi worker agent dir (crew pi-agent-dir) — refusing to launch pi against ~/.pi/agent" >&2
-    exit 1
-  }
-  printf -v quoted_pi_dir '%q' "$pi_agent_dir"
-  pi_subagent_ext="$PI_DIR/extensions/subagent/index.ts"
-  if [ ! -f "$pi_subagent_ext" ]; then
-    echo "dispatch resume: pi subagent extension missing: $pi_subagent_ext — set DISPATCHER_PI_DIR to an adapters/pi checkout or rebuild" >&2
-    exit 1
-  fi
-  printf -v q_pi_ext '%q' "$pi_subagent_ext"
+  _pi_agent_setup
 fi
 
 if [ -z "$pane" ]; then
@@ -1411,22 +1553,13 @@ elif [ "$agent" = cursor ]; then
   cont="$lead_cont"
   launch_cmd="GIT_EDITOR=true GIT_SEQUENCE_EDITOR=: $(worker_browser_env "$branch" "$wt_path" "$agent_browser_worker_config")${tmux_env}CREW_WORKER_ID=$q_worker_id CREW_ID=$q_crew_id CURSOR_CLI_INDEXED_GREP=0 cursor-agent $cont --force --trust --approve-mcps --disable-indexing --disable-codebase-ref --model $q_model 'Read $PROTOCOL_DIR/WORKER_PROTOCOL.md and WORKER_TASK.md.${push_mandate}${plan_note}${reorient}${process_authority}${grid_note}${protocol_note}'"
 elif [ "$agent" = pi ]; then
-  cont="$lead_cont"
   pi_sid=""
   [ -z "$lead_sid" ] || pi_sid=" --session-id $lead_sid"
-  launch_cmd="GIT_EDITOR=true GIT_SEQUENCE_EDITOR=: $(worker_browser_env "$branch" "$wt_path" "$agent_browser_worker_config")${tmux_env}CREW_WORKER_ID=$q_worker_id CREW_ID=$q_crew_id PI_CODING_AGENT_DIR=$quoted_pi_dir $(_pi_subagent_lane_env "$model")pi $cont --name $q_agent_name --model $q_model --thinking $q_effort$pi_sid --append-system-prompt $PROTOCOL_DIR/WORKER_PROTOCOL.pi.md --no-approve -e $q_pi_ext$(pi_skill_args "$wt_path")$mcp_args 'Read WORKER_TASK.md and continue it.${push_mandate}${plan_note}${reorient}${process_authority}${grid_note}${protocol_note}'"
+  _l9_engine_line 1 "$lead_cont" "$pi_sid" "Read WORKER_TASK.md and continue it.${push_mandate}${plan_note}${reorient}${process_authority}${grid_note}${protocol_note}"
 else
-  cont="$lead_cont"
   claude_sid=""
   [ -z "$lead_sid" ] || claude_sid=" --session-id $lead_sid"
-  advisor_arg=""
-  if [ -n "$advisor" ]; then
-    printf -v advisor_arg ' --advisor %q' "$advisor"
-  fi
-  # Re-passing --append-system-prompt-file matters on a continue: it forces
-  # --system-prompt-snapshot off, so the worker protocol is applied fresh rather
-  # than replayed from the conversation's recorded prompt.
-  launch_cmd="GIT_EDITOR=true GIT_SEQUENCE_EDITOR=: $(worker_browser_env "$branch" "$wt_path" "$agent_browser_worker_config")${tmux_env}CREW_WORKER_ID=$q_worker_id CREW_ID=$q_crew_id $(claude_lean_env)$(claude_subagent_effort_env "$effort")claude $cont --name $q_agent_name --model $q_model --effort $q_effort$advisor_arg$claude_sid $mcp_arg$mcp_args $xreview_mcp --settings $(claude_worker_plugin_settings "$settings" "$chrome" "$code_mode")$(launch_dir_args claude "$branch") --append-system-prompt-file $PROTOCOL_DIR/WORKER_PROTOCOL.claude.md --permission-mode auto$(claude_chrome_flag "$chrome") 'Read WORKER_TASK.md and continue it.${push_mandate}${plan_note}${reorient}${grid_note}${protocol_note}'"
+  _l9_engine_line 1 "$lead_cont" "$claude_sid" "Read WORKER_TASK.md and continue it.${push_mandate}${plan_note}${reorient}${grid_note}${protocol_note}"
 fi
 write_launch_script launch_line "$launch_cmd"
 # dispatch's localModels slot count reads this off the lead pane.
