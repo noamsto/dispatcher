@@ -129,6 +129,18 @@ description: Use when a watchdog detail prefix, a prompt dialog or a role-pane w
     `source:"watchdog"`): the supervisor and its engine are gone. Handle it as a dead
     worker: `dispatch resume <branch>` relaunches it on the pane lane (the headless
     lane does not resume headless yet).
+  - `blocked "takeover: <session>:takeover-<slug> since <time>"` (`source:"sup"`, re-stamped
+    ` (cycle K of 24)`): a human holds the session in its TUI. Leave it: no `crew reply`,
+    no `crew sup respond`; bus messages wait unread until hand-back. After 24 cycles
+    (~2 h) the supervisor sends you one msg: ask the human to close the TUI. The human
+    opens it only through `crew sup takeover <worker>`, never a bare `claude --resume`
+    (the session lock is advisory). `working "sup: resumed after takeover"` (or
+    `sup: resumed`): informational. Failure rows, the worker is paused:
+    - `takeover: refused, session.lock held; paused since <t>`: another process holds the
+      lock. Once the holder ends, run `crew sup resume <worker>`.
+    - `takeover: resume failed: <error>`: hand-back failed. Run `crew sup resume <worker>`
+      to retry, `crew sup takeover <worker>` to inspect in the TUI, or `crew sup stop
+      <worker>` and re-dispatch.
   - **Peeking:** the pane shows only crew sup's stderr, not the engine's TUI, so a pane
     capture says nothing. Read `crew sup status <worker>` (state; `awaiting: true` while
     the lead sits in `crew await`) instead. The `prompt:` / `permission-check` paths never
