@@ -1,0 +1,134 @@
+package sup
+
+import (
+	"context"
+	"io"
+	"os"
+	"os/exec"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+)
+
+const paneHelperEnv = "CREW_PANE_HELPER"
+
+func paneSupHarness(t *testing.T) (*supHarness, string) {
+	t.Helper()
+	h := startEscalating(t, nil)
+	return h, h.ask(t, "e1")
+}
+
+// TestPaneTypedTextNeverActs feeds the reader answers and a respond line while
+// an escalation is open.
+func TestPaneTypedTextNeverActs(t *testing.T) {
+	h, id := paneSupHarness(t)
+	var hooked atomic.Int32
+	out := &e2eBuf{}
+	p := &paneKeys{hook: func() { hooked.Add(1) }, notice: out, now: time.Now}
+	p.read(strings.NewReader("y\n1\nallow\ncrew sup respond w " + id + " allow_once\n"))
+
+	if got := len(h.call(t, Request{Verb: "status"}).Pending); got != 1 {
+		t.Fatalf("pending = %d, want the escalation still open", got)
+	}
+	for _, kind := range []string{"answer", "send"} {
+		if rows := h.rows(t, kind); len(rows) != 0 {
+			t.Fatalf("%s rows = %v, want none", kind, rows)
+		}
+	}
+	if hooked.Load() != 0 {
+		t.Fatal("hook called by typed text")
+	}
+	if n := strings.Count(out.String(), "pane input is not delivered"); n != 1 {
+		t.Fatalf("notice printed %d times, want 1:\n%s", n, out.String())
+	}
+}
+
+func TestPaneNoticeRateLimited(t *testing.T) {
+	out := &e2eBuf{}
+	now := time.Unix(1000, 0)
+	p := &paneKeys{hook: func() {}, notice: out, now: func() time.Time { return now }}
+	p.read(strings.NewReader("a"))
+	now = now.Add(paneNoticeEvery - time.Second)
+	p.read(strings.NewReader("b"))
+	now = now.Add(time.Second)
+	p.read(strings.NewReader("c"))
+	if n := strings.Count(out.String(), "pane input is not delivered"); n != 2 {
+		t.Fatalf("notices = %d, want 2", n)
+	}
+}
+
+// TestHelperPaneCtrlT is a re-exec helper, not a test: a child of the
+// supervisor typing C-t twice into the pane pipe (fd 3).
+func TestHelperPaneCtrlT(t *testing.T) {
+	if os.Getenv(paneHelperEnv) == "" {
+		t.Skip("helper process only")
+	}
+	w := os.NewFile(3, "pane")
+	if _, err := w.Write([]byte{paneCtrlT, paneCtrlT}); err != nil {
+		os.Exit(2)
+	}
+	os.Exit(0)
+}
+
+func TestPaneCtrlTFromChildStandIn(t *testing.T) {
+	h, _ := paneSupHarness(t)
+	pr, pw, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = pr.Close() }()
+
+	var calls atomic.Int32
+	release := make(chan struct{})
+	hook := func() {
+		calls.Add(1)
+		_, _ = Call(context.Background(), h.sock, Request{V: ProtocolV, Verb: "pause", Takeover: true, Window: "%1"})
+		<-release
+	}
+	stop := startPaneKeys(context.Background(), RunRequest{}, &e2eBuf{}, RunOptions{Input: pr, OnTakeoverKey: hook})
+	defer stop()
+
+	cmd := exec.Command(os.Args[0], "-test.run=^TestHelperPaneCtrlT$")
+	cmd.Env = append(os.Environ(), paneHelperEnv+"=1")
+	cmd.ExtraFiles = []*os.File{pw}
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("helper: %v\n%s", err, out)
+	}
+	_ = pw.Close()
+
+	eventually(t, "takeover pause", func() bool { return h.call(t, Request{Verb: "status"}).State == "takeover" })
+	time.Sleep(50 * time.Millisecond)
+	if n := calls.Load(); n != 1 {
+		t.Fatalf("hook calls = %d, want the second C-t ignored while one runs", n)
+	}
+	close(release)
+	eventually(t, "escalation expiry", func() bool { return len(h.rows(t, "expired")) == 1 })
+	if rows := h.rows(t, "answer"); len(rows) != 0 {
+		t.Fatalf("answer rows = %v, want none", rows)
+	}
+}
+
+func TestPaneDefaultHookIsRunTakeover(t *testing.T) {
+	var got TakeoverRequest
+	var opts TakeoverOptions
+	var called bool
+	old := takeoverFn
+	takeoverFn = func(_ context.Context, r TakeoverRequest, _, _ io.Writer, o TakeoverOptions) int {
+		got, opts, called = r, o, true
+		return 0
+	}
+	t.Cleanup(func() { takeoverFn = old })
+
+	paneHook(context.Background(), RunRequest{Crew: "c1", Worker: "worker:b#s1"}, io.Discard,
+		RunOptions{Build: Build{Flock: "/bin/flock"}})()
+	if !called {
+		t.Fatal("takeoverFn not called")
+	}
+	if got != (TakeoverRequest{Crew: "c1", Worker: "worker:b#s1", NoWait: true}) {
+		t.Fatalf("request = %+v", got)
+	}
+	if opts.Flock != "/bin/flock" {
+		t.Fatalf("flock = %q", opts.Flock)
+	}
+}

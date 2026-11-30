@@ -18,6 +18,17 @@ import (
 	"github.com/noamsto/dispatcher/crew/internal/bus"
 )
 
+// defaultCrewBin prefers the `crew` wrapper on PATH, which sets up the PATH
+// crew-go needs; the bare crew-go binary is the fallback.
+func defaultCrewBin() (string, error) {
+	if p, err := exec.LookPath("crew"); err == nil {
+		if abs, err := filepath.Abs(p); err == nil {
+			return abs, nil
+		}
+	}
+	return os.Executable()
+}
+
 // TakeoverRequest is `crew sup takeover`.
 type TakeoverRequest struct {
 	Crew, Worker string
@@ -29,7 +40,7 @@ type TakeoverOptions struct {
 	Getwd    func() (string, error)
 	Tmux     []string // argv prefix, default {"tmux"}
 	Dispatch []string // argv prefix, default {"dispatch", "resume"}
-	Crew     string   // crew binary the wrapper hands back with, default os.Executable()
+	Crew     string   // crew binary the wrapper hands back with, default the `crew` on PATH, else os.Executable()
 	Flock    string   // default "flock"
 	Env      func(string) string
 }
@@ -171,7 +182,7 @@ func RunTakeover(ctx context.Context, req TakeoverRequest, stdout, stderr io.Wri
 		}
 		crewBin := o.Crew
 		if crewBin == "" {
-			if crewBin, err = os.Executable(); err != nil {
+			if crewBin, err = defaultCrewBin(); err != nil {
 				return err
 			}
 		}

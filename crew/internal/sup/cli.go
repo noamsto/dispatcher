@@ -63,6 +63,9 @@ type RunOptions struct {
 	Environ    func() []string
 	GrantRoots func(context.Context) ([]string, error)
 	Tmux       tmux.Client // stamps $TMUX_PANE
+
+	Input         io.Reader // pane key source; nil reads stdin when it is a terminal
+	OnTakeoverKey func()    // replaces the C-t take-over; a test seam
 }
 
 func say(w io.Writer, format string, a ...any) { _, _ = fmt.Fprintf(w, format, a...) }
@@ -179,6 +182,7 @@ func RunRun(ctx context.Context, req RunRequest, stdout, stderr io.Writer, o Run
 		Factory: factory, Peers: o.Peers, Proc: o.Proc, Gate: gate,
 		Pane: o.Getenv("TMUX_PANE"), Tmux: o.Tmux,
 	}
+	defer startPaneKeys(ctx, req, stderr, o)()
 	if err := cfg.Serve(ctx); err != nil {
 		say(stderr, "crew: sup run: %v\n", err)
 		return exitRefused
