@@ -22,7 +22,7 @@ import (
 
 	"golang.org/x/term"
 
-	"github.com/noamsto/dispatcher/dash/internal/buswatch"
+	"github.com/noamsto/dispatcher/buswatch"
 	"github.com/noamsto/dispatcher/dash/internal/data"
 	"github.com/noamsto/dispatcher/dash/internal/kitty"
 	"github.com/noamsto/dispatcher/dash/internal/once"

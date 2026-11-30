@@ -728,3 +728,44 @@ func TestPassWritesOnlyWhenTheDiagramChanges(t *testing.T) {
 		}
 	}
 }
+
+// A bus append ends the poll wait and the daemon keeps running: it does a second
+// pass instead of reading the shortened wait as its exit.
+func TestAppendWakesTheDaemonWithoutEndingIt(t *testing.T) {
+	l := newLoop(t)
+	l.seed(t)
+	l.panes = l.cdir() + "\tc1\tfeat/1-a\tspec-critic\tidle\t\n"
+	var calls int
+	l.opts.Probes.Sleep = func(ctx context.Context, _ time.Duration) error {
+		calls++
+		if calls > 1 {
+			return context.Canceled
+		}
+		go func() {
+			time.Sleep(100 * time.Millisecond)
+			f, err := os.OpenFile(l.paths.Log, os.O_APPEND|os.O_WRONLY, 0o644)
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			defer func() { _ = f.Close() }()
+			if _, err := f.WriteString(strings.Join(l.crewed([]string{`{"ts":1791360001000,"kind":"msg"}`}), "\n") + "\n"); err != nil {
+				t.Error(err)
+			}
+		}()
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(5 * time.Second):
+			return nil
+		}
+	}
+	start := time.Now()
+	l.run("5")
+	if calls != 2 {
+		t.Errorf("sleep calls = %d, want a second pass after the wake", calls)
+	}
+	if time.Since(start) > 4*time.Second {
+		t.Errorf("the wait ran its full bound: %v", time.Since(start))
+	}
+}

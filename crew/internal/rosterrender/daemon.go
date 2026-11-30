@@ -11,8 +11,10 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/noamsto/dispatcher/buswatch"
 	"github.com/noamsto/dispatcher/crew/internal/bus"
 	"github.com/noamsto/dispatcher/crew/internal/lock"
+	"github.com/noamsto/dispatcher/crew/internal/wake"
 )
 
 // rebuildBackstop is the arm's `-ge 60`: even a bus that never changes, and a crew
@@ -64,6 +66,14 @@ func (o Options) daemon(ctx context.Context, paths bus.Paths, cdir string, c cal
 		idleSet   = false
 	)
 
+	// A bus append ends the poll sleep early; a crew the bus cannot resolve
+	// keeps the plain interval.
+	var w *buswatch.Waker
+	if bc, err := paths.Crew(c.crew); err == nil {
+		w = buswatch.NewWaker(bc.Log)
+		defer func() { _ = w.Close() }()
+	}
+
 	for {
 		// Losing the lock — `crew deregister` removed the crew dir — ends the loop.
 		if lock.Holder(ld) != owner {
@@ -111,7 +121,15 @@ func (o Options) daemon(ctx context.Context, paths bus.Paths, cdir string, c cal
 			return exitFailure
 		}
 
-		if err := o.Probes.Sleep(ctx, time.Duration(c.interval)*time.Second); err != nil {
+		d := time.Duration(c.interval) * time.Second
+		if w == nil {
+			if o.Probes.Sleep(ctx, d) != nil {
+				return exitOK
+			}
+			continue
+		}
+		// A wake is not an exit: the loop runs its next pass.
+		if _, err := wake.Wait(ctx, w, func(ctx context.Context) error { return o.Probes.Sleep(ctx, d) }); err != nil {
 			return exitOK
 		}
 	}

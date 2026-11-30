@@ -1296,3 +1296,36 @@ func TestAnsweredDoesNotWake(t *testing.T) {
 		t.Fatalf("code %d stdout %q stderr %q", code, stdout, stderr)
 	}
 }
+
+// An append to the log ends the real sleep early: the interval is far longer
+// than the test's bound, so only the wake can return in time.
+func TestAppendWakesTheParkedWatch(t *testing.T) {
+	p := fixture(t)
+	writeLog(t, p)
+	done := make(chan struct{})
+	var out, errB bytes.Buffer
+	var code int
+	go func() {
+		defer close(done)
+		code = Run(Request{Since: since("0"), Timeout: "20", Interval: "30"}, p, &out, &errB,
+			Options{CrewID: func() string { return "c1" }})
+	}()
+	time.Sleep(300 * time.Millisecond)
+	f, err := os.OpenFile(p.Log, os.O_APPEND|os.O_WRONLY, 0o644)
+	if err != nil {
+		t.Fatal(err)
+	}
+	row := status(1785951264000, "worker:feat/x#s1-1", "done", "", "")
+	if _, err := f.WriteString(row + "\n"); err != nil {
+		t.Fatal(err)
+	}
+	_ = f.Close()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the park slept on after an append")
+	}
+	if code != 0 || out.String() != want(t, 1785951264000, row) {
+		t.Errorf("code %d stdout %q stderr %q", code, out.String(), errB.String())
+	}
+}

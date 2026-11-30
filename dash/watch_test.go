@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/noamsto/dispatcher/dash/internal/buswatch"
+	"github.com/noamsto/dispatcher/buswatch"
 	"github.com/noamsto/dispatcher/dash/internal/data"
 	"github.com/noamsto/dispatcher/dash/internal/view"
 	"github.com/noamsto/dispatcher/dash/internal/view/viewtest"

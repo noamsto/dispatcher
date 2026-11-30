@@ -26,7 +26,7 @@ import (
 //     bash that still ships is the oracle for them.
 //
 // Both read repo files outside crew/, so drift.Missing skips them when the Nix
-// build sandbox (src = ./crew) lacks the file and fails under CREW_DRIFT_REQUIRED.
+// build sandbox (src = ./crew and ./buswatch) lacks the file and fails under CREW_DRIFT_REQUIRED.
 // The second also needs bash and jq, and routes those two through drift.Missing
 // for the same reason: under CREW_DRIFT_REQUIRED a missing tool must fail, not
 // silently drop the only oracle for the ported rules.
