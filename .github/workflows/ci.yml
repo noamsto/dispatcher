@@ -175,8 +175,6 @@ jobs:
         continue-on-error: true
         with:
           name: dispatcher
-      # A pull request mutates only the rows it touches; a push to main and the
-      # nightly run have no ids, so they sweep every row.
       - name: rows affected by this pull request
         id: affected
         if: github.event_name == 'pull_request'
