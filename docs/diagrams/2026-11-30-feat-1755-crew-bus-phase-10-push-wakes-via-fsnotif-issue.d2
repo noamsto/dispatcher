@@ -1,0 +1,14 @@
+direction: right
+log: events.jsonl {shape: cylinder}
+watch: crew/internal/watch/watch.go\nRun: sleep interval then fold
+await: crew/internal/await/await.go\nsleep interval then fold
+render: crew/internal/rosterrender/daemon.go\nProbes.Sleep then redraw
+stream: crew/internal/stream\npark spawns child crew watch
+dashw: dash/internal/buswatch\nown fsnotify + poll (dash module only)
+log -> watch: 2 s poll
+log -> await: 2 s poll
+log -> render: 2 s poll
+stream -> watch: child
+log -> dashw: fsnotify
+gap: crew and dash are separate modules,\nno shared wake helper {style.stroke-dash: 3}
+dashw -> gap

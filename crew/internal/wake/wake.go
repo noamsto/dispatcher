@@ -31,12 +31,9 @@ var NewWaker = buswatch.NewWaker
 const validateWindow = 100 * time.Millisecond
 
 // Sleeper is c.SleepCtx cut short by w: a wake returns nil, as an elapsed
-// interval does, and every other error passes through unchanged. A wake ctx
-// that is already done would fail the child's start and mask `sleep`'s own
-// rejection of the interval, so the first call runs the real sleep once under a
-// short deadline of its own: a rejected interval returns its own error and
-// propagates; a valid one is cut off by the deadline, or finishes inside it if
-// shorter, and the wake-aware sleep then runs.
+// interval does, and every other error passes through unchanged. A buffered
+// event would cancel the ctx before `sleep` starts and hide its rejection of a
+// bad interval, so the first call runs the real sleep under validateWindow.
 func Sleeper(w *buswatch.Waker, c clock.Clock) func(interval string, stderr io.Writer) error {
 	validated := c.CrewClock != ""
 	return func(interval string, stderr io.Writer) error {
