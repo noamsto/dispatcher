@@ -177,6 +177,9 @@ func (r *Run) pump() {
 // back, is dropped first.
 func (r *Run) record(ev event.Event) {
 	ev.Raw = nil
+	if o, ok := r.Policy.(Observer); ok {
+		o.Observe(ev)
+	}
 	r.Mon.Observe(ev)
 	r.mu.Lock()
 	r.events = append(r.events, ev)

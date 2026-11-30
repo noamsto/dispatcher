@@ -3,6 +3,8 @@ package sup
 import (
 	"bufio"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -1088,5 +1090,61 @@ func TestReaperSkipsChildrenTheSupervisorWaitsOn(t *testing.T) {
 	s.launching = true
 	if !s.waitsOn(otherGroup) {
 		t.Error("a child is reapable while a launch has not recorded its pid")
+	}
+}
+
+func writeGate(t *testing.T, content string) GateCheck {
+	t.Helper()
+	p := filepath.Join(t.TempDir(), "gate.ts")
+	if err := os.WriteFile(p, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256([]byte(content))
+	return GateCheck{Path: p, SHA256: hex.EncodeToString(sum[:])}
+}
+
+func TestGateCheckVerify(t *testing.T) {
+	ok := writeGate(t, "gate v1")
+	if err := ok.Verify(); err != nil {
+		t.Fatalf("matching gate: %v", err)
+	}
+	bad := GateCheck{Path: ok.Path, SHA256: strings.Repeat("0", 64)}
+	if err := bad.Verify(); err == nil || !strings.Contains(err.Error(), ok.Path) || !strings.Contains(err.Error(), ok.SHA256) {
+		t.Fatalf("mismatch error = %v, want path and both hashes", err)
+	}
+	for name, g := range map[string]GateCheck{
+		"empty path":   {SHA256: ok.SHA256},
+		"empty hash":   {Path: ok.Path},
+		"missing file": {Path: ok.Path + ".gone", SHA256: ok.SHA256},
+	} {
+		if err := g.Verify(); err == nil {
+			t.Fatalf("%s: verified", name)
+		}
+	}
+}
+
+func TestGateMismatchRefusesStart(t *testing.T) {
+	gate := writeGate(t, "gate v1")
+	gate.SHA256 = strings.Repeat("0", 64)
+	h := newHarness(t, func(c *Config) { c.Gate = &gate })
+	err := h.cfg.Serve(t.Context())
+	if err == nil || !strings.Contains(err.Error(), "pi gate") {
+		t.Fatalf("Serve = %v, want a pi gate refusal", err)
+	}
+	if n := len(h.fakes); n != 0 {
+		t.Fatalf("engine launched %d times past a failed gate", n)
+	}
+}
+
+func TestGateMismatchRefusesResume(t *testing.T) {
+	gate := writeGate(t, "gate v1")
+	h := startHarness(t, func(c *Config) { c.Gate = &gate })
+	h.ok(t, Request{Verb: "pause"})
+	if err := os.WriteFile(gate.Path, []byte("gate v2"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h.refusedWith(t, Request{Verb: "resume"}, "pi gate")
+	if st := h.ok(t, Request{Verb: "status"}); st.State != statePaused {
+		t.Fatalf("state after refused resume = %s", st.State)
 	}
 }

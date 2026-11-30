@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -380,5 +381,60 @@ func TestRespondAllowSessionDowngradeReported(t *testing.T) {
 	}
 	if rows := h.rows(t, "answer"); len(rows) != 1 || rows[0]["verdict"] != "allow_session" || rows[0]["applied"] != "allow_once" {
 		t.Fatalf("answer rows = %v", rows)
+	}
+}
+
+// grantPolicy escalates every request and rewrites the applied verdict of a
+// settled allow.
+type grantPolicy struct {
+	mu    sync.Mutex
+	calls []*event.Request
+}
+
+func (*grantPolicy) Decide(*event.Request) Outcome {
+	return Outcome{Escalate: true, Reason: "test escalates"}
+}
+
+func (*grantPolicy) Recheck(*event.Request, event.Decision) error { return nil }
+
+func (g *grantPolicy) Grant(r *event.Request, v event.Verdict) event.Verdict {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.calls = append(g.calls, r)
+	return "allow_session"
+}
+
+func (g *grantPolicy) granted() []*event.Request {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return append([]*event.Request(nil), g.calls...)
+}
+
+func TestRespondGranterRewritesApplied(t *testing.T) {
+	g := &grantPolicy{}
+	h := startEscalating(t, func(c *Config, _ *testSource) { c.Policy = g })
+	id := h.ask(t, "r1")
+	rep := h.ok(t, h.allow(t, id))
+	if rep.Applied != "allow_session" {
+		t.Fatalf("respond = %+v, want the granter's verdict", rep)
+	}
+	if calls := g.granted(); len(calls) != 1 || calls[0].ID != "r1" {
+		t.Fatalf("Grant calls = %+v", calls)
+	}
+	if rows := h.rows(t, "answer"); len(rows) != 1 || rows[0]["verdict"] != "allow_once" || rows[0]["applied"] != "allow_session" {
+		t.Fatalf("answer rows = %v", rows)
+	}
+}
+
+func TestRespondGranterSkippedWithoutAllow(t *testing.T) {
+	g := &grantPolicy{}
+	h := startEscalating(t, func(c *Config, _ *testSource) { c.Policy = g })
+	id := h.ask(t, "r1")
+	h.refusedWith(t, Request{Verb: "respond", Req: "00000000", Verdict: "allow_once", Confirmed: true}, "unknown request")
+	if rep := h.ok(t, Request{Verb: "respond", Req: id, Verdict: "deny", Reason: "no"}); rep.Applied != "deny" {
+		t.Fatalf("deny = %+v", rep)
+	}
+	if calls := g.granted(); len(calls) != 0 {
+		t.Fatalf("Grant called for %+v", calls)
 	}
 }

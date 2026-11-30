@@ -5,7 +5,9 @@ import (
 	"errors"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -528,5 +530,45 @@ func TestRunEventsDropRawAndEventsSince(t *testing.T) {
 	}
 	if got := x.r.EventsSince(mark + 5); len(got) != 0 {
 		t.Fatalf("EventsSince past the end = %+v", got)
+	}
+}
+
+// orderPolicy logs Observe and Decide calls in the order they happen.
+type orderPolicy struct {
+	mu  sync.Mutex
+	log []string
+}
+
+func (p *orderPolicy) note(s string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.log = append(p.log, s)
+}
+
+func (p *orderPolicy) Observe(ev event.Event) { p.note("observe:" + string(ev.Kind)) }
+
+func (p *orderPolicy) Decide(*event.Request) Outcome {
+	p.note("decide")
+	return Outcome{Verdict: "deny", Reason: "test"}
+}
+
+func (*orderPolicy) Recheck(*event.Request, event.Decision) error { return nil }
+
+func TestObserverSeesEventsBeforeDecide(t *testing.T) {
+	p := &orderPolicy{}
+	x := startRun(t, p, nil)
+	x.f.emit(
+		event.Event{Kind: event.KindToolResult, ToolUseID: "t1"},
+		event.Event{Kind: event.KindPermission, Req: &event.Request{
+			ID: "r1", Engine: "fake", Class: event.ClassPermission, Tool: "Bash",
+			Input: []byte(`{"command":"touch x"}`),
+		}},
+	)
+	eventually(t, "decision", func() bool { return len(x.f.decisions()) == 1 })
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	idx := func(s string) int { return slices.Index(p.log, s) }
+	if r, perm, d := idx("observe:tool_result"), idx("observe:permission"), idx("decide"); r < 0 || r > perm || perm > d {
+		t.Fatalf("call order = %v, want tool_result, permission, decide", p.log)
 	}
 }

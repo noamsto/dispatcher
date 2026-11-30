@@ -483,6 +483,11 @@ func (s *server) respond(req Request, p peer.Placement) Reply {
 		// Answered or expired since the checks above.
 		return refuse(err.Error())
 	}
+	if err == nil && allow {
+		if g, ok := run.Policy.(Granter); ok {
+			applied = g.Grant(e.Req, applied)
+		}
+	}
 	f := peerFields(p, req.Verb)
 	f["engine_id"], f["class"], f["tool"] = e.Req.ID, e.Class, e.Req.Tool
 	f["verdict"], f["reason"] = d.Verdict, d.Reason
