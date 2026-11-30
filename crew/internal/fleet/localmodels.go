@@ -32,6 +32,11 @@ func localModelUse(ctx context.Context, c tmux.Client, entries map[string]int) [
 	use := map[string]int{}
 	for line := range strings.SplitSeq(tmux.Output(ctx, c, "list-panes", "-a", "-F", localModelFormat), "\n") {
 		f := strings.Split(line, "\x1f")
+		// A row in the format before the pane pid and stamp were appended reads as a
+		// pane with neither, so it can only be an engine by its command.
+		if len(f) == 2 {
+			f = append(f, "", "")
+		}
 		if len(f) != 4 {
 			continue
 		}

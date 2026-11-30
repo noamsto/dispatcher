@@ -198,6 +198,11 @@ func (r *run) guardOK(err error) bool {
 func (r *run) enginePane(ctx context.Context, wt string) string {
 	for line := range strings.SplitSeq(tmux.Output(ctx, r.o.Tmux, "list-panes", "-a", "-F", panesFormat), "\n") {
 		f := strings.Split(line, "\t")
+		// A row in the format before the pane pid and stamp were appended reads as a
+		// pane with neither, so it can only be an engine by its command.
+		if len(f) == 4 {
+			f = append(f, "", "")
+		}
 		if len(f) != 6 || f[3] != wt {
 			continue
 		}
