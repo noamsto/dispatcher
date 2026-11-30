@@ -17,10 +17,10 @@ const seenKey = "class_defaults"
 // classDefaults is each class's default as class-state holds it, keyed
 // "<engine>/<class>". ok is false when the file has warnings: a corrupt file
 // must not read as every default removed.
-func classDefaults(env classes.Env) (out map[string]string, ok bool) {
+func classDefaults(env classes.Env) (out map[string]string, st classes.State, ok bool) {
 	st, _, warnings := classes.Load(classes.StatePath(env.WithDefaults().Getenv))
 	if len(warnings) > 0 {
-		return nil, false
+		return nil, nil, false
 	}
 	out = map[string]string{}
 	for engine, classesOf := range st {
@@ -30,7 +30,7 @@ func classDefaults(env classes.Env) (out map[string]string, ok bool) {
 			}
 		}
 	}
-	return out, true
+	return out, st, true
 }
 
 // seenDefaults is the class defaults the last stale check saw; known is false
@@ -44,8 +44,12 @@ func seenDefaults(st State) (seen map[string]string, known bool) {
 }
 
 // MarkStale marks stale each route whose beaten class has had its default moved
-// since the last check. The route keeps applying. The seen defaults advance only
-// once every mark has landed, so a check that stopped early is redone.
+// since the last check. When no seen defaults are recorded yet (the first
+// check), a route is judged by its beaten class's history instead: marked when
+// that class has a history change newer than the route's Since; a route with
+// Since == 0 is left unmarked. The route keeps applying. The seen defaults
+// advance only once every mark has landed, so a check that stopped early is
+// redone.
 func MarkStale(env classes.Env, stderr io.Writer) {
 	env = env.WithDefaults()
 	if !sweepable(env) {
@@ -55,7 +59,7 @@ func MarkStale(env classes.Env, stderr io.Writer) {
 	if !ok {
 		return
 	}
-	current, ok := classDefaults(env)
+	current, cs, ok := classDefaults(env)
 	if !ok {
 		say(stderr, "crew rate: route stale check skipped: class-state is unusable\n")
 		return
@@ -64,26 +68,45 @@ func MarkStale(env classes.Env, stderr io.Writer) {
 	if known && maps.Equal(seen, current) {
 		return
 	}
+	moved := func(engineClass string, since int64) bool {
+		return since > 0 && changedSince(cs, engineClass, since)
+	}
 	if known {
-		var announce *AnnounceError
 		changed := movedClasses(seen, current)
-		for _, ref := range st.refs() {
-			err := mutate(env, func(st *State, _ int64) (string, error) {
-				return markStale(st, ref, changed, env)
-			})
-			if reportSweep(err, stderr, ref) {
-				return
-			}
-			if err != nil && !errors.Is(err, errNoChange) && !errors.As(err, &announce) {
-				return // a mark that did not land must be retried, so the seen defaults stay put
-			}
+		moved = func(engineClass string, _ int64) bool { return changed[engineClass] }
+	}
+	var announce *AnnounceError
+	missed := false
+	for _, ref := range st.refs() {
+		err := mutate(env, func(st *State, _ int64) (string, error) {
+			return markStale(st, ref, moved, env)
+		})
+		if reportSweep(err, stderr, ref) {
+			return
 		}
+		if err != nil && !errors.Is(err, errNoChange) && !errors.As(err, &announce) {
+			missed = true
+		}
+	}
+	if missed {
+		return // a mark that did not land must be retried, so the seen defaults stay put
 	}
 	rememberDefaults(env, stderr, current)
 }
 
-// markStale marks ref stale when its beaten class is in changed.
-func markStale(st *State, ref routeRef, changed map[string]bool, env classes.Env) (string, error) {
+// changedSince reports whether engineClass's default has a history change newer than since.
+func changedSince(st classes.State, engineClass string, since int64) bool {
+	engine, class, _ := strings.Cut(engineClass, "/")
+	for _, c := range st[engine][class].History {
+		if c.TS > since {
+			return true
+		}
+	}
+	return false
+}
+
+// markStale marks ref stale when moved reports its beaten class.
+func markStale(st *State, ref routeRef, moved func(string, int64) bool, env classes.Env) (string, error) {
 	m := st.scope(ref.repo)
 	r := m[ref.key]
 	if r.Stale || r.Default == "" {
@@ -94,7 +117,7 @@ func markStale(st *State, ref routeRef, changed map[string]bool, env classes.Env
 		return "", err
 	}
 	beaten, ok := beatenClass(*st, ref, r, s)
-	if !ok || !changed[engineOf(ref.key)+"/"+beaten] {
+	if !ok || !moved(engineOf(ref.key)+"/"+beaten, r.Since) {
 		return "", errNoChange
 	}
 	r.Stale = true
