@@ -445,9 +445,12 @@ _gh_issue_create_rest() {
   login=$(gh api user --jq .login) || return 1
   json=$(gh api "repos/{owner}/{repo}/issues" -f "title=$title" -f "body=$body" \
     -f "assignees[]=$login") || return 1
-  if [ -n "$parent" ]; then
-    gh api -X POST "repos/{owner}/{repo}/issues/$parent/sub_issues" --silent \
-      -F "sub_issue_id=$(printf '%s' "$json" | jq .id)" || return 1
+  # The issue exists once it is created, so a failed link warns rather than
+  # hiding its URL from the caller.
+  if [ -n "$parent" ] &&
+    ! gh api -X POST "repos/{owner}/{repo}/issues/$parent/sub_issues" --silent \
+      -F "sub_issue_id=$(printf '%s' "$json" | jq .id)"; then
+    echo "dispatch: created the issue but could not link it under #$parent" >&2
   fi
   printf '%s\n' "$json" | jq -r .html_url
 }
@@ -5061,7 +5064,7 @@ fi
 # _gh_pr_rest <pr> — the pull request as `gh pr view --json` names its fields,
 # so callers read either form the same way.
 _gh_pr_rest() {
-  gh api "repos/{owner}/{repo}/pulls/$1" --jq '{headRefName: .head.ref, headRefOid: .head.sha, baseRefName: .base.ref, isCrossRepository: (.head.repo.full_name != .base.repo.full_name), state: (if .merged then "MERGED" else (.state | ascii_upcase) end), mergeCommit: {oid: .merge_commit_sha}, body: .body}'
+  gh api "repos/{owner}/{repo}/pulls/$1" --jq '{headRefName: .head.ref, headRefOid: .head.sha, baseRefName: .base.ref, isCrossRepository: (.head.repo.full_name != .base.repo.full_name), state: (if .merged then "MERGED" else (.state | ascii_upcase) end), mergeCommit: (if .merged then {oid: .merge_commit_sha} else null end), body: .body}'
 }
 
 # _gh_pr_view <flag label> <pr> <json fields> — `gh pr view` for --pr/--base.

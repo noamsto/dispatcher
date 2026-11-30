@@ -9544,7 +9544,7 @@ pr\ list\ *) echo '[]' ;;
 api\ user*) echo octo ;;
 api\ repos/*/issues\ -f*) printf '{"id":555,"html_url":"https://github.com/o/r/issues/77"}\n' ;;
 api\ repos/*/pulls/99*)
-  printf '{"headRefName":"%s","headRefOid":"%s","baseRefName":"extract","isCrossRepository":false,"state":"OPEN","mergeCommit":{"oid":null},"body":""}\n' "$PR_HEAD" "$PR_HEAD_OID"
+  printf '{"head":{"ref":"%s","sha":"%s","repo":{"full_name":"o/r"}},"base":{"ref":"extract","repo":{"full_name":"o/r"}},"state":"open","merged":false,"merge_commit_sha":"29b5f99","body":""}\n' "$PR_HEAD" "$PR_HEAD_OID" | jq "${@: -1}"
   ;;
 esac
 exit 0
