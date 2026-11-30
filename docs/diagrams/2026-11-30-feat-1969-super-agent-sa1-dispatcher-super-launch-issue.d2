@@ -1,0 +1,24 @@
+direction: right
+
+owner: Owner {shape: person}
+phone: "Phone\n(Remote Control)" {class: warn}
+
+per_repo: "dispatcher.sh\n(one per repo)"
+overseer: "dispatcher --overseer\n(per host)"
+proto: "DISPATCHER_PROTOCOL\n.<agent>.md"
+loop: "relaunch loop\n(--fresh handoff)"
+trust: "_claude_pretrust\n(inside a repo only)"
+dispatch: "dispatch.sh\n(CREW_OVERSEER guard)"
+fleet: "crew fleet stream\n--overseer --follow"
+
+missing: "no --super mode\nno CREW_SUPER\nno superAgent settings" {class: warn}
+
+owner -> per_repo: types in each pane
+owner -> overseer: digest
+per_repo -> proto: system prompt
+per_repo -> loop: engine exits
+per_repo -> trust
+overseer -> fleet: arms lane
+per_repo -> dispatch: cd repo && dispatch
+phone -> missing: "no launch passes\n--remote-control" {class: warn}
+loop -> missing: "relaunch drops\nthe phone" {class: warn}

@@ -25,7 +25,7 @@ You take over the overseer's reporting.
 - Flag a dead or deaf legacy dispatcher. Relaunch it only with `dispatcher --relaunch <crew>` (add `--repo <path>` for a legacy layout-1 crew), on the owner's yes.
 - Until the `CREW_SUPER` sender rule lands, the fleet read covers this host only.
 - Never run `crew fleet prio`; it is overseer-gated.
-- `crew roster` and `crew policy list` refuse outside a git repo: run them as `cd <repo> && crew roster $CREW_ID` from any repo.
+- Most crew reads (`crew roster`, `crew inbox`, `crew log`, `crew policy list`) refuse outside a git repo: run them from inside one, e.g. `cd <repo> && crew roster $CREW_ID`. `crew policy list` shows that repo's policies only: run it in each repo in flight.
 
 ## Fleet lane
 

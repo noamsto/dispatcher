@@ -25,12 +25,12 @@ You take over the overseer's reporting.
 - Flag a dead or deaf legacy dispatcher. Relaunch it only with `dispatcher --relaunch <crew>` (add `--repo <path>` for a legacy layout-1 crew), on the owner's yes.
 - Until the `CREW_SUPER` sender rule lands, the fleet read covers this host only.
 - Never run `crew fleet prio`; it is overseer-gated.
-- `crew roster` and `crew policy list` refuse outside a git repo: run them as `cd <repo> && crew roster $CREW_ID` from any repo.
+- Most crew reads (`crew roster`, `crew inbox`, `crew log`, `crew policy list`) refuse outside a git repo: run them from inside one, e.g. `cd <repo> && crew roster $CREW_ID`. `crew policy list` shows that repo's policies only: run it in each repo in flight.
 
 ## Fleet lane
 
 Arm `crew fleet stream --overseer --follow` as a second `Monitor` beside your crew lane, with `timeout_ms: 1800000`.
-- Before every arm or re-arm, check for a legacy overseer (`tmux list-panes -a -F '#{@crew_role}' | grep -qx overseer`); if one runs, do not arm. At each batch boundary with no fleet lane armed, check again and arm if none runs.
+- Before every arm or re-arm, check for a legacy overseer (`tmux list-panes -a -F '#{@crew_role}' | grep -qx overseer`); if one runs, do not arm. If you skipped arming because a legacy overseer ran, check again at each batch boundary and arm once none runs.
 - Re-arm plain `--follow` each time it exits 0. Never run two at once and never carry `--force`.
 - A last line `{"stream":"follow","lane":"ended","reason":"taken_over",…}` means a newer follow replaced it: do not re-arm.
 - Exit 1 with `held by a non-daemon lane`: run `crew fleet stream --overseer --status`. `alive`: leave it and tell the owner. `stale` or `dead`: re-arm once with `--follow --force`.

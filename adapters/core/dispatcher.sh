@@ -1725,9 +1725,11 @@ done
 # 130 is excluded because it is also a Ctrl-C quit's exit status.
 if [ "$registers" = 1 ]; then
   if [ "$rc" -ge 128 ] && [ "$rc" != 130 ]; then
-    relaunch_hint="dispatcher --relaunch $CREW_ID"
-    [ "$super" = 0 ] || relaunch_hint="cd ${PWD@Q} && $relaunch_hint"
-    echo "dispatcher: the engine died by a signal (exit $rc); crew $CREW_ID stays registered and reads dead — '$relaunch_hint' restarts it" >&2
+    if [ "$super" = 1 ]; then
+      echo "dispatcher: the engine died by a signal (exit $rc); crew $CREW_ID stays registered and reads dead — run: cd ${PWD@Q} && dispatcher --relaunch $CREW_ID" >&2
+    else
+      echo "dispatcher: the engine died by a signal (exit $rc); crew $CREW_ID stays registered and reads dead — 'dispatcher --relaunch $CREW_ID' restarts it" >&2
+    fi
     remux_keep=1
     exit "$rc"
   fi

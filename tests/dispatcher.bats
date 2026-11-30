@@ -3899,7 +3899,7 @@ _super_minted() {
   _super_setup
   _super_settings '{"superAgent":{"remoteControl":true}}'
   _super_crash c-sa --super
-  [[ "$stderr" == *"'cd '$PWD' && dispatcher --relaunch c-sa' restarts it"* ]]
+  [[ "$stderr" == *"run: cd '$PWD' && dispatcher --relaunch c-sa"* ]]
   [ -f "$(_super_marker c-sa)" ]
   _super_settings '{}'
   CREW_ID=c-sa run --separate-stderr run_launcher --fresh --no-note --super
