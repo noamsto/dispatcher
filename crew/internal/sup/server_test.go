@@ -159,6 +159,7 @@ type testPoster struct {
 	mu    sync.Mutex
 	n     int
 	check func()
+	rows  [][2]string // state, detail
 }
 
 func (p *testPoster) Exited(context.Context) error {
@@ -176,6 +177,34 @@ func (p *testPoster) count() int {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	return p.n
+}
+
+func (p *testPoster) Status(_ context.Context, state, detail string, _ bool) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.rows = append(p.rows, [2]string{state, detail})
+	return nil
+}
+
+// NewestOwn is the newest row this poster wrote: nothing else writes as the worker.
+func (p *testPoster) NewestOwn(context.Context) (string, string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if len(p.rows) == 0 {
+		return "", ""
+	}
+	return p.rows[len(p.rows)-1][0], supSource
+}
+
+// statuses is each status row as "<state> <detail>".
+func (p *testPoster) statuses() []string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	var out []string
+	for _, r := range p.rows {
+		out = append(out, r[0]+" "+r[1])
+	}
+	return out
 }
 
 type supHarness struct {

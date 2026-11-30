@@ -300,34 +300,46 @@ func readableFile(path string) error {
 	return f.Close()
 }
 
-// busPoster appends dispatch-notify's exited row for a lead.
+// busPoster appends a lead's status rows: dispatch-notify's exited row and
+// the supervisor's own rows in `crew status`'s body shape.
 type busPoster struct{ log, crew, worker string }
 
-func (p busPoster) Exited(context.Context) error {
-	if p.terminal() {
+func (p busPoster) Exited(ctx context.Context) error {
+	if state, _ := p.NewestOwn(ctx); slices.Contains([]string{"done", "failed", "exited", "migrated"}, state) {
 		return nil
 	}
 	type body struct {
 		State string `json:"state"`
 	}
+	return p.append(body{"exited"})
+}
+
+func (p busPoster) Status(_ context.Context, state, detail string, restamp bool) error {
+	return p.append(struct {
+		State   string `json:"state"`
+		Detail  string `json:"detail,omitempty"`
+		Source  string `json:"source"`
+		Restamp bool   `json:"restamp,omitempty"`
+	}{state, detail, supSource, restamp})
+}
+
+func (p busPoster) append(body any) error {
 	row, err := json.Marshal(struct {
 		TS     int64  `json:"ts"`
 		CrewID string `json:"crew_id"`
 		From   string `json:"from"`
 		To     string `json:"to"`
 		Kind   string `json:"kind"`
-		Body   body   `json:"body"`
-	}{time.Now().UnixMilli(), p.crew, p.worker, "dispatcher:" + p.crew, "status", body{"exited"}})
+		Body   any    `json:"body"`
+	}{time.Now().UnixMilli(), p.crew, p.worker, "dispatcher:" + p.crew, "status", body})
 	if err != nil {
 		return err
 	}
 	return bus.Append(p.log, string(row))
 }
 
-// terminal reports whether the worker's newest own status row ended it.
-func (p busPoster) terminal() bool {
+func (p busPoster) NewestOwn(context.Context) (state, source string) {
 	events, _ := bus.ReadEventsTolerant(p.log)
-	var state string
 	for _, ev := range events {
 		m, ok := ev.Doc.(map[string]any)
 		if !ok || ev.CrewID != p.crew || ev.Kind != bus.KindStatus || m["from"] != p.worker {
@@ -335,8 +347,9 @@ func (p busPoster) terminal() bool {
 		}
 		b, _ := m["body"].(map[string]any)
 		state, _ = b["state"].(string)
+		source, _ = b["source"].(string)
 	}
-	return slices.Contains([]string{"done", "failed", "exited", "migrated"}, state)
+	return state, source
 }
 
 // VerbRequest is one of `crew sup status|send|interrupt|show|respond|pause|resume|stop`.

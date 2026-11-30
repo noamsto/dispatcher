@@ -44,7 +44,8 @@ type SupRecord struct {
 	Ended bool   `json:"ended,omitempty"`
 }
 
-// Session is session.json: advisory, never read back by the supervisor.
+// Session is session.json: advisory; the supervisor reads back only the last
+// one's Sup record, for its start row.
 type Session struct {
 	Engine          string    `json:"engine"`
 	Worker          string    `json:"worker"`

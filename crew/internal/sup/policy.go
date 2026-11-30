@@ -44,7 +44,11 @@ func (DenyAll) Decide(*event.Request) Outcome {
 
 func (DenyAll) Recheck(*event.Request, event.Decision) error { return nil }
 
-// Poster posts the lead-only exited row when the supervisor ends.
+// Poster writes a lead's status rows to the bus as the worker: exited when
+// the supervisor ends, and the supervisor's own rows (source sup).
 type Poster interface {
 	Exited(ctx context.Context) error
+	Status(ctx context.Context, state, detail string, restamp bool) error
+	// NewestOwn is the state and source of the worker's newest status row.
+	NewestOwn(ctx context.Context) (state, source string)
 }

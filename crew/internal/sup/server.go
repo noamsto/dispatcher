@@ -67,6 +67,9 @@ type Config struct {
 	Budget     time.Duration // zero selects DefaultBudget
 	Heartbeat  time.Duration // zero selects DefaultHeartbeat
 	JournalCap int64         // zero selects DefaultJournalCap
+	// RestampEvery re-posts a lead's blocked row while a request is open;
+	// zero selects DefaultRestamp.
+	RestampEvery time.Duration
 
 	wrapListener func(*net.UnixListener) listener // test seam; nil serves the socket as bound
 }
@@ -97,6 +100,8 @@ type server struct {
 	ln        listener
 	childCtx  context.Context
 	stopHB    func()
+	notify    *notifier // nil unless a lead with a poster
+	stopNote  func()
 
 	cmdMu sync.Mutex // serialises pause, resume and teardown
 
@@ -200,7 +205,7 @@ func (c Config) open(dir, key string, supLock *lock.Lock) (*server, error) {
 	if len(c.Opts.Argv) > 0 {
 		bin = c.Opts.Argv[0]
 	}
-	return &server{
+	s := &server{
 		cfg: c, dir: dir, sock: sock, self: self, selfStart: start,
 		journal:   j,
 		table:     newEscalations(),
@@ -212,6 +217,7 @@ func (c Config) open(dir, key string, supLock *lock.Lock) (*server, error) {
 		stopCh:    make(chan stopCause, 1),
 		finished:  make(chan struct{}),
 		stopHB:    func() {},
+		stopNote:  func() {},
 		sess: Session{
 			Engine: c.Engine, Worker: c.Worker,
 			LaunchSessionID: c.Opts.SessionID, SessionID: c.Opts.SessionID,
@@ -220,7 +226,9 @@ func (c Config) open(dir, key string, supLock *lock.Lock) (*server, error) {
 			Argv: c.Opts.Argv, GatePath: c.Opts.GatePath,
 			Sup: SupRecord{PID: self, Host: host, Start: start},
 		},
-	}, nil
+	}
+	s.notify = newNotifier(c.Worker, c.Poster, s.table, scrub, c.RestampEvery, s.row)
+	return s, nil
 }
 
 // flagValue is the last value of flag in argv, in `--flag v` or `--flag=v` form.
@@ -260,6 +268,16 @@ func (s *server) serve(ctx context.Context) error {
 	s.stopHB = func() {
 		cancelHB()
 		<-hbDone
+	}
+	noteCtx, cancelNote := context.WithCancel(childCtx)
+	noteDone := make(chan struct{})
+	go func() {
+		defer close(noteDone)
+		s.notify.run(noteCtx)
+	}()
+	s.stopNote = func() {
+		cancelNote()
+		<-noteDone
 	}
 	acceptDone := make(chan struct{})
 	go func() {
@@ -357,6 +375,8 @@ func (s *server) launch(sid string, resume bool) (*Run, error) {
 		Journal: s.journal,
 		Budget:  s.cfg.Budget,
 		Table:   s.table,
+		// A nil notifier's changed is a no-op.
+		OnChange: s.notify.changed,
 	}
 	if err := run.Start(s.childCtx); err != nil {
 		return nil, err
@@ -451,7 +471,8 @@ func (s *server) persist(sid string, ended bool) error {
 	return WriteSession(s.dir, s.sess)
 }
 
-// teardown runs in this order: stopping, open requests denied, child stopped,
+// teardown runs in this order: stopping, escalation rows stopped (so the
+// denials below post no working), open requests denied, child stopped,
 // session.lock released, socket and sup.json removed, session.json ended,
 // stop journaled, exited posted, sup.lock closed last.
 func (s *server) teardown(c stopCause) error {
@@ -465,6 +486,7 @@ func (s *server) teardown(c stopCause) error {
 	run, running := s.run, s.state == stateRunning
 	s.state, s.planned = stateStopping, true
 	s.mu.Unlock()
+	s.stopNote()
 
 	var err error
 	var childErr string
