@@ -3,6 +3,7 @@ package routes
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -300,16 +301,83 @@ func TestRouteReportIsNilWithoutRoutes(t *testing.T) {
 // setClassDefault writes engine/class's default into class-state.
 func (f *fixture) setClassDefault(engine, class, model string) {
 	f.t.Helper()
+	f.setClassEntry(engine, class, classes.Entry{Default: model})
+}
+
+// setClassEntry writes engine/class's entry into class-state.
+func (f *fixture) setClassEntry(engine, class string, e classes.Entry) {
+	f.t.Helper()
 	path := classes.StatePath(f.env.Getenv)
 	if err := os.MkdirAll(classes.DataDir(f.env.Getenv), 0o755); err != nil {
 		f.t.Fatal(err)
 	}
-	doc := map[string]map[string]classes.Entry{engine: {class: {Default: model}}}
+	doc := map[string]map[string]classes.Entry{engine: {class: e}}
 	data, err := json.Marshal(doc)
 	if err != nil {
 		f.t.Fatal(err)
 	}
 	if err := os.WriteFile(path, data, 0o644); err != nil {
 		f.t.Fatal(err)
+	}
+}
+
+func TestMarkStaleFirstCheckJudgesByClassHistory(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		since, ts int64
+		stale     bool
+	}{
+		{"change after since", 1000, 2000, true},
+		{"change before since", 2000, 1000, false},
+		{"route without since", 0, 2000, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newFixture(t)
+			f.saveRoutes(State{Routes: map[string]Route{driftKey: {Entry: classes.Entry{Default: "cheap"}, Baseline: &Baseline{Source: "advise"}, Since: tc.since}}})
+			f.setClassEntry("claude", "standard", classes.Entry{Default: "premium", History: []classes.Change{{From: "cheap", To: "premium", TS: tc.ts, By: "promote"}}})
+
+			MarkStale(f.env, &bytes.Buffer{})
+			if r := f.load().Routes[driftKey]; r.Stale != tc.stale {
+				t.Errorf("Stale = %v, want %v: %+v", r.Stale, tc.stale, r)
+			}
+			if !tc.stale {
+				return
+			}
+			found := false
+			for _, row := range f.busRows() {
+				body, _ := row["body"].(string)
+				if strings.Contains(body, "stale: @standard was promoted since this route replaced it") {
+					found = true
+				}
+			}
+			if !found {
+				t.Errorf("no stale announcement in bus rows %v", f.busRows())
+			}
+		})
+	}
+}
+
+func TestMarkStaleFailedSettingsDoesNotStopThePass(t *testing.T) {
+	f := newFixture(t)
+	other := "claude/standard/spec_clean=true"
+	route := Route{Entry: classes.Entry{Default: "cheap"}, Baseline: &Baseline{Source: "advise"}}
+	f.saveRoutes(State{Routes: map[string]Route{driftKey: route, other: route}})
+	MarkStale(f.env, &bytes.Buffer{})
+	f.setClassDefault("claude", "standard", "premium")
+
+	good := f.env.Settings
+	f.env.Settings = func() ([]byte, error) { return nil, errors.New("unreadable") }
+	var stderr bytes.Buffer
+	MarkStale(f.env, &stderr)
+	if n := strings.Count(stderr.String(), "unreadable"); n != 2 {
+		t.Errorf("unreadable reported %d times, want 2 (both routes attempted): %q", n, stderr.String())
+	}
+
+	f.env.Settings = good
+	MarkStale(f.env, &bytes.Buffer{})
+	for _, key := range []string{driftKey, other} {
+		if r := f.load().Routes[key]; !r.Stale {
+			t.Errorf("route %s not marked stale on the retry: %+v", key, r)
+		}
 	}
 }
