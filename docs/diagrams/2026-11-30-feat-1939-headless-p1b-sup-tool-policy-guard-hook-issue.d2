@@ -1,0 +1,21 @@
+direction: right
+
+child: "engine child\n(claude -p / pi --mode rpc)"
+claude_ad: "sup/claude adapter\ncan_use_tool → Request"
+pi_ad: "sup/pi adapter\nno GatePath set"
+run: "sup.Run.decide\nrun.go:239"
+denyall: "sup.DenyAll\npolicy.go" {style.stroke: red}
+respond: "respond verb\nverbs.go Recheck"
+guards: "secret-read-guard.sh\ntmux-server-guard.sh\n(not consulted)" {style.stroke: red}
+grammar: "permission-check.sh\nread grammar (pane lane only)"
+grantchk: "grant-check.sh\n_add_dir_ok (shell only)"
+nopi: "pi tool calls\nrun ungated" {style.stroke: red}
+
+child -> claude_ad: control_request {style.animated: true}
+child -> pi_ad: tool_call
+pi_ad -> nopi: no gate extension
+claude_ad -> run: Request {style.animated: true}
+run -> denyall: Decide
+denyall -> run: deny every request
+respond -> denyall: Recheck → nil
+grammar -> grantchk: sources

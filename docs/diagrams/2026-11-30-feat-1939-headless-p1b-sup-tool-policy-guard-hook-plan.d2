@@ -1,0 +1,26 @@
+direction: right
+
+child: "engine child\n(claude -p / pi --mode rpc)"
+gate: "sup-gate/index.ts\nselect allow|deny" {style.stroke: green}
+adapters: "sup/claude + sup/pi\nRequest (+decision_reason)"
+run: "sup.Run\nrecord → Observe" {style.stroke: green}
+decide: "policy.Decide\nnormalize → protect →\nguards → baseline" {style.stroke: green}
+hook: "hook runner\nfail-closed" {style.stroke: green}
+guards: "secret-read-guard.sh\ntmux-server-guard.sh"
+grammar: "grammar + BuildRoots\n(permission-check port)" {style.stroke: green}
+adddir: "AddDirOK\n(grant-check port)" {style.stroke: green}
+respond: "respond verb\nRecheck → Settle → Grant" {style.stroke: blue}
+cli: "crew sup run\n--policy tool | deny-all\ngate hash check" {style.stroke: blue}
+
+child -> gate: tool_call (pi) {style.animated: true}
+gate -> adapters: hsup-permission
+child -> adapters: can_use_tool (claude) {style.animated: true}
+adapters -> run: Request {style.animated: true}
+run -> decide: Decide
+decide -> hook: bash / read
+hook -> guards: PreToolUse event
+decide -> grammar: claude Bash
+grammar -> adddir: validate touched grants
+decide -> run: allow | deny | escalate
+respond -> decide: Recheck / Grant
+cli -> decide: New(Context)
