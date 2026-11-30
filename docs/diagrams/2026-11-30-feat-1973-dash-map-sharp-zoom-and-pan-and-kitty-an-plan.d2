@@ -1,0 +1,21 @@
+direction: right
+dash: "map.go\nviewport + keys + wheel"
+vp: "mapgeom.Viewport (new)\nzoom/pan/clamp" {style.stroke: green}
+crew: "runMap()\n--zoom --center --frames (new)" {style.stroke: green}
+win: "viewWindow() (new)\nviewBox = visible window" {style.stroke: green}
+svg: "renderTreeSVG()\nsampleSMIL per frame" {style.stroke: green}
+resvg: "resvg x N frames"
+pngs: "N pane-sized PNGs (sharp)"
+kitty: "kitty.Store + Frame + Animate (new)\na=T,U=1 then a=f, a=a" {style.stroke: green}
+geom: "mapGeometry()\ncropped-image coords + fx,fy"
+hit: "mapgeom.Hit() unchanged"
+dash -> vp
+vp -> crew: "args"
+crew -> win
+win -> svg
+svg -> resvg
+resvg -> pngs
+pngs -> kitty
+crew -> geom
+geom -> hit
+geom -> vp: "pan selected planet into view"

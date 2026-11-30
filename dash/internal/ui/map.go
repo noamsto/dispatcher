@@ -31,6 +31,9 @@ type MapDeps struct {
 	Direct  bool
 	OutPath string // the PNG crew renders into
 	IDBase  int    // kitty.ID; the view alternates IDBase+1 and IDBase+2
+	// Animate asks for animation frames and plays them; set only for kitty
+	// reading the PNG by path (ghostty is left static).
+	Animate bool
 }
 
 // deleteImages removes both image ids from the terminal, so none outlives the
@@ -56,6 +59,7 @@ type mapRenderedMsg struct {
 	gen    int
 	crewID string
 	place  mapgeom.Placement
+	vp     mapgeom.Viewport // the view the render was asked for
 	geom   mapgeom.Geometry
 	err    error
 }
@@ -73,6 +77,7 @@ type mapView struct {
 	shown  bool // a crew has been chosen
 	crewID string
 	sel    mapgeom.PlanetKey // selected planet; follows the worker across renders
+	vp     mapgeom.Viewport  // zoom and pan; reset when the crew changes
 
 	boxW, boxH int // body cells reserved for the view, from the root
 
@@ -92,7 +97,7 @@ type mapView struct {
 }
 
 func newMapView(mv vm.MapView, deps MapDeps, acts actionDeps) mapView {
-	v := mapView{deps: deps, workers: mv.Workers}
+	v := mapView{deps: deps, workers: mv.Workers, vp: mapgeom.NewViewport()}
 	v.acts = acts
 	return v
 }
@@ -185,13 +190,22 @@ func (v mapView) Update(msg tea.Msg) (view, tea.Cmd) {
 		return v, cmd
 
 	case tea.MouseMsg:
-		if msg.Action != tea.MouseActionPress || msg.Button != tea.MouseButtonLeft || !v.stored || v.mode != modeNormal {
+		if msg.Action != tea.MouseActionPress || !v.stored || v.mode != modeNormal {
 			return v, nil
 		}
 		left, top := v.origin()
 		x, y := msg.X-left, msg.Y-top
 		cols, rows := v.visible(v.boxW)
-		if x >= cols || y >= rows {
+		if x < 0 || y < 0 || x >= cols || y >= rows {
+			return v, nil
+		}
+		switch msg.Button {
+		case tea.MouseButtonWheelUp:
+			return v.zoomBy((*mapgeom.Viewport).ZoomIn)
+		case tea.MouseButtonWheelDown:
+			return v.zoomBy((*mapgeom.Viewport).ZoomOut)
+		case tea.MouseButtonLeft:
+		default:
 			return v, nil
 		}
 		i := mapgeom.Hit(v.geom, v.place, x, y)
@@ -218,6 +232,25 @@ func (v mapView) handleKey(msg tea.KeyMsg) (view, tea.Cmd) {
 	case "left", "up", "h", "k", "shift+tab":
 		cmd := v.step(-1)
 		return v, cmd
+	case "+", "=":
+		return v.zoomBy((*mapgeom.Viewport).ZoomIn)
+	case "-":
+		return v.zoomBy((*mapgeom.Viewport).ZoomOut)
+	case "0":
+		if !v.stored || v.vp.Zoom <= 1 {
+			return v, nil
+		}
+		v.vp.Reset()
+		cmd := v.request()
+		return v, cmd
+	case "H", "shift+left":
+		return v.pan(-1, 0)
+	case "L", "shift+right":
+		return v.pan(1, 0)
+	case "K", "shift+up":
+		return v.pan(0, -1)
+	case "J", "shift+down":
+		return v.pan(0, 1)
 	case "c":
 		ids := v.crewIDs()
 		if len(ids) < 2 {
@@ -236,6 +269,29 @@ func (v mapView) handleKey(msg tea.KeyMsg) (view, tea.Cmd) {
 		return v.startAction(actNudge)
 	}
 	return v, nil
+}
+
+// zoomBy applies a zoom step to the viewport and re-renders when it moved.
+func (v mapView) zoomBy(step func(*mapgeom.Viewport) bool) (view, tea.Cmd) {
+	if !v.stored || !step(&v.vp) {
+		return v, nil
+	}
+	cmd := v.request()
+	return v, cmd
+}
+
+// pan moves the zoomed view; at zoom 1 the whole canvas is shown already.
+func (v mapView) pan(dx, dy int) (view, tea.Cmd) {
+	if !v.stored || v.vp.Zoom <= 1 {
+		return v, nil
+	}
+	before := v.vp
+	v.vp.Pan(dx, dy)
+	if v.vp == before {
+		return v, nil
+	}
+	cmd := v.request()
+	return v, cmd
 }
 
 // startAction runs the action on the selected planet's worker. A planet the
@@ -306,11 +362,15 @@ func (v *mapView) step(d int) tea.Cmd {
 }
 
 func (v *mapView) selectPlanet(i int) tea.Cmd {
-	key := v.geom.Planets[i].Key()
+	p := v.geom.Planets[i]
+	key := p.Key()
 	if key == v.sel {
 		return nil
 	}
 	v.sel = key
+	if v.offscreen(p) {
+		v.vp.CenterOn(p.FX, p.FY)
+	}
 	return v.request()
 }
 
@@ -342,6 +402,7 @@ func (v *mapView) setCrew(id string) {
 		return
 	}
 	v.crewID, v.sel, v.err = id, mapgeom.PlanetKey{}, ""
+	v.vp.Reset()
 	v.gen++
 	v.drop()
 }
@@ -385,10 +446,10 @@ func (v *mapView) request() tea.Cmd {
 	v.inFlight, v.pending = true, false
 	v.gen++
 	v.reqPlace, v.sig = v.placement(), v.signature()
-	return v.renderCmd(v.gen, v.crewID, v.sel, v.reqPlace)
+	return v.renderCmd(v.gen, v.crewID, v.sel, v.vp, v.reqPlace)
 }
 
-func (v mapView) renderCmd(gen int, crewID string, sel mapgeom.PlanetKey, p mapgeom.Placement) tea.Cmd {
+func (v mapView) renderCmd(gen int, crewID string, sel mapgeom.PlanetKey, vp mapgeom.Viewport, p mapgeom.Placement) tea.Cmd {
 	argv := append(slices.Clone(v.acts.crew), "roster-render", "--map", "--crew", crewID,
 		"--px", fmt.Sprintf("%dx%d", p.PxW(), p.PxH()), "--out", v.deps.OutPath)
 	if sel.Branch != "" {
@@ -397,9 +458,13 @@ func (v mapView) renderCmd(gen int, crewID string, sel mapgeom.PlanetKey, p mapg
 			argv = append(argv, "--select-repo", sel.Repo)
 		}
 	}
+	argv = append(argv, vp.Args()...)
+	if v.deps.Animate && !v.deps.Direct {
+		argv = append(argv, "--frames", "12")
+	}
 	ctx, runner := v.acts.ctx, v.acts.runner
 	return func() tea.Msg {
-		msg := mapRenderedMsg{gen: gen, crewID: crewID, place: p}
+		msg := mapRenderedMsg{gen: gen, crewID: crewID, place: p, vp: vp}
 		out, err := runArgv(ctx, runner, "", argv)
 		if err != nil {
 			msg.err = err
@@ -419,6 +484,11 @@ func (v *mapView) accept(msg mapRenderedMsg) tea.Cmd {
 		v.err, v.sig = cleanText(msg.err.Error()), ""
 		v.drop()
 		return nil
+	}
+	// Adopt the renderer's clamped view only if the view did not move while the
+	// render ran; otherwise it would undo the newer zoom or pan.
+	if msg.vp == v.vp {
+		v.vp.Adopt(msg.geom.View)
 	}
 	id := v.deps.IDBase + 1
 	if v.curID == id {
@@ -453,6 +523,13 @@ func (v *mapView) accept(msg mapRenderedMsg) tea.Cmd {
 		inTmux := v.acts.inTmux
 		_, _ = io.WriteString(v.deps.TTY, kitty.Delete(id, inTmux))
 		_, _ = io.WriteString(v.deps.TTY, kitty.Store(id, v.deps.OutPath, msg.place.Cols, msg.place.Rows, inTmux))
+		if frames := msg.geom.Frames; len(frames) >= 2 {
+			gap := msg.geom.PeriodMS / len(frames)
+			for _, f := range frames[1:] {
+				_, _ = io.WriteString(v.deps.TTY, kitty.Frame(id, f, gap, inTmux))
+			}
+			_, _ = io.WriteString(v.deps.TTY, kitty.Animate(id, gap, inTmux))
+		}
 	}
 	v.geom, v.place, v.curID, v.stored, v.err = msg.geom, msg.place, id, true, ""
 
@@ -473,6 +550,11 @@ func (v *mapView) accept(msg mapRenderedMsg) tea.Cmd {
 		return tea.ClearScreen
 	}
 	return nil
+}
+
+// offscreen is true when the planet's centre lies outside the rendered image.
+func (v mapView) offscreen(p mapgeom.Planet) bool {
+	return p.CX < 0 || p.CY < 0 || p.CX > float64(v.place.PxW()) || p.CY > float64(v.place.PxH())
 }
 
 // drop removes every image this view put on the terminal.
@@ -517,6 +599,12 @@ func (v mapView) Keys() []key.Binding {
 		key.NewBinding(key.WithKeys("o"), key.WithHelp("o", "open PR")),
 		key.NewBinding(key.WithKeys("m"), key.WithHelp("m", "reply")),
 		key.NewBinding(key.WithKeys("n"), key.WithHelp("n", "nudge")),
+	}
+	keys = append(keys, key.NewBinding(key.WithKeys("+", "=", "-"), key.WithHelp("+/-", "zoom")))
+	if v.vp.Zoom > 1 {
+		keys = append(keys,
+			key.NewBinding(key.WithKeys("H", "J", "K", "L"), key.WithHelp("HJKL", "pan")),
+			key.NewBinding(key.WithKeys("0"), key.WithHelp("0", "reset")))
 	}
 	if len(v.crewIDs()) > 1 {
 		keys = append(keys, key.NewBinding(key.WithKeys("c"), key.WithHelp("c", "crew")))

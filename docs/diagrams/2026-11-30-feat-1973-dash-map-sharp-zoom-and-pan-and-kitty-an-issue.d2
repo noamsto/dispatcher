@@ -1,0 +1,18 @@
+direction: right
+dash: "dash/internal/ui/map.go\nrenderCmd(--px)"
+crew: "crew roster-render --map\nrunMap()"
+svg: "renderTreeSVG()\nSMIL <animate> on flow edges"
+resvg: "resvg(svg,w,h)\nno SMIL: one still PNG"
+png: "one PNG (whole canvas)"
+kitty: "kitty.Store(U=1)\n+ passthrough"
+geom: "mapGeometry()\nplanets in PNG px"
+hit: "mapgeom.Hit()"
+dash -> crew
+crew -> svg
+svg -> resvg
+resvg -> png
+png -> kitty: "static image"
+crew -> geom
+geom -> hit
+png: {style.stroke: red}
+png -> blur: "zoom = upscale, blurry; no animation"

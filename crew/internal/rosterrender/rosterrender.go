@@ -3,6 +3,7 @@ package rosterrender
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"github.com/noamsto/dispatcher/crew/internal/ascii"
 	"github.com/noamsto/dispatcher/crew/internal/bus"
@@ -18,6 +19,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 )
 
 const (
@@ -182,6 +184,57 @@ type mapOut struct {
 	H       int         `json:"h"`
 	PNG     string      `json:"png"`
 	Planets []mapPlanet `json:"planets"`
+	// View is the window actually drawn, after clamping.
+	View mapView `json:"view"`
+	// Frames lists every animation frame, the first being PNG, and PeriodMS the
+	// loop's length (the LCM of the SVG's animation durations, capped at 4000
+	// ms); both are absent when nothing animates.
+	Frames   []string `json:"frames,omitempty"`
+	PeriodMS int      `json:"period_ms,omitempty"`
+}
+
+// mapView is the echoed view window: zoom, the centre as canvas fractions and
+// the window's size as canvas fractions.
+type mapView struct {
+	Zoom float64 `json:"zoom"`
+	FX   float64 `json:"fx"`
+	FY   float64 `json:"fy"`
+	FW   float64 `json:"fw"`
+	FH   float64 `json:"fh"`
+}
+
+// renderFrames rasterizes n samples of the animated svg across one period in
+// parallel, at most maxParallelFrames at a time, and returns them only if every
+// one succeeded.
+func renderFrames(ctx context.Context, o Options, svg string, period int, crop *viewState, w, h, n int) ([][]byte, error) {
+	const maxParallelFrames = 4
+	pngs := make([][]byte, n)
+	errs := make([]error, n)
+	sem := make(chan struct{}, maxParallelFrames)
+	var wg sync.WaitGroup
+	for i := range n {
+		wg.Add(1)
+		sem <- struct{}{}
+		go func() {
+			defer wg.Done()
+			defer func() { <-sem }()
+			frame := sampleSMIL(svg, float64(period)*float64(i)/float64(n))
+			if crop != nil {
+				frame = cropSVG(frame, *crop)
+			}
+			pngs[i], errs[i] = o.Probes.Resvg(ctx, []byte(frame), w, h)
+		}()
+	}
+	wg.Wait()
+	return pngs, errors.Join(errs...)
+}
+
+// framePath is where animation frame i lives: next to out, which is frame 0.
+func framePath(out string, i int) string {
+	if i == 0 {
+		return out
+	}
+	return fmt.Sprintf("%s.%d.png", strings.TrimSuffix(out, ".png"), i)
 }
 
 // runMap is one render of the crew's tree to a PNG, with the worker cards' places
@@ -209,18 +262,48 @@ func runMap(ctx context.Context, c call, paths bus.Paths, o Options) int {
 		return fail(err)
 	}
 	g := layoutTree(fr.b)
-	svg := renderTreeSVG(fr.b, g, headerInfo{crew: c.crew, strip: stripText(fr.b.counts)}, selection{branch: c.selectBranch, repo: c.selectRepo})
-	png, err := o.Probes.Resvg(ctx, []byte(svg), c.pxW, c.pxH)
+	hdr := headerInfo{crew: c.crew, strip: stripText(fr.b.counts)}
+	sel := selection{branch: c.selectBranch, repo: c.selectRepo}
+	v := viewWindow(g.W, g.H, c.pxW, c.pxH, c.zoom, c.fx, c.fy)
+	var crop *viewState
+	planets := mapGeometry(fr.b, g, c.pxW, c.pxH)
+	if c.zoom != 1 || c.centred {
+		crop = &v
+		planets = mapGeometryView(fr.b, g, c.pxW, v)
+	}
+	mo := mapOut{
+		V: 1, W: c.pxW, H: c.pxH, PNG: out, Planets: planets,
+		View: mapView{Zoom: c.zoom, FX: round4(v.fx), FY: round4(v.fy), FW: round4(v.fw), FH: round4(v.fh)},
+	}
+	svg := renderTreeSVG(fr.b, g, hdr, sel)
+	var pngs [][]byte
+	if period := smilPeriodMS(svg); c.frames > 0 && period > 0 {
+		pngs, err = renderFrames(ctx, o, svg, period, crop, c.pxW, c.pxH, c.frames)
+		for i := range pngs {
+			mo.Frames = append(mo.Frames, framePath(out, i))
+		}
+		mo.PeriodMS = period
+	} else {
+		if crop != nil {
+			svg = cropSVG(svg, *crop)
+		}
+		var png []byte
+		if png, err = o.Probes.Resvg(ctx, []byte(svg), c.pxW, c.pxH); err == nil {
+			pngs = [][]byte{png}
+		}
+	}
 	if err != nil {
 		return fail(err)
 	}
-	if err := put(out, string(png), io.Discard); err != nil {
-		return fail(err)
+	for i, png := range pngs {
+		if err := put(framePath(out, i), string(png), io.Discard); err != nil {
+			for j := range i {
+				_ = os.Remove(framePath(out, j))
+			}
+			return fail(err)
+		}
 	}
-	data, err := json.Marshal(mapOut{
-		V: 1, W: c.pxW, H: c.pxH, PNG: out,
-		Planets: mapGeometry(fr.b, g, c.pxW, c.pxH),
-	})
+	data, err := json.Marshal(mo)
 	if err != nil {
 		return fail(err)
 	}

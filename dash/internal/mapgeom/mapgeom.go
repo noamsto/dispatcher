@@ -45,6 +45,10 @@ type Planet struct {
 	// bounds the card so it stays a valid circle for them.
 	HW float64 `json:"hw,omitempty"`
 	HH float64 `json:"hh,omitempty"`
+	// FX and FY are the centre as fractions of the whole canvas, independent
+	// of the view window.
+	FX float64 `json:"fx"`
+	FY float64 `json:"fy"`
 }
 
 // PlanetKey identifies a planet: a branch alone is ambiguous across repos.
@@ -55,11 +59,23 @@ func (p Planet) Key() PlanetKey { return PlanetKey{Repo: p.Repo, Branch: p.Branc
 // Geometry is the decoded `--map` output. Planets are in ring/slot order,
 // which is the keyboard order.
 type Geometry struct {
-	V       int      `json:"v"`
-	W       int      `json:"w"`
-	H       int      `json:"h"`
-	PNG     string   `json:"png"`
+	V   int    `json:"v"`
+	W   int    `json:"w"`
+	H   int    `json:"h"`
+	PNG string `json:"png"`
+	// View is the window the renderer drew, after clamping.
+	View    View     `json:"view"`
 	Planets []Planet `json:"planets"`
+	// Frames lists every animation frame path, frame 0 (PNG) first; empty when
+	// nothing animates. PeriodMS is the loop length.
+	Frames   []string `json:"frames,omitempty"`
+	PeriodMS int      `json:"period_ms,omitempty"`
+}
+
+// View is the visible window in canvas fractions: centre (FX, FY), size
+// FW x FH. A side of 1 shows the whole canvas on that axis.
+type View struct {
+	Zoom, FX, FY, FW, FH float64
 }
 
 // Parse decodes and validates the JSON `crew roster-render --map` prints.
@@ -92,9 +108,6 @@ func Parse(data []byte) (Geometry, error) {
 		}
 		if !finite(p.HW, p.HH) || p.HW < 0 || p.HH < 0 || (p.HW > 0) != (p.HH > 0) {
 			return Geometry{}, fmt.Errorf("map geometry: planet %q has a bad card", p.Branch)
-		}
-		if p.CX < 0 || p.CX > float64(g.W) || p.CY < 0 || p.CY > float64(g.H) {
-			return Geometry{}, fmt.Errorf("map geometry: planet %q is outside the image", p.Branch)
 		}
 	}
 	return g, nil

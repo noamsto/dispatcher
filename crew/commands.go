@@ -288,6 +288,9 @@ type rosterRenderCmd struct {
 	Select     *string `name:"select"`
 	SelectRepo *string `name:"select-repo"`
 	Out        *string `name:"out"`
+	Zoom       *string `name:"zoom"`
+	Center     *string `name:"center"`
+	Frames     *string `name:"frames"`
 }
 
 type statusCmd struct {
@@ -1662,6 +1665,7 @@ func validate(sub string, r *root) *refusal {
 		}{
 			{"--crew", c.Crew}, {"--pane", c.Pane}, {"--interval", c.Interval}, {"--quiet", c.Quiet}, {"--legend", c.Legend},
 			{"--px", c.Px}, {"--select", c.Select}, {"--select-repo", c.SelectRepo}, {"--out", c.Out},
+			{"--zoom", c.Zoom}, {"--center", c.Center}, {"--frames", c.Frames},
 		} {
 			if given(f.v) {
 				return &refusal{fmt.Sprintf("crew: %s needs a value", f.name), exitUsage}

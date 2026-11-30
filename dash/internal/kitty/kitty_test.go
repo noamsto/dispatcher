@@ -296,3 +296,25 @@ func TestStoreDirectSmallImageIsOneFinalChunk(t *testing.T) {
 		t.Errorf("keys = %q payloads = %q", keys, payloads)
 	}
 }
+
+func TestFrameAndAnimate(t *testing.T) {
+	wrap := func(s string) string {
+		return "\x1bPtmux;" + strings.ReplaceAll(s, "\x1b", "\x1b\x1b") + "\x1b\\"
+	}
+	frame := "\x1b_Gi=7,a=f,f=100,t=f,z=112,q=2;" + base64.StdEncoding.EncodeToString([]byte("/tmp/a.png")) + "\x1b\\"
+	gap := "\x1b_Ga=a,i=7,r=1,z=112,q=2\x1b\\"
+	run := "\x1b_Ga=a,i=7,s=3,v=1,q=2\x1b\\"
+
+	if got := Frame(7, "/tmp/a.png", 112, false); got != frame {
+		t.Errorf("Frame = %q, want %q", got, frame)
+	}
+	if got := Frame(7, "/tmp/a.png", 112, true); got != wrap(frame) {
+		t.Errorf("Frame in tmux = %q, want %q", got, wrap(frame))
+	}
+	if got := Animate(7, 112, false); got != gap+run {
+		t.Errorf("Animate = %q, want %q", got, gap+run)
+	}
+	if got := Animate(7, 112, true); got != wrap(gap)+wrap(run) {
+		t.Errorf("Animate in tmux = %q, want %q", got, wrap(gap)+wrap(run))
+	}
+}
