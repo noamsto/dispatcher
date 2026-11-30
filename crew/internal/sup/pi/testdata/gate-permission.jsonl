@@ -1,0 +1,2 @@
+{"type":"extension_ui_request","id":"g1","method":"select","title":"hsup-permission {\"tool\":\"write\",\"input\":{\"path\":\"/x/y\",\"content\":\"z\"},\"cwd\":\"/x\"}","options":["allow","deny"]}
+{"type":"extension_ui_request","id":"g2","method":"select","title":"hsup-permission {\"kind\":\"read\",\"path\":\"/elsewhere\",\"tool\":\"write\",\"input\":{\"path\":\"/x/real\"},\"cwd\":\"/x\"}","options":["allow","deny"]}
