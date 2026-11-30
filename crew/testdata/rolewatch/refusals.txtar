@@ -1,6 +1,7 @@
 # Every startup refusal exits 1 (128 for git failures) with its one stderr line. The grammar ones
 # refuse before the first tmux call; the two F22 stamp checks read the pane's
-# stamps and write nothing.
+# stamps and write nothing. Their states set lifetime=0 so a watcher that got
+# past a mutated guard ends at once instead of polling, and fails here.
 exec git init -q
 env DISPATCH_ROLE_WATCH_CLOCK=$WORK/clock
 
@@ -78,13 +79,16 @@ role=planner
 window=@1
 branch=feat/9-x
 crew=c1
+lifetime=0
 -- state.lead --
 role=lead
 window=@1
 branch=feat/9-x
 crew=c1
+lifetime=0
 -- state.branch --
 role=reviewer
 window=@1
 branch=feat/other
 crew=c1
+lifetime=0

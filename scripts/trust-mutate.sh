@@ -333,7 +333,7 @@ mutate_one() {
   elif grep -vE '^(not )?ok ' "$d/out" | grep -qF -- "${r_expect[$i]}"; then
     echo "red ${r_file[$i]}:$ln" >"$d/res"
   else
-    echo "wrong red ${r_file[$i]}:$ln, but the output never shows the expected assertion '${r_expect[$i]}'; failed instead: $(grep -E '^#.*(failed|\(in test)|^--- FAIL' "$d/out" | head -n4 | tr '\n' ' ')" >"$d/res"
+    echo "wrong red ${r_file[$i]}:$ln, but the output never shows the expected assertion '${r_expect[$i]}'; failed instead: $(grep -E '^#.*(failed|\(in test)|^--- FAIL|^ *FAIL: ' "$d/out" | head -n4 | tr '\n' ' ')" >"$d/res"
   fi
 }
 
