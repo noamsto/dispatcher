@@ -19,6 +19,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/alecthomas/kong"
@@ -2093,15 +2094,30 @@ func probes(ctx context.Context, cwd string) roster.Probes {
 }
 
 // respondAnswersFile reads a JSON object of question to option. Keys and values
-// pass through verbatim, so worker-written text never needs shell quoting.
+// pass through verbatim, so worker-written text never needs shell quoting, and
+// no error echoes them: the caller prints these messages to a terminal.
 func respondAnswersFile(path string) (map[string]string, error) {
-	data, err := os.ReadFile(path)
+	// O_NOFOLLOW: the file is the caller's private one, never a symlink swapped
+	// under it. O_NONBLOCK keeps open from hanging on a FIFO before Stat refuses it.
+	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK|syscall.O_NOFOLLOW, 0)
 	if err != nil {
 		return nil, errors.Unwrap(err)
 	}
+	defer func() { _ = f.Close() }()
+	if fi, err := f.Stat(); err != nil || !fi.Mode().IsRegular() {
+		return nil, errors.New("is not a regular file")
+	}
+	const maxAnswersFile = 1 << 20
+	data, err := io.ReadAll(io.LimitReader(f, maxAnswersFile+1))
+	if err != nil {
+		return nil, errors.New("cannot be read")
+	}
+	if len(data) > maxAnswersFile {
+		return nil, errors.New("is larger than 1 MiB")
+	}
 	var raw map[string]*string
-	if err := json.Unmarshal(data, &raw); err != nil {
-		return nil, fmt.Errorf("not a JSON object of strings: %w", err)
+	if json.Unmarshal(data, &raw) != nil {
+		return nil, errors.New("is not a JSON object of string answers")
 	}
 	if len(raw) == 0 {
 		return nil, errors.New("holds no answers")
@@ -2112,7 +2128,7 @@ func respondAnswersFile(path string) (map[string]string, error) {
 			return nil, errors.New("has an empty question")
 		}
 		if v == nil {
-			return nil, fmt.Errorf("answer to %q is not a string", k)
+			return nil, errors.New("has an answer that is not a string")
 		}
 		answers[k] = *v
 	}

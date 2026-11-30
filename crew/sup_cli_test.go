@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 )
 
@@ -139,5 +140,55 @@ func TestRespondAnswersFileRefusesBadInput(t *testing.T) {
 	}
 	if got, err := respondAnswersFile(filepath.Join(dir, "missing.json")); err == nil {
 		t.Errorf("missing file decoded to %q, want an error", got)
+	}
+}
+
+func TestRespondAnswersFileRefusesUnsafeFiles(t *testing.T) {
+	dir := t.TempDir()
+	valid := filepath.Join(dir, "valid.json")
+	if err := os.WriteFile(valid, []byte(`{"a": "b"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(dir, "link.json")
+	if err := os.Symlink(valid, link); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := respondAnswersFile(link); err == nil {
+		t.Errorf("symlink decoded to %q, want an error", got)
+	}
+
+	fifo := filepath.Join(dir, "fifo.json")
+	if err := syscall.Mkfifo(fifo, 0o600); err != nil {
+		t.Logf("mkfifo unavailable: %v", err)
+	} else if got, err := respondAnswersFile(fifo); err == nil {
+		t.Errorf("fifo decoded to %q, want an error", got)
+	}
+
+	big := filepath.Join(dir, "big.json")
+	body := `{"a": "` + strings.Repeat("x", 1<<20) + `"}`
+	if err := os.WriteFile(big, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := respondAnswersFile(big); err == nil {
+		t.Errorf("file over 1 MiB decoded to %d answers, want an error", len(got))
+	}
+}
+
+func TestRespondAnswersFileErrorsEchoNoWorkerText(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "answers.json")
+	for _, body := range []string{
+		`{"\u001b]52;c;x\u0007": 1}`,
+		`{"\u001b]52;c;x\u0007": null}`,
+	} {
+		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		_, err := respondAnswersFile(path)
+		if err == nil {
+			t.Fatalf("%s decoded, want an error", body)
+		}
+		if msg := err.Error(); strings.ContainsAny(msg, "\x1b\x07") || strings.Contains(msg, "52;c;x") {
+			t.Errorf("%s: error %q echoes worker-written text", body, msg)
+		}
 	}
 }

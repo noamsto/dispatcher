@@ -714,8 +714,8 @@ server does (`spikes/headless-supervisor/internal/supervisor/control.go:159-162`
    event for the request, in the shape `ExecGuard` sends (`crew/internal/retro/issuetext.go:270-275`), runs the script under
    a timeout and fails closed: an error, a timeout, a non-zero exit, stdout that is not a verdict, or empty stdout with
    anything on stderr is a deny whose reason names the guard and the failure. Only empty stdout with exit 0 and empty stderr
-   passes, the guards' own allow shape (`adapters/core/tmux-server-guard.sh:53`); the tmux-server guard, for one, exits 1
-   with "guard NOT enforcing" when `jq` is missing (`adapters/core/tmux-server-guard.sh:78-80`), which the runner denies.
+   passes, the guards' own allow shape (`adapters/core/tmux-server-guard.sh:67-68`); the tmux-server guard, for one, exits 1
+   with "guard NOT enforcing" when `jq` is missing (`adapters/core/tmux-server-guard.sh:98-101`), which the runner denies.
    Go builds the event, reads the verdict and denies, so the decision point stays Go and each rule set keeps one copy and
    its bats. A Go port is optional later (7.6). permission-check's `secret_path` (`adapters/core/permission-check.sh:663`)
    is part of the read grammar and is ported with it in step 4.
@@ -843,7 +843,7 @@ command line (`crew/internal/proc/proc.go:20-23`).
 **The same-uid limit, stated plainly.** The check stops the child, any tool it runs, and a prompt-injected model that runs
 `crew sup respond` from its own shell. It does not stop a same-uid process the child starts outside its own ancestry, and
 some of those are one tool call away. The child keeps `$TMUX` (3.3), and the tmux-server guard denies only server-wide
-commands and passes everything else (`adapters/core/tmux-server-guard.sh:13-17`, `:530-532`), so
+commands and passes everything else (`adapters/core/tmux-server-guard.sh:13-17`, `:566-568`), so
 `tmux new-window 'crew sup respond …'` or a `tmux run-shell` starts a shell the tmux server parents, not the child. A role
 pane from `dispatch --spawn-role`, `systemd-run --user` and ssh to the same host do the same, and on a remote host a command
 arriving through `crew remote-run` is an sshd child. Such a process passes the check. Nor does the check stop pi bash, which
@@ -857,7 +857,7 @@ which this design does not add. Three measures narrow it; the third is the backs
   `crew sup respond`, `crew sup resume` or `crew sup show`, applies to every guarded worker session, not only `CREW_SUP=1`:
   a headless lead's role panes and other workers carry `CREW_WORKER_ID` without `CREW_SUP` and pass the supervisor's peer
   check as non-descendants with a tty. Both are speed bumps over the command string: the guard lists what it cannot classify, such as a quoted
-  payload or a command word built from a variable (`adapters/core/tmux-server-guard.sh:56-62`). V8 (3.8) checks that the
+  payload or a command word built from a variable (`adapters/core/tmux-server-guard.sh:70-81`). V8 (3.8) checks that the
   rules break no worker workflow.
 - **`remote-run` stays narrow.** Its allowlist admits `dispatch`, `permission-check` and the `crew` subcommands in
   `CrewSubcommands` (`crew/internal/remote/exec.go:435-446`; `crew/internal/remote/remote.go:74-75`), which has no `sup`. P3
