@@ -22,6 +22,7 @@ import (
 	"github.com/noamsto/dispatcher/crew/internal/sup/peer"
 	"github.com/noamsto/dispatcher/crew/internal/sup/pi"
 	"github.com/noamsto/dispatcher/crew/internal/sup/policy"
+	"github.com/noamsto/dispatcher/crew/internal/tmux"
 )
 
 // Exit codes of the entry points.
@@ -61,6 +62,7 @@ type RunOptions struct {
 	Getenv     func(string) string
 	Environ    func() []string
 	GrantRoots func(context.Context) ([]string, error)
+	Tmux       tmux.Client // stamps $TMUX_PANE
 }
 
 func say(w io.Writer, format string, a ...any) { _, _ = fmt.Fprintf(w, format, a...) }
@@ -85,6 +87,9 @@ func RunRun(ctx context.Context, req RunRequest, stdout, stderr io.Writer, o Run
 	}
 	if o.GrantRoots == nil {
 		o.GrantRoots = grantRoots(o.Getenv)
+	}
+	if o.Tmux == nil {
+		o.Tmux = tmux.Exec{}
 	}
 	for _, f := range []struct{ name, v string }{
 		{"--crew", req.Crew}, {"--worker", req.Worker}, {"--engine", req.Engine},
@@ -172,6 +177,7 @@ func RunRun(ctx context.Context, req RunRequest, stdout, stderr io.Writer, o Run
 		Crew: crew, Worker: req.Worker, Engine: req.Engine, Opts: opts, PromptFile: req.PromptFile,
 		Policy: pol, Poster: busPoster{log: crew.Log, crew: crew.ID, worker: req.Worker},
 		Factory: factory, Peers: o.Peers, Proc: o.Proc, Gate: gate,
+		Pane: o.Getenv("TMUX_PANE"), Tmux: o.Tmux,
 	}
 	if err := cfg.Serve(ctx); err != nil {
 		say(stderr, "crew: sup run: %v\n", err)

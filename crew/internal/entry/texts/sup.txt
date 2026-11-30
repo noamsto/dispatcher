@@ -20,7 +20,8 @@ caller's context does not name it.
              existing dirs the worker may read. It refuses a work dir that is
              /, $HOME or holds it. --engine pi refuses unless the crew-go
              build's pi gate is present and unchanged.
-  status     <worker>: the supervisor's state
+  status     <worker>: the supervisor's state; awaiting is true while the
+             child sits in a crew await
   send       <worker> <text> [--wait]: type a message to the child
   interrupt  <worker>: interrupt the child's turn
   show       <worker> <req>: one pending request, with its digest
@@ -34,6 +35,22 @@ An allow verdict needs a human: pass the digest from show; the CLI prints the
 full input on /dev/tty and waits for a typed yes. Secret-shaped spans are
 redacted there, with a warning above the input whenever any are. Without a
 terminal it refuses with "no human confirmation" and calls nothing.
+
+A lead supervisor (a worker: id) posts status rows as its worker, each with
+source "sup"; a role supervisor posts none:
+  working  sup: start <engine> <session> pid <pid>@<host>[ prev <pid>@<host> ended|gone]
+           once the child starts; prev is this worker's last supervisor
+  blocked  permission: <tool> <summary> [req <id>]  or  question: <summary> [req <id>]
+           naming the oldest open request, + " (+N pending)" with more open;
+           re-posted every 300s with " (cycle K of 24)" while one stays open
+  working  once the last request closes, unless the worker's newest row is a
+           blocked it posted itself
+  exited   at teardown
+Under tmux, run stamps its pane's @crew_sup with the absolute path of sup.json,
+so pane checks see the engine behind the supervisor. Every 60s a lead's
+supervisor sends the child `crew inbox "$CREW_WORKER_ID"` when a dispatcher or
+role msg has sat unread for 600s and no crew await is open, once per newest
+such msg.
 
 Exits 0 on success, 1 on a refusal (the server's error on stderr), 64 on a
 usage error.

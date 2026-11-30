@@ -76,6 +76,8 @@ func TestHelperE2ESupRun(t *testing.T) {
 	o := RunOptions{
 		Build:      Build{GatePath: os.Getenv(e2eGateEnv), GateSHA256: os.Getenv(e2eGateSHAEnv)},
 		GrantRoots: func(context.Context) ([]string, error) { return nil, nil },
+		// The helper inherits the test's TMUX_PANE: never stamp the live pane.
+		Tmux: &fakeTmux{},
 	}
 	if os.Getenv(e2eEscalate) == "1" {
 		o.Policy = e2eEscalatePolicy{}

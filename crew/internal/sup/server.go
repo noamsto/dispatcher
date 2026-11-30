@@ -21,6 +21,8 @@ import (
 	"github.com/noamsto/dispatcher/crew/internal/sup/lock"
 	"github.com/noamsto/dispatcher/crew/internal/sup/peer"
 	"github.com/noamsto/dispatcher/crew/internal/sup/transcript"
+	"github.com/noamsto/dispatcher/crew/internal/tmux"
+	"github.com/noamsto/dispatcher/crew/internal/unread"
 )
 
 // Lock files inside a supervisor dir.
@@ -70,8 +72,17 @@ type Config struct {
 	// RestampEvery re-posts a lead's blocked row while a request is open;
 	// zero selects DefaultRestamp.
 	RestampEvery time.Duration
+	// DeliverEvery is how often a lead's delivery loop scans for overdue
+	// msgs; zero selects DefaultDeliverEvery.
+	DeliverEvery time.Duration
+	Unread       time.Duration // zero selects DefaultUnread
+	Pane         string        // the pane stamped @crew_sup; "" stamps none
+	Tmux         tmux.Client   // sets the stamp; required with Pane
 
-	wrapListener func(*net.UnixListener) listener // test seam; nil serves the socket as bound
+	wrapListener  func(*net.UnixListener) listener // test seam; nil serves the socket as bound
+	scanUnread    func(unread.Request) string      // test seam; nil scans the bus log
+	deliverClock  func() time.Time                 // test seam; nil is time.Now
+	deliverTicker func(time.Duration) (<-chan time.Time, func())
 }
 
 // listener is the accept side of the control socket.
@@ -102,6 +113,7 @@ type server struct {
 	stopHB    func()
 	notify    *notifier // nil unless a lead with a poster
 	stopNote  func()
+	stopDeliv func()
 
 	cmdMu sync.Mutex // serialises pause, resume and teardown
 
@@ -137,6 +149,24 @@ func (c Config) Serve(ctx context.Context) error {
 	}
 	if c.Heartbeat <= 0 {
 		c.Heartbeat = DefaultHeartbeat
+	}
+	if c.DeliverEvery <= 0 {
+		c.DeliverEvery = DefaultDeliverEvery
+	}
+	if c.Unread <= 0 {
+		c.Unread = DefaultUnread
+	}
+	if c.scanUnread == nil {
+		c.scanUnread = func(r unread.Request) string { return unread.Scan(r, unread.Any) }
+	}
+	if c.deliverClock == nil {
+		c.deliverClock = time.Now
+	}
+	if c.deliverTicker == nil {
+		c.deliverTicker = func(d time.Duration) (<-chan time.Time, func()) {
+			tk := time.NewTicker(d)
+			return tk.C, tk.Stop
+		}
 	}
 	key, err := WorkerKey(c.Worker)
 	if err != nil {
@@ -218,6 +248,7 @@ func (c Config) open(dir, key string, supLock *lock.Lock) (*server, error) {
 		finished:  make(chan struct{}),
 		stopHB:    func() {},
 		stopNote:  func() {},
+		stopDeliv: func() {},
 		sess: Session{
 			Engine: c.Engine, Worker: c.Worker,
 			LaunchSessionID: c.Opts.SessionID, SessionID: c.Opts.SessionID,
@@ -279,6 +310,18 @@ func (s *server) serve(ctx context.Context) error {
 		cancelNote()
 		<-noteDone
 	}
+	if strings.HasPrefix(s.cfg.Worker, "worker:") {
+		delivCtx, cancelDeliv := context.WithCancel(childCtx)
+		delivDone := make(chan struct{})
+		go func() {
+			defer close(delivDone)
+			s.deliverLoop(delivCtx)
+		}()
+		s.stopDeliv = func() {
+			cancelDeliv()
+			<-delivDone
+		}
+	}
 	acceptDone := make(chan struct{})
 	go func() {
 		defer close(acceptDone)
@@ -304,6 +347,7 @@ func (s *server) serve(ctx context.Context) error {
 
 // start runs the start order from session.json on; the locks are held.
 func (s *server) start() error {
+	prev := prevSupervisor(s.dir, s.cfg.Proc)
 	if err := s.persist("", false); err != nil {
 		return err
 	}
@@ -338,10 +382,29 @@ func (s *server) start() error {
 	if err := WriteSupJSON(s.dir, SupJSON{PID: s.self, Start: s.selfStart, Socket: s.sock}); err != nil {
 		return err
 	}
+	if s.cfg.Pane != "" {
+		s.stampPane()
+	}
 	s.row("start", map[string]any{
 		"engine": s.cfg.Engine, "pid": s.self, "child_pid": run.Engine.Pid(), "resume": s.cfg.Opts.Resume,
 	})
+	s.notify.start(s.childCtx, s.cfg.Engine, s.sessionID(), s.self, s.sess.Sup.Host, prev)
 	return nil
+}
+
+// stampPane points the pane's @crew_sup at sup.json, so pane checks see the
+// engine behind the supervisor. A failed stamp is journaled: the worker runs
+// on, and those checks see a bare pane.
+func (s *server) stampPane() {
+	path, err := filepath.Abs(filepath.Join(s.dir, SupFile))
+	if err == nil {
+		ctx, cancel := context.WithTimeout(s.childCtx, postTimeout)
+		_, err = s.cfg.Tmux.Run(ctx, "set-option", "-p", "-t", s.cfg.Pane, "@crew_sup", path)
+		cancel()
+	}
+	if err != nil {
+		s.row("error", map[string]any{"text": "pane stamp: " + err.Error()})
+	}
 }
 
 // launch starts a child on sid holding session.lock; callers hold cmdMu or
@@ -472,7 +535,7 @@ func (s *server) persist(sid string, ended bool) error {
 }
 
 // teardown runs in this order: stopping, escalation rows stopped (so the
-// denials below post no working), open requests denied, child stopped,
+// denials below post no working), delivery stopped, open requests denied, child stopped,
 // session.lock released, socket and sup.json removed, session.json ended,
 // stop journaled, exited posted, sup.lock closed last.
 func (s *server) teardown(c stopCause) error {
@@ -487,6 +550,7 @@ func (s *server) teardown(c stopCause) error {
 	s.state, s.planned = stateStopping, true
 	s.mu.Unlock()
 	s.stopNote()
+	s.stopDeliv()
 
 	var err error
 	var childErr string
