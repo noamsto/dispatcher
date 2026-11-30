@@ -146,7 +146,7 @@ func smilPeriodMS(svg string) int {
 // attribute is set on its parent, present or not, to the linear interpolation
 // of its evenly spaced values, and the <animate> children are removed. Frozen
 // animations (over the loop cap, or colour and multi-value ones) keep their
-// first value.
+// first value; unsampleable ones (see smilAnim) leave the parent untouched.
 func sampleSMIL(svg string, tMS float64) string {
 	all := flatten(animsIn(svg))
 	fitLoop(all)

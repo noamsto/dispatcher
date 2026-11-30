@@ -94,7 +94,8 @@ func TestSMILUnsampleableLeavesBaseUntouched(t *testing.T) {
 			if p := smilPeriodMS(svg); p != 0 {
 				t.Errorf("period %d, want 0", p)
 			}
-			with := `<path>` + flow + `</path>` + svg
+			// 0.6 s would stretch the loop to 1800 ms if it were counted.
+			with := `<path>` + flow + `</path><rect opacity="0.7">` + strings.Replace(tc.tag, `dur="1s"`, `dur="0.6s"`, 1) + `</rect>`
 			if p := smilPeriodMS(with); p != 900 {
 				t.Errorf("period with sibling %d, want 900", p)
 			}
