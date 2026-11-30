@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -82,6 +83,7 @@ type Config struct {
 	wrapListener  func(*net.UnixListener) listener // test seam; nil serves the socket as bound
 	scanUnread    func(unread.Request) string      // test seam; nil scans the bus log
 	deliverClock  func() time.Time                 // test seam; nil is time.Now
+	parentPID     func() int                       // test seam; nil is os.Getppid
 	deliverTicker func(time.Duration) (<-chan time.Time, func())
 }
 
@@ -161,6 +163,9 @@ func (c Config) Serve(ctx context.Context) error {
 	}
 	if c.deliverClock == nil {
 		c.deliverClock = time.Now
+	}
+	if c.parentPID == nil {
+		c.parentPID = os.Getppid
 	}
 	if c.deliverTicker == nil {
 		c.deliverTicker = func(d time.Duration) (<-chan time.Time, func()) {
@@ -396,15 +401,31 @@ func (s *server) start() error {
 // engine behind the supervisor. A failed stamp is journaled: the worker runs
 // on, and those checks see a bare pane.
 func (s *server) stampPane() {
-	path, err := filepath.Abs(filepath.Join(s.dir, SupFile))
-	if err == nil {
-		ctx, cancel := context.WithTimeout(s.childCtx, postTimeout)
-		_, err = s.cfg.Tmux.Run(ctx, "set-option", "-p", "-t", s.cfg.Pane, "@crew_sup", path)
-		cancel()
-	}
-	if err != nil {
+	if err := s.stampOwnPane(); err != nil {
 		s.row("error", map[string]any{"text": "pane stamp: " + err.Error()})
 	}
+}
+
+// stampOwnPane stamps the pane only when its process is this supervisor's
+// parent, as supctl.LiveStamp requires: TMUX_PANE reaches the engine's
+// children, so a supervisor nested under a lead would otherwise overwrite
+// the lead's live stamp with one that can never be live there.
+func (s *server) stampOwnPane() error {
+	path, err := filepath.Abs(filepath.Join(s.dir, SupFile))
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(s.childCtx, postTimeout)
+	defer cancel()
+	out, err := s.cfg.Tmux.Run(ctx, "display-message", "-p", "-t", s.cfg.Pane, "#{pane_pid}")
+	if err != nil {
+		return err
+	}
+	if pid, err := strconv.Atoi(strings.TrimSpace(out)); err != nil || pid != s.cfg.parentPID() {
+		return fmt.Errorf("pane %s is not this supervisor's parent", s.cfg.Pane)
+	}
+	_, err = s.cfg.Tmux.Run(ctx, "set-option", "-p", "-t", s.cfg.Pane, "@crew_sup", path)
+	return err
 }
 
 // launch starts a child on sid holding session.lock; callers hold cmdMu or
@@ -433,6 +454,7 @@ func (s *server) launch(sid string, resume bool) (*Run, error) {
 		return nil, err
 	}
 	run := &Run{
+		Name:    s.cfg.Engine,
 		Engine:  &tap{Engine: eng, ch: make(chan event.Event), seen: s.sessionSeen, sid: s.sessionID},
 		Policy:  s.cfg.Policy,
 		Journal: s.journal,

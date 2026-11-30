@@ -10,29 +10,35 @@ import (
 // use never matches.
 var bashTool = map[string]string{"claude": "Bash", "pi": "bash"}
 
-// awaitOpen reports whether the worker is inside a `crew await` shell call:
-// a tool_start whose command begins with `crew await` and has no tool_result
-// yet. Wrapped forms (`env X=1 crew await`, `echo crew await`) do not count.
-func awaitOpen(engine string, evs []event.Event) bool {
-	tool, ok := bashTool[engine]
-	if !ok {
-		return false
-	}
-	open := map[string]bool{}
-	for _, ev := range evs {
-		switch ev.Kind {
-		case event.KindToolStart:
-			if ev.Tool == tool && isAwait(ev.Detail.Command) {
-				open[ev.ToolUseID] = true
-			}
-		case event.KindToolResult:
-			delete(open, ev.ToolUseID)
-		case event.KindInit, event.KindTurnStart, event.KindText, event.KindPermission, event.KindTurnEnd,
-			event.KindRetry, event.KindError, event.KindExit, event.KindUnknownRequest:
-		}
-	}
-	return len(open) > 0
+// awaits tracks the worker's open `crew await` shell calls: a tool_start whose
+// command begins with `crew await` and has no tool_result yet. Wrapped forms
+// (`env X=1 crew await`, `echo crew await`) do not count. A turn end or exit
+// closes them all, since an interrupted tool may never get its result.
+type awaits struct {
+	open map[string]struct{}
 }
+
+func (a *awaits) observe(engine string, ev event.Event) {
+	switch ev.Kind {
+	case event.KindToolStart:
+		tool, ok := bashTool[engine]
+		if !ok || ev.Tool != tool || !isAwait(ev.Detail.Command) {
+			return
+		}
+		if a.open == nil {
+			a.open = map[string]struct{}{}
+		}
+		a.open[ev.ToolUseID] = struct{}{}
+	case event.KindToolResult:
+		delete(a.open, ev.ToolUseID)
+	case event.KindTurnEnd, event.KindExit:
+		clear(a.open)
+	case event.KindInit, event.KindTurnStart, event.KindText, event.KindPermission,
+		event.KindRetry, event.KindError, event.KindUnknownRequest:
+	}
+}
+
+func (a *awaits) any() bool { return len(a.open) > 0 }
 
 func isAwait(cmd string) bool {
 	cmd = strings.TrimLeft(cmd, " \t\r\n")

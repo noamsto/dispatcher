@@ -93,7 +93,7 @@ func (s *server) status() Reply {
 	if state == stateRunning {
 		rep.Turn = turn(run.Mon.Status())
 	}
-	rep.Awaiting = awaitOpen(s.cfg.Engine, run.Events())
+	rep.Awaiting = run.AwaitOpen()
 	now := time.Now()
 	for _, e := range run.Pending() {
 		rep.Pending = append(rep.Pending, Pending{
@@ -169,7 +169,6 @@ func (s *server) send(req Request, p peer.Placement) Reply {
 	return s.sendAs(origin, req.Text, req.Wait)
 }
 
-// sendAs delivers text as a user message and journals who sent it.
 func (s *server) sendAs(origin, text string, wait bool) Reply {
 	run, err := s.running()
 	if err != nil {

@@ -670,3 +670,16 @@ func TestEnginePaneRunsEngine(t *testing.T) {
 		})
 	}
 }
+
+// A row in the format before the pane pid and stamp were appended is a pane
+// with neither: an engine by its command only.
+func TestEnginePaneOldShapeRow(t *testing.T) {
+	for cmd, want := range map[string]string{"claude": "pane %5 (claude)", "crew": ""} {
+		f := newFx(t)
+		f.tmux[panes] = fmt.Sprintf("@5\t%%5\t%s\t%s", cmd, f.wt)
+		r := &run{o: f.opts()}
+		if got := r.enginePane(t.Context(), f.wt); got != want {
+			t.Errorf("%s: enginePane = %q, want %q", cmd, got, want)
+		}
+	}
+}

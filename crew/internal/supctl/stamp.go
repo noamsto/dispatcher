@@ -48,7 +48,6 @@ func LiveWorker(dir string, t proc.Table) (SupJSON, bool) {
 	return sj, true
 }
 
-// Status asks the supervisor under dir for its status.
 func Status(ctx context.Context, dir string) (Reply, error) {
 	sock, err := SocketOf(dir, os.Getuid())
 	if err != nil {

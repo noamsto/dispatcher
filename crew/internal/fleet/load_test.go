@@ -654,3 +654,16 @@ func TestLoadLeadPaneRunsEngine(t *testing.T) {
 		})
 	}
 }
+
+// A row in the format before the pane pid and stamp were appended is a pane
+// with neither: an engine by its command only.
+func TestLoadLeadPaneOldShapeRow(t *testing.T) {
+	for cmd, want := range map[string]int{"claude": 1, "crew": 0} {
+		f := newLoadFixture(t)
+		f.panes = append(f.panes, strings.Join([]string{cmd, "amber", "feat/1-a", "", f.worktree("wt", "standard")}, "\x1f"))
+		doc, _, _, _ := f.load(LoadRequest{Budget: new(20)})
+		if len(doc.Leads) != want {
+			t.Errorf("%s: leads %d, want %d", cmd, len(doc.Leads), want)
+		}
+	}
+}

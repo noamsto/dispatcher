@@ -27,6 +27,11 @@ func (s *server) deliverLoop(ctx context.Context) {
 		Dir: s.cfg.Crew.State, Log: s.cfg.Crew.Log, Crew: s.cfg.Crew.ID, Branch: branch,
 		Me: "worker:" + branch, FromID: s.cfg.Worker, T0: s.cfg.deliverClock().UnixMilli(),
 	}
+	// The scan answers nothing when FromID is Me.
+	if req.FromID == req.Me {
+		s.row("error", map[string]any{"text": "deliver: worker id has no session; delivery off"})
+		return
+	}
 	tick, stop := s.cfg.deliverTicker(s.cfg.DeliverEvery)
 	defer stop()
 	var sent int64
@@ -46,7 +51,7 @@ func (s *server) deliver(req unread.Request, sent int64) int64 {
 	s.mu.Lock()
 	run, ready := s.run, s.state == stateRunning && !s.stopping
 	s.mu.Unlock()
-	if !ready || run == nil || awaitOpen(s.cfg.Engine, run.Events()) {
+	if !ready || run == nil || run.AwaitOpen() {
 		return sent
 	}
 	f := strings.Fields(s.cfg.scanUnread(req))

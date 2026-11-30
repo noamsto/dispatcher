@@ -2,11 +2,12 @@ package stall
 
 import (
 	"context"
-	"github.com/noamsto/dispatcher/crew/internal/proc"
+	"os"
 	"path/filepath"
 	"slices"
 	"testing"
 
+	"github.com/noamsto/dispatcher/crew/internal/proc"
 	"github.com/noamsto/dispatcher/crew/internal/supctl"
 	"github.com/noamsto/dispatcher/crew/internal/supctl/supctltest"
 )
@@ -132,5 +133,82 @@ func TestSupReleaseIdleOnceSupervisorExited(t *testing.T) {
 	}
 	if len(f.shCalls) != 1 {
 		t.Errorf("release calls %q, want one", f.shCalls)
+	}
+}
+
+// The supervisor's own escalation row is not the worker's `blocked`: a
+// supervisor killed while one is open is still reported gone.
+func TestSupEscalationRowDoesNotSuppress(t *testing.T) {
+	sp, kill := supFixture(t, 1<<62)
+	kill()
+	escalation := "worker:feat/x|blocked|sup|permission: Bash"
+	_, rows := watchRun(t, watchScript{
+		sup: sp, req: Request{Sup: true, Dead: ptr("2"), MaxLife: ptr("8")},
+		bus: func(h *harness) []string {
+			return []string{h.status("worker:feat/x", 0, `{"state":"blocked","source":"sup","detail":"permission: Bash"}`)}
+		},
+	})
+	if !slices.Equal(rows, []string{escalation, supGone}) {
+		t.Errorf("rows %q, want %q then exactly one %q", rows, escalation, supGone)
+	}
+}
+
+// noStart is a process table that cannot read any start token.
+type noStart struct{ proc.OS }
+
+func (noStart) Start(int) (string, bool) { return "", false }
+
+// supIdle reads a supervisor as exited only on clear evidence; a sup.json it
+// cannot trust, or a pid it cannot identify, is a busy tick, never idle.
+func TestSupIdleExitNeedsEvidence(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		setup func(t *testing.T, stamp string, kill func())
+		procs proc.Table
+		want  bool
+	}{
+		{"sup.json missing", func(t *testing.T, stamp string, _ func()) {
+			if err := os.Remove(stamp); err != nil {
+				t.Fatal(err)
+			}
+		}, proc.OS{}, true},
+		{"pid dead", func(_ *testing.T, _ string, kill func()) { kill() }, proc.OS{}, true},
+		{"start token differs", func(t *testing.T, stamp string, _ func()) {
+			sj, err := supctl.ReadSupJSON(filepath.Dir(stamp), os.Getuid())
+			if err != nil {
+				t.Fatal(err)
+			}
+			sj.Start = "recycled"
+			supctltest.WriteSupJSON(t, stamp, sj)
+		}, proc.OS{}, true},
+		{"sup.json mode 0644", func(t *testing.T, stamp string, _ func()) {
+			if err := os.Chmod(stamp, 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}, proc.OS{}, false},
+		{"sup.json unreadable", func(t *testing.T, stamp string, _ func()) {
+			if err := os.Chmod(stamp, 0); err != nil {
+				t.Fatal(err)
+			}
+		}, proc.OS{}, false},
+		{"start token unreadable", func(*testing.T, string, func()) {}, noStart{}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newFake()
+			_, w := releaseWatch(t, f, "worker:feat/x", `{"state":"done"}`, Request{Engine: ptr("claude"), Sup: true})
+			stamp, _, kill := supctltest.Fixture(t)
+			tc.setup(t, stamp, kill)
+			w.o.Sup = SupProbes{
+				Dir:   func(context.Context) (string, error) { return filepath.Dir(stamp), nil },
+				Procs: tc.procs,
+				// An idle answer shows the verdict is the exit check's, not the supervisor's.
+				Status: func(context.Context, string) (supctl.Reply, error) {
+					return supctl.Reply{OK: true, State: "running", Turn: "idle"}, nil
+				},
+			}
+			if got := w.supIdle(); got != tc.want {
+				t.Errorf("supIdle = %v, want %v", got, tc.want)
+			}
+		})
 	}
 }

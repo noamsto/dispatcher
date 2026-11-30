@@ -37,7 +37,6 @@ func Locate(ctx context.Context, cwd, crewFlag, worker string) (string, error) {
 
 func socketOf(dir string) (string, error) { return supctl.SocketOf(dir, currentUID()) }
 
-// Call sends req to the socket at sock; see supctl.Call.
 func Call(ctx context.Context, sock string, req Request) (Reply, error) {
 	return supctl.Call(ctx, sock, req)
 }

@@ -14,7 +14,7 @@ func toolResult(id string) event.Event {
 	return event.Event{Kind: event.KindToolResult, ToolUseID: id}
 }
 
-func TestAwaitOpen(t *testing.T) {
+func TestAwaits(t *testing.T) {
 	const await = `crew await "$CREW_WORKER_ID" --timeout 300`
 	cases := []struct {
 		name   string
@@ -36,10 +36,16 @@ func TestAwaitOpen(t *testing.T) {
 		{"unknown engine", "fake", []event.Event{toolStart("Bash", "a", await)}, false},
 		{"reopened", "claude", []event.Event{toolStart("Bash", "a", await), toolResult("a"), toolStart("Bash", "b", await)}, true},
 		{"empty", "claude", nil, false},
+		{"closed by turn end", "claude", []event.Event{toolStart("Bash", "a", await), {Kind: event.KindTurnEnd}}, false},
+		{"closed by exit", "claude", []event.Event{toolStart("Bash", "a", await), {Kind: event.KindExit}}, false},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			if got := awaitOpen(c.engine, c.evs); got != c.want {
+			var a awaits
+			for _, ev := range c.evs {
+				a.observe(c.engine, ev)
+			}
+			if got := a.any(); got != c.want {
 				t.Fatalf("awaitOpen = %v, want %v", got, c.want)
 			}
 		})
@@ -56,4 +62,9 @@ func TestStatusAwaiting(t *testing.T) {
 	eventually(t, "awaiting", func() bool { return h.call(t, Request{Verb: "status"}).Awaiting })
 	h.fake(0).emit(toolResult("a"))
 	eventually(t, "not awaiting", func() bool { return !h.call(t, Request{Verb: "status"}).Awaiting })
+	// An interrupted await may never get its tool_result; the turn end closes it.
+	h.fake(0).emit(toolStart("Bash", "b", "crew await w --timeout 5"))
+	eventually(t, "awaiting again", func() bool { return h.call(t, Request{Verb: "status"}).Awaiting })
+	h.fake(0).emit(event.Event{Kind: event.KindTurnEnd})
+	eventually(t, "closed by turn end", func() bool { return !h.call(t, Request{Verb: "status"}).Awaiting })
 }

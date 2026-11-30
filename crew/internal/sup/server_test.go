@@ -1200,17 +1200,22 @@ func TestGateMismatchRefusesResume(t *testing.T) {
 	}
 }
 
-// fakeTmux records each tmux call and fails every one with err.
+// fakeTmux records each tmux call and fails every one with err; a
+// display-message answers panePID.
 type fakeTmux struct {
-	mu    sync.Mutex
-	calls [][]string
-	err   error
+	mu      sync.Mutex
+	calls   [][]string
+	err     error
+	panePID string
 }
 
 func (f *fakeTmux) Run(_ context.Context, args ...string) (string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.calls = append(f.calls, args)
+	if len(args) > 0 && args[0] == "display-message" {
+		return f.panePID + "\n", f.err
+	}
 	return "", f.err
 }
 
@@ -1221,11 +1226,12 @@ func (f *fakeTmux) runs() [][]string {
 }
 
 func TestStampPane(t *testing.T) {
-	tm := &fakeTmux{}
-	h := startHarness(t, func(c *Config) { c.Pane, c.Tmux = "%7", tm })
+	tm := &fakeTmux{panePID: "4100"}
+	h := startHarness(t, func(c *Config) { c.Pane, c.Tmux, c.parentPID = "%7", tm, func() int { return 4100 } })
 	want := []string{"set-option", "-p", "-t", "%7", "@crew_sup", filepath.Join(h.dir, SupFile)}
-	if got := tm.runs(); len(got) != 1 || !slices.Equal(got[0], want) {
-		t.Fatalf("tmux calls %q, want %q", got, want)
+	if got := tm.runs(); len(got) != 2 || !slices.Equal(got[0], []string{"display-message", "-p", "-t", "%7", "#{pane_pid}"}) ||
+		!slices.Equal(got[1], want) {
+		t.Fatalf("tmux calls %q, want the pane pid read then %q", got, want)
 	}
 	if !filepath.IsAbs(want[5]) {
 		t.Fatalf("stamp %q is not absolute", want[5])
@@ -1244,6 +1250,22 @@ func TestStampPaneFailureJournaled(t *testing.T) {
 	}
 	if rep := h.ok(t, Request{Verb: "send", Text: "one", Wait: true}); rep.Text != "echo:one" {
 		t.Fatalf("send after a failed stamp = %+v", rep)
+	}
+}
+
+// A supervisor nested under another pane's engine inherits its TMUX_PANE; its
+// stamp could never be live there, so it leaves the pane's own stamp alone.
+func TestStampPaneSkipsForeignPane(t *testing.T) {
+	tm := &fakeTmux{panePID: "4100"}
+	h := startHarness(t, func(c *Config) { c.Pane, c.Tmux, c.parentPID = "%7", tm, func() int { return 5200 } })
+	for _, call := range tm.runs() {
+		if call[0] == "set-option" {
+			t.Fatalf("stamped a foreign pane: %q", tm.runs())
+		}
+	}
+	rows := h.rows(t, "error")
+	if len(rows) != 1 || rows[0]["text"] != "pane stamp: pane %7 is not this supervisor's parent" {
+		t.Fatalf("error rows %v", rows)
 	}
 }
 

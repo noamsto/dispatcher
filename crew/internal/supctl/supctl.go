@@ -48,7 +48,6 @@ func CheckDir(dir string, uid int) error {
 	return nil
 }
 
-// OwnedBy reports an error unless fi is owned by uid.
 func OwnedBy(name string, fi os.FileInfo, uid int) error {
 	st, ok := fi.Sys().(*syscall.Stat_t)
 	if !ok || int(st.Uid) != uid {

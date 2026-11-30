@@ -121,3 +121,15 @@ func TestLocalModelUsePaneRunsEngine(t *testing.T) {
 		})
 	}
 }
+
+// A row in the format before the pane pid and stamp were appended is a pane
+// with neither: an engine by its command only.
+func TestLocalModelUseOldShapeRow(t *testing.T) {
+	for cmd, want := range map[string]int{"pi": 1, "crew": 0} {
+		row := "a/b\x1f" + cmd
+		c := &tmuxtest.Fake{Func: func([]string) (string, error) { return row, nil }}
+		if got := localModelUse(t.Context(), c, map[string]int{"a/b": 2}); got[0].InUse != want {
+			t.Errorf("%s: in use %d, want %d", cmd, got[0].InUse, want)
+		}
+	}
+}

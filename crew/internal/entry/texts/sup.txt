@@ -36,16 +36,22 @@ full input on /dev/tty and waits for a typed yes. Secret-shaped spans are
 redacted there, with a warning above the input whenever any are. Without a
 terminal it refuses with "no human confirmation" and calls nothing.
 
-A lead supervisor (a worker: id) posts status rows as its worker, each with
-source "sup"; a role supervisor posts none:
+A lead supervisor (a worker: id) posts status rows as its worker, each but
+exited with source "sup"; a role supervisor posts none:
   working  sup: start <engine> <session> pid <pid>@<host>[ prev <pid>@<host> ended|gone]
            once the child starts; prev is this worker's last supervisor
-  blocked  permission: <tool> <summary> [req <id>]  or  question: <summary> [req <id>]
+  blocked  permission: <tool> <summary> [req <id>]  or  question: <tool> [req <id>]
            naming the oldest open request, + " (+N pending)" with more open;
-           re-posted every 300s with " (cycle K of 24)" while one stays open
-  working  once the last request closes, unless the worker's newest row is a
-           blocked it posted itself
-  exited   at teardown
+           re-posted every 300s with " (cycle K of 24)" while one stays open.
+           A summary is a command's program word (then "…" when arguments
+           follow, or "…" alone when it is not a plain word), a file tool's
+           scrubbed path or a fetch's host, else empty; a question or plan
+           row carries no question text. crew sup show <worker> <req> prints
+           the full request
+  working  once the last request closes, only if the worker's newest row is
+           still this supervisor's blocked
+  exited   at teardown, with no source, unless the worker's newest row is
+           already done, failed, exited or migrated
 Under tmux, run stamps its pane's @crew_sup with the absolute path of sup.json,
 so pane checks see the engine behind the supervisor. Every 60s a lead's
 supervisor sends the child `crew inbox "$CREW_WORKER_ID"` when a dispatcher or

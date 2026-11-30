@@ -235,3 +235,25 @@ func TestDeliverRoleNotStarted(t *testing.T) {
 		t.Fatalf("tickers %d scans %d", x.tickers, len(x.scans))
 	}
 }
+
+// A lead id with no session is its own scan's Me, which the scan reports
+// nothing for, so the loop says so instead of running silently off.
+func TestDeliverNoSessionJournalsOff(t *testing.T) {
+	x := startDeliver(t, func(c *Config) { c.Worker = "worker:feat/x" })
+	x.unread(0, 5_000)
+	x.at(time.Hour)
+	eventually(t, "error row", func() bool { return len(x.h.rows(t, "error")) == 1 })
+	if got := x.h.rows(t, "error")[0]["text"]; got != "deliver: worker id has no session; delivery off" {
+		t.Fatalf("error text %q", got)
+	}
+	select {
+	case x.tick <- time.Time{}:
+		t.Fatal("the delivery loop still runs")
+	case <-time.After(50 * time.Millisecond):
+	}
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	if x.tickers != 0 || len(x.scans) != 0 {
+		t.Fatalf("tickers %d scans %d", x.tickers, len(x.scans))
+	}
+}

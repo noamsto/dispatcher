@@ -509,6 +509,13 @@ func anchorGate(ctx context.Context, d Deps, req PaneRequest) (string, bool) {
 		}
 		return "anchor: " + req.Pane + " is not running an engine (" + who + ")", false
 	}
+	return sessionGate(d, req)
+}
+
+// sessionGate is the anchor gate's session check, which needs no pane: req's
+// session is still its branch's live newest.
+func sessionGate(d Deps, req PaneRequest) (string, bool) {
+	branch := branchOf(req.Session)
 	last, err := foldNewest(d, branch, req.Crew)
 	if err != nil || last == nil || rowText(last, "worker_id") != req.Session || isTrue(last, "terminal") {
 		return "anchor: " + req.Session + " is not the live newest session on " + branch, false

@@ -369,6 +369,19 @@ func (a *arm) supSend(ctx context.Context) attempt {
 	if oldest := a.unread(); oldest == "" || num(oldest) > num(a.ts) {
 		return attempt{rc: exitRefused, read: true}
 	}
+	// checkSession ran once, before any --wait: the session may have ended since,
+	// as Pane's anchor gate re-checks right before typing.
+	req := a.request("dispatcher:" + a.crew)
+	var why string
+	var ok bool
+	if a.pane != "" {
+		why, ok = anchorGate(ctx, a.o.Deps, req)
+	} else {
+		why, ok = sessionGate(a.o.Deps, req)
+	}
+	if !ok {
+		return attempt{out: why, rc: exitRefused}
+	}
 	rep, err := a.o.Deps.SupSend(ctx, a.supDir, supctl.InboxLine)
 	switch {
 	case err != nil:
@@ -376,7 +389,6 @@ func (a *arm) supSend(ctx context.Context) attempt {
 	case !rep.OK:
 		return attempt{out: "headless: " + rep.Error, rc: exitRefused}
 	}
-	req := a.request("dispatcher:" + a.crew)
 	detail := "the supervisor took the line (" + rep.Delivered + ")"
 	if err := a.o.Deps.Append(nudgeRow(req, "accepted", detail, a.o.Deps.Clock.RealMS())); err != nil && a.o.Deps.Warn != nil {
 		a.o.Deps.Warn("crew: nudge: the nudge row could not be written: " + err.Error())

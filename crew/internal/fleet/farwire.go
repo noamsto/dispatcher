@@ -62,7 +62,7 @@ var (
 	replyKinds       = []string{"ack", "decline", "answer"}
 	workerStates     = slices.Concat(roster.LiveStates, []string{
 		string(bus.StateDone), string(bus.StateFailed), string(bus.StateExited), string(bus.StateReaped), string(bus.StateMigrated)})
-	rowSources     = []string{"watchdog", "reap"}
+	rowSources     = []string{"watchdog", "reap", "sup"}
 	blockedSources = []string{"worker", "watchdog"}
 	details        = []string{abandonedDetail}
 )

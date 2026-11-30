@@ -204,5 +204,4 @@ func writeJSON(dir, name string, v any) error {
 	return err
 }
 
-// ReadSupJSON reads sup.json for the current user; see supctl.ReadSupJSON.
 func ReadSupJSON(dir string) (SupJSON, error) { return supctl.ReadSupJSON(dir, currentUID()) }

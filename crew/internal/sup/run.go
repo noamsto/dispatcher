@@ -133,6 +133,7 @@ func oldestFirst(a, b Escalation) int {
 // escalation never stalls other events.
 type Run struct {
 	Engine  event.Engine
+	Name    string            // engine name ("claude", "pi"): picks the shell tool `crew await` runs in
 	Policy  Policy            // nil denies every request (DenyAll)
 	Journal *Journal          // required
 	Mon     *liveness.Monitor // optional; Start creates one with no silence limit
@@ -148,6 +149,7 @@ type Run struct {
 	notify   chan struct{}
 	finished bool
 	done     chan struct{}
+	awaits   awaits
 
 	// Guarded by Table.mu.
 	npending int
@@ -205,6 +207,7 @@ func (r *Run) record(ev event.Event) {
 	r.Mon.Observe(ev)
 	r.mu.Lock()
 	r.events = append(r.events, ev)
+	r.awaits.observe(r.Name, ev)
 	r.wake()
 	r.mu.Unlock()
 	r.row(string(ev.Kind), "", eventFields(ev))
@@ -433,6 +436,13 @@ func (r *Run) pending() []Escalation {
 		}
 	}
 	return out
+}
+
+// AwaitOpen reports whether the worker is inside a `crew await` shell call.
+func (r *Run) AwaitOpen() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.awaits.any()
 }
 
 func (r *Run) Events() []event.Event {

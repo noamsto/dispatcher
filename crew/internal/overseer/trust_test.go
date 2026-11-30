@@ -394,3 +394,22 @@ func TestTrustTargetPaneRunsEngine(t *testing.T) {
 		})
 	}
 }
+
+// A row in the format before the pane pid and stamp were appended is a pane
+// with neither: an engine by its command only.
+func TestTrustTargetOldShapeRow(t *testing.T) {
+	for cmd, want := range map[string]int{"claude": 0, "crew": exitRefused} {
+		tc := newTrustCase(t)
+		o := tc.opts()
+		o.Tmux = &tmuxtest.Fake{Func: func(args []string) (string, error) {
+			if args[0] == "display-message" {
+				return strings.Join([]string{"%7", cmd, tc.path, tc.role, tc.crew}, "\x1f"), nil
+			}
+			return "", tmuxtest.ErrNoServer
+		}}
+		p, code, why := trustTarget(t.Context(), "%7", o)
+		if code != want || code == 0 && p.cmd != cmd {
+			t.Errorf("%s: code = %d (%s), pane %+v; want %d", cmd, code, why, p, want)
+		}
+	}
+}

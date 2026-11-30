@@ -21,11 +21,17 @@ type fakeSup struct {
 	sent     supctl.Reply
 	dirs     []string
 	texts    []string
+	// onStatus, when set, runs at each status call with its 1-based number: the
+	// bus moving on while the supervisor is asked.
+	onStatus func(call int)
 }
 
 func (s *fakeSup) status(_ context.Context, dir string) (supctl.Reply, error) {
 	s.calls++
 	s.dirs = append(s.dirs, dir)
+	if s.onStatus != nil {
+		s.onStatus(s.calls)
+	}
 	return s.statuses[min(s.calls, len(s.statuses))-1], nil
 }
 
@@ -271,5 +277,32 @@ func TestRunHeadlessWithoutAPane(t *testing.T) {
 	f.pane.panes = ""
 	if rc := f.run(Request{Target: featX}); rc != 1 || f.errOut() != "no pane in the window for 'feat/x'" {
 		t.Errorf("rc = %d, stderr = %q, want the no-pane failure", rc, f.errOut())
+	}
+}
+
+// A --wait begun mid-turn re-checks the session right before the send: a lead
+// that posted `done` without reading the msg leaves a ready supervisor of a
+// finished session, which is refused and sent nothing, with or without a pane.
+func TestRunHeadlessWaitRefusesAFinishedSession(t *testing.T) {
+	for _, withPane := range []bool{true, false} {
+		f := newArm(t)
+		f.headless(supPaused, supReady)
+		if !withPane {
+			f.pane.panes = ""
+		}
+		f.sup.onStatus = func(call int) {
+			if call == 2 {
+				f.bus.rows = sessionRows(t, idleReq, "done")
+			}
+		}
+		f.env = map[string]string{"CREW_NUDGE_WAIT_INTERVAL": "5"}
+		want := "refused — anchor: " + idleReq + " is not the live newest session on " + featX
+		if rc := f.run(Request{Wait: "30", Target: idleReq}); rc != exitRefused || f.errOut() != want {
+			t.Errorf("pane %v: rc = %d, stderr = %q, want 2 and %q", withPane, rc, f.errOut(), want)
+		}
+		f.sentNothing()
+		if len(f.bus.appended) != 2 || !strings.Contains(f.rowAt(1), `"result":"refused"`) {
+			t.Errorf("pane %v: rows:\n%s\nwant waiting then resolved refused", withPane, f.rowsText())
+		}
 	}
 }

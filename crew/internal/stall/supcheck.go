@@ -2,7 +2,9 @@ package stall
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 
@@ -95,7 +97,9 @@ func (w *watch) supCheck() error {
 	if !ok {
 		return nil
 	}
-	if w.suppressed || w.supAlive(dir) {
+	// The supervisor's own escalation posts `blocked` as the worker; only the
+	// worker's own `blocked` vouches that nothing needs the supervisor.
+	if w.suppressed && w.bus.source != "sup" || w.supAlive(dir) {
 		w.sc.goneAt = 0
 		return nil
 	}
@@ -118,15 +122,36 @@ func (w *watch) supCheck() error {
 }
 
 // supIdle is the release's idle verdict for a headless worker: its supervisor
-// reports it between turns with nothing pending.
+// reports it between turns with nothing pending, or has exited.
 func (w *watch) supIdle() bool {
 	dir, ok := w.supDir()
 	if !ok {
 		return false
 	}
-	if _, ok := supctl.LiveWorker(dir, w.o.Sup.Procs); !ok {
+	if w.supExited(dir) {
 		return true // a finished worker whose supervisor already exited runs nothing
+	}
+	if _, ok := supctl.LiveWorker(dir, w.o.Sup.Procs); !ok {
+		return false
 	}
 	r, err := w.o.Sup.Status(w.ctx, dir)
 	return err == nil && supctl.Idle(r)
+}
+
+// supExited reports clear evidence that the supervisor under dir is gone: no
+// sup.json, its pid dead, or the pid now a different process. A sup.json the
+// owner checks refuse, or a start token that cannot be read, is doubt, not exit.
+func (w *watch) supExited(dir string) bool {
+	sj, err := supctl.ReadSupJSON(dir, os.Getuid())
+	if errors.Is(err, fs.ErrNotExist) {
+		return true
+	}
+	if err != nil {
+		return false
+	}
+	if !w.o.Sup.Procs.Alive(sj.PID) {
+		return true
+	}
+	start, ok := w.o.Sup.Procs.Start(sj.PID)
+	return ok && start != "" && start != sj.Start
 }

@@ -269,7 +269,6 @@ type Pane struct {
 	Stamp string
 }
 
-// PaneCmd is the pane's effective command; see PaneInfo.
 func (p Probes) PaneCmd(ctx context.Context) string { return p.PaneInfo(ctx).Cmd }
 
 // PaneInfo is the pane's effective command with its pid and @crew_sup stamp.

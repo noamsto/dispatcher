@@ -115,8 +115,7 @@ func trustTarget(ctx context.Context, pane string, o Options) (trustPane, int, s
 	}
 	out, err := o.Tmux.Run(ctx, "display-message", "-p", "-t", pane, trustFormat)
 	f := strings.Split(out, "\x1f")
-	// A row in the format before the pane pid and stamp were appended reads as a
-	// pane with neither, so it can only be an engine by its command.
+	// Rows from before the pane pid and stamp were appended carry neither.
 	if len(f) == 5 {
 		f = append(f, "", "")
 	}

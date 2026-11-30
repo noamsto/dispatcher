@@ -132,8 +132,7 @@ func leadPanes(ctx context.Context, c tmux.Client) []pane {
 	var panes []pane
 	for line := range strings.SplitSeq(tmux.Output(ctx, c, "list-panes", "-a", "-F", paneFormat), "\n") {
 		f := strings.Split(line, "\x1f")
-		// A row in the format before the pane pid and stamp were appended reads as a
-		// pane with neither, so it can only be an engine by its command.
+		// Rows from before the pane pid and stamp were appended carry neither.
 		if len(f) == 5 {
 			f = append(f, "", "")
 		}
