@@ -1117,13 +1117,19 @@ func TestJournalHealthReported(t *testing.T) {
 // TestReaperSkipsChildrenTheSupervisorWaitsOn: the reaper may wait only on
 // adopted orphans, never on a child os/exec waits on itself.
 func TestReaperSkipsChildrenTheSupervisorWaitsOn(t *testing.T) {
+	// Stay alive until cleanup: a child that already exited is a zombie, and
+	// on darwin getpgid fails for zombies, so waitsOn would treat it as one
+	// the supervisor waits on.
 	spawn := func(ownGroup bool) int {
-		cmd := exec.Command(os.Args[0], "-test.run=^$")
+		cmd := exec.Command("sleep", "60")
 		cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: ownGroup}
 		if err := cmd.Start(); err != nil {
 			t.Fatal(err)
 		}
-		t.Cleanup(func() { _ = cmd.Wait() })
+		t.Cleanup(func() {
+			_ = cmd.Process.Kill()
+			_ = cmd.Wait()
+		})
 		return cmd.Process.Pid
 	}
 	sameGroup, otherGroup, engine := spawn(false), spawn(true), spawn(true)
