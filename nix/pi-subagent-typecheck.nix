@@ -7,11 +7,12 @@
   pi,
   src,
   contract,
+  name ? "pi-subagent-typecheck",
 }: let
   m = builtins.match "(.*\n)?version\t([^\n]+)(\n.*)?" (builtins.readFile contract);
   pinned =
     if m == null
-    then throw "pi-subagent-typecheck: no version row in ${contract}"
+    then throw "${name}: no version row in ${contract}"
     else builtins.elemAt m 1;
   root = "${pi}/lib/node_modules/pi-monorepo";
   tsconfig = pkgs.writeText "tsconfig.json" (builtins.toJSON {
@@ -28,8 +29,8 @@
     include = ["ext/*.ts"];
   });
 in
-  assert pi.version == pinned || throw "pi-subagent-typecheck: nixpkgs-pi has pi ${pi.version}, contract.txt pins ${pinned}";
-    pkgs.runCommand "pi-subagent-typecheck" {nativeBuildInputs = [pkgs.typescript];} ''
+  assert pi.version == pinned || throw "${name}: nixpkgs-pi has pi ${pi.version}, contract.txt pins ${pinned}";
+    pkgs.runCommand name {nativeBuildInputs = [pkgs.typescript];} ''
       mkdir -p work/node_modules/@earendil-works work/ext
       cd work
       for e in ${root}/node_modules/*; do
