@@ -304,6 +304,25 @@ ROWS
   done
 }
 
+@test "handoffWarnTokens defaults to 350000 and takes a positive integer from the user layer" {
+  run --separate-stderr "$CONFIG"
+  [ "$status" -eq 0 ]
+  jq -e '.handoffWarnTokens == 350000' <<<"$output"
+  user_settings '{"handoffWarnTokens":500000}'
+  run --separate-stderr "$CONFIG"
+  [ "$status" -eq 0 ]
+  jq -e '.handoffWarnTokens == 500000' <<<"$output"
+}
+
+@test "handoffWarnTokens must be a positive integer" {
+  for bad in '"350k"' '0' '-1' '1.5' 'true'; do
+    user_settings "{\"handoffWarnTokens\":$bad}"
+    run --separate-stderr "$CONFIG"
+    [ "$status" -eq 1 ]
+    [[ "$stderr" == *"handoffWarnTokens must be a positive integer"* ]]
+  done
+}
+
 @test "crewLayout defaults to 2 and takes 1 or 2 from the user layer" {
   run --separate-stderr "$CONFIG"
   [ "$status" -eq 0 ]

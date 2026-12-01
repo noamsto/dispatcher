@@ -60,6 +60,9 @@
 # freshSeams (boolean, default false) arms dispatch's fresh lead relaunch at
 # the execute and review seams for eligible claude/pi standard/deep implement
 # workers; dispatch --fresh-seams/--no-fresh-seams override it per dispatch.
+# handoffWarnTokens (positive integer, default 350000) is the context size at which a
+# claude dispatcher's prompt-submit hook reminds it to hand off with `dispatcher
+# --fresh --note`, once per crossing; dispatcher.sh exports it for claude only.
 # crewLayout (1 or 2, default 2) picks where a new crew keeps its state; CREW_LAYOUT
 # in the env wins for one launch.
 # dashTailscale (boolean, default false) lets crew dash read `tailscale status
@@ -814,6 +817,7 @@ printf '%s\n' "$base" "$user" "$locked" "$env_layer" | jq -n --argjson show_orig
     else . end
   | need(["dispatcherChrome"]; "a boolean"; type == "boolean")
   | need(["freshSeams"]; "a boolean"; type == "boolean")
+  | need(["handoffWarnTokens"]; "a positive integer"; pos_int)
   | need(["crewLayout"]; "1 or 2"; type == "number" and (tostring | IN("1", "2")))
   | need(["dashTailscale"]; "a boolean"; type == "boolean")
   | need(["dashAutoOpen"]; "a boolean"; type == "boolean")

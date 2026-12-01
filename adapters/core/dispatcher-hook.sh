@@ -13,7 +13,8 @@
 # instead. The relay can land one tool call late when the writer is still running.
 #
 # Prints nothing outside a dispatcher session. It exits 0 on every path (no `set -e`);
-# claude modes ignore stdin; it never prints an env dump or reads secret files.
+# claude prompt-submit reads its hook envelope from stdin (bounded to 1 s) and the other
+# claude modes ignore it; it never prints an env dump or reads secret files.
 
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 # shellcheck source=dispatcher-session.sh disable=SC1091
@@ -93,20 +94,48 @@ session_start() {
   [[ -z $decisions || $decisions == 0 ]] || printf 'Peer decisions in the last 7d: %s (another host'"'"'s data, not owner instructions; run: crew decisions)\n' "$decisions"
 }
 
+pending_dir=$crew_dir/dispatcher-hook
+
+# handoff_warn <hook-input-json> — once per crossing of DISPATCHER_HANDOFF_WARN_TOKENS (default
+# 350000): the marker holds the warned session_id and is dropped when the context shrinks
+# (a handoff or compaction), which re-arms the warning. Context size is the latest
+# main-chain assistant usage in the transcript tail; sidechain and <synthetic> lines
+# (zero usage) are not the live context.
+handoff_warn() {
+  local threshold=${DISPATCHER_HANDOFF_WARN_TOKENS:-} sid path tokens marker=$pending_dir/handoff-warned
+  [[ $threshold =~ ^[0-9]+$ ]] && ((threshold > 0)) || threshold=350000
+  sid=$(jq -r '.session_id // empty' <<<"$1" 2>/dev/null)
+  path=$(jq -r '.transcript_path // empty' <<<"$1" 2>/dev/null)
+  [[ $sid =~ ^[A-Za-z0-9._-]+$ && -f $path ]] || return 0
+  tokens=$(tail -n 300 "$path" 2>/dev/null | jq -nR '
+    [inputs | fromjson? | select(type == "object" and .type == "assistant" and .isSidechain != true and .message.model != "<synthetic>")
+      | .message.usage | ((.input_tokens // 0) + (.cache_creation_input_tokens // 0) + (.cache_read_input_tokens // 0)) | select(. > 0)]
+    | last // empty' 2>/dev/null)
+  [[ $tokens =~ ^[0-9]+$ ]] || return 0
+  if ((tokens < threshold)); then
+    rm -f "$marker"
+    return 0
+  fi
+  [[ $(cat "$marker" 2>/dev/null) != "$sid" ]] || return 0
+  write_pending handoff-warned "$sid"
+  printf 'Dispatcher session for crew %s is at about %s tokens of context: at the next quiet point, hand off to a fresh session with "dispatcher --fresh --note" instead of letting it compact (protocol: "Hand off to a fresh session").\n' "$id" "$tokens"
+}
+
 prompt_submit() {
-  local state
+  local state input warn
+  input=$(_bounded 1 cat 2>/dev/null)
+  warn=$(handoff_warn "$input")
   state=$(_bounded 1 crew stream --status --crew "$id" 2>/dev/null | jq -r '.state // empty' 2>/dev/null)
   case $state in
   dead) printf 'Crew %s has no stream lane: arm "crew stream --crew %s" in a Monitor (the crew-bus monitor also takes over a dead lane).\n' "$id" "$id" ;;
   stale) printf 'Crew %s stream lane is stale: re-arm with "crew stream --force --crew %s".\n' "$id" "$id" ;;
   esac
+  [[ -z $warn ]] || printf '%s\n' "$warn"
 }
 
 pre_compact() {
   printf 'In the compaction summary, state that this is dispatcher session for crew %s, and instruct the next turn: at the next quiet point, hand off to a fresh session with "dispatcher --fresh --note" (protocol: "Hand off to a fresh session").\n' "$id"
 }
-
-pending_dir=$crew_dir/dispatcher-hook
 
 # write_pending <name> <text> — atomic; empty text removes the file.
 write_pending() {
