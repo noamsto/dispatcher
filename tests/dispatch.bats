@@ -19993,7 +19993,7 @@ headless_refusal() {
     headless_refusal "--headless supports claude and pi only" standard gpt-5.6-terra --agent codex --effort medium --no-grid --crew-id c1 --headless 42 "t" || return 1
   DISPATCH_PROFILE=personal DISPATCH_ENGINES="claude codex cursor pi" \
     headless_refusal "--headless supports claude and pi only" standard composer-2.5 --agent cursor --effort medium --no-grid --crew-id c1 --headless 42 "t" || return 1
-  # --host stays off DISPATCH_PRECHECK, but --headless is no longer why.
+  # --host is refused under DISPATCH_PRECHECK on its own, never for --headless.
   run --separate-stderr run_dispatch standard sonnet --agent claude --effort medium --no-grid --crew-id c1 --host h1 --headless 42 "t"
   [ "$status" -eq 1 ]
   [[ "$stderr" == *"--host cannot combine with DISPATCH_PRECHECK"* && "$stderr" != *"not with --host"* ]]
