@@ -141,6 +141,9 @@ description: Use when a watchdog detail prefix, a prompt dialog or a role-pane w
     - `takeover: refused, session.lock held`, `takeover: TUI could not take session.lock`,
       `takeover: pause failed: <error>` (each `; paused since <t>`): once any lock holder
       has ended, run `crew sup resume <worker>`.
+    - `takeover: TUI exit not confirmed` (`; paused since <t>`): the take-over window's TUI may
+      still be live. Ask the human to confirm the window has closed, then `crew sup resume
+      <worker>`; never resume while it may be open.
     - `takeover: resume failed: <error>` (hand-back) and `paused: resume failed: <error>`
       (a plain `crew sup resume`): run `crew sup resume <worker>` to retry, or `crew sup
       stop <worker>` and re-dispatch. To inspect first, relay `crew sup takeover <worker>`

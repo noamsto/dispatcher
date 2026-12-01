@@ -157,10 +157,24 @@ func tableOf(links map[int]int) *proctest.Table {
 }
 
 type testPoster struct {
-	mu    sync.Mutex
-	n     int
-	check func()
-	rows  [][2]string // state, detail
+	mu       sync.Mutex
+	n        int
+	check    func()
+	rows     [][2]string // state, detail
+	relaunch [][2]string // stage, session id
+}
+
+func (p *testPoster) Relaunch(_ context.Context, stage, sid string) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.relaunch = append(p.relaunch, [2]string{stage, sid})
+	return nil
+}
+
+func (p *testPoster) relaunches() [][2]string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return slices.Clone(p.relaunch)
 }
 
 func (p *testPoster) Exited(context.Context) error {

@@ -19960,10 +19960,12 @@ headless_refusal() {
   done
 }
 
-@test "headless: --headless is refused with --host before the remote dispatch runs" {
+@test "headless: --headless --host forwards --headless to the remote dispatch" {
   stub_launch_bins
   _host_crew_stub
-  headless_refusal "not with --host until P3" standard sonnet --agent claude --effort medium --no-grid --crew-id c1 --host h1 --headless 42 "t"
+  STUB_REMOTE_ROW=1 STUB_REMOTE_RC=0 run --separate-stderr run_dispatch standard sonnet --agent claude --effort medium --no-grid --crew-id c1 --host h1 --headless 42 "t"
+  [ "$status" -eq 0 ] || { echo "status $status: $stderr"; return 1; }
+  grep -Eq '^remote-run .* -- dispatch standard .*--headless' "$STUB_LOG"
 }
 
 @test "headless: --headless is refused for a migrated worker" {
@@ -19982,14 +19984,7 @@ headless_refusal() {
   headless_refusal "cannot combine with --advisor" standard sonnet --agent claude --effort medium --no-grid --crew-id c1 --advisor opus --headless 42 "t"
 }
 
-@test "headless: --headless is refused with --fresh-seams" {
-  stub_launch_bins
-  _fs_launcher
-  DISPATCH_PROFILE=work \
-    headless_refusal "not with fresh seams" standard sonnet --agent claude --effort medium --no-grid --crew-id c1 --fresh-seams --headless 42 "t"
-}
-
-@test "headless: under DISPATCH_PRECHECK the refusals before the precheck exit are reported and the fresh-seams one is not" {
+@test "headless: under DISPATCH_PRECHECK the refusals before the precheck exit are reported and the --host and fresh-seams ones are not" {
   stub_launch_bins
   _host_crew_stub
   _fs_launcher
@@ -19998,7 +19993,10 @@ headless_refusal() {
     headless_refusal "--headless supports claude and pi only" standard gpt-5.6-terra --agent codex --effort medium --no-grid --crew-id c1 --headless 42 "t" || return 1
   DISPATCH_PROFILE=personal DISPATCH_ENGINES="claude codex cursor pi" \
     headless_refusal "--headless supports claude and pi only" standard composer-2.5 --agent cursor --effort medium --no-grid --crew-id c1 --headless 42 "t" || return 1
-  headless_refusal "not with --host until P3" standard sonnet --agent claude --effort medium --no-grid --crew-id c1 --host h1 --headless 42 "t" || return 1
+  # --host stays off DISPATCH_PRECHECK, but --headless is no longer why.
+  run --separate-stderr run_dispatch standard sonnet --agent claude --effort medium --no-grid --crew-id c1 --host h1 --headless 42 "t"
+  [ "$status" -eq 1 ]
+  [[ "$stderr" == *"--host cannot combine with DISPATCH_PRECHECK"* && "$stderr" != *"not with --host"* ]]
   DISPATCH_MIGRATE_DIR="$(mktemp -d "$BATS_TEST_TMPDIR/migrate.XXXXXX")" \
     headless_refusal "migrated worker" standard sonnet --agent claude --effort medium --no-grid --crew-id c1 --headless 42 "t" || return 1
   headless_refusal "cannot combine with --code-mode" standard sonnet --agent claude --effort medium --no-grid --crew-id c1 --code-mode --headless 42 "t" || return 1
@@ -20028,7 +20026,8 @@ _hl_norm() {
 # _hl_assert_supervised <line> <engine> <worker> <sid> <ro-root dir>… — the
 # launch line runs the engine under crew sup run: the env prefix first, then
 # the supervisor's flags with the prompt in a 0600 file, then the engine argv
-# with neither --session-id nor the prompt. Leaves the prompt file in $hl_pf.
+# with neither --session-id nor the prompt. $hl_extra, when set, is a glob for
+# the words between the ro roots and ` -- `. Leaves the prompt file in $hl_pf.
 _hl_assert_supervised() {
   local line="$1" engine="$2" worker="$3" sid="$4" crew wt ro="" d
   shift 4
@@ -20041,7 +20040,7 @@ _hl_assert_supervised() {
   [[ "${line%%crew sup run*}" != *" $engine --name "* ]]
   hl_pf="${line#*--prompt-file \'}"
   hl_pf="${hl_pf%%\'*}"
-  [[ "$line" == *"' --policy tool --branch 'feat/42-headless-launch'$ro -- $engine --name iris --model "* ]]
+  [[ "$line" == *"' --policy tool --branch 'feat/42-headless-launch'$ro"${hl_extra:-}" -- $engine --name iris --model "* ]]
   [[ "$line" != *"--session-id"* ]]
   [[ "$line" != *\' ]]
   [[ "$(<"$hl_pf")" == "Read WORKER_TASK.md and run it end-to-end."* ]]
@@ -20094,6 +20093,62 @@ _hl_assert_supervised() {
   [[ "$line" == *" --no-approve -e $DISPATCHER_PI_DIR/extensions/subagent/index.ts "* ]]
   [[ "$line" != *"--setting-sources"* && "$line" != *"--disallowedTools"* ]]
   [ "$(_fs_row .lane)" = '"headless"' ]
+}
+
+# _hl_fresh_assert <engine> <model> <profile> <ro dir>… — an armed headless lead
+# launches under crew sup run with the fresh-seam flags, and its three prompt
+# files carry the text the pane lane passes to the launcher.
+_hl_fresh_assert() {
+  local engine="$1" model="$2" profile="$3" crew pane line worker sid p e r
+  shift 3
+  stub_launch_bins
+  _fs_launcher
+  DISPATCH_PROFILE=$profile run run_dispatch standard "$model" --agent "$engine" --effort medium --no-grid --fresh-seams --crew-id c1 43 "headless launch"
+  [ "$status" -eq 0 ]
+  pane="$(grep -F -- "lead-launcher' --engine" <(launch_log))"
+  pane="${pane% Enter}"
+  p="${pane#* --prompt }"
+  p="${p%% --execute-prompt *}"
+  e="${pane#* --execute-prompt }"
+  e="${e%% --review-prompt *}"
+  r="${pane#* --review-prompt }"
+  r="${r%% -- *}"
+  eval "p=$p e=$e r=$r"
+  DISPATCH_PROFILE=$profile run run_dispatch standard "$model" --agent "$engine" --effort medium --no-grid --fresh-seams --headless --crew-id c1 42 "headless launch"
+  [ "$status" -eq 0 ]
+  crew="$(_fs_crew_dir)"
+  worker="$(_fs_row .worker_id | tr -d '"')"
+  sid="$(_fs_row .engine_session | tr -d '"')"
+  line="$(grep -F -- 'crew sup run' <(launch_log))"
+  line="${line% Enter}"
+  hl_extra=" --lead-launcher '$FS_LAUNCHER' --crew-dir '$crew' --note '$crew/artifacts/feat/42-headless-launch/handoff.md' --execute-prompt-file '$crew/launch/prompt.??????' --review-prompt-file '$crew/launch/prompt.??????'"
+  _hl_assert_supervised "$line" "$engine" "$worker" "$sid" "$@"
+  local hl_ef hl_rf
+  hl_ef="${line#*--execute-prompt-file \'}"
+  hl_ef="${hl_ef%%\'*}"
+  hl_rf="${line#*--review-prompt-file \'}"
+  hl_rf="${hl_rf%%\'*}"
+  [ -n "$(find "$hl_ef" -perm 600)" ]
+  [ -n "$(find "$hl_rf" -perm 600)" ]
+  # The pane run is another branch; only the issue number differs.
+  [ "$(<"$hl_pf")" = "${p//43-headless-launch/42-headless-launch}" ]
+  [ "$(<"$hl_ef")" = "${e//43-headless-launch/42-headless-launch}" ]
+  [ "$(<"$hl_rf")" = "${r//43-headless-launch/42-headless-launch}" ]
+  [[ "$(<"$hl_pf")" == *"relaunches fresh at the execute and review seams"* ]]
+  [[ "$(<"$hl_ef")" == *"relaunched fresh at the execute seam"* ]]
+  [[ "$(<"$hl_rf")" == *"relaunched fresh at the review seam"* ]]
+  [ "$(_fs_row .fresh_seams)" = true ]
+  [ "$(_fs_row .lane)" = '"headless"' ]
+}
+
+@test "headless launch: an armed claude lead runs crew sup run with the fresh-seam flags" {
+  export DISPATCHER_REVIEWERS_DIR="$TEST_REPO/harness-reviewers" DISPATCHER_CRITICS_DIR="$TEST_REPO/harness-critics"
+  mkdir -p "$DISPATCHER_REVIEWERS_DIR" "$DISPATCHER_CRITICS_DIR"
+  _hl_fresh_assert claude sonnet work "$DISPATCHER_PROTOCOL_DIR" "$DISPATCHER_SKILLS_DIR" "$DISPATCHER_REVIEWERS_DIR" "$DISPATCHER_CRITICS_DIR"
+}
+
+@test "headless launch: an armed pi lead runs crew sup run with the fresh-seam flags" {
+  _hl_fresh_assert pi openrouter/deepseek/deepseek-v4-flash personal "$DISPATCHER_PROTOCOL_DIR" "$DISPATCHER_SKILLS_DIR"
 }
 
 @test "headless launch: without --headless the claude launch line and row are as before" {

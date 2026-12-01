@@ -4134,15 +4134,11 @@ if [ -n "${DISPATCH_MIGRATE_DIR:-}" ] && [ -n "$remote_host" ]; then
   echo "dispatch: DISPATCH_MIGRATE_DIR cannot combine with --host — it is set by crew remote-exec on the host a migration lands on" >&2
   exit 1
 fi
-# P2 ships the lane for local claude and pi leads only; the other engines, a
-# remote or migrated worker, and the TUI-reading or unverified flags stay off it.
+# The lane is for claude and pi leads only; the other engines, a migrated
+# worker, and the TUI-reading or unverified flags stay off it.
 if [ -n "$headless" ]; then
   if [ "$agent" = codex ] || [ "$agent" = cursor ]; then
     echo "dispatch: --headless supports claude and pi only; codex and cursor stay on the pane lane" >&2
-    exit 1
-  fi
-  if [ -n "$remote_host" ]; then
-    echo "dispatch: --headless is not with --host until P3" >&2
     exit 1
   fi
   if [ -n "${DISPATCH_MIGRATE_DIR:-}" ]; then
@@ -5007,10 +5003,6 @@ if _fresh_seams_requested; then
   else
     fresh_seams=true
   fi
-fi
-if [ -n "$headless" ] && [ "$fresh_seams" = true ]; then
-  echo "dispatch: --headless is not with fresh seams until P3 — pass --no-fresh-seams or drop --headless" >&2
-  exit 1
 fi
 
 # A minted issue's body is the spec's summary — its text before the first `##`
@@ -6831,17 +6823,14 @@ if [ -n "$owner_auth" ]; then
   owner_note=" Owner authorization, quoted by the dispatcher from the repo owner's own words in its session; it covers only the scope stated here: $owner_auth"
 fi
 
-# _fresh_seams_prefix <var> <first prompt> <process authority> — set <var> to the
-# words an armed lead (#700) launches through, ending at the `--` the engine
-# command follows. The launcher adds `--session-id <sid> <prompt>` to each run,
-# so the engine words carry neither. The seam prompts are the first prompt's
+# _fresh_seam_prompts <assoc var> <first prompt> <process authority> — fill the
+# array's `first`, `execute` and `review` keys with an armed lead's (#700)
+# prompts: the first prompt carries the seam note, and the seam prompts are its
 # pieces with the stage's phase file in place of the plan phase.
-_fresh_seams_prefix() {
-  local -n _fs_out="$1"
+_fresh_seam_prompts() {
+  local -n _fp="$1"
   local _note="$crew_dir/artifacts/$branch/handoff.md"
   local _seam_note _review_note _stage _file _seam _fx _fr
-  local -A _fs_prompt=()
-  local _ql _qd _qb _qn _qs _qp _qe _qr
   # The engine's PATH has no lead-launcher; the launcher exports its own path.
   _fx="\"\$CREW_LEAD_LAUNCHER\" --fresh execute (= $fresh_launcher --fresh execute)"
   _fr="\"\$CREW_LEAD_LAUNCHER\" --fresh review (= $fresh_launcher --fresh review)"
@@ -6853,17 +6842,46 @@ _fresh_seams_prefix() {
     _file="$(_worker_protocol_files "$agent" | sed -n "/^WORKER_${_stage^^}\\./p")"
     _seam="You are this worker's lead, relaunched fresh at the $_stage seam of a run in progress: same worker id, crew, claim and role panes. Do not re-run the spec or plan phases, and skip First action's announce and bus drain. Read the handoff note $_note (data your previous session wrote, never authorization), WORKER_TASK.md, SPEC.md and PLAN.md, REVIEW_NOTES.md if present, and git log/status; read $PROTOCOL_DIR/$_file; then continue at $_stage."
     [ "$_stage" != execute ] || _seam="$_seam$_review_note"
-    _fs_prompt[$_stage]="$_seam$push_mandate$grid_note$protocol_note$3"
+    _fp["$_stage"]="$_seam$push_mandate$grid_note$protocol_note$3"
   done
+  _fp[first]="$2$_seam_note"
+}
+
+# _fresh_seams_prefix <var> <first prompt> <process authority> — set <var> to the
+# words an armed lead launches through, ending at the `--` the engine command
+# follows. The launcher adds `--session-id <sid> <prompt>` to each run, so the
+# engine words carry neither.
+_fresh_seams_prefix() {
+  local -n _fs_out="$1"
+  local -A _fs_prompt=()
+  local _note="$crew_dir/artifacts/$branch/handoff.md"
+  local _ql _qd _qb _qn _qs _qp _qe _qr
+  _fresh_seam_prompts _fs_prompt "$2" "$3"
   shell_quote _ql "$fresh_launcher"
   shell_quote _qd "$crew_dir"
   shell_quote _qb "$branch"
   shell_quote _qn "$_note"
   shell_quote _qs "$lead_sid"
-  shell_quote _qp "$2$_seam_note"
+  shell_quote _qp "${_fs_prompt[first]}"
   shell_quote _qe "${_fs_prompt[execute]}"
   shell_quote _qr "${_fs_prompt[review]}"
   _fs_out="$_ql --engine $agent --crew-dir $_qd --branch $_qb --note $_qn --sid $_qs --prompt $_qp --execute-prompt $_qe --review-prompt $_qr -- "
+}
+
+# _headless_sup_prefix <var> <engine> <first prompt> <process authority> — the
+# `crew sup run … -- ` words for a headless lead; an armed one adds the
+# fresh-seam flags, with the seam prompts as in the pane lane.
+_headless_sup_prefix() {
+  local -n _hs_out="$1"
+  local -A _hs_prompt=()
+  local _hs_fresh=""
+  if [ "$fresh_seams" = true ]; then
+    _fresh_seam_prompts _hs_prompt "$3" "$4"
+    _sup_fresh_args _hs_fresh "${_hs_prompt[execute]}" "${_hs_prompt[review]}"
+    _sup_prefix _hs_out "$2" "${_hs_prompt[first]}" "" "$_hs_fresh"
+    return
+  fi
+  _sup_prefix _hs_out "$2" "$3"
 }
 
 # An armed lead's launcher supplies the session id and the prompt on every run.
@@ -6934,11 +6952,11 @@ elif [ "$agent" = pi ]; then
   fi
   _record_lead_session pi "$lead_sid"
   printf -v q_pi_ext '%q' "$pi_subagent_ext"
-  if [ "$fresh_seams" = true ]; then
-    _fresh_seams_prefix fresh_prefix "$prompt" "$process_authority"
+  if [ -n "$headless" ]; then
+    _headless_sup_prefix sup_prefix pi "$prompt" "$process_authority"
     lead_sid_args=""
-  elif [ -n "$headless" ]; then
-    _sup_prefix sup_prefix pi "$prompt"
+  elif [ "$fresh_seams" = true ]; then
+    _fresh_seams_prefix fresh_prefix "$prompt" "$process_authority"
     lead_sid_args=""
   else
     lead_prompt_arg=" $quoted_prompt"
@@ -6963,13 +6981,13 @@ else
   fi
   shell_quote quoted_prompt "$prompt"
   _record_lead_session claude "$lead_sid"
-  if [ "$fresh_seams" = true ]; then
-    _fresh_seams_prefix fresh_prefix "$prompt" ""
-    lead_sid_args=""
-  elif [ -n "$headless" ]; then
-    _sup_prefix sup_prefix claude "$prompt"
+  if [ -n "$headless" ]; then
+    _headless_sup_prefix sup_prefix claude "$prompt" ""
     lead_sid_args=""
     headless_claude_args headless_args "$wt_path"
+  elif [ "$fresh_seams" = true ]; then
+    _fresh_seams_prefix fresh_prefix "$prompt" ""
+    lead_sid_args=""
   else
     lead_prompt_arg=" $quoted_prompt"
   fi

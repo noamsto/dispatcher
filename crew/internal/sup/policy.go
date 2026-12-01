@@ -53,4 +53,6 @@ type Poster interface {
 	NewestOwn(ctx context.Context) (state, source string)
 	// Msg sends text from the worker to dispatcher:<crew>.
 	Msg(ctx context.Context, text string) error
+	// Relaunch records a fresh-seam relaunch at stage on session sid.
+	Relaunch(ctx context.Context, stage, sid string) error
 }

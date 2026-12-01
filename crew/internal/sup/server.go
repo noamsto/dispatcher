@@ -2,6 +2,7 @@ package sup
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -10,6 +11,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -85,6 +87,7 @@ type Config struct {
 	Unread       time.Duration // zero selects DefaultUnread
 	Pane         string        // the pane stamped @crew_sup; "" stamps none
 	Tmux         tmux.Client   // sets the stamp; required with Pane
+	Seams        *Seams        // arms the fresh-seam relaunch; nil leaves it off
 
 	wrapListener  func(*net.UnixListener) listener // test seam; nil serves the socket as bound
 	scanUnread    func(unread.Request) string      // test seam; nil scans the bus log
@@ -113,6 +116,7 @@ const (
 	causeStart launchCause = iota
 	causeResume
 	causeResumeTakeover
+	causeSeam // a fresh session at a seam, never a resume
 )
 
 // holdKind is the hold detail's lead for a resume launched by c.
@@ -156,6 +160,7 @@ type server struct {
 	stopping   bool
 	closing    bool
 	reading    map[*net.UnixConn]struct{}
+	seamsDone  []string // stages relaunched at so far
 
 	sessMu sync.Mutex
 	sess   Session
@@ -386,6 +391,10 @@ func (s *server) start() error {
 	if err := s.persist("", false); err != nil {
 		return err
 	}
+	if s.cfg.Seams != nil {
+		// A recycled pid may have left a marker and stamp at our paths.
+		s.cfg.Seams.cleanup(s.self)
+	}
 	run, err := s.launch(s.cfg.Opts.SessionID, s.cfg.Opts.Resume, causeStart)
 	if err != nil {
 		return err
@@ -468,6 +477,7 @@ func (s *server) launch(sid string, resume bool, by launchCause) (*Run, error) {
 	}
 	s.mu.Lock()
 	sl := s.sessLock
+	done := slices.Clone(s.seamsDone)
 	s.launching = true
 	s.mu.Unlock()
 	defer func() {
@@ -477,6 +487,15 @@ func (s *server) launch(sid string, resume bool, by launchCause) (*Run, error) {
 	}()
 	o := s.cfg.Opts
 	o.SessionID, o.Resume = sid, resume
+	if seams := s.cfg.Seams; seams != nil {
+		// A marker left at launch lost the race to a planned stop; the new
+		// child never wrote it.
+		s.dropMarker()
+		if err := seams.prepare(s.self); err != nil {
+			return nil, fmt.Errorf("seam stamp: %w", err)
+		}
+		o.Env = append(slices.Clone(o.Env), seams.env(s.self, done)...)
+	}
 	o.Inherit = []*os.File{sl.File()}
 	o.Frames = s.journal.Frames(s.sessionID)
 	eng, err := s.cfg.Factory(o)
@@ -536,18 +555,21 @@ func (t *tap) Start(ctx context.Context) error {
 func (t *tap) Events() <-chan event.Event { return t.ch }
 
 // watch tears down when run's child exits without pause or teardown asking,
-// except that a resumed child exiting within ResumeGrace pauses the worker.
+// except that an armed child that left a restart marker relaunches at the
+// seam, and a resumed child exiting within ResumeGrace pauses the worker.
 // It decides under s.mu alone and never waits on cmdMu while planned is set:
 // a pause or teardown holding cmdMu owns that exit.
 func (s *server) watch(run *Run) {
 	<-run.Done()
 	s.mu.Lock()
 	unplanned := s.run == run && !s.planned
-	early := s.runCause != causeStart && time.Since(s.runStarted) < s.cfg.ResumeGrace
+	early := s.runCause != causeStart && s.runCause != causeSeam && time.Since(s.runStarted) < s.cfg.ResumeGrace
 	by := s.runCause
 	s.mu.Unlock()
 	switch {
 	case !unplanned:
+	case s.cfg.Seams != nil && s.markerExists():
+		s.freshSeam(run)
 	case early:
 		s.resumeExited(run, by)
 	default:
@@ -586,6 +608,100 @@ func (s *server) resumeExited(run *Run, by launchCause) {
 	}
 	s.row("resume_failed", fields)
 	s.notify.setHold(s.childCtx, by.holdKind()+" resume failed: child exited at start: "+exit, "", false)
+}
+
+func (s *server) markerExists() bool {
+	_, err := os.Lstat(s.cfg.Seams.marker(s.self))
+	return err == nil
+}
+
+// dropMarker removes a restart marker an armed child left, so a marker that
+// lost the race to a planned stop never fires later.
+func (s *server) dropMarker() {
+	if s.cfg.Seams != nil {
+		_ = os.Remove(s.cfg.Seams.marker(s.self))
+	}
+}
+
+// freshSeam relaunches the lead fresh at the seam its restart marker names,
+// under lead-launcher.sh's outer-loop rules. sup.lock and session.lock stay
+// held throughout: the server's own session.lock handle passes to the new
+// child (I9).
+func (s *server) freshSeam(run *Run) {
+	s.cmdMu.Lock()
+	defer s.cmdMu.Unlock()
+	s.mu.Lock()
+	if s.run != run || s.planned || s.stopping {
+		s.mu.Unlock()
+		return
+	}
+	done := slices.Clone(s.seamsDone)
+	s.mu.Unlock()
+	exited := stopCause{reason: "child exited", child: true}
+	stage, why, found := readMarker(s.cfg.Seams.marker(s.self), time.Now())
+	if !found {
+		s.requestStop(exited)
+		return
+	}
+	if why == "" {
+		why = seamRefusal(done, stage)
+	}
+	if why != "" {
+		s.row("error", map[string]any{"text": "seam refused: " + why})
+		s.post("failed", func(ctx context.Context, p Poster) error {
+			return p.Status(ctx, "failed", "lead-launcher: "+why, false)
+		})
+		s.requestStop(exited)
+		return
+	}
+	text := s.cfg.Seams.ExecuteText
+	if stage == "review" {
+		text = s.cfg.Seams.ReviewText
+	}
+	sid := newSessionUUID()
+	if err := s.persistSeam(sid); err != nil {
+		s.row("error", map[string]any{"text": "session.json: " + err.Error()})
+	}
+	if err := writeLeadRecord(s.cfg.Seams.CrewDir, workerBranch(s.cfg.Worker), s.cfg.Engine, sid); err != nil {
+		s.row("error", map[string]any{"text": "lead record: " + err.Error()})
+	}
+	s.post("relaunch", func(ctx context.Context, p Poster) error { return p.Relaunch(ctx, stage, sid) })
+	s.row("relaunch", map[string]any{"stage": stage, "session": sid})
+	s.mu.Lock()
+	s.seamsDone = append(s.seamsDone, stage)
+	s.mu.Unlock()
+	next, err := s.launch(sid, false, causeSeam)
+	if err != nil {
+		s.row("error", map[string]any{"text": "relaunch: " + err.Error()})
+		s.requestStop(exited)
+		return
+	}
+	if err := next.Send(text); err != nil {
+		s.row("error", map[string]any{"text": "relaunch prompt: " + err.Error()})
+		s.requestStop(stopCause{reason: "relaunch prompt: " + err.Error()})
+	}
+}
+
+// post runs f against the poster within postTimeout and journals its error; a
+// nil poster posts nothing.
+func (s *server) post(what string, f func(context.Context, Poster) error) {
+	if s.cfg.Poster == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(s.childCtx), postTimeout)
+	defer cancel()
+	if err := f(ctx, s.cfg.Poster); err != nil {
+		s.row("error", map[string]any{"text": what + " post: " + err.Error()})
+	}
+}
+
+// newSessionUUID is a random (v4) session id in the shape sessionUUID accepts.
+func newSessionUUID() string {
+	var b [16]byte
+	_, _ = rand.Read(b[:]) // crypto/rand.Read never fails
+	b[6] = b[6]&0x0f | 0x40
+	b[8] = b[8]&0x3f | 0x80
+	return fmt.Sprintf("%x-%x-%x-%x-%x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:])
 }
 
 func (s *server) requestStop(c stopCause) {
@@ -627,6 +743,14 @@ func (s *server) persist(sid string, ended bool) error {
 		s.sess.SessionID = sid
 	}
 	s.sess.Sup.Ended = ended
+	return WriteSession(s.dir, s.sess)
+}
+
+// persistSeam records sid as a seam's fresh session, launched and latest.
+func (s *server) persistSeam(sid string) error {
+	s.sessMu.Lock()
+	defer s.sessMu.Unlock()
+	s.sess.LaunchSessionID, s.sess.SessionID, s.sess.Sup.Ended = sid, sid, false
 	return WriteSession(s.dir, s.sess)
 }
 
@@ -689,6 +813,9 @@ func (s *server) teardown(c stopCause) error {
 		sid = run.Engine.SessionID()
 	}
 	err = errors.Join(err, s.persist(sid, clean))
+	if s.cfg.Seams != nil {
+		s.cfg.Seams.cleanup(s.self)
+	}
 
 	fields := map[string]any{"reason": c.reason, "clean": clean}
 	if childErr != "" {

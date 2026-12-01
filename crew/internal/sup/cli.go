@@ -179,7 +179,9 @@ func RunRun(ctx context.Context, req RunRequest, stdout, stderr io.Writer, o Run
 	}
 	cfg := Config{
 		Crew: crew, Worker: req.Worker, Engine: req.Engine, Opts: opts, PromptFile: req.PromptFile,
-		Policy: pol, Poster: busPoster{log: crew.Log, crew: crew.ID, worker: req.Worker},
+		Policy: pol, Poster: busPoster{
+			log: crew.Log, crew: crew.ID, worker: req.Worker, branch: workerBranch(req.Worker), engine: req.Engine,
+		},
 		Factory: factory, Peers: o.Peers, Proc: o.Proc, Gate: gate,
 		Pane: o.Getenv("TMUX_PANE"), Tmux: o.Tmux,
 	}
@@ -313,7 +315,7 @@ func readableFile(path string) error {
 
 // busPoster appends a lead's status rows: dispatch-notify's exited row and
 // the supervisor's own rows in `crew status`'s body shape.
-type busPoster struct{ log, crew, worker string }
+type busPoster struct{ log, crew, worker, branch, engine string }
 
 func (p busPoster) Exited(ctx context.Context) error {
 	if state, _ := p.NewestOwn(ctx); slices.Contains([]string{"done", "failed", "exited", "migrated"}, state) {
@@ -336,6 +338,24 @@ func (p busPoster) Status(_ context.Context, state, detail string, restamp bool)
 
 func (p busPoster) Msg(_ context.Context, text string) error {
 	return p.append(bus.KindMsg, text)
+}
+
+// Relaunch appends the flat relaunch row lead-launcher.sh's outer loop appends.
+func (p busPoster) Relaunch(_ context.Context, stage, sid string) error {
+	row, err := json.Marshal(struct {
+		TS            int64  `json:"ts"`
+		CrewID        string `json:"crew_id"`
+		Kind          string `json:"kind"`
+		Branch        string `json:"branch"`
+		WorkerID      string `json:"worker_id"`
+		Engine        string `json:"engine"`
+		Stage         string `json:"stage"`
+		EngineSession string `json:"engine_session"`
+	}{time.Now().UnixMilli(), p.crew, "relaunch", p.branch, p.worker, p.engine, stage, sid})
+	if err != nil {
+		return err
+	}
+	return bus.Append(p.log, string(row))
 }
 
 func (p busPoster) append(kind bus.Kind, body any) error {

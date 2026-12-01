@@ -329,6 +329,7 @@ func (s *server) pause(req Request, p peer.Placement) Reply {
 		sid = run.Engine.SessionID()
 		perr = s.persist(sid, false)
 	}
+	s.dropMarker()
 
 	s.mu.Lock()
 	sl := s.sessLock

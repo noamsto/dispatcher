@@ -1066,9 +1066,10 @@ _sup_ro_roots() {
   done
 }
 
-# _sup_prefix <var> <engine> <prompt> [resume] — the `crew sup run … -- ` words
-# the engine argv follows, with <prompt> in a 0600 file the supervisor sends as
-# the lead's first user message. A fourth argument `resume` adds --resume.
+# _sup_prefix <var> <engine> <prompt> [resume] [extra] — the `crew sup run … -- `
+# words the engine argv follows, with <prompt> in a 0600 file the supervisor
+# sends as the lead's first user message. A fourth argument `resume` adds
+# --resume; <extra> is a string of words placed right before the `--`.
 _sup_prefix() {
   local -n _sp="$1"
   local _pf _roots _qc _qw _qwt _qs _qf _qb _res=""
@@ -1081,7 +1082,23 @@ _sup_prefix() {
   shell_quote _qs "$lead_sid"
   shell_quote _qf "$_pf"
   shell_quote _qb "$branch"
-  _sp="crew sup run --crew $_qc --worker $_qw --engine $2 --work $_qwt --session $_qs$_res --prompt-file $_qf --policy tool --branch $_qb$_roots -- "
+  _sp="crew sup run --crew $_qc --worker $_qw --engine $2 --work $_qwt --session $_qs$_res --prompt-file $_qf --policy tool --branch $_qb$_roots${5:-} -- "
+}
+
+# _sup_fresh_args <var> <execute prompt> <review prompt> — set <var> to the
+# ` --lead-launcher … --review-prompt-file …` words that arm crew sup run's fresh
+# seams, with both seam prompts in 0600 files.
+_sup_fresh_args() {
+  local -n _sf="$1"
+  local _xf _rf _ql _qd _qn _qx _qr
+  write_launch_prompt _xf "$2"
+  write_launch_prompt _rf "$3"
+  shell_quote _ql "$fresh_launcher"
+  shell_quote _qd "$crew_dir"
+  shell_quote _qn "$crew_dir/artifacts/$branch/handoff.md"
+  shell_quote _qx "$_xf"
+  shell_quote _qr "$_rf"
+  _sf=" --lead-launcher $_ql --crew-dir $_qd --note $_qn --execute-prompt-file $_qx --review-prompt-file $_qr"
 }
 
 # headless_claude_args <var> <wt_path> — the words a headless claude lead adds:
