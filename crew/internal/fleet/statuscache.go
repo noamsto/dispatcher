@@ -205,8 +205,9 @@ func ScanVariant(environ []string) string {
 		socket = filepath.Join(cmp.Or(lookup("TMUX_TMPDIR"), "/tmp"), "tmux-"+strconv.Itoa(os.Getuid()), "default")
 	}
 	configDir := cmp.Or(lookup("XDG_CONFIG_HOME"), lookup("HOME")+"/.config")
-	// The overseer gate refuses a worker or role session, so who asks matters.
+	// The overseer and super agent gates refuse a worker or role session, so
+	// who asks matters.
 	member := lookup("CREW_WORKER_ID") != "" || lookup("CREW_ROLE_ID") != ""
-	return fmt.Sprintf("overseer=%q member=%t roots=%q registry=%q state=%q config=%q status=%q tmux=%q clock=%q dispatch=%q",
-		lookup("CREW_OVERSEER"), member, roots, repos.RegistryPath(lookup), stateHome(lookup), configDir, statusDir, socket, lookup("CREW_CLOCK"), dispatch)
+	return fmt.Sprintf("overseer=%q super=%q member=%t roots=%q registry=%q state=%q config=%q status=%q tmux=%q clock=%q dispatch=%q",
+		lookup("CREW_OVERSEER"), lookup("CREW_SUPER"), member, roots, repos.RegistryPath(lookup), stateHome(lookup), configDir, statusDir, socket, lookup("CREW_CLOCK"), dispatch)
 }

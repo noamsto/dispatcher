@@ -1,0 +1,17 @@
+direction: right
+super: "super agent\n(CREW_SUPER=host,\n@crew_role super)"
+daemon: "fleet-stream daemon\n(spawnDaemon, Setsid)"
+status: "fleet.collectStatus\n(status.go)"
+gate: "gate: CREW_OVERSEER &&\nsender.Check(overseer:host)" {style.stroke: red}
+fed: "federate()\npull partner hosts"
+local: "local-only view" {style.fill: "#fde2e2"}
+prio: "fleet.prioSender\n(prio.go)"
+cache: "ScanVariant\n(no CREW_SUPER key)"
+super -> status: "crew fleet status"
+daemon -> status: "lane status read"
+super -> daemon: "--follow spawns"
+status -> gate
+gate -> fed: "overseer only"
+gate -> local: "CREW_SUPER: refused" {style.stroke: red}
+super -> prio: "passes as dispatcher;\nmarker unchecked"
+status -> cache
