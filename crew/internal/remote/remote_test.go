@@ -1066,3 +1066,47 @@ func TestBoundRows(t *testing.T) {
 		t.Error("a log torn before its last row was read as whole")
 	}
 }
+
+func TestDecodeMigrateMetaLane(t *testing.T) {
+	base := `"v":1,"branch":"feat/x","tip":"` + strings.Repeat("a", 40) + `","from_host":"laptop","mode":"coop","handoff":"h"`
+	sup := func(k, v string) string { return base + `,"lane":"headless","sup":{"` + k + `":"` + v + `"}` }
+	full := base + `,"lane":"headless","sup":{"engine":"claude","session_id":"` + testSession +
+		`","model":"claude-opus-4[1m]","effort":"xhigh","gate_hash":"` + strings.Repeat("0f", 32) + `"}`
+	for _, tc := range []struct{ name, meta, want string }{
+		{"lane only", base + `,"lane":"headless"`, ""},
+		{"empty lane", base + `,"lane":""`, ""},
+		{"lane and full sup", full, ""},
+		{"empty sup", base + `,"lane":"headless","sup":{}`, ""},
+		{"bad lane", base + `,"lane":"tui"`, "lane"},
+		{"sup without lane", base + `,"sup":{"engine":"pi"}`, "headless lane"},
+		{"unknown sup key", sup("extra", "x"), `"extra"`},
+		{"bad engine", sup("engine", "gpt"), "sup engine"},
+		{"bad session_id", sup("session_id", "nope"), "sup session_id"},
+		{"bad model", sup("model", "-x"), "sup model"},
+		{"model with space", sup("model", "a b"), "sup model"},
+		{"bad effort", sup("effort", "extreme"), "sup effort"},
+		{"short gate_hash", sup("gate_hash", "abc"), "sup gate_hash"},
+		{"upper gate_hash", sup("gate_hash", strings.Repeat("A", 64)), "sup gate_hash"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m, err := DecodeMigrateMeta([]byte("{"+tc.meta+"}"), false)
+			if tc.want != "" {
+				if err == nil || !strings.Contains(err.Error(), tc.want) {
+					t.Fatalf("err = %v, want it to contain %q", err, tc.want)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			out, err := json.Marshal(m)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var again MigrateMeta
+			if err := json.Unmarshal(out, &again); err != nil || !reflect.DeepEqual(m, again) {
+				t.Fatalf("round trip = %+v (%v), want %+v", again, err, m)
+			}
+		})
+	}
+}

@@ -719,3 +719,69 @@ func TestResumeLaunchErrorPauses(t *testing.T) {
 		t.Fatalf("resume row = %q", got)
 	}
 }
+
+// childTakeover opens a take-over from the engine child's process group, then
+// presents a non-descendant peer with a terminal, as a stranded token needs.
+func childTakeover(t *testing.T) *supHarness {
+	t.Helper()
+	h := startHarness(t, nil)
+	h.src.set(func(s *testSource) { s.pgid = testChildPID })
+	if rep := h.ok(t, Request{Verb: "pause", Takeover: true, Window: "%9"}); rep.State != stateTakeover {
+		t.Fatalf("child takeover = %+v", rep)
+	}
+	h.src.set(func(s *testSource) { s.pgid = testPeerPID; s.tty = true })
+	return h
+}
+
+func TestResumeTakeoverTTYWithoutToken(t *testing.T) {
+	h := childTakeover(t)
+	if rep := h.ok(t, Request{Verb: "resume"}); rep.State != stateRunning {
+		t.Fatalf("tty resume = %+v", rep)
+	}
+	var tagged int
+	for _, r := range h.rows(t, "peer") {
+		if r["takeover_tty_resume"] == true && r["verb"] == "resume" && r["peer_pid"] == float64(testPeerPID) && r["peer_tty"] == true {
+			tagged++
+		}
+	}
+	if tagged != 1 {
+		t.Fatalf("takeover_tty_resume rows = %d, want 1", tagged)
+	}
+}
+
+func TestResumeTakeoverTokenlessRefusals(t *testing.T) {
+	t.Run("descendant", func(t *testing.T) {
+		h := childTakeover(t)
+		h.src.set(func(s *testSource) { s.pgid = testChildPID })
+		h.refusedWith(t, Request{Verb: "resume"}, "peer refused")
+	})
+	t.Run("no tty", func(t *testing.T) {
+		h := childTakeover(t)
+		h.src.set(func(s *testSource) { s.tty = false })
+		h.refusedWith(t, Request{Verb: "resume"}, "takeover token mismatch")
+	})
+	t.Run("human opened", func(t *testing.T) {
+		h := startHarness(t, nil)
+		h.src.set(func(s *testSource) { s.pgid = testPeerPID; s.tty = true })
+		if rep := h.ok(t, Request{Verb: "pause", Takeover: true, Window: "%9"}); rep.State != stateTakeover {
+			t.Fatalf("human takeover = %+v", rep)
+		}
+		h.refusedWith(t, Request{Verb: "resume"}, "takeover token mismatch")
+	})
+	t.Run("session busy", func(t *testing.T) {
+		h := childTakeover(t)
+		release := holdLock(t, filepath.Join(h.dir, SessionLockFile))
+		defer release()
+		h.refusedWith(t, Request{Verb: "resume"}, "session busy")
+		if st := h.ok(t, Request{Verb: "status"}); st.State != stateTakeover {
+			t.Fatalf("state = %q", st.State)
+		}
+	})
+	t.Run("wrong token", func(t *testing.T) {
+		h := childTakeover(t)
+		h.refusedWith(t, Request{Verb: "resume", AfterTakeover: "0123456789abcdef"}, "takeover token mismatch")
+		if st := h.ok(t, Request{Verb: "status"}); st.State != stateTakeover {
+			t.Fatalf("state = %q", st.State)
+		}
+	})
+}

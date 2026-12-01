@@ -24,9 +24,9 @@ usage() {
 _resume_help() {
   cat <<'HELP'
 usage: dispatch resume [<target>] [--agent E] [--model M] [--effort E]
-                     [--mcp P] [--chrome] [--fresh] [--print] [--rearm-roles]
+                     [--mcp P] [--chrome] [--fresh] [--pane] [--print] [--rearm-roles]
                      [--exec] [--ignore-budget] [--ignore-map] [extra prompt...]
-       dispatch resume --takeover-line <branch> --session-id <uuid> [--model M] [--effort E]
+       dispatch resume --takeover-line <branch> --session-id <uuid>
 
 Relaunch the worker whose worktree you are standing in, continuing its own
 engine session, and re-run only the gates this command names.
@@ -43,6 +43,9 @@ engine session, and re-run only the gates this command names.
   --chrome            Relaunch the claude lead with Claude in Chrome (dispatcher-only;
                       never carried from an earlier run)
   --fresh             Start a new engine session instead of continuing the old one
+  --pane              Resume a headless worker on the pane lane: drain its supervisor,
+                      then launch the TUI under the session lock (claude or pi; a
+                      worker dispatched on the pane lane needs no flag)
   --print             Print the launch command instead of running it
   --rearm-roles       Re-arm the role panes of this worker's restored window and
                       launch nothing (no launch flag or extra prompt;
@@ -53,8 +56,9 @@ engine session, and re-run only the gates this command names.
   --ignore-map        Skip the tier-map model refusals (a human's model call)
   --takeover-line B   Write the launch script for a human-driven TUI on worker branch B and
                       print its path; launches nothing and touches no window or bus
-                      (claude or pi only; needs --session-id; refuses --exec, --print,
-                      --fresh, --chrome, --rearm-roles, --ignore-budget)
+                      (claude or pi only; needs --session-id; model and effort come from the bus;
+                      refuses --exec, --print, --fresh, --chrome, --rearm-roles,
+                      --ignore-budget, --agent, --model, --effort)
   --session-id UUID   The engine session --takeover-line continues
   [extra prompt...]   Words appended to the carried task body for this run
 
@@ -268,6 +272,7 @@ model_flag=""
 effort_flag=""
 mcp_flag_val=""
 chrome=""
+pane_flag=""
 takeover_line=""
 session_id=""
 extra=""
@@ -317,6 +322,10 @@ while [ $# -gt 0 ]; do
     ;;
   --fresh)
     fresh=1
+    shift
+    ;;
+  --pane)
+    pane_flag=1
     shift
     ;;
   --print)
@@ -370,8 +379,8 @@ done
 # --takeover-line is the supervisor's one-shot: it names the worker by branch,
 # carries the session it hands over, and combines with no other launch mode.
 if [ -n "$takeover_line" ]; then
-  if [ -n "$exec_inplace$do_print$rearm_roles$fresh$chrome$ignore_budget" ] || [ "${#positional[@]}" -gt 0 ]; then
-    echo "dispatch resume: --takeover-line does not combine with --exec, --print, --fresh, --chrome, --rearm-roles, --ignore-budget or extra words" >&2
+  if [ -n "$exec_inplace$do_print$rearm_roles$fresh$chrome$pane_flag$ignore_budget$agent_flag$model_flag$effort_flag" ] || [ "${#positional[@]}" -gt 0 ]; then
+    echo "dispatch resume: --takeover-line does not combine with --exec, --print, --fresh, --chrome, --pane, --rearm-roles, --ignore-budget, --agent, --model, --effort or extra words" >&2
     exit 1
   fi
   [[ $session_id =~ $_uuid_re ]] || {
@@ -437,7 +446,7 @@ if [ "${#positional[@]}" -gt 0 ]; then
 fi
 extra="${positional[*]}"
 
-if [ -n "$rearm_roles" ] && [ -n "$fresh$do_print$ignore_map$agent_flag$model_flag$effort_flag$mcp_flag_val$chrome$extra" ]; then
+if [ -n "$rearm_roles" ] && [ -n "$fresh$do_print$ignore_map$agent_flag$model_flag$effort_flag$mcp_flag_val$chrome$pane_flag$extra" ]; then
   usage
   exit 1
 fi
@@ -545,6 +554,17 @@ crew_id="$(_hdr crew_id)"
 # layout-1 crew, so they cannot select a layout-2 log.
 [ -z "${_anchor_lines[4]:-}" ] || [ "${_anchor_lines[4]}" = "$crew_id" ] || _anchor_mismatch "crew id" "$crew_id" "${_anchor_lines[4]}"
 crew_log="$(_crew_log "$crew_dir" "$crew_id")" || exit 1
+# The engine is the newest dispatch or resume row's; the header is worker-writable.
+if [ -n "$takeover_line" ]; then
+  agent="$(jq -nrR --arg b "$branch" '[inputs | fromjson? | objects | select((.kind == "dispatch" or .kind == "resume") and .branch == $b)] | (.[-1].engine // "" | strings)' "$crew_log" 2>/dev/null)" || agent=""
+  case "$agent" in
+  claude | pi) ;;
+  *)
+    echo "dispatch resume: --takeover-line: no dispatcher record of the engine for $branch" >&2
+    exit 1
+    ;;
+  esac
+fi
 # A layout-2 crew's panes resolve it through XDG_STATE_HOME, which a pane takes
 # from the tmux server's env, not this process's.
 state_home="$(_crew_state_home "$crew_log" "$crew_dir" "$crew_id")"
@@ -629,6 +649,84 @@ _require_safe crew_id "$crew_id" "$_id_re"
 # is worker-writable, so a sigil read from it is refused here like any odd value.
 [[ -n $model_flag && $model == @* ]] || _require_safe model "$model" "$_model_re"
 _require_safe effort "$effort" "$_effort_re"
+
+# Lane and engine come from crew-log rows; the header is worker-writable.
+# dispatched_lane is the newest dispatch row's. run_lane and run_engine are the
+# newest dispatch or resume row's, the last run's.
+lane=pane
+run_lane=pane
+dispatched_lane=pane
+run_engine=""
+if [ -z "$takeover_line$rearm_roles" ] && [ -e "$crew_log" ]; then
+  lanes="$(jq -nrR --arg b "$branch" 'def lane: if (.[-1].lane // "") == "headless" then "headless" else "pane" end; [inputs | fromjson? | objects | select((.kind == "dispatch" or .kind == "resume") and .branch == $b)] | ([.[] | select(.kind == "dispatch")] | lane), lane, (.[-1].engine // "" | strings)' "$crew_log" 2>/dev/null)" || {
+    echo "dispatch resume: could not read $crew_log — cannot tell this worker's lane" >&2
+    exit 1
+  }
+  { IFS= read -r dispatched_lane && IFS= read -r run_lane && IFS= read -r run_engine; } <<<"$lanes" || true
+  if [ "$dispatched_lane" = headless ] && [ -z "$agent_flag" ] && [ "$agent" != "$run_engine" ]; then
+    echo "dispatch resume: WORKER_TASK.md says engine $agent but the dispatcher's record says ${run_engine:-no engine} — refusing; pass --agent to change engines" >&2
+    exit 1
+  fi
+  if [ "$dispatched_lane" = headless ] && [ -z "$pane_flag" ]; then
+    case "$agent" in
+    claude | pi) lane=headless ;;
+    *) echo "dispatch resume: $agent has no headless lane — resuming on the pane lane" >&2 ;;
+    esac
+  fi
+fi
+# dispatch --headless refuses all three; a carried one cannot ride a headless resume.
+if [ "$lane" = headless ]; then
+  if [ -n "$chrome" ]; then
+    echo "dispatch resume: --chrome is not with a headless worker — pass --pane to resume it on the pane lane" >&2
+    exit 1
+  fi
+  if [ -n "$code_mode" ]; then
+    echo "dispatch resume: dropping --code-mode — the lead resumes headless" >&2
+    code_mode=""
+    code_mode_dropped="resumed headless"
+  fi
+  if [ -n "$advisor" ]; then
+    echo "dispatch resume: dropping --advisor ${advisor@Q} — the lead resumes headless" >&2
+    advisor=""
+  fi
+fi
+
+# _sup_read — set sup_state, sup_engine and sup_session_id from crew sup
+# session, which reads session.json's shape-checked fields.
+sup_state=""
+sup_engine=""
+sup_session_id=""
+_sup_read() {
+  local info fields
+  if ! info="$(crew sup session --crew "$crew_id" "worker:$branch")" ||
+    ! fields="$(jq -er '(.state // ""), (.engine // ""), (.session_id // "")' <<<"$info" 2>/dev/null)"; then
+    echo "dispatch resume: crew sup session failed for worker:$branch — refusing to resume it" >&2
+    exit 1
+  fi
+  { IFS= read -r sup_state && IFS= read -r sup_engine && IFS= read -r sup_session_id; } <<<"$fields" || true
+  [[ $sup_session_id =~ $_uuid_re ]] || sup_session_id=""
+}
+
+# --pane drops one headless worker back to the pane lane. A take-over TUI holds
+# the session and hands it back itself, and a stopping supervisor is already
+# leaving, so neither is drained here.
+if [ -n "$pane_flag" ]; then
+  if [ "$dispatched_lane" != headless ]; then
+    echo "dispatch resume: --pane is for a headless worker; $branch was dispatched on the pane lane — run dispatch resume without --pane" >&2
+    exit 1
+  fi
+  _sup_read
+  case "$sup_state" in
+  takeover)
+    echo "dispatch resume --pane: takeover open on worker:$branch — close the take-over window first (it hands back), then retry" >&2
+    exit 1
+    ;;
+  stopping)
+    echo "dispatch resume --pane: supervisor stopping — retry once it has exited" >&2
+    exit 1
+    ;;
+  esac
+fi
 
 _resolve_dir PROTOCOL_DIR DISPATCHER_PROTOCOL_DIR "@protocolDir@" "dispatch resume"
 
@@ -758,13 +856,14 @@ _takeover_pi_bin() {
   printf '%s\n' "$found"
 }
 
-# _l9_engine_line <with_ids 0|1> <cont> <sid_flag> <prompt> [<pi_bin>] — set
+# _l9_engine_line <with_ids 0|1> <cont> <sid_flag> <prompt> [<pi_bin>] [<sup>] — set
 # launch_cmd for the claude or pi lead. with_ids=0 is a human's TUI: no worker or
 # crew id in the env, so nothing in it reads as a worker, and no advisor.
 # <sid_flag> is a ready ` --session-id <id>` or empty; an empty <prompt> adds no
-# positional.
+# positional. A <sup> prefix (`crew sup run … -- `) goes right before the engine
+# binary, and a claude lead under it gets the headless deny args.
 _l9_engine_line() {
-  local with_ids="$1" cont="$2" sid_flag="$3" prompt="$4" pi_bin="${5:-pi}" ids="" prompt_arg="" advisor_arg=""
+  local with_ids="$1" cont="$2" sid_flag="$3" prompt="$4" pi_bin="${5:-pi}" sup="${6:-}" ids="" prompt_arg="" advisor_arg="" headless_args=""
   if [ "$with_ids" = 1 ]; then
     ids="CREW_WORKER_ID=$q_worker_id CREW_ID=$q_crew_id "
   fi
@@ -772,16 +871,17 @@ _l9_engine_line() {
     prompt_arg=" '$prompt'"
   fi
   if [ "$agent" = pi ]; then
-    launch_cmd="GIT_EDITOR=true GIT_SEQUENCE_EDITOR=: $(worker_browser_env "$branch" "$wt_path" "$agent_browser_worker_config")${tmux_env}${ids}PI_CODING_AGENT_DIR=$quoted_pi_dir $(_pi_subagent_lane_env "$model")$pi_bin $cont --name $q_agent_name --model $q_model --thinking $q_effort$sid_flag --append-system-prompt $PROTOCOL_DIR/WORKER_PROTOCOL.pi.md --no-approve -e $q_pi_ext$(pi_skill_args "$wt_path")$mcp_args$prompt_arg"
+    launch_cmd="GIT_EDITOR=true GIT_SEQUENCE_EDITOR=: $(worker_browser_env "$branch" "$wt_path" "$agent_browser_worker_config")${tmux_env}${ids}PI_CODING_AGENT_DIR=$quoted_pi_dir $(_pi_subagent_lane_env "$model")$sup$pi_bin $cont --name $q_agent_name --model $q_model --thinking $q_effort$sid_flag --append-system-prompt $PROTOCOL_DIR/WORKER_PROTOCOL.pi.md --no-approve -e $q_pi_ext$(pi_skill_args "$wt_path")$mcp_args$prompt_arg"
     return 0
   fi
   if [ "$with_ids" = 1 ] && [ -n "$advisor" ]; then
     printf -v advisor_arg ' --advisor %q' "$advisor"
   fi
+  [ -z "$sup" ] || headless_claude_args headless_args "$wt_path"
   # Re-passing --append-system-prompt-file matters on a continue: it forces
   # --system-prompt-snapshot off, so the worker protocol is applied fresh rather
   # than replayed from the conversation's recorded prompt.
-  launch_cmd="GIT_EDITOR=true GIT_SEQUENCE_EDITOR=: $(worker_browser_env "$branch" "$wt_path" "$agent_browser_worker_config")${tmux_env}${ids}$(claude_lean_env)$(claude_subagent_effort_env "$effort")claude $cont --name $q_agent_name --model $q_model --effort $q_effort$advisor_arg$sid_flag $mcp_arg$mcp_args $xreview_mcp --settings $(claude_worker_plugin_settings "$settings" "$chrome" "$code_mode")$(launch_dir_args claude "$branch") --append-system-prompt-file $PROTOCOL_DIR/WORKER_PROTOCOL.claude.md --permission-mode auto$(claude_chrome_flag "$chrome")$prompt_arg"
+  launch_cmd="GIT_EDITOR=true GIT_SEQUENCE_EDITOR=: $(worker_browser_env "$branch" "$wt_path" "$agent_browser_worker_config")${tmux_env}${ids}$(claude_lean_env)$(claude_subagent_effort_env "$effort")${sup}claude $cont --name $q_agent_name --model $q_model --effort $q_effort$advisor_arg$sid_flag $mcp_arg$mcp_args $xreview_mcp --settings $(claude_worker_plugin_settings "$settings" "$chrome" "$code_mode")$(launch_dir_args claude "$branch")$headless_args --append-system-prompt-file $PROTOCOL_DIR/WORKER_PROTOCOL.claude.md --permission-mode auto$(claude_chrome_flag "$chrome")$prompt_arg"
 }
 
 # --takeover-line: the supervisor hands a headless lead's session to a human's
@@ -789,17 +889,24 @@ _l9_engine_line() {
 # task-doc rewrite, lead record or protocol-dirs record. Only the launch script
 # is written, and its path printed.
 if [ -n "$takeover_line" ]; then
-  case "$agent" in
-  claude | pi) ;;
-  *)
-    echo "dispatch resume: --takeover-line supports claude and pi workers; $branch runs $agent" >&2
-    exit 1
-    ;;
-  esac
   # Headless refuses all three at dispatch, so none can be carried here.
   code_mode=""
   advisor=""
   chrome=""
+  # A resume row copies the worker-writable header unless a flag set the value,
+  # so only dispatch rows and flag-sourced resume rows of this engine count.
+  model="" effort=""
+  { IFS= read -r model && IFS= read -r effort; } < <(jq -nrR --arg b "$branch" --arg e "$agent" '[inputs | fromjson? | objects | select((.kind == "dispatch" or .kind == "resume") and .branch == $b and .engine == $e)] | (([.[] | select(.kind == "dispatch" or .model_source == "flag")] | (.[-1].model // "")), ([.[] | select((.effort // "") != "" and (.kind == "dispatch" or .effort_source == "flag"))] | (.[-1].effort // "")))' "$crew_log" 2>/dev/null) || true
+  if [ -z "$model" ] || [ -z "$effort" ]; then
+    echo "dispatch resume: --takeover-line: no dispatcher record of the model and effort for $branch" >&2
+    exit 1
+  fi
+  _own_session_transcript "$agent" "$wt_path" "$session_id" >/dev/null || {
+    echo "dispatch resume: --takeover-line: session $session_id has no transcript in this worktree's $agent sessions" >&2
+    exit 1
+  }
+  _require_safe model "$model" "$_model_re"
+  _require_safe effort "$effort" "$_effort_re"
   printf -v q_agent_name '%q' "$agent_name"
   printf -v q_model '%q' "$model"
   printf -v q_effort '%q' "$effort"
@@ -971,58 +1078,58 @@ PANES
 rj="$crew_dir/artifacts/$branch/roles.json"
 # Role panes _rearm_role_panes handled (watched or already watched).
 rearmed=0
-win=""
-pane=""
-pane_cmd=""
-pane_pid=""
-pane_sup=""
-win_own=""
-reused=""
-# --exec: the caller's own pane among the candidates, and an engine in another.
-exec_win=""
-exec_cmd=""
-exec_pid=""
-exec_sup=""
-exec_own=""
-exec_rival=""
-# A restored grid window also has role panes at the worktree: never launch the
-# lead into one, and prefer this worker's own window (stamped for the branch,
-# or restored with its codename) over a human shell at the same path elsewhere.
-# \x1f, not tab: tab is IFS whitespace, so an empty field would collapse and
-# shift the rest.
-while IFS=$'\x1f' read -r cand_win cand_pane cand_path cand_cmd cand_name cand_role cand_branch cand_pid cand_sup; do
-  [ -n "$cand_win" ] || continue
-  [ "$cand_path" = "$wt_path" ] || continue
-  [ -z "$cand_role" ] || [ "$cand_role" = lead ] || continue
-  cand_own=""
-  if [ "$cand_branch" = "$branch" ] || { [ -z "$cand_branch" ] && [ "$cand_name" = "$agent_name" ]; }; then
-    cand_own=1
-  fi
-  if [ -n "$exec_inplace" ]; then
-    if [ "$cand_pane" = "$TMUX_PANE" ]; then
-      exec_win="$cand_win"
-      exec_cmd="$cand_cmd"
-      exec_pid="$cand_pid"
-      exec_sup="$cand_sup"
-      exec_own="$cand_own"
-    elif crew engine-cmd "$cand_cmd" "$cand_pid" "$cand_sup" 2>/dev/null; then
-      exec_rival="$cand_pane"
+
+# _place_lead [read_sup] — set the pane to launch into (win, pane, pane_cmd,
+# pane_pid, pane_sup, win_own, reused) and, for --exec, the caller's own pane
+# (exec_*) and another pane running an engine (exec_rival). read_sup=0 ignores
+# @crew_sup stamps, so a live supervisor --pane is about to drain is no rival.
+_place_lead() {
+  local read_sup="${1:-1}" cand_win cand_pane cand_path cand_cmd cand_name cand_role cand_branch cand_pid cand_sup cand_own rival_sup
+  win="" pane="" pane_cmd="" pane_pid="" pane_sup="" win_own="" reused=""
+  exec_win="" exec_cmd="" exec_pid="" exec_sup="" exec_own="" exec_rival=""
+  # A restored grid window also has role panes at the worktree: never launch the
+  # lead into one, and prefer this worker's own window (stamped for the branch,
+  # or restored with its codename) over a human shell at the same path elsewhere.
+  # \x1f, not tab: tab is IFS whitespace, so an empty field would collapse and
+  # shift the rest.
+  while IFS=$'\x1f' read -r cand_win cand_pane cand_path cand_cmd cand_name cand_role cand_branch cand_pid cand_sup; do
+    [ -n "$cand_win" ] || continue
+    [ "$cand_path" = "$wt_path" ] || continue
+    [ -z "$cand_role" ] || [ "$cand_role" = lead ] || continue
+    cand_own=""
+    if [ "$cand_branch" = "$branch" ] || { [ -z "$cand_branch" ] && [ "$cand_name" = "$agent_name" ]; }; then
+      cand_own=1
     fi
-  fi
-  if [ -z "$reused" ] || { [ -n "$cand_own" ] && [ -z "$win_own" ]; }; then
-    win="$cand_win"
-    pane="$cand_pane"
-    pane_cmd="$cand_cmd"
-    pane_pid="$cand_pid"
-    pane_sup="$cand_sup"
-    win_own="$cand_own"
-    reused=1
-  fi
-done <<PANES
+    if [ -n "$exec_inplace" ]; then
+      rival_sup="$cand_sup"
+      [ "$read_sup" = 1 ] || rival_sup=""
+      if [ "$cand_pane" = "$TMUX_PANE" ]; then
+        exec_win="$cand_win"
+        exec_cmd="$cand_cmd"
+        exec_pid="$cand_pid"
+        exec_sup="$cand_sup"
+        exec_own="$cand_own"
+      elif crew engine-cmd "$cand_cmd" "$cand_pid" "$rival_sup" 2>/dev/null; then
+        exec_rival="$cand_pane"
+      fi
+    fi
+    if [ -z "$reused" ] || { [ -n "$cand_own" ] && [ -z "$win_own" ]; }; then
+      win="$cand_win"
+      pane="$cand_pane"
+      pane_cmd="$cand_cmd"
+      pane_pid="$cand_pid"
+      pane_sup="$cand_sup"
+      win_own="$cand_own"
+      reused=1
+    fi
+  done <<PANES
 $(tmux list-panes -a -F '#{window_id}'$'\x1f''#{pane_id}'$'\x1f''#{pane_current_path}'$'\x1f''#{pane_current_command}'$'\x1f''#{@crew_name}'$'\x1f''#{@crew_role}'$'\x1f''#{@crew_branch}'$'\x1f''#{pane_pid}'$'\x1f''#{@crew_sup}' 2>/dev/null || true)
 PANES
+}
 
-if [ -n "$exec_inplace" ]; then
+# _exec_refusals — --exec runs only in the worker's own lead pane, and never
+# beside another pane already running an engine.
+_exec_refusals() {
   if [ -z "$exec_win" ]; then
     # Not resume's pane to keep open.
     [ -z "$exec_root" ] || tmux set-option -p -t "$TMUX_PANE" remain-on-exit off 2>/dev/null || true
@@ -1033,6 +1140,56 @@ if [ -n "$exec_inplace" ]; then
     echo "dispatch resume: $wt_path's pane ($exec_rival) is already running an engine — a worker session is alive there; --exec starts no second lead" >&2
     exit 1
   fi
+}
+
+_refuse_bad_protocol_dirs() {
+  local bad
+  if bad="$(_protocol_dirs_record_bad)"; then
+    echo "dispatch resume: $bad is a symlink or the wrong type — refusing to write the protocol-dirs record" >&2
+    exit 1
+  fi
+}
+
+# The EXIT trap once --pane has drained a supervisor, cleared at the launch.
+_drained_unlaunched() {
+  [ "$1" -eq 0 ] || echo "dispatch resume --pane: the supervisor was drained but nothing was relaunched — rerun: dispatch resume $branch --pane" >&2
+}
+
+# --pane, once the gates pass: drain a live supervisor and create the sup dir
+# and session.lock a dead supervisor never made (the launch wrapper locks it).
+# Runs before placement, which must see the drained supervisor's pane as free;
+# the refusals that need no drain run first.
+sup_dir=""
+if [ -n "$pane_flag" ] && [ -z "$do_print" ]; then
+  command -v flock >/dev/null 2>&1 || {
+    echo "dispatch resume --pane: flock is not on PATH — the pane launch takes the session lock with it" >&2
+    exit 1
+  }
+  _refuse_bad_protocol_dirs
+  if [ -n "$exec_inplace" ]; then
+    _place_lead 0
+    _exec_refusals
+  fi
+  case "$sup_state" in
+  running | paused)
+    crew sup stop --crew "$crew_id" --drain "worker:$branch" || {
+      echo "dispatch resume --pane: crew sup stop --drain failed for worker:$branch — launching nothing" >&2
+      exit 1
+    }
+    trap '_drained_unlaunched $?' EXIT
+    ;;
+  esac
+  sup_probe="$(crew sup session --crew "$crew_id" --probe --ensure "worker:$branch")" || exit 1
+  sup_dir="$(jq -r '.dir // ""' <<<"$sup_probe" 2>/dev/null)" || sup_dir=""
+  [[ $sup_dir == /* ]] || {
+    echo "dispatch resume --pane: crew sup session named no sup dir for worker:$branch" >&2
+    exit 1
+  }
+fi
+
+_place_lead
+if [ -n "$exec_inplace" ]; then
+  _exec_refusals
   win="$exec_win"
   pane="$TMUX_PANE"
   pane_cmd="$exec_cmd"
@@ -1075,6 +1232,13 @@ if [ -n "$reused" ] && crew engine-cmd "$pane_cmd" "$pane_pid" "$pane_sup" 2>/de
   echo "dispatch resume: $wt_path's pane ($pane) is running $pane_cmd — a worker session is already alive there. Attach to it instead of resuming (tmux select-window -t $win), or wait for it to exit/finish first." >&2
   [ -z "$win_own" ] || echo "dispatch resume: if only the role panes of this restored window need their watchers, run: dispatch resume --rearm-roles" >&2
   exit 1
+fi
+
+# The probe refuses while a supervisor or take-over TUI holds the session; it
+# runs before --print and before anything below writes.
+if [ "$lane" = headless ]; then
+  _sup_read
+  crew sup session --crew "$crew_id" --probe "worker:$branch" >/dev/null || exit 1
 fi
 
 # Which engine session is the lead's own. Role panes share this worktree, so
@@ -1126,6 +1290,15 @@ elif [ -f "$lead_rec" ]; then
     cursor) [ "$rec_id" = - ] && rec_state=ok ;;
     esac
   fi
+fi
+# session.json is worker-written: its id wins only on the lead record's engine,
+# with no pane-lane run after the supervisor's, and with a transcript in this
+# worktree's own bucket.
+rec_id_recorded="$rec_id"
+if [ "$rec_state" = ok ] && [ "$rec_engine" = "$agent" ] &&
+  [ "$sup_engine" = "$agent" ] && [ -n "$sup_session_id" ] && [ "$run_lane" = headless ] &&
+  _own_session_transcript "$agent" "$wt_path" "$sup_session_id" >/dev/null; then
+  rec_id="$sup_session_id"
 fi
 
 if [ -n "$fresh" ]; then
@@ -1181,6 +1354,8 @@ elif [ -n "$has_roles" ]; then
   fresh_why="the lead shares this worktree with role panes and has no recorded session"
 elif [ "$agent" = codex ]; then
   fresh_why="codex has no session id recorded for this lead, and its --last is the latest session globally, not this worktree's"
+elif [ "$lane" = headless ]; then
+  fresh_why="a headless lead resumes only a recorded session id, and this lead has none"
 else
   # A pre-records solo worker, or a cursor solo lead (`cursor -`): both engines'
   # --continue resolves inside this worktree's own session bucket.
@@ -1201,6 +1376,8 @@ if [ -n "$fresh" ]; then
     ;;
   *) lead_record=- ;;
   esac
+elif [ "$rec_id" != "$rec_id_recorded" ]; then
+  lead_record="$rec_id"
 fi
 
 # --print is a dry run: report the placement the lookup above already found
@@ -1208,20 +1385,17 @@ fi
 # create path there is no window or pane id yet, so those report as "-" and
 # placement: create carries the meaning.
 if [ -n "$do_print" ]; then
-  printf 'branch: %s\nworktree: %s\nengine: %s\nmodel: %s\neffort: %s\nmcp: %s\ntier: %s\ncrew_id: %s\nagent_name: %s\nprev_worker_id: %s\ncontinue: %s\nlead_session: %s\nwindow: %s\npane: %s\nplacement: %s\n' \
+  printf 'branch: %s\nworktree: %s\nengine: %s\nmodel: %s\neffort: %s\nmcp: %s\ntier: %s\ncrew_id: %s\nagent_name: %s\nprev_worker_id: %s\ncontinue: %s\nlead_session: %s\nwindow: %s\npane: %s\nplacement: %s\nlane: %s\n' \
     "$branch" "$wt_path" "$agent" "$model" "$effort" "$mcp_profile" \
     "$tier" "$crew_id" "$agent_name" "$prev_worker_id" \
     "$([ -n "$fresh" ] && echo false || echo true)" "$lead_session" \
-    "${win:--}" "${pane:--}" "$([ -n "$reused" ] && echo reuse || echo create)"
+    "${win:--}" "${pane:--}" "$([ -n "$reused" ] && echo reuse || echo create)" "$lane"
   exit 0
 fi
 
 # Rewrite the protocol-dirs record before anything opens a window, so the lead
 # and a lazy --spawn-role launch against the same dirs (#496).
-if bad="$(_protocol_dirs_record_bad)"; then
-  echo "dispatch resume: $bad is a symlink or the wrong type — refusing to write the protocol-dirs record" >&2
-  exit 1
-fi
+_refuse_bad_protocol_dirs
 _record_protocol_dirs "$wt_path"
 
 if [ "$agent" = pi ]; then
@@ -1433,8 +1607,12 @@ line=$(jq -nc --arg crew "$crew_id" --arg branch "$branch" \
   --argjson chrome "$([ -n "$chrome" ] && echo true || echo false)" \
   --argjson code_mode "$([ -n "$code_mode" ] && echo true || echo false)" \
   --arg advisor "$advisor" \
+  --arg lane "$lane" --arg effort "$effort" \
+  --arg model_source "$([ -n "$model_flag$escalated_from_event" ] && echo flag || echo header)" \
+  --arg effort_source "$([ -n "$effort_flag" ] && echo flag || echo header)" \
   '{ts:(now*1000|floor), crew_id:$crew, kind:"resume", branch:$branch, repo:$repo,
      worker_id:$worker, prev_worker_id:$prev, engine:$engine, model:$model,
+     model_source:$model_source, effort:$effort, effort_source:$effort_source, lane:$lane,
      session:$session, continued:$continued, window_id:$window_id,
      engine_session:(if $engine_session == "" then null else $engine_session end)}
    + if $escalated_from != "" then {escalated_from:$escalated_from} else {} end
@@ -1546,22 +1724,42 @@ printf -v q_effort '%q' "$effort"
 
 tmux_env="$(worker_tmux_env "$wt_path")" || exit 1
 
+lead_prompt="Read WORKER_TASK.md and continue it.${push_mandate}${plan_note}${reorient}${grid_note}${protocol_note}"
+[ "$agent" != pi ] || lead_prompt="Read WORKER_TASK.md and continue it.${push_mandate}${plan_note}${reorient}${process_authority}${grid_note}${protocol_note}"
+
 if [ "$agent" = codex ]; then
   cont="$lead_cont"
   launch_cmd="GIT_EDITOR=true GIT_SEQUENCE_EDITOR=: $(worker_browser_env "$branch" "$wt_path" "$agent_browser_worker_config")${tmux_env}CREW_WORKER_ID=$q_worker_id CREW_ID=$q_crew_id codex $cont --profile worker -m $q_model -c model_reasoning_effort=$q_effort -c service_tier=default -c agents.enabled=true -c agents.max_concurrent_threads_per_session=3 -c agents.default_subagent_reasoning_effort=$codex_subagent_effort$mcp_args --dangerously-bypass-approvals-and-sandbox 'Read $PROTOCOL_DIR/WORKER_PROTOCOL.md and WORKER_TASK.md.${push_mandate}${plan_note}${reorient}${process_authority}${grid_note}${protocol_note}'"
 elif [ "$agent" = cursor ]; then
   cont="$lead_cont"
   launch_cmd="GIT_EDITOR=true GIT_SEQUENCE_EDITOR=: $(worker_browser_env "$branch" "$wt_path" "$agent_browser_worker_config")${tmux_env}CREW_WORKER_ID=$q_worker_id CREW_ID=$q_crew_id CURSOR_CLI_INDEXED_GREP=0 cursor-agent $cont --force --trust --approve-mcps --disable-indexing --disable-codebase-ref --model $q_model 'Read $PROTOCOL_DIR/WORKER_PROTOCOL.md and WORKER_TASK.md.${push_mandate}${plan_note}${reorient}${process_authority}${grid_note}${protocol_note}'"
+elif [ "$lane" = headless ]; then
+  # crew sup run owns the session id and sends the prompt as the first user
+  # message, so the engine argv after its `--` carries neither.
+  sup_resume=""
+  if [ -z "$fresh" ]; then
+    lead_sid="$lead_session"
+    sup_resume=resume
+  fi
+  _sup_prefix sup_prefix "$agent" "$lead_prompt" "$sup_resume"
+  # shellcheck disable=SC2154 # sup_prefix is set by _sup_prefix's nameref
+  _l9_engine_line 1 "" "" "" "" "$sup_prefix"
 elif [ "$agent" = pi ]; then
   pi_sid=""
   [ -z "$lead_sid" ] || pi_sid=" --session-id $lead_sid"
-  _l9_engine_line 1 "$lead_cont" "$pi_sid" "Read WORKER_TASK.md and continue it.${push_mandate}${plan_note}${reorient}${process_authority}${grid_note}${protocol_note}"
+  _l9_engine_line 1 "$lead_cont" "$pi_sid" "$lead_prompt"
 else
   claude_sid=""
   [ -z "$lead_sid" ] || claude_sid=" --session-id $lead_sid"
-  _l9_engine_line 1 "$lead_cont" "$claude_sid" "Read WORKER_TASK.md and continue it.${push_mandate}${plan_note}${reorient}${grid_note}${protocol_note}"
+  _l9_engine_line 1 "$lead_cont" "$claude_sid" "$lead_prompt"
 fi
-write_launch_script launch_line "$launch_cmd"
+if [ -n "$pane_flag" ]; then
+  # The pane-lane engine writes the session a headless supervisor would; the
+  # wrapper holds session.lock for the engine's life without passing it on.
+  write_locked_launch_script launch_line "$launch_cmd" "$sup_dir/session.lock" || exit 1
+else
+  write_launch_script launch_line "$launch_cmd"
+fi
 # dispatch's localModels slot count reads this off the lead pane.
 tmux set-option -p -t "$pane" @crew_model "$model" 2>/dev/null || true
 # tmux-remux restores the lead by running the pinned `dispatch resume --exec`.
@@ -1578,6 +1776,9 @@ if [ -n "$model_flag" ] && [ -z "${escalated_from:-}" ]; then
 fi
 [ -z "$effort_flag" ] || remux_argv+=(--effort "$effort")
 [ -z "$mcp_flag_val" ] || remux_argv+=(--mcp "$mcp_flag_val")
+# The restore re-runs this run's lane: a plain stamp re-derives it from the
+# dispatch row, so only a --pane run needs its flag here.
+[ -z "$pane_flag" ] || remux_argv+=(--pane)
 if [ "$wire_side" = remote ]; then
   remux_pin_clear "$pane"
 elif remux_command remux_cmd "$wt_path" "$crew_id" "${remux_argv[@]}"; then
@@ -1602,6 +1803,7 @@ _post_launch() {
   # another worker's stamped pane.
   local -a stall_flags=()
   [ -n "$ignore_budget" ] && stall_flags+=(--no-budget)
+  [ "$lane" != headless ] || stall_flags+=(--sup)
   (CREW_ID="$crew_id" nohup crew stall-watch "$worker_id" --pane "$pane" --engine "$agent" "${stall_flags[@]}" >/dev/null 2>&1 &)
   # shellcheck disable=SC2154 # set by write_launch_script's nameref (_launch)
   [ -z "$code_mode" ] || spawn_code_mode_watch "$worker_id" "$crew_id" "$pane" "$launch_line"
@@ -1630,8 +1832,10 @@ if [ -n "$exec_inplace" ]; then
   # The pane shell's PATH, as a typed launch would run under: exec-only from the
   # restore shell down, so the engine leads the pane and #{pane_current_command}
   # names it for the engine-already-running guards.
+  trap - EXIT
   eval "exec env PATH=$(printf %q "$(engine_path)") $launch_line"
 fi
 
+trap - EXIT
 tmux send-keys -t "$pane" "$launch_line" Enter
 _post_launch

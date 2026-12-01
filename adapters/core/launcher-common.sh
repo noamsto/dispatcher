@@ -393,6 +393,32 @@ _record_lead_session() {
   )
 }
 
+# _own_session_transcript <engine> <worktree> <uuid> — print the claude or pi
+# transcript of session <uuid> in <worktree>'s own session bucket, or fail. A
+# worker-written id (session.json) is checked here; an all-projects glob would
+# accept another worktree's session.
+_own_session_transcript() {
+  local f agent_dir
+  case "$1" in
+  claude)
+    f="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects/${2//[^A-Za-z0-9]/-}/$3.jsonl"
+    ;;
+  pi)
+    agent_dir="$(crew pi-agent-dir 2>/dev/null)" || return 1
+    [[ $agent_dir == /* ]] || return 1
+    # pi's bucket: the cwd with separators and colons as dashes, wrapped in --.
+    for f in "$agent_dir/sessions/--$(printf '%s' "${2#/}" | tr '/\\:' '---')--"/*_"$3".jsonl; do
+      [ -f "$f" ] && [ ! -L "$f" ] && break
+    done
+    ;;
+  *) return 1 ;;
+  esac
+  if [ ! -f "$f" ] || [ -L "$f" ]; then
+    return 1
+  fi
+  printf '%s\n' "$f"
+}
+
 # ssh Host aliases are written github.com-<name>. Anything else (a lookalike
 # host, an extra @, a slash) is not GitHub.
 _github_ssh_host() {
@@ -942,6 +968,24 @@ _launch_dir_ready() {
   chmod 700 "$_dir"
 }
 
+# _launch_env_prefix <var> — the `-u DISPATCHER_*_DIR` and `NAME=value` words a
+# launch script puts after `env`, pinning the launching process's resolved dirs.
+_launch_env_prefix() {
+  local -n _ep="$1"
+  local _dirs="" _unset="" _n _v
+  for _n in PROTOCOL SKILLS REVIEWERS CRITICS PI; do
+    _v="${_n}_DIR"
+    _v="${!_v:-}"
+    if [[ $_v == /* ]]; then
+      printf -v _dirs '%sDISPATCHER_%s_DIR=%q ' "$_dirs" "$_n" "$_v"
+    else
+      printf -v _unset '%s-u DISPATCHER_%s_DIR ' "$_unset" "$_n"
+    fi
+  done
+  printf -v _dirs '%sDISPATCH_GRANT_ROOTS=%q ' "$_dirs" "${DISPATCH_GRANT_ROOTS:-:}"
+  _ep="$_unset$_dirs"
+}
+
 # write_launch_script <var> <cmdline> [exit] — write <cmdline> into a fresh 0700
 # script under $crew_dir/launch and set <var> to the short line that runs it. A
 # new pane's shell is often not reading yet when send-keys types into it, and
@@ -985,19 +1029,10 @@ write_launch_script() {
     # shellcheck disable=SC2016 # the literal "$0" is the generated script's own, expanded when IT runs, not now
     printf '#!/usr/bin/env bash\nrm -f -- "$0"\nexec env -u DISPATCHER_PROTOCOL_DIR -u DISPATCHER_SKILLS_DIR -u DISPATCHER_REVIEWERS_DIR -u DISPATCHER_CRITICS_DIR -u DISPATCHER_PI_DIR %s\n' "$2" >"$_file"
   else
-    local _dirs="" _unset="" _n _v
-    for _n in PROTOCOL SKILLS REVIEWERS CRITICS PI; do
-      _v="${_n}_DIR"
-      _v="${!_v:-}"
-      if [[ $_v == /* ]]; then
-        printf -v _dirs '%sDISPATCHER_%s_DIR=%q ' "$_dirs" "$_n" "$_v"
-      else
-        printf -v _unset '%s-u DISPATCHER_%s_DIR ' "$_unset" "$_n"
-      fi
-    done
-    printf -v _dirs '%sDISPATCH_GRANT_ROOTS=%q ' "$_dirs" "${DISPATCH_GRANT_ROOTS:-:}"
+    local _envw
+    _launch_env_prefix _envw
     _file="$(mktemp "$_dir/launch.XXXXXX")"
-    printf '#!/usr/bin/env bash\nexec env %s%s%s\n' "$_unset" "$_dirs" "$2" >"$_file"
+    printf '#!/usr/bin/env bash\nexec env %s%s\n' "$_envw" "$2" >"$_file"
   fi
   chmod 700 "$_file"
   shell_quote _quoted "$_file"
@@ -1016,6 +1051,76 @@ write_launch_prompt() {
   _file="$(umask 077 && mktemp "$_dir/prompt.XXXXXX")"
   printf '%s' "$2" >"$_file"
   _prompt_file="$_file"
+}
+
+# _sup_ro_roots <var> — the ` --ro-root <dir>` flags crew sup run takes: the
+# protocol, skills, reviewers and critics dirs launch_dir_args would grant.
+_sup_ro_roots() {
+  local -n _ro_out="$1"
+  local _d _q
+  _ro_out=""
+  for _d in "$PROTOCOL_DIR" "$SKILLS_DIR" "$REVIEWERS_DIR" "$CRITICS_DIR"; do
+    [[ $_d == /* ]] && [ -d "$_d" ] || continue
+    shell_quote _q "$_d"
+    _ro_out+=" --ro-root $_q"
+  done
+}
+
+# _sup_prefix <var> <engine> <prompt> [resume] — the `crew sup run … -- ` words
+# the engine argv follows, with <prompt> in a 0600 file the supervisor sends as
+# the lead's first user message. A fourth argument `resume` adds --resume.
+_sup_prefix() {
+  local -n _sp="$1"
+  local _pf _roots _qc _qw _qwt _qs _qf _qb _res=""
+  [ "${4:-}" = resume ] && _res=" --resume"
+  write_launch_prompt _pf "$3"
+  _sup_ro_roots _roots
+  shell_quote _qc "$crew_id"
+  shell_quote _qw "$worker_id"
+  shell_quote _qwt "$wt_path"
+  shell_quote _qs "$lead_sid"
+  shell_quote _qf "$_pf"
+  shell_quote _qb "$branch"
+  _sp="crew sup run --crew $_qc --worker $_qw --engine $2 --work $_qwt --session $_qs$_res --prompt-file $_qf --policy tool --branch $_qb$_roots -- "
+}
+
+# headless_claude_args <var> <wt_path> — the words a headless claude lead adds:
+# user-only settings plus deny rules for settings and MCP config in the worktree.
+headless_claude_args() {
+  local -n _hc="$1"
+  local _rule
+  _hc=" --setting-sources user --disallowedTools"
+  for _rule in "Edit(/$2/.claude/**)" "Write(/$2/.claude/**)" "Edit(/$2/.mcp.json)" "Write(/$2/.mcp.json)"; do
+    printf -v _hc '%s %q' "$_hc" "$_rule"
+  done
+}
+
+# write_locked_launch_script <var> <cmd> <lockfile> — like write_launch_script,
+# but the script first takes <lockfile> (exit 75 when held or not a plain file).
+# The engine is exec'd so it stays the pane's process-group leader, which
+# #{pane_current_command} reads. fd 9 is closed before the exec, so only the
+# forked holder, not the engine's children, keeps the lock; it exits within ~1 s
+# of the engine. It ignores HUP, INT and TERM: reap's leftover sweep TERMs the
+# worktree's processes right after kill-window, while the engine may still be
+# shutting down.
+write_locked_launch_script() {
+  local -n _locked="$1"
+  local _dir="$crew_dir/launch" _file _quoted _flock _ql _qf _envl
+  if ! _flock="$(command -v flock)"; then
+    echo "write_locked_launch_script: flock is not on PATH" >&2
+    return 1
+  fi
+  _launch_dir_ready
+  find "$_dir" -type f -name 'launch.*' -mtime +7 -delete 2>/dev/null || true
+  _launch_env_prefix _envl
+  printf -v _ql '%q' "$3"
+  printf -v _qf '%q' "$_flock"
+  _file="$(mktemp "$_dir/launch.XXXXXX")"
+  # shellcheck disable=SC2016 # the $l and $p are the generated script's own, expanded when IT runs, not now
+  printf '#!/usr/bin/env bash\nl=%s\nif [ -L "$l" ] || [ ! -f "$l" ] || ! { exec 9<>"$l" && %s -n -E 75 9; }; then\n  echo "dispatch resume --pane: session busy: $l is held (or not a plain file)" >&2\n  exit 75\nfi\np=$$\n( exec </dev/null >/dev/null 2>&1; trap %s HUP INT TERM; while kill -0 "$p" 2>/dev/null; do sleep 1; done ) &\nexec 9>&-\nexec env %s%s\n' "$_ql" "$_qf" "''" "$_envl" "$2" >"$_file"
+  chmod 700 "$_file"
+  shell_quote _quoted "$_file"
+  _locked="bash $_quoted"
 }
 
 # _artifacts_dir_bad <branch> — succeed, printing the first offender, when a

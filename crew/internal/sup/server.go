@@ -150,6 +150,7 @@ type server struct {
 	sessLock   *lock.Lock
 	state      string
 	token      string
+	childTake  bool // the open take-over was opened by the engine child, whose token was stranded
 	planned    bool // the current child is being stopped on purpose
 	launching  bool // a child may be running whose pid run does not hold yet
 	stopping   bool
@@ -496,7 +497,7 @@ func (s *server) launch(sid string, resume bool, by launchCause) (*Run, error) {
 		return nil, err
 	}
 	s.mu.Lock()
-	s.run, s.state, s.token, s.planned = run, stateRunning, "", false
+	s.run, s.state, s.token, s.childTake, s.planned = run, stateRunning, "", false, false
 	// Set before watch starts: a child that dies at once must find its cause.
 	s.runCause, s.runStarted = by, time.Now()
 	s.mu.Unlock()
@@ -567,7 +568,7 @@ func (s *server) resumeExited(run *Run, by launchCause) {
 	s.planned = true
 	sl := s.sessLock
 	s.sessLock = nil
-	s.state, s.token = statePaused, ""
+	s.state, s.token, s.childTake = statePaused, "", false
 	s.mu.Unlock()
 	run.ExpireAll(ReasonPaused)
 	var rerr error

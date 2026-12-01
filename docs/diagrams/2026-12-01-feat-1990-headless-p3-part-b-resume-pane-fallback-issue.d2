@@ -1,0 +1,21 @@
+direction: down
+
+dispatch_row: "dispatch row\nlane: headless" {shape: cylinder}
+sup: "crew sup run\n(sup.lock, session.lock)"
+session_json: "session.json\n(child-writable)" {shape: cylinder}
+resume: "dispatch-resume.sh\nL9 pane line only" {class: warn}
+takeover_line: "--takeover-line\nmodel/effort from header" {class: warn}
+wrapper: "takeoverWrapper reap()\nempty pid file → unlock" {class: warn}
+verbs: "verbs.go resume\ntoken-only in takeover" {class: warn}
+migrate: "crew migrate stop\nkill-window (SIGHUP)" {class: warn}
+bundle: "meta.json\nlead-record session only"
+
+sup -> session_json: writes
+dispatch_row -> resume: ignored
+session_json -> resume: ignored
+resume -> sup: "never relaunches;\npane lane beside locks" {class: warn}
+takeover_line -> sup: "TUI line for take-over"
+wrapper -> sup: "releases lock while\nTUI may still exec"
+verbs -> sup: "child-started take-over\nstrands token"
+migrate -> sup: "no drain"
+migrate -> bundle: snapshot

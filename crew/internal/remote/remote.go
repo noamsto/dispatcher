@@ -256,20 +256,36 @@ type Migrate struct {
 
 // MigrateMeta is a migrate bundle's meta.json.
 type MigrateMeta struct {
-	V        int    `json:"v"`
-	Branch   string `json:"branch"`
-	Tip      string `json:"tip"`
-	FromHost string `json:"from_host"`
-	Mode     string `json:"mode"`
-	Session  string `json:"session,omitempty"`
-	Handoff  string `json:"handoff"`
+	V        int         `json:"v"`
+	Branch   string      `json:"branch"`
+	Tip      string      `json:"tip"`
+	FromHost string      `json:"from_host"`
+	Mode     string      `json:"mode"`
+	Session  string      `json:"session,omitempty"`
+	Handoff  string      `json:"handoff"`
+	Lane     string      `json:"lane,omitempty"`
+	Sup      *MigrateSup `json:"sup,omitempty"`
+}
+
+// MigrateSup is the sup worker identity a headless lane carries across hosts.
+type MigrateSup struct {
+	Engine    string `json:"engine,omitempty"`
+	SessionID string `json:"session_id,omitempty"`
+	Model     string `json:"model,omitempty"`
+	Effort    string `json:"effort,omitempty"`
+	GateHash  string `json:"gate_hash,omitempty"`
 }
 
 const maxHandoff = 64 << 10
 
 var (
 	migrateKeys = []string{"meta", "patch_gz", "transcript_gz"}
-	metaKeys    = []string{"v", "branch", "tip", "from_host", "mode", "session", "handoff"}
+	metaKeys    = []string{"v", "branch", "tip", "from_host", "mode", "session", "handoff", "lane", "sup"}
+	supKeys     = []string{"engine", "session_id", "model", "effort", "gate_hash"}
+	supEngineRe = regexp.MustCompile(`\A(claude|pi)\z`)
+	supModelRe  = regexp.MustCompile(`\A[A-Za-z0-9][][A-Za-z0-9._/:=,-]*\z`)
+	supEffortRe = regexp.MustCompile(`\A(low|medium|high|xhigh|max|ultra)\z`)
+	supGateRe   = regexp.MustCompile(`\A[0-9a-f]{64}\z`)
 	tipRe       = regexp.MustCompile(`\A[0-9a-f]{40}([0-9a-f]{24})?\z`)
 	uuidRe      = regexp.MustCompile(`\A[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\z`)
 )
@@ -294,6 +310,17 @@ func checkKeys(raw []byte, keys []string, what string) error {
 func DecodeMigrateMeta(raw []byte, transcript bool) (MigrateMeta, error) {
 	if err := checkKeys(raw, metaKeys, "migrate meta"); err != nil {
 		return MigrateMeta{}, err
+	}
+	var top struct {
+		Sup json.RawMessage `json:"sup"`
+	}
+	if err := json.Unmarshal(raw, &top); err != nil {
+		return MigrateMeta{}, fmt.Errorf("invalid migrate meta: %v", err)
+	}
+	if len(top.Sup) > 0 && string(top.Sup) != "null" {
+		if err := checkKeys(top.Sup, supKeys, "migrate meta sup"); err != nil {
+			return MigrateMeta{}, err
+		}
 	}
 	var m MigrateMeta
 	dec := json.NewDecoder(bytes.NewReader(raw))
@@ -320,8 +347,36 @@ func DecodeMigrateMeta(raw []byte, transcript bool) (MigrateMeta, error) {
 		return MigrateMeta{}, errors.New("migrate meta handoff over 64 KiB")
 	case strings.ContainsRune(m.Handoff, 0):
 		return MigrateMeta{}, errors.New("migrate meta handoff contains NUL")
+	case m.Lane != "" && m.Lane != "headless":
+		return MigrateMeta{}, fmt.Errorf("migrate meta lane %q is not headless", m.Lane)
+	case m.Sup != nil && m.Lane != "headless":
+		return MigrateMeta{}, errors.New("migrate meta sup needs the headless lane")
+	}
+	if m.Sup != nil {
+		if err := m.Sup.check(); err != nil {
+			return MigrateMeta{}, err
+		}
 	}
 	return m, nil
+}
+
+// check refuses a sup field that is set and outside its shape.
+func (s MigrateSup) check() error {
+	for _, f := range []struct {
+		name, val, shape string
+		re               *regexp.Regexp
+	}{
+		{"engine", s.Engine, "claude or pi", supEngineRe},
+		{"session_id", s.SessionID, "a UUID", uuidRe},
+		{"model", s.Model, "a model name", supModelRe},
+		{"effort", s.Effort, "an effort level", supEffortRe},
+		{"gate_hash", s.GateHash, "a sha256 hex digest", supGateRe},
+	} {
+		if f.val != "" && !f.re.MatchString(f.val) {
+			return fmt.Errorf("migrate meta sup %s %q is not %s", f.name, f.val, f.shape)
+		}
+	}
+	return nil
 }
 
 // refSafe reports whether b is a branch name git takes as is and no git

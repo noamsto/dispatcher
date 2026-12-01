@@ -2156,6 +2156,11 @@ func runSup(ctx context.Context, parsed crewArgs, e env, stdout, stderr io.Write
 		return sup.RunTakeover(ctx, sup.TakeoverRequest{Crew: t.Crew, Worker: t.Worker, NoWait: t.NoWait},
 			stdout, stderr, sup.TakeoverOptions{Getwd: e.getwd, Flock: flockBin})
 	}
+	if verb == "session" {
+		s := c.Session
+		return sup.RunSession(ctx, sup.SessionRequest{Crew: s.Crew, Worker: s.Worker, Probe: s.Probe, Ensure: s.Ensure},
+			stdout, stderr, sup.SessionOptions{Getwd: e.getwd, Proc: e.proc})
+	}
 	req := sup.VerbRequest{Verb: verb}
 	switch verb {
 	case "status":

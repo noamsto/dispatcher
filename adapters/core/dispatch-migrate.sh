@@ -528,6 +528,31 @@ else
   transcript=""
   transcript_why=""
   lead_rec="$crew_dir/leads/$branch"
+  # A headless worker's session id comes from crew sup session, never from
+  # session.json directly; the lead record is still required.
+  sup_info=""
+  sup_headless=""
+  sup_sid=""
+  sup_transcript=""
+  if [ "$agent" = claude ] || [ "$agent" = pi ]; then
+    sup_info="$(crew sup session --crew "$crew_id" "worker:$branch" 2>/dev/null)" || sup_info=""
+    if jq -e '.state | strings | . != "none"' <<<"$sup_info" >/dev/null 2>&1; then
+      # Only a newest run on the headless lane is the supervisor's; a pane-lane
+      # run since (a lane-less row is one) may hold a newer session it never saw.
+      last_lane="$(jq -rnR --arg b "$branch" '[inputs | fromjson? | objects
+        | select((.kind == "dispatch" or .kind == "resume") and .branch == $b)] | last | .lane // "" | strings' "$events")"
+      if [ "$last_lane" = headless ]; then
+        sup_headless=1
+        sup_sid="$(jq -r --arg a "$agent" 'select(.engine == $a) | .session_id // "" | strings' <<<"$sup_info")"
+        [[ $sup_sid =~ ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ ]] || sup_sid=""
+        # session.json is the worker's to write: its id counts only with a
+        # transcript in this worktree's own bucket, never another worktree's.
+        if [ -n "$sup_sid" ] && ! sup_transcript="$(_own_session_transcript "$agent" "$wt" "$sup_sid")"; then
+          sup_sid=""
+        fi
+      fi
+    fi
+  fi
   _uuid_re='^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
   if [ "$agent" != claude ] && [ "$agent" != pi ]; then
     transcript_why="the $agent lead has no transcript that travels"
@@ -536,28 +561,32 @@ else
   else
     rec_engine="" rec_id="" rec_extra=""
     read -r rec_engine rec_id rec_extra <"$lead_rec" || true
+    sid="$rec_id"
     if [ "$rec_engine" != "$agent" ] || [ -n "$rec_extra" ] || ! [[ $rec_id =~ $_uuid_re ]]; then
       transcript_why="the lead session record is not a $agent session"
+    elif [ -n "$sup_sid" ]; then
+      transcript="$sup_transcript"
+      session="$sup_sid"
     elif [ "$agent" = claude ]; then
       projects="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects"
       # A symlink would carry whatever it points at to the other host.
-      transcript="$projects/${wt//[^A-Za-z0-9]/-}/$rec_id.jsonl"
+      transcript="$projects/${wt//[^A-Za-z0-9]/-}/$sid.jsonl"
       if [ ! -f "$transcript" ] || [ -L "$transcript" ]; then
         transcript=""
-        for f in "$projects"/*/"$rec_id".jsonl; do
+        for f in "$projects"/*/"$sid".jsonl; do
           [ -f "$f" ] && [ ! -L "$f" ] && transcript="$f"
         done
       fi
       if [ -z "$transcript" ]; then
         transcript_why="the lead's claude session has no transcript"
       else
-        session="$rec_id"
+        session="$sid"
       fi
     else
       pi_dir="$(crew pi-agent-dir 2>/dev/null)" || pi_dir=""
       case "$pi_dir" in
       /*)
-        for f in "$pi_dir"/sessions/*/*_"$rec_id".jsonl; do
+        for f in "$pi_dir"/sessions/*/*_"$sid".jsonl; do
           [ -f "$f" ] && [ ! -L "$f" ] && transcript="$f"
         done
         ;;
@@ -565,7 +594,7 @@ else
       if [ -z "$transcript" ]; then
         transcript_why="the lead's pi session has no transcript"
       else
-        session="$rec_id"
+        session="$sid"
       fi
     fi
   fi
@@ -614,6 +643,7 @@ else
     printf -- '- from host: %s\n- mode: %s\n- time: %s\n- tip: %s\n' "$from_host" "$mode" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$tip"
     printf -- '- uncommitted work travels as a patch: %s\n' "$([ -n "$patch" ] && echo yes || echo no)"
     printf -- '- engine transcript: %s\n' "${session:+travels}${transcript_why:+not carried ($transcript_why)}"
+    [ -z "$sup_headless" ] || printf -- '- lane: headless (resumes on the pane lane on the target)\n'
     printf -- '- last status: %s\n' "$(jq -r '"\(.state // "none")\(if (.detail // "") != "" then " — \(.detail)" else "" end)"' <<<"$last")"
     [ -z "$question" ] || printf -- '- last unanswered blocked question: %s\n' "$question"
     if [ -n "$inbox_failed" ]; then
@@ -635,7 +665,9 @@ else
     handoff="$(printf '%s' "$handoff" | head -c $(((64 << 10) - 64)))"$'\n(truncated to 64 KiB)'
   fi
   jq -n --arg b "$branch" --arg t "$tip" --arg f "$from_host" --arg m "$mode" --arg s "$session" --arg h "$handoff" \
-    '{v: 1, branch: $b, tip: $t, from_host: $f, mode: $m} + (if $s != "" then {session: $s} else {} end) + {handoff: $h}' |
+    --argjson sup "$([ -n "$sup_headless" ] && jq -c --arg s "$sup_sid" '{engine, model, effort, gate_hash} + (if $s != "" then {session_id: $s} else {} end) | with_entries(select(.value != null))' <<<"$sup_info" || echo null)" \
+    '{v: 1, branch: $b, tip: $t, from_host: $f, mode: $m} + (if $s != "" then {session: $s} else {} end)
+     + (if $sup != null then {lane: "headless", sup: $sup} else {} end) + {handoff: $h}' |
     _bundle_put meta.json
 
   crew migrate mark --crew "$crew_id" "$branch" --to-host "$host" --mode "$mode" --tip "$tip" --tree "$tree" --dir "$bundle" ${patch:+--patch "$patch"} >&2 ||

@@ -348,13 +348,13 @@ func (s *server) pause(req Request, p peer.Placement) Reply {
 	if !takeover {
 		return Reply{OK: true, State: statePaused, SessionID: sid, Text: note}
 	}
-	return s.openTakeover(sid, req.Window, note)
+	return s.openTakeover(sid, req.Window, note, p.Descendant)
 }
 
 // openTakeover moves a paused worker to takeover once session.lock is free:
 // a grandchild that kept the child's inherited fd would make the TUI's own
 // lock fail, so the probe refuses here, where the hold can name the lock.
-func (s *server) openTakeover(sid, window, note string) Reply {
+func (s *server) openTakeover(sid, window, note string, byChild bool) Reply {
 	since := time.Now().UTC().Format("2006-01-02T15:04Z")
 	probe, err := lock.Acquire(filepath.Join(s.dir, SessionLockFile))
 	if errors.Is(err, lock.ErrHeld) {
@@ -370,7 +370,7 @@ func (s *server) openTakeover(sid, window, note string) Reply {
 		return refused("pause: " + err.Error())
 	}
 	s.mu.Lock()
-	s.state, s.token = stateTakeover, newToken()
+	s.state, s.token, s.childTake = stateTakeover, newToken(), byChild
 	rep := Reply{OK: true, State: s.state, SessionID: sid, Token: s.token, Text: note}
 	s.mu.Unlock()
 	s.notify.setHold(s.childCtx, "takeover: "+window+" since "+since, window, true)
@@ -392,7 +392,7 @@ func (s *server) closeTakeover(tok string) Reply {
 		s.mu.Unlock()
 		return refused("takeover token mismatch")
 	}
-	s.state, s.token = statePaused, ""
+	s.state, s.token, s.childTake = statePaused, "", false
 	s.mu.Unlock()
 	since := time.Now().UTC().Format("2006-01-02T15:04Z")
 	s.notify.setHold(s.childCtx, "takeover: TUI could not take session.lock; paused since "+since, "", true)
@@ -421,8 +421,9 @@ func (s *server) resume(req Request, p peer.Placement) Reply {
 	s.cmdMu.Lock()
 	defer s.cmdMu.Unlock()
 	s.mu.Lock()
-	state, stopping, token := s.state, s.stopping, s.token
+	state, stopping, token, childTake := s.state, s.stopping, s.token, s.childTake
 	s.mu.Unlock()
+	ttyResume := req.AfterTakeover == "" && childTake && p.TTY
 	switch {
 	case stopping:
 		return refuse("resume: supervisor stopping")
@@ -431,6 +432,11 @@ func (s *server) resume(req Request, p peer.Placement) Reply {
 		return refuse("takeover token mismatch")
 	case state == stateRunning:
 		return refuse("not paused")
+	case state == stateTakeover && ttyResume:
+		// An engine-opened take-over strands its token; a terminal peer recovers it.
+		f := peerFields(p, req.Verb)
+		f["takeover_tty_resume"] = true
+		s.row("peer", f)
 	case state == stateTakeover && subtle.ConstantTimeCompare([]byte(req.AfterTakeover), []byte(token)) != 1:
 		return refuse("takeover token mismatch")
 	}
@@ -453,7 +459,7 @@ func (s *server) resume(req Request, p peer.Placement) Reply {
 	if err != nil {
 		s.mu.Lock()
 		s.sessLock = nil
-		s.state, s.token = statePaused, ""
+		s.state, s.token, s.childTake = statePaused, "", false
 		s.mu.Unlock()
 		s.notify.setHold(s.childCtx, by.holdKind()+" resume failed: "+scrubText(s.scrub, err.Error()), "", false)
 		return refuse(errors.Join(fmt.Errorf("resume: %w", err), sl.Release()).Error())

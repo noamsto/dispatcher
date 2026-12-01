@@ -58,14 +58,55 @@ const takeoverWrapper = `sock=$1 chan=$2 lockfile=$3 flock=$4 crew=$5 crewid=$6 
 shift 10
 rc=
 locked=
+unconfirmed=
 pidf=
 # reap stops the TUI with HUP, then TERM, about 10 s each, then KILL, and
-# returns once it is gone.
+# returns 0 once it is gone. It returns non-zero when it could not see the
+# group's members and so never confirmed an exit.
 # shellcheck disable=SC2329 # run by the EXIT trap
 reap() {
 	pid=
 	[ -n "$pidf" ] && read -r pid <"$pidf"
-	[ -n "$pid" ] || return 0
+	if [ -z "$pid" ]; then
+		# The window can close between the helper's fork and its pid write.
+		# Stop the group's other members by pid: KILL to the group would take
+		# this shell, which must hand back. TERM to the group is safe (this
+		# shell ignores it) and backs up the per-pid signals if the scan fails.
+		pgid=$(ps -o pgid= -p $$)
+		pgid=${pgid// /}
+		[ -n "$pgid" ] || pgid=$$
+		kill -s HUP -- "-$pgid" 2>/dev/null
+		tmp=$(mktemp) || tmp=
+		lim=100 n=0 sig=
+		while :; do
+			[ -n "$pidf" ] && read -r pid <"$pidf"
+			[ -n "$pid" ] && break
+			alive=
+			blind=
+			# A failed scan counts the group as alive until the cap, signalled
+			# only as a group (TERM), and the exit stays unconfirmed.
+			if [ -z "$tmp" ] || ! ps -A -o pid= -o pgid= -o stat= >"$tmp"; then
+				blind=1
+				[ "$n" -lt $((4 * lim)) ] && alive=1
+				[ -z "$sig" ] || kill -s TERM -- "-$pgid" 2>/dev/null
+				[ -z "$tmp" ] || : >"$tmp"
+			fi
+			# A zombie holds no fds, and kill -0 still succeeds on it.
+			while read -r p g st; do
+				[ "$g" = "$pgid" ] && [ "$p" != $$ ] && [ "${st#Z}" = "$st" ] || continue
+				kill -0 "$p" 2>/dev/null || continue
+				alive=1
+				[ -z "$sig" ] || kill -s "$sig" "$p" 2>/dev/null
+			done <"${tmp:-/dev/null}"
+			[ -n "$alive" ] || break
+			sleep 0.1
+			n=$((n + 1))
+			[ "$n" -lt "$lim" ] || sig=TERM
+			[ "$n" -lt $((2 * lim)) ] || sig=KILL
+		done
+		rm -f "$tmp"
+		[ -n "$pid" ] || { [ -z "$blind" ]; return; }
+	fi
 	for sig in HUP TERM KILL; do
 		kill -s "$sig" "$pid" 2>/dev/null || return 0
 		i=0
@@ -85,17 +126,23 @@ handback() {
 	trap '' HUP TERM INT QUIT
 	if [ -z "$rc" ]; then
 		# A signal (the window closing) ended this shell while the TUI may
-		# still write the session: the lock goes only once the TUI is gone.
-		reap
+		# still write the session, so reap it before the lock goes. When reap
+		# could not list the group, the lock goes after its cap and the worker
+		# stays paused for a human check.
+		reap || unconfirmed=1
 		rc=129
 	fi
 	exec 9>&-
 	[ -n "$pidf" ] && rm -f "$pidf"
 	failed=1
-	if [ -z "$locked" ]; then
-		echo "could not take session.lock; worker stays paused"
+	if [ -z "$locked" ] || [ -n "$unconfirmed" ]; then
+		if [ -z "$locked" ]; then
+			echo "could not take session.lock; worker stays paused"
+		else
+			echo "could not confirm the TUI exited; worker stays paused — check, then crew sup resume $worker"
+		fi
 		if "$crew" sup pause --crew "$crewid" --after-takeover "$token" "$worker"; then
-			echo "resume it with: crew sup resume $worker"
+			[ -n "$unconfirmed" ] || echo "resume it with: crew sup resume $worker"
 		else
 			echo "pause failed; recover with:"
 			echo "  crew sup resume $worker --after-takeover $token   (supervisor alive)"
@@ -321,7 +368,8 @@ func handBack(ctx context.Context, sock, worker, token string, stderr io.Writer)
 
 // readTakeoverSessionID reads only session_id: session.json is child-writable,
 // so its model, effort, bin, argv and gate fields never reach the launch line,
-// which takes them from the dispatcher's own task header.
+// which takes them from the dispatcher's crew-log rows (dispatch resume
+// --takeover-line).
 func readTakeoverSessionID(dir string) (string, error) {
 	var s struct {
 		SessionID string `json:"session_id"`

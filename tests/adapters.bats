@@ -12,6 +12,7 @@ setup() {
 # Only the resolver tests build a throwaway repo; the rest leave TEST_REPO unset.
 teardown() {
   [ -z "${TEST_REPO:-}" ] || teardown_repo
+  teardown_locked
 }
 
 @test "no raw append to the shared bus log survives outside _bus_append" {
@@ -132,7 +133,7 @@ teardown() {
 # the single-definition guarantee the byte-compares used to supply: a stray
 # copy in any launcher would fork a fix again.
 @test "the shared launcher helpers are defined only in launcher-common.sh" {
-  for fn in _bus_append engine_path _pid_alive _file_mtime_s _ps_elapsed_s _proc_start _pid_recycled _recorded_pid_live _pane_client _remote_session_ok _remote_target_session _remote_worker_session _remote_window _uuid _lead_record_safe _record_lead_session _github_ssh_host _tracker_slug_from_path _origin_slug _resolve_dir engine_cli engine_enabled _settings_load _glob_match _exact_match _model_class _class_item _escalation_hop _class_sigil _worker_protocol_files _require_protocol_files _check_protocol_rev theme_colour state_glyph grid_lead_format _ensure_roster_render shell_quote write_launch_script _artifacts_dir_bad _protocol_dirs_record_bad _settings_env_names _settings_env_json _record_protocol_dirs claude_lean_env claude_subagent_effort_env _claude_pretrust launch_dir_args pi_skill_args _prior_failed_model _prior_failed_escalation_available _child_on_chain _crew_log; do
+  for fn in _bus_append engine_path _pid_alive _file_mtime_s _ps_elapsed_s _proc_start _pid_recycled _recorded_pid_live _pane_client _remote_session_ok _remote_target_session _remote_worker_session _remote_window _uuid _lead_record_safe _record_lead_session _own_session_transcript _github_ssh_host _tracker_slug_from_path _origin_slug _resolve_dir engine_cli engine_enabled _settings_load _glob_match _exact_match _model_class _class_item _escalation_hop _class_sigil _worker_protocol_files _require_protocol_files _check_protocol_rev theme_colour state_glyph grid_lead_format _ensure_roster_render shell_quote write_launch_script write_locked_launch_script headless_claude_args _sup_prefix _sup_ro_roots _artifacts_dir_bad _protocol_dirs_record_bad _settings_env_names _settings_env_json _record_protocol_dirs claude_lean_env claude_subagent_effort_env _claude_pretrust launch_dir_args pi_skill_args _prior_failed_model _prior_failed_escalation_available _child_on_chain _crew_log; do
     run grep -q "^${fn}() [{(]" "$ROOT/adapters/core/launcher-common.sh"
     [ "$status" -eq 0 ]
     for f in dispatch dispatch-resume dispatcher lead-launcher; do
@@ -3404,4 +3405,151 @@ _live() { # <pid> <pidfile>
   _live "$SLEEP_PID" "$pidfile"
   _stop_sleeper
   [ "$status" -eq 0 ]
+}
+
+# write_locked_launch_script <var> <cmd> <lockfile>, driven end to end with a
+# stub engine. Every process the test starts is recorded in $LOCKED_PIDS.
+_locked_setup() {
+  command -v flock >/dev/null || skip "flock not installed"
+  LOCKED_PIDS="$BATS_TEST_TMPDIR/pids"
+  : >"$LOCKED_PIDS"
+  crew_dir="$BATS_TEST_TMPDIR/crew"
+  mkdir -p "$crew_dir"
+  # readlink on /proc fds yields the canonical path, so the lock must be one too.
+  LOCK="$(realpath -- "$BATS_TEST_TMPDIR")/session.lock"
+  : >"$LOCK"
+  cat >"$BATS_TEST_TMPDIR/engine" <<ENGINE
+#!/usr/bin/env bash
+echo \$\$ >"$BATS_TEST_TMPDIR/engine.pid"
+sleep 30 &
+echo \$! >"$BATS_TEST_TMPDIR/grandchild.pid"
+echo \$! >>"$LOCKED_PIDS"
+for _ in \$(seq 300); do [ -e "$BATS_TEST_TMPDIR/release" ] && break; sleep 0.1; done
+kill \$! 2>/dev/null
+ENGINE
+  chmod +x "$BATS_TEST_TMPDIR/engine"
+  # shellcheck source=/dev/null
+  . "$ROOT/adapters/core/launcher-common.sh"
+}
+
+# Pids whose parent is $1. Field 2 of stat is "(comm)" and may hold spaces, so
+# parse after the last ") ".
+_locked_children() {
+  local s rest ppid
+  for s in /proc/[0-9]*/stat; do
+    rest="$(cat "$s" 2>/dev/null)" || continue
+    rest="${rest##*) }"
+    read -r _ ppid _ <<<"$rest"
+    [ "$ppid" = "$1" ] || continue
+    s="${s#/proc/}"
+    echo "${s%%/*}"
+  done
+}
+
+_locked_wait_file() {
+  local i
+  for i in $(seq 100); do
+    [ -s "$1" ] && return 0
+    sleep 0.1
+  done
+  return 1
+}
+
+teardown_locked() {
+  local p
+  [ -z "${LOCKED_PIDS:-}" ] || [ ! -f "$LOCKED_PIDS" ] || while read -r p; do
+    [ -z "$p" ] || kill "$p" 2>/dev/null || true
+  done <"$LOCKED_PIDS"
+  return 0
+}
+
+@test "write_locked_launch_script: engine is exec'd, holds the lock, and no descendant inherits it" {
+  _locked_setup
+  local line launched
+  write_locked_launch_script line "$BATS_TEST_TMPDIR/engine" "$LOCK"
+  eval "bash ${line#bash } 3>&- &"
+  launched=$!
+  echo "$launched" >>"$LOCKED_PIDS"
+  _locked_wait_file "$BATS_TEST_TMPDIR/grandchild.pid"
+  run flock -n -E 75 "$LOCK" true
+  [ "$status" -eq 75 ]
+  [ "$(cat "$BATS_TEST_TMPDIR/engine.pid")" -eq "$launched" ]
+  if [ -d /proc/self/fd ]; then
+    local gc l
+    gc="$(cat "$BATS_TEST_TMPDIR/grandchild.pid")"
+    for l in /proc/"$gc"/fd/*; do
+      [ "$(readlink "$l")" != "$LOCK" ]
+    done
+  fi
+  : >"$BATS_TEST_TMPDIR/release"
+  wait "$launched" || true
+  local i freed=
+  for i in $(seq 30); do
+    if flock -n -E 75 "$LOCK" true; then freed=1; break; fi
+    sleep 0.1
+  done
+  [ -n "$freed" ]
+}
+
+# reap's leftover sweep TERMs the worktree's processes right after kill-window;
+# the holder must outlive that while the engine is still shutting down.
+@test "write_locked_launch_script: the lock holder survives SIGTERM while the engine runs" {
+  [ -d /proc/self/fd ] || skip "needs /proc to find the holder"
+  _locked_setup
+  local line launched holder="" f p
+  write_locked_launch_script line "$BATS_TEST_TMPDIR/engine" "$LOCK"
+  eval "bash ${line#bash } 3>&- &"
+  launched=$!
+  echo "$launched" >>"$LOCKED_PIDS"
+  _locked_wait_file "$BATS_TEST_TMPDIR/grandchild.pid"
+  for _ in $(seq 30); do
+    for p in $(_locked_children "$launched"); do
+      for f in /proc/"$p"/fd/*; do
+        [ "$(readlink "$f" 2>/dev/null)" = "$LOCK" ] || continue
+        holder="$p"
+        break 2
+      done
+    done
+    [ -z "$holder" ] || break
+    sleep 0.1
+  done
+  [ -n "$holder" ]
+  echo "$holder" >>"$LOCKED_PIDS"
+  kill -TERM "$holder"
+  sleep 1.5
+  run flock -n -E 75 "$LOCK" true
+  [ "$status" -eq 75 ]
+  : >"$BATS_TEST_TMPDIR/release"
+  wait "$launched" || true
+}
+
+@test "write_locked_launch_script: a held lock exits 75 without running the engine" {
+  _locked_setup
+  local line holder
+  write_locked_launch_script line "$BATS_TEST_TMPDIR/engine" "$LOCK"
+  # exec keeps the recorded pid the lock's holder, so killing it frees the lock.
+  (
+    exec 8<>"$LOCK"
+    flock -n 8
+    exec sleep 30
+  ) 3>&- &
+  holder=$!
+  echo "$holder" >>"$LOCKED_PIDS"
+  sleep 0.3
+  # An unguarded script then runs the engine to exit 0 instead of waiting.
+  : >"$BATS_TEST_TMPDIR/release"
+  run eval "$line"
+  [ "$status" -eq 75 ]
+  [[ "$output" == *"session busy"* ]]
+  [ ! -e "$BATS_TEST_TMPDIR/engine.pid" ]
+}
+
+@test "write_locked_launch_script: a symlinked lockfile exits 75" {
+  _locked_setup
+  local line
+  ln -s "$LOCK" "$BATS_TEST_TMPDIR/link.lock"
+  write_locked_launch_script line "$BATS_TEST_TMPDIR/engine" "$BATS_TEST_TMPDIR/link.lock"
+  run eval "$line"
+  [ "$status" -eq 75 ]
+  [ ! -e "$BATS_TEST_TMPDIR/engine.pid" ]
 }

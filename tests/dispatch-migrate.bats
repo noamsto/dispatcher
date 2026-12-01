@@ -272,6 +272,33 @@ migrate_dispatch() { # dispatch_remote --host mini 7 x carrying $BUNDLE
   jq -e '.migrated_from == "laptop" and .engine_context == "fresh" and .engine_context_why == "no transcript travelled"' <<<"$(local_dispatch_rows)"
 }
 
+@test "a migrated worker whose meta.json says lane headless resumes on the pane lane and the dispatch row records migrated_lane" {
+  seed_pushed_branch
+  make_bundle
+  jq -c '. + {lane: "headless", sup: {engine: "claude", session_id: .session}}' "$BUNDLE/meta.json" >"$BUNDLE/meta.new"
+  mv -f "$BUNDLE/meta.new" "$BUNDLE/meta.json"
+
+  migrate_dispatch
+  [ "$status" -eq 0 ] || {
+    echo "$stderr" >&2
+    false
+  }
+  row="$(local_dispatch_rows)"
+  jq -e '.migrated_lane == "headless" and (has("lane") | not) and .migrated_from == "laptop"' <<<"$row"
+  run ! grep -qF -- --headless <<<"$(lead_launch)"
+}
+
+@test "a migrated worker with a bad meta.json lane is refused before the receiver runs" {
+  seed_pushed_branch
+  make_bundle
+  jq -c '. + {lane: "pane"}' "$BUNDLE/meta.json" >"$BUNDLE/meta.new"
+  mv -f "$BUNDLE/meta.new" "$BUNDLE/meta.json"
+
+  migrate_dispatch
+  [ "$status" -ne 0 ]
+  [[ $stderr == *"migrate meta lane \"pane\" is not headless"* ]]
+}
+
 @test "a migrated pi worker lands with its session file in the pi store and resumes it by id" {
   seed_pushed_branch
   make_bundle
@@ -697,6 +724,118 @@ commit_unpushed_and_dirty() {
   migrated_ok
   [ "$output" = "dispatch migrate: $BRANCH already migrated to host mini" ]
   [ "$(mark_rows | wc -l)" -eq 1 ]
+}
+
+# headless_sup <state> [session id] — crew sup session answers as a headless
+# worker's supervisor would (an empty id leaves session_id out).
+headless_sup() {
+  jq -nc --arg st "$1" --arg s "${2:-}" \
+    '{dir: "/sup", state: $st, engine: "claude", model: "opus", effort: "medium", gate_hash: ("ab" * 32)}
+     + (if $s != "" then {session_id: $s} else {} end)' >"$BATS_TEST_TMPDIR/sup.json"
+  crew_intercept 'sup\ session\ *' "cat '$BATS_TEST_TMPDIR/sup.json'; exit 0"
+  headless_row resume
+}
+
+# headless_row <kind> [lane] — a newest dispatch|resume row for the worker.
+headless_row() {
+  jq -nc --arg b "$BRANCH" --arg k "$1" --arg l "${2-headless}" \
+    '{ts: (now * 1000 | floor), crew_id: "c1", kind: $k, branch: $b} + (if $l != "" then {lane: $l} else {} end)' >>"$LBUS"
+}
+
+# sup_transcript <sid> — a local transcript for <sid> next to the worker's own.
+sup_transcript() {
+  local t="$LHOME/.claude/projects/${LWT//[^A-Za-z0-9]/-}/$1.jsonl"
+  mkdir -p "${t%/*}"
+  printf '{"type":"sup-transcript"}\n' >"$t"
+}
+
+SUP_SID=22222222-2222-4222-8222-222222222222
+
+@test "dispatch migrate of a headless worker carries lane, sup and the supervisor's session with its transcript" {
+  start_local_worker
+  headless_sup running "$SUP_SID"
+  sup_transcript "$SUP_SID"
+
+  migrate 7 --host mini --now
+  migrated_ok
+  bundle="$(mark_rows | jq -r .body.dir)"
+  jq -e --arg s "$SUP_SID" '.lane == "headless" and .session == $s
+    and .sup == {engine: "claude", session_id: $s, model: "opus", effort: "medium", gate_hash: ("ab" * 32)}' "$bundle/meta.json"
+  [ "$(cat "$bundle/transcript.jsonl")" = '{"type":"sup-transcript"}' ]
+  grep -qx -- '- lane: headless (resumes on the pane lane on the target)' <<<"$(jq -r .handoff "$bundle/meta.json")"
+  jq -e '.migrated_lane == "headless" and (has("lane") | not)' <<<"$(remote_rows)"
+}
+
+@test "dispatch migrate of a pane worker (sup state none) writes a meta.json without lane or sup" {
+  start_local_worker
+  SID="$(cut -d' ' -f2 "${LBUS%/*}/leads/$BRANCH")"
+  sup_transcript "$SID"
+  jq -nc '{dir: "/sup", state: "none"}' >"$BATS_TEST_TMPDIR/sup.json"
+  crew_intercept 'sup\ session\ *' "cat '$BATS_TEST_TMPDIR/sup.json'; exit 0"
+
+  migrate 7 --host mini --now
+  migrated_ok
+  bundle="$(mark_rows | jq -r .body.dir)"
+  jq -e --arg s "$SID" '.session == $s and (has("lane") | not) and (has("sup") | not)' "$bundle/meta.json"
+  run ! grep -qF 'lane:' <<<"$(jq -r .handoff "$bundle/meta.json")"
+  run ! jq -e 'has("migrated_lane")' <<<"$(remote_rows)"
+}
+
+@test "dispatch migrate of a headless worker with a newer pane-lane resume row takes the lead record's session and carries no lane or sup" {
+  start_local_worker
+  SID="$(cut -d' ' -f2 "${LBUS%/*}/leads/$BRANCH")"
+  headless_sup free "$SUP_SID"
+  sup_transcript "$SUP_SID"
+  sup_transcript "$SID"
+  headless_row resume pane
+
+  migrate 7 --host mini --now
+  migrated_ok
+  bundle="$(mark_rows | jq -r .body.dir)"
+  jq -e --arg s "$SID" '.session == $s and (has("lane") | not) and (has("sup") | not)' "$bundle/meta.json"
+  [ "$(cat "$bundle/transcript.jsonl")" = '{"type":"sup-transcript"}' ]
+  run ! grep -qF 'lane:' <<<"$(jq -r .handoff "$bundle/meta.json")"
+  run ! jq -e 'has("migrated_lane")' <<<"$(remote_rows)"
+}
+
+@test "dispatch migrate of a headless worker whose newest resume row has no lane takes the lead record's session and carries no lane" {
+  start_local_worker
+  SID="$(cut -d' ' -f2 "${LBUS%/*}/leads/$BRANCH")"
+  headless_sup free "$SUP_SID"
+  sup_transcript "$SID"
+  headless_row resume ""
+
+  migrate 7 --host mini --now
+  migrated_ok
+  bundle="$(mark_rows | jq -r .body.dir)"
+  jq -e --arg s "$SID" '.session == $s and (has("lane") | not) and (has("sup") | not)' "$bundle/meta.json"
+}
+
+@test "dispatch migrate of a headless worker whose sup info lacks a session id takes the lead record's session" {
+  start_local_worker
+  SID="$(cut -d' ' -f2 "${LBUS%/*}/leads/$BRANCH")"
+  headless_sup free
+  sup_transcript "$SID"
+
+  migrate 7 --host mini --now
+  migrated_ok
+  bundle="$(mark_rows | jq -r .body.dir)"
+  jq -e --arg s "$SID" '.session == $s and .lane == "headless" and (.sup | has("session_id") | not)' "$bundle/meta.json"
+}
+
+@test "dispatch migrate of a headless worker whose supervisor names another worktree's session takes the lead record's session" {
+  start_local_worker
+  SID="$(cut -d' ' -f2 "${LBUS%/*}/leads/$BRANCH")"
+  headless_sup running "$SUP_SID"
+  sup_transcript "$SID"
+  mkdir -p "$LHOME/.claude/projects/-elsewhere-wt"
+  printf '{"type":"foreign"}\n' >"$LHOME/.claude/projects/-elsewhere-wt/$SUP_SID.jsonl"
+
+  migrate 7 --host mini --now
+  migrated_ok
+  bundle="$(mark_rows | jq -r .body.dir)"
+  jq -e --arg s "$SID" '.session == $s and .lane == "headless" and (.sup | has("session_id") | not)' "$bundle/meta.json"
+  [ "$(cat "$bundle/transcript.jsonl")" = '{"type":"sup-transcript"}' ]
 }
 
 @test "dispatch migrate carries the work a cooperative worker left uncommitted as the patch" {

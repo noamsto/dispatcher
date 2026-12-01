@@ -78,6 +78,7 @@ complete -c dispatch -n '__fish_seen_subcommand_from resume' -l effort -r -f -a 
 complete -c dispatch -n '__fish_seen_subcommand_from resume' -l mcp -r -f -d 'MCP for the lead'
 complete -c dispatch -n '__fish_seen_subcommand_from resume' -l chrome -d 'Relaunch the claude lead with Claude in Chrome'
 complete -c dispatch -n '__fish_seen_subcommand_from resume' -l fresh -d 'Start a new engine session'
+complete -c dispatch -n '__fish_seen_subcommand_from resume' -l pane -d 'Resume a headless worker on the pane lane'
 complete -c dispatch -n '__fish_seen_subcommand_from resume' -l print -d 'Print the launch command instead of running it'
 complete -c dispatch -n '__fish_seen_subcommand_from resume' -l rearm-roles -d 'Re-arm the role panes and launch nothing'
 complete -c dispatch -n '__fish_seen_subcommand_from resume' -l takeover-line -r -f -d 'Write the TUI take-over launch script for a branch and print its path'
