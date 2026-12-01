@@ -195,7 +195,13 @@ func TestTakeoverRefusesRoleAndNoTmux(t *testing.T) {
 
 func unixSocketIn(t *testing.T) string {
 	t.Helper()
-	p := filepath.Join(t.TempDir(), "tmux.sock")
+	// sun_path is 104 bytes on macOS; t.TempDir under the nix build dir overflows it.
+	dir, err := os.MkdirTemp("/tmp", "ts")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	p := filepath.Join(dir, "s")
 	ln, err := net.Listen("unix", p)
 	if err != nil {
 		t.Fatal(err)
