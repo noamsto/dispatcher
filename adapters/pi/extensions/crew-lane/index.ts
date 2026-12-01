@@ -1,0 +1,83 @@
+/**
+ * Crew lane for a pi dispatcher: keeps `crew stream` (and, under CREW_SUPER,
+ * `crew fleet stream --overseer --follow`) running and pushes each line into the
+ * session as a `crew-lane` / `crew-fleet` message that triggers a turn, so the
+ * dispatcher never parks. No-op outside a dispatcher session.
+ */
+
+import { execFile, execFileSync, spawn } from "node:child_process";
+import { statSync } from "node:fs";
+import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import {
+	crewDirExists,
+	dispatcherCrewId,
+	startLane,
+	type CrewDirIO,
+	type Lane,
+	type LaneChild,
+} from "./lane.ts";
+
+const io: CrewDirIO = {
+	isFile: (p) => statSync(p, { throwIfNoEntry: false })?.isFile() ?? false,
+	isDir: (p) => statSync(p, { throwIfNoEntry: false })?.isDirectory() ?? false,
+	gitCommonDir: () => {
+		try {
+			return execFileSync("git", ["rev-parse", "--path-format=absolute", "--git-common-dir"], {
+				encoding: "utf8",
+				stdio: ["ignore", "pipe", "ignore"],
+			}).trim();
+		} catch {
+			return null;
+		}
+	},
+};
+
+function spawnChild(cmd: string, args: string[]): LaneChild {
+	const proc = spawn(cmd, args, { stdio: ["ignore", "pipe", "pipe"] });
+	proc.stdout.setEncoding("utf8");
+	proc.stderr.setEncoding("utf8");
+	return {
+		onStdout: (cb) => void proc.stdout.on("data", cb),
+		onStderr: (cb) => void proc.stderr.on("data", cb),
+		onExit: (cb) => {
+			// a failed spawn emits error and never close; both end the child
+			proc.once("error", () => cb(null));
+			proc.once("close", (code) => cb(code));
+		},
+		kill: () => void proc.kill("SIGTERM"),
+	};
+}
+
+export default function (pi: ExtensionAPI) {
+	const crewId = dispatcherCrewId(process.env);
+	if (crewId === null) return;
+
+	let lane: Lane | null = null;
+	const stop = (): void => {
+		lane?.stop();
+		lane = null;
+	};
+
+	pi.on("session_start", () => {
+		stop();
+		lane = startLane({
+			crewId,
+			env: process.env,
+			spawn: spawnChild,
+			exec: (cmd, args) =>
+				new Promise((resolve) => {
+					execFile(cmd, args, { encoding: "utf8" }, (err, stdout, stderr) => {
+						const code = err ? (typeof err.code === "number" ? err.code : null) : 0;
+						resolve({ code, stdout, stderr });
+					});
+				}),
+			send: (customType, content, d) =>
+				pi.sendMessage({ customType, content, display: true }, { triggerTurn: d.trigger, deliverAs: d.deliverAs }),
+			now: () => Date.now(),
+			setTimer: (fn, ms) => setTimeout(fn, ms),
+			clearTimer: (h) => clearTimeout(h as NodeJS.Timeout),
+			crewDirExists: () => crewDirExists(crewId, process.env, io),
+		});
+	});
+	pi.on("session_shutdown", stop);
+}
