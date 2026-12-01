@@ -279,7 +279,6 @@ func TestNewRefusesBeforeDeriving(t *testing.T) {
 	}
 }
 
-// The only test that pays for full-strength derivations.
 func TestNewDerive(t *testing.T) {
 	pass := []byte("sixteen bytes!!!")
 	v, priv, err := New(pass, MinIterations, rand.Reader)
