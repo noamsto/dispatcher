@@ -801,10 +801,8 @@ func TestAppendWakesTheDaemonWithoutEndingIt(t *testing.T) {
 }
 
 // TestDaemonOutsideARepoLivesAcrossBusChanges is the layout-2 crew registered
-// outside any repo: it has no git common dir to anchor to, and the worktree read
-// the exited row needs refuses with `not a git repository`. A renderer that reads
-// that refusal as a reason to stop drawing leaves the carousel empty for good;
-// the daemon must live across the bus change and keep drawing.
+// outside any repo: its worktree read refuses with `not a git repository`, and
+// the daemon must still live across a bus change and keep drawing.
 func TestDaemonOutsideARepoLivesAcrossBusChanges(t *testing.T) {
 	l := newLoop(t)
 	state := t.TempDir()

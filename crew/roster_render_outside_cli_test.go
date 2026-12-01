@@ -9,9 +9,7 @@ import (
 )
 
 // `crew roster-render --once` outside any repo renders a layout-2 crew's
-// diagram and publishes it into $CREW_ROSTER_DIR. The arm must resolve the
-// crew from the state root, with no repo to fall back on; c1 has a home repo
-// while c2 does not, so both reaches are covered.
+// diagram into $CREW_ROSTER_DIR, resolving the crew from the state root alone.
 func TestRosterRenderOnceOutsideRepo(t *testing.T) {
 	o := newOutsideReads(t)
 	for _, id := range []string{"c1", "c2"} {
@@ -42,9 +40,8 @@ func TestRosterRenderOnceOutsideRepo(t *testing.T) {
 }
 
 // `crew roster-render --detach` outside any repo hands the daemon to
-// $CREW_SELF, run from the crew's store dir and started with the daemon args.
-// SpawnDetached watches the child for only its settle window, so the assertion
-// polls the stub's own log rather than reading it once.
+// $CREW_SELF, run from the crew's store dir. SpawnDetached watches the child
+// for only its settle window, so the assertion polls the stub's log.
 func TestRosterRenderDetachOutsideRepo(t *testing.T) {
 	o := newOutsideReads(t)
 	stubs := t.TempDir()
