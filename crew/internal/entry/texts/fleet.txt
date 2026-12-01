@@ -262,8 +262,9 @@ either way.
 
 Refused in a worker or role session and in a crew-stamped pane, so a worker
 cannot rank its own repo ahead of the rest. A session marked CREW_SUPER passes
-only when CREW_SUPER names this host, CREW_OVERSEER is unset and the pane
-stamps are readable. The priority is written to
+only when CREW_SUPER names this host, CREW_OVERSEER is unset, and it runs
+outside every crew pane or in the super agent's own pane (@crew_role super),
+with the pane stamps readable. The priority is written to
 ${XDG_DATA_HOME:-~/.local/share}/crew/fleet-priority.json and every change
 appends one line (time, repo, old, new, caller) to fleet-priority.log beside it.
 

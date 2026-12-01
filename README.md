@@ -927,7 +927,8 @@ stamps its pane `@crew_role super`, pre-trusts the launch folder (so every repo
 later cloned under it is trusted too), and appends `SUPER_AGENT` after the
 dispatcher protocol. Under `CREW_SUPER`, `crew fleet status` federates with the
 settings `hosts`, and the super agent may run `crew fleet prio`. Remote Control:
-with `superAgent.remoteControl` on, the claude launch passes `--remote-control "<sessionName>"` (default `super · <host>`)
+with `superAgent.remoteControl` on, the claude launch passes
+`--remote-control "<sessionName>"` (default `super · <host>`)
 and writes `remote-control.on` in the crew dir; every `--fresh` relaunch re-passes
 it while that marker exists, and the session writes or removes the marker only at
 the owner's word. A launch without `--fresh` resets the marker to the setting:
