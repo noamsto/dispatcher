@@ -378,3 +378,22 @@ func Label(common, originURL string) string {
 
 // say writes to a stream whose failure is not worth failing the command over.
 func say(w io.Writer, format string, args ...any) { _, _ = fmt.Fprintf(w, format, args...) }
+
+// IndexProblem is why an index header's common dir is not a repo to read, ""
+// when it is: the index is state any crew wrote, so its path is checked before
+// anything runs in or reads below it.
+func IndexProblem(common string) string {
+	if !filepath.IsAbs(common) {
+		return "not an absolute path"
+	}
+	if fi, err := os.Stat(common); err != nil || !fi.IsDir() {
+		return "gone"
+	}
+	if tag, err := bus.RepoTag(common); err != nil || tag != common {
+		return "not a resolved path"
+	}
+	if filepath.Base(common) != ".git" {
+		return "not a .git dir"
+	}
+	return ""
+}

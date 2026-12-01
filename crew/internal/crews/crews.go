@@ -49,6 +49,9 @@ const header = "crew_id\tlast_event_s\tfirst_event_s\tworkers\tpid\talive"
 type Options struct {
 	Proc  proc.Table
 	Clock clock.Clock
+	// State is the state root RunLegacyAllRepos resolves layout-2 crews under,
+	// so a repo dir beside a meta.json is not read as a layout-1 crew.
+	State string
 }
 
 // say writes to a stream whose failure is reported elsewhere (the exit
@@ -77,7 +80,16 @@ func RunLegacy(paths bus.Paths, stdout, stderr io.Writer, o Options) int {
 		say(stderr, "crew: crews --legacy: no repo here — layout-1 crews live one per repo; run this inside each repo\n")
 		return 1
 	}
+	for _, id := range liveLegacy(paths, o) {
+		say(stdout, "%s\n", id)
+	}
+	return 0
+}
+
+// liveLegacy is the ids of paths' live layout-1 crews, in crewDirs order.
+func liveLegacy(paths bus.Paths, o Options) []string {
 	now := o.Clock.Now()
+	var ids []string
 	for _, id := range crewDirs(paths) {
 		crew, err := paths.Crew(id)
 		if err != nil || crew.Layout == 2 {
@@ -95,9 +107,9 @@ func RunLegacy(paths bus.Paths, stdout, stderr io.Writer, o Options) int {
 		if !RecordedLive(o.Proc, now, n, pidfile) {
 			continue
 		}
-		say(stdout, "%s\n", id)
+		ids = append(ids, id)
 	}
-	return 0
+	return ids
 }
 
 // mine is the arm's --mine branch: crews whose recorded dispatcher pid is a

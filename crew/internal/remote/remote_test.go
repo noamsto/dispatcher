@@ -553,7 +553,16 @@ func TestBuildHostRequest(t *testing.T) {
 	if want := `{"v":1,"scope":"host","repo":"","slug":"","argv":["crew","overseer","status","--origin","halo"],"env":{}}`; string(data) != want {
 		t.Fatalf("request = %s, want %s", data, want)
 	}
-	for _, argv := range [][]string{nil, {"crew", "overseer"}, {"crew", "overseer", "msg"}, {"crew", "roster", "--live"}, {"dispatch"}} {
+	if _, err := BuildHostRequest([]string{"crew", "crews", "--legacy", "--all-repos"}); err != nil {
+		t.Fatal(err)
+	}
+	for _, argv := range [][]string{
+		nil, {"crew", "overseer"}, {"crew", "overseer", "msg"}, {"crew", "roster", "--live"}, {"dispatch"},
+		{"crew", "crews"}, {"crew", "crews", "--legacy"}, {"crew", "crews", "--legacy", "--all-repos", "--json"},
+		{"crew", "crews", "--legacy", "--all-repos", "x"}, {"crew", "crews", "--all-repos", "--legacy"},
+		{"crew", "crews", "--legacy", "--all-repos=true"}, {"crew", "crews", "--legacy", "--all-hosts"},
+		{"crew", "crews", "--legacy", "--all-repos", "--host", "h"}, {"crew", "crews", "--mine"}, {"crew", "crews", "--home"},
+	} {
 		if _, err := BuildHostRequest(argv); err == nil {
 			t.Errorf("argv %q accepted", argv)
 		}

@@ -1908,6 +1908,8 @@ crews are live is unsupported (phase 2 rollback); the supported rollback keeps t
 
 1. `crew crews --legacy` prints nothing. Houston-minted crews are layout-1 dirs under `<c>/crew/crews/` (X4), so the query counts them.
    It must run on every host, locally and on remotes through a host-scope request.
+   `crew crews --legacy --all-hosts` runs it on this host and every settings host in one command (each machine-wide, `--all-repos`);
+   an unreachable host reads as unknown and fails it.
 2. Every host runs a binary with phase 4.
 3. Houston runs a 3h build.
 4. The legacy crews' runs are folded into `ratings.jsonl` (`rate --sweep-all` over the legacy buses). After this phase nothing
@@ -2100,6 +2102,7 @@ PR-event input (3.7), 16 comes from the library evaluation (Design E), and 17 is
     - Why the owner: a host-scope `crew crews --legacy` widens the `remote-exec` host allowlist (`crew/internal/remote/remote.go:67-73`).
     - Options: (a) add the read-only argv to `HostArgv`; (b) the owner runs the query on each host by hand.
     - Recommended: (a). It is read-only, it matches the existing host-scope `overseer status`, and it makes the gate one command.
+    - Decided: (a), as the exact argv `crew crews --legacy --all-repos`.
 
 12. **Accept "binary downgrade with live layout-2 crews is unsupported"?**
     - Why the owner: it limits rollback to the setting flip from phase 2 on (3.4, 4.8).

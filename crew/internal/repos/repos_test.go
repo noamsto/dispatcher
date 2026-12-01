@@ -417,3 +417,30 @@ func TestRegisterRefusesTempDir(t *testing.T) {
 		t.Errorf("registry %v lacks %s", got, common)
 	}
 }
+
+func TestIndexProblem(t *testing.T) {
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	good := mkbus(t, filepath.Join(dir, "r"))
+	notGit := filepath.Join(dir, "plain")
+	if err := os.MkdirAll(notGit, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(dir, "link")
+	if err := os.Symlink(filepath.Join(dir, "r"), link); err != nil {
+		t.Fatal(err)
+	}
+	for in, want := range map[string]string{
+		good:                        "",
+		"rel/.git":                  "not an absolute path",
+		filepath.Join(dir, "gone"):  "gone",
+		filepath.Join(link, ".git"): "not a resolved path",
+		notGit:                      "not a .git dir",
+	} {
+		if got := IndexProblem(in); got != want {
+			t.Errorf("IndexProblem(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

@@ -15,8 +15,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/noamsto/dispatcher/crew/internal/peer"
 	"github.com/noamsto/dispatcher/crew/internal/proc"
 	"github.com/noamsto/dispatcher/crew/internal/proc/proctest"
+	"github.com/noamsto/dispatcher/crew/internal/repos"
 )
 
 const (
@@ -450,6 +452,90 @@ func TestCrewsLegacy(t *testing.T) {
 		eq(t, "stderr", errOut, "crew: crews: --mine and --legacy can't be used together\n")
 	})
 }
+
+func TestCrewsLegacyHostFlags(t *testing.T) {
+	const needLegacy = "crew: crews: --all-repos, --host and --all-hosts need --legacy\n"
+
+	refusals := []struct {
+		name string
+		args []string
+		want string
+	}{
+		{"--all-repos needs --legacy", []string{"crews", "--all-repos"}, needLegacy},
+		{"--host needs --legacy", []string{"crews", "--host", "a"}, needLegacy},
+		{"--all-hosts needs --legacy", []string{"crews", "--all-hosts"}, needLegacy},
+		{"--mine with --all-repos", []string{"crews", "--mine", "--all-repos"}, needLegacy},
+		{"--host with --all-hosts", []string{"crews", "--legacy", "--host", "a", "--all-hosts"}, "crew: crews: --host and --all-hosts can't be used together\n"},
+		{"bad host name", []string{"crews", "--legacy", "--host", "bad host"}, "crew: crews: invalid host name 'bad host'\n"},
+	}
+	for _, tc := range refusals {
+		t.Run(tc.name, func(t *testing.T) {
+			c := newCrewsCLI(t)
+			out, errOut := c.expect(64, tc.args...)
+			eq(t, "stdout", out, "")
+			eq(t, "stderr", errOut, tc.want)
+		})
+	}
+
+	// outside runs args with getwd in a dir that is no repo, over a registry
+	// naming c's repo, with every state root in temp dirs.
+	outside := func(t *testing.T, c *crewsCLI, args ...string) (string, string, int) {
+		t.Helper()
+		t.Setenv("HOME", t.TempDir())
+		t.Setenv("XDG_DATA_HOME", t.TempDir())
+		t.Setenv("XDG_STATE_HOME", t.TempDir())
+		t.Setenv("CREW_SWEEP_ROOTS", t.TempDir())
+		registry := repos.RegistryPath(os.Getenv)
+		if err := os.MkdirAll(filepath.Dir(registry), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(registry, []byte(c.common()+"\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		elsewhere := t.TempDir()
+		t.Chdir(elsewhere)
+		e := env{getwd: func() (string, error) { return elsewhere, nil }, proc: c.proc}
+		var stdout, stderr bytes.Buffer
+		code := run(context.Background(), args, &stdout, &stderr, e)
+		return stdout.String(), stderr.String(), code
+	}
+
+	t.Run("--all-repos lists the registered repo outside any repo", func(t *testing.T) {
+		c := newCrewsCLI(t)
+		c.registerAs("c-legacy", strconv.Itoa(os.Getppid()))
+		out, errOut, code := outside(t, c, "crews", "--legacy", "--all-repos")
+		if code != 0 {
+			t.Fatalf("code %d, stderr %q", code, errOut)
+		}
+		eq(t, "stdout", out, c.common()+"\tc-legacy\n")
+	})
+
+	t.Run("--all-repos beside --host self is the same query", func(t *testing.T) {
+		c := newCrewsCLI(t)
+		c.registerAs("c-legacy", strconv.Itoa(os.Getppid()))
+		self, err := peer.SelfName()
+		if err != nil {
+			t.Skip(err)
+		}
+		stubs := t.TempDir()
+		writeStub(t, stubs, "dispatch-config", "#!/bin/sh\necho '{\"hosts\":{}}'\n")
+		t.Setenv("DISPATCH_CONFIG_BIN", filepath.Join(stubs, "dispatch-config"))
+		want := self + "\t" + c.common() + "\tc-legacy\n"
+		for _, args := range [][]string{
+			{"crews", "--legacy", "--host", self},
+			{"crews", "--legacy", "--all-repos", "--host", self},
+		} {
+			out, errOut, code := outside(t, c, args...)
+			if code != 0 {
+				t.Fatalf("%v: code %d, stderr %q", args, code, errOut)
+			}
+			eq(t, "stdout", out, want)
+		}
+	})
+}
+
+// common is the repo's git common dir, as the registry names it.
+func (c *crewsCLI) common() string { return filepath.Join(c.repo, ".git") }
 
 func TestCrewsMine(t *testing.T) {
 	t.Run("lists the crew whose pid is an ancestor of the caller", func(t *testing.T) {
