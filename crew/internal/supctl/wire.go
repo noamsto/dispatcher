@@ -13,7 +13,7 @@ type Request struct {
 	Digest        string            `json:"digest,omitempty"`
 	Reason        string            `json:"reason,omitempty"`
 	Answers       map[string]string `json:"answers,omitempty"`
-	Confirmed     bool              `json:"confirmed,omitempty"`
+	Approval      string            `json:"approval,omitempty"`
 	Takeover      bool              `json:"takeover,omitempty"`
 	AfterTakeover string            `json:"after_takeover,omitempty"`
 	Unconfirmed   bool              `json:"unconfirmed,omitempty"`
@@ -46,6 +46,7 @@ type Reply struct {
 	Unconfirmed    bool      `json:"unconfirmed,omitempty"`
 	Tmux           string    `json:"tmux,omitempty"`
 	Pane           string    `json:"pane,omitempty"`
+	Approver       string    `json:"approver,omitempty"`
 }
 
 // Pending is one open escalation in a status reply.
@@ -65,4 +66,5 @@ type Show struct {
 	EngineID string          `json:"engine_id"`
 	Digest   string          `json:"digest"`
 	Redacted int             `json:"redacted,omitempty"` // secret token spans hidden from Input
+	Approver string          `json:"approver,omitempty"` // the pinned approver key's fingerprint; empty when none
 }

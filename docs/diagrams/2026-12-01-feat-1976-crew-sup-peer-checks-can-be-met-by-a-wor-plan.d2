@@ -1,0 +1,21 @@
+direction: right
+
+init: "crew sup approver init\npassphrase x2" { class: good }
+verifier: "~/.config/crew/approver\n(passwd home)\npublic key + KDF params" { shape: cylinder; class: good }
+run: "crew sup run\npins key at start" { class: good }
+human: "human shell" { shape: person }
+cli: "crew sup respond allow\nconfirmAllow\nasks passphrase, signs" { class: good }
+show: "show\npeer check + approver fp" { class: good }
+gate: "respond allow gate\nverifies signature over\nreq + digest + verdict" { class: good }
+oot: "out-of-tree process\n(no passphrase)" { class: warn }
+engine: "engine runs the call"
+
+init -> verifier: "writes"
+verifier -> run: "loads once"
+run -> gate: "pinned key"
+human -> cli: "types passphrase"
+verifier -> cli: "salt, iterations"
+cli -> show: "digest, fingerprint"
+cli -> gate: "approval signature" {style.animated: true}
+oot -> gate: "refused" { class: warn }
+gate -> engine: "allow applied" {style.animated: true}

@@ -2,6 +2,7 @@ package sup
 
 import (
 	"context"
+	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/json"
 	"errors"
@@ -20,6 +21,7 @@ import (
 
 	"github.com/noamsto/dispatcher/crew/internal/bus"
 	"github.com/noamsto/dispatcher/crew/internal/proc"
+	"github.com/noamsto/dispatcher/crew/internal/sup/approver"
 	"github.com/noamsto/dispatcher/crew/internal/sup/event"
 	"github.com/noamsto/dispatcher/crew/internal/sup/lock"
 	"github.com/noamsto/dispatcher/crew/internal/sup/peer"
@@ -89,6 +91,10 @@ type Config struct {
 	Tmux         tmux.Client   // sets the stamp; required with Pane
 	TmuxSocket   string        // the supervisor's tmux server socket, from $TMUX; "" outside tmux
 	Seams        *Seams        // arms the fresh-seam relaunch; nil leaves it off
+	// Approver verifies every allow; nil refuses them all, and ApproverWhy
+	// says why there is none in the journal.
+	Approver    ed25519.PublicKey
+	ApproverWhy string
 
 	wrapListener  func(*net.UnixListener) listener // test seam; nil serves the socket as bound
 	scanUnread    func(unread.Request) string      // test seam; nil scans the bus log
@@ -145,6 +151,8 @@ type server struct {
 	notify    *notifier // nil unless a lead with a poster
 	stopNote  func()
 	stopDeliv func()
+
+	approverFP string // cfg.Approver's fingerprint; "" when none
 
 	cmdMu sync.Mutex // serialises pause, resume and teardown
 
@@ -300,6 +308,9 @@ func (c Config) open(dir, key string, supLock *lock.Lock) (*server, error) {
 			Sup: SupRecord{PID: self, Host: host, Start: start},
 		},
 	}
+	if len(c.Approver) > 0 {
+		s.approverFP = approver.Fingerprint(c.Approver)
+	}
 	s.notify = newNotifier(c.Worker, c.Poster, s.table, scrub, c.RestampEvery, s.row)
 	return s, nil
 }
@@ -409,6 +420,13 @@ func (s *server) start() error {
 		if err := run.Send(string(b)); err != nil {
 			return fmt.Errorf("prompt: %w", err)
 		}
+	}
+	// Journaled before the socket binds, so the key every allow is verified
+	// against is on record before the first allow can arrive.
+	if s.approverFP != "" {
+		s.row("approver", map[string]any{"fingerprint": s.approverFP})
+	} else {
+		s.row("approver", map[string]any{"fingerprint": "none", "why": s.cfg.ApproverWhy})
 	}
 	// A stale socket here is our own: only the sup.lock holder binds this path.
 	if err := os.Remove(s.sock); err != nil && !errors.Is(err, os.ErrNotExist) {

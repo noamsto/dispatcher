@@ -3,32 +3,86 @@ package sup
 import (
 	"bytes"
 	"context"
+	"encoding/json"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/noamsto/dispatcher/crew/internal/sup/event"
 )
 
-// runPolicy calls RunRun over fx's repo with a tool-policy request edited by
-// edit; every case here refuses before a child starts.
-func runPolicy(t *testing.T, fx *e2eFx, edit func(*RunRequest, *RunOptions)) (int, string) {
+// toolPolicyRun is a tool-policy RunRun request over fx's repo and its options.
+func toolPolicyRun(t *testing.T, fx *e2eFx) (RunRequest, RunOptions) {
 	t.Helper()
 	req := RunRequest{
 		Crew: e2eCrew, Worker: e2eWorker, Engine: "claude", Work: fx.repo, Session: e2eSession,
 		Argv: []string{"claude"}, Policy: "tool", Branch: "feat/e2e",
 	}
 	env := map[string]string{"HOME": fx.home, "XDG_STATE_HOME": filepath.Join(fx.home, "state")}
-	o := RunOptions{
-		Getwd:      func() (string, error) { return fx.repo, nil },
-		Getenv:     func(k string) string { return env[k] },
-		Environ:    func() []string { return nil },
-		GrantRoots: func(context.Context) ([]string, error) { return nil, nil },
-		Build:      Build{GatePath: fx.gate, GateSHA256: fx.gateSHA},
+	approverFile := filepath.Join(t.TempDir(), "approver")
+	return req, RunOptions{
+		ApproverPath: func() (string, error) { return approverFile, nil },
+		Getwd:        func() (string, error) { return fx.repo, nil },
+		Getenv:       func(k string) string { return env[k] },
+		Environ:      func() []string { return nil },
+		GrantRoots:   func(context.Context) ([]string, error) { return nil, nil },
+		Build:        Build{GatePath: fx.gate, GateSHA256: fx.gateSHA},
 	}
+}
+
+// runPolicy calls RunRun over fx's repo with a tool-policy request edited by
+// edit; every case here refuses before a child starts.
+func runPolicy(t *testing.T, fx *e2eFx, edit func(*RunRequest, *RunOptions)) (int, string) {
+	t.Helper()
+	req, o := toolPolicyRun(t, fx)
 	edit(&req, &o)
 	var se bytes.Buffer
 	code := RunRun(context.Background(), req, &bytes.Buffer{}, &se, o)
 	return code, se.String()
+}
+
+func TestSelectPolicyProtectsApproverFile(t *testing.T) {
+	fx := newE2E(t)
+	req, o := toolPolicyRun(t, fx)
+	file, err := o.ApproverPath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(file, []byte("x\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	mk := func(engine, tool string, input map[string]any) *event.Request {
+		raw, err := json.Marshal(input)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return &event.Request{
+			ID: "r1", Engine: engine, Class: event.ClassPermission, Tool: tool, Input: raw, DecisionReasonType: "workingDir",
+		}
+	}
+	for _, c := range []struct {
+		name, engine, reason string
+		r                    *event.Request
+	}{
+		{"claude Write", "claude", "approver file", mk("claude", "Write", map[string]any{"file_path": file})},
+		{"claude Edit", "claude", "approver file", mk("claude", "Edit", map[string]any{"file_path": file})},
+		{"pi write", "pi", "approver file", mk("pi", "write", map[string]any{"path": file})},
+		{"pi bash", "pi", "protected target", mk("pi", "bash", map[string]any{"command": "printf x > " + file})},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			req.Engine = c.engine
+			pol, err := selectPolicy(context.Background(), req, fx.repo, fx.crewDir, file, o, io.Discard)
+			if err != nil {
+				t.Fatal(err)
+			}
+			out := pol.Decide(c.r)
+			if out.Escalate || out.Verdict != "deny" || !strings.Contains(out.Reason, c.reason) {
+				t.Fatalf("Decide = %+v, want deny naming %q", out, c.reason)
+			}
+		})
+	}
 }
 
 func TestRunPolicyFlagsRefused(t *testing.T) {
@@ -107,7 +161,7 @@ func TestRunPiGateRefused(t *testing.T) {
 			var se bytes.Buffer
 			code := RunRun(context.Background(), RunRequest{
 				Crew: e2eCrew, Worker: e2eWorker, Engine: "pi", Work: t.TempDir(), Session: e2eSession, Argv: []string{"pi"},
-			}, &bytes.Buffer{}, &se, RunOptions{Build: b})
+			}, &bytes.Buffer{}, &se, RunOptions{Build: b, ApproverPath: func() (string, error) { return filepath.Join(t.TempDir(), "approver"), nil }})
 			if code != exitRefused || !strings.Contains(se.String(), "crew: sup run: pi gate: ") {
 				t.Fatalf("exit %d stderr %q, want a pi gate refusal", code, se.String())
 			}

@@ -2,11 +2,13 @@ package sup
 
 import (
 	"context"
+	"crypto/ed25519"
 	"encoding/json"
 	"fmt"
 	"io"
 	"os"
 	"os/exec"
+	"os/user"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -17,6 +19,7 @@ import (
 	"github.com/noamsto/dispatcher/crew/internal/bus"
 	"github.com/noamsto/dispatcher/crew/internal/proc"
 	"github.com/noamsto/dispatcher/crew/internal/remote"
+	"github.com/noamsto/dispatcher/crew/internal/sup/approver"
 	"github.com/noamsto/dispatcher/crew/internal/sup/claude"
 	"github.com/noamsto/dispatcher/crew/internal/sup/event"
 	"github.com/noamsto/dispatcher/crew/internal/sup/peer"
@@ -68,6 +71,8 @@ type RunOptions struct {
 	GrantRoots func(context.Context) ([]string, error)
 	Tmux       tmux.Client // stamps $TMUX_PANE
 
+	ApproverPath func() (string, error) // the approver verifier's path; nil is the owner's
+
 	Input         io.Reader // pane key source; nil reads stdin when it is a terminal
 	OnTakeoverKey func()    // replaces the C-t take-over; a test seam
 }
@@ -97,6 +102,9 @@ func RunRun(ctx context.Context, req RunRequest, stdout, stderr io.Writer, o Run
 	}
 	if o.Tmux == nil {
 		o.Tmux = tmux.Exec{}
+	}
+	if o.ApproverPath == nil {
+		o.ApproverPath = defaultApproverPath
 	}
 	for _, f := range []struct{ name, v string }{
 		{"--crew", req.Crew}, {"--worker", req.Worker}, {"--engine", req.Engine},
@@ -178,13 +186,18 @@ func RunRun(ctx context.Context, req RunRequest, stdout, stderr io.Writer, o Run
 		say(stderr, "crew: sup run: %v\n", err)
 		return exitRefused
 	}
+	approverFile, approverErr := o.ApproverPath()
+	if approverErr != nil {
+		approverFile = ""
+	}
 	pol := o.Policy
 	if pol == nil {
-		if pol, err = selectPolicy(ctx, req, opts.Work, crew.Dir, o, stderr); err != nil {
+		if pol, err = selectPolicy(ctx, req, opts.Work, crew.Dir, approverFile, o, stderr); err != nil {
 			say(stderr, "crew: sup run: %v\n", err)
 			return exitRefused
 		}
 	}
+	key, why := pinApprover(approverFile, approverErr, stderr)
 	cfg := Config{
 		Crew: crew, Worker: req.Worker, Engine: req.Engine, Opts: opts, PromptFile: req.PromptFile,
 		Policy: pol, Poster: busPoster{
@@ -193,6 +206,7 @@ func RunRun(ctx context.Context, req RunRequest, stdout, stderr io.Writer, o Run
 		Factory: factory, Peers: o.Peers, Proc: o.Proc, Gate: gate,
 		Pane: o.Getenv("TMUX_PANE"), Tmux: o.Tmux, Seams: seams,
 		TmuxSocket: tmuxSocketOf(o.Getenv("TMUX")),
+		Approver:   key, ApproverWhy: why,
 	}
 	defer startPaneKeys(ctx, req, stderr, o)()
 	if err := cfg.Serve(ctx); err != nil {
@@ -200,6 +214,21 @@ func RunRun(ctx context.Context, req RunRequest, stdout, stderr io.Writer, o Run
 		return exitRefused
 	}
 	return exitOK
+}
+
+func defaultApproverPath() (string, error) { return approver.Path(user.LookupId) }
+
+// pinApprover loads the verifier's key once, at start. Any failure leaves the
+// supervisor without a key, so allows need a take-over; it is never a start failure.
+func pinApprover(path string, err error, stderr io.Writer) (ed25519.PublicKey, string) {
+	if err == nil {
+		var v approver.Verifier
+		if v, err = approver.Load(path); err == nil {
+			return v.Key, ""
+		}
+	}
+	say(stderr, "crew: sup run: no approver key (%v); allows need a take-over\n", err)
+	return nil, err.Error()
 }
 
 // policyUsage is the flag misuse of --policy, --branch and --ro-root.
@@ -273,7 +302,7 @@ func workerBranch(id string) string {
 }
 
 // selectPolicy builds the policy --policy names over the absolute work dir.
-func selectPolicy(ctx context.Context, req RunRequest, work, crewDir string, o RunOptions, stderr io.Writer) (Policy, error) {
+func selectPolicy(ctx context.Context, req RunRequest, work, crewDir, approverFile string, o RunOptions, stderr io.Writer) (Policy, error) {
 	if req.Policy != "tool" {
 		return DenyAll{}, nil
 	}
@@ -313,7 +342,7 @@ func selectPolicy(ctx context.Context, req RunRequest, work, crewDir string, o R
 	p, err := policy.New(policy.Context{
 		Engine: req.Engine, Work: work, Branch: req.Branch, CrewDir: crewDir, SocketDir: sock,
 		StateRoot: bus.StateRoot(o.Getenv), Home: home, GrantRoots: roots, RORoots: req.RORoots,
-		WorkerID: req.Worker,
+		WorkerID: req.Worker, ApproverFile: approverFile,
 		Guards: policy.Guards{
 			SecretRead: o.Build.SecretReadGuard, TmuxServer: o.Build.TmuxServerGuard, Bash: o.Build.Bash, Env: env,
 		},
@@ -457,8 +486,9 @@ type VerbRequest struct {
 
 // VerbOptions are the seams of RunVerb; zero values select the real ones.
 type VerbOptions struct {
-	Getwd func() (string, error)
-	TTY   TTYOpener
+	Getwd        func() (string, error)
+	TTY          TTYOpener
+	ApproverPath func() (string, error) // the approver verifier's path; nil is the owner's
 }
 
 // RunVerb calls one verb on the worker's supervisor and prints the reply.
@@ -468,6 +498,9 @@ func RunVerb(ctx context.Context, req VerbRequest, stdout, stderr io.Writer, o V
 	}
 	if o.TTY == nil {
 		o.TTY = openDevTTY
+	}
+	if o.ApproverPath == nil {
+		o.ApproverPath = defaultApproverPath
 	}
 	if msg := verbUsage(req); msg != "" {
 		say(stderr, "crew: sup %s: %s\n", req.Verb, msg)
@@ -495,7 +528,7 @@ func RunVerb(ctx context.Context, req VerbRequest, stdout, stderr io.Writer, o V
 	}
 	var rep Reply
 	if req.Verb == "respond" && (req.Verdict == "allow_once" || req.Verdict == "allow_session") {
-		rep, err = confirmAllow(ctx, sock, wire, o.TTY)
+		rep, err = confirmAllow(ctx, sock, wire, o.TTY, o.ApproverPath)
 	} else {
 		rep, err = Call(ctx, sock, wire)
 	}
@@ -536,6 +569,13 @@ func verbUsage(req VerbRequest) string {
 	return ""
 }
 
+func approverField(w io.Writer, fp string) {
+	if fp == "" {
+		fp = "none"
+	}
+	say(w, "approver: %s\n", fp)
+}
+
 func printReply(w io.Writer, verb string, r Reply) {
 	field := func(k, v string) {
 		if v != "" {
@@ -547,6 +587,7 @@ func printReply(w io.Writer, verb string, r Reply) {
 		if r.Show == nil {
 			return
 		}
+		approverField(w, r.Show.Approver)
 		field("class", r.Show.Class)
 		field("tool", r.Show.Tool)
 		field("engine_id", r.Show.EngineID)
@@ -565,6 +606,7 @@ func printReply(w io.Writer, verb string, r Reply) {
 		field("applied", r.Applied)
 		return
 	case "status":
+		approverField(w, r.Approver)
 		field("state", r.State)
 		field("turn", r.Turn)
 		field("engine", r.Engine)

@@ -86,6 +86,9 @@ func (p *Policy) protectedWrite(path string) (string, bool) {
 			return "read-only root", true
 		}
 	}
+	if p.c.ApproverFile != "" && underAnyFold(path, spellings(p.c.ApproverFile)) {
+		return "approver file", true
+	}
 	for _, wt := range []string{p.work, p.lexWork} {
 		for _, name := range []string{".claude", ".mcp.json", ".pi", ".git"} {
 			if underFold(path, filepath.Join(wt, name)) {
@@ -182,7 +185,13 @@ func (p *Policy) piBashLexical(cmd string) (string, bool) {
 	for _, c := range spellings(p.crewsRoot) {
 		needles = append(needles, c+"/")
 	}
-	needles = append(needles, "crew/sup", "/crew/crews/", "session.lock", "sup.lock", ".pi/", ".claude/")
+	if p.c.ApproverFile != "" {
+		needles = append(needles, spellings(p.c.ApproverFile)...)
+	}
+	// The bare suffix catches the ~, $HOME and ${HOME} spellings of the
+	// default verifier; `crew sup approver` is the route that rewrites it.
+	needles = append(needles, "crew/sup", "/crew/crews/", "session.lock", "sup.lock", ".pi/", ".claude/",
+		".config/crew/approver", "crew sup approver")
 	for _, n := range needles {
 		if strings.Contains(s, strings.ToLower(n)) {
 			return fmt.Sprintf("pi bash names a protected target: %s", n), true

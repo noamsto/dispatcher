@@ -39,6 +39,8 @@ func newProtectFixture(t *testing.T) protectFixture {
 		StateRoot: f.state,
 		Home:      filepath.Join(root, "home"),
 		RORoots:   []string{f.ro},
+
+		ApproverFile: filepath.Join(root, "home", ".config", "crew", "approver"),
 	}
 	p, err := New(f.c)
 	if err != nil {
@@ -80,6 +82,10 @@ func TestProtectTargets(t *testing.T) {
 		{"write artifacts", filepath.Join(f.crew, "artifacts", "feat", "x", "x"), true, false},
 		{"write artifacts case variant", filepath.Join(f.crew, "artifacts", "FEAT", "X", "x"), true, true},
 		{"read grants", filepath.Join(f.crew, "grants", "feat", "x"), false, false},
+		{"write approver file", f.c.ApproverFile, true, true},
+		{"write approver file case variant", filepath.Join(f.root, "home", ".config", "CREW", "Approver"), true, true},
+		{"read approver file", f.c.ApproverFile, false, false},
+		{"write approver sibling", f.c.ApproverFile + ".bak", true, false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -185,11 +191,18 @@ func TestPiBashLexical(t *testing.T) {
 		{"cp evil .mcp.json$''", true},
 		{"cp evil .claude$''/settings.local.json", true},
 		{"ls x/*.claude.md", false},
+		{"printf x > " + f.c.ApproverFile, true},
+		{"printf x > ~/.config/crew/approver", true},
+		{"cp f $HOME/.config/crew/approver", true},
+		{"cp f ${HOME}/.config/CREW/approver", true},
+		{"crew sup approver init --force", true},
+		{"script -qc 'crew sup approver init --force' /dev/null", true},
+		{"crew sup status && printf x > approver.txt", false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.cmd, func(t *testing.T) {
 			reason, deny := f.p.piBashLexical(tt.cmd)
-			if deny != tt.deny {
+			if deny != tt.deny || deny && !strings.Contains(reason, "protected target") {
 				t.Fatalf("piBashLexical(%q) = %q, %v; want deny=%v", tt.cmd, reason, deny, tt.deny)
 			}
 		})

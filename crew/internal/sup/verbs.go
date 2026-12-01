@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/noamsto/dispatcher/crew/internal/sup/approver"
 	"github.com/noamsto/dispatcher/crew/internal/sup/event"
 	"github.com/noamsto/dispatcher/crew/internal/sup/liveness"
 	"github.com/noamsto/dispatcher/crew/internal/sup/lock"
@@ -24,11 +25,12 @@ const turnPoll = 10 * time.Millisecond
 
 func refused(msg string) Reply { return Reply{Error: msg} }
 
-// decisionVerb reports the verbs that can settle or resume work: their peer
-// must be pinned and placed outside the child's tree, and every call is
-// journaled with the peer.
+// decisionVerb reports the verbs whose peer must be pinned and placed outside
+// the child's tree: resume and respond, which settle or resume work and are
+// journaled with the peer on every call, and show, which feeds a decision and
+// is journaled only when refused.
 func decisionVerb(verb string) bool {
-	return verb == "resume" || verb == "respond"
+	return verb == "resume" || verb == "respond" || verb == "show"
 }
 
 // handle places the peer, refuses another uid for every verb, then runs the
@@ -61,9 +63,9 @@ func (s *server) handle(c *net.UnixConn, req Request) Reply {
 	case "resume":
 		return s.resume(req, p)
 	case "stop":
-		return s.stop(req)
+		return s.stop(req, p)
 	case "show":
-		return s.show(req)
+		return s.show(req, p)
 	case "respond":
 		return s.respond(req, p)
 	}
@@ -86,6 +88,7 @@ func (s *server) status() Reply {
 		Unconfirmed:    unconfirmed && state == statePaused,
 		Tmux:           s.cfg.TmuxSocket,
 		Pane:           s.cfg.Pane,
+		Approver:       s.approverFP,
 	}
 	if err := s.journal.Err(); err != nil {
 		rep.JournalError = scrubText(s.scrub, err.Error())
@@ -512,18 +515,30 @@ func digest(r *event.Request) string {
 }
 
 // show reports a held request in full, only secret token spans redacted, so a
-// human judges exactly what the digest binds an allow to.
-func (s *server) show(req Request) Reply {
+// human judges exactly what the digest binds an allow to. Any placed peer
+// outside the child's tree may read it: the child's own request grants
+// nothing without the approver's signature.
+func (s *server) show(req Request, p peer.Placement) Reply {
+	refuse := func(msg string) Reply {
+		f := peerFields(p, req.Verb)
+		f["error"] = msg
+		_ = s.journal.Row("refused", s.sessionID(), req.Req, f)
+		return refused(msg)
+	}
+	if p.Err != nil || p.Descendant {
+		return refuse("peer refused")
+	}
 	e, ok := s.current().Lookup(req.Req)
 	if !ok {
-		return refused("unknown request")
+		return refuse("unknown request")
 	}
 	in, n, err := s.scrub.RedactTokens(e.Req.Input)
 	if err != nil {
-		return refused("show: " + err.Error())
+		return refuse("show: " + err.Error())
 	}
 	return Reply{OK: true, Show: &Show{
 		Class: string(e.Class), Tool: e.Req.Tool, Input: in, EngineID: e.Req.ID, Digest: digest(e.Req), Redacted: n,
+		Approver: s.approverFP,
 	}}
 }
 
@@ -584,7 +599,11 @@ func (s *server) respond(req Request, p peer.Placement) Reply {
 		return refuse("reason required")
 	case allow && subtle.ConstantTimeCompare([]byte(req.Digest), []byte(digest(e.Req))) != 1:
 		return refuse("digest mismatch")
-	case allow && (!req.Confirmed || !p.TTY):
+	case allow && len(s.cfg.Approver) == 0:
+		return refuse("no human confirmation: this supervisor has no approver key")
+	case allow && !approver.Verify(s.cfg.Approver, req.Req, req.Digest, req.Verdict, req.Approval):
+		// The digest case above makes req.Digest the digest of the request
+		// this supervisor holds, so the signature covers exactly that.
 		return refuse("no human confirmation")
 	}
 	if err := run.Policy.Recheck(e.Req, d); err != nil {
@@ -627,8 +646,10 @@ func (s *server) respond(req Request, p peer.Placement) Reply {
 }
 
 // stop tears down, after the open turn ends when draining, and replies once
-// teardown is complete.
-func (s *server) stop(req Request) Reply {
+// teardown is complete. Any same-uid peer may stop the worker; its peer row is
+// evidence of who did, not a gate.
+func (s *server) stop(req Request, p peer.Placement) Reply {
+	s.row("peer", peerFields(p, req.Verb))
 	grace := s.cfg.Grace
 	if req.GraceMS > 0 {
 		grace = time.Duration(req.GraceMS) * time.Millisecond

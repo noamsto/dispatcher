@@ -1,4 +1,4 @@
-usage: crew sup <run|status|send|interrupt|show|respond|pause|resume|stop> ...
+usage: crew sup <run|status|send|interrupt|show|respond|approver|pause|resume|stop> ...
 
 Supervise one headless engine child (claude or pi) and talk to its supervisor.
 run holds the foreground until teardown; every other verb calls the running
@@ -21,24 +21,40 @@ caller's context does not name it.
              /, $HOME or holds it. --engine pi refuses unless the crew-go
              build's pi gate is present and unchanged.
   status     <worker>: the supervisor's state; awaiting is true while the
-             child sits in a crew await
+             child sits in a crew await; approver is the fingerprint of the
+             approval key it pinned at start, or none
   send       <worker> <text> [--wait]: type a message to the child
   interrupt  <worker>: interrupt the child's turn
-  show       <worker> <req>: one pending request, with its digest
+  show       <worker> <req>: one pending request, with its digest and the
+             supervisor's approver line; refused for the child and its
+             descendants
   respond    <worker> <req> <verdict> [--digest d] [--reason r] [--answer k=v]...
              [--answers-file f]
              verdict is allow_once, allow_session, deny or answer.
              --answers-file reads the answers from f as a JSON object
              {"<question>": "<option>"}, so worker-written text never passes
              through a shell; not with --answer
+  approver   init [--force]: set the approval passphrase for this host. Reads
+             it twice on /dev/tty with echo off (16 bytes at least) and writes
+             its verifier, a public key and the derivation parameters, to
+             .config/crew/approver under the passwd home (mode 0600). Refuses
+             when one exists unless --force. A running supervisor keeps the
+             key it pinned at start
   pause      <worker>: hold decisions
   resume     <worker>: release a pause
   stop       <worker> [--drain] [--grace <duration>]: tear the supervisor down
 
 An allow verdict needs a human: pass the digest from show; the CLI prints the
-full input on /dev/tty and waits for a typed yes. Secret-shaped spans are
-redacted there, with a warning above the input whenever any are. Without a
-terminal it refuses with "no human confirmation" and calls nothing.
+full input on /dev/tty and asks for the approval passphrase (echo off), then
+signs the request, digest and verdict with the key derived from it.
+Secret-shaped spans are redacted there, with a warning above the input whenever
+any are. Run crew sup approver init once per host first. The CLI refuses and
+calls nothing when this host has no verifier, when the supervisor started
+without an approver key (take over the worker to approve in its TUI), when its
+approver differs from the verifier's, when there is no terminal, or on an empty
+or wrong passphrase. The supervisor refuses an allow
+without a valid signature with "no human confirmation", or "no human
+confirmation: this supervisor has no approver key" when it pinned none.
 
 A lead supervisor (a worker: id) posts status rows as its worker, each but
 exited with source "sup"; a role supervisor posts none:
@@ -72,6 +88,7 @@ usage error.
   crew sup interrupt 'worker:feat/x#s1'
   crew sup show 'worker:feat/x#s1' r1
   crew sup respond 'worker:feat/x#s1' r1 deny --reason 'not needed'
+  crew sup approver init
   crew sup pause 'worker:feat/x#s1'
   crew sup resume 'worker:feat/x#s1'
   crew sup stop 'worker:feat/x#s1' --drain

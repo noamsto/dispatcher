@@ -19,6 +19,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/noamsto/dispatcher/crew/internal/sup/approver"
 	"github.com/noamsto/dispatcher/crew/internal/sup/event"
 )
 
@@ -28,16 +29,17 @@ import (
 // once unless e2eOutEnv is set.
 
 const (
-	e2eOutEnv     = "SUP_E2E_OUT" // dir for child.log and peer.out; marks a helper process
-	e2eCrewEnv    = "SUP_E2E_CREW"
-	e2eWorkerEnv  = "SUP_E2E_WORKER"
-	e2eEngineEnv  = "SUP_E2E_ENGINE"
-	e2eWorkEnv    = "SUP_E2E_WORK"
-	e2eEscalate   = "SUP_E2E_ESCALATE"
-	e2ePeerReqEnv = "SUP_E2E_PEER_REQ"
-	e2eGateEnv    = "SUP_E2E_GATE"
-	e2eGateSHAEnv = "SUP_E2E_GATE_SHA256"
-	e2ePolicyEnv  = "SUP_E2E_POLICY"
+	e2eOutEnv      = "SUP_E2E_OUT" // dir for child.log and peer.out; marks a helper process
+	e2eCrewEnv     = "SUP_E2E_CREW"
+	e2eWorkerEnv   = "SUP_E2E_WORKER"
+	e2eEngineEnv   = "SUP_E2E_ENGINE"
+	e2eWorkEnv     = "SUP_E2E_WORK"
+	e2eEscalate    = "SUP_E2E_ESCALATE"
+	e2ePeerReqEnv  = "SUP_E2E_PEER_REQ"
+	e2eGateEnv     = "SUP_E2E_GATE"
+	e2eGateSHAEnv  = "SUP_E2E_GATE_SHA256"
+	e2ePolicyEnv   = "SUP_E2E_POLICY"
+	e2eApproverEnv = "SUP_E2E_APPROVER" // the verifier path the helper supervisor pins
 
 	e2eSession = "0b8f4f0e-6c3a-4d6e-9d0a-5b1c2d3e4f50"
 	e2eCrew    = "e2e1"
@@ -74,8 +76,9 @@ func TestHelperE2ESupRun(t *testing.T) {
 		}
 	}
 	o := RunOptions{
-		Build:      Build{GatePath: os.Getenv(e2eGateEnv), GateSHA256: os.Getenv(e2eGateSHAEnv)},
-		GrantRoots: func(context.Context) ([]string, error) { return nil, nil },
+		Build:        Build{GatePath: os.Getenv(e2eGateEnv), GateSHA256: os.Getenv(e2eGateSHAEnv)},
+		GrantRoots:   func(context.Context) ([]string, error) { return nil, nil },
+		ApproverPath: func() (string, error) { return os.Getenv(e2eApproverEnv), nil },
 		// The helper inherits the test's TMUX_PANE: never stamp the live pane.
 		Tmux: &fakeTmux{},
 	}
@@ -96,7 +99,9 @@ func TestHelperE2EPeerRespond(t *testing.T) {
 	code := RunVerb(context.Background(), VerbRequest{
 		Verb: "respond", Worker: os.Getenv(e2eWorkerEnv), Crew: os.Getenv(e2eCrewEnv),
 		Req: req, Verdict: "deny", Reason: "from child",
-	}, &so, &se, VerbOptions{TTY: e2eNoTTY})
+	}, &so, &se, VerbOptions{TTY: e2eNoTTY, ApproverPath: func() (string, error) {
+		return filepath.Join(os.Getenv(e2eOutEnv), "no-approver"), nil
+	}})
 	fmt.Printf("exit=%d\n%s%s", code, so.String(), se.String())
 	os.Exit(0)
 }
@@ -378,6 +383,7 @@ type e2eFx struct {
 	crewDir, supDir, log string
 	gate, gateSHA        string
 	policy               string // RunRequest.Policy of the supervisors start launches
+	approver             string // verifier path of the supervisors start launches and of fx.verb; absent by default
 }
 
 func newE2E(t *testing.T) *e2eFx {
@@ -411,6 +417,7 @@ func newE2E(t *testing.T) *e2eFx {
 		home: home, run: run, repo: repo, out: t.TempDir(),
 		crewDir: crewDir, supDir: SupDir(crewDir, key), log: filepath.Join(common, "crew", "events.jsonl"),
 		gate: gate.Path, gateSHA: gate.SHA256,
+		approver: filepath.Join(t.TempDir(), "crew", "approver"),
 	}
 }
 
@@ -430,6 +437,7 @@ func (fx *e2eFx) command(engine string, escalate bool) (*exec.Cmd, *e2eBuf) {
 		e2eOutEnv+"="+fx.out, e2eCrewEnv+"="+e2eCrew, e2eWorkerEnv+"="+e2eWorker,
 		e2eEngineEnv+"="+engine, e2eWorkEnv+"="+fx.repo, e2eEscalate+"="+map[bool]string{true: "1", false: "0"}[escalate],
 		e2eGateEnv+"="+fx.gate, e2eGateSHAEnv+"="+fx.gateSHA, e2ePolicyEnv+"="+fx.policy,
+		e2eApproverEnv+"="+fx.approver,
 	)
 	stderr := &e2eBuf{}
 	cmd.Stderr = stderr
@@ -485,14 +493,18 @@ type e2eOut struct {
 
 // verb runs one verb from the test process, which has no controlling tty to
 // confirm on.
-func (fx *e2eFx) verb(req VerbRequest) e2eOut {
+func (fx *e2eFx) verb(req VerbRequest) e2eOut { return fx.verbOn(req, e2eNoTTY) }
+
+// verbOn runs one verb with tty as the human's terminal.
+func (fx *e2eFx) verbOn(req VerbRequest, tty TTYOpener) e2eOut {
 	req.Crew, req.Worker = e2eCrew, e2eWorker
 	var so, se bytes.Buffer
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	code := RunVerb(ctx, req, &so, &se, VerbOptions{
-		Getwd: func() (string, error) { return fx.repo, nil },
-		TTY:   e2eNoTTY,
+		Getwd:        func() (string, error) { return fx.repo, nil },
+		TTY:          tty,
+		ApproverPath: func() (string, error) { return fx.approver, nil },
 	})
 	return e2eOut{code, so.String(), se.String()}
 }
@@ -777,6 +789,34 @@ func TestRunRespondCLITwin(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestRunRespondAllowHumanPath: a verifier on disk, a supervisor that pinned
+// it, and a human typing the passphrase on the terminal get the allow applied.
+func TestRunRespondAllowHumanPath(t *testing.T) {
+	fx := newE2E(t)
+	v, err := testVerifierFor()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := approver.Write(fx.approver, v, false); err != nil {
+		t.Fatal(err)
+	}
+	s := fx.start(t, "claude", true)
+
+	fx.must(t, VerbRequest{Verb: "send", Text: "ask"})
+	id, _ := fx.pending(t)
+	shown := fx.must(t, VerbRequest{Verb: "show", Req: id})
+	e2eWantAll(t, "show", shown, "approver: "+approver.Fingerprint(v.Key))
+	digest := e2eField(shown, "digest")
+
+	tty := &fakeTTY{in: strings.NewReader(testPassphrase + "\n")}
+	r := fx.verbOn(VerbRequest{Verb: "respond", Req: id, Verdict: "allow_once", Digest: digest}, ttyOf(tty))
+	if r.code != 0 || !strings.Contains(r.out, "applied: allow_once") {
+		t.Fatalf("respond allow_once: exit %d stdout %q stderr %q", r.code, r.out, r.err)
+	}
+	fx.waitOut(t, "child.log", "decided allow")
+	fx.stop(t, s)
 }
 
 func TestRunSecondSupervisorRefused(t *testing.T) {

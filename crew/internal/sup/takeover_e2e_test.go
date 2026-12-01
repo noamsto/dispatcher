@@ -34,7 +34,11 @@ func TestHelperE2ECrewResume(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	code := RunVerb(ctx, VerbRequest{Verb: args[1], Crew: args[3], AfterTakeover: args[5], Worker: args[6]},
-		os.Stdout, os.Stderr, VerbOptions{Getwd: func() (string, error) { return repo, nil }, TTY: e2eNoTTY})
+		os.Stdout, os.Stderr, VerbOptions{
+			Getwd:        func() (string, error) { return repo, nil },
+			TTY:          e2eNoTTY,
+			ApproverPath: func() (string, error) { return filepath.Join(repo, "approver"), nil },
+		})
 	cancel()
 	os.Exit(code)
 }

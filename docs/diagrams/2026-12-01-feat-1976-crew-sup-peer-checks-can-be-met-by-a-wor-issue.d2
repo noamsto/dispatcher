@@ -1,0 +1,17 @@
+direction: right
+
+child: "engine child\n(supervised worker)"
+oot: "out-of-tree process\nsystemd-run --pty /\ntmux send-keys" { class: warn }
+human: "human shell" { shape: person }
+cli: "crew sup respond\nclient.go confirmAllow"
+show: "show\nverbs.go (no peer check)" { class: warn }
+gate: "respond allow gate\nverbs.go\nnot descendant + tty + confirmed" { class: warn }
+engine: "engine runs the call"
+
+child -> oot: "starts outside its tree"
+oot -> cli: "runs, pipes yes on its pty"
+human -> cli: "types yes"
+cli -> show: "digest"
+child -> show: "reads digest"
+cli -> gate: "confirmed: true" {style.animated: true}
+gate -> engine: "allow applied" {style.animated: true}

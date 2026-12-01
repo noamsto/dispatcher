@@ -1,8 +1,13 @@
 package sup
 
 import (
+	"context"
+	"crypto/ed25519"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
+	"io"
+	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -11,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/noamsto/dispatcher/crew/internal/sup/approver"
 	"github.com/noamsto/dispatcher/crew/internal/sup/event"
 	"github.com/noamsto/dispatcher/crew/internal/sup/liveness"
 	"github.com/noamsto/dispatcher/crew/internal/sup/transcript"
@@ -570,5 +576,109 @@ func TestObserverSeesEventsBeforeDecide(t *testing.T) {
 	idx := func(s string) int { return slices.Index(p.log, s) }
 	if r, perm, d := idx("observe:tool_result"), idx("observe:permission"), idx("decide"); r < 0 || r > perm || perm > d {
 		t.Fatalf("call order = %v, want tool_result, permission, decide", p.log)
+	}
+}
+
+// testVerifier is an approver verifier over a fresh key. Load only parses, so
+// the minimum iteration count costs no KDF run.
+func testVerifier(t *testing.T) approver.Verifier {
+	t.Helper()
+	pub, _, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return approver.Verifier{Iterations: approver.MinIterations, Salt: make([]byte, 16), Key: pub}
+}
+
+// runApprover runs RunRun in this process over a fake claude child, with the
+// approver verifier at path, and returns what start would.
+func runApprover(t *testing.T, fx *e2eFx, path string) *e2eSup {
+	t.Helper()
+	t.Setenv(e2eOutEnv, fx.out)
+	req := RunRequest{
+		Crew: e2eCrew, Worker: e2eWorker, Engine: "claude", Work: fx.repo, Session: e2eSession,
+		Argv: []string{os.Args[0], "-test.run=^TestHelperE2EFakeClaude$", "--"},
+	}
+	o := RunOptions{
+		ApproverPath: func() (string, error) { return path, nil },
+		GrantRoots:   func(context.Context) ([]string, error) { return nil, nil },
+		Tmux:         &fakeTmux{},
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	s := &e2eSup{stderr: &e2eBuf{}, done: make(chan struct{})}
+	go func() {
+		s.code = RunRun(ctx, req, io.Discard, s.stderr, o)
+		close(s.done)
+	}()
+	t.Cleanup(func() {
+		cancel()
+		<-s.done
+	})
+	fx.ready(t, s)
+	return s
+}
+
+func TestRunRunPinsApprover(t *testing.T) {
+	fx := newE2E(t)
+	path := filepath.Join(t.TempDir(), "crew", "approver")
+	v := testVerifier(t)
+	if err := approver.Write(path, v, false); err != nil {
+		t.Fatal(err)
+	}
+	s := runApprover(t, fx, path)
+
+	want := approver.Fingerprint(v.Key)
+	if got := e2eField(fx.must(t, VerbRequest{Verb: "status"}), "approver"); got != want {
+		t.Fatalf("status approver %q, want %q", got, want)
+	}
+	if err := approver.Write(path, testVerifier(t), true); err != nil {
+		t.Fatal(err)
+	}
+	if got := e2eField(fx.must(t, VerbRequest{Verb: "status"}), "approver"); got != want {
+		t.Fatalf("status approver %q after the file was rewritten, want the pinned %q", got, want)
+	}
+	rows := fx.journal(t, "approver")
+	if len(rows) != 1 || rows[0]["fingerprint"] != want {
+		t.Fatalf("approver rows %v, want one naming %s", rows, want)
+	}
+	fx.stop(t, s)
+}
+
+func TestRunRunWithoutApprover(t *testing.T) {
+	fx := newE2E(t)
+	path := filepath.Join(t.TempDir(), "approver")
+	s := runApprover(t, fx, path)
+
+	if got := e2eField(fx.must(t, VerbRequest{Verb: "status"}), "approver"); got != "none" {
+		t.Fatalf("status approver %q, want none", got)
+	}
+	rows := fx.journal(t, "approver")
+	if len(rows) != 1 || rows[0]["fingerprint"] != "none" || !strings.Contains(rows[0]["why"].(string), path) {
+		t.Fatalf("approver rows %v, want one with fingerprint none naming %s", rows, path)
+	}
+	if want := "crew: sup run: no approver key ("; !strings.Contains(s.stderr.String(), want) ||
+		!strings.Contains(s.stderr.String(), "); allows need a take-over\n") {
+		t.Fatalf("stderr %q lacks the no-approver note", s.stderr.String())
+	}
+	fx.stop(t, s)
+}
+
+func TestPrintReplyApprover(t *testing.T) {
+	for _, tt := range []struct {
+		name, verb, want string
+		r                Reply
+	}{
+		{"status pinned", "status", "approver: abc\n", Reply{Approver: "abc"}},
+		{"status none", "status", "approver: none\n", Reply{}},
+		{"show pinned", "show", "approver: abc\n", Reply{Show: &Show{Approver: "abc"}}},
+		{"show none", "show", "approver: none\n", Reply{Show: &Show{}}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			var b strings.Builder
+			printReply(&b, tt.verb, tt.r)
+			if !strings.Contains(b.String(), tt.want) {
+				t.Fatalf("printReply = %q, want %q", b.String(), tt.want)
+			}
+		})
 	}
 }

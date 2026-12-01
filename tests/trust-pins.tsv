@@ -118,7 +118,7 @@ SP2	crew/internal/sup/verbs.go	if p.Descendant || p.Err != nil {	1	if false {	cr
 SP3	crew/internal/sup/verbs.go	if !known {	1	if false && !known {	crew/internal/sup/verbs_test.go	^TestRespondUnknownID$	unknown id applied, want unknown request
 SP4	crew/internal/proc/chain.go	return nil, fmt.Errorf("proc chain: pid %d parent unreadable", cur)	1	return chain, nil	crew/internal/proc/chain_test.go	^TestChainFailedParentRefuses$	chain accepted a failed Parent read
 SP5	crew/internal/sup/verbs.go	case allow && subtle.ConstantTimeCompare([]byte(req.Digest), []byte(digest(e.Req))) != 1:	1	case false:	crew/internal/sup/verbs_test.go	^TestRespondDigestMismatch$	stale digest applied, want digest mismatch
-SP6	crew/internal/sup/verbs.go	case allow && (!req.Confirmed || !p.TTY):	1	case false:	crew/internal/sup/verbs_test.go	^TestRespondNoHumanConfirmation$	unconfirmed allow applied, want no human confirmation
+SP6	crew/internal/sup/verbs.go	case allow && !approver.Verify(	1	case false && !approver.Verify(	crew/internal/sup/verbs_test.go	^TestRespondApproval$	allow applied, want no human confirmation
 SP7	crew/internal/sup/policy/protect.go	if underAnyFold(path, spellings(r.root)) {	1	if r.rule != "sup root" && underAnyFold(path, spellings(r.root)) {	crew/internal/sup/policy/decide_test.go	^TestDecideOrder$	want deny containing "protected target sup root"
 SP8	crew/internal/sup/policy/hook.go	case len(bytes.TrimSpace(stdout.Bytes())) > 0:	1	case false:	crew/internal/sup/policy/hook_test.go	^TestHookRunDenies$	want deny "stub-guard: stdout is not a deny verdict"
 SP9	crew/internal/sup/gate.go	got != g.SHA256	1	false && got != g.SHA256	crew/internal/sup/server_test.go	^TestGateCheckVerify$	mismatch error = <nil>

@@ -49,6 +49,8 @@ type Context struct {
 	Guards     Guards
 	Git        string   // "" means "git"
 	Environ    []string // env for git subprocesses
+
+	ApproverFile string // the human's approver verifier; "" protects nothing
 }
 
 // Policy decides engine requests against a Context.

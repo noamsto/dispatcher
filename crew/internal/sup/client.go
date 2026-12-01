@@ -1,15 +1,16 @@
 package sup
 
 import (
-	"bufio"
 	"context"
+	"crypto/ed25519"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"io"
 	"os"
-	"strings"
 
 	"github.com/noamsto/dispatcher/crew/internal/bus"
+	"github.com/noamsto/dispatcher/crew/internal/sup/approver"
 	"github.com/noamsto/dispatcher/crew/internal/supctl"
 )
 
@@ -46,12 +47,14 @@ type TTYOpener func() (io.ReadWriteCloser, error)
 
 func openDevTTY() (io.ReadWriteCloser, error) { return os.OpenFile("/dev/tty", os.O_RDWR, 0) }
 
-// errNoConfirm is the local refusal when no human typed yes.
+// errNoConfirm is the local refusal when the human's approval could not be obtained.
 var errNoConfirm = errors.New("no human confirmation")
 
-// confirmAllow shows the held request, checks the caller's digest against it,
-// has a human confirm on the terminal, then sends req with Confirmed set.
-func confirmAllow(ctx context.Context, sock string, req Request, tty TTYOpener) (Reply, error) {
+// confirmAllow shows the held request, checks the caller's digest against it
+// and the supervisor's pinned approver key against the local verifier, then
+// derives the key from a passphrase read on the terminal and sends req signed.
+// Every local refusal returns before anything is sent.
+func confirmAllow(ctx context.Context, sock string, req Request, tty TTYOpener, approverPath func() (string, error)) (Reply, error) {
 	shown, err := Call(ctx, sock, Request{Verb: "show", Req: req.Req})
 	if err != nil {
 		return shown, err
@@ -65,6 +68,20 @@ func confirmAllow(ctx context.Context, sock string, req Request, tty TTYOpener) 
 	if req.Digest != shown.Show.Digest {
 		return Reply{}, fmt.Errorf("digest mismatch: request %s shows %s", req.Req, shown.Show.Digest)
 	}
+	path, err := approverPath()
+	if err != nil {
+		return Reply{}, fmt.Errorf("%w: %v", errNoConfirm, err)
+	}
+	v, err := approver.Load(path)
+	if err != nil {
+		return Reply{}, fmt.Errorf("%w: no approver key at %s (%v): run crew sup approver init on this host", errNoConfirm, path, err)
+	}
+	if shown.Show.Approver == "" {
+		return Reply{}, fmt.Errorf("%w: this supervisor started without an approver key; take over the worker to approve in its TUI", errNoConfirm)
+	}
+	if fp := approver.Fingerprint(v.Key); shown.Show.Approver != fp {
+		return Reply{}, fmt.Errorf("%w: approver key mismatch: supervisor pinned %s, %s holds %s", errNoConfirm, shown.Show.Approver, path, fp)
+	}
 	t, err := tty()
 	if err != nil {
 		return Reply{}, fmt.Errorf("%w: no terminal: %v", errNoConfirm, err)
@@ -73,19 +90,26 @@ func confirmAllow(ctx context.Context, sock string, req Request, tty TTYOpener) 
 	var warn string
 	if n := shown.Show.Redacted; n > 0 {
 		warn = fmt.Sprintf("warning: %d secret-shaped span(s) are redacted below; the redacted text may hide part of what will run"+
-			" — inspect the request yourself before typing yes\n", n)
+			" — inspect the request yourself before typing the passphrase\n", n)
 	}
-	if _, err := fmt.Fprintf(t, "%s %s (%s)\n%sinput: %s\ndigest: %s\ntype yes to %s: ",
+	if _, err := fmt.Fprintf(t, "%s %s (%s)\n%sinput: %s\ndigest: %s\npassphrase to %s: ",
 		shown.Show.Class, shown.Show.Tool, req.Req, warn, shown.Show.Input, shown.Show.Digest, req.Verdict); err != nil {
 		return Reply{}, fmt.Errorf("%w: %v", errNoConfirm, err)
 	}
-	line, err := bufio.NewReader(t).ReadString('\n')
-	if strings.TrimSpace(line) != "yes" {
+	pass, err := readHidden(t)
+	if pass == "" {
 		if err != nil {
 			return Reply{}, fmt.Errorf("%w: %v", errNoConfirm, err)
 		}
 		return Reply{}, errNoConfirm
 	}
-	req.Confirmed = true
+	priv, err := approver.Derive([]byte(pass), v)
+	if errors.Is(err, approver.ErrWrongPassphrase) {
+		return Reply{}, fmt.Errorf("%w: wrong passphrase", errNoConfirm)
+	}
+	if err != nil {
+		return Reply{}, err
+	}
+	req.Approval = base64.StdEncoding.EncodeToString(ed25519.Sign(priv, approver.Message(req.Req, req.Digest, req.Verdict)))
 	return Call(ctx, sock, req)
 }

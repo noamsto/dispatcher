@@ -3,7 +3,9 @@ package sup
 import (
 	"bufio"
 	"context"
+	"crypto/ed25519"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -25,6 +27,7 @@ import (
 
 	"github.com/noamsto/dispatcher/crew/internal/bus"
 	"github.com/noamsto/dispatcher/crew/internal/proc/proctest"
+	"github.com/noamsto/dispatcher/crew/internal/sup/approver"
 	"github.com/noamsto/dispatcher/crew/internal/sup/event"
 	"github.com/noamsto/dispatcher/crew/internal/sup/lock"
 	"github.com/noamsto/dispatcher/crew/internal/sup/peer"
@@ -251,6 +254,7 @@ type supHarness struct {
 	sock   string
 	src    *testSource
 	poster *testPoster
+	key    ed25519.PrivateKey // signs allows; its public half is Config.Approver
 
 	mu    sync.Mutex
 	fakes []*fakeEngine
@@ -271,9 +275,14 @@ func newHarness(t *testing.T, mod func(*Config)) *supHarness {
 	if err := os.Mkdir(work, 0o700); err != nil {
 		t.Fatal(err)
 	}
+	pub, key, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
 	h := &supHarness{
 		src:    &testSource{uid: os.Getuid(), pgid: testPeerPID},
 		poster: &testPoster{},
+		key:    key,
 		done:   make(chan struct{}),
 	}
 	h.cfg = Config{
@@ -291,16 +300,22 @@ func newHarness(t *testing.T, mod func(*Config)) *supHarness {
 		Proc:      peerTable(),
 		Grace:     time.Second,
 		Heartbeat: time.Hour,
+		Approver:  pub,
 	}
 	if mod != nil {
 		mod(&h.cfg)
 	}
-	key, err := WorkerKey(h.cfg.Worker)
+	wkey, err := WorkerKey(h.cfg.Worker)
 	if err != nil {
 		t.Fatal(err)
 	}
-	h.dir = SupDir(h.cfg.Crew.Dir, key)
+	h.dir = SupDir(h.cfg.Crew.Dir, wkey)
 	return h
+}
+
+// sign is the approval the human's passphrase would produce for this allow.
+func (h *supHarness) sign(id, digest, verdict string) string {
+	return base64.StdEncoding.EncodeToString(ed25519.Sign(h.key, approver.Message(id, digest, verdict)))
 }
 
 func (h *supHarness) factory(o event.Options) (event.Engine, error) {
@@ -787,7 +802,7 @@ func TestVerbCredentialsErrorRefused(t *testing.T) {
 	for _, verb := range []string{"status", "send", "show", "resume", "respond", "stop"} {
 		h.refusedWith(t, Request{Verb: verb, Text: "x"}, "peer refused: uid")
 	}
-	h.wantUIDRefusedRows(t, "resume", "respond")
+	h.wantUIDRefusedRows(t, "show", "resume", "respond")
 	h.src.set(func(s *testSource) { s.credErr = nil })
 	if rep := h.ok(t, Request{Verb: "status"}); rep.State != stateRunning {
 		t.Fatalf("state after refusals = %q", rep.State)
@@ -808,6 +823,53 @@ func TestStatusReport(t *testing.T) {
 	if !regexp.MustCompile(`^[0-9a-f]{8}$`).MatchString(p.Req) || p.Class != "permission" || p.Tool != "Bash" ||
 		p.Summary != "touch x" || p.AgeS < 0 || rep.Turn != "active" {
 		t.Fatalf("status = %+v", rep)
+	}
+}
+
+func TestStatusApprover(t *testing.T) {
+	t.Run("key", func(t *testing.T) {
+		h := startHarness(t, nil)
+		if got, want := h.ok(t, Request{Verb: "status"}).Approver, approver.Fingerprint(h.cfg.Approver); got != want {
+			t.Fatalf("status approver = %q, want %q", got, want)
+		}
+	})
+	t.Run("none", func(t *testing.T) {
+		h := startHarness(t, func(c *Config) { c.Approver = nil })
+		if got := h.ok(t, Request{Verb: "status"}).Approver; got != "" {
+			t.Fatalf("status approver without a key = %q, want empty", got)
+		}
+	})
+}
+
+func TestServeJournalsApprover(t *testing.T) {
+	t.Run("key", func(t *testing.T) {
+		h := startHarness(t, nil)
+		rows := h.rows(t, "approver")
+		if len(rows) != 1 || rows[0]["fingerprint"] != approver.Fingerprint(h.cfg.Approver) || rows[0]["why"] != nil {
+			t.Fatalf("approver rows = %v", rows)
+		}
+	})
+	t.Run("none", func(t *testing.T) {
+		h := startHarness(t, func(c *Config) { c.Approver, c.ApproverWhy = nil, "no verifier file" })
+		rows := h.rows(t, "approver")
+		if len(rows) != 1 || rows[0]["fingerprint"] != "none" || rows[0]["why"] != "no verifier file" {
+			t.Fatalf("approver rows without a key = %v", rows)
+		}
+	})
+}
+
+// TestStopJournalsPeer: stop stays open to any same-uid peer, even one in the
+// child's tree, but journals who stopped the worker.
+func TestStopJournalsPeer(t *testing.T) {
+	h := startHarness(t, func(c *Config) { c.Proc = descendantTable() })
+	h.ok(t, Request{Verb: "stop"})
+	if err := h.wait(t); err != nil {
+		t.Fatal(err)
+	}
+	rows := h.rows(t, "peer")
+	if len(rows) != 1 || rows[0]["verb"] != "stop" || rows[0]["peer_pid"] != float64(testPeerPID) ||
+		rows[0]["descendant"] != true || rows[0]["check"] != "refused: descendant" {
+		t.Fatalf("peer rows = %v", rows)
 	}
 }
 
