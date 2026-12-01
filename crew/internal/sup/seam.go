@@ -51,9 +51,9 @@ func (s *Seams) env(pid int, done []string) []string {
 	}
 }
 
-// prepare runs before every child start. At 1s mtime granularity the previous
-// session's note can tie the new stamp and a tie passes; dated far back it is
-// strictly older than any stamp. A symlinked note is back-dated itself, never
+// prepare runs before each fresh child (start and seam), never a resume. At
+// 1s mtime granularity the previous session's note can tie the new stamp and
+// a tie passes; dated far back it is strictly older than any stamp. A symlinked note is back-dated itself, never
 // its target.
 func (s *Seams) prepare(pid int) error {
 	if err := os.MkdirAll(filepath.Dir(s.since(pid)), 0o700); err != nil {
