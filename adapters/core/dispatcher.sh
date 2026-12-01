@@ -1107,18 +1107,21 @@ _pane_for_pid() {
 }
 
 # _crew_is_super <id> [<cwd>] — 0 when crew <id>'s launch record names it the
-# super agent, or, only when there is no record file, its super marker does
+# super agent, or, only when there is no usable record, its super marker does
 # (launched from <cwd>, when given); 1 when not; 2 when its dir cannot be
-# resolved. Both files are worker-writable, so cwd is only compared.
+# resolved. A readable JSON record decides alone (jq 0 or 1); an absent,
+# empty or garbled one falls through to the marker. Both files are
+# worker-writable, so cwd is only compared.
 _crew_is_super() {
-  local dir marker_cwd
+  local dir marker_cwd rc
   dir=$(crew where --dir --crew "$1" 2>/dev/null) || {
     echo "dispatcher: cannot tell whether crew $1 is the super agent (crew where --dir failed)" >&2
     return 2
   }
   if [ -e "$dir/launch" ]; then
-    jq -e --arg cwd "${2:-}" '.super == true and ($cwd == "" or .cwd == $cwd)' "$dir/launch" >/dev/null 2>&1
-    return
+    rc=0
+    jq -e --arg cwd "${2:-}" '.super == true and ($cwd == "" or .cwd == $cwd)' "$dir/launch" >/dev/null 2>&1 || rc=$?
+    [ "$rc" -le 1 ] && return "$rc"
   fi
   marker_cwd=$(_crew_super_marker "$dir") || return 1
   [ -z "${2:-}" ] || [ "$marker_cwd" = "$2" ]

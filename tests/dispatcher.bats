@@ -4229,6 +4229,26 @@ EOF
   _super_minted c-sa
 }
 
+@test "super: a garbled launch record falls back to the super marker and re-attaches" {
+  _super_setup
+  _super_crash c-sa --super
+  printf 'not json\n' >"$XDG_STATE_HOME/crew/crews/c-sa/launch"
+  pwd -P >"$XDG_STATE_HOME/crew/crews/c-sa/super"
+  run --separate-stderr run_launcher --super
+  [ "$status" -eq 0 ]
+  [[ "$stderr" == *"re-attached to crew c-sa"* ]]
+  [[ "$output" == *"crew id: c-sa"* ]]
+}
+
+@test "super: a garbled launch record with no marker mints a new crew" {
+  _super_setup
+  _super_crash c-sa --super
+  : >"$XDG_STATE_HOME/crew/crews/c-sa/launch"
+  rm -f -- "$XDG_STATE_HOME/crew/crews/c-sa/super"
+  run --separate-stderr run_launcher --super
+  _super_minted c-sa
+}
+
 @test "super: with superAgent.root unset the launch folder is the cwd" {
   _super_setup
   _launch_record_l2_stub claude
