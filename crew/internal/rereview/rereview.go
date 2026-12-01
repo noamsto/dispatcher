@@ -1,6 +1,7 @@
 // Package rereview enforces the worker protocol's targeted re-review: a review
 // seam that reports fixes (review_high or medium_fixed above zero) must be
-// followed by a seam with rereview:true on a different head.
+// followed by a later seam with rereview:true and a head. The same head is
+// allowed, since re-review of the post-fix head is what the protocol asks for.
 package rereview
 
 import (
@@ -54,18 +55,18 @@ func (s seam) head() string {
 // the refusal text. Seams from earlier sessions on the branch count.
 func Check(log []string, crew, from string) string {
 	branch := branchSession(from)
-	pending, head := false, ""
+	pending := false
 	for _, line := range log {
 		s, ok := reviewSeam(line, crew, branch)
 		if !ok {
 			continue
 		}
 		h := s.head()
-		if pending && string(s.Rereview) == "true" && h != "" && h != head {
+		if pending && string(s.Rereview) == "true" && h != "" {
 			pending = false
 		}
 		if fixed(s.ReviewHigh) || fixed(s.MediumFix) {
-			pending, head = true, h
+			pending = true
 		}
 	}
 	if !pending || ledger.Waived(log, crew, from, "re-review") {

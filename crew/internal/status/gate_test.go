@@ -702,6 +702,7 @@ func rereviewCases() []gateCase {
 	return []gateCase{
 		openRefuse("fixed HIGH with no re-review is refused", standardDoc, refused, fixed, deslopSeam),
 		openPass("re-review on a new head passes", standardDoc, fixed, again, deslopSeam),
+		openPass("re-review at the fix round's head passes", standardDoc, fixed, msgRow(worker, "review:c1", `{"seam":"review","review_mode":"downgraded","rereview":true,"head":"aaa"}`), deslopSeam),
 		openPass("dispatcher waiver passes", standardDoc, fixed, deslopSeam, waiver),
 		openPass("no fixes needs no re-review", standardDoc, reviewSeam, deslopSeam),
 		{name: "done is refused too", doc: standardDoc, rows: []string{fixed, deslopSeam}, state: "done", code: 1,
