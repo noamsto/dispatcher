@@ -47,6 +47,8 @@ type loop struct {
 	publishes  []string
 	spawns     [][]string
 	spawnEnv   []string
+	spawnLog   string
+	spawnErr   error
 }
 
 type hop struct {
@@ -91,9 +93,9 @@ func newLoop(t *testing.T) *loop {
 				return l.recordPublish(file, pane, open)
 			},
 			InstalledCrew: func(string) string { return "" },
-			SpawnDetached: func(argv, env []string) error {
-				l.recordSpawn(argv, env)
-				return nil
+			SpawnDetached: func(argv, env []string, logPath string) error {
+				l.recordSpawn(argv, env, logPath)
+				return l.spawnErr
 			},
 			Exec: func(path string, argv, env []string) error {
 				l.mu.Lock()
@@ -153,11 +155,12 @@ func (l *loop) recordPublish(file, pane string, open bool) error {
 	return l.publishErr
 }
 
-func (l *loop) recordSpawn(argv, env []string) {
+func (l *loop) recordSpawn(argv, env []string, logPath string) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.spawns = append(l.spawns, argv)
 	l.spawnEnv = env
+	l.spawnLog = logPath
 }
 
 // publishLog is the stub log the fixtures asserted against: one aeye call per line.

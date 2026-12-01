@@ -1,0 +1,14 @@
+direction: down
+launcher: "launcher-common.sh\n_ensure_roster_render" {style.stroke: "#2a7"}
+cmd: "crew roster-render --detach\nrosterrender.go Run"
+spawn: "probe.go SpawnDetached\nSetsid, log file, 400ms settle" {style.stroke: "#2a7"}
+log: "roster-render.log\n(append, tail on error)" {style.stroke: "#2a7"}
+daemon: "renderer daemon\n(lock, pass loop)"
+warn: "stderr: dispatcher: roster-render: reason" {style.stroke: "#2a7"}
+launcher -> cmd: "capture stderr"
+cmd -> spawn
+spawn -> daemon
+daemon -> log: "stdout/stderr"
+spawn -> cmd: "non-zero exit in window = error + tail"
+cmd -> launcher: "exit 1 + reason"
+launcher -> warn: "non-fatal"

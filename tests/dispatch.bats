@@ -7246,6 +7246,26 @@ EOF
   wait_for_log 'roster-render --crew c1 --detach$'
 }
 
+@test "roster-render: a failing detach warns on stderr and the dispatch continues" {
+  stub_launch_bins
+  _grid_tmux_stub
+  cat >"$STUB_DIR/crew" <<'EOF'
+#!/usr/bin/env bash
+printf '%s\n' "CREW_ID=$CREW_ID $*" >>"$STUB_LOG"
+case "$1" in
+identity) printf '%s\n' '{"name":"iris","color":"blue","tmux":"colour33"}' ;;
+roster-render) echo "crew: roster-render: renderer exited early: exit status 3: boom" >&2; exit 1 ;;
+esac
+exit 0
+EOF
+  chmod +x "$STUB_DIR/crew"
+  DISPATCH_PROFILE=personal run --separate-stderr run_dispatch standard sonnet --effort medium --crew-id c1 42 "Do a thing"
+  [ "$status" -eq 0 ]
+  [[ "$stderr" == *"dispatcher: roster-render: crew: roster-render: renderer exited early: exit status 3: boom"* ]]
+  [[ "$output" != *"roster-render:"* ]]
+  wait_for_log 'roster-render --crew c1 --detach$'
+}
+
 # _roster_live_dispatcher — crew c1 registered with a live pid (this shell) on pane %3.
 _roster_live_dispatcher() {
   stub_launch_bins

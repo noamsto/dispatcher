@@ -158,7 +158,7 @@ func Run(ctx context.Context, req Request, paths bus.Paths, o Options) int {
 		// record, because a detached child can be reparented before it thinks
 		// about ancestry. Returns as soon as the child is started.
 		env := append(envFor(o.StartPath, o.Self), "CREW_ID="+c.crew)
-		if err := o.Probes.SpawnDetached(detachArgv(o.Self, daemon), env); err != nil {
+		if err := o.Probes.SpawnDetached(detachArgv(o.Self, daemon), env, filepath.Join(cdir, "roster-render.log")); err != nil {
 			say(o.Stderr, "crew: roster-render: %v\n", err)
 			return exitFailure
 		}
