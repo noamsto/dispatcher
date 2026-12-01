@@ -217,7 +217,6 @@ func newMapImage() (string, func(), error) {
 	}, nil
 }
 
-// heldByLiveDash reports whether a live dash holds the map dir's lock.
 func heldByLiveDash(dir string) bool {
 	f, err := os.OpenFile(filepath.Join(dir, mapLockName), os.O_RDONLY|syscall.O_NOFOLLOW, 0)
 	if err != nil {
