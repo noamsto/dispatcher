@@ -1,0 +1,18 @@
+direction: right
+task: "#2018 finish forged adoption"
+merge: "merge.go viewPR\nWatch seam\n(After = backstop)"
+roster: "rosterrender/ci.go refreshCI\nforged -> read every pass\n(no 2nd cache)"
+rate: "rate/sweep.go do_threads\nforged pr view --json\nreviewThreads"
+docs: "adapters/core docs\ncrew ci wait / forged watch\n(no gh polling)"
+forged: "forged\ndaemon cache + push events"
+gh: "gh seam\ncrew/internal/gh"
+task -> merge: "wake on mergeable.changed"
+task -> roster: "drop TTL when forged present"
+task -> rate: "read reviewThreads via seam"
+task -> docs: "stop telling workers to poll"
+merge -> forged: "forged watch --event mergeable.changed"
+merge -> gh: "re-read --max-age 0"
+roster -> gh: "fleet.PRChecks (Cached)"
+rate -> gh: "pr view --json reviewThreads"
+gh -> forged: "pr view|list when installed"
+forged -> gh: "re-read on wake / miss" { style.stroke-dash: 4 }

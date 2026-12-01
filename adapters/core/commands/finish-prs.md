@@ -37,14 +37,14 @@ Parse the args:
 
 Resolve scope first:
 
-- If `--pr` given: fetch each PR directly with `gh pr view <N> --repo <SCOPED-REPO> --json …`
+- If `--pr` given: fetch each PR directly with `forged pr view <N> --repo <SCOPED-REPO> --json …`
 - Else if `--all`: list across all repos
   ```bash
   gh search prs --author @me --state open --json number,title,repository,url,isDraft,headRefName --limit 50
   ```
 - Else (default): list PRs in the current/`--repo` repo only
   ```bash
-  gh pr list --author @me --state open --repo <OWNER/REPO> --json number,title,url,isDraft,headRefName --limit 50
+  forged pr list --author @me --state open --repo <OWNER/REPO> --json number,title,url,isDraft,headRefName --limit 50
   ```
 
 Drop drafts unless explicitly listed in `--pr`. Cap to `--limit`.
@@ -52,10 +52,7 @@ Drop drafts unless explicitly listed in `--pr`. Cap to `--limit`.
 For each PR, also fetch its current health:
 
 ```bash
-gh pr checks <N> --repo <OWNER/REPO>
-gh api repos/<OWNER/REPO>/pulls/<N>/comments
-gh api repos/<OWNER/REPO>/issues/<N>/comments
-gh api repos/<OWNER/REPO>/pulls/<N>/reviews
+forged pr view <N> --repo <OWNER/REPO> --json checkRuns,statusCheckRollup,reviewThreads,reviews,comments
 ```
 
 Classify each PR:
@@ -157,10 +154,7 @@ You are a Finish-PRs teammate. Your job: take ONE already-open PR and drive it t
 
 3. Read the current PR state (paginate all feedback, including GraphQL threads):
    ```bash
-   gh pr view <N> --repo <OWNER/REPO> --json title,body,statusCheckRollup,reviews,comments,headRefOid
-   gh pr checks <N> --repo <OWNER/REPO>
-   gh api repos/<OWNER/REPO>/pulls/<N>/comments
-   gh api repos/<OWNER/REPO>/issues/<N>/comments
+   forged pr view <N> --repo <OWNER/REPO> --json title,body,statusCheckRollup,reviews,comments,reviewThreads,headRefOid
    ```
 
 ## Loop
@@ -169,7 +163,7 @@ Repeat until exit conditions (below) are met. Cap at **20 iterations**.
 
 ### A. CI failures
 
-Read the failures once with `gh pr checks <N> --repo <OWNER/REPO>` (waiting is step C's `crew ci wait`).
+Read the failures once with `forged pr view <N> --repo <OWNER/REPO> --json checkRuns,statusCheckRollup` (waiting is step C's `crew ci wait`).
 
 - **Ignore "Apps Sanity Gate"** (flaky) for `factify-inc/mono`.
 - For every other failing check:

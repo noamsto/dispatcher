@@ -61,6 +61,10 @@ type Options struct {
 	// Gh runs the arm's gh calls, each `$(gh … 2>/dev/null)`; the call sites
 	// also treat empty stdout as failure.
 	Gh gh.Client
+	// Forged reports whether forged is installed: the review-threads read uses
+	// pr view --json reviewThreads, else the GraphQL query. Nil takes
+	// gh.ForgedInstalled.
+	Forged func() bool
 	// Run executes the dispatch-config resolver given as argv, capturing stdout
 	// and dropping stderr.
 	Run func(args ...string) (string, error)
@@ -92,6 +96,9 @@ func (o Options) withDefaults() Options {
 	}
 	if o.Gh == nil {
 		o.Gh = gh.Exec{}
+	}
+	if o.Forged == nil {
+		o.Forged = gh.ForgedInstalled
 	}
 	if o.Getenv == nil {
 		o.Getenv = os.Getenv

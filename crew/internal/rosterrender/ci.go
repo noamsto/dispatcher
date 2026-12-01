@@ -106,16 +106,19 @@ func validCI(e ciEntry) bool {
 	return false
 }
 
-// refreshCI looks up the wanted PRs whose entry is missing or older than ciTTL
-// and returns the cache for the wanted ones. A failed lookup keeps the old
-// entry. Without a client it only reads. The file is rewritten only when the
-// cache changed, and a save that fails costs nothing but the next pass's lookup.
-func refreshCI(ctx context.Context, c gh.Client, cdir string, wants []ciWant, now time.Time, stderr io.Writer) map[string]ciEntry {
-	loaded := loadCI(cdir)
+// refreshCI looks up the wanted PRs and returns the cache for the wanted ones.
+// Without a client it only reads. Both branches read the cache file, keep only
+// the wanted entries and rewrite the file when the cache changed, so the file
+// is the snapshot a client-less map render reads and the backoff a failed
+// lookup relies on. When forged is set every want is looked up each pass, since
+// forged's own cache serves every read and the per-PR ciTTL gate is skipped.
+// Otherwise only the wanted PRs whose entry is missing or older than ciTTL are
+// looked up. A save that fails costs nothing but the next pass's lookup. A
+// failed lookup keeps the old entry with Tried stamped either way.
+func refreshCI(ctx context.Context, c gh.Client, cdir string, wants []ciWant, now time.Time, forged bool, stderr io.Writer) map[string]ciEntry {
 	if c == nil {
-		return loaded
+		return loadCI(cdir)
 	}
-	entries := maps.Clone(loaded)
 
 	var due []ciWant
 	seen := map[string]bool{}
@@ -124,11 +127,36 @@ func refreshCI(ctx context.Context, c gh.Client, cdir string, wants []ciWant, no
 			continue
 		}
 		seen[w.URL] = true
-		if e, ok := entries[w.URL]; !ok || now.Sub(time.Unix(max(e.TS, e.Tried), 0)) >= ciTTL {
-			due = append(due, w)
-		}
+		due = append(due, w)
 	}
 
+	loaded := loadCI(cdir)
+	entries := maps.Clone(loaded)
+	if !forged {
+		var stale []ciWant
+		for _, w := range due {
+			if e, ok := entries[w.URL]; !ok || now.Sub(time.Unix(max(e.TS, e.Tried), 0)) >= ciTTL {
+				stale = append(stale, w)
+			}
+		}
+		due = stale
+	}
+	lookupCI(ctx, c, due, entries, now, stderr)
+
+	maps.DeleteFunc(entries, func(url string, _ ciEntry) bool { return !seen[url] })
+	if maps.Equal(entries, loaded) {
+		return entries
+	}
+	if data, err := json.Marshal(ciFile{V: ciVer, PRs: entries}); err == nil {
+		_ = put(filepath.Join(cdir, fileCI), string(data)+"\n", stderr)
+	}
+	return entries
+}
+
+// lookupCI runs the due lookups in parallel, folding each result into entries
+// under one mutex. A failed lookup reports to stderr and keeps the old entry
+// with Tried stamped, so the caller's TTL holds the retry off.
+func lookupCI(ctx context.Context, c gh.Client, due []ciWant, entries map[string]ciEntry, now time.Time, stderr io.Writer) {
 	var mu sync.Mutex
 	sem := make(chan struct{}, ciParallel)
 	var wg sync.WaitGroup
@@ -150,15 +178,6 @@ func refreshCI(ctx context.Context, c gh.Client, cdir string, wants []ciWant, no
 		})
 	}
 	wg.Wait()
-
-	maps.DeleteFunc(entries, func(url string, _ ciEntry) bool { return !seen[url] })
-	if maps.Equal(entries, loaded) {
-		return entries
-	}
-	if data, err := json.Marshal(ciFile{V: ciVer, PRs: entries}); err == nil {
-		_ = put(filepath.Join(cdir, fileCI), string(data)+"\n", stderr)
-	}
-	return entries
 }
 
 // applyCI paints an open PR's planet with its CI state. A review still

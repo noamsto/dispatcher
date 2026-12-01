@@ -77,7 +77,7 @@ func TestRefreshCITTL(t *testing.T) {
 	t0 := time.Unix(1_000_000, 0)
 	wants := wantsOf(ciURL(1), ciURL(2), ciURL(1))
 
-	got := refreshCI(t.Context(), s, dir, wants, t0, &bytes.Buffer{})
+	got := refreshCI(t.Context(), s, dir, wants, t0, false, &bytes.Buffer{})
 	if n := len(s.calls()); n != 2 {
 		t.Fatalf("first refresh made %d calls, want 2 (duplicate looked up once): %v", n, s.calls())
 	}
@@ -89,12 +89,12 @@ func TestRefreshCITTL(t *testing.T) {
 		t.Fatalf("file holds %v, want %v", loadCI(dir), got)
 	}
 
-	refreshCI(t.Context(), s, dir, wants, t0.Add(30*time.Second), &bytes.Buffer{})
+	refreshCI(t.Context(), s, dir, wants, t0.Add(30*time.Second), false, &bytes.Buffer{})
 	if n := len(s.calls()); n != 2 {
 		t.Fatalf("refresh inside the TTL made calls: %d", n)
 	}
 
-	got = refreshCI(t.Context(), s, dir, wants, t0.Add(60*time.Second), &bytes.Buffer{})
+	got = refreshCI(t.Context(), s, dir, wants, t0.Add(60*time.Second), false, &bytes.Buffer{})
 	if n := len(s.calls()); n != 4 {
 		t.Fatalf("refresh at the TTL made %d calls total, want 4", n)
 	}
@@ -103,15 +103,55 @@ func TestRefreshCITTL(t *testing.T) {
 	}
 }
 
+func TestRefreshCIForgedDropsTTL(t *testing.T) {
+	dir := t.TempDir()
+	t0 := time.Unix(1_000_000, 0)
+	s := &ciStub{state: "PENDING"}
+	wants := wantsOf(ciURL(1))
+
+	old := refreshCI(t.Context(), s, dir, wants, t0, true, &bytes.Buffer{})
+	if len(old) != 1 || old[ciURL(1)].CI != "pending" {
+		t.Fatalf("first forged refresh = %v, want a pending entry", old)
+	}
+
+	s.state = "SUCCESS"
+	got := refreshCI(t.Context(), s, dir, wants, t0.Add(2*time.Second), true, &bytes.Buffer{})
+	if n := len(s.calls()); n != 2 {
+		t.Fatalf("forged refresh inside the TTL made %d calls total, want 2", n)
+	}
+	if got[ciURL(1)].CI != "pass" || got[ciURL(1)].TS != t0.Add(2*time.Second).Unix() {
+		t.Fatalf("forged entry not renewed: %v", got[ciURL(1)])
+	}
+	if old[ciURL(1)].Tried != 0 || got[ciURL(1)].Tried != 0 {
+		t.Fatalf("a successful forged lookup kept a Tried stamp: old %v, got %v", old[ciURL(1)], got[ciURL(1)])
+	}
+	if _, err := os.Stat(filepath.Join(dir, fileCI)); err != nil {
+		t.Fatalf("forged refresh did not write the cache: %v", err)
+	}
+	if file := loadCI(dir); file[ciURL(1)].CI != "pass" || file[ciURL(1)].TS != t0.Add(2*time.Second).Unix() {
+		t.Fatalf("file = %v, want the fresh pass", file[ciURL(1)])
+	}
+
+	s.fail = map[string]bool{ciURL(1): true}
+	var stderr bytes.Buffer
+	got = refreshCI(t.Context(), s, dir, wants, t0.Add(4*time.Second), true, &stderr)
+	if got[ciURL(1)].CI != "pass" || got[ciURL(1)].TS != t0.Add(2*time.Second).Unix() || got[ciURL(1)].Tried != t0.Add(4*time.Second).Unix() {
+		t.Fatalf("a failed forged lookup should keep the previous entry with its attempt: %v", got[ciURL(1)])
+	}
+	if line := "crew: roster-render: ci " + ciURL(1) + ": gh down\n"; !strings.Contains(stderr.String(), line) {
+		t.Fatalf("stderr %q lacks %q", stderr.String(), line)
+	}
+}
+
 func TestRefreshCIFailureKeepsOldEntry(t *testing.T) {
 	dir := t.TempDir()
 	t0 := time.Unix(1_000_000, 0)
 	s := &ciStub{}
-	refreshCI(t.Context(), s, dir, wantsOf(ciURL(1)), t0, &bytes.Buffer{})
+	refreshCI(t.Context(), s, dir, wantsOf(ciURL(1)), t0, false, &bytes.Buffer{})
 
 	s.fail = map[string]bool{ciURL(1): true, ciURL(2): true}
 	var stderr bytes.Buffer
-	got := refreshCI(t.Context(), s, dir, wantsOf(ciURL(1), ciURL(2)), t0.Add(2*time.Minute), &stderr)
+	got := refreshCI(t.Context(), s, dir, wantsOf(ciURL(1), ciURL(2)), t0.Add(2*time.Minute), false, &stderr)
 
 	tried := t0.Add(2 * time.Minute).Unix()
 	if got[ciURL(1)] != (ciEntry{CI: "pass", TS: t0.Unix(), Tried: tried}) {
@@ -121,11 +161,11 @@ func TestRefreshCIFailureKeepsOldEntry(t *testing.T) {
 		t.Fatalf("a failed first lookup should leave only its attempt: %v", got)
 	}
 	before := len(s.calls())
-	refreshCI(t.Context(), s, dir, wantsOf(ciURL(1), ciURL(2)), t0.Add(2*time.Minute+30*time.Second), &bytes.Buffer{})
+	refreshCI(t.Context(), s, dir, wantsOf(ciURL(1), ciURL(2)), t0.Add(2*time.Minute+30*time.Second), false, &bytes.Buffer{})
 	if n := len(s.calls()); n != before {
 		t.Fatalf("a failed lookup was retried inside the TTL: %d new calls", n-before)
 	}
-	refreshCI(t.Context(), s, dir, wantsOf(ciURL(1), ciURL(2)), t0.Add(3*time.Minute), &bytes.Buffer{})
+	refreshCI(t.Context(), s, dir, wantsOf(ciURL(1), ciURL(2)), t0.Add(3*time.Minute), false, &bytes.Buffer{})
 	if n := len(s.calls()); n != before+2 {
 		t.Fatalf("failed lookups not retried after the TTL: %d new calls", n-before)
 	}
@@ -143,9 +183,9 @@ func TestRefreshCIPrunesAndSkipsUnchangedWrite(t *testing.T) {
 	dir := t.TempDir()
 	t0 := time.Unix(1_000_000, 0)
 	s := &ciStub{}
-	refreshCI(t.Context(), s, dir, wantsOf(ciURL(1), ciURL(2)), t0, &bytes.Buffer{})
+	refreshCI(t.Context(), s, dir, wantsOf(ciURL(1), ciURL(2)), t0, false, &bytes.Buffer{})
 
-	got := refreshCI(t.Context(), s, dir, wantsOf(ciURL(1)), t0.Add(time.Second), &bytes.Buffer{})
+	got := refreshCI(t.Context(), s, dir, wantsOf(ciURL(1)), t0.Add(time.Second), false, &bytes.Buffer{})
 	if len(got) != 1 || len(loadCI(dir)) != 1 {
 		t.Fatalf("not pruned: returned %v, file %v", got, loadCI(dir))
 	}
@@ -155,7 +195,7 @@ func TestRefreshCIPrunesAndSkipsUnchangedWrite(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	refreshCI(t.Context(), s, dir, wantsOf(ciURL(1)), t0.Add(2*time.Second), &bytes.Buffer{})
+	refreshCI(t.Context(), s, dir, wantsOf(ciURL(1)), t0.Add(2*time.Second), false, &bytes.Buffer{})
 	after, err := os.Stat(path)
 	if err != nil {
 		t.Fatal(err)
@@ -164,7 +204,7 @@ func TestRefreshCIPrunesAndSkipsUnchangedWrite(t *testing.T) {
 		t.Fatal("an unchanged cache was rewritten")
 	}
 
-	got = refreshCI(t.Context(), s, dir, nil, t0.Add(3*time.Second), &bytes.Buffer{})
+	got = refreshCI(t.Context(), s, dir, nil, t0.Add(3*time.Second), false, &bytes.Buffer{})
 	if len(got) != 0 || len(loadCI(dir)) != 0 {
 		t.Fatalf("empty wants did not prune: %v", got)
 	}
@@ -172,7 +212,7 @@ func TestRefreshCIPrunesAndSkipsUnchangedWrite(t *testing.T) {
 
 func TestRefreshCINoClientOnlyReads(t *testing.T) {
 	dir := t.TempDir()
-	if got := refreshCI(t.Context(), nil, dir, wantsOf(ciURL(1)), time.Unix(1, 0), &bytes.Buffer{}); len(got) != 0 {
+	if got := refreshCI(t.Context(), nil, dir, wantsOf(ciURL(1)), time.Unix(1, 0), false, &bytes.Buffer{}); len(got) != 0 {
 		t.Fatalf("entries from nothing: %v", got)
 	}
 	if _, err := os.Stat(filepath.Join(dir, fileCI)); !os.IsNotExist(err) {
@@ -183,7 +223,7 @@ func TestRefreshCINoClientOnlyReads(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, fileCI), []byte(data), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	got := refreshCI(t.Context(), nil, dir, wantsOf(ciURL(1)), time.Unix(1_000_000, 0), &bytes.Buffer{})
+	got := refreshCI(t.Context(), nil, dir, wantsOf(ciURL(1)), time.Unix(1_000_000, 0), false, &bytes.Buffer{})
 	if len(got) != 2 || got[ciURL(1)].CI != "fail" {
 		t.Fatalf("entries = %v, want the file as is", got)
 	}
@@ -236,7 +276,7 @@ func TestRefreshCIRefusesForeignPR(t *testing.T) {
 	s := &ciStub{}
 	foreign := "https://github.com/other/repo/pull/3"
 	var stderr bytes.Buffer
-	got := refreshCI(t.Context(), s, dir, []ciWant{{URL: foreign, Repo: ciRepo}, {URL: "--web", Repo: ciRepo}}, time.Unix(1_000_000, 0), &stderr)
+	got := refreshCI(t.Context(), s, dir, []ciWant{{URL: foreign, Repo: ciRepo}, {URL: "--web", Repo: ciRepo}}, time.Unix(1_000_000, 0), false, &stderr)
 	for u, e := range got {
 		if e.CI != "" {
 			t.Fatalf("a refused url %q got a state: %v", u, e)

@@ -129,3 +129,10 @@ func Installed(ctx context.Context, c Client) bool {
 	_, err := c.Run(ctx, "--version")
 	return !Missing(err)
 }
+
+// ForgedInstalled is `command -v forged`: reads through the gh seam are then
+// served from forged's cache instead of hitting GitHub.
+func ForgedInstalled() bool {
+	_, err := exec.LookPath("forged")
+	return err == nil
+}

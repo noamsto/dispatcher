@@ -17,7 +17,7 @@ const (
 	viewOpen    = `{"state":"OPEN","closedAt":null,"mergedAt":null,"mergeCommit":null,"commits":[],"reviews":[]}`
 	viewMerged5 = `{"state":"MERGED","closedAt":null,"mergedAt":"1970-01-01T00:00:05Z","mergeCommit":{"oid":"deadbeef"},"commits":[],"reviews":[]}`
 	noRuns      = `{"workflow_runs":[]}`
-	noThreads   = `{"data":{"repository":{"pullRequest":{"reviewThreads":{"nodes":[]}}}}}`
+	noThreads   = `{"reviewThreads":[]}`
 )
 
 // sweepFixture is the fixture with a small burn table, a gh serving the
@@ -39,10 +39,10 @@ func newSweepFixture(t *testing.T) *sweepFixture {
 	}
 	f.gh = func(args string) (string, bool) {
 		switch {
+		case strings.Contains(args, "reviewThreads"):
+			return f.threads, true
 		case strings.HasPrefix(args, "pr "):
 			return f.view, true
-		case strings.Contains(args, "graphql"):
-			return f.threads, true
 		}
 		return f.runs, true
 	}
@@ -231,7 +231,7 @@ func TestSweepClosedPRInsideThirtyDaysIsRequeried(t *testing.T) {
 	f.sweep()
 	f.calls = nil
 	f.sweep()
-	if !f.ghCalled("pr view") {
+	if !f.ghCalled("pr view " + pr1URL + " --json state") {
 		t.Errorf("a 10-day-old CLOSED PR was not re-queried: %v", f.ghCalls())
 	}
 }
@@ -243,7 +243,7 @@ func TestSweepClosedPROutsideThirtyDaysIsNotRequeried(t *testing.T) {
 	f.sweep()
 	f.calls = nil
 	f.sweep()
-	if f.ghCalled("pr view") {
+	if f.ghCalled("pr view " + pr1URL + " --json state") {
 		t.Errorf("a 40-day-old CLOSED PR was re-queried: %v", f.ghCalls())
 	}
 }
@@ -333,9 +333,9 @@ func TestSweepFirstCIGreen(t *testing.T) {
 func TestSweepUnresolvedNotesCountsThreadsWithIsResolvedFalse(t *testing.T) {
 	f := newSweepFixture(t)
 	f.prRun("feat/notes", 1000)
-	f.threads = `{"data":{"repository":{"pullRequest":{"reviewThreads":{"nodes":[
+	f.threads = `{"reviewThreads":[
     {"isResolved":true},{"isResolved":false},{"isResolved":false}
-  ]}}}}}`
+  ]}`
 	f.sweep()
 	if got := f.only()["unresolved_notes"]; got != float64(2) {
 		t.Errorf("unresolved_notes = %v, want 2", got)
@@ -523,7 +523,7 @@ func TestSweepStoreOver200KiBStillReconcilesAPROwningRun(t *testing.T) {
 	// argument there yields zero rows to reconcile and a silently unmeasured sweep.
 	views := 0
 	for _, c := range f.ghCalls() {
-		if strings.HasPrefix(c, "pr view https://github.com/acme/widgets/pull/7") {
+		if strings.HasPrefix(c, "pr view https://github.com/acme/widgets/pull/7 --json state") {
 			views++
 		}
 	}
@@ -557,7 +557,7 @@ func TestSweepTaskKindIsCarriedFromTheDispatchEventNullWhenAbsent(t *testing.T) 
 func TestSweepGHFailureAfterAGoodSweepPreservesStoredT2(t *testing.T) {
 	f := newSweepFixture(t)
 	f.prRun("feat/mf", 1000)
-	f.threads = `{"data":{"repository":{"pullRequest":{"reviewThreads":{"nodes":[{"isResolved":false}]}}}}}`
+	f.threads = `{"reviewThreads":[{"isResolved":false}]}`
 	f.sweep()
 	row := f.only()
 	if row["pr_state"] != "OPEN" || row["unresolved_notes"] != float64(1) || row["last_query_ok"] != true {
@@ -582,7 +582,7 @@ func TestSweepMergedRowFromASweepSkipsViewAndThreadsNextTime(t *testing.T) {
 	}
 	f.calls = nil
 	f.sweep()
-	if f.ghCalled("pr view") || f.ghCalled("api graphql") {
+	if f.ghCalled("pr view") || strings.Contains(strings.Join(f.ghCalls(), " "), "reviewThreads") {
 		t.Errorf("second sweep re-queried a settled MERGED row: %v", f.ghCalls())
 	}
 	if !f.ghCalled("api --method GET repos/acme/widgets/actions/runs") {

@@ -71,6 +71,7 @@ Your own OPEN PR, once it exists (GitHub retargets it when the parent merges wit
 
 ```bash
 gh_err=$(mktemp)
+# No PR number is known here (branch→PR lookup), so this stays on `gh pr view`; forged pr view takes PR numbers, not branch names.
 if stacked_base=$(gh pr view --json baseRefName,state --jq 'select(.state == "OPEN") | .baseRefName' 2>"$gh_err"); then
   rm -f "$gh_err"
   [ -n "$stacked_base" ] || stacked_base=$(sed -nE '/^$/q; s/^base: //p' WORKER_TASK.md)
@@ -132,7 +133,7 @@ A spec-critic, plan-critic or code-review verdict is a gate, not a notification.
 
 Read whichever of `SPEC.md` / `PLAN.md` / `DECOMPOSITION.md` exist (worktree root or `docs/superpowers/`), plus `git status` / `git diff`. Uncommitted work is prior progress, not scaffolding to discard. Don't re-run spec or plan; continue from the first unfinished step. Artifacts absent or contradicted by the tree → the tier's normal phases (Plan of record re-entry).
 
-Before pushing, check for an open PR (`gh pr view --json url,state`): the branch may already be `pr_open`, where `gh pr create` hard-fails. Open → existing-PR path: push to it, skip `gh pr create`, report `crew status "$CREW_WORKER_ID" pr_open "<acceptance ledger>" <existing url>` (ledger per "Acceptance ledger"; a missing or wrong url mis-drives `crew reap`). The pre-done peek's re-entry uses this path too.
+Before pushing, check for an open PR (`gh pr view --json url,state` — a branch→PR lookup with no number yet, so it stays on `gh pr view`; forged takes PR numbers): the branch may already be `pr_open`, where `gh pr create` hard-fails. Open → existing-PR path: push to it, skip `gh pr create`, report `crew status "$CREW_WORKER_ID" pr_open "<acceptance ledger>" <existing url>` (ledger per "Acceptance ledger"; a missing or wrong url mis-drives `crew reap`). The pre-done peek's re-entry uses this path too.
 
 A resume mints a new `worker_id`, retiring old ids in the restored transcript: session identity never carries forward. Read `$CREW_WORKER_ID` fresh from the environment for every bus call; never copy one forward.
 
@@ -169,11 +170,12 @@ One pass, not a held wait like `crew await`; empty output ⇒ proceed.
 - A user turn exactly `crew inbox "$CREW_WORKER_ID"` is a dispatcher nudge: a peek seam (`crew inbox "$CREW_WORKER_ID" --since <seen>`, seen-cursor rules) with no instruction or authorization of its own; before the First action drain, the drain covers it.
 - Directive → receiving-code-review, then redirect the pipeline; "stop" → wind down cleanly, stamp `crew status "$CREW_WORKER_ID" <state>` (e.g. `failed "stopped by dispatcher"`).
 - A redirect surfaces only at the next seam (mid-`execute`: when execute ends or at a background-task wake). The peek is NOT a kill switch: hard abort is the dispatcher's `tmux kill-window` (→ SessionEnd `exited`).
+- CI and event waits are never polls: never poll `gh` or sleep for PR state; `crew ci wait <N>` waits on PR CI and `forged watch` waits on push events.
 - Completion peeks (all tiers, same cursor rules): pre-push, after `/deslop` and any review→fix round, right before `git push` (besides the post-review seam); pre-PR, after `git push` succeeds, right before `gh pr create` (existing-PR path: before posting `pr_open`); pre-done, after `pr_open` and the metrics snapshot, right before `done`. After `done`, `crew reply` refuses the session.
   - Run each completion peek in its own tool call, never chained with `crew status … pr_open|done`; handle what it prints before posting.
   - A `pr_open`/`done` refusal that prints dispatcher msgs has handed them over: they come on stderr, one JSON line each, after a `crew: refusing` header line. Handle them per receiving-code-review (a work-changing directive takes the Work-changing directive path; a `kind: review` worker follows REVIEW_TASK.md's P2 override instead, never reopening the posted review), advance the cursor over the JSON lines only (not the header; the Seen-cursor `jq` fails on it), then re-post.
   - Pre-push tracked-scaffolding check (all tiers): `WORKER_SHIP`, before every push.
-  - Work-changing directive: don't post the next status; re-stamp `working`; re-enter the affected stage, redo every gate it invalidates (fast gate, review, `/deslop`, push). PR already open (pre-done, any resume) → existing-PR path (`gh pr view --json url,state`, push to it, `pr_open` with that url); never a second `gh pr create`. Re-entry after `pr_open` legitimately moves you from finished back to active in dispatcher accounting.
+  - Work-changing directive: don't post the next status; re-stamp `working`; re-enter the affected stage, redo every gate it invalidates (fast gate, review, `/deslop`, push). PR already open (pre-done, any resume) → existing-PR path (`gh pr view --json url,state`, a branch→PR lookup with no number yet so it stays on `gh pr view`; push to it, `pr_open` with that url); never a second `gh pr create`. Re-entry after `pr_open` legitimately moves you from finished back to active in dispatcher accounting.
   - Conflicting or unclear directive: block→await.
   - Verified no-op / acknowledgement: advance the cursor, proceed.
 
