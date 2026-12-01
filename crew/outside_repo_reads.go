@@ -1,0 +1,182 @@
+package main
+
+import (
+	"bytes"
+	"cmp"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	"github.com/noamsto/dispatcher/crew/internal/bus"
+	"github.com/noamsto/dispatcher/crew/internal/git"
+	"github.com/noamsto/dispatcher/crew/internal/policy"
+)
+
+// readCrew is the crew a read names, --crew before the positional; reads is
+// false for a call that is not one of the reads that resolve a layout-2 crew
+// outside a repo.
+func readCrew(p crewArgs) (id string, reads bool) {
+	t := p.typed
+	switch {
+	case p.sub == "roster":
+		return cmp.Or(str(t.Roster.CrewFlag), t.Roster.Crew), true
+	case p.sub == "log":
+		return cmp.Or(str(t.Log.CrewFlag), t.Log.Crew), true
+	case p.sub == "inbox":
+		return cmp.Or(str(t.Inbox.CrewFlag), t.Inbox.Crew), true
+	case p.cmd == "policy list":
+		return str(t.Policy.List.CrewFlag), true
+	case p.cmd == "hold list":
+		return str(t.Hold.List.Crew), true
+	case p.cmd == "queue list":
+		return str(t.Queue.List.Crew), true
+	}
+	return "", false
+}
+
+// outsideCrew is the crew a read outside a repo resolves: the named one, else CREW_ID.
+func outsideCrew(p crewArgs) (string, bool) {
+	id, reads := readCrew(p)
+	return cmp.Or(id, os.Getenv("CREW_ID")), reads
+}
+
+// notInRepoMessage is the refusal for a call outside a repo. A read naming a
+// crew no state root knows is a layout-1 crew, which only its repo can resolve.
+func notInRepoMessage(p crewArgs, state string) string {
+	if id, reads := outsideCrew(p); reads && state != "" {
+		if _, err := bus.StatePaths(state).Crew(id); errors.Is(err, bus.ErrNotRepo) {
+			return fmt.Sprintf("crew: crew %s is repo-local (layout 1); run from its repo\n", id)
+		}
+	}
+	return "crew: not in a git repo\n"
+}
+
+// homeWorktrees is the worktree list of the crew's home repo, empty when the
+// crew has none, so an exited worker outside a repo reads as unresolved
+// instead of failing the roster.
+func homeWorktrees(ctx context.Context, state, crew string) func() (string, error) {
+	return func() (string, error) {
+		home, err := homePaths(state, crew)
+		if err != nil {
+			return "", nil
+		}
+		return git.Worktrees(ctx, git.Exec{}, home.Common, "")
+	}
+}
+
+// runPolicyListOutside lists the policies of the crew's home repo, or, for a
+// crew registered outside a repo, of every repo its dispatch rows name.
+func runPolicyListOutside(ctx context.Context, req policy.Request, state, crew string, o policy.Options, stdout, stderr io.Writer) int {
+	home, err := homePaths(state, crew)
+	switch {
+	case err == nil:
+		return policy.Run(ctx, req, home.Common, stdout, stderr, o)
+	case !errors.Is(err, errNoHomeRepo):
+		say(stderr, "crew: policy: %v\n", err)
+		return exitFailure
+	}
+	commons, err := dispatchedCommons(state, crew)
+	if err != nil {
+		say(stderr, "crew: policy: %v\n", err)
+		return exitFailure
+	}
+	return policyListAll(ctx, req, commons, o, stdout, stderr)
+}
+
+// dispatchedCommons is the git common dir of each repo the crew's dispatch
+// rows name, in first-seen order. A repo that no longer resolves is skipped.
+func dispatchedCommons(state, crew string) ([]string, error) {
+	c, err := bus.StatePaths(state).Crew(crew)
+	if err != nil {
+		return nil, err
+	}
+	events, err := bus.ReadEvents(c.Log)
+	if errors.Is(err, bus.ErrNoLog) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var commons []string
+	for _, ev := range events {
+		obj, _ := ev.Doc.(map[string]any)
+		repo, _ := obj["repo"].(string)
+		if ev.Kind != bus.KindDispatch || repo == "" {
+			continue
+		}
+		tag, err := bus.RepoTag(repo)
+		if err != nil || slices.Contains(commons, tag) {
+			continue
+		}
+		commons = append(commons, tag)
+	}
+	return commons, nil
+}
+
+// policyListAll is `policy list` over several repos: one merged array for
+// --json, one merged stream for --brief, and the default form with each
+// policy's first line prefixed by its repo.
+func policyListAll(ctx context.Context, req policy.Request, commons []string, o policy.Options, stdout, stderr io.Writer) int {
+	code := 0
+	if req.JSON {
+		all := []policy.Record{}
+		for _, common := range commons {
+			in, refused, err := policy.List(common, o)
+			for _, line := range refused {
+				say(stderr, "crew: policy: %s\n", line)
+			}
+			if err != nil {
+				say(stderr, "crew: policy: %v\n", err)
+				code = exitFailure
+				continue
+			}
+			all = append(all, in...)
+		}
+		if err := json.NewEncoder(stdout).Encode(all); err != nil {
+			say(stderr, "crew: policy: %v\n", err)
+			return exitFailure
+		}
+		return code
+	}
+	printed := false
+	for _, common := range commons {
+		var out bytes.Buffer
+		if c := policy.Run(ctx, req, common, &out, stderr, o); c != 0 {
+			code = c
+			continue
+		}
+		if out.String() == "no standing policy in this repo\n" {
+			continue
+		}
+		printed = printed || out.Len() > 0
+		if req.Brief {
+			_, _ = out.WriteTo(stdout)
+			continue
+		}
+		label := repoLabel(common)
+		for line := range strings.Lines(out.String()) {
+			if !strings.HasPrefix(line, " ") {
+				line = label + ": " + line
+			}
+			_, _ = io.WriteString(stdout, line)
+		}
+	}
+	if !printed && !req.Brief && code == 0 {
+		say(stdout, "no standing policy in this repo\n")
+	}
+	return code
+}
+
+// repoLabel names a repo by its checkout directory, given its git common dir.
+func repoLabel(common string) string {
+	if filepath.Base(common) == ".git" {
+		return filepath.Base(filepath.Dir(common))
+	}
+	return filepath.Base(common)
+}

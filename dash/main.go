@@ -352,6 +352,28 @@ type busInfo struct {
 	watch      func() []string
 }
 
+// crewBus is the bus of crew id when crew where gives a layout-2 answer or
+// refuses it; false means the caller falls back to the repo's git-common-dir bus.
+func crewBus(ctx context.Context, r data.Runner, cfg data.Config, id string) (busInfo, bool) {
+	b, err := data.ResolveCrewBus(ctx, r, cfg, id)
+	var we *data.WhereError
+	switch {
+	case errors.As(err, &we) && we.Code == data.WhereRefused:
+		return busInfo{err: err, watch: func() []string { return nil }}, true
+	case err == nil && b.Layout == 2:
+		if b.Log == "" || b.Dir == "" {
+			return busInfo{err: fmt.Errorf("crew where: layout 2 answer without dir or log"), watch: func() []string { return nil }}, true
+		}
+		watch := []string{b.Log, filepath.Join(b.Dir, "relay", "*.cursor")}
+		return busInfo{
+			eventsPath: b.Log,
+			repo:       data.RepoFromLog(b.Log, id),
+			watch:      func() []string { return watch },
+		}, true
+	}
+	return busInfo{}, false
+}
+
 // resolveBus asks `crew where` for the bus of cfg.CrewID. A layout-2 crew
 // reads its log under crew state and a refused crew (exit 3) is an error;
 // every other outcome (no crew, layout 1, a resolver failure or empty answer)
@@ -360,25 +382,20 @@ type busInfo struct {
 // crew's dispatch; a layout-2 log carries no repo to filter on.
 func resolveBus(ctx context.Context, r data.Runner, cfg data.Config) busInfo {
 	if cfg.CrewID != "" {
-		b, err := data.ResolveCrewBus(ctx, r, cfg, cfg.CrewID)
-		var we *data.WhereError
-		switch {
-		case errors.As(err, &we) && we.Code == data.WhereRefused:
-			return busInfo{err: err, watch: func() []string { return nil }}
-		case err == nil && b.Layout == 2:
-			if b.Log == "" || b.Dir == "" {
-				return busInfo{err: fmt.Errorf("crew where: layout 2 answer without dir or log"), watch: func() []string { return nil }}
-			}
-			watch := []string{b.Log, filepath.Join(b.Dir, "relay", "*.cursor")}
-			return busInfo{
-				eventsPath: b.Log,
-				repo:       data.RepoFromLog(b.Log, cfg.CrewID),
-				watch:      func() []string { return watch },
-			}
+		if b, ok := crewBus(ctx, r, cfg, cfg.CrewID); ok {
+			return b
 		}
 	}
 	eventsPath, err := data.EventsPath(ctx, r, cfg.Git)
 	if err != nil {
+		// Outside a repo only the crew registered for this pane scopes the bus.
+		if cfg.CrewID == "" {
+			if id := data.PaneCrew(ctx, r, cfg); id != "" {
+				if b, ok := crewBus(ctx, r, cfg, id); ok {
+					return b
+				}
+			}
+		}
 		return busInfo{err: err, watch: func() []string { return nil }}
 	}
 	common := filepath.Dir(filepath.Dir(eventsPath))

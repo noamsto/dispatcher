@@ -1220,3 +1220,28 @@ func TestResolveBusRefusalAndIncompleteAnswer(t *testing.T) {
 		}
 	}
 }
+
+func TestResolveBusOutsideRepoPaneOnly(t *testing.T) {
+	ctx := context.Background()
+	cfg := data.Config{Crew: []string{"crew"}, Git: "git", Pane: "%9", Dirs: data.NewCrewDirs()}
+	dir := t.TempDir()
+	log := filepath.Join(dir, "events.jsonl")
+	if err := os.WriteFile(log, []byte(layout2Rows), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "pane"), []byte("%5\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	r := &data.FakeRunner{Responses: map[string]data.FakeResponse{
+		"git rev-parse --path-format=absolute --git-common-dir":    {Err: data.FakeExitError{Code: 128}},
+		"tmux display-message -p -t %9 #{@crew_id}\t#{start_time}": {Stdout: []byte("\t0\n")},
+		"tmux list-panes -t %9 -F #{pane_id}":                      {Stdout: []byte("%9\n%5\n")},
+		"crew crews":                                               {Stdout: []byte("crew_id\tlast_event_s\tfirst_event_s\tworkers\tpid\talive\nc2\t0\t0\t1\t1\tyes\n")},
+		"crew where --dir --crew c2":                               {Stdout: []byte(dir + "\n")},
+		"crew where --json --crew c2":                              {Stdout: []byte(`{"crew_id":"c2","layout":2,"dir":"` + dir + `","log":"` + log + `","repo_dir":null}`)},
+	}}
+	b := resolveBus(ctx, r, cfg)
+	if b.err != nil || b.eventsPath != log || b.repo != "myrepo" {
+		t.Fatalf("bus = %+v, want the crew's layout-2 log %s", b, log)
+	}
+}

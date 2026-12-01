@@ -592,6 +592,9 @@ func repoOptional(p crewArgs) bool {
 // due and where (outside its path modes) qualify the same way.
 func stateOnly(p crewArgs, state string) bool {
 	var crew *string
+	if id, reads := outsideCrew(p); reads {
+		return state != "" && layout2(state, id)
+	}
 	switch p.sub {
 	case "remote-run":
 		return p.typed.RemoteRun.CrewScope
@@ -625,7 +628,11 @@ func stateOnly(p crewArgs, state string) bool {
 	if crew == nil || state == "" {
 		return false
 	}
-	bc, err := bus.StatePaths(state).Crew(*crew)
+	return layout2(state, *crew)
+}
+
+func layout2(state, id string) bool {
+	bc, err := bus.StatePaths(state).Crew(id)
 	return err == nil && bc.Layout == 2
 }
 
@@ -1041,7 +1048,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, e env) in
 		// refuses in its own words.
 		state := bus.StateRoot(os.Getenv)
 		if !repoOptional(parsed) && !stateOnly(parsed, state) || state == "" && sub != "register" {
-			say(stderr, "crew: not in a git repo\n")
+			say(stderr, "%s", notInRepoMessage(parsed, state))
 			return exitFailure
 		}
 		paths = bus.StatePaths(state)
@@ -1136,8 +1143,9 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, e env) in
 	if sub == "inbox" {
 		out := bufio.NewWriterSize(stdout, 64<<10)
 		in := parsed.typed.Inbox
+		crew, _ := readCrew(parsed)
 		code := inbox.Run(inbox.Request{
-			Me: in.Agent, Crew: in.Crew, Since: str(in.Since), From: str(in.From), Undelivered: in.Undelivered,
+			Me: in.Agent, Crew: crew, Since: str(in.Since), From: str(in.From), Undelivered: in.Undelivered,
 		}, paths, out, stderr, inbox.Options{
 			CrewID: func() string { return e.crewID(ctx, cwd, "", false) },
 			Flush:  out.Flush,
@@ -1365,6 +1373,9 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, e env) in
 	if sub == "policy" {
 		o := policy.DefaultOptions()
 		o.Sender = senderProbes(e.proc)
+		if crew, _ := outsideCrew(parsed); !located && parsed.cmd == "policy list" {
+			return runPolicyListOutside(ctx, policyRequest(parsed), paths.State, crew, o, stdout, stderr)
+		}
 		return policy.Run(ctx, policyRequest(parsed), paths.Common, stdout, stderr, o)
 	}
 
@@ -1635,7 +1646,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, e env) in
 	// bus with its arm's tolerance (log keeps jq -c's torn-tail prefix, report
 	// has none), so they own their read too.
 	if sub == "log" || sub == "report" {
-		crew := parsed.typed.Log.Crew
+		crew, _ := readCrew(parsed)
 		if sub == "report" {
 			crew = parsed.typed.Report.Crew
 		}
@@ -1662,7 +1673,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, e env) in
 		branch, crew = parsed.typed.Sessions.Branch, str(parsed.typed.Sessions.Crew)
 	} else {
 		pretty = true
-		crew = e.crewID(ctx, cwd, parsed.typed.Roster.Crew, false)
+		named, _ := readCrew(parsed)
+		crew = e.crewID(ctx, cwd, named, false)
 	}
 
 	out := bufio.NewWriterSize(stdout, 64<<10)
@@ -1682,6 +1694,9 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, e env) in
 			return sessions.Fold(docs, branch, crew, nowSec)
 		}
 		p := e.probes(ctx, cwd)
+		if !located && sub == "roster" {
+			p.Worktrees = homeWorktrees(ctx, paths.State, crew)
+		}
 		p.Live = parsed.typed.Roster.Live
 		var err error
 		rosterRows, err = roster.Fold(ctx, docs, crew, nowSec, p)
@@ -1703,7 +1718,9 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, e env) in
 		})
 		v = merged
 	}
-	if sub == "roster" && parsed.typed.Roster.Peers {
+	if sub == "roster" && parsed.typed.Roster.Peers && !located {
+		say(stderr, "crew: roster: --peers needs a repo; peer rows skipped\n")
+	} else if sub == "roster" && parsed.typed.Roster.Peers {
 		peerRows, err := peer.RosterRows(peer.StoreFor(paths), e.peerHosts, e.now())
 		if err != nil {
 			say(stderr, "crew: roster: peer settings: %v\n", err)

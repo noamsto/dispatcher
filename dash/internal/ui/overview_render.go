@@ -930,6 +930,9 @@ func agentLines(ov vm.OverviewView, it placed, line func() *spans, narrow bool) 
 	if !narrow {
 		l1.add(" "+ovStr(a.Lead.Tier, "?"), fg(colDim))
 	}
+	if a.Repo != "" {
+		l1.add(" "+a.Repo, fg(colDim))
+	}
 	l2 := line().add("  roles ", fg(colDim))
 	switch {
 	case a.Roles == nil:
