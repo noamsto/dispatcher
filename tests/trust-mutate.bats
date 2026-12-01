@@ -14,8 +14,8 @@ setup() {
   cat >"$REPO/lib.sh" <<'EOF'
 guard() { return 1; }
 f() {
-  guard a || return 1
-  guard a || return 1
+  guard a ||
+    guard a || return 1
   echo done
 }
 EOF
@@ -33,13 +33,26 @@ EOF
 EOF
 }
 
-# manifest <row>...: writes pins.tsv from tab-joined rows, runs the tool on it.
-mutate() {
+# write_pins <row>...: writes pins.tsv from tab-joined rows and stages it.
+write_pins() {
   : >"$REPO/pins.tsv"
   local row
   for row in "$@"; do printf '%b\n' "$row" >>"$REPO/pins.tsv"; done
   git -C "$REPO" add -A
+}
+
+# mutate <row>...: writes pins.tsv from rows, runs the tool on all of them.
+mutate() {
+  write_pins "$@"
   run --separate-stderr bash "$REPO/scripts/trust-mutate.sh" --manifest pins.tsv --jobs 1
+}
+
+# mutate_shard <i>/<n> [ID...]: runs the tool on the staged pins.tsv with
+# --shard <i>/<n>; any ID is forwarded as a positional row ID.
+mutate_shard() {
+  local shard=$1
+  shift
+  run --separate-stderr bash "$REPO/scripts/trust-mutate.sh" --manifest pins.tsv --jobs 1 --shard "$shard" "$@"
 }
 
 @test "trust-mutate: grouped peers sharing one pattern each land on their own site" {
@@ -81,6 +94,65 @@ mutate() {
     'G\tnope.sh\tguard a\t1\ttrue\ttests/inner.bats\tf refuses\t"$status" -eq 1'
   [ "$status" -eq 1 ]
   [[ $output == *"FAIL    G"*"site not found"*"nope.sh"* ]]
+}
+
+# The rows below are all red through tests/inner.bats "f refuses": the fixture's
+# f() refuses only while both guard a sites hold, so mutating either site (or a
+# group holding both) turns it green.
+@test "trust-mutate: --shard splits leader rows round-robin" {
+  write_pins \
+    'A\tlib.sh\tguard a\t1\ttrue\ttests/inner.bats\tf refuses\t"$status" -eq 1' \
+    'B\tlib.sh\tguard a\t2\ttrue\ttests/inner.bats\tf refuses\t"$status" -eq 1'
+  mutate_shard 1/2
+  [ "$status" -eq 0 ]
+  [[ $output == *"red     A"* ]]
+  [[ $output != *"red     B"* ]]
+  [[ $output == *"1 mutations (1 rows)"* ]]
+  mutate_shard 2/2
+  [ "$status" -eq 0 ]
+  [[ $output == *"red     B"* ]]
+  [[ $output != *"red     A"* ]]
+  [[ $output == *"1 mutations (1 rows)"* ]]
+}
+
+@test "trust-mutate: --shard keeps a grouped ID on its leader's shard" {
+  write_pins \
+    'A\tlib.sh\tguard a\t1\ttrue\ttests/inner.bats\tf refuses\t"$status" -eq 1' \
+    '@grouped\tG' \
+    'G\tlib.sh\tguard a\t1\ttrue\ttests/inner.bats\tf refuses\t"$status" -eq 1' \
+    'G\tlib.sh\tguard a\t2\ttrue\ttests/inner.bats\tf refuses\t"$status" -eq 1'
+  mutate_shard 1/2
+  [ "$status" -eq 0 ]
+  [[ $output == *"red     A"* ]]
+  [[ $output != *"red     G"* ]]
+  mutate_shard 2/2
+  [ "$status" -eq 0 ]
+  [[ $output == *"red     G"* ]]
+  [[ $output != *"red     A"* ]]
+  [[ $output == *"1 mutations (1 rows)"* ]]
+}
+
+@test "trust-mutate: --shard composes with a positional row ID" {
+  write_pins \
+    'A\tlib.sh\tguard a\t1\ttrue\ttests/inner.bats\tf refuses\t"$status" -eq 1' \
+    'B\tlib.sh\tguard a\t2\ttrue\ttests/inner.bats\tf refuses\t"$status" -eq 1'
+  mutate_shard 1/2 A
+  [ "$status" -eq 0 ]
+  [[ $output == *"red     A"* ]]
+  mutate_shard 2/2 A
+  [ "$status" -eq 0 ]
+  [[ $output != *"red     A"* ]]
+}
+
+@test "trust-mutate: --shard rejects an out-of-range or zero shard" {
+  write_pins \
+    'A\tlib.sh\tguard a\t1\ttrue\ttests/inner.bats\tf refuses\t"$status" -eq 1'
+  mutate_shard 3/2
+  [ "$status" -eq 2 ]
+  [[ $stderr == *"usage:"* ]]
+  mutate_shard 0/2
+  [ "$status" -eq 2 ]
+  [[ $stderr == *"usage:"* ]]
 }
 
 # affected_ids <file>...: commits the fixture rows as the base, then changes the

@@ -1,9 +1,12 @@
 #!/usr/bin/env bash
 # Mutation check for the trust boundary (docs/dispatch-redesign.md, section 3).
 #
-#   trust-mutate.sh [--manifest <tsv>] [--jobs <n>] [--list] [ID...]
+#   trust-mutate.sh [--manifest <tsv>] [--jobs <n>] [--shard <i>/<n>] [--list] [ID...]
 #   trust-mutate.sh --affected <base-ref>
 #   trust-mutate.sh --affected-ids <base-ref>
+#
+# --shard <i>/<n> runs only the rows assigned to shard i of n: each grouped ID
+# lands whole on the shard of its leader row, assigned round-robin by row order.
 #
 # tests/trust-pins.tsv has one line per mutation site: a row ID may repeat when
 # a guard is invoked at several sites. Columns (tab separated, `#` lines skipped):
@@ -38,10 +41,11 @@ manifest=tests/trust-pins.tsv
 jobs=${TRUST_MUTATE_JOBS:-4}
 mode=run
 base=
+shard=
 ids=()
 
 usage() {
-  echo "usage: $0 [--manifest <tsv>] [--jobs <n>] [--list] [ID...]" >&2
+  echo "usage: $0 [--manifest <tsv>] [--jobs <n>] [--shard <i>/<n>] [--list] [ID...]" >&2
   echo "       $0 --affected <base-ref>" >&2
   echo "       $0 --affected-ids <base-ref>" >&2
   exit 2
@@ -57,6 +61,11 @@ while (($#)); do
   --jobs)
     (($# >= 2)) || usage
     jobs=$2
+    shift 2
+    ;;
+  --shard)
+    (($# >= 2)) || usage
+    shard=$2
     shift 2
     ;;
   --list)
@@ -84,6 +93,17 @@ while (($#)); do
   esac
 done
 [[ $jobs =~ ^[1-9][0-9]*$ ]] || usage
+shard_i=
+shard_n=
+if [ -n "$shard" ]; then
+  if [[ $shard =~ ^([1-9][0-9]*)/([1-9][0-9]*)$ ]]; then
+    shard_i=${BASH_REMATCH[1]}
+    shard_n=${BASH_REMATCH[2]}
+    ((shard_i <= shard_n)) || usage
+  else
+    usage
+  fi
+fi
 
 cd "$root"
 [ -f "$manifest" ] || {
@@ -130,6 +150,26 @@ for g in "${!grouped[@]}"; do
     exit 1
   }
 done
+
+# Shard assignment: rows are walked in index order. A grouped ID is one mutation
+# unit: its first row takes the next round-robin ordinal and every later row of
+# that ID copies its leader's shard, so the group stays whole. Every other row is
+# its own independent unit and takes its own ordinal, even when the ID repeats.
+r_shard=()
+if [ -n "$shard" ]; then
+  declare -A shard_of=()
+  ordinal=0
+  for i in "${!r_id[@]}"; do
+    id=${r_id[$i]}
+    if [ -n "${grouped[$id]:-}" ] && [ -n "${shard_of[$id]:-}" ]; then
+      r_shard[i]=${shard_of[$id]}
+    else
+      r_shard[i]=$((ordinal % shard_n + 1))
+      [ -z "${grouped[$id]:-}" ] || shard_of[$id]=${r_shard[i]}
+      ordinal=$((ordinal + 1))
+    fi
+  done
+fi
 
 if [ "$mode" = affected ]; then
   changed="$(git diff --name-only "$base"...HEAD)" || {
@@ -178,10 +218,20 @@ selected() {
   return 1
 }
 
+# in_shard <index>: no shard set, or the row belongs to the requested shard.
+in_shard() { [ -z "$shard" ] || [ "${r_shard[$1]}" = "${shard%/*}" ]; }
+
+# wanted <index>: in the requested shard and named by a positional ID (if any).
+wanted() {
+  local i=$1
+  in_shard "$i" || return 1
+  selected "${r_id[$i]}"
+}
+
 if [ "$mode" = list ]; then
   rc=0
   for i in "${!r_id[@]}"; do
-    selected "${r_id[$i]}" || continue
+    wanted "$i" || continue
     ln="$(site_line "${r_file[$i]}" "${r_pat[$i]}" "${r_nth[$i]}")"
     if [ -z "$ln" ]; then
       echo "${r_id[$i]}: NOT FOUND ${r_file[$i]} (nth ${r_nth[$i]}) ${r_pat[$i]}" >&2
@@ -231,7 +281,7 @@ run_bats() {
 # Baselines: one unmutated run per distinct (test file, filter).
 declare -A base_key=()
 for i in "${!r_id[@]}"; do
-  selected "${r_id[$i]}" || continue
+  wanted "$i" || continue
   base_key["${r_tfile[$i]}"$'\t'"${r_filter[$i]}"]=1
 done
 
@@ -339,7 +389,7 @@ mutate_one() {
 
 pids=()
 for i in "${!r_id[@]}"; do
-  selected "${r_id[$i]}" || continue
+  wanted "$i" || continue
   ! follower "$i" || continue
   k="${r_tfile[$i]}"$'\t'"${r_filter[$i]}"
   if [ "$(cat "${base_res[$k]}/res")" != green ]; then
@@ -359,7 +409,7 @@ wait || true
 red=0 bad=0 total=0
 ran=()
 for i in "${!r_id[@]}"; do
-  selected "${r_id[$i]}" || continue
+  wanted "$i" || continue
   ! follower "$i" || continue
   total=$((total + 1))
   ran+=("${r_id[$i]}")
@@ -373,5 +423,6 @@ for i in "${!r_id[@]}"; do
   fi
 done
 distinct="$(printf '%s\n' "${ran[@]}" | sort -u | wc -l)"
+[ -z "$shard" ] || printf 'trust-mutate: shard %s\n' "$shard"
 printf 'trust-mutate: %d mutations (%d rows): %d red, %d failed, %ds\n' "$total" "$distinct" "$red" "$bad" "$((SECONDS - start))"
 ((bad == 0))
