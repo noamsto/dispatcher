@@ -38,7 +38,7 @@ func readCrew(p crewArgs) (id string, reads bool) {
 		return str(t.Hold.Due.Crew), true
 	case p.cmd == "queue list":
 		return str(t.Queue.List.Crew), true
-	case strings.HasPrefix(p.cmd, "queue drop"):
+	case p.cmd == "queue drop" || strings.HasPrefix(p.cmd, "queue drop "):
 		return str(t.Queue.Drop.Crew), true
 	}
 	return "", false

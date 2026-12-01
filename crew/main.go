@@ -622,11 +622,6 @@ func stateOnly(p crewArgs, state string) bool {
 			return false
 		}
 		crew = p.typed.Where.Crew
-	case "hold":
-		if p.cmd != "hold due" {
-			return false
-		}
-		crew = p.typed.Hold.Due.Crew
 	default:
 		return false
 	}
