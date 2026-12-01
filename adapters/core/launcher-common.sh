@@ -863,7 +863,10 @@ _ensure_roster_render() {
   elif _dash_side_wanted "$2" && ! _roster_auto_open_explicit; then
     flags+=(--no-open)
   fi
-  CREW_ID="$1" crew roster-render --crew "$1" ${flags[@]+"${flags[@]}"} --detach >/dev/null 2>&1 || true
+  local err rc=0
+  err=$(CREW_ID="$1" crew roster-render --crew "$1" ${flags[@]+"${flags[@]}"} --detach 2>&1 >/dev/null) || rc=$?
+  [ "$rc" -eq 0 ] || echo "dispatcher: roster-render: $err" >&2
+  return 0
 }
 
 # _ensure_crew_dash <pane or empty> — open (or focus) the crew dash beside the

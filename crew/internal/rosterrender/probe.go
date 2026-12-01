@@ -35,9 +35,11 @@ type Probes struct {
 	Resvg func(ctx context.Context, svg []byte, w, h int) ([]byte, error)
 	// InstalledCrew is `_rr_installed_crew` over the given PATH.
 	InstalledCrew func(path string) string
-	// SpawnDetached starts argv as a detached child — new session, /dev/null
-	// stdio, the given environment — without waiting for it.
-	SpawnDetached func(argv, env []string) error
+	// SpawnDetached starts argv as a detached child — new session, stdin
+	// /dev/null, stdout and stderr appended to logPath, the given environment —
+	// and returns once the child outlives a short settle window. A child that
+	// fails inside that window is the error.
+	SpawnDetached func(argv, env []string, logPath string) error
 	// Exec is the build hop: replace this process. It only returns on failure.
 	Exec func(path string, argv, env []string) error
 	// Sleep is the poll wait on the wall clock, cut short by a done ctx.
@@ -128,18 +130,77 @@ func (o Options) rolePanes(ctx context.Context) string {
 	return tmux.Output(ctx, o.Probes.Tmux, "list-panes", "-a", "-F", rolePaneFormat)
 }
 
-// SpawnDetached starts argv in its own session with its stdio off /dev/null, so
-// the daemon has no controlling terminal and outlives whoever started it — the
-// arm's `nohup … </dev/null >/dev/null 2>&1 &`.
-func SpawnDetached(argv, env []string) error {
-	f, err := os.OpenFile(os.DevNull, os.O_RDWR, 0)
+const (
+	// settleWindow is how long SpawnDetached watches a new child for an early
+	// death before leaving it to run.
+	settleWindow = 400 * time.Millisecond
+	// maxLogBytes is the size past which a spawn starts the log afresh, so the
+	// append-only log cannot grow without bound.
+	maxLogBytes = 256 << 10
+	// tailLines and tailBytes bound the log excerpt in a failed spawn's error.
+	tailLines = 10
+	tailBytes = 2048
+)
+
+// SpawnDetached starts argv in its own session, so the daemon has no
+// controlling terminal and outlives whoever started it, with stdout and stderr
+// appended to logPath so a failure is not lost. A child that exits non-zero or
+// by signal within settleWindow is an error carrying the log's tail; one that
+// exits 0 there is success (a renderer that finds the lock held exits 0 by
+// design); one still running afterwards is left to run and reaped in the
+// background.
+func SpawnDetached(argv, env []string, logPath string) error {
+	in, err := os.Open(os.DevNull)
 	if err != nil {
 		return err
 	}
-	defer func() { _ = f.Close() }()
+	defer func() { _ = in.Close() }()
+	flags := os.O_APPEND | os.O_CREATE | os.O_WRONLY
+	if st, err := os.Stat(logPath); err == nil && st.Size() > maxLogBytes {
+		flags = os.O_TRUNC | os.O_CREATE | os.O_WRONLY
+	}
+	log, err := os.OpenFile(logPath, flags, 0o644)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = log.Close() }()
 	cmd := exec.Command(argv[0], argv[1:]...)
 	cmd.Env = env
-	cmd.Stdin, cmd.Stdout, cmd.Stderr = f, f, f
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = in, log, log
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
-	return cmd.Start()
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	done := make(chan error, 1)
+	go func() { done <- cmd.Wait() }()
+	t := time.NewTimer(settleWindow)
+	defer t.Stop()
+	select {
+	case err := <-done:
+		if err == nil {
+			return nil
+		}
+		if tail := logTail(logPath); tail != "" {
+			return fmt.Errorf("renderer exited early: %w: %s", err, tail)
+		}
+		return fmt.Errorf("renderer exited early: %w", err)
+	case <-t.C:
+		return nil
+	}
+}
+
+// logTail is the last few lines of the log, bounded in lines and bytes.
+func logTail(path string) string {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return ""
+	}
+	if len(b) > tailBytes {
+		b = b[len(b)-tailBytes:]
+	}
+	lines := strings.Split(strings.TrimSpace(string(b)), "\n")
+	if len(lines) > tailLines {
+		lines = lines[len(lines)-tailLines:]
+	}
+	return strings.Join(lines, "\n")
 }

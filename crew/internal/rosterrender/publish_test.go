@@ -364,6 +364,30 @@ func TestDetachRecordsThePaneAndLeavesADaemonOnTheLock(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(l.cdir(), "roster-render.lock.d")); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("--detach took the lock itself: %v", err)
 	}
+	if want := filepath.Join(l.cdir(), "roster-render.log"); l.spawnLog != want {
+		t.Errorf("child log = %q, want %q", l.spawnLog, want)
+	}
+	if stderr != "" {
+		t.Errorf("a started child printed %q", stderr)
+	}
+}
+
+// TestDetachReportsAChildThatFailedToStart: the probe's error is the caller's
+// exit 1 and its stderr message.
+func TestDetachReportsAChildThatFailedToStart(t *testing.T) {
+	l := newLoop(t)
+	l.seedBus(t)
+	l.ownPane(400)
+	l.opts.Self = filepath.Join(t.TempDir(), "crew")
+	l.spawnErr = errors.New("renderer exited: exit status 3: boom")
+
+	code, stderr := l.start(Request{Detach: true, Pane: "%7"})
+	if code != exitFailure {
+		t.Fatalf("code = %d, want %d", code, exitFailure)
+	}
+	if want := "crew: roster-render: renderer exited: exit status 3: boom\n"; stderr != want {
+		t.Errorf("stderr = %q, want %q", stderr, want)
+	}
 }
 
 // stampOf is the file's mtime, the read the fixtures used to catch a rewrite: an
