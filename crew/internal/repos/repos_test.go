@@ -506,10 +506,86 @@ func TestDiscoverProblems(t *testing.T) {
 	if len(problems) != 2 {
 		t.Errorf("plain Discover appended %v, want nothing", problems[2:])
 	}
-	if want := opts.Prefix + ": registry " + reg + " cannot be read: "; !strings.Contains(errb.String(), want) {
-		t.Errorf("stderr = %q, want it to contain %q", errb.String(), want)
+	if want := opts.Prefix + ": registry " + reg + " cannot be read: "; strings.Contains(errb.String(), want) {
+		t.Errorf("stderr = %q, want it not to contain %q", errb.String(), want)
 	}
 	if want := opts.Prefix + ": " + missing + " is not a directory\n"; !strings.Contains(errb.String(), want) {
 		t.Errorf("stderr = %q, want it to contain %q", errb.String(), want)
+	}
+}
+
+func TestDiscoverStrictUnreadableRoot(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("running as root; an unreadable directory is still readable")
+	}
+	root := t.TempDir()
+	if err := os.Chmod(root, 0); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = os.Chmod(root, 0o755) }()
+
+	var problems []string
+	opts := Options{
+		Registry: filepath.Join(t.TempDir(), "none"),
+		Roots:    []string{root},
+		Getenv:   envOf(nil),
+		Problems: &problems,
+	}
+	if rs := Discover(opts); len(rs) != 0 {
+		t.Fatalf("rs = %v, want none", rs)
+	}
+	if len(problems) != 1 {
+		t.Fatalf("problems = %v, want 1", problems)
+	}
+	if want := root + " cannot be read: "; !strings.HasPrefix(problems[0], want) {
+		t.Errorf("problem = %q, want prefix %q", problems[0], want)
+	}
+
+	var errb bytes.Buffer
+	plain := opts
+	plain.Problems = nil
+	plain.Stderr = &errb
+	if rs := Discover(plain); len(rs) != 0 {
+		t.Fatalf("plain rs = %v, want none", rs)
+	}
+	if len(problems) != 1 {
+		t.Errorf("plain Discover appended %v, want nothing", problems[1:])
+	}
+}
+
+func TestDiscoverStrictSymlinkRoot(t *testing.T) {
+	real := t.TempDir()
+	mkbus(t, filepath.Join(real, "r"))
+	link := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(real, link); err != nil {
+		t.Fatal(err)
+	}
+
+	var problems []string
+	opts := Options{
+		Registry: filepath.Join(t.TempDir(), "none"),
+		Roots:    []string{link},
+		Getenv:   envOf(nil),
+		Problems: &problems,
+	}
+	if rs := Discover(opts); len(rs) != 0 {
+		t.Fatalf("rs = %v, want none", rs)
+	}
+	if len(problems) != 1 {
+		t.Fatalf("problems = %v, want 1", problems)
+	}
+	if want := link + " is a symlink the sweep does not follow"; problems[0] != want {
+		t.Errorf("problem = %q, want %q", problems[0], want)
+	}
+
+	var errb bytes.Buffer
+	plain := opts
+	plain.Problems = nil
+	plain.Stderr = &errb
+	if rs := Discover(plain); len(rs) != 0 {
+		t.Fatalf("plain rs = %v, want none", rs)
+	}
+	if len(problems) != 1 {
+		t.Errorf("plain Discover appended %v, want nothing", problems[1:])
 	}
 }

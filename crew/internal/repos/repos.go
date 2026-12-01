@@ -50,9 +50,10 @@ type Options struct {
 	// Prefix leads every stderr note, e.g. "crew: rate --sweep-all".
 	Prefix string
 	// Problems, when non-nil, collects discovery problems instead of writing
-	// them to Stderr: a root that is not a directory and a registry that
-	// cannot be read. Each is a message without the Prefix. Nil keeps today's
-	// stderr notes byte-identical.
+	// them to Stderr: a root that is not a directory (or, for the strict
+	// caller, cannot be listed) and a registry that cannot be read. Each is a
+	// message without the Prefix. Nil keeps today's stderr notes
+	// byte-identical.
 	Problems *[]string
 }
 
@@ -234,7 +235,7 @@ func Discover(o Options) []Repo {
 		found = append(found, c)
 	}
 	lines, problem := readRegistry(registry)
-	if problem != "" {
+	if problem != "" && o.Problems != nil {
 		o.problem(stderr, "%s", problem)
 	}
 	for _, c := range lines {
@@ -244,6 +245,23 @@ func Discover(o Options) []Repo {
 		if info, err := os.Stat(root); err != nil || !info.IsDir() {
 			o.problem(stderr, "%s is not a directory", root)
 			continue
+		}
+		if o.Problems != nil {
+			// The gate must fail when it could not look, so probe the root the
+			// way walk will: it Lstats (never following a symlink) and readdirs.
+			fi, err := os.Lstat(root)
+			switch {
+			case err != nil:
+				o.problem(stderr, "%s cannot be read: %v", root, err)
+				continue
+			case !fi.IsDir():
+				o.problem(stderr, "%s is a symlink the sweep does not follow", root)
+				continue
+			}
+			if _, err := os.ReadDir(root); err != nil {
+				o.problem(stderr, "%s cannot be read: %v", root, err)
+				continue
+			}
 		}
 		walk(root, add)
 	}
