@@ -1448,7 +1448,7 @@ func TestResumeEarlyExitPauses(t *testing.T) {
 	h.ok(t, Request{Verb: "resume"})
 	eventually(t, "paused after early exit", func() bool { return h.call(t, Request{Verb: "status"}).State == statePaused })
 	eventually(t, "hold row", func() bool {
-		return h.lastStatus(t) == "blocked paused: resume failed: child exited at start: exit 0"
+		return h.newestStatus() == "blocked paused: resume failed: child exited at start: exit 0"
 	})
 	if rows := h.rows(t, "resume_failed"); len(rows) != 1 || rows[0]["child_error"] != "exit 0" {
 		t.Fatalf("resume_failed rows = %v", rows)
