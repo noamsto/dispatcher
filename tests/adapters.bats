@@ -3415,7 +3415,8 @@ _locked_setup() {
   : >"$LOCKED_PIDS"
   crew_dir="$BATS_TEST_TMPDIR/crew"
   mkdir -p "$crew_dir"
-  LOCK="$BATS_TEST_TMPDIR/session.lock"
+  # readlink on /proc fds yields the canonical path, so the lock must be one too.
+  LOCK="$(realpath -- "$BATS_TEST_TMPDIR")/session.lock"
   : >"$LOCK"
   cat >"$BATS_TEST_TMPDIR/engine" <<ENGINE
 #!/usr/bin/env bash
@@ -3429,6 +3430,20 @@ ENGINE
   chmod +x "$BATS_TEST_TMPDIR/engine"
   # shellcheck source=/dev/null
   . "$ROOT/adapters/core/launcher-common.sh"
+}
+
+# Pids whose parent is $1. Field 2 of stat is "(comm)" and may hold spaces, so
+# parse after the last ") ".
+_locked_children() {
+  local s rest ppid
+  for s in /proc/[0-9]*/stat; do
+    rest="$(cat "$s" 2>/dev/null)" || continue
+    rest="${rest##*) }"
+    read -r _ ppid _ <<<"$rest"
+    [ "$ppid" = "$1" ] || continue
+    s="${s#/proc/}"
+    echo "${s%%/*}"
+  done
 }
 
 _locked_wait_file() {
@@ -3481,20 +3496,22 @@ teardown_locked() {
 @test "write_locked_launch_script: the lock holder survives SIGTERM while the engine runs" {
   [ -d /proc/self/fd ] || skip "needs /proc to find the holder"
   _locked_setup
-  local line launched holder="" f p ppid rest
+  local line launched holder="" f p
   write_locked_launch_script line "$BATS_TEST_TMPDIR/engine" "$LOCK"
   eval "bash ${line#bash } 3>&- &"
   launched=$!
   echo "$launched" >>"$LOCKED_PIDS"
   _locked_wait_file "$BATS_TEST_TMPDIR/grandchild.pid"
-  for f in /proc/[0-9]*/fd/*; do
-    [ "$(readlink "$f" 2>/dev/null)" = "$LOCK" ] || continue
-    p="${f#/proc/}"
-    p="${p%%/*}"
-    read -r _ _ _ ppid rest <"/proc/$p/stat" || continue
-    [ "$ppid" = "$launched" ] || continue
-    holder="$p"
-    break
+  for _ in $(seq 30); do
+    for p in $(_locked_children "$launched"); do
+      for f in /proc/"$p"/fd/*; do
+        [ "$(readlink "$f" 2>/dev/null)" = "$LOCK" ] || continue
+        holder="$p"
+        break 2
+      done
+    done
+    [ -z "$holder" ] || break
+    sleep 0.1
   done
   [ -n "$holder" ]
   echo "$holder" >>"$LOCKED_PIDS"
