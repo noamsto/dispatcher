@@ -18,6 +18,7 @@ import (
 	"github.com/noamsto/dispatcher/crew/internal/gitguard"
 	"github.com/noamsto/dispatcher/crew/internal/hold"
 	"github.com/noamsto/dispatcher/crew/internal/merge"
+	"github.com/noamsto/dispatcher/crew/internal/notes"
 	"github.com/noamsto/dispatcher/crew/internal/nudge"
 	"github.com/noamsto/dispatcher/crew/internal/overseer"
 	"github.com/noamsto/dispatcher/crew/internal/policy"
@@ -422,6 +423,20 @@ type policyCmd struct {
 	Accept  policyAcceptCmd  `cmd:"" name:"accept"`
 }
 
+type notesSetCmd struct {
+	Crew *string `name:"crew"`
+	Path string  `arg:"" optional:"" name:"file"`
+}
+
+type notesShowCmd struct {
+	Crew *string `name:"crew"`
+}
+
+type notesCmd struct {
+	Set  notesSetCmd  `cmd:"" name:"set"`
+	Show notesShowCmd `cmd:"" name:"show"`
+}
+
 type nudgeCmd struct {
 	Crew   *string `name:"crew"`
 	Wait   *string `name:"wait" type:"optwait"`
@@ -810,6 +825,7 @@ type mergeCmd struct {
 	NoWait    bool    `name:"no-wait"`
 	Crew      *string `name:"crew"`
 	Policy    *string `name:"policy"`
+	Repo      *string `name:"repo"`
 	PR        string  `arg:"" optional:"" name:"pr"`
 }
 
@@ -1045,6 +1061,9 @@ var wordings = map[string]wording{
 	"policy list":    {all: policy.ListUsage, code: exitFailure},
 	"policy propose": {all: policy.ProposeUsage, code: exitFailure},
 	"policy accept":  {all: policy.AcceptUsage, code: exitFailure},
+	"notes":          {all: notes.Usage, code: exitFailure},
+	"notes set":      {all: notes.SetUsage, code: exitFailure},
+	"notes show":     {all: notes.ShowUsage, code: exitFailure},
 	"nudge": {
 		unknownFlag: func(f string) string {
 			return fmt.Sprintf("crew: nudge: unknown flag '%s' (usage: %s)", f, nudge.Usage)
@@ -1553,6 +1572,17 @@ func validate(sub string, r *root) *refusal {
 		if r.Policy.Accept.ID == "" {
 			return fail(policy.AcceptUsage)
 		}
+	case "notes set":
+		if r.Notes.Set.Path == "" {
+			return fail(notes.SetUsage)
+		}
+		if given(r.Notes.Set.Crew) {
+			return fail("crew: --crew needs a value")
+		}
+	case "notes show":
+		if given(r.Notes.Show.Crew) {
+			return fail("crew: --crew needs a value")
+		}
 	case "rate":
 		if !r.Rate.Advise && len(r.Rate.Args) > 0 {
 			return fail(rate.Usage)
@@ -1628,7 +1658,7 @@ func validate(sub string, r *root) *refusal {
 		}
 	case "merge":
 		c := r.Merge
-		if c.PR == "" || given(c.Crew) || given(c.Policy) {
+		if c.PR == "" || given(c.Crew) || given(c.Policy) || given(c.Repo) {
 			return fail(merge.Usage)
 		}
 	case "sup respond":

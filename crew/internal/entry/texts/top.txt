@@ -66,6 +66,9 @@ Holds:
   queue           Record a filed task not yet dispatched
   policy          Standing per-repo owner policy for unattended runs
 
+Super agent:
+  notes           Read or write a crew's durable standing notes
+
 Maintenance:
   merge           Merge a PR only when head, base and ledger are green
   followups       Plan or apply a PR's follow-up batch

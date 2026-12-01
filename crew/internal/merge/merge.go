@@ -33,7 +33,7 @@ import (
 )
 
 // Usage is the one-line signature.
-const Usage = "usage: crew merge <N> [--dry-run] [--allow-no-ci] [--no-ledger] [--no-wait] [--crew ID] [--policy NAME]"
+const Usage = "usage: crew merge <N> [--dry-run] [--allow-no-ci] [--no-ledger] [--no-wait] [--crew ID] [--policy NAME] [--repo PATH]"
 
 const exitFailure = 1
 

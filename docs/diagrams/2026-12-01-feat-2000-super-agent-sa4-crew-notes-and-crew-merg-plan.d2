@@ -1,0 +1,14 @@
+direction: right
+super: "super agent session"
+set: "crew notes set (NEW)\ninternal/notes: Run set\ncrew store dir/standing-notes.md, 0600, temp+rename" {style.stroke: green}
+show: "crew notes show (NEW)\ninternal/notes: Run show" {style.stroke: green}
+merge: "crew merge --repo <path> (NEW)\nmain.go: bus.Locate(<path>), cwd=<path>" {style.stroke: green}
+proto: "SUPER_AGENT.md + DISPATCHER_PROTOCOL.md\nrewrite at quiet points, read on start" {style.stroke: green}
+policy: "policy.Load(paths.Common)\npaths.Common from <path>" {style.stroke: green}
+super -> set: at every quiet point
+set -> show: round-trips
+super -> show: on every start
+super -> merge: cross-repo, no cd
+merge -> policy: loads the PR repo's policy
+proto -> set
+proto -> show

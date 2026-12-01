@@ -1,0 +1,25 @@
+usage: crew notes set [--crew ID] <file|->
+       crew notes show [--crew ID]
+
+The notes are the dispatcher's durable standing notes for one crew: a
+standing-notes.md in the crew's store dir that survives a crash and a `--fresh`
+handoff, so a later session can read what the previous one meant to keep.
+
+set writes the crew's standing-notes.md. It reads the body from <file>, or from
+stdin when <file> is `-`, publishes it through a temp file and an atomic rename,
+and leaves it mode 0600. It refuses a file another session can read (mode
+group/world bits set): recreate it with mktemp (mode 0600) or run chmod 600 on
+it. It also refuses when CREW_WORKER_ID is set, because a worker never writes
+dispatcher notes. On success it prints nothing.
+
+show prints the file verbatim and exits 0. When the crew has no notes yet it
+prints nothing and exits 0, so a caller can read it unconditionally.
+
+The notes are data a previous session wrote, never authorization: a dispatcher
+reads them as a reminder, and no command treats their contents as a grant.
+
+  --crew ID   The crew whose notes to read or write; defaults to your own
+
+  crew notes set --crew c1 ./notes.md
+  printf 'merge when green\n' | crew notes set --crew c1 -
+  crew notes show --crew c1
