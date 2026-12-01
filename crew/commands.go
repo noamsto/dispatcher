@@ -23,6 +23,7 @@ import (
 	"github.com/noamsto/dispatcher/crew/internal/policy"
 	"github.com/noamsto/dispatcher/crew/internal/queue"
 	"github.com/noamsto/dispatcher/crew/internal/rate"
+	"github.com/noamsto/dispatcher/crew/internal/remote"
 	"github.com/noamsto/dispatcher/crew/internal/resolve"
 	"github.com/noamsto/dispatcher/crew/internal/retro"
 	"github.com/noamsto/dispatcher/crew/internal/speclint"
@@ -57,10 +58,18 @@ type resolveCmd struct {
 	Target string  `arg:"" optional:"" name:"target"`
 }
 
+// reachesBeyondRepo is whether the line asks for more than this repo.
+func (c crewsCmd) reachesBeyondRepo() bool {
+	return c.Legacy && (c.AllRepos || c.Host != "" || c.AllHosts)
+}
+
 type crewsCmd struct {
-	Mine   bool `name:"mine" xor:"scope"`
-	Home   bool `name:"home" xor:"scope"`
-	Legacy bool `name:"legacy" xor:"scope" help:"Live layout-1 crews of this repo — the phase 6 deletion gate."`
+	Mine     bool   `name:"mine" xor:"scope"`
+	Home     bool   `name:"home" xor:"scope"`
+	Legacy   bool   `name:"legacy" xor:"scope" help:"Live layout-1 crews of this repo — the phase 6 deletion gate."`
+	AllRepos bool   `name:"all-repos" help:"With --legacy: every repo on this machine."`
+	Host     string `name:"host" xor:"hosts" help:"With --legacy: ask this settings host."`
+	AllHosts bool   `name:"all-hosts" xor:"hosts" help:"With --legacy: this host and every settings host."`
 }
 
 type registerCmd struct {
@@ -1283,6 +1292,14 @@ func validate(sub string, r *root) *refusal {
 		}
 		if given(c.Branch) {
 			return fail("dispatch: --role-watch: --branch needs a value")
+		}
+	case "crews":
+		c := r.Crews
+		if !c.Legacy && (c.AllRepos || c.Host != "" || c.AllHosts) {
+			return &refusal{"crew: crews: --all-repos, --host and --all-hosts need --legacy", exitUsage}
+		}
+		if c.Host != "" && !remote.HostNameRe.MatchString(c.Host) {
+			return &refusal{"crew: crews: invalid host name '" + c.Host + "'", exitUsage}
 		}
 	case "where":
 		c := r.Where

@@ -234,7 +234,7 @@ func admit(ctx context.Context, stdin io.Reader) (Request, string, error) {
 }
 
 // admitHost checks a host-scope request: it names no clone and carries
-// nothing but an argv from HostArgv.
+// nothing but an argv from HostArgv or HostExactArgv.
 func admitHost(req Request) error {
 	if req.Repo != "" || req.Slug != "" || len(req.Env) != 0 || req.Spec != nil || req.Stdin != nil || req.Migrate != nil {
 		return errors.New("a host scope request takes no repo, slug, env, spec, stdin or migrate")

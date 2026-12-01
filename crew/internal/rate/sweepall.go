@@ -70,7 +70,7 @@ func sweepAll(roots []string, stdout, stderr io.Writer, o Options) int {
 		if seen[h.Common] {
 			continue
 		}
-		if why := indexRepoProblem(h.Common); why != "" {
+		if why := repos.IndexProblem(h.Common); why != "" {
 			say(stdout, "%s: skipped (%s)\n", h.Common, why)
 			continue
 		}
@@ -98,25 +98,6 @@ func sweepAll(roots []string, stdout, stderr io.Writer, o Options) int {
 		return exitFailure
 	}
 	return 0
-}
-
-// indexRepoProblem is why an index header's common dir is not a repo to sweep,
-// "" when it is: the index is state any crew wrote, so its path is checked before
-// git runs in its parent.
-func indexRepoProblem(common string) string {
-	if !filepath.IsAbs(common) {
-		return "not an absolute path"
-	}
-	if fi, err := os.Stat(common); err != nil || !fi.IsDir() {
-		return "gone"
-	}
-	if tag, err := bus.RepoTag(common); err != nil || tag != common {
-		return "not a resolved path"
-	}
-	if filepath.Base(common) != ".git" {
-		return "not a .git dir"
-	}
-	return ""
 }
 
 // sweepRepo is the loop's per-repo child: Options.SweepRepo when the caller set

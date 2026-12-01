@@ -9,7 +9,7 @@
 // bus row.
 //
 // A request has one of three scopes: repo (a mapped clone, the default), host
-// (no clone, HostArgv only) and crew (request v2, no clone, CrewArgv only, for
+// (no clone, HostArgv/HostExactArgv only) and crew (request v2, no clone, CrewArgv only, for
 // a layout-2 crew visiting this host from DISPATCH_ORIGIN_HOST).
 package remote
 
@@ -75,9 +75,15 @@ const layoutEnv = "CREW_LAYOUT"
 var CrewSubcommands = []string{"reply", "nudge", "where", "roster", "relay", "reap", "dispatch-row", "peer-sync"}
 
 // HostArgv are the argv prefixes a host-scope request may run. Host scope
-// reaches nothing else, and these are not in CrewSubcommands, so a repo-scope
-// request never reaches them.
+// reaches nothing beyond HostArgv and HostExactArgv, and neither is in
+// CrewSubcommands, so a repo-scope request never reaches them.
 var HostArgv = [][]string{{"crew", "overseer", "status"}, {"crew", "overseer", "deliver"}}
+
+// HostExactArgv are argvs a host-scope request may run only verbatim. The
+// query lists and never writes crew state (discovery may prune the repo
+// registry, as `overseer status` already does); a trailing arg could change
+// what it reads, or make the far host fan out in turn.
+var HostExactArgv = [][]string{{"crew", "crews", "--legacy", "--all-repos"}}
 
 // CrewArgv are the argv prefixes a crew-scope request may run. They read one
 // crew's own log and stores, so the argv must name that crew (checkCrewArgv).
@@ -88,7 +94,7 @@ var CrewArgv = [][]string{{"crew", "relay"}, {"crew", "dispatch-row"}, {"crew", 
 // host, and settles no request. respond, resume and show never pass remote-run.
 var RepoArgv = [][]string{{"crew", "sup", "status"}, {"crew", "sup", "takeover"}}
 
-// scopeHost marks a request that names no clone and runs a HostArgv command;
+// scopeHost marks a request that names no clone and runs a HostArgv or HostExactArgv command;
 // scopeCrew one that names no clone and runs a CrewArgv command for the
 // visiting crew its env names.
 const (
@@ -105,7 +111,9 @@ func hasArgvPrefix(prefixes [][]string, argv []string) bool {
 	})
 }
 
-func allowedHostArgv(argv []string) bool { return hasArgvPrefix(HostArgv, argv) }
+func allowedHostArgv(argv []string) bool {
+	return hasArgvPrefix(HostArgv, argv) || slices.ContainsFunc(HostExactArgv, func(p []string) bool { return slices.Equal(p, argv) })
+}
 
 // checkCrewEnv refuses crew-scope env that is not exactly crewEnvKeys, each
 // matching its EnvAllow pattern.
@@ -574,7 +582,7 @@ func crewScopeRequest(argv, env []string) (Request, error) {
 }
 
 // BuildHostRequest encodes a host-scope request for argv, which must match
-// HostArgv.
+// HostArgv or HostExactArgv.
 func BuildHostRequest(argv []string) ([]byte, error) {
 	if !allowedHostArgv(argv) {
 		return nil, fmt.Errorf("argv not allowed in host scope: %q", argv[:min(len(argv), 3)])

@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"math/rand/v2"
 	"os"
 	"path/filepath"
@@ -825,6 +826,13 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, e env) in
 				return refuse(stderr, parsed.refusal)
 			}
 			return rate.Run(rateRequest(parsed.typed.Rate), bus.Paths{}, "", stdout, stderr, rate.Options{})
+		}
+	case "crews":
+		if parsed.typed.Crews.reachesBeyondRepo() || (parsed.refusal != nil && slices.ContainsFunc(parsed.argv, isCrewsScope)) {
+			if parsed.refusal != nil {
+				return refuse(stderr, parsed.refusal)
+			}
+			return runCrewsLegacyScope(ctx, parsed.typed.Crews, stdout, stderr, e)
 		}
 	case "class":
 		// A worker is refused before anything is located or read.
@@ -2207,4 +2215,45 @@ func runSup(ctx context.Context, parsed crewArgs, e env, stdout, stderr io.Write
 		req.Crew, req.Worker, req.Drain, req.Grace = s.Crew, s.Worker, s.Drain, s.Grace
 	}
 	return sup.RunVerb(ctx, req, stdout, stderr, sup.VerbOptions{Getwd: e.getwd})
+}
+
+// isCrewsScope names --all-repos, --host or --all-hosts on a line kong could
+// not parse, so its refusal still prints outside a repo.
+func isCrewsScope(a string) bool {
+	return strings.HasPrefix(a, "--all-repos") || strings.HasPrefix(a, "--host") || strings.HasPrefix(a, "--all-hosts")
+}
+
+// runCrewsLegacyScope is `crews --legacy` with --all-repos, --host or
+// --all-hosts: it reads every repo on the machine (or asks settings hosts to),
+// so it runs before Locate and outside any repo.
+func runCrewsLegacyScope(ctx context.Context, c crewsCmd, stdout, stderr io.Writer, e env) int {
+	out := bufio.NewWriterSize(stdout, 64<<10)
+	state := bus.StateRoot(os.Getenv)
+	options := crews.Options{Proc: e.proc, Clock: clock.FromEnv(), State: state}
+	local := func(w, errW io.Writer) int {
+		found := repos.Discover(repos.Options{Getenv: os.Getenv, Stderr: errW, Prefix: "crew: crews --legacy"})
+		var indexed []string
+		if state != "" {
+			for _, h := range bus.IndexRepos(state) {
+				indexed = append(indexed, h.Common)
+			}
+		}
+		return crews.RunLegacyAllRepos(found, indexed, w, errW, options)
+	}
+	if c.Host == "" && !c.AllHosts {
+		return flush(out, stderr, local(out, stderr))
+	}
+	code := crews.RunLegacyHosts(ctx, crews.HostsRequest{Host: c.Host, All: c.AllHosts}, out, stderr, crews.HostsOptions{
+		Run: remote.RunHost,
+		Hosts: func(ctx context.Context) ([]string, error) {
+			hosts, err := remote.Load(ctx, remote.ConfigBin(), stderr)
+			if err != nil {
+				return nil, err
+			}
+			return slices.Sorted(maps.Keys(hosts)), nil
+		},
+		Self:  peer.SelfName,
+		Local: local,
+	})
+	return flush(out, stderr, code)
 }

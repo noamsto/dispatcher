@@ -674,6 +674,14 @@ func TestServeHostScope(t *testing.T) {
 		t.Fatalf("scratch dirs %q", dirs)
 	}
 
+	exact := []string{"crew", "crews", "--legacy", "--all-repos"}
+	if rc, _, stderr := e.serve(t, hostRequest(t, exact, nil)); rc != 0 {
+		t.Fatalf("exact argv rc %d, stderr %q", rc, stderr)
+	}
+	if got := e.dumped(t, "argv"); got != strings.Join(exact, "\x00")+"\x00" {
+		t.Fatalf("exact argv = %q", got)
+	}
+
 	t.Setenv("FAKE_RC", "4")
 	if rc, _, _ := e.serve(t, hostRequest(t, []string{"crew", "overseer", "deliver"}, nil)); rc != 4 {
 		t.Fatalf("deliver rc = %d, want 4", rc)
@@ -698,6 +706,10 @@ func TestServeHostScopeRefusals(t *testing.T) {
 		{"overseer msg", hostRequest(t, []string{"crew", "overseer", "msg"}, nil), "argv not allowed"},
 		{"bare overseer", hostRequest(t, []string{"crew", "overseer"}, nil), "argv not allowed"},
 		{"empty argv", hostRequest(t, []string{}, nil), "argv not allowed"},
+		{"crews bare", hostRequest(t, []string{"crew", "crews"}, nil), "argv not allowed"},
+		{"crews legacy only", hostRequest(t, []string{"crew", "crews", "--legacy"}, nil), "argv not allowed"},
+		{"crews legacy extra", hostRequest(t, []string{"crew", "crews", "--legacy", "--all-repos", "--json"}, nil), "argv not allowed"},
+		{"crews all-hosts", hostRequest(t, []string{"crew", "crews", "--legacy", "--all-hosts"}, nil), "argv not allowed"},
 		{"unknown scope", hostRequest(t, status, func(m map[string]any) { m["scope"] = "fleet" }), `unsupported request scope "fleet"`},
 		{"repo scope overseer", e.request(t, status, nil, nil), "argv not allowed"},
 	} {

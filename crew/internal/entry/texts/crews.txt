@@ -1,4 +1,4 @@
-usage: crew crews [--mine | --home | --legacy]
+usage: crew crews [--mine | --home | --legacy [--all-repos | --host <h> | --all-hosts]]
 
 List every crew of this repo: its own store under the state root, or a crew dir
 or an id on this repo's bus. Each row has id, last and first event, worker
@@ -21,14 +21,28 @@ outside a repo, it lists the layout-2 crews with no home repo.
 
   --legacy  Print the live layout-1 crews of this repo — one id per line, no
             header — the phase 6 deletion gate, which deletes the layout-1 code
-            only once this prints nothing on every host. Layout 1 means "resolves
+            only once this prints nothing on every host (see --all-hosts). Layout 1
+            means "resolves
             to layout 1 here": a repo dir beside a meta.json is layout 2 and is
             not reported. Live means the recorded dispatcher pid is alive and not
             a recycled pid, the same rule the alive column and --mine use; the
             listing deletes nothing, so a dir left by a killed dispatcher stays
             put until phase 6. Exclusive with --mine and --home.
 
+  --all-repos  With --legacy: every repo on this machine, found the way
+            'crew rate --sweep-all' finds them. Runs anywhere, even outside a repo.
+            Each row is <git-common>\t<id>.
+
+  --host <h>, --all-hosts
+            With --legacy: ask the settings host <h>, or this host and every
+            settings host. Each machine answers --all-repos, and each row is
+            <host>\t<git-common>\t<id>. A host that cannot answer prints
+            <host>\tunknown and the command exits 1: the gate holds only when
+            this prints nothing and exits 0. --host and --all-hosts are exclusive;
+            --all-repos beside either is redundant.
+
   crew crews
   crew crews --mine
   crew crews --home
   crew crews --legacy
+  crew crews --legacy --all-hosts
