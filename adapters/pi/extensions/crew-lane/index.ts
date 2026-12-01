@@ -66,13 +66,18 @@ export default function (pi: ExtensionAPI) {
 			spawn: spawnChild,
 			exec: (cmd, args) =>
 				new Promise((resolve) => {
-					execFile(cmd, args, { encoding: "utf8" }, (err, stdout, stderr) => {
+					execFile(cmd, args, { encoding: "utf8", timeout: 15000 }, (err, stdout, stderr) => {
 						const code = err ? (typeof err.code === "number" ? err.code : null) : 0;
 						resolve({ code, stdout, stderr });
 					});
 				}),
-			send: (customType, content, d) =>
-				pi.sendMessage({ customType, content, display: true }, { triggerTurn: d.trigger, deliverAs: d.deliverAs }),
+			send: (customType, content, d) => {
+				try {
+					pi.sendMessage({ customType, content, display: true }, { triggerTurn: d.trigger, deliverAs: d.deliverAs });
+				} catch {
+					// pi throws on a stale ctx after session_shutdown; the lane is already stopping
+				}
+			},
 			now: () => Date.now(),
 			setTimer: (fn, ms) => setTimeout(fn, ms),
 			clearTimer: (h) => clearTimeout(h as NodeJS.Timeout),

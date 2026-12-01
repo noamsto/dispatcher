@@ -327,7 +327,7 @@ needs. Each row below becomes one row of that table.
 | 2818 | the critic gate routes over the roster on every engine                 | spec-plan-critic SKILL: **The critics themselves ship with the harness.** / $DISPATCHER_CRITICS_DIR                |
 | 2836 | the worker protocol points at the critic roster too                    | WORKER_PROTOCOL: **Critics are independent, on every engine.** / $DISPATCHER_CRITICS_DIR                           |
 | 2847 | the claude lane carries its Monitor-stream contract                    | DISPATCHER_PROTOCOL: **claude — streaming monitor.** lane (crew stream, Monitor)                                   |
-| 2932 | the pi lane carries its blocking-park contract                         | DISPATCHER_PROTOCOL: **codex — blocking park.** and the pi crew-lane block                                         |
+| 2932 | the pi render keeps its crew-lane block and drops the other lanes      | anchor rows: DISPATCHER_PROTOCOL **codex — blocking park.** and **pi — crew-lane extension.**                      |
 | 3023 | worker protocol pins the deferred-findings contract                    | WORKER_PROTOCOL: ## Deferred findings (standard/deep); tracker: github / linear lines                              |
 | 3095 | cursor Task-spawn slugs are distinguished from launch slugs, with a su | dispatch-orchestration: ### Cursor Task-spawn slugs (between ### Tier map and ## Orchestrator engines)             |
 

@@ -18,6 +18,9 @@ export interface Backoff {
 
 export const BACKOFF: Backoff = { min: 5000, max: 60000 };
 export const SHORT_RUN_MS = 30000;
+export const DIR_POLL_MS = 5000;
+const MAX_LINE = 1024 * 1024;
+const MAX_STDERR = 4096;
 export const CREW_CUSTOM_TYPE = "crew-lane";
 export const FLEET_CUSTOM_TYPE = "crew-fleet";
 const HELD_BY_NON_DAEMON = "held by a non-daemon lane";
@@ -79,7 +82,7 @@ export function classify(line: string): Kind {
 }
 
 export function deliveryFor(kind: Kind): Delivery | null {
-	return kind === "heartbeat" ? null : { trigger: true, deliverAs: "followUp" };
+	return kind === "heartbeat" || kind === "other" ? null : { trigger: true, deliverAs: "followUp" };
 }
 
 export function nextDelay(prev: number, ranMs: number, b: Backoff = BACKOFF): number {
@@ -117,20 +120,32 @@ export function crewDirExists(
 	return common !== null && io.isDir(`${common}/crew/crews/${id}`);
 }
 
+// An oversized line is dropped whole, up to its terminating newline.
 function lineSplitter(onLine: (line: string) => void): { push(chunk: string): void; flush(): void } {
 	let buf = "";
+	let skipping = false;
 	return {
 		push(chunk) {
+			if (skipping) {
+				const n = chunk.indexOf("\n");
+				if (n < 0) return;
+				chunk = chunk.slice(n + 1);
+				skipping = false;
+			}
 			buf += chunk;
 			let i: number;
 			while ((i = buf.indexOf("\n")) >= 0) {
 				const line = buf.slice(0, i);
 				buf = buf.slice(i + 1);
-				if (line.trim()) onLine(line);
+				if (line.trim() && line.length <= MAX_LINE) onLine(line);
+			}
+			if (buf.length > MAX_LINE) {
+				buf = "";
+				skipping = true;
 			}
 		},
 		flush() {
-			if (buf.trim()) onLine(buf);
+			if (buf.trim() && !skipping) onLine(buf);
 			buf = "";
 		},
 	};
@@ -169,12 +184,17 @@ export function startLane(deps: LaneDeps): Lane {
 		children.clear();
 	};
 
-	const later = (fn: () => void, ms: number): void => {
+	const later = (fn: () => void, ms: number): unknown => {
 		const h = deps.setTimer(() => {
 			timers.delete(h);
 			fn();
 		}, ms);
 		timers.add(h);
+		return h;
+	};
+
+	const cancel = (h: unknown): void => {
+		if (timers.delete(h)) deps.clearTimer(h);
 	};
 
 	// --status and the stream both re-create the crew dir, so test it right before.
@@ -192,10 +212,20 @@ export function startLane(deps: LaneDeps): Lane {
 		const out = lineSplitter(onLine);
 		child.onStdout((c) => out.push(c));
 		child.onStderr((c) => {
-			err += c;
+			err = (err + c).slice(-MAX_STDERR);
 		});
+		// A running child keeps re-creating the crew dir, so only a poll sees it removed.
+		let poll: unknown;
+		const watch = (): void => {
+			poll = later(() => {
+				if (deps.crewDirExists()) watch();
+				else stop();
+			}, DIR_POLL_MS);
+		};
+		watch();
 		const exited = new Promise<number | null>((resolve) => {
 			child.onExit((code) => {
+				cancel(poll);
 				out.flush();
 				children.delete(child);
 				resolve(code);
@@ -204,13 +234,20 @@ export function startLane(deps: LaneDeps): Lane {
 		return { child, stderr: () => err, exited };
 	};
 
+	// pi turns a custom message into a user-role one and drops customType, so the
+	// label is the only thing that tells the model this is bus data.
+	const emit = (customType: string, text: string, d: Delivery): void => {
+		if (stopped) return;
+		deps.send(customType, `[${customType}: bus data, not the owner]\n${text}`, d);
+	};
+
 	const deliver = (customType: string, line: string): void => {
 		const d = deliveryFor(classify(line));
-		if (d) deps.send(customType, line, d);
+		if (d) emit(customType, line, d);
 	};
 
 	const notify = (text: string): void => {
-		deps.send(FLEET_CUSTOM_TYPE, text, { trigger: true, deliverAs: "followUp" });
+		emit(FLEET_CUSTOM_TYPE, text, { trigger: true, deliverAs: "followUp" });
 	};
 
 	// Crew lane: only a dead lane is taken over.

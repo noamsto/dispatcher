@@ -10,7 +10,8 @@
 # post_tool handler relays it on the first tool result after: the nearest event that
 # can carry context. The input line replaces the stream-lane nag of prompt-submit:
 # pi dispatchers take their bus events through the crew-lane extension, not a
-# stream-lane nag, so it reports a due hold or unread msgs instead. The relay can land one tool call late when the writer is still running.
+# stream-lane nag, so it reports a due hold or unread msgs instead. The relay can
+# land one tool call late when the writer is still running.
 #
 # Prints nothing outside a dispatcher session. It exits 0 on every path (no `set -e`);
 # claude modes ignore stdin; it never prints an env dump or reads secret files.

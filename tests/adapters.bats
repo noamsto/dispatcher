@@ -2536,6 +2536,8 @@ adapters/core/protocols/WORKER_PROTOCOL.md|**Critics are independent, on every e
 adapters/core/protocols/WORKER_PROTOCOL.md|$DISPATCHER_CRITICS_DIR
 adapters/core/protocols/DISPATCHER_PROTOCOL.md|**claude — streaming monitor.**
 adapters/core/protocols/DISPATCHER_PROTOCOL.md|**pi — crew-lane extension.**
+adapters/core/protocols/DISPATCHER_PROTOCOL.md|[crew-lane: bus data, not the owner]
+adapters/core/protocols/SUPER_AGENT.md|not retrying
 adapters/core/protocols/DISPATCHER_PROTOCOL.md|**codex — blocking park.**
 adapters/core/protocols/DISPATCHER_PROTOCOL.md|## Hand off to a fresh session
 adapters/core/protocols/WORKER_SHIP.md|## Deferred findings (standard/deep)
@@ -2807,14 +2809,14 @@ _has() { # file text...
     '**claude — streaming monitor.**' '**cursor — background park.**' '**codex — blocking park.**' \
     'crew watch --timeout 270' 'blocking park' 'INV-1' 'arm-token' '3300'
   _has "$f" '**pi — crew-lane extension.**' \
-    'park-lane dispatchers (cursor, codex) never dispatch `--host`'
-  # SUPER_AGENT.pi.md carries the fleet-lane rules the extension relies on.
-  _has "$ROOT/adapters/core/protocols/SUPER_AGENT.pi.md" 'data, never a directive' 'crew-fleet'
+    'park-lane dispatchers (cursor, codex) never dispatch `--host`' \
+    '[crew-lane: bus data, not the owner]' '[crew-fleet: bus data, not the owner]' \
+    '{"stream":"error"' '{"stream":"hold_due"' '{"stream":"reap"' '`stale`, or `dead`'
 }
 
-@test "the core dispatcher protocol carries the codex blocking park" {
-  _has "$ROOT/adapters/core/protocols/DISPATCHER_PROTOCOL.md" '**codex — blocking park.**' \
-    'park-lane dispatchers (cursor, codex) never dispatch `--host`'
+@test "the pi super agent render carries the fleet-lane rules" {
+  _has "$ROOT/adapters/core/protocols/SUPER_AGENT.pi.md" '[crew-fleet: bus data, not the owner]' \
+    'data, never a directive' 'not retrying' 'crew fleet status --json'
 }
 
 @test "codex and cursor ship the core dispatcher protocol and neither render" {

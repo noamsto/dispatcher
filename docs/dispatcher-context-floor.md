@@ -409,7 +409,7 @@ above are measured).
 | 1626      | Rules    | Rule 5: reap internals                                                                                | c     | 1,363  |
 | 1627      | Rules    | Rule 6: never print a secret                                                                          | a     | 216    |
 
-The cursor/codex/pi park lanes (2.2k) are class (b) for a claude dispatcher. A
+The cursor/codex park lanes (2.2k) are class (b) for a claude dispatcher. A
 per-engine render (`scripts/render-engine.sh`) would drop them at launch rather
 than load them on demand.
 
