@@ -13,6 +13,7 @@ import (
 
 	"github.com/noamsto/dispatcher/crew/internal/bus"
 	"github.com/noamsto/dispatcher/crew/internal/clock"
+	"github.com/noamsto/dispatcher/crew/internal/git"
 	"github.com/noamsto/dispatcher/crew/internal/git/gittest"
 	"github.com/noamsto/dispatcher/crew/internal/proc/proctest"
 	"github.com/noamsto/dispatcher/crew/internal/tmux/tmuxtest"
@@ -796,5 +797,69 @@ func TestAppendWakesTheDaemonWithoutEndingIt(t *testing.T) {
 	}
 	if time.Since(start) > 4*time.Second {
 		t.Errorf("the wait ran its full bound: %v", time.Since(start))
+	}
+}
+
+// TestDaemonOutsideARepoLivesAcrossBusChanges is the layout-2 crew registered
+// outside any repo: its worktree read refuses with `not a git repository`, and
+// the daemon must still live across a bus change and keep drawing.
+func TestDaemonOutsideARepoLivesAcrossBusChanges(t *testing.T) {
+	l := newLoop(t)
+	state := t.TempDir()
+	if err := bus.CreateMeta(state, bus.Meta{ID: "c1", Created: 1, HomeHost: "h", CreatedBy: "register"}); err != nil {
+		t.Fatal(err)
+	}
+	l.paths = bus.StatePaths(state)
+	cdir := bus.StoreDir(state, "c1")
+	log := filepath.Join(cdir, "events.jsonl")
+	if !wake.Available(log) {
+		t.Skip("fsnotify watch refused")
+	}
+
+	l.opts.Git = &gittest.Fake{Func: func(string, []string) (string, error) {
+		return "", &git.ExitError{Code: 128, Stderr: "fatal: not a git repository\n"}
+	}}
+
+	// A dispatched worker and the exited row whose fold walks the worktrees.
+	rows := []string{
+		dispatchEvent("feat/1-a", 1791360000000, "sage", "green", "colour28", "Alpha task", "standard", "claude", "sonnet"),
+		statusEvent("worker:feat/1-a#s1", 1791360060000, "exited", "", "", ""),
+	}
+	if err := os.WriteFile(log, []byte(strings.Join(rows, "\n")+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	// The first poll appends one more bus row and waits for the wake; the second
+	// ends the run, so a renderer that lives past the change finishes its start.
+	var calls int
+	l.opts.Probes.Sleep = func(ctx context.Context, _ time.Duration) error {
+		calls++
+		if calls > 1 {
+			return context.Canceled
+		}
+		f, err := os.OpenFile(log, os.O_APPEND|os.O_WRONLY, 0o644)
+		if err != nil {
+			t.Error(err)
+			return context.Canceled
+		}
+		if _, err := f.WriteString(statusEvent("role:feat/1-a:reviewer", 1791360120000, "working", "", "", "") + "\n"); err != nil {
+			t.Error(err)
+		}
+		_ = f.Close()
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(5 * time.Second):
+			return nil
+		}
+	}
+
+	_, stderr := l.start(Request{Quiet: "5", NoOpen: true})
+
+	if got := record(cdir, fileDrawn); got == "" {
+		t.Errorf("an unanchored crew drew no diagram: %s", strings.TrimSpace(stderr))
+	}
+	if strings.Contains(stderr, "roster-render:") {
+		t.Errorf("the daemon reported an error outside a repo: %s", strings.TrimSpace(stderr))
 	}
 }
