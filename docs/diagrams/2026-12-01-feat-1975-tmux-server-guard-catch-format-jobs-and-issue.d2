@@ -1,0 +1,17 @@
+direction: right
+cmd: "Bash command\n(CREW_SUP=1)"
+split: "split_words"
+loop: "main loop\ncollects targs"
+classify: "classify_tmux"
+deny: "deny_what\nkill-server, set -g ..."
+pane: "pane_what\nneww, splitw, run ..."
+gap1: "tmux display -p '#(cmd)'\nformat job" {style.stroke: red}
+gap2: "tmux send-keys -t %1 ..." {style.stroke: red}
+allow: "allow (exit 0)" {style.fill: "#fdd"}
+cmd -> split -> loop -> classify
+classify -> deny
+classify -> pane
+gap1 -> allow: "no rule"
+gap2 -> allow: "no rule"
+classify -> gap1 {style.stroke-dash: 3}
+classify -> gap2 {style.stroke-dash: 3}
