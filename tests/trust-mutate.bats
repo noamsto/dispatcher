@@ -156,6 +156,7 @@ mutate_shard() {
   mutate_shard 2/2 A
   [ "$status" -eq 0 ]
   [[ $output != *"red     A"* ]]
+  [[ $output == *"0 mutations (0 rows)"* ]]
 }
 
 @test "trust-mutate: --shard rejects an out-of-range or zero shard" {
