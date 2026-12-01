@@ -192,3 +192,10 @@ func TestRespondAnswersFileErrorsEchoNoWorkerText(t *testing.T) {
 		}
 	}
 }
+
+func TestSupSessionEnsureNeedsProbe(t *testing.T) {
+	code, _, errs := crewRun(t, noCwdEnv, "sup", "session", "--ensure", "worker:feat/x")
+	if code != exitUsage || !strings.Contains(errs, "--ensure needs --probe") {
+		t.Fatalf("crew sup session --ensure = %d %q, want exit %d", code, errs, exitUsage)
+	}
+}

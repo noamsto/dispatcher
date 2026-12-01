@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -19,6 +20,8 @@ import (
 	"github.com/noamsto/dispatcher/crew/internal/proc"
 	"github.com/noamsto/dispatcher/crew/internal/proc/proctest"
 	"github.com/noamsto/dispatcher/crew/internal/sender"
+	"github.com/noamsto/dispatcher/crew/internal/sup"
+	"github.com/noamsto/dispatcher/crew/internal/supctl"
 	"github.com/noamsto/dispatcher/crew/internal/supctl/supctltest"
 	"github.com/noamsto/dispatcher/crew/internal/tmux/tmuxtest"
 	"github.com/noamsto/dispatcher/crew/internal/wtgit"
@@ -625,6 +628,143 @@ func TestStopFailsNamingTheSurvivor(t *testing.T) {
 	f.tmux[panes] = "@5\t%5\tclaude\t" + f.wt + "\t0\t"
 	if rc := f.stop(0); rc != 1 || !strings.Contains(f.stderr.String(), "pane %5 (claude) still runs in "+f.wt) {
 		t.Fatalf("rc=%d stderr=%q", rc, f.stderr.String())
+	}
+}
+
+// supFx is a fake supervisor for mb: a sup.json naming a scripted live pid and
+// a socket in a private short dir, served by one goroutine.
+type supFx struct {
+	order *[]string
+	reqs  chan supctl.Request
+	conns chan struct{}
+}
+
+func (f *fx) supervisor(reply string, listen bool) *supFx {
+	t := f.t
+	key, err := sup.WorkerKey("worker:" + mb)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := sup.SupDir(f.paths.CrewDir("c1"), key)
+	if err := sup.PrepareDir(dir); err != nil {
+		t.Fatal(err)
+	}
+	sd, err := os.MkdirTemp("", "ms")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(sd) })
+	sock := filepath.Join(sd, "s")
+	s := &supFx{order: new([]string), reqs: make(chan supctl.Request, 4), conns: make(chan struct{}, 4)}
+	if listen {
+		ln, err := net.Listen("unix", sock)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = ln.Close() })
+		if err := os.Chmod(sock, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		go func() {
+			for {
+				c, err := ln.Accept()
+				if err != nil {
+					return
+				}
+				s.conns <- struct{}{}
+				var req supctl.Request
+				_ = json.NewDecoder(c).Decode(&req)
+				*s.order = append(*s.order, "drain")
+				s.reqs <- req
+				_, _ = fmt.Fprintln(c, reply)
+				_ = c.Close()
+			}
+		}()
+	}
+	f.procs.Procs[5151] = proctest.Proc{Comm: "crew", Cwd: "/", Start: "tok"}
+	supctltest.WriteSupJSON(t, filepath.Join(dir, supctl.SupFile), supctl.SupJSON{PID: 5151, Start: "tok", Socket: sock})
+	return s
+}
+
+func (f *fx) logTmux(order *[]string) Options {
+	o := f.opts()
+	o.Tmux = &tmuxtest.Fake{Func: func(args []string) (string, error) {
+		if args[0] == "kill-window" {
+			*order = append(*order, "kill-window")
+		}
+		return f.tmux[strings.Join(args, " ")], nil
+	}}
+	return o
+}
+
+func TestStopDrainsALiveSupervisorBeforeKillingWindows(t *testing.T) {
+	f := newFx(t)
+	f.engine()
+	s := f.supervisor(fmt.Sprintf(`{"v":%d,"ok":true,"state":"stopping"}`, supctl.ProtocolV), true)
+	f.reset()
+	rc := Stop(context.Background(), StopRequest{Request: Request{Crew: "c1", Branch: mb}, Timeout: 30}, f.paths, f.main, &f.stdout, &f.stderr, f.logTmux(s.order))
+	if rc != 0 {
+		t.Fatalf("rc=%d stderr=%q", rc, f.stderr.String())
+	}
+	var req supctl.Request
+	select {
+	case req = <-s.reqs:
+	case <-time.After(5 * time.Second):
+		t.Fatalf("no drain request; stdout %q", f.stdout.String())
+	}
+	if req.Verb != "stop" || !req.Drain {
+		t.Fatalf("request %+v", req)
+	}
+	if got := strings.Join(*s.order, ","); got != "drain,kill-window" {
+		t.Fatalf("order %q", got)
+	}
+	if !strings.Contains(f.stdout.String(), "crew migrate: drained supervisor\n") {
+		t.Fatalf("stdout %q", f.stdout.String())
+	}
+}
+
+func TestStopWithoutLiveSupervisorDoesNotDial(t *testing.T) {
+	f := newFx(t)
+	f.engine()
+	if rc := f.stop(30); rc != 0 {
+		t.Fatalf("rc=%d stderr=%q", rc, f.stderr.String())
+	}
+	if strings.Contains(f.stdout.String(), "supervisor") {
+		t.Fatalf("stdout %q", f.stdout.String())
+	}
+
+	// A sup.json whose pid is dead is not dialed either.
+	s := f.supervisor(`{}`, true)
+	delete(f.procs.Procs, 5151)
+	f.engine()
+	if rc := f.stop(30); rc != 0 || strings.Contains(f.stdout.String(), "supervisor") {
+		t.Fatalf("rc=%d stdout %q", rc, f.stdout.String())
+	}
+	select {
+	case <-s.conns:
+		t.Fatal("dialed a dead supervisor")
+	default:
+	}
+}
+
+func TestStopReportsADrainFailureAndStillKills(t *testing.T) {
+	f := newFx(t)
+	f.engine()
+	f.supervisor("", false)
+	if rc := f.stop(30); rc != 0 {
+		t.Fatalf("rc=%d stderr=%q", rc, f.stderr.String())
+	}
+	if !strings.Contains(f.stdout.String(), "crew migrate: supervisor stop: ") {
+		t.Fatalf("stdout %q", f.stdout.String())
+	}
+	if got := f.procs.Killed(); len(got) != 1 || got[0] != 4242 {
+		t.Fatalf("killed %v", got)
+	}
+
+	f.supervisor(fmt.Sprintf(`{"v":%d,"ok":false,"error":"busy"}`, supctl.ProtocolV), true)
+	f.engine()
+	if rc := f.stop(30); rc != 0 || !strings.Contains(f.stdout.String(), "crew migrate: supervisor stop: busy\n") {
+		t.Fatalf("rc=%d stdout %q", rc, f.stdout.String())
 	}
 }
 

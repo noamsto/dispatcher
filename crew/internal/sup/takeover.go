@@ -65,7 +65,36 @@ pidf=
 reap() {
 	pid=
 	[ -n "$pidf" ] && read -r pid <"$pidf"
-	[ -n "$pid" ] || return 0
+	if [ -z "$pid" ]; then
+		# The window can close between the helper's fork and its pid write.
+		# Stop every other member of this group instead, each by its own pid:
+		# KILL to the whole group would take this shell, which must hand back.
+		pgid=$(ps -o pgid= -p $$)
+		pgid=${pgid// /}
+		kill -s HUP -- "-$pgid" 2>/dev/null
+		tmp=$(mktemp)
+		lim=100 n=0 sig=
+		while :; do
+			[ -n "$pidf" ] && read -r pid <"$pidf"
+			[ -n "$pid" ] && break
+			ps -A -o pid= -o pgid= -o stat= >"$tmp"
+			alive=
+			# A zombie holds no fds, and kill -0 still succeeds on it.
+			while read -r p g st; do
+				[ "$g" = "$pgid" ] && [ "$p" != $$ ] && [ "${st#Z}" = "$st" ] || continue
+				kill -0 "$p" 2>/dev/null || continue
+				alive=1
+				[ -z "$sig" ] || kill -s "$sig" "$p" 2>/dev/null
+			done <"$tmp"
+			[ -n "$alive" ] || break
+			sleep 0.1
+			n=$((n + 1))
+			[ "$n" -lt "$lim" ] || sig=TERM
+			[ "$n" -lt $((2 * lim)) ] || sig=KILL
+		done
+		rm -f "$tmp"
+		[ -n "$pid" ] || return 0
+	fi
 	for sig in HUP TERM KILL; do
 		kill -s "$sig" "$pid" 2>/dev/null || return 0
 		i=0

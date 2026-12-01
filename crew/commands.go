@@ -618,6 +618,7 @@ type supCmd struct {
 	Pause     supPauseCmd    `cmd:"" name:"pause" help:"Hold the supervisor's decisions."`
 	Resume    supResumeCmd   `cmd:"" name:"resume" help:"Release a pause."`
 	Takeover  supTakeoverCmd `cmd:"" name:"takeover" help:"Pause the worker, open its engine's own TUI on the session in a new tmux window, and resume it when the TUI exits."`
+	Session   supSessionCmd  `cmd:"" name:"session" help:"Print a worker's supervisor state and durable session fields; --probe also checks its locks."`
 	Stop      supStopCmd     `cmd:"" name:"stop" help:"Tear the supervisor down."`
 }
 
@@ -660,6 +661,13 @@ type supResumeCmd struct {
 type supTakeoverCmd struct {
 	Crew   string `name:"crew"`
 	NoWait bool   `name:"no-wait" help:"Return once the window is open instead of waiting for the TUI to exit."`
+	Worker string `arg:"" name:"worker"`
+}
+
+type supSessionCmd struct {
+	Crew   string `name:"crew"`
+	Probe  bool   `name:"probe" help:"Exit 3 when sup.lock or session.lock is held."`
+	Ensure bool   `name:"ensure" help:"With --probe: create the sup dir and both lock files first."`
 	Worker string `arg:"" name:"worker"`
 }
 

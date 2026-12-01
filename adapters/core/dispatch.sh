@@ -5198,18 +5198,20 @@ fi
 # resume exemption. Non-force, so git itself refuses a diverged or checked-out
 # local branch. meta.json passed crew's strict check; what is used is re-checked.
 migrate_dir="${DISPATCH_MIGRATE_DIR:-}"
-mig_branch="" mig_tip="" mig_from="" mig_session=""
+mig_branch="" mig_tip="" mig_from="" mig_session="" mig_lane=""
 if [ -n "$migrate_dir" ]; then
   mig_meta="$migrate_dir/meta.json"
   mig_branch="$(jq -r '.branch | strings' "$mig_meta")"
   mig_tip="$(jq -r '.tip | strings' "$mig_meta")"
   mig_from="$(jq -r '.from_host | strings' "$mig_meta")"
   mig_session="$(jq -r '.session // "" | strings' "$mig_meta")"
+  mig_lane="$(jq -r '.lane // "" | strings' "$mig_meta")"
   if [[ $mig_branch == -* ]] || ! _plain_branch_name "$mig_branch" ||
     [[ ! $mig_tip =~ ^[0-9a-f]{40}([0-9a-f]{24})?$ ]] ||
     [[ ! $mig_from =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] ||
-    { [ -n "$mig_session" ] && [[ ! $mig_session =~ ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ ]]; }; then
-    echo "dispatch: migrate: $mig_meta has a malformed branch, tip, from_host or session" >&2
+    { [ -n "$mig_session" ] && [[ ! $mig_session =~ ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ ]]; } ||
+    { [ -n "$mig_lane" ] && [ "$mig_lane" != headless ]; }; then
+    echo "dispatch: migrate: $mig_meta has a malformed branch, tip, from_host, session or lane" >&2
     exit 1
   fi
   # A migration resumes an existing branch; a title-only or --pr dispatch would
@@ -6170,7 +6172,7 @@ line=$(jq -nc --arg crew "$crew_id" --arg branch "$branch" --arg session "$sessi
   --arg task_profile "$task_profile" \
   --argjson security_adjacent "$([ "$task_profile" = security ] && echo true || echo false)" \
   --arg model_sigil "$row_sigil" --arg cohort "$cohort" --argjson spec_lint "${spec_lint_row:-null}" \
-  --arg migrated_from "$mig_from" --arg engine_context "$engine_context" --arg engine_context_why "$engine_context_why" \
+  --arg migrated_from "$mig_from" --arg migrated_lane "$mig_lane" --arg engine_context "$engine_context" --arg engine_context_why "$engine_context_why" \
   --argjson trial "${trial_stamp:-null}" --argjson route "$route_stamp" \
   '{ts:(now*1000|floor), crew_id:$crew, kind:"dispatch", repo:$repo, branch:$branch, session:$session, worker_id:$worker, engine:$engine, model:$model, tier:$tier, effort:$effort, shape:$shape, task_kind:$task_kind, host:$host, title:$title, plan:$plan, resume:$resume, owner_auth:$owner_auth, engine_session:(if $engine_session == "" then null else $engine_session end), window_id:null} + $ident
    + if $escalated_from != "" then {escalated_from:$escalated_from} else {} end
@@ -6186,6 +6188,7 @@ line=$(jq -nc --arg crew "$crew_id" --arg branch "$branch" --arg session "$sessi
    + {security_adjacent:$security_adjacent, model_sigil:(if $model_sigil == "" then null else $model_sigil end), cohort:$cohort}
    + if $spec_lint != null then {spec_lint:$spec_lint} else {} end
    + if $migrated_from != "" then {migrated_from:$migrated_from, engine_context:$engine_context} else {} end
+   + if $migrated_lane != "" then {migrated_lane:$migrated_lane} else {} end
    + if $engine_context_why != "" then {engine_context_why:$engine_context_why} else {} end
    + if $trial != null then {trial:$trial} else {} end
    + if $route != null then {route:$route} else {} end')
@@ -6863,36 +6866,6 @@ _fresh_seams_prefix() {
   _fs_out="$_ql --engine $agent --crew-dir $_qd --branch $_qb --note $_qn --sid $_qs --prompt $_qp --execute-prompt $_qe --review-prompt $_qr -- "
 }
 
-# _sup_ro_roots <var> — the ` --ro-root <dir>` flags crew sup run takes: the
-# protocol, skills, reviewers and critics dirs launch_dir_args would grant.
-_sup_ro_roots() {
-  local -n _ro_out="$1"
-  local _d _q
-  _ro_out=""
-  for _d in "$PROTOCOL_DIR" "$SKILLS_DIR" "$REVIEWERS_DIR" "$CRITICS_DIR"; do
-    [[ $_d == /* ]] && [ -d "$_d" ] || continue
-    shell_quote _q "$_d"
-    _ro_out+=" --ro-root $_q"
-  done
-}
-
-# _sup_prefix <var> <engine> <prompt> — the `crew sup run … -- ` words the
-# engine argv follows, with <prompt> in a 0600 file the supervisor sends as the
-# lead's first user message.
-_sup_prefix() {
-  local -n _sp="$1"
-  local _pf _roots _qc _qw _qwt _qs _qf _qb
-  write_launch_prompt _pf "$3"
-  _sup_ro_roots _roots
-  shell_quote _qc "$crew_id"
-  shell_quote _qw "$worker_id"
-  shell_quote _qwt "$wt_path"
-  shell_quote _qs "$lead_sid"
-  shell_quote _qf "$_pf"
-  shell_quote _qb "$branch"
-  _sp="crew sup run --crew $_qc --worker $_qw --engine $2 --work $_qwt --session $_qs --prompt-file $_qf --policy tool --branch $_qb$_roots -- "
-}
-
 # An armed lead's launcher supplies the session id and the prompt on every run.
 # A headless lead's supervisor owns the session id and sends the prompt as the
 # first user message, so its argv carries neither (crew sup refuses
@@ -6996,10 +6969,7 @@ else
   elif [ -n "$headless" ]; then
     _sup_prefix sup_prefix claude "$prompt"
     lead_sid_args=""
-    headless_args=" --setting-sources user --disallowedTools"
-    for _rule in "Edit(/$wt_path/.claude/**)" "Write(/$wt_path/.claude/**)" "Edit(/$wt_path/.mcp.json)" "Write(/$wt_path/.mcp.json)"; do
-      printf -v headless_args '%s %q' "$headless_args" "$_rule"
-    done
+    headless_claude_args headless_args "$wt_path"
   else
     lead_prompt_arg=" $quoted_prompt"
   fi

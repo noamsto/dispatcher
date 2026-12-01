@@ -29,6 +29,7 @@ import (
 const (
 	exitOK      = 0
 	exitRefused = 1
+	exitBusy    = 3
 	exitUsage   = 64
 )
 

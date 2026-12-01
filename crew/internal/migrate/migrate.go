@@ -31,6 +31,8 @@ import (
 	"github.com/noamsto/dispatcher/crew/internal/reap"
 	"github.com/noamsto/dispatcher/crew/internal/roster"
 	"github.com/noamsto/dispatcher/crew/internal/sender"
+	"github.com/noamsto/dispatcher/crew/internal/sup"
+	"github.com/noamsto/dispatcher/crew/internal/supctl"
 	"github.com/noamsto/dispatcher/crew/internal/tmux"
 	"github.com/noamsto/dispatcher/crew/internal/wtgit"
 )
@@ -225,6 +227,7 @@ func Stop(ctx context.Context, req StopRequest, paths bus.Paths, cwd string, std
 	if why != "" {
 		return r.refuse(why)
 	}
+	r.drainSupervisor(ctx, req.Timeout)
 	reap.KillWorkerWindows(ctx, o.Tmux, o.Proc, wt, func(msg string) {
 		_, _ = fmt.Fprintf(stdout, "crew migrate: %s\n", msg)
 	})
@@ -239,6 +242,36 @@ func Stop(ctx context.Context, req StopRequest, paths bus.Paths, cwd string, std
 			return 1
 		}
 		o.Sleep(time.Second)
+	}
+}
+
+// drainSupervisor asks a live `crew sup run` supervisor of the branch to stop
+// with a drain, so killing its windows afterwards does not SIGHUP it. A failed
+// drain is reported and the window kill remains the backstop.
+func (r *run) drainSupervisor(ctx context.Context, timeout int) {
+	key, err := sup.WorkerKey("worker:" + r.req.Branch)
+	if err != nil {
+		return
+	}
+	dir := sup.SupDir(r.crew.Dir, key)
+	if _, ok := supctl.LiveWorker(dir, r.o.Proc); !ok {
+		return
+	}
+	sock, err := supctl.SocketOf(dir, os.Getuid())
+	if err != nil {
+		_, _ = fmt.Fprintf(r.stdout, "crew migrate: supervisor stop: %v\n", err)
+		return
+	}
+	ctx, cancel := context.WithTimeout(ctx, time.Duration(timeout)*time.Second)
+	defer cancel()
+	rep, err := supctl.Call(ctx, sock, supctl.Request{Verb: "stop", Drain: true})
+	switch {
+	case err != nil:
+		_, _ = fmt.Fprintf(r.stdout, "crew migrate: supervisor stop: %v\n", err)
+	case !rep.OK:
+		_, _ = fmt.Fprintf(r.stdout, "crew migrate: supervisor stop: %s\n", rep.Error)
+	default:
+		_, _ = fmt.Fprintln(r.stdout, "crew migrate: drained supervisor")
 	}
 }
 

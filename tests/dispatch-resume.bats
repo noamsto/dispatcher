@@ -19,6 +19,22 @@ printf '%s\n' "$*" >>"$STUB_LOG"
 if [ "$1" = pi-agent-dir ]; then exec "$CREW_REAL" pi-agent-dir; fi
 if [ "$1" = resolve-target ]; then exec "$CREW_REAL" "$@"; fi
 [ "$1" != role-watch ] || printf 'CREW_ID=%s\n' "$CREW_ID" >>"$STUB_LOG"
+if [ "$1 ${2:-}" = "sup session" ]; then
+  # A failing probe answers STUB_SUP_PROBE_RC with STUB_SUP_PROBE_ERR; a plain
+  # read or a passing probe prints STUB_SUP_SESSION's file (a no-sup-dir answer
+  # without one).
+  case " $* " in
+  *" --probe "*)
+    if [ "${STUB_SUP_PROBE_RC:-0}" -ne 0 ]; then
+      [ -z "${STUB_SUP_PROBE_ERR:-}" ] || printf '%s\n' "$STUB_SUP_PROBE_ERR" >&2
+      exit "$STUB_SUP_PROBE_RC"
+    fi
+    ;;
+  esac
+  if [ -n "${STUB_SUP_SESSION:-}" ]; then cat "$STUB_SUP_SESSION"; else echo '{"dir":"/sup","state":"none"}'; fi
+  exit 0
+fi
+[ "$1 ${2:-}" != "sup stop" ] || exit "${STUB_SUP_STOP_RC:-0}"
 if [ "$1" = where ]; then
   # The crew's log resolves for real (the suite's temp XDG_STATE_HOME): the
   # legacy path unless a test registers a layout-2 crew.
@@ -4727,6 +4743,7 @@ _takeover_sid=0a1b2c3d-1111-4222-8333-444455556666
 _takeover_fixture() {
   setup_worker_wt
   seed_dispatch_row feat/7-a-thing iris "$(uname -n)"
+  jq -nc '{ts: 1, crew_id: "c1", kind: "dispatch", branch: "feat/7-a-thing", model: "sonnet", effort: "medium"}' >>"$TEST_REPO/.git/crew/events.jsonl"
   cd "$WT"
 }
 
@@ -4735,6 +4752,7 @@ _takeover_fixture() {
 _takeover_pi_fixture() {
   _takeover_fixture
   sed -i -e 's/^engine: claude/engine: pi/' -e 's|^model: sonnet|model: openrouter/deepseek/deepseek-v4-flash|' "$WT/WORKER_TASK.md"
+  jq -nc '{ts: 1, crew_id: "c1", kind: "dispatch", branch: "feat/7-a-thing", model: "openrouter/deepseek/deepseek-v4-flash", effort: "medium"}' >>"$TEST_REPO/.git/crew/events.jsonl"
   REAL_PI="$BATS_TEST_TMPDIR/realpi/bin/pi"
   mkdir -p "$(dirname "$REAL_PI")"
   printf '#!/usr/bin/env bash\nexit 0\n' >"$REAL_PI"
@@ -4774,14 +4792,48 @@ _takeover_script_cmd() {
   [[ $cmd != *"'"* ]]
 }
 
-@test "takeover-line claude: --model and --effort override the header, a carried advisor and code mode are dropped" {
+@test "takeover-line claude: model and effort come from the bus row, never the worker-writable header" {
   _takeover_fixture
-  jq -nc '{ts: 2, crew_id: "c1", kind: "dispatch", branch: "feat/7-a-thing", advisor: "opus", code_mode: true}' >>"$TEST_REPO/.git/crew/events.jsonl"
-  run --separate-stderr run_resume --takeover-line feat/7-a-thing --session-id "$_takeover_sid" --model opus --effort high
+  sed -i -e 's/^model: .*/model: claude-opus-9/' -e 's/^effort: .*/effort: max/' "$WT/WORKER_TASK.md"
+  run --separate-stderr run_resume --takeover-line feat/7-a-thing --session-id "$_takeover_sid"
   [ "$status" -eq 0 ]
   cmd="$(_takeover_script_cmd "$output")"
-  [[ $cmd == *"--model opus --effort high "* ]]
+  [[ $cmd == *"--model sonnet --effort medium "* ]]
+  [[ $cmd != *claude-opus-9* ]]
+  [[ $cmd != *"--effort max"* ]]
+}
+
+@test "takeover-line claude: a newer resume row's model wins, effort stays from the dispatch row, advisor and code mode dropped" {
+  _takeover_fixture
+  jq -nc '{ts: 2, crew_id: "c1", kind: "dispatch", branch: "feat/7-a-thing", advisor: "opus", code_mode: true, model: "sonnet", effort: "medium"}' >>"$TEST_REPO/.git/crew/events.jsonl"
+  jq -nc '{ts: 3, crew_id: "c1", kind: "resume", branch: "feat/7-a-thing", model: "opus"}' >>"$TEST_REPO/.git/crew/events.jsonl"
+  run --separate-stderr run_resume --takeover-line feat/7-a-thing --session-id "$_takeover_sid"
+  [ "$status" -eq 0 ]
+  cmd="$(_takeover_script_cmd "$output")"
+  [[ $cmd == *"--model opus --effort medium "* ]]
   [[ $cmd != *"--advisor"* ]]
+}
+
+@test "takeover-line: no dispatch or resume row for the branch is refused" {
+  _takeover_fixture
+  : >"$TEST_REPO/.git/crew/events.jsonl"
+  seed_dispatch_row feat/7-a-thing iris "$(uname -n)"
+  run --separate-stderr run_resume --takeover-line feat/7-a-thing --session-id "$_takeover_sid"
+  [ "$status" -eq 1 ]
+  [ -z "$output" ]
+  [[ $stderr == *"no dispatcher record of the model and effort for feat/7-a-thing"* ]]
+}
+
+@test "takeover-line refuses --model, --effort and --agent" {
+  _takeover_fixture
+  local flag
+  for flag in "--model x" "--effort high" "--agent pi"; do
+    # shellcheck disable=SC2086
+    run --separate-stderr run_resume --takeover-line feat/7-a-thing --session-id "$_takeover_sid" $flag
+    [ "$status" -eq 1 ] || { echo "$flag: status $status"; return 1; }
+    [ -z "$output" ] || { echo "$flag: stdout $output"; return 1; }
+    [[ $stderr == *"does not combine"* ]] || { echo "$flag: $stderr"; return 1; }
+  done
 }
 
 @test "takeover-line pi: --session-id <sid>, real pi bin from the wrapper's bin= line, PI_CODING_AGENT_DIR, no ids, no prompt" {
@@ -4878,6 +4930,7 @@ _takeover_script_cmd() {
 
 @test "takeover-line works while the worker's pane runs crew sup" {
   _target_restored_fixture
+  jq -nc '{ts: 1, crew_id: "c1", kind: "dispatch", branch: "feat/7-a-thing", model: "sonnet", effort: "medium"}' >>"$TEST_REPO/.git/crew/events.jsonl"
   export STUB_SUP_LIVE=/sup/sup.json
   local u=$'\x1f'
   STUB_PANES_A="@4${u}%8${u}$WT${u}crew${u}iris${u}lead${u}feat/7-a-thing${u}4242${u}/sup/sup.json"
@@ -4887,4 +4940,475 @@ _takeover_script_cmd() {
   run --separate-stderr run_resume '#7' --print
   [ "$status" -eq 1 ]
   [[ $stderr == *"is still alive"* ]]
+}
+
+# Headless plain resume (#1990 R1): the newest dispatch row's lane picks the
+# lane; crew sup session supplies session.json's shape-checked id.
+SUP_ID=cccccccc-3333-4333-8333-cccccccccccc
+
+# _headless_fixture [extra dispatch-row json] — a headless-dispatched claude
+# worker in a live pane, whose crew sup session answers from a fixture file.
+_headless_fixture() {
+  local extra="${1:-}"
+  [ -n "$extra" ] || extra='{}'
+  setup_worker_wt
+  stub_tmux_with_pane_at_wt '@4' '%8' iris
+  mkdir -p "$TEST_REPO/.git/crew"
+  jq -nc --argjson x "$extra" '{ts: 1, crew_id: "c1", kind: "dispatch", branch: "feat/7-a-thing", model: "sonnet", effort: "medium", lane: "headless"} + $x' >>"$(bus_log)"
+  export STUB_SUP_SESSION="$BATS_TEST_TMPDIR/sup-session.json"
+  printf '{"dir":"/sup","state":"free"}\n' >"$STUB_SUP_SESSION"
+  cd "$WT"
+}
+
+# _sup_session <engine> <session_id> — what session.json's shaped fields say.
+_sup_session() {
+  jq -nc --arg e "$1" --arg s "$2" '{dir: "/sup", state: "free", engine: $e, session_id: $s}' >"$STUB_SUP_SESSION"
+}
+
+# _pi_headless — turn the fixture's worker into a pi lead with a transcript for <id>.
+_pi_headless() {
+  sed -i -e 's/^engine: claude/engine: pi/' -e 's|^model: sonnet|model: openrouter/deepseek/deepseek-v4-flash|' "$WT/WORKER_TASK.md"
+  mkdir -p "$HOME/.pi/dispatcher-worker/sessions/--wt--"
+  : >"$HOME/.pi/dispatcher-worker/sessions/--wt--/2026-01-01T00-00-00-000Z_$1.jsonl"
+}
+
+# _headless_line — the launched command; sup_part is everything before the
+# engine argv's `--`, engine_part the argv after it.
+_headless_line() {
+  hl_cmd="$(launch_log | grep '^send-keys' | tail -1)"
+  [[ $hl_cmd == *" -- "* ]] || {
+    echo "no -- in: $hl_cmd"
+    return 1
+  }
+  sup_part="${hl_cmd%% -- *}"
+  engine_part="${hl_cmd#* -- }"
+}
+
+# _prompt_file — the prompt file crew sup run is handed.
+_prompt_file() {
+  local pf
+  pf="$(grep -oE -- "--prompt-file [^ ]+" <<<"$sup_part" | cut -d' ' -f2)"
+  pf="${pf#\'}"
+  printf '%s\n' "${pf%\'}"
+}
+
+# _engine_argv_clean — no session selector and no positional prompt after `--`.
+_engine_argv_clean() {
+  local w
+  for w in --resume --session-id --continue continue "Read WORKER_TASK.md" "'"; do
+    [[ $engine_part != *"$w"* ]] || {
+      echo "engine argv carries '$w': $engine_part"
+      return 1
+    }
+  done
+}
+
+@test "headless resume claude: crew sup run on session.json's id, dispatcher settings, deny args, clean engine argv" {
+  _headless_fixture
+  record_lead "claude $LEAD_ID"
+  claude_transcript "$LEAD_ID" 600
+  claude_transcript "$SUP_ID" 60
+  _sup_session claude "$SUP_ID"
+  run --separate-stderr run_resume
+  [ "$status" -eq 0 ]
+  _headless_line
+  [[ $sup_part == *"CREW_WORKER_ID="*" CREW_ID=c1 "* ]]
+  [[ $sup_part == *"CLAUDE_CODE_SUBAGENT_EFFORT=low crew sup run --crew 'c1' --worker "* ]]
+  [[ $sup_part == *" --engine claude --work "* ]]
+  [[ $sup_part == *" --session '$SUP_ID' --resume --prompt-file "* ]]
+  [[ $sup_part == *" --policy tool --branch 'feat/7-a-thing' --ro-root "* ]]
+  [[ $engine_part == "claude  --name iris --model sonnet --effort medium "* ]]
+  [[ $engine_part == *" --settings "* ]]
+  [[ $engine_part == *" --setting-sources user --disallowedTools "*".mcp.json"*" --append-system-prompt-file $DISPATCHER_PROTOCOL_DIR/WORKER_PROTOCOL.claude.md --permission-mode auto"* ]]
+  _engine_argv_clean
+  pf="$(_prompt_file)"
+  [ -f "$pf" ]
+  grep -q '^Read WORKER_TASK.md and continue it\. .*this session has been resumed' "$pf"
+  [ "$(cat "$(lead_rec)")" = "claude $SUP_ID" ]
+  grep -qx "sup session --crew c1 worker:feat/7-a-thing" "$STUB_LOG"
+  grep -qx "sup session --crew c1 --probe worker:feat/7-a-thing" "$STUB_LOG"
+}
+
+@test "headless resume pi: -- pi with no --session-id, crew sup run carries the session" {
+  _headless_fixture
+  _pi_headless "$SUP_ID"
+  record_lead "pi $LEAD_ID"
+  _sup_session pi "$SUP_ID"
+  run --separate-stderr run_resume
+  [ "$status" -eq 0 ]
+  _headless_line
+  [[ $sup_part == *" PI_CODING_AGENT_DIR="*" crew sup run --crew 'c1' "* ]]
+  [[ $sup_part == *" --engine pi --work "*" --session '$SUP_ID' --resume --prompt-file "* ]]
+  [[ $engine_part == "pi  --name iris --model openrouter/deepseek/deepseek-v4-flash --thinking medium --append-system-prompt "* ]]
+  [[ $engine_part != *"--setting-sources"* ]]
+  _engine_argv_clean
+  grep -q 'Process authority: WORKER_PROTOCOL.md governs' "$(_prompt_file)"
+  [ "$(cat "$(lead_rec)")" = "pi $SUP_ID" ]
+}
+
+@test "headless resume: session.json's id is ignored when the newest row ran on the pane lane" {
+  _headless_fixture
+  jq -nc '{ts: 2, crew_id: "c1", kind: "resume", branch: "feat/7-a-thing", model: "sonnet", effort: "medium", lane: "pane"}' >>"$(bus_log)"
+  record_lead "claude $LEAD_ID"
+  claude_transcript "$LEAD_ID" 600
+  claude_transcript "$SUP_ID" 60
+  _sup_session claude "$SUP_ID"
+  run --separate-stderr run_resume
+  [ "$status" -eq 0 ]
+  _headless_line
+  [[ $sup_part == *" --session '$LEAD_ID' --resume "* ]]
+  [ "$(cat "$(lead_rec)")" = "claude $LEAD_ID" ]
+}
+
+@test "headless resume: sup info without a session id or on another engine falls back to the lead record" {
+  local info
+  for info in '{"dir":"/sup","state":"free","engine":"claude"}' "{\"dir\":\"/sup\",\"state\":\"free\",\"engine\":\"pi\",\"session_id\":\"$SUP_ID\"}" "{\"dir\":\"/sup\",\"state\":\"free\",\"engine\":\"claude\",\"session_id\":\"not-a-uuid\"}"; do
+    _headless_fixture
+    record_lead "claude $LEAD_ID"
+    claude_transcript "$LEAD_ID" 600
+    claude_transcript "$SUP_ID" 60
+    printf '%s\n' "$info" >"$STUB_SUP_SESSION"
+    run --separate-stderr run_resume
+    [ "$status" -eq 0 ] || { echo "$info: $stderr"; return 1; }
+    _headless_line
+    [[ $sup_part == *" --session '$LEAD_ID' --resume "* ]] || { echo "$info: $sup_part"; return 1; }
+    [ "$(cat "$(lead_rec)")" = "claude $LEAD_ID" ]
+    teardown_repo
+    setup
+  done
+}
+
+@test "headless resume: no transcript for the chosen id starts a fresh session without --resume" {
+  _headless_fixture
+  record_lead "claude $LEAD_ID"
+  _sup_session claude "$SUP_ID"
+  run --separate-stderr run_resume
+  [ "$status" -eq 0 ]
+  [[ $stderr == *"has no transcript — relaunching fresh"* ]]
+  _headless_line
+  sid="$(grep -oE -- "--session '$UUID_RE'" <<<"$sup_part" | cut -d' ' -f2 | tr -d "'")"
+  [ -n "$sid" ]
+  [ "$sid" != "$SUP_ID" ]
+  [ "$sid" != "$LEAD_ID" ]
+  [[ $sup_part != *"--resume"* ]]
+  _engine_argv_clean
+  grep -q 'Read SPEC.md and PLAN.md' "$(_prompt_file)"
+  [ "$(cat "$(lead_rec)")" = "claude $sid" ]
+  [ "$(jq -r 'select(.kind == "resume") | .continued' "$(bus_log)")" = false ]
+}
+
+@test "headless resume: a held sup.lock or session.lock refuses before any write" {
+  local msg before_doc before_lead
+  for msg in 'crew: sup session: supervisor running (pid 4242)' 'crew: sup session: session busy'; do
+    _headless_fixture
+    record_lead "claude $LEAD_ID"
+    claude_transcript "$SUP_ID" 60
+    _sup_session claude "$SUP_ID"
+    before_doc="$(cksum <"$WT/WORKER_TASK.md")"
+    before_lead="$(cksum <"$(lead_rec)")"
+    STUB_SUP_PROBE_RC=3 STUB_SUP_PROBE_ERR="$msg" run --separate-stderr run_resume
+    [ "$status" -eq 1 ] || { echo "$msg: status $status"; return 1; }
+    [[ $stderr == *"$msg"* ]]
+    [ "$(jq -c 'select(.kind == "resume")' "$(bus_log)" | wc -l)" -eq 0 ]
+    [ "$(cksum <"$WT/WORKER_TASK.md")" = "$before_doc" ]
+    grep -qx 'worker_id: worker:feat/7-a-thing#s1-99' "$WT/WORKER_TASK.md"
+    [ "$(cksum <"$(lead_rec)")" = "$before_lead" ]
+    [ ! -e "$TEST_REPO/.git/crew/protocol-dirs" ]
+    run ! grep -E '^(send-keys|new-window|set-window-option)' "$STUB_LOG"
+    run ! grep -E '^(status|msg) ' "$STUB_LOG"
+    STUB_SUP_PROBE_RC=3 STUB_SUP_PROBE_ERR="$msg" run --separate-stderr run_resume --print
+    [ "$status" -eq 1 ]
+    [[ $stderr == *"$msg"* ]]
+    teardown_repo
+    setup
+  done
+}
+
+@test "headless resume: a failing crew sup session read refuses" {
+  _headless_fixture
+  printf 'not json\n' >"$STUB_SUP_SESSION"
+  run --separate-stderr run_resume
+  [ "$status" -eq 1 ]
+  [[ $stderr == *"crew sup session failed for worker:feat/7-a-thing"* ]]
+  [ "$(jq -c 'select(.kind == "resume")' "$(bus_log)" | wc -l)" -eq 0 ]
+  run ! grep '^send-keys' "$STUB_LOG"
+}
+
+@test "resume row carries lane and effort: headless and pane" {
+  _headless_fixture
+  record_lead "claude $LEAD_ID"
+  claude_transcript "$SUP_ID" 60
+  _sup_session claude "$SUP_ID"
+  run --separate-stderr run_resume
+  [ "$status" -eq 0 ]
+  row="$(jq -c 'select(.kind == "resume")' "$(bus_log)" | tail -1)"
+  [ "$(jq -r .lane <<<"$row")" = headless ]
+  [ "$(jq -r .effort <<<"$row")" = medium ]
+  [ "$(jq -r .engine_session <<<"$row")" = "$SUP_ID" ]
+  teardown_repo
+  setup
+  setup_worker_wt
+  stub_tmux_with_pane_at_wt '@4' '%8' iris
+  cd "$WT"
+  : >"$STUB_LOG"
+  run --separate-stderr run_resume --effort high
+  [ "$status" -eq 0 ]
+  row="$(jq -c 'select(.kind == "resume")' "$(bus_log)" | tail -1)"
+  [ "$(jq -r .lane <<<"$row")" = pane ]
+  [ "$(jq -r .effort <<<"$row")" = high ]
+  run ! grep '^sup session' "$STUB_LOG"
+}
+
+@test "headless resume: a plain resume after a pane-lane resume row goes back to headless" {
+  _headless_fixture
+  jq -nc '{ts: 2, crew_id: "c1", kind: "resume", branch: "feat/7-a-thing", model: "sonnet", effort: "medium", lane: "pane"}' >>"$(bus_log)"
+  record_lead "claude $LEAD_ID"
+  claude_transcript "$LEAD_ID" 600
+  run --separate-stderr run_resume
+  [ "$status" -eq 0 ]
+  _headless_line
+  [[ $sup_part == *" crew sup run "* ]]
+  [ "$(jq -r 'select(.kind == "resume") | .lane' "$(bus_log)" | tail -1)" = headless ]
+}
+
+@test "headless resume: --agent codex resumes on the pane lane with a note" {
+  _headless_fixture
+  DISPATCH_PROFILE=work run --separate-stderr run_resume --agent codex --model gpt-5.6-terra
+  [ "$status" -eq 0 ]
+  [[ $stderr == *"dispatch resume: codex has no headless lane — resuming on the pane lane"* ]]
+  line="$(launch_log | grep '^send-keys' | tail -1)"
+  [[ $line == *" codex "*"--profile worker"* ]]
+  [[ $line != *"crew sup run"* ]]
+  run ! grep '^sup session' "$STUB_LOG"
+  [ "$(jq -r 'select(.kind == "resume") | .lane' "$(bus_log)" | tail -1)" = pane ]
+}
+
+@test "headless resume: --chrome is refused before any side effect" {
+  _headless_fixture
+  run --separate-stderr run_resume --chrome
+  [ "$status" -eq 1 ]
+  [[ $stderr == *"--chrome is not with a headless worker — pass --pane to resume it on the pane lane"* ]]
+  [ "$(jq -c 'select(.kind == "resume")' "$(bus_log)" | wc -l)" -eq 0 ]
+  run ! grep -E '^(send-keys|new-window|sup session)' "$STUB_LOG"
+}
+
+@test "headless resume: a carried advisor is dropped with a note" {
+  _headless_fixture '{"advisor": "opus"}'
+  record_lead "claude $LEAD_ID"
+  claude_transcript "$LEAD_ID" 600
+  run --separate-stderr run_resume
+  [ "$status" -eq 0 ]
+  [[ $stderr == *"dropping --advisor 'opus' — the lead resumes headless"* ]]
+  _headless_line
+  [[ $engine_part != *"--advisor"* ]]
+  [ "$(jq -r 'select(.kind == "resume") | .advisor // "none"' "$(bus_log)")" = none ]
+}
+
+@test "headless resume re-arms the stall watchdog with --sup" {
+  _headless_fixture
+  record_lead "claude $LEAD_ID"
+  claude_transcript "$LEAD_ID" 600
+  run --separate-stderr run_resume
+  [ "$status" -eq 0 ]
+  wait_for_log 'stall-watch worker:feat/7-a-thing#s[0-9]+-[0-9]+ --pane %8 --engine claude --sup$'
+}
+
+@test "headless resume --print reports lane: headless, a pane worker lane: pane" {
+  _headless_fixture
+  record_lead "claude $LEAD_ID"
+  claude_transcript "$SUP_ID" 60
+  _sup_session claude "$SUP_ID"
+  run --separate-stderr run_resume --print
+  [ "$status" -eq 0 ]
+  [[ $output == *$'\nlane: headless'* ]]
+  [[ $output == *"lead_session: $SUP_ID"* ]]
+  [ "$(cat "$(lead_rec)")" = "claude $LEAD_ID" ]
+  run ! grep '^send-keys' "$STUB_LOG"
+  teardown_repo
+  setup
+  setup_worker_wt
+  cd "$WT"
+  run --separate-stderr run_resume --print
+  [ "$status" -eq 0 ]
+  [[ $output == *$'\nlane: pane'* ]]
+}
+
+# dispatch resume --pane (#1990 R2): drain the supervisor, then the pane L9
+# line under the session lock.
+
+# _sup_state <state> [session_id] — the supervisor state crew sup session reports,
+# with a sup dir under the test's tmpdir.
+_sup_state() {
+  jq -nc --arg d "$BATS_TEST_TMPDIR/supdir" --arg st "$1" --arg s "${2:-}" \
+    '{dir: $d, state: $st} + (if $s == "" then {} else {engine: "claude", session_id: $s} end)' >"$STUB_SUP_SESSION"
+}
+
+# _launch_script — the script the last send-keys typed into the pane.
+_launch_script() {
+  local p
+  p="$(grep '^send-keys' "$STUB_LOG" | tail -1 | grep -oE "bash '[^']+'" | cut -d"'" -f2)"
+  [ -f "$p" ] || {
+    echo "no launch script in: $(grep '^send-keys' "$STUB_LOG")"
+    return 1
+  }
+  printf '%s\n' "$p"
+}
+
+# _log_line <pattern> — the first STUB_LOG line number matching <pattern>.
+_log_line() { grep -nE -- "$1" "$STUB_LOG" | head -1 | cut -d: -f1; }
+
+@test "resume --pane drains a running supervisor, then launches the locked pane line" {
+  _headless_fixture
+  record_lead "claude $LEAD_ID"
+  claude_transcript "$SUP_ID" 60
+  _sup_state running "$SUP_ID"
+  run --separate-stderr run_resume --pane
+  [ "$status" -eq 0 ]
+  local read stop ensure sent
+  read="$(_log_line '^sup session --crew c1 worker:feat/7-a-thing$')"
+  stop="$(_log_line '^sup stop --crew c1 --drain worker:feat/7-a-thing$')"
+  ensure="$(_log_line '^sup session --crew c1 --probe --ensure worker:feat/7-a-thing$')"
+  sent="$(_log_line '^send-keys ')"
+  [ -n "$read" ] && [ -n "$stop" ] && [ -n "$ensure" ] && [ -n "$sent" ]
+  [ "$read" -lt "$stop" ] && [ "$stop" -lt "$ensure" ] && [ "$ensure" -lt "$sent" ]
+  script="$(_launch_script)"
+  grep -qE -- "-n -E 75 9; \}; then\$" "$script"
+  grep -qF "l=$BATS_TEST_TMPDIR/supdir/session.lock" "$script"
+  grep -qxF 'exec 9>&-' "$script"
+  [[ "$(tail -1 "$script")" == "exec env "*" claude --resume $SUP_ID --name iris --model sonnet --effort medium "*"'Read WORKER_TASK.md and continue it."* ]]
+  run ! grep -q 'crew sup run' "$script"
+  run ! grep -q -- '--setting-sources' "$script"
+  row="$(jq -c 'select(.kind == "resume")' "$(bus_log)" | tail -1)"
+  [ "$(jq -r .lane <<<"$row")" = pane ]
+  [ "$(jq -r .engine_session <<<"$row")" = "$SUP_ID" ]
+  [ "$(cat "$(lead_rec)")" = "claude $SUP_ID" ]
+  grep -qF "@remux_relaunch $(_remux_stamp_line "$WT" --pane)" "$STUB_LOG"
+  wait_for_log 'stall-watch worker:feat/7-a-thing#s[0-9]+-[0-9]+ --pane %8 --engine claude$'
+  run ! grep -q -- 'stall-watch .*--sup' "$STUB_LOG"
+}
+
+@test "resume --pane refuses an open take-over and a stopping supervisor without stopping anything" {
+  local st want
+  for st in takeover stopping; do
+    _headless_fixture
+    record_lead "claude $LEAD_ID"
+    _sup_state "$st" "$SUP_ID"
+    run --separate-stderr run_resume --pane
+    [ "$status" -eq 1 ] || { echo "$st: status $status"; return 1; }
+    want="supervisor stopping — retry once it has exited"
+    [ "$st" = stopping ] || want="takeover open on worker:feat/7-a-thing — close the take-over window first"
+    [[ $stderr == *"$want"* ]] || { echo "$st: $stderr"; return 1; }
+    run ! grep -qE '^sup stop|--ensure' "$STUB_LOG"
+    run ! grep -qE '^(send-keys|new-window) ' "$STUB_LOG"
+    [ "$(jq -c 'select(.kind == "resume")' "$(bus_log)" | wc -l)" -eq 0 ]
+    teardown_repo
+    setup
+    : >"$STUB_LOG"
+  done
+}
+
+@test "resume --pane: a failed drain refuses and launches nothing" {
+  _headless_fixture
+  record_lead "claude $LEAD_ID"
+  _sup_state running "$SUP_ID"
+  STUB_SUP_STOP_RC=1 run --separate-stderr run_resume --pane
+  [ "$status" -eq 1 ]
+  [[ $stderr == *"crew sup stop --drain failed for worker:feat/7-a-thing"* ]]
+  run ! grep -q -- '--ensure' "$STUB_LOG"
+  run ! grep -qE '^(send-keys|new-window) ' "$STUB_LOG"
+  [ "$(jq -c 'select(.kind == "resume")' "$(bus_log)" | wc -l)" -eq 0 ]
+}
+
+@test "resume --pane: a lock still held after the drain refuses before any write" {
+  _headless_fixture
+  record_lead "claude $LEAD_ID"
+  claude_transcript "$SUP_ID" 60
+  _sup_state running "$SUP_ID"
+  before_doc="$(cksum <"$WT/WORKER_TASK.md")"
+  before_lead="$(cksum <"$(lead_rec)")"
+  STUB_SUP_PROBE_RC=3 STUB_SUP_PROBE_ERR='crew: sup session: session busy' run --separate-stderr run_resume --pane
+  [ "$status" -eq 1 ]
+  [[ $stderr == *"session busy"* ]]
+  grep -q '^sup stop --crew c1 --drain worker:feat/7-a-thing$' "$STUB_LOG"
+  [ "$(jq -c 'select(.kind == "resume")' "$(bus_log)" | wc -l)" -eq 0 ]
+  [ "$(cksum <"$WT/WORKER_TASK.md")" = "$before_doc" ]
+  [ "$(cksum <"$(lead_rec)")" = "$before_lead" ]
+  [ ! -e "$TEST_REPO/.git/crew/protocol-dirs" ]
+  run ! grep -qE '^(send-keys|new-window|set-window-option) ' "$STUB_LOG"
+  run ! grep -qE '^(status|msg) ' "$STUB_LOG"
+}
+
+@test "resume --pane with no live supervisor skips the drain and ensures the lock before launching" {
+  local st
+  for st in none free; do
+    _headless_fixture
+    record_lead "claude $LEAD_ID"
+    claude_transcript "$LEAD_ID" 600
+    _sup_state "$st"
+    run --separate-stderr run_resume --pane
+    [ "$status" -eq 0 ] || { echo "$st: $stderr"; return 1; }
+    run ! grep -q '^sup stop' "$STUB_LOG"
+    [ "$(_log_line '^sup session --crew c1 --probe --ensure worker:feat/7-a-thing$')" -lt "$(_log_line '^send-keys ')" ]
+    [[ "$(tail -1 "$(_launch_script)")" == *" claude --resume $LEAD_ID "* ]]
+    teardown_repo
+    setup
+    : >"$STUB_LOG"
+  done
+}
+
+@test "resume --pane refuses a worker dispatched on the pane lane" {
+  setup_worker_wt
+  stub_tmux_with_pane_at_wt '@4' '%8' iris
+  seed_dispatch_row feat/7-a-thing iris "$(uname -n)"
+  cd "$WT"
+  run --separate-stderr run_resume --pane
+  [ "$status" -eq 1 ]
+  [[ $stderr == *"--pane is for a headless worker; feat/7-a-thing was dispatched on the pane lane — run dispatch resume without --pane"* ]]
+  run ! grep -qE '^sup (session|stop)' "$STUB_LOG"
+  run ! grep -q '^send-keys ' "$STUB_LOG"
+}
+
+@test "resume --pane refuses --takeover-line and --rearm-roles" {
+  _headless_fixture
+  run --separate-stderr run_resume --takeover-line feat/7-a-thing --session-id "$_takeover_sid" --pane
+  [ "$status" -eq 1 ]
+  [[ $stderr == *"does not combine with"*"--pane"* ]]
+  run --separate-stderr run_resume --rearm-roles --pane
+  [ "$status" -eq 1 ]
+  [[ $stderr == *"usage: dispatch resume"* ]]
+  run ! grep -qE '^sup (session|stop)' "$STUB_LOG"
+}
+
+@test "resume --pane --print reports lane: pane and neither drains nor ensures" {
+  _headless_fixture
+  record_lead "claude $LEAD_ID"
+  claude_transcript "$SUP_ID" 60
+  _sup_state running "$SUP_ID"
+  run --separate-stderr run_resume --pane --print
+  [ "$status" -eq 0 ]
+  [[ $output == *$'\nlane: pane'* ]]
+  [[ $output == *"lead_session: $SUP_ID"* ]]
+  grep -q '^sup session --crew c1 worker:feat/7-a-thing$' "$STUB_LOG"
+  run ! grep -qE '^sup stop|--probe' "$STUB_LOG"
+  [ "$(cat "$(lead_rec)")" = "claude $LEAD_ID" ]
+}
+
+@test "resume --pane then a plain resume: the pane row sends it back to headless on the lead record's id" {
+  _headless_fixture
+  record_lead "claude $LEAD_ID"
+  claude_transcript "$SUP_ID" 60
+  _sup_state free "$SUP_ID"
+  run --separate-stderr run_resume --pane
+  [ "$status" -eq 0 ]
+  [ "$(jq -r 'select(.kind == "resume") | .lane' "$(bus_log)")" = pane ]
+  [ "$(cat "$(lead_rec)")" = "claude $SUP_ID" ]
+  # session.json still names an older id; the pane run's record wins.
+  _sup_state free "$LEAD_ID"
+  claude_transcript "$LEAD_ID" 600
+  : >"$STUB_LOG"
+  run --separate-stderr run_resume
+  [ "$status" -eq 0 ]
+  _headless_line
+  [[ $sup_part == *" crew sup run "*" --session '$SUP_ID' --resume "* ]]
+  [ "$(jq -r 'select(.kind == "resume") | .lane' "$(bus_log)" | tail -1)" = headless ]
 }

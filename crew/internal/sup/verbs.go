@@ -423,6 +423,7 @@ func (s *server) resume(req Request, p peer.Placement) Reply {
 	s.mu.Lock()
 	state, stopping, token := s.state, s.stopping, s.token
 	s.mu.Unlock()
+	ttyResume := req.AfterTakeover == "" && p.TTY
 	switch {
 	case stopping:
 		return refuse("resume: supervisor stopping")
@@ -431,6 +432,11 @@ func (s *server) resume(req Request, p peer.Placement) Reply {
 		return refuse("takeover token mismatch")
 	case state == stateRunning:
 		return refuse("not paused")
+	case state == stateTakeover && ttyResume:
+		// An engine-opened take-over strands its token; a terminal peer recovers it.
+		f := peerFields(p, req.Verb)
+		f["takeover_tty_resume"] = true
+		s.row("peer", f)
 	case state == stateTakeover && subtle.ConstantTimeCompare([]byte(req.AfterTakeover), []byte(token)) != 1:
 		return refuse("takeover token mismatch")
 	}
