@@ -135,6 +135,64 @@ func TestSweepPiTokensFromDefaultRoot(t *testing.T) {
 	})
 }
 
+// TestSweepRecordsPiUsageEntries: a type:"usage" entry carries its usage at
+// the top level, not under message.usage, and must still be counted.
+func TestSweepRecordsPiUsageEntries(t *testing.T) {
+	a := newAdvisorSweep(t)
+	piroot := t.TempDir()
+	a.env["CREW_PI_SESSIONS"] = piroot
+	a.dispatchSession("b", 1000, "pi", "sid-pi")
+	a.status("worker:b", 61000, "done")
+	piTranscript(t, piroot, "sid-pi",
+		piAssistant(stamp(2000), 100, 20, 30, 40),
+		`{"type":"usage","timestamp":"`+stamp(3000)+`","usage":{"input":1,"output":2,"cacheRead":3,"cacheWrite":4}}`,
+	)
+	a.sweep()
+
+	requireTokens(t, a.row("b"), map[string]float64{
+		"token_input": 101, "token_output": 22, "token_cache_read": 33, "token_cache_write": 44,
+	})
+}
+
+// TestSweepSharedSessionBindsUsageToEachWindow: two runs on one branch share
+// an engine_session; each reads the same transcript but counts only the usage
+// lines timestamped inside its own window.
+func TestSweepSharedSessionBindsUsageToEachWindow(t *testing.T) {
+	a := newAdvisorSweep(t)
+	t0a := int64(1000)
+	endA := t0a + 9*minuteMs
+	t0b := t0a + 10*minuteMs
+	endB := t0b + 9*minuteMs
+	a.dispatchSession("b", t0a, "claude", "sid-1")
+	a.status("worker:b", endA, "done")
+	a.dispatchSession("b", t0b, "claude", "sid-1")
+	a.status("worker:b", endB, "done")
+	a.transcript("sid-1",
+		claudeAssistant("mA", stamp(t0a+minuteMs), 10, 1, 2, 3),
+		claudeAssistant("mB", stamp(t0b+minuteMs), 20, 2, 4, 6),
+	)
+	a.sweep()
+
+	var first, second map[string]any
+	for _, r := range a.folded() {
+		switch advNum(t, r, "t0_ms") {
+		case float64(t0a):
+			first = r
+		case float64(t0b):
+			second = r
+		}
+	}
+	if first == nil || second == nil {
+		t.Fatalf("folded rows = %v, want one row per dispatch", a.folded())
+	}
+	requireTokens(t, first, map[string]float64{
+		"token_input": 10, "token_output": 1, "token_cache_read": 2, "token_cache_write": 3,
+	})
+	requireTokens(t, second, map[string]float64{
+		"token_input": 20, "token_output": 2, "token_cache_read": 4, "token_cache_write": 6,
+	})
+}
+
 // withTokenFields stamps the four transcript token totals on a row, the shape
 // transcript.go writes; a row without them is one whose transcript was never
 // found, so the column k falls below n.

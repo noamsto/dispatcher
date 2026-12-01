@@ -8,6 +8,7 @@ import (
 	"io"
 	"io/fs"
 	"maps"
+	"math"
 	"os"
 	"path/filepath"
 	"sort"
@@ -26,6 +27,10 @@ type sessionRead struct {
 	inputTokens, outputTokens         int
 	cacheReadTokens, cacheWriteTokens int
 	activity                          []int64 // unix ms
+	// hasUsage is set when the reader recognized usage-bearing content. An
+	// empty transcript recognizes none, so its tokens stay unknown (absent),
+	// never a zero that deflates the run.
+	hasUsage bool
 }
 
 // claudeLine is one claude JSONL line. Every assistant line repeats the
@@ -55,9 +60,11 @@ type claudeLine struct {
 	} `json:"modelUsage"`
 }
 
-// readClaudeSession parses a claude session transcript. The transcript is
-// untrusted content, so a line of the wrong shape is skipped.
-func readClaudeSession(path string) (sessionRead, bool) {
+// readClaudeSession parses a claude session transcript in the run's half-open
+// window [from, to) (unix ms). The transcript is untrusted content, so a line
+// of the wrong shape is skipped; a torn line (invalid JSON) makes the whole
+// read unknown rather than counting a partial usage.
+func readClaudeSession(path string, from, to int64) (sessionRead, bool) {
 	f, err := os.Open(path)
 	if err != nil {
 		return sessionRead{}, false
@@ -70,7 +77,9 @@ func readClaudeSession(path string) (sessionRead, bool) {
 	for {
 		line, err := r.ReadBytes('\n')
 		if bytes.Contains(line, []byte(`"assistant"`)) || bytes.Contains(line, []byte(`"cost-state"`)) {
-			out.absorbClaude(line, seen)
+			if !out.absorbClaude(line, seen, from, to) {
+				return sessionRead{}, false
+			}
 		}
 		if errors.Is(err, io.EOF) {
 			return out, true
@@ -83,23 +92,34 @@ func readClaudeSession(path string) (sessionRead, bool) {
 
 // absorbClaude folds one line into the session: assistant turns contribute
 // tokens (once per message) and activity, cost-state lines carry the advisor's
-// last USD snapshot.
-func (s *sessionRead) absorbClaude(line []byte, seen map[string]bool) {
+// last USD snapshot. It reports false for a torn line.
+func (s *sessionRead) absorbClaude(line []byte, seen map[string]bool, from, to int64) bool {
+	if !json.Valid(line) {
+		return false
+	}
 	var l claudeLine
 	if json.Unmarshal(line, &l) != nil {
-		return
+		return true // well-formed JSON of the wrong shape: skipped
 	}
 	switch l.Type {
 	case "assistant":
+		s.hasUsage = true
 		if l.Message.Model != "" {
 			s.advisor.leadModels[l.Message.Model] = true
 		}
-		if ts, ok := activityStamp(l.Timestamp); ok {
+		ts, tsOK := activityStamp(l.Timestamp)
+		if tsOK {
 			s.activity = append(s.activity, ts)
+		}
+		// A line without a timestamp cannot be placed, so it counts in every
+		// window; the range check runs before the dedupe so an out-of-window
+		// first occurrence cannot mask an in-window repeat of the same message.
+		if tsOK && (ts < from || ts >= to) {
+			return true
 		}
 		key := l.Message.ID + "/" + l.RequestID
 		if seen[key] {
-			return
+			return true
 		}
 		seen[key] = true
 		for _, it := range l.Message.Usage.Iterations {
@@ -128,27 +148,34 @@ func (s *sessionRead) absorbClaude(line []byte, seen map[string]bool) {
 			s.advisor.cost[model] = mu.CostUSD
 		}
 	}
+	return true
+}
+
+// piUsage is a pi usage object, in the same keys for an assistant turn's
+// message and an entry-level usage/compaction/branch_summary entry.
+type piUsage struct {
+	Input      int `json:"input"`
+	Output     int `json:"output"`
+	CacheRead  int `json:"cacheRead"`
+	CacheWrite int `json:"cacheWrite"`
 }
 
 // piLine is one pi JSONL line: an assistant message carries the turn's usage
-// totals.
+// under Message, an entry-level object carries it at the top level.
 type piLine struct {
-	Type      string `json:"type"`
-	Timestamp string `json:"timestamp"`
+	Type      string  `json:"type"`
+	Timestamp string  `json:"timestamp"`
+	Usage     piUsage `json:"usage"`
 	Message   struct {
-		Role  string `json:"role"`
-		Usage struct {
-			Input      int `json:"input"`
-			Output     int `json:"output"`
-			CacheRead  int `json:"cacheRead"`
-			CacheWrite int `json:"cacheWrite"`
-		} `json:"usage"`
+		Role  string  `json:"role"`
+		Usage piUsage `json:"usage"`
 	} `json:"message"`
 }
 
-// readPiSession parses a pi session transcript: assistant messages carry one
-// turn each, so no dedupe is needed.
-func readPiSession(path string) (sessionRead, bool) {
+// readPiSession parses a pi session transcript in the run's half-open window
+// [from, to) (unix ms): assistant messages carry one turn each, so no dedupe is
+// needed. A torn line makes the whole read unknown.
+func readPiSession(path string, from, to int64) (sessionRead, bool) {
 	f, err := os.Open(path)
 	if err != nil {
 		return sessionRead{}, false
@@ -159,8 +186,10 @@ func readPiSession(path string) (sessionRead, bool) {
 	r := bufio.NewReader(f)
 	for {
 		line, err := r.ReadBytes('\n')
-		if bytes.Contains(line, []byte(`"message"`)) {
-			out.absorbPi(line)
+		if bytes.Contains(line, []byte(`"message"`)) || bytes.Contains(line, []byte(`"usage"`)) {
+			if !out.absorbPi(line, from, to) {
+				return sessionRead{}, false
+			}
 		}
 		if errors.Is(err, io.EOF) {
 			return out, true
@@ -171,18 +200,39 @@ func readPiSession(path string) (sessionRead, bool) {
 	}
 }
 
-func (s *sessionRead) absorbPi(line []byte) {
-	var l piLine
-	if json.Unmarshal(line, &l) != nil || l.Type != "message" || l.Message.Role != "assistant" {
-		return
+// absorbPi folds one pi line: an assistant message contributes its turn, a
+// usage-bearing entry contributes its top-level usage object. It reports false
+// for a torn line.
+func (s *sessionRead) absorbPi(line []byte, from, to int64) bool {
+	if !json.Valid(line) {
+		return false
 	}
-	if ts, ok := activityStamp(l.Timestamp); ok {
+	var l piLine
+	if json.Unmarshal(line, &l) != nil {
+		return true // well-formed JSON of the wrong shape: skipped
+	}
+	var usage piUsage
+	switch {
+	case l.Type == "message" && l.Message.Role == "assistant":
+		usage = l.Message.Usage
+	case l.Type == "usage" || l.Type == "compaction" || l.Type == "branch_summary":
+		usage = l.Usage
+	default:
+		return true
+	}
+	s.hasUsage = true
+	ts, tsOK := activityStamp(l.Timestamp)
+	if tsOK {
 		s.activity = append(s.activity, ts)
 	}
-	s.inputTokens += l.Message.Usage.Input
-	s.outputTokens += l.Message.Usage.Output
-	s.cacheReadTokens += l.Message.Usage.CacheRead
-	s.cacheWriteTokens += l.Message.Usage.CacheWrite
+	if tsOK && (ts < from || ts >= to) {
+		return true
+	}
+	s.inputTokens += usage.Input
+	s.outputTokens += usage.Output
+	s.cacheReadTokens += usage.CacheRead
+	s.cacheWriteTokens += usage.CacheWrite
+	return true
 }
 
 func activityStamp(s string) (int64, bool) {
@@ -198,7 +248,7 @@ func activityStamp(s string) (int64, bool) {
 
 // sessionReader is the transcript reader for an engine. nil means the engine's
 // usage is unknown: no tokens and no gap subtraction, never a zero.
-func sessionReader(engine string) func(string) (sessionRead, bool) {
+func sessionReader(engine string) func(string, int64, int64) (sessionRead, bool) {
 	switch engine {
 	case "claude":
 		return readClaudeSession
@@ -251,6 +301,11 @@ func piSessionIndex(roots []string) map[string]string {
 			if d.IsDir() || !strings.HasSuffix(d.Name(), ".jsonl") {
 				return nil
 			}
+			// A symlink (or any non-regular entry) names a path elsewhere; only a
+			// real transcript in the root may be indexed.
+			if !d.Type().IsRegular() {
+				return nil
+			}
 			stem := strings.TrimSuffix(d.Name(), ".jsonl")
 			i := strings.LastIndex(stem, "_")
 			if i < 0 {
@@ -301,6 +356,14 @@ func measureRuns(records any, raws []any, getenv func(string) string) {
 		if reader == nil {
 			continue
 		}
+		// Bind usage to the run's window: [t0, t0+raw). A missing raw clock is
+		// unbounded, so no timestamped line is excluded.
+		t0, _ := asFloat(rec["t0_ms"])
+		from := int64(t0)
+		to := int64(math.MaxInt64)
+		if raw, ok := asFloat(rec["wall_clock_raw_ms"]); ok {
+			to = from + int64(raw)
+		}
 		var reads []sessionRead
 		subagents := map[string]bool{}
 		subagentsUnknown := false
@@ -311,7 +374,7 @@ func measureRuns(records any, raws []any, getenv func(string) string) {
 				allRead = false
 				break
 			}
-			sr, ok := reader(path)
+			sr, ok := reader(path, from, to)
 			if !ok {
 				allRead = false
 				break
@@ -329,6 +392,7 @@ func measureRuns(records any, raws []any, getenv func(string) string) {
 
 		var input, output, cacheRead, cacheWrite int
 		var activity []int64
+		hasUsage := false
 		advisorSessions := make([]advisorUsage, 0, len(reads))
 		for _, sr := range reads {
 			input += sr.inputTokens
@@ -336,12 +400,17 @@ func measureRuns(records any, raws []any, getenv func(string) string) {
 			cacheRead += sr.cacheReadTokens
 			cacheWrite += sr.cacheWriteTokens
 			activity = append(activity, sr.activity...)
+			hasUsage = hasUsage || sr.hasUsage
 			advisorSessions = append(advisorSessions, sr.advisor)
 		}
-		rec["token_input"] = input
-		rec["token_output"] = output
-		rec["token_cache_read"] = cacheRead
-		rec["token_cache_write"] = cacheWrite
+		// An empty transcript recognized no usage: its tokens stay absent, never
+		// a zero. Only a recognized usage line lets the totals be written.
+		if hasUsage {
+			rec["token_input"] = input
+			rec["token_output"] = output
+			rec["token_cache_read"] = cacheRead
+			rec["token_cache_write"] = cacheWrite
+		}
 
 		if rec["advisor_burn"] == "unmeasured" && rec["outcome"] != "running" {
 			applyAdvisorUsage(rec, pool(advisorSessions, subagents, subagentsUnknown))

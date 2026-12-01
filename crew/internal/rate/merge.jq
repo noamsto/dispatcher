@@ -37,10 +37,17 @@
   # subtracted a dead gap from wall_clock_ms/cost_proxy. A later re-fold that
   # can no longer read the transcripts rebuilds the RAW base, so it reverts
   # wall_clock_ms/cost_proxy to that base (dead_gap_ms back to 0 via the fresh
-  # record). The token/advisor carry here still restores the measured fields
-  # layered on that base, but the gap subtraction itself is not recovered.
+  # record). The carry here restores the measured token fields, and when the
+  # stored row had subtracted a gap it restores the adjusted wall clock,
+  # dead_gap_ms and cost_proxy too, so the gap is not re-billed. It sits after
+  # $adv so the restored cost_proxy overrides the advisor's fresh computation.
   | (if (($r | has("token_input")) | not) and ($s | has("token_input"))
      then ($s | with_entries(select(.key | startswith("token_"))))
+          + (if (($s.dead_gap_ms // 0) > 0)
+             then {wall_clock_ms: $s.wall_clock_ms,
+                   dead_gap_ms: $s.dead_gap_ms,
+                   cost_proxy: $s.cost_proxy}
+             else {} end)
      else {} end) as $tok
   | ($r + $adv + $tok + $t2 + {
       merged: (if $t2.pr_state == null then null else ($t2.pr_state == "MERGED") end),

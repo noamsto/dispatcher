@@ -1,6 +1,7 @@
 package rate
 
 import (
+	"os"
 	"testing"
 )
 
@@ -96,7 +97,7 @@ func TestSweepKeepsGapWithBusActivity(t *testing.T) {
 	mid := t0 + 20*minuteMs
 	end := t0 + 40*minuteMs
 	a.dispatchSession("b", t0, "claude", "sid-1")
-	a.status("worker:b", mid, "working")
+	a.status("worker:b#s1", mid, "working")
 	a.status("worker:b", end, "done")
 	a.transcript("sid-1",
 		claudeAssistant("m1", stamp(t0), 0, 0, 0, 0),
@@ -110,6 +111,64 @@ func TestSweepKeepsGapWithBusActivity(t *testing.T) {
 	}
 	if got, want := advNum(t, row, "wall_clock_ms"), advNum(t, row, "wall_clock_raw_ms"); got != want {
 		t.Errorf("wall_clock_ms = %v, want raw %v", got, want)
+	}
+}
+
+// TestSweepKeepsGapWhenTranscriptVanishes: once a sweep measured a run's gap,
+// removing the transcript must not revert wall_clock_ms/cost_proxy to the raw
+// base and re-bill the gap.
+func TestSweepKeepsGapWhenTranscriptVanishes(t *testing.T) {
+	a := newAdvisorSweep(t)
+	t0 := int64(1000)
+	end := t0 + 46*hourMs/10 // 4.6 h
+	a.dispatchSession("b", t0, "claude", "sid-1")
+	a.status("worker:b", end, "done")
+	p := a.transcript("sid-1",
+		claudeAssistant("m1", stamp(t0), 100, 20, 30, 40),
+		claudeAssistant("m2", stamp(end-hourMs), 1, 2, 3, 4),
+	)
+	a.sweep()
+	want := a.row("b")
+	if advNum(t, want, "dead_gap_ms") == 0 {
+		t.Fatalf("setup: dead_gap_ms = 0, want the measured gap")
+	}
+	if err := os.Remove(p); err != nil {
+		t.Fatal(err)
+	}
+	before := len(a.rows())
+	a.sweep()
+	if after := len(a.rows()); after != before {
+		t.Errorf("sweep appended %d rows after the transcript vanished", after-before)
+	}
+	got := a.row("b")
+	for _, k := range []string{"wall_clock_ms", "dead_gap_ms", "cost_proxy"} {
+		if got[k] != want[k] {
+			t.Errorf("%s = %v, want %v carried from the measured sweep", k, got[k], want[k])
+		}
+	}
+	requireTokens(t, got, map[string]float64{
+		"token_input": 101, "token_output": 22, "token_cache_read": 33, "token_cache_write": 44,
+	})
+}
+
+// TestSweepTornTranscriptIsUnknown: a torn (invalid-JSON) line makes the whole
+// read unknown, so the token totals stay absent and no dead gap is invented.
+func TestSweepTornTranscriptIsUnknown(t *testing.T) {
+	a := newAdvisorSweep(t)
+	t0 := int64(1000)
+	end := t0 + 46*hourMs/10
+	a.dispatchSession("b", t0, "claude", "sid-1")
+	a.status("worker:b", end, "done")
+	a.transcript("sid-1",
+		claudeAssistant("m1", stamp(t0), 100, 20, 30, 40),
+		`{"type":"assistant","timestamp":"`+stamp(end)+`"`, // truncated
+	)
+	a.sweep()
+
+	row := a.row("b")
+	requireNoTokens(t, row)
+	if got := advNum(t, row, "dead_gap_ms"); got != 0 {
+		t.Errorf("dead_gap_ms = %v, want 0 (unknown transcript invents no gap)", got)
 	}
 }
 
