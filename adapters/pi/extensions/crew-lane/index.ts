@@ -9,7 +9,7 @@ import { execFile, execFileSync, spawn } from "node:child_process";
 import { statSync } from "node:fs";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import {
-	crewDirExists,
+	crewDirCheck,
 	dispatcherCrewId,
 	startLane,
 	type CrewDirIO,
@@ -60,6 +60,8 @@ export default function (pi: ExtensionAPI) {
 
 	pi.on("session_start", () => {
 		stop();
+		const crewDirExists = crewDirCheck(crewId, process.env, io);
+		if (crewDirExists === null) return;
 		lane = startLane({
 			crewId,
 			env: process.env,
@@ -74,14 +76,16 @@ export default function (pi: ExtensionAPI) {
 			send: (customType, content, d) => {
 				try {
 					pi.sendMessage({ customType, content, display: true }, { triggerTurn: d.trigger, deliverAs: d.deliverAs });
-				} catch {
-					// pi throws on a stale ctx after session_shutdown; the lane is already stopping
+				} catch (e) {
+					// pi throws a "stale" error on a captured ctx after session_shutdown; the lane is already
+					// stopping. Never rethrow: a throw in a stdout listener would crash pi.
+					if (!(e instanceof Error && /stale/.test(e.message))) console.error("crew-lane: sendMessage failed", e);
 				}
 			},
 			now: () => Date.now(),
 			setTimer: (fn, ms) => setTimeout(fn, ms),
 			clearTimer: (h) => clearTimeout(h as NodeJS.Timeout),
-			crewDirExists: () => crewDirExists(crewId, process.env, io),
+			crewDirExists,
 		});
 	});
 	pi.on("session_shutdown", stop);

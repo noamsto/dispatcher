@@ -2,7 +2,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
 	classify,
-	crewDirExists,
+	crewDirCheck,
+	resolveCrewDir,
 	deliveryFor,
 	dispatcherCrewId,
 	nextDelay,
@@ -179,22 +180,61 @@ test("dispatcherCrewId accepts a dispatcher env and rejects every other case", (
 	assert.equal(dispatcherCrewId({ ...base, CREW_ID: "" }), null);
 });
 
-test("crewDirExists: layout 2 only with meta.json, else layout 1 in the git checkout", () => {
-	const mk = (files: string[], dirs: string[], common: string | null) => ({
+test("resolveCrewDir: layout 2 only with meta.json, else layout 1 in the git checkout", () => {
+	const mk = (files: string[], common: string | null) => ({
 		isFile: (p: string) => files.includes(p),
-		isDir: (p: string) => dirs.includes(p),
+		isDir: () => true,
 		gitCommonDir: () => common,
 	});
 	const env = { XDG_STATE_HOME: "/s", HOME: "/h" };
 	const l2 = "/s/crew/crews/c1";
-	assert.equal(crewDirExists("c1", env, mk([`${l2}/meta.json`], [l2], null)), true);
-	// dir without meta.json is not layout 2 and no checkout means gone
-	assert.equal(crewDirExists("c1", env, mk([], [l2], null)), false);
-	assert.equal(crewDirExists("c1", env, mk([], ["/g/crew/crews/c1"], "/g")), true);
-	assert.equal(crewDirExists("c1", env, mk([], [], "/g")), false);
+	assert.equal(resolveCrewDir("c1", env, mk([`${l2}/meta.json`], null)), l2);
+	// no meta.json and no checkout is unresolvable
+	assert.equal(resolveCrewDir("c1", env, mk([], null)), null);
+	assert.equal(resolveCrewDir("c1", env, mk([], "/g")), "/g/crew/crews/c1");
 	// a relative XDG_STATE_HOME falls back to ~/.local/state
 	const home = "/h/.local/state/crew/crews/c1";
-	assert.equal(crewDirExists("c1", { XDG_STATE_HOME: "rel", HOME: "/h" }, mk([`${home}/meta.json`], [home], null)), true);
+	assert.equal(resolveCrewDir("c1", { XDG_STATE_HOME: "rel", HOME: "/h" }, mk([`${home}/meta.json`], null)), home);
+});
+
+test("crewDirCheck resolves once: a later git failure does not read as a gone dir", () => {
+	let common: string | null = "/g";
+	let resolves = 0;
+	const dirs = new Set(["/g/crew/crews/c1"]);
+	const io = {
+		isFile: () => false,
+		isDir: (p: string) => dirs.has(p),
+		gitCommonDir: () => {
+			resolves++;
+			return common;
+		},
+	};
+	const check = crewDirCheck("c1", {}, io);
+	assert.ok(check);
+	common = null;
+	assert.equal(check(), true);
+	assert.equal(resolves, 1);
+	dirs.clear();
+	assert.equal(check(), false);
+	assert.equal(crewDirCheck("c1", {}, io), null);
+});
+
+test("a transient resolver failure after start does not stop the polling lane", async () => {
+	let common: string | null = "/g";
+	const io = {
+		isFile: () => false,
+		isDir: (p: string) => p === "/g/crew/crews/c1",
+		gitCommonDir: () => common,
+	};
+	const check = crewDirCheck("c1", {}, io);
+	assert.ok(check);
+	common = null;
+	const h = harness({ exec: () => DEAD, dirExists: check });
+	await h.start();
+	const c = h.crew()[0];
+	await h.advance(30_000);
+	assert.ok(!c.killed);
+	assert.equal(h.timers.length, 1);
 });
 
 test("a batch line is sent as crew-lane with trigger and followUp; a split chunk is joined", async () => {
@@ -591,18 +631,24 @@ test("stderr is capped to its tail", async () => {
 	assert.ok(msg.length < 4096 + 200);
 });
 
-test("an oversized stdout line is dropped and the next line still delivers", async () => {
+const OVERSIZED_NOTICE = "[crew-lane: bus data, not the owner]\ncrew-lane dropped an oversized line; read the bus by hand (crew inbox / crew log)";
+
+test("an oversized stdout line is dropped with one notice and the next line still delivers", async () => {
 	const h = harness({ exec: () => DEAD });
 	await h.start();
 	const c = h.crew()[0];
 	const chunk = "y".repeat(256 * 1024);
 	for (let i = 0; i < 6; i++) c.out(chunk);
 	c.out('tail\n{"stream":"reap"}\n');
-	assert.equal(h.sent.length, 1);
-	assert.match(h.sent[0].content, /"reap"/);
-	c.out('{"stream":"z"}'.padEnd(1024 * 1024 + 10, " ") + '\n{"stream":"error"}\n');
 	assert.equal(h.sent.length, 2);
-	assert.match(h.sent[1].content, /"error"/);
+	assert.equal(h.sent[0].customType, "crew-lane");
+	assert.equal(h.sent[0].content, OVERSIZED_NOTICE);
+	assert.deepEqual(h.sent[0].delivery, { trigger: true, deliverAs: "followUp" });
+	assert.match(h.sent[1].content, /"reap"/);
+	c.out('{"stream":"z"}'.padEnd(1024 * 1024 + 10, " ") + '\n{"stream":"error"}\n');
+	assert.equal(h.sent.length, 4);
+	assert.equal(h.sent[2].content, OVERSIZED_NOTICE);
+	assert.match(h.sent[3].content, /"error"/);
 });
 
 test("stop kills every child and no timer restarts them", async () => {

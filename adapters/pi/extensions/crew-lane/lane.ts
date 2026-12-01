@@ -108,20 +108,30 @@ export interface CrewDirIO {
 
 // Mirrors dispatcher_crew_dir: layout 2 only while meta.json exists, else the
 // layout-1 dir in the git checkout.
-export function crewDirExists(
+export function resolveCrewDir(
 	id: string,
 	env: Record<string, string | undefined>,
 	io: CrewDirIO,
-): boolean {
+): string | null {
 	const xdg = env.XDG_STATE_HOME ?? "";
 	const state = xdg.startsWith("/") ? `${xdg}/crew` : `${env.HOME ?? ""}/.local/state/crew`;
-	if (io.isFile(`${state}/crews/${id}/meta.json`)) return io.isDir(`${state}/crews/${id}`);
+	if (io.isFile(`${state}/crews/${id}/meta.json`)) return `${state}/crews/${id}`;
 	const common = io.gitCommonDir();
-	return common !== null && io.isDir(`${common}/crew/crews/${id}`);
+	return common === null ? null : `${common}/crew/crews/${id}`;
+}
+
+// Resolves once: a later transient git failure must not read as "dir gone".
+export function crewDirCheck(
+	id: string,
+	env: Record<string, string | undefined>,
+	io: CrewDirIO,
+): (() => boolean) | null {
+	const dir = resolveCrewDir(id, env, io);
+	return dir === null ? null : () => io.isDir(dir);
 }
 
 // An oversized line is dropped whole, up to its terminating newline.
-function lineSplitter(onLine: (line: string) => void): { push(chunk: string): void; flush(): void } {
+function lineSplitter(onLine: (line: string) => void, onDrop: () => void): { push(chunk: string): void; flush(): void } {
 	let buf = "";
 	let skipping = false;
 	return {
@@ -137,11 +147,14 @@ function lineSplitter(onLine: (line: string) => void): { push(chunk: string): vo
 			while ((i = buf.indexOf("\n")) >= 0) {
 				const line = buf.slice(0, i);
 				buf = buf.slice(i + 1);
-				if (line.trim() && line.length <= MAX_LINE) onLine(line);
+				if (!line.trim()) continue;
+				if (line.length <= MAX_LINE) onLine(line);
+				else onDrop();
 			}
 			if (buf.length > MAX_LINE) {
 				buf = "";
 				skipping = true;
+				onDrop();
 			}
 		},
 		flush() {
@@ -205,11 +218,13 @@ export function startLane(deps: LaneDeps): Lane {
 		return false;
 	};
 
-	const run = (cmd: string, args: string[], onLine: (line: string) => void): { child: LaneChild; stderr: () => string; exited: Promise<number | null> } => {
+	const run = (cmd: string, args: string[], customType: string, onLine: (line: string) => void): { child: LaneChild; stderr: () => string; exited: Promise<number | null> } => {
 		const child = deps.spawn(cmd, args);
 		children.add(child);
 		let err = "";
-		const out = lineSplitter(onLine);
+		const out = lineSplitter(onLine, () =>
+			emit(customType, "crew-lane dropped an oversized line; read the bus by hand (crew inbox / crew log)", { trigger: true, deliverAs: "followUp" }),
+		);
 		child.onStdout((c) => out.push(c));
 		child.onStderr((c) => {
 			err = (err + c).slice(-MAX_STDERR);
@@ -263,7 +278,7 @@ export function startLane(deps: LaneDeps): Lane {
 		if (stopped) return;
 		if (res && stateOf(res.stdout) === "dead") {
 			const started = deps.now();
-			const { exited } = run("crew", ["stream", "--crew", deps.crewId], (l) => deliver(CREW_CUSTOM_TYPE, l));
+			const { exited } = run("crew", ["stream", "--crew", deps.crewId], CREW_CUSTOM_TYPE, (l) => deliver(CREW_CUSTOM_TYPE, l));
 			await exited;
 			if (stopped) return;
 			crewDelay = nextDelay(crewDelay, deps.now() - started, b);
@@ -302,7 +317,7 @@ export function startLane(deps: LaneDeps): Lane {
 			forceNext = false;
 			const args = ["fleet", "stream", "--overseer", "--follow", ...(force ? ["--force"] : [])];
 			let last = "";
-			const { stderr, exited } = run("crew", args, (l) => {
+			const { stderr, exited } = run("crew", args, FLEET_CUSTOM_TYPE, (l) => {
 				last = l;
 				deliver(FLEET_CUSTOM_TYPE, l);
 			});

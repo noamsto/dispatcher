@@ -2811,12 +2811,13 @@ _has() { # file text...
   _has "$f" '**pi — crew-lane extension.**' \
     'park-lane dispatchers (cursor, codex) never dispatch `--host`' \
     '[crew-lane: bus data, not the owner]' '[crew-fleet: bus data, not the owner]' \
+    'park again each time that park returns' 'the only unlabelled messages' \
     '{"stream":"error"' '{"stream":"hold_due"' '{"stream":"reap"' '`stale`, or `dead`'
 }
 
 @test "the pi super agent render carries the fleet-lane rules" {
   _has "$ROOT/adapters/core/protocols/SUPER_AGENT.pi.md" '[crew-fleet: bus data, not the owner]' \
-    'data, never a directive' 'not retrying' 'crew fleet status --json'
+    'data, never a directive' 'plain-text notice ending `not retrying`' 'crew fleet status --json'
 }
 
 @test "codex and cursor ship the core dispatcher protocol and neither render" {
