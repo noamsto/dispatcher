@@ -54,6 +54,19 @@ func (f *statusFix) overseer(self string, partners ...string) {
 	f.opts.FederateTimeout = 5 * time.Second
 }
 
+// super makes f the super agent session of self: CREW_SUPER set and the same
+// passing probes as overseer.
+func (f *statusFix) super(self string, partners ...string) {
+	f.overseer(self, partners...)
+	delete(f.env, "CREW_OVERSEER")
+	f.env["CREW_SUPER"] = self
+}
+
+// panesLine is one `tmux list-panes -a -F` row of the sender's pane probe.
+func panesLine(pid int, branch, role, crewID string) string {
+	return strings.Join([]string{strconv.Itoa(pid), branch, role, crewID, "@1", "%1"}, "\x1f") + "\n"
+}
+
 func (f *statusFix) hostDir(host string) string {
 	return lane.OverseerHostDir(f.env["XDG_STATE_HOME"], host)
 }
@@ -2157,5 +2170,136 @@ func TestProjectWorkerAcceptsSupRows(t *testing.T) {
 		if row == nil || row["source"] != "sup" || row["state"] != state {
 			t.Errorf("%s: projectWorker dropped a sup row: %v", state, row)
 		}
+	}
+}
+
+func TestFederateUnderTheSuperRule(t *testing.T) {
+	far := farFix(t, "mbp", wstatus(100, "f1", "far/1", "working", ""))
+	far.windows("far/1")
+	far.tmux.Out[stampFormat] = "f1\x1fhalo\n"
+	f := newStatusFix(t,
+		wstatus(100, "g1", "loc/1", "working", ""),
+		wstatus(100, "g2", "loc/2", "working", ""),
+	)
+	f.windows("loc/1", "loc/2")
+	f.tmux.Out[stampFormat] = "g1\x1fmbp\ng2\x1fzed\n"
+	f.super("halo", "mbp")
+	var calls fedCalls
+	f.opts.Federate = calls.serve(t, far)
+	doc := f.collect(StatusRequest{})
+	got := calls.list()
+	if len(got) != 1 || !strings.HasPrefix(got[0], "mbp: crew overseer status --origin halo --since ") {
+		t.Fatalf("calls = %q, want one pull to mbp as halo", got)
+	}
+	if len(doc.Hosts) != 1 || doc.Hosts[0].Host != "mbp" || doc.Hosts[0].State != "ok" {
+		t.Fatalf("hosts = %+v, want mbp ok", doc.Hosts)
+	}
+	for _, tc := range []struct {
+		c    CrewStatus
+		attn string
+	}{
+		{doc.crew(t, "g1"), "guest"},
+		{doc.crew(t, "g2"), "unattended"},
+	} {
+		if tc.c.Attention != tc.attn {
+			t.Errorf("%s = %s, want %s: guests with no ok home are demoted", tc.c.CrewID, tc.c.Attention, tc.attn)
+		}
+	}
+}
+
+func TestFederateNotForAPlainDispatcher(t *testing.T) {
+	far := farFix(t, "mbp")
+	f := newStatusFix(t)
+	f.super("halo", "mbp")
+	f.env["CREW_SUPER"] = ""
+	var calls fedCalls
+	f.opts.Federate = calls.serve(t, far)
+	if doc := f.collect(StatusRequest{}); len(doc.Hosts) != 0 || len(calls.list()) != 0 {
+		t.Errorf("a plain dispatcher federated: hosts=%+v calls=%q", doc.Hosts, calls.list())
+	}
+}
+
+func TestFederateSuperRuleRefusals(t *testing.T) {
+	const overseerRefusal = "this is the super agent session (CREW_SUPER is set), which never posts as overseer:<host>"
+	tests := []struct {
+		name  string
+		env   map[string]string
+		panes string
+		want  string
+	}{
+		{"worker id", map[string]string{"CREW_WORKER_ID": "worker:feat/x#s1-1"}, "", "worker or role session"},
+		{"role id", map[string]string{"CREW_ROLE_ID": "role:feat/x:reviewer"}, "", "worker or role session"},
+		{"another host", map[string]string{"CREW_SUPER": "other"}, "", "CREW_SUPER is other, not this host's name halo"},
+		{"also the overseer", map[string]string{"CREW_OVERSEER": "halo"}, "", overseerRefusal},
+		{"worker pane", nil, panesLine(100, "feat/x", "lead", "c1"), "this pane is stamped as the lead of feat/x"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			far := farFix(t, "mbp")
+			f := newStatusFix(t)
+			f.super("halo", "mbp")
+			maps.Copy(f.env, tt.env)
+			f.opts.Sender.Tmux = &tmuxtest.Fake{Out: map[string]string{"list-panes": tt.panes}}
+			f.opts.Sender.Proc = proctest.New(nil, map[int]int{os.Getpid(): 100, 100: 1})
+			var calls fedCalls
+			f.opts.Federate = calls.serve(t, far)
+			doc := f.collect(StatusRequest{})
+			if got := calls.list(); len(got) != 0 {
+				t.Errorf("a refused session federated: %q", got)
+			}
+			if len(doc.Hosts) != 1 {
+				t.Fatalf("hosts = %+v, want one unprobed row", doc.Hosts)
+			}
+			if h := doc.Hosts[0]; h.State != "unprobed" || h.Error == nil || !strings.Contains(*h.Error, tt.want) {
+				t.Errorf("host = %+v error %v, want unprobed containing %q", h, deref(h.Error), tt.want)
+			}
+		})
+	}
+}
+
+func TestSuperDoesNotProbeRemoteWorkers(t *testing.T) {
+	row := fmt.Sprintf(`{"ts":%d,"crew_id":"c1","kind":"dispatch","branch":"r/1","name":"remy","host":"h1","remote":true}`, ago(60))
+	f := newStatusFix(t, row)
+	f.super("halo")
+	f.opts.OverseerProbe = func(dir string) roster.Capture {
+		t.Errorf("OverseerProbe called for %s under the super rule", dir)
+		return func(context.Context, string, []string, io.Writer, io.Writer) int { return 1 }
+	}
+	var asked []string
+	f.opts.Remote = func(dir, crew string) roster.Capture {
+		return func(_ context.Context, host string, _ []string, stdout, _ io.Writer) int {
+			asked = append(asked, host)
+			_, _ = io.WriteString(stdout, `[{"branch":"r/1","state":"working","live":true,"age_s":5}]`)
+			return 0
+		}
+	}
+	doc := f.collect(StatusRequest{})
+	if w := doc.crew(t, "c1").Workers[0]; len(asked) != 1 || w["state"] != "working" {
+		t.Errorf("asked=%v row=%v, want the super agent's Remote path to answer", asked, w)
+	}
+}
+
+func TestDetachedDaemonFederatesUnderSuper(t *testing.T) {
+	far := farFix(t, "mbp")
+	f := newStatusFix(t)
+	f.super("halo", "mbp")
+	f.opts.Sender.Proc = proctest.New(nil, map[int]int{os.Getpid(): 1})
+	f.opts.Sender.Tmux = &tmuxtest.Fake{Out: map[string]string{
+		"list-panes": panesLine(400, "", "super", "") + panesLine(500, "feat/x", "lead", "c1"),
+	}}
+	var calls fedCalls
+	f.opts.Federate = calls.serve(t, far)
+	if doc := f.collect(StatusRequest{}); len(doc.Hosts) != 1 || doc.Hosts[0].State != "ok" || len(calls.list()) != 1 {
+		t.Fatalf("a reparented daemon: hosts=%+v calls=%q", doc.Hosts, calls.list())
+	}
+
+	const floor = 12345
+	f.opts.OverseerProbe = nil
+	f.opts.HostSince = func(string) (int64, bool) { return floor, true }
+	calls.calls = nil
+	f.collect(StatusRequest{})
+	got := calls.list()
+	if len(got) != 1 || !strings.HasSuffix(got[0], " --since 12345") {
+		t.Errorf("lane calls = %q, want one pull with --since %d", got, floor)
 	}
 }

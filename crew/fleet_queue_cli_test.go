@@ -23,6 +23,8 @@ func fleetQueueEnv(t *testing.T) env {
 	t.Setenv("DISPATCH_CONFIG_BIN", stub)
 	t.Setenv("CREW_WORKER_ID", "")
 	t.Setenv("CREW_ROLE_ID", "")
+	t.Setenv("CREW_SUPER", "")
+	t.Setenv("CREW_OVERSEER", "")
 	return e
 }
 

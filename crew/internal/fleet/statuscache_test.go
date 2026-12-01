@@ -298,6 +298,7 @@ func TestCachedStatusKeysDifferByScanEnv(t *testing.T) {
 		{"locked settings", map[string]string{"DISPATCH_LOCKED_SETTINGS": "/srv/locked.json"}, false},
 		{"config dir", map[string]string{"XDG_CONFIG_HOME": "/srv/config"}, false},
 		{"overseer host", map[string]string{"CREW_OVERSEER": "other"}, false},
+		{"super", map[string]string{"CREW_SUPER": "1"}, false},
 		{"worker session", map[string]string{"CREW_WORKER_ID": "w"}, false},
 		{"clock", map[string]string{"CREW_CLOCK": "/srv/clock"}, false},
 	} {
@@ -325,5 +326,13 @@ func TestScanVariantKeysOverseerByValue(t *testing.T) {
 	b := ScanVariant([]string{"HOME=/h", "CREW_OVERSEER=b"})
 	if a == b {
 		t.Error("CREW_OVERSEER value is not part of the variant")
+	}
+}
+
+func TestScanVariantKeysSuperByValue(t *testing.T) {
+	a := ScanVariant([]string{"HOME=/h", "CREW_SUPER=a"})
+	b := ScanVariant([]string{"HOME=/h", "CREW_SUPER=b"})
+	if a == b {
+		t.Error("CREW_SUPER value is not part of the variant")
 	}
 }

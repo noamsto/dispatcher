@@ -61,9 +61,9 @@ func readPriorities(path string) map[string]int64 {
 
 // Prio sets a registered repo's priority, which the fleet queue ranks before
 // anything else, on the human's word. It is refused under the dispatcher
-// tripwire unless the caller is the overseer session, so a worker following an
-// injected instruction cannot put its repo first, and every change appends one
-// audit line.
+// tripwire unless the caller is the overseer or super agent session, so a
+// worker following an injected instruction cannot put its repo first, and every
+// change appends one audit line.
 func Prio(ctx context.Context, req PrioRequest, stdout, stderr io.Writer, o QueueOptions) int {
 	if reason := prioSender(ctx, o); reason != "" {
 		say(stderr, "crew: fleet prio: refused — %s\n", reason)
@@ -122,10 +122,15 @@ func Prio(ctx context.Context, req PrioRequest, stdout, stderr io.Writer, o Queu
 }
 
 // prioSender is why the caller may not set a priority, "" when it may: the
-// dispatcher, or the overseer session, which posts only as overseer:<host>. A
-// session marked as the overseer is told why the overseer check refused it,
-// not the dispatcher check's reason, which says it may not post here at all.
+// dispatcher, the overseer session, which posts only as overseer:<host>, or the
+// super agent session. A session marked as the overseer is told why the
+// overseer check refused it, not the dispatcher check's reason, which says it
+// may not post here at all; a session marked CREW_SUPER is judged by the super
+// rule alone.
 func prioSender(ctx context.Context, o QueueOptions) string {
+	if o.Sender.Getenv != nil && o.Sender.Getenv("CREW_SUPER") != "" {
+		return sender.Super(ctx, o.Sender)
+	}
 	reason := sender.Check(ctx, "dispatcher:fleet", "", o.Sender)
 	if reason == "" {
 		return ""

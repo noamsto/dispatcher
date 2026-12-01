@@ -375,7 +375,7 @@ func spawnDaemon(self string) func(args []string, stderrPath string) error {
 		}
 		defer func() { _ = errf.Close() }()
 		// The environment is inherited unchanged: the daemon's sender gate reads
-		// CREW_OVERSEER and its lane root XDG_STATE_HOME.
+		// CREW_OVERSEER or CREW_SUPER and its lane root XDG_STATE_HOME.
 		cmd := exec.Command(self, args...)
 		cmd.Stdin, cmd.Stdout, cmd.Stderr = null, null, errf
 		cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}

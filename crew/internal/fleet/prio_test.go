@@ -99,6 +99,61 @@ func TestPrioAcceptsTheOverseer(t *testing.T) {
 	}
 }
 
+// The super agent session sets a repo's priority too, only as itself and from
+// outside a worker, role or lead-stamped context.
+func TestPrioAcceptsTheSuperAgent(t *testing.T) {
+	selfOK := func() (string, error) { return "h1", nil }
+	superPane := func(f *queueFix) {
+		f.procs.Procs[os.Getpid()] = proctest.Proc{Parent: 200}
+		f.procs.Procs[200] = proctest.Proc{Parent: 1}
+		f.stamps = strings.Join([]string{"200", "", "super", "c1", "@1", "%1"}, "\x1f") + "\n"
+	}
+	leadPane := func(f *queueFix) {
+		f.procs.Procs[os.Getpid()] = proctest.Proc{Parent: 200}
+		f.procs.Procs[200] = proctest.Proc{Parent: 1}
+		f.stamps = strings.Join([]string{"200", "feat/x", "", "c1", "@1", "%1"}, "\x1f") + "\n"
+	}
+	for name, tc := range map[string]struct {
+		env   map[string]string
+		setup func(*queueFix)
+		want  int
+		why   string
+	}{
+		"the super agent session":               {map[string]string{"CREW_SUPER": "h1"}, nil, 0, ""},
+		"the super agent in a super pane":       {map[string]string{"CREW_SUPER": "h1"}, superPane, 0, ""},
+		"a worker marked as the super":          {map[string]string{"CREW_SUPER": "h1", "CREW_WORKER_ID": "worker:feat/x#s1"}, nil, 1, "worker or role session"},
+		"a role marked as the super":            {map[string]string{"CREW_SUPER": "h1", "CREW_ROLE_ID": "role:feat/x:reviewer"}, nil, 1, "worker or role session"},
+		"a super for another host":              {map[string]string{"CREW_SUPER": "h2"}, nil, 1, "not this host's name h1"},
+		"marked both overseer and super":        {map[string]string{"CREW_SUPER": "h1", "CREW_OVERSEER": "h1"}, nil, 1, "never both"},
+		"a super in a worker lead-stamped pane": {map[string]string{"CREW_SUPER": "h1"}, leadPane, 1, "stamped as the lead"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newQueueFix(t, "alpha")
+			f.procs.Procs[os.Getpid()] = proctest.Proc{Parent: 1}
+			maps.Copy(f.env, tc.env)
+			f.opts.Sender.Self = selfOK
+			if tc.setup != nil {
+				tc.setup(f)
+			}
+			code, out, errb := f.prio("acme/alpha", "5")
+			if code != tc.want {
+				t.Fatalf("exit %d, stdout %q, stderr %q, want %d", code, out, errb, tc.want)
+			}
+			if tc.want == 0 {
+				file, _ := f.priorityPaths()
+				if _, err := os.Stat(file); err != nil {
+					t.Errorf("priority file not written: %v", err)
+				}
+				return
+			}
+			if !strings.HasPrefix(errb, "crew: fleet prio: refused — ") || strings.Count(errb, "\n") != 1 || !strings.Contains(errb, tc.why) {
+				t.Errorf("stderr %q, want a refusal naming %q", errb, tc.why)
+			}
+			f.noPriorityFile()
+		})
+	}
+}
+
 func TestPrioWritesAndAudits(t *testing.T) {
 	f := newQueueFix(t, "alpha", "beta")
 	defer func(tty func() string) { stdinTTY = tty }(stdinTTY)

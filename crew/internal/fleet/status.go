@@ -73,7 +73,8 @@ type StatusOptions struct {
 	// Settings resolves the fleet queue's settings, its budget the machine
 	// document's too. nil: the defaults, with Budget's budget when it is set.
 	Settings func(ctx context.Context) (QueueSettings, error)
-	// Sender gates federation: sender.Check("overseer:<self>") must pass.
+	// Sender gates federation: sender.Check("overseer:<self>") must pass for
+	// an overseer, sender.Super for the super agent session.
 	Sender sender.Probes
 	// Federate fetches a partner host's status; nil leaves Hosts empty.
 	Federate roster.Capture
@@ -263,7 +264,9 @@ func Status(ctx context.Context, req StatusRequest, stdout, stderr io.Writer, o 
 //
 // In overseer mode, with a passing sender check for overseer:<host>, it also
 // pulls every partner host through Federate, concurrently with the local
-// pass, and asks --host workers through OverseerProbe.
+// pass, and asks --host workers through OverseerProbe. The super agent session
+// (CREW_SUPER, passing sender.Super) pulls the partners the same way but never
+// probes --host workers.
 func CollectStatus(ctx context.Context, req StatusRequest, stderr io.Writer, o StatusOptions) StatusDoc {
 	doc, _ := collectStatus(ctx, req, stderr, o)
 	return doc
@@ -315,6 +318,7 @@ func collectStatus(ctx context.Context, req StatusRequest, stderr io.Writer, o S
 		host = h
 	}
 	overseer := o.Getenv("CREW_OVERSEER") != ""
+	super := !overseer && o.Getenv("CREW_SUPER") != ""
 	stateDir := stateHome(o.Getenv)
 	stateRoot := bus.StateRoot(o.Getenv)
 
@@ -328,12 +332,17 @@ func collectStatus(ctx context.Context, req StatusRequest, stderr io.Writer, o S
 	}
 	var fed *federation
 	var probe *probeMemo
-	if overseer && o.Served == nil && (o.Federate != nil || o.OverseerProbe != nil) {
-		gate := sender.Check(ctx, "overseer:"+host, "", o.Sender)
+	if (overseer || super) && o.Served == nil && (o.Federate != nil || o.OverseerProbe != nil) {
+		var gate string
+		if overseer {
+			gate = sender.Check(ctx, "overseer:"+host, "", o.Sender)
+		} else {
+			gate = sender.Super(ctx, o.Sender)
+		}
 		if o.Federate != nil {
 			fed = federate(ctx, stderr, o, host, gate, stateDir, nowMS)
 		}
-		if o.OverseerProbe != nil && gate == "" {
+		if overseer && o.OverseerProbe != nil && gate == "" {
 			probe = &probeMemo{timeout: o.federateTimeout(), failed: map[string]string{}}
 		}
 	}
