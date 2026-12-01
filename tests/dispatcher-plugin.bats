@@ -411,6 +411,10 @@ TRANSCRIPT_FIXTURE="$BATS_TEST_DIRNAME/fixtures/claude-transcript.jsonl"
   [ -z "$output" ]
   DISPATCHER_HANDOFF_WARN_TOKENS=400000 run submit s1 "$TRANSCRIPT_FIXTURE"
   [[ $output == *"dispatcher --fresh --note"* ]]
+  local side=$BATS_TEST_TMPDIR/side.jsonl
+  { cat "$TRANSCRIPT_FIXTURE"; sed -n 2p "$TRANSCRIPT_FIXTURE"; } >"$side"
+  DISPATCHER_HANDOFF_WARN_TOKENS=400001 run submit s1 "$side"
+  [ "$status" -eq 0 ] && [ -z "$output" ]
 }
 
 @test "prompt-submit handoff: stdin is read without timeout(1) or gtimeout" {

@@ -123,6 +123,8 @@ handoff_warn() {
 
 prompt_submit() {
   local state input warn
+  # Bounded builtin read: byte-at-a-time on pipes, so a huge pasted prompt can eat the 1 s;
+  # accepted, the hook then stays silent rather than blocking.
   IFS= read -r -d '' -t 1 input || true
   warn=$(handoff_warn "$input")
   state=$(_bounded 1 crew stream --status --crew "$id" 2>/dev/null | jq -r '.state // empty' 2>/dev/null)
