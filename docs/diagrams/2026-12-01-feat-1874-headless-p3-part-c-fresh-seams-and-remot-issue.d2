@@ -1,0 +1,26 @@
+direction: right
+title: "Headless P3 part C: what is missing today" {near: top-center; shape: text; style.font-size: 20}
+
+dispatch: "dispatch.sh" {
+  ref_host: "--headless --host\nrefused :4144"
+  ref_fs: "--headless + fresh seams\nrefused :5011"
+}
+sup: "crew sup run (server.go)" {
+  watch: "watch(): unplanned child exit\n→ teardown, exited"
+  locks: "sup.lock + session.lock"
+}
+ll: "lead-launcher.sh" {
+  inner: "--fresh identity check :83-92\naccepts only lead-launcher bash"
+  outer: "outer loop :180-238\n(pane lane only)"
+}
+remote: "remote-run (remote.go RepoArgv)" {
+  allow: "crew sup status only;\ntakeover refused"
+}
+tko: "RunTakeover (takeover.go)" {
+  tmux: "TMUX unset → refuse :207"
+  hold: "unconfirmed hand-back →\n'TUI could not take session.lock'\n+ 'run crew sup resume'"
+}
+dispatch.ref_fs -> sup: "never launched armed" {style.stroke-dash: 4}
+ll.inner -> sup: "would refuse crew-go launcher" {style.stroke: "#c0392b"}
+sup.watch -> ll.outer: "no outer loop under sup" {style.stroke-dash: 4}
+remote.allow -> tko: "cannot reach remote takeover" {style.stroke: "#c0392b"}

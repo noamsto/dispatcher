@@ -272,12 +272,13 @@ func TestRunVerbServerRefusalExitsOne(t *testing.T) {
 
 func TestRunVerbUsage(t *testing.T) {
 	for name, req := range map[string]VerbRequest{
-		"unknown verb":   {Verb: "bogus", Worker: clientWorker},
-		"no worker":      {Verb: "status", Worker: ""},
-		"send no text":   {Verb: "send", Worker: clientWorker},
-		"show no req":    {Verb: "show", Worker: clientWorker},
-		"respond no req": {Verb: "respond", Worker: clientWorker, Verdict: "deny"},
-		"bad verdict":    {Verb: "respond", Worker: clientWorker, Req: "r1", Verdict: "maybe"},
+		"unknown verb":      {Verb: "bogus", Worker: clientWorker},
+		"no worker":         {Verb: "status", Worker: ""},
+		"send no text":      {Verb: "send", Worker: clientWorker},
+		"show no req":       {Verb: "show", Worker: clientWorker},
+		"respond no req":    {Verb: "respond", Worker: clientWorker, Verdict: "deny"},
+		"bad verdict":       {Verb: "respond", Worker: clientWorker, Req: "r1", Verdict: "maybe"},
+		"unconfirmed alone": {Verb: "pause", Worker: clientWorker, Unconfirmed: true},
 	} {
 		var se bytes.Buffer
 		if code := RunVerb(context.Background(), req, io.Discard, &se, VerbOptions{}); code != 64 {

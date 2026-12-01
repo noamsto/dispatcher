@@ -16,6 +16,7 @@ type Request struct {
 	Confirmed     bool              `json:"confirmed,omitempty"`
 	Takeover      bool              `json:"takeover,omitempty"`
 	AfterTakeover string            `json:"after_takeover,omitempty"`
+	Unconfirmed   bool              `json:"unconfirmed,omitempty"`
 	Window        string            `json:"window,omitempty"`
 	Drain         bool              `json:"drain,omitempty"`
 	GraceMS       int               `json:"grace_ms,omitempty"`
@@ -42,6 +43,9 @@ type Reply struct {
 	Show           *Show     `json:"show,omitempty"`
 	Applied        string    `json:"applied,omitempty"`
 	Token          string    `json:"token,omitempty"`
+	Unconfirmed    bool      `json:"unconfirmed,omitempty"`
+	Tmux           string    `json:"tmux,omitempty"`
+	Pane           string    `json:"pane,omitempty"`
 }
 
 // Pending is one open escalation in a status reply.

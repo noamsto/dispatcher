@@ -48,6 +48,9 @@ type RunRequest struct {
 	Policy     string // "", "deny-all" or "tool"; "" is deny-all
 	Branch     string
 	RORoots    []string
+
+	// The fresh-seam group arms the lead-launcher's outer loop; all or none.
+	LeadLauncher, CrewDir, Note, ExecutePromptFile, ReviewPromptFile string
 }
 
 // Build holds the paths and hash the crew-go build pins.
@@ -131,6 +134,11 @@ func RunRun(ctx context.Context, req RunRequest, stdout, stderr io.Writer, o Run
 		say(stderr, "crew: sup run: %s\n", msg)
 		return exitUsage
 	}
+	seams, err := seamsFrom(req)
+	if err != nil {
+		say(stderr, "crew: sup run: %v\n", err)
+		return exitUsage
+	}
 	opts := event.Options{Argv: req.Argv, Work: req.Work, SessionID: req.Session, Resume: req.Resume}
 	if _, err := args(opts); err != nil {
 		say(stderr, "crew: sup run: %v\n", err)
@@ -179,9 +187,12 @@ func RunRun(ctx context.Context, req RunRequest, stdout, stderr io.Writer, o Run
 	}
 	cfg := Config{
 		Crew: crew, Worker: req.Worker, Engine: req.Engine, Opts: opts, PromptFile: req.PromptFile,
-		Policy: pol, Poster: busPoster{log: crew.Log, crew: crew.ID, worker: req.Worker},
+		Policy: pol, Poster: busPoster{
+			log: crew.Log, crew: crew.ID, worker: req.Worker, branch: workerBranch(req.Worker), engine: req.Engine,
+		},
 		Factory: factory, Peers: o.Peers, Proc: o.Proc, Gate: gate,
-		Pane: o.Getenv("TMUX_PANE"), Tmux: o.Tmux,
+		Pane: o.Getenv("TMUX_PANE"), Tmux: o.Tmux, Seams: seams,
+		TmuxSocket: tmuxSocketOf(o.Getenv("TMUX")),
 	}
 	defer startPaneKeys(ctx, req, stderr, o)()
 	if err := cfg.Serve(ctx); err != nil {
@@ -209,6 +220,45 @@ func policyUsage(req RunRequest) string {
 		return fmt.Sprintf("--policy must be deny-all or tool (got %q)", req.Policy)
 	}
 	return ""
+}
+
+// seamsFrom reads the fresh-seam flag group: nil when none is set, an error
+// when it is partial, a path is relative or a prompt file is unreadable.
+func seamsFrom(req RunRequest) (*Seams, error) {
+	flags := []struct{ name, v string }{
+		{"--lead-launcher", req.LeadLauncher}, {"--crew-dir", req.CrewDir}, {"--note", req.Note},
+		{"--execute-prompt-file", req.ExecutePromptFile}, {"--review-prompt-file", req.ReviewPromptFile},
+	}
+	var missing []string
+	for _, f := range flags {
+		if f.v == "" {
+			missing = append(missing, f.name)
+		}
+	}
+	if len(missing) == len(flags) {
+		return nil, nil
+	}
+	if len(missing) > 0 {
+		return nil, fmt.Errorf("the fresh-seam flags are all or none; missing %s", strings.Join(missing, ", "))
+	}
+	for _, f := range flags[:3] {
+		if !filepath.IsAbs(f.v) {
+			return nil, fmt.Errorf("%s %q is not absolute", f.name, f.v)
+		}
+	}
+	execText, err := os.ReadFile(req.ExecutePromptFile)
+	if err != nil {
+		return nil, fmt.Errorf("--execute-prompt-file: %w", err)
+	}
+	reviewText, err := os.ReadFile(req.ReviewPromptFile)
+	if err != nil {
+		return nil, fmt.Errorf("--review-prompt-file: %w", err)
+	}
+	return &Seams{
+		Launcher: req.LeadLauncher, CrewDir: req.CrewDir, Note: req.Note,
+		ExecutePrompt: req.ExecutePromptFile, ReviewPrompt: req.ReviewPromptFile,
+		ExecuteText: string(execText), ReviewText: string(reviewText),
+	}, nil
 }
 
 // workerBranch is the branch a worker or role id names, "" for neither.
@@ -313,7 +363,7 @@ func readableFile(path string) error {
 
 // busPoster appends a lead's status rows: dispatch-notify's exited row and
 // the supervisor's own rows in `crew status`'s body shape.
-type busPoster struct{ log, crew, worker string }
+type busPoster struct{ log, crew, worker, branch, engine string }
 
 func (p busPoster) Exited(ctx context.Context) error {
 	if state, _ := p.NewestOwn(ctx); slices.Contains([]string{"done", "failed", "exited", "migrated"}, state) {
@@ -336,6 +386,24 @@ func (p busPoster) Status(_ context.Context, state, detail string, restamp bool)
 
 func (p busPoster) Msg(_ context.Context, text string) error {
 	return p.append(bus.KindMsg, text)
+}
+
+// Relaunch appends the flat relaunch row lead-launcher.sh's outer loop appends.
+func (p busPoster) Relaunch(_ context.Context, stage, sid string) error {
+	row, err := json.Marshal(struct {
+		TS            int64  `json:"ts"`
+		CrewID        string `json:"crew_id"`
+		Kind          string `json:"kind"`
+		Branch        string `json:"branch"`
+		WorkerID      string `json:"worker_id"`
+		Engine        string `json:"engine"`
+		Stage         string `json:"stage"`
+		EngineSession string `json:"engine_session"`
+	}{time.Now().UnixMilli(), p.crew, "relaunch", p.branch, p.worker, p.engine, stage, sid})
+	if err != nil {
+		return err
+	}
+	return bus.Append(p.log, string(row))
 }
 
 func (p busPoster) append(kind bus.Kind, body any) error {
@@ -384,6 +452,7 @@ type VerbRequest struct {
 
 	Takeover      bool   // pause: hold the worker for a take-over
 	AfterTakeover string // resume, or pause after a failed take-over: the take-over token
+	Unconfirmed   bool   // pause --after-takeover: the TUI's exit was not confirmed
 }
 
 // VerbOptions are the seams of RunVerb; zero values select the real ones.
@@ -422,7 +491,7 @@ func RunVerb(ctx context.Context, req VerbRequest, stdout, stderr io.Writer, o V
 	wire := Request{
 		Verb: req.Verb, Text: req.Text, Wait: req.Wait, Req: req.Req, Verdict: req.Verdict,
 		Digest: req.Digest, Reason: req.Reason, Answers: req.Answers, Drain: req.Drain,
-		GraceMS: int(req.Grace.Milliseconds()), Takeover: req.Takeover, AfterTakeover: req.AfterTakeover,
+		GraceMS: int(req.Grace.Milliseconds()), Takeover: req.Takeover, AfterTakeover: req.AfterTakeover, Unconfirmed: req.Unconfirmed,
 	}
 	var rep Reply
 	if req.Verb == "respond" && (req.Verdict == "allow_once" || req.Verdict == "allow_session") {
@@ -459,6 +528,8 @@ func verbUsage(req VerbRequest) string {
 		return "verdict must be allow_once, allow_session, deny or answer"
 	case req.Takeover && req.AfterTakeover != "":
 		return "--takeover and --after-takeover exclude each other"
+	case req.Unconfirmed && req.AfterTakeover == "":
+		return "--unconfirmed requires --after-takeover"
 	case req.AfterTakeover != "" && !takeoverToken.MatchString(req.AfterTakeover):
 		return "--after-takeover must be a 16-digit lowercase hex token"
 	}

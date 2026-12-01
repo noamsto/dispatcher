@@ -35,6 +35,8 @@ type fakePoster struct {
 
 func (*fakePoster) Exited(context.Context) error { return nil }
 
+func (*fakePoster) Relaunch(context.Context, string, string) error { return nil }
+
 func (p *fakePoster) Msg(_ context.Context, text string) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()

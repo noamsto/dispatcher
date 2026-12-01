@@ -645,3 +645,55 @@ EOF
   [[ "$stderr" == *c9* ]]
   [[ "$stderr" == *"is not a crew on this host"* ]]
 }
+
+@test "dispatch --headless --host: a remote supervisor answers status and takeover through remote-run" {
+  start_stream --crew c1 --park 2 --retry 1 --coalesce 1 --interval 1
+  TMUX_PANE=%0 run --separate-stderr dispatch_remote --host mini --headless 42 "Remote headless"
+  [ "$status" -eq 0 ] || {
+    echo "$stderr" >&2
+    false
+  }
+  worker_id="$(sed -n 's/^worker_id: //p' <<<"$output" | head -1)"
+  [ -n "$worker_id" ]
+  row="$(local_dispatch_rows)"
+  jq -e '.lane == "headless" and .host == "mini"' <<<"$row"
+
+  # `working` rows never reach the stream, so wait on the remote bus for the
+  # supervisor's start status.
+  sup_started() {
+    jq -e 'select(.kind == "status" and .body.source == "sup")' \
+      "$REMOTE_CLONE/.git/crew/events.jsonl" >/dev/null 2>&1
+  }
+  poll_for 150 sup_started
+
+  run crew remote-run --host mini --env CREW_ID=c1 -- crew sup status "$worker_id"
+  [ "$status" -eq 0 ] || {
+    echo "$output" >&2
+    false
+  }
+  grep -qx 'state: running' <<<"$output"
+
+  run crew remote-run --host mini --env CREW_ID=c1 -- crew sup takeover --no-wait "$worker_id"
+  [ "$status" -eq 0 ] || {
+    echo "$output" >&2
+    false
+  }
+  [[ "$output" == *"takeover: "*" pane %"* ]]
+  remote_tmux list-windows -a -F '#{window_name} #{@crew_id}' | grep -qx "takeover-.* c1"
+
+  # The supervisor's take-over hold row crosses the relay to the local stream.
+  stream_has_takeover_hold() {
+    jq -e 'select(.host == "mini") | .events[] | select(.body.state == "blocked" and .body.source == "sup" and (.body.detail // "" | startswith("takeover: ")))' \
+      "$STREAM_OUT" >/dev/null 2>&1
+  }
+  poll_for 150 stream_has_takeover_hold || {
+    cat "$STREAM_ERR" >&2
+    cat "$STREAM_OUT" >&2
+    false
+  }
+
+  run crew remote-run --host mini --env CREW_ID=c1 -- crew sup respond "$worker_id" r1 allow
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"remote-exec"* ]]
+  stop_stream
+}

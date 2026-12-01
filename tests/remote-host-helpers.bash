@@ -195,6 +195,22 @@ EOF
   cat >"$STUB_DIR/claude" <<EOF
 #!/usr/bin/env bash
 printf '%s\\n' "\${XDG_STATE_HOME-unset}" >>"$BATS_TEST_TMPDIR/claude-xdg"
+case " \$* " in
+*" --input-format "*)
+  # A headless worker: speak the stream-json init, then hold stdin open until EOF.
+  sid=""
+  while [ \$# -gt 0 ]; do
+    [ "\$1" = --session-id ] && sid="\${2:-}"
+    shift
+  done
+  # A real claude leaves its transcript; a take-over resumes only a session that has one.
+  tdir="\$HOME/.claude/projects/\$(printf '%s' "\$PWD" | tr -c 'A-Za-z0-9' -)"
+  mkdir -p "\$tdir"
+  : >"\$tdir/\$sid.jsonl"
+  printf '{"type":"system","subtype":"init","session_id":"%s"}\\n' "\$sid"
+  exec cat >/dev/null
+  ;;
+esac
 exec sleep 600
 EOF
   cat >"$STUB_DIR/og-remote-open" <<'EOF'

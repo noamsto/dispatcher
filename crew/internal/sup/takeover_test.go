@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -34,6 +35,8 @@ type takeoverFx struct {
 	waitFor                    string // stub tmux wait-for body, default exit 0
 	afterWait                  string // state once the stub wait-for has run
 	waited                     string
+	afterUnconfirmed           bool // the paused status carries unconfirmed
+	statusTmux, statusPane     string
 }
 
 func (fx *takeoverFx) setState(s string) {
@@ -68,7 +71,7 @@ func newTakeoverFx(t *testing.T) *takeoverFx {
 			if fx.afterWait != "" && readFileOr(t, fx.waited) != "" {
 				fx.state = fx.afterWait
 			}
-			return Reply{OK: true, State: fx.state, Engine: "claude", Work: fx.work}
+			return Reply{OK: true, State: fx.state, Engine: "claude", Work: fx.work, Unconfirmed: fx.afterUnconfirmed && fx.state == "paused", SessionID: takeoverSID, Tmux: fx.statusTmux, Pane: fx.statusPane}
 		case "pause":
 			if fx.pauseFail != "" {
 				fx.state = "paused"
@@ -187,6 +190,89 @@ func TestTakeoverRefusesRoleAndNoTmux(t *testing.T) {
 	}
 	if n := fx.sup.count("pause"); n != 0 {
 		t.Fatalf("paused %d times before refusing", n)
+	}
+}
+
+func unixSocketIn(t *testing.T) string {
+	t.Helper()
+	// sun_path is 104 bytes on macOS; t.TempDir under the nix build dir overflows it.
+	dir, err := os.MkdirTemp("/tmp", "ts")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	p := filepath.Join(dir, "s")
+	ln, err := net.Listen("unix", p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = ln.Close() })
+	return p
+}
+
+func TestTakeoverStampsCrewID(t *testing.T) {
+	fx := newTakeoverFx(t)
+	o := fx.opts(t, "", "")
+	if code, _, stderr := fx.run(o, true); code != 0 {
+		t.Fatalf("code %d stderr %q", code, stderr)
+	}
+	if log := readFileOr(t, fx.tmuxLog); !strings.Contains(log, "-S /tmp/fake.sock set-option -w -t %7 @crew_id c1\n") {
+		t.Fatalf("tmux log %q", log)
+	}
+}
+
+func TestTakeoverUsesSupervisorTmuxWithoutTMUX(t *testing.T) {
+	fx := newTakeoverFx(t)
+	sock := unixSocketIn(t)
+	fx.statusTmux, fx.statusPane = sock, "%7"
+	o := fx.opts(t, "", "")
+	o.Env = func(k string) string { return map[string]string{"HOME": "/home/x"}[k] }
+	code, _, stderr := fx.run(o, true)
+	if code != 0 {
+		t.Fatalf("code %d stderr %q", code, stderr)
+	}
+	log := readFileOr(t, fx.tmuxLog)
+	for _, want := range []string{
+		"-S " + sock + " display-message -p -t %7 #{session_name}\n",
+		"-S " + sock + " new-window -d -P -F #{pane_id} -n takeover-",
+		" -t sess: -- ",
+		"-S " + sock + " set-option -w -t %7 @crew_id c1\n",
+	} {
+		if !strings.Contains(log, want) {
+			t.Fatalf("tmux log missing %q:\n%s", want, log)
+		}
+	}
+	if strings.Contains(log, "#{socket_path}") {
+		t.Fatalf("asked the caller's tmux for its socket:\n%s", log)
+	}
+}
+
+func TestTakeoverRefusesUnusableSupervisorTmux(t *testing.T) {
+	regular := filepath.Join(t.TempDir(), "file")
+	if err := os.WriteFile(regular, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for name, tc := range map[string]struct{ tmux, pane string }{
+		"empty":    {"", "%7"},
+		"relative": {"tmux.sock", "%7"},
+		"regular":  {regular, "%7"},
+		"missing":  {"/nonexistent/tmux.sock", "%7"},
+		"bad pane": {unixSocketIn(t), "7; kill"},
+		"no pane":  {unixSocketIn(t), ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			fx := newTakeoverFx(t)
+			fx.statusTmux, fx.statusPane = tc.tmux, tc.pane
+			o := fx.opts(t, "", "")
+			o.Env = func(string) string { return "" }
+			code, _, stderr := fx.run(o, true)
+			if code != 1 || !strings.Contains(stderr, "no tmux reachable") {
+				t.Fatalf("code %d stderr %q", code, stderr)
+			}
+			if n := fx.sup.count("pause"); n != 0 {
+				t.Fatalf("paused %d times before refusing", n)
+			}
+		})
 	}
 }
 
@@ -324,6 +410,38 @@ func TestTakeoverWaitsThenPrintsState(t *testing.T) {
 				t.Fatalf("resume calls %d: the wrapper hands back, not RunTakeover", n)
 			}
 		})
+	}
+}
+
+func TestTakeoverUnconfirmedPausedRefuses(t *testing.T) {
+	fx := newTakeoverFx(t)
+	fx.afterWait, fx.afterUnconfirmed = "paused", true
+	code, _, stderr := fx.run(fx.opts(t, "", ""), false)
+	if code != 1 || !strings.Contains(stderr, "not confirmed") || !strings.Contains(stderr, "window sess:takeover-x;") {
+		t.Fatalf("code %d stderr %q", code, stderr)
+	}
+	for _, want := range []string{"may have outlived", "no engine process still runs on session " + takeoverSID} {
+		if !strings.Contains(stderr, want) {
+			t.Fatalf("stderr lacks %q: %q", want, stderr)
+		}
+	}
+	if strings.Contains(stderr, "is closed") {
+		t.Fatalf("stderr asks for a window check: %q", stderr)
+	}
+	if strings.Contains(stderr, "worker left paused; run `crew sup resume") {
+		t.Fatalf("stderr advises a bare resume: %q", stderr)
+	}
+}
+
+func TestTakeoverRefusedUnconfirmedPauseKeepsCaveat(t *testing.T) {
+	fx := newTakeoverFx(t)
+	fx.pauseFail, fx.afterUnconfirmed = "pause: still taken over", true
+	code, _, stderr := fx.run(fx.opts(t, "", ""), true)
+	if code != 1 || !strings.Contains(stderr, "may have outlived") || !strings.Contains(stderr, "no engine process still runs on session "+takeoverSID) {
+		t.Fatalf("code %d stderr %q", code, stderr)
+	}
+	if strings.Contains(stderr, "crew: sup takeover: run `crew sup resume") {
+		t.Fatalf("stderr advises a bare resume: %q", stderr)
 	}
 }
 
@@ -543,8 +661,8 @@ func TestTakeoverWrapperLockHeld(t *testing.T) {
 	if got := readFileOr(t, fx.tuiEnv); got != "" {
 		t.Fatalf("TUI ran: %q", got)
 	}
-	if got := readFileOr(t, fx.crewLog); !strings.HasPrefix(got, "sup pause --crew c1 --after-takeover "+takeoverTok) {
-		t.Fatalf("crew argv %q, want the take-over closed with pause", got)
+	if want := "sup pause --crew c1 --after-takeover " + takeoverTok + " " + clientWorker + "\n"; readFileOr(t, fx.crewLog) != want {
+		t.Fatalf("crew argv %q, want %q (never locked: no --unconfirmed)", readFileOr(t, fx.crewLog), want)
 	}
 }
 
@@ -833,8 +951,8 @@ func blindRun(t *testing.T, ch, body string, noTmp, wantDead bool) {
 		t.Error("helper survived the group TERM")
 	}
 	got := readFileOr(t, fx.crewLog)
-	if !strings.HasPrefix(got, "sup pause --crew c1 --after-takeover "+takeoverTok) {
-		t.Fatalf("crew argv %q, want pause (the exit was never confirmed)", got)
+	if want := "sup pause --crew c1 --after-takeover " + takeoverTok + " --unconfirmed " + clientWorker + "\n"; got != want {
+		t.Fatalf("crew argv %q, want %q (the exit was never confirmed)", got, want)
 	}
 	if strings.Contains(got, "sup resume") {
 		t.Fatalf("crew log %q resumed an unconfirmed exit", got)

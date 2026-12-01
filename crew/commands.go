@@ -636,6 +636,12 @@ type supRunCmd struct {
 	Branch     string   `name:"branch" help:"The worker's branch; --policy tool requires it."`
 	RORoot     []string `name:"ro-root" sep:"none" help:"An absolute dir the tool policy lets the worker read; repeatable."`
 	Argv       []string `arg:"" optional:"" name:"argv"`
+
+	LeadLauncher      string `name:"lead-launcher" help:"Absolute path of the lead-launcher; arms fresh seams with the next four flags."`
+	CrewDir           string `name:"crew-dir" help:"Absolute repo-local crew dir the lead-launcher uses."`
+	Note              string `name:"note" help:"Absolute path of the seam note."`
+	ExecutePromptFile string `name:"execute-prompt-file" help:"File holding the execute-stage relaunch prompt."`
+	ReviewPromptFile  string `name:"review-prompt-file" help:"File holding the review-stage relaunch prompt."`
 }
 
 // The verbs' worker is optional only so a missing one reaches the usage
@@ -649,6 +655,7 @@ type supPauseCmd struct {
 	Crew          string `name:"crew"`
 	Takeover      bool   `name:"takeover" help:"Free the session for a take-over; prints the token that resume --after-takeover needs."`
 	AfterTakeover string `name:"after-takeover" help:"Close a take-over whose TUI never took the session, leaving the worker paused."`
+	Unconfirmed   bool   `name:"unconfirmed" help:"With --after-takeover: the TUI's exit was not confirmed; hold the worker with that caveat."`
 	Worker        string `arg:"" optional:"" name:"worker"`
 }
 

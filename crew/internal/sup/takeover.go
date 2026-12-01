@@ -16,6 +16,7 @@ import (
 	"strings"
 
 	"github.com/noamsto/dispatcher/crew/internal/bus"
+	"github.com/noamsto/dispatcher/crew/internal/supctl"
 )
 
 // defaultCrewBin prefers the `crew` wrapper on PATH, which sets up the PATH
@@ -139,9 +140,9 @@ handback() {
 		if [ -z "$locked" ]; then
 			echo "could not take session.lock; worker stays paused"
 		else
-			echo "could not confirm the TUI exited; worker stays paused — check, then crew sup resume $worker"
+			echo "could not confirm the TUI exited (it may outlive this window); worker stays paused — make sure no engine still runs on its session, then crew sup resume $worker"
 		fi
-		if "$crew" sup pause --crew "$crewid" --after-takeover "$token" "$worker"; then
+		if "$crew" sup pause --crew "$crewid" --after-takeover "$token" ${unconfirmed:+--unconfirmed} "$worker"; then
 			[ -n "$unconfirmed" ] || echo "resume it with: crew sup resume $worker"
 		else
 			echo "pause failed; recover with:"
@@ -204,9 +205,6 @@ func RunTakeover(ctx context.Context, req TakeoverRequest, stdout, stderr io.Wri
 	if !workerID.MatchString(req.Worker) {
 		return fail("worker id %q: want worker:<branch>[#s<n>]", req.Worker)
 	}
-	if o.Env("TMUX") == "" {
-		return fail("no tmux reachable ($TMUX is unset); run it from a tmux pane")
-	}
 	branch := workerBranch(req.Worker)
 	cwd, err := o.Getwd()
 	if err != nil {
@@ -239,13 +237,22 @@ func RunTakeover(ctx context.Context, req TakeoverRequest, stdout, stderr io.Wri
 		return fail("%v", err)
 	}
 
-	tmuxSock, err := tmuxOut(ctx, o.Tmux, "display-message", "-p", "#{socket_path}")
-	if err != nil {
-		return fail("tmux socket: %v", err)
-	}
-	session, err := tmuxOut(ctx, o.Tmux, "display-message", "-p", "#{session_name}")
-	if err != nil {
-		return fail("tmux session: %v", err)
+	var tmuxSock, session string
+	if o.Env("TMUX") != "" {
+		if tmuxSock, err = tmuxOut(ctx, o.Tmux, "display-message", "-p", "#{socket_path}"); err != nil {
+			return fail("tmux socket: %v", err)
+		}
+		if session, err = tmuxOut(ctx, o.Tmux, "display-message", "-p", "#{session_name}"); err != nil {
+			return fail("tmux session: %v", err)
+		}
+	} else {
+		if !usableTmuxSocket(st.Tmux) || !takeoverPane.MatchString(st.Pane) {
+			return fail("no tmux reachable ($TMUX is unset and the supervisor has no usable tmux); run it from a tmux pane")
+		}
+		tmuxSock = st.Tmux
+		if session, err = tmuxOut(ctx, o.Tmux, "-S", tmuxSock, "display-message", "-p", "-t", st.Pane, "#{session_name}"); err != nil {
+			return fail("tmux session: %v", err)
+		}
 	}
 	winName := "takeover-" + takeoverSlug(branch)
 	label := windowLabel(session + ":" + winName)
@@ -257,7 +264,11 @@ func RunTakeover(ctx context.Context, req TakeoverRequest, stdout, stderr io.Wri
 	if !rep.OK {
 		say(stderr, "crew: sup takeover: %s\n", rep.Error)
 		if after, err := Call(ctx, sock, Request{Verb: "status"}); err == nil && after.OK && after.State == statePaused {
-			say(stderr, "crew: sup takeover: run `crew sup resume %s`\n", req.Worker)
+			if after.Unconfirmed {
+				say(stderr, "crew: sup takeover: %s\n", unconfirmedCaveat(label, after.SessionID, req.Worker))
+			} else {
+				say(stderr, "crew: sup takeover: run `crew sup resume %s`\n", req.Worker)
+			}
 		}
 		return exitRefused
 	}
@@ -302,6 +313,9 @@ func RunTakeover(ctx context.Context, req TakeoverRequest, stdout, stderr io.Wri
 			return fmt.Errorf("tmux new-window printed %q, want a pane id", out)
 		}
 		pane = out
+		if _, err := tmuxOut(ctx, o.Tmux, "-S", tmuxSock, "set-option", "-w", "-t", pane, "@crew_id", crewID); err != nil {
+			say(stderr, "crew: sup takeover: @crew_id stamp: %v\n", err)
+		}
 		say(stdout, "takeover: %s pane %s engine %s session %s\npane: %s\n", label, pane, st.Engine, sid, pane)
 		if req.NoWait {
 			return nil
@@ -335,11 +349,21 @@ func RunTakeover(ctx context.Context, req TakeoverRequest, stdout, stderr io.Wri
 	case stateRunning:
 		return exitOK
 	case statePaused:
+		if after.Unconfirmed {
+			return fail("%s", unconfirmedCaveat(label, after.SessionID, req.Worker))
+		}
 		return fail("worker left paused; run `crew sup resume %s`", req.Worker)
 	case stateTakeover:
 		return fail("take-over still open; run `crew sup resume %s --after-takeover %s`", req.Worker, token)
 	}
 	return fail("worker left %s", after.State)
+}
+
+// unconfirmedCaveat is why a worker stays paused after a take-over whose TUI
+// exit was not confirmed. The TUI holds no lock and can outlive its window,
+// so the check is for an engine on the session, not for the window.
+func unconfirmedCaveat(label, sid, worker string) string {
+	return fmt.Sprintf("worker left paused: the TUI's exit was not confirmed and it may have outlived window %s; make sure no engine process still runs on session %s, then run `crew sup resume %s`", label, sid, worker)
 }
 
 // handBack resumes the paused worker after a failed open and, when that fails
@@ -477,4 +501,20 @@ func takeoverChan() (string, error) {
 		return "", err
 	}
 	return fmt.Sprintf("crew-takeover-%d-%s", os.Getpid(), hex.EncodeToString(r[:])), nil
+}
+
+// usableTmuxSocket accepts the supervisor's reported tmux socket only when it
+// is an absolute path to a unix socket owned by the caller.
+func usableTmuxSocket(path string) bool {
+	if !filepath.IsAbs(path) {
+		return false
+	}
+	fi, err := os.Lstat(path)
+	return err == nil && fi.Mode().Type() == os.ModeSocket && supctl.OwnedBy(path, fi, currentUID()) == nil
+}
+
+// tmuxSocketOf is the socket path in a $TMUX value (<socket>,<pid>,<session>).
+func tmuxSocketOf(env string) string {
+	sock, _, _ := strings.Cut(env, ",")
+	return sock
 }
