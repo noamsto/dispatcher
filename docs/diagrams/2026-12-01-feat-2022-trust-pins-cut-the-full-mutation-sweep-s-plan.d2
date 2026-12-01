@@ -1,0 +1,29 @@
+# Intended change: shard the trust-pins sweep across a job matrix (issue #2022).
+direction: right
+
+manifest: "tests/trust-pins.tsv\n131 data rows / 127 leader runs" {
+  shape: cylinder
+}
+
+wf: ".github/workflows/ci.yml\ntrust-pins matrix: shard [1,2,3,4]" {
+  shape: rectangle
+  style.stroke: "#060"
+}
+
+tool: "scripts/trust-mutate.sh\nnew --shard <i>/<n> selector" {
+  shape: rectangle
+  style.stroke: "#060"
+}
+
+rows: "shard i runs its leader rows\n(baselines + mutations only for those)" {
+  style.stroke: "#060"
+}
+
+checkagg: "check aggregate\nneeds trust-pins (all shards)" {
+  style.stroke: "#060"
+}
+
+manifest -> wf
+wf -> tool: "each shard:\n--shard i/n"
+tool -> rows: "one quarter of the work\nper 4-vCPU runner"
+rows -> checkagg: "one shard red -> job red\n-> check red"

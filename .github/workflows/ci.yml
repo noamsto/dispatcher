@@ -166,6 +166,10 @@ jobs:
   # nightly run sweep every row, because every pin costs a bats run.
   trust-pins:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@v5
         with:
@@ -184,14 +188,14 @@ jobs:
         run: |
           ids=$(bash scripts/trust-mutate.sh --affected-ids "$BASE_REF" | tr '\n' ' ')
           echo "ids=$ids" >>"$GITHUB_OUTPUT"
-      - name: trust-boundary mutation check
+      - name: trust-boundary mutation check (shard ${{ matrix.shard }})
         if: github.event_name != 'pull_request' || steps.affected.outputs.ids != ''
         env:
           IDS: ${{ steps.affected.outputs.ids }}
         run: |
           read -ra ids <<<"$IDS"
           if [ "${ids[0]:-}" = all ]; then ids=(); fi
-          nix develop -c bash scripts/trust-mutate.sh "${ids[@]}"
+          nix develop -c bash scripts/trust-mutate.sh --shard "${{ matrix.shard }}/${{ strategy.job-total }}" "${ids[@]}"
 
   flake-check:
     runs-on: ubuntu-latest

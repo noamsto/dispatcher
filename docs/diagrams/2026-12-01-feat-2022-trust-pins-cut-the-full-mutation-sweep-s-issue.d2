@@ -1,0 +1,36 @@
+# Where the trust-pins critical path comes from (issue #2022).
+direction: right
+
+manifest: "tests/trust-pins.tsv\n118 leader rows (127 mutations)" {
+  shape: cylinder
+}
+
+wf: ".github/workflows/ci.yml\ntrust-pins job (single, 4 vCPU)" {
+  shape: rectangle
+}
+
+tool: "scripts/trust-mutate.sh\nfull sweep: baseline + mutation per row" {
+  shape: rectangle
+}
+
+baseline: "baselines loop\n~120 bats/go runs (deduped)"
+mutation: "mutation loop\n~127 bats/go runs"
+
+cost: "~247 runs, ~83 core-min\n--jobs 4 -> 477 s local; 32 jobs -> 400 s" {
+  style.stroke: "#c00"
+}
+
+checkagg: "check aggregate\nwaits on trust-pins" {
+  style.stroke: "#c00"
+}
+
+manifest -> wf: "PR touches tool/manifest\n-> -affected-ids = all"
+wf -> tool: "nix develop -c"
+tool -> baseline
+tool -> mutation
+baseline -> cost
+mutation -> cost
+cost -> checkagg: "critical path\n31m47s (run 46567695846)" {
+  style.stroke: "#c00"
+  style.stroke-width: 3
+}
