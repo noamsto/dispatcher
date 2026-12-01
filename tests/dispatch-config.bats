@@ -921,6 +921,20 @@ EOF
   jq -e '.superAgent == {"remoteControl": true, "homeHost": "houston", "sessionName": "super phone"}' <<<"$output"
 }
 
+@test "superAgent.root accepts an absolute path and refuses a relative path or non-string" {
+  user_settings '{"superAgent":{"root":"/a/super"}}'
+  run --separate-stderr "$CONFIG"
+  [ "$status" -eq 0 ]
+  jq -e '.superAgent.root == "/a/super"' <<<"$output"
+
+  for bad in '"relative"' '7' '"/a/b\nc"'; do
+    user_settings "{\"superAgent\":{\"root\":$bad}}"
+    run --separate-stderr "$CONFIG"
+    [ "$status" -eq 1 ]
+    [[ "$stderr" == *"superAgent.root must be an absolute path string"* ]]
+  done
+}
+
 @test "a non-boolean superAgent.remoteControl, a homeHost that is not a bare host name, or a bad sessionName is refused" {
   user_settings '{"superAgent":{"remoteControl":"yes"}}'
   run --separate-stderr "$CONFIG"
@@ -933,7 +947,7 @@ EOF
     [[ "$stderr" == *"superAgent.homeHost must be a host name"* ]]
   done
   long=$(printf 'x%.0s' {1..81})
-  for bad in '' "$long" 'a\nb' '-x'; do
+  for bad in '' "$long" 'a\nb' 'a\u0085b' '-x'; do
     user_settings "{\"superAgent\":{\"sessionName\":\"$bad\"}}"
     run --separate-stderr "$CONFIG"
     [ "$status" -eq 1 ]

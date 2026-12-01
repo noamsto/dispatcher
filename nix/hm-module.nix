@@ -26,8 +26,10 @@ self: {
   overseerLocked = lib.filterAttrs (_: v: v != null) {
     inherit (cfg.overseer) autoRelaunch autoStart acceptTrust digestEvery root;
   };
+  # Nix has no \u escape; the C1 controls (U+0080-U+009F) are built from JSON.
+  c1 = map (n: builtins.fromJSON "\"\\u${lib.fixedWidthString 4 "0" (lib.toHexString n)}\"") (lib.range 128 159);
   superAgentLocked = lib.filterAttrs (_: v: v != null) {
-    inherit (cfg.superAgent) remoteControl homeHost sessionName;
+    inherit (cfg.superAgent) remoteControl homeHost sessionName root;
   };
   cleanupLocked = lib.filterAttrs (_: v: v != null) {
     inherit (cfg.cleanup) auto;
@@ -667,14 +669,28 @@ in {
       };
 
       sessionName = lib.mkOption {
-        type = lib.types.nullOr (lib.types.strMatching "[^-[:cntrl:]][^[:cntrl:]]{0,79}");
+        type = lib.types.nullOr (lib.types.addCheck (lib.types.strMatching "[^-[:cntrl:]][^[:cntrl:]]{0,79}") (s: !lib.any (c: lib.hasInfix c s) c1));
         default = null;
         example = "super phone";
         description = ''
           The Remote Control session name of the super agent, at most 80
-          bytes (UTF-8), not starting with `-`, no control characters. Set, it lands
-          as `superAgent.sessionName` in the locked settings layer. Unset
-          (the default, `super · <host>`), the user settings file governs.
+          bytes (UTF-8), not starting with `-`, no control characters (C1
+          included). Set, it lands as `superAgent.sessionName` in the
+          locked settings layer. Unset (the default, `super · <host>`), the user
+          settings file governs.
+        '';
+      };
+
+      root = lib.mkOption {
+        type = lib.types.nullOr (lib.types.strMatching "/.*");
+        default = null;
+        example = "/home/user/git";
+        description = ''
+          The absolute path of the folder `dispatcher --super` switches
+          into before it checks the launch folder. Set, it lands as
+          `superAgent.root` in the locked settings layer. Unset (the
+          default), the super agent runs in the folder it was launched
+          from.
         '';
       };
     };

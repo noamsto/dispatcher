@@ -205,7 +205,29 @@ if { [ "$super" = 1 ] && [ -n "${CREW_OVERSEER:-}" ]; } || { [ "$overseer" = 1 ]
   echo "dispatcher: a session is the super agent or the overseer, never both (CREW_SUPER, CREW_OVERSEER, --super, --overseer)" >&2
   exit 2
 fi
+# _enter_super_root — cd into superAgent.root when the settings set one; unset
+# leaves the launch folder. The resolved root stays in super_root.
+super_root=""
+_enter_super_root() {
+  local root
+  super_root=""
+  root=$("${DISPATCH_CONFIG_BIN:-@dispatchConfig@}" | jq -r '.superAgent.root // empty') || {
+    echo "dispatcher: cannot read the settings, so superAgent.root is unknown" >&2
+    exit 1
+  }
+  [ -n "$root" ] || return 0
+  if [ ! -d "$root" ]; then
+    echo "dispatcher: superAgent.root ${root@Q} is not a directory" >&2
+    exit 2
+  fi
+  cd -- "$root" || exit 1
+  super_root=$root
+}
+
 if [ "$super" = 1 ]; then
+  # The root cd must not strand a relative --note.
+  [ -z "$note_src" ] || [[ $note_src == /* ]] || note_src="$PWD/$note_src"
+  _enter_super_root
   if git rev-parse --git-common-dir >/dev/null 2>&1; then
     echo "dispatcher: --super runs from the folder that holds your repos, not inside one — cd there first" >&2
     exit 2
@@ -509,6 +531,18 @@ _owner_auto_start() {
   jq -e '.overseer.autoStart == true' <<<"$owner_settings" >/dev/null 2>&1
 }
 
+# _crew_super_marker <crew-dir> — print the launch folder a super agent left in
+# its crew dir, and succeed only for a regular file holding an absolute path. It
+# outlives the launch record, which a deregister removes. Worker-writable, so
+# only compared, never a cd target.
+_crew_super_marker() {
+  local file=$1/super cwd
+  [ -f "$file" ] && [ ! -L "$file" ] || return 1
+  IFS= read -r cwd <"$file" || return 1
+  [[ $cwd == /* ]] || return 1
+  printf '%s\n' "$cwd"
+}
+
 # _start_in_window <flag> <old-pid> <argv>... — run <argv> as crew $CREW_ID's
 # dispatcher in a new window of this tmux session, cwd $wt, and wait up to 10 s
 # for $crew_dir/pid to name a live pid other than <old-pid>. Sets pane; exits
@@ -595,7 +629,15 @@ if [ -n "$relaunch_id" ]; then
     wt=${common%/.git}
     cd -- "$wt" || exit 1
   fi
-  _require_dead_crew 1 relaunching "nothing to relaunch"
+  # A super agent shares its folder with plain crews, so only its own liveness
+  # blocks its relaunch.
+  rec_is_super=0
+  if [ -e "$crew_dir/launch" ]; then
+    ! jq -e '.super == true' "$crew_dir/launch" >/dev/null 2>&1 || rec_is_super=1
+  else
+    ! _crew_super_marker "$crew_dir" >/dev/null || rec_is_super=1
+  fi
+  _require_dead_crew "$((1 - rec_is_super))" relaunching "nothing to relaunch"
 
   # A pid file overwritten with a dead pid must not hide an engine still
   # running in the crew's pane.
@@ -622,11 +664,13 @@ if [ -n "$relaunch_id" ]; then
   # Only a missing record falls back: a present one that fails validation is
   # worker-written data gone wrong, and refuses as before.
   if [ ! -e "$record" ]; then
+    by_hand="--agent/--model"
+    ! _crew_super_marker "$crew_dir" >/dev/null || by_hand="--super --agent/--model"
     if ! _owner_auto_start; then
       if [ "$owner_settings_read" = 0 ]; then
-        echo "dispatcher: no launch record, and the settings could not be read (so overseer.autoStart counts as off) — relaunch by hand with --agent/--model" >&2
+        echo "dispatcher: no launch record, and the settings could not be read (so overseer.autoStart counts as off) — relaunch by hand with $by_hand" >&2
       else
-        echo "dispatcher: no launch record — relaunch by hand with --agent/--model, or the owner enables overseer.autoStart" >&2
+        echo "dispatcher: no launch record — relaunch by hand with $by_hand, or the owner enables overseer.autoStart" >&2
       fi
       exit 1
     fi
@@ -640,11 +684,22 @@ if [ -n "$relaunch_id" ]; then
     rec_effort=$(_settings_default effort '')
     rec_autocompact=$(_settings_default autoCompact auto)
     if [ -z "$rec_model" ]; then
-      echo "dispatcher: --relaunch: crew $CREW_ID has no launch record and orchestratorDefaults.$rec_agent.model is unset — relaunch by hand with --agent/--model" >&2
+      echo "dispatcher: --relaunch: crew $CREW_ID has no launch record and orchestratorDefaults.$rec_agent.model is unset — relaunch by hand with $by_hand" >&2
       exit 1
     fi
     rec_from="the settings default (orchestratorDefaults.$rec_agent)"
     echo "dispatcher: --relaunch: crew $CREW_ID has no launch record — using the settings defaults (overseer.autoStart)" >&2
+    if rec_cwd=$(_crew_super_marker "$crew_dir"); then
+      case "$rec_agent" in
+      claude | pi) ;;
+      *)
+        echo "dispatcher: --relaunch: crew $CREW_ID left a super marker, and dispatcherAgent $rec_agent cannot be the super agent — relaunch by hand with --super --agent/--model" >&2
+        exit 1
+        ;;
+      esac
+      rec_super_raw=true
+      echo "dispatcher: --relaunch: crew $CREW_ID left a super marker — relaunching it as the super agent from ${rec_cwd@Q}" >&2
+    fi
   else
     if ! jq -es 'length == 1 and (.[0] | type == "object")' "$record" >/dev/null 2>&1; then
       echo "dispatcher: --relaunch: crew $CREW_ID's launch record is not a JSON object — relaunch by hand with --agent/--model" >&2
@@ -697,9 +752,17 @@ if [ -n "$relaunch_id" ]; then
   true)
     rec_super=1
     [[ $rec_cwd == /* ]] || _bad_record cwd "$rec_cwd"
+    _enter_super_root
+    wt=$(pwd -P)
     if [ "$(pwd -P)" != "$rec_cwd" ]; then
       shown=${rec_cwd:0:80}
-      echo "dispatcher: --relaunch: crew $CREW_ID is the super agent; its launch record names ${shown@Q} as the launch folder — run --relaunch from the folder you launched it from" >&2
+      if [ -n "$super_root" ]; then
+        echo "dispatcher: --relaunch: superAgent.root ${super_root@Q} differs from the folder crew $CREW_ID was launched from ${shown@Q} — relaunch by hand with --super, or set superAgent.root back" >&2
+        exit 1
+      fi
+      rec_src="its launch record"
+      [ -e "$record" ] || rec_src="its super marker"
+      echo "dispatcher: --relaunch: crew $CREW_ID is the super agent; $rec_src names ${shown@Q} as the launch folder — run --relaunch from the folder you launched it from" >&2
       exit 1
     fi
     ;;
@@ -1043,13 +1106,25 @@ _pane_for_pid() {
   return 0
 }
 
-# _crew_is_super <id> [<cwd>] — 0 when crew <id>'s launch record marks it the
-# super agent (launched from <cwd>, when given); a missing or unreadable record
-# is not. The record is worker-writable, so cwd is only compared.
+# _crew_is_super <id> [<cwd>] — 0 when crew <id>'s launch record names it the
+# super agent, or, only when there is no usable record, its super marker does
+# (launched from <cwd>, when given); 1 when not; 2 when its dir cannot be
+# resolved. A readable JSON record decides alone (jq 0 or 1); an absent,
+# empty or garbled one falls through to the marker. Both files are
+# worker-writable, so cwd is only compared.
 _crew_is_super() {
-  local dir
-  dir=$(crew where --dir --crew "$1" 2>/dev/null) || return 1
-  jq -e --arg cwd "${2:-}" '.super == true and ($cwd == "" or .cwd == $cwd)' "$dir/launch" >/dev/null 2>&1
+  local dir marker_cwd rc
+  dir=$(crew where --dir --crew "$1" 2>/dev/null) || {
+    echo "dispatcher: cannot tell whether crew $1 is the super agent (crew where --dir failed)" >&2
+    return 2
+  }
+  if [ -e "$dir/launch" ]; then
+    rc=0
+    jq -e --arg cwd "${2:-}" '.super == true and ($cwd == "" or .cwd == $cwd)' "$dir/launch" >/dev/null 2>&1 || rc=$?
+    [ "$rc" -le 1 ] && return "$rc"
+  fi
+  marker_cwd=$(_crew_super_marker "$dir") || return 1
+  [ -z "${2:-}" ] || [ "$marker_cwd" = "$2" ]
 }
 
 # _reattach_or_switch — one read of the table, three outcomes: hand the client
@@ -1058,7 +1133,7 @@ _crew_is_super() {
 _reattach_or_switch() {
   local table row_id row_last _row_first _row_workers row_pid row_alive
   local first_id='' newest='' live_id='' live_pid='' pane='' adopt
-  local header=1 here in_repo=1
+  local header=1 here in_repo=1 is_super_rc
   here=$(pwd -P)
   git rev-parse --git-common-dir >/dev/null 2>&1 || in_repo=0
   # A failed read must not read as an empty table: that would mint beside crews
@@ -1077,9 +1152,20 @@ _reattach_or_switch() {
     # agent re-attaches only to its own crew from this folder, and a plain
     # dispatcher never to a super agent's.
     if [ "$super" = 1 ]; then
-      _crew_is_super "$row_id" "$here" || continue
-    elif [ "$in_repo" = 0 ] && _crew_is_super "$row_id"; then
-      continue
+      is_super_rc=0
+      _crew_is_super "$row_id" "$here" || is_super_rc=$?
+      case $is_super_rc in
+      0) ;;
+      1) continue ;;
+      *)
+        echo "dispatcher: --super not starting beside crew $row_id, which may be a live super agent" >&2
+        exit 1
+        ;;
+      esac
+    elif [ "$in_repo" = 0 ]; then
+      is_super_rc=0
+      _crew_is_super "$row_id" || is_super_rc=$?
+      [ "$is_super_rc" = 1 ] || continue
     fi
     [ -n "$first_id" ] || first_id=$row_id
     # Rows come back sorted by recency, so the first numeric last_event_s is the
@@ -1325,6 +1411,13 @@ if [ "$registers" = 1 ]; then
     record_tmp=$(mktemp "$crew_dir/.launch.XXXXXX")
     super_json=false
     [ "$super" = 0 ] || super_json=true
+    if [ "$super" = 1 ]; then
+      super_tmp=$(mktemp "$crew_dir/.super.XXXXXX")
+      pwd -P >"$super_tmp"
+      mv -f -- "$super_tmp" "$crew_dir/super"
+    else
+      rm -f -- "$crew_dir/super"
+    fi
     jq -n --arg agent "$agent" --arg model "${model:-$(orch_default model)}" \
       --arg effort "${effort:-$(orch_default effort)}" --arg autocompact "${ac:-auto}" \
       --argjson super "$super_json" --arg cwd "$(pwd -P)" \

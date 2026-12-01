@@ -1,0 +1,22 @@
+direction: down
+launch: "dispatcher.sh --super"
+root: "_enter_super_root (new)\nsuperAgent.root -> cd" {style.stroke: green}
+checks: "cwd checks :208 (unchanged)"
+isSuper: "_crew_is_super\nrc 2 on probe fail -> refuse/skip" {style.stroke: green}
+reattach: "_reattach_or_switch"
+relaunch: "--relaunch\n_require_dead_crew scoped for super" {style.stroke: green}
+record: "launch record"
+marker: "crew dir super marker (new)\nsurvives record loss" {style.stroke: green}
+cfgroot: "superAgent.root: hm option + dispatch-config validation" {style.stroke: green}
+nix: "sessionName addCheck: no C1" {style.stroke: green}
+cfg: "dispatch-config jq cntrl"
+launch -> root
+root -> checks
+cfgroot -> root
+launch -> reattach
+reattach -> isSuper
+relaunch -> root
+isSuper -> record
+isSuper -> marker
+relaunch -> marker
+nix -> cfg: "agree"

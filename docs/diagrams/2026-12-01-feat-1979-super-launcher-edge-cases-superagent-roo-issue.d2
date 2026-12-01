@@ -1,0 +1,17 @@
+direction: down
+launch: "dispatcher.sh --super"
+checks: "cwd checks :208 (in-repo, HOME, ancestor)" {style.stroke: red}
+settings: "settings read :826 (after checks)"
+isSuper: "_crew_is_super :1049\nprobe fail = not super" {style.stroke: red}
+reattach: "_reattach_or_switch\nmints 2nd super"
+relaunch: "--relaunch :598\n_require_dead_crew 1" {style.stroke: red}
+record: "crew dir launch record\n(only super-ness source)" {style.stroke: red}
+nix: "hm-module sessionName\nbyte regex admits C1" {style.stroke: red}
+cfg: "dispatch-config.sh :799\njq cntrl refuses C1"
+launch -> checks: "needs cwd = repos folder"
+checks -> settings
+launch -> reattach
+reattach -> isSuper
+relaunch -> record
+isSuper -> record
+nix -> cfg: "disagree"
