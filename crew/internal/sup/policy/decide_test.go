@@ -243,6 +243,9 @@ func TestDecideApproverFile(t *testing.T) {
 		wantOutcome(t, engine+" write", p.Decide(mk(write)), "deny", "approver file")
 		wantOutcome(t, engine+" edit", p.Decide(mk(edit)), "deny", "approver file")
 		wantOutcome(t, engine+" read", p.Decide(mk(read)), "allow_once", "read baseline")
+		if engine == "pi" {
+			wantOutcome(t, "pi bash", p.Decide(bashReq("pi", "printf x > "+file, "")), "deny", "protected target")
+		}
 	}
 }
 

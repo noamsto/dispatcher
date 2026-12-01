@@ -191,11 +191,18 @@ func TestPiBashLexical(t *testing.T) {
 		{"cp evil .mcp.json$''", true},
 		{"cp evil .claude$''/settings.local.json", true},
 		{"ls x/*.claude.md", false},
+		{"printf x > " + f.c.ApproverFile, true},
+		{"printf x > ~/.config/crew/approver", true},
+		{"cp f $HOME/.config/crew/approver", true},
+		{"cp f ${HOME}/.config/CREW/approver", true},
+		{"crew sup approver init --force", true},
+		{"script -qc 'crew sup approver init --force' /dev/null", true},
+		{"crew sup status && printf x > approver.txt", false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.cmd, func(t *testing.T) {
 			reason, deny := f.p.piBashLexical(tt.cmd)
-			if deny != tt.deny {
+			if deny != tt.deny || deny && !strings.Contains(reason, "protected target") {
 				t.Fatalf("piBashLexical(%q) = %q, %v; want deny=%v", tt.cmd, reason, deny, tt.deny)
 			}
 		})

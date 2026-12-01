@@ -51,7 +51,8 @@ Secret-shaped spans are redacted there, with a warning above the input whenever
 any are. Run crew sup approver init once per host first. The CLI refuses and
 calls nothing when this host has no verifier, when the supervisor started
 without an approver key (take over the worker to approve in its TUI), when its
-approver differs from the verifier's, or on a wrong passphrase. The supervisor refuses an allow
+approver differs from the verifier's, when there is no terminal, or on an empty
+or wrong passphrase. The supervisor refuses an allow
 without a valid signature with "no human confirmation", or "no human
 confirmation: this supervisor has no approver key" when it pinned none.
 

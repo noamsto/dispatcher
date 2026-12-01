@@ -5,7 +5,9 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/signal"
 	"strings"
+	"syscall"
 
 	"golang.org/x/sys/unix"
 )
@@ -22,8 +24,28 @@ func readHidden(t io.ReadWriter) (string, error) {
 			if err := unix.IoctlSetTermios(fd, ioctlSetTermios, &quiet); err != nil {
 				return "", fmt.Errorf("terminal echo: %w", err)
 			}
-			defer func() { _, _ = io.WriteString(t, "\n") }()
-			defer func() { _ = unix.IoctlSetTermios(fd, ioctlSetTermios, saved) }()
+			restore := func() {
+				_ = unix.IoctlSetTermios(fd, ioctlSetTermios, saved)
+				_, _ = io.WriteString(t, "\n")
+			}
+			// A signal kills the process without running deferred calls,
+			// which would leave the human's terminal with echo off.
+			sigs := make(chan os.Signal, 1)
+			done := make(chan struct{})
+			signal.Notify(sigs, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+			go func() {
+				select {
+				case <-sigs:
+					restore()
+					os.Exit(130)
+				case <-done:
+				}
+			}()
+			defer func() {
+				signal.Stop(sigs)
+				close(done)
+				restore()
+			}()
 		}
 	}
 	line, err := bufio.NewReader(t).ReadString('\n')
