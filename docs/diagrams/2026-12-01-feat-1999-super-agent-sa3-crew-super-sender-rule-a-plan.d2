@@ -1,0 +1,21 @@
+direction: right
+super: "super agent\n(CREW_SUPER=host,\n@crew_role super)"
+daemon: "fleet-stream daemon\n(Setsid; env inherited)"
+rule: "NEW sender.Super\n(super.go)\nenv: CREW_SUPER=self, no worker/role id,\nno CREW_OVERSEER\npane: unstamped / pid 1 / super stamp" {style.fill: "#e2f5e2"}
+status: "fleet.collectStatus\n(status.go)"
+gate: "gate: overseer → Check(overseer:host)\nsuper → Super()" {style.fill: "#e2f5e2"}
+fed: "federate()\npull partner hosts"
+probe: "--host worker probe\n(overseer only)"
+prio: "fleet.prioSender\nCREW_SUPER → Super()" {style.fill: "#e2f5e2"}
+check: "sender.Check\noverseerEnv: CREW_SUPER\nnever posts overseer:" {style.fill: "#e2f5e2"}
+cache: "ScanVariant\n+ super=CREW_SUPER" {style.fill: "#e2f5e2"}
+super -> status: "crew fleet status"
+daemon -> status: "lane status read"
+status -> gate
+gate -> rule
+gate -> fed: "passes"
+gate -> probe: "overseer only"
+super -> prio
+prio -> rule
+status -> cache
+super -> check: "bus writes"
