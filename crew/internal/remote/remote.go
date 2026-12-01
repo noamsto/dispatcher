@@ -83,8 +83,10 @@ var HostArgv = [][]string{{"crew", "overseer", "status"}, {"crew", "overseer", "
 // crew's own log and stores, so the argv must name that crew (checkCrewArgv).
 var CrewArgv = [][]string{{"crew", "relay"}, {"crew", "dispatch-row"}, {"crew", "reply"}, {"crew", "nudge"}, {"crew", "where"}}
 
-// RepoArgv are the argv prefixes admitted at repo scope beyond CrewSubcommands: a crew sup verb that only reads.
-var RepoArgv = [][]string{{"crew", "sup", "status"}}
+// RepoArgv are the argv prefixes admitted at repo scope beyond CrewSubcommands.
+// status only reads. takeover pauses the worker and opens a TUI window on this
+// host, and settles no request. respond, resume and show never pass remote-run.
+var RepoArgv = [][]string{{"crew", "sup", "status"}, {"crew", "sup", "takeover"}}
 
 // scopeHost marks a request that names no clone and runs a HostArgv command;
 // scopeCrew one that names no clone and runs a CrewArgv command for the

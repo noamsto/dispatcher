@@ -539,3 +539,42 @@ EOF
   [ "$stderr" = "crew: crew c1 is archived" ]
   [ "$(_launches)" = 0 ]
 }
+
+# _crew_launcher <verb...> — run the engine stub under a process shaped like a
+# production supervisor: comm crew-go, args `<dir>/crew <verb...> --x` (the nix
+# wrapper's `exec -a "$0" …/crew-go`). Its script, named for the verb, exports
+# the lead variables and runs the engine as its direct child.
+_crew_launcher() {
+  local dir="$STUB_DIR/crewdir"
+  mkdir -p "$dir"
+  cp "$(command -v bash)" "$dir/crew-go"
+  cat >"$dir/$1" <<SCRIPT
+ps -o comm= -p \$\$ >"$STUB_DIR/sup.comm"
+ps -o args= -p \$\$ >"$STUB_DIR/sup.args"
+export CREW_LEAD_LAUNCHER="$LAUNCHER" CREW_LEAD_LAUNCHER_PID=\$\$
+export CREW_LEAD_RESTART="$CREW_DIR/launch/x.restart" CREW_LEAD_NOTE="$NOTE" CREW_LEAD_SINCE="$CREW_DIR/launch/x.since"
+touch "\$CREW_LEAD_SINCE"
+"$STUB_DIR/claude"
+SCRIPT
+  (cd "$dir" && exec -a "$dir/crew" "$dir/crew-go" "$@" --x)
+}
+
+@test "lead-launcher: inner --fresh accepts a crew sup run launcher" {
+  _engine_stub claude
+  _body 1 "$(_seam_body execute)"
+  run _crew_launcher sup run
+  [ "$(cat "$STUB_DIR/sup.comm")" = crew-go ]
+  [[ "$(cat "$STUB_DIR/sup.args")" == "$STUB_DIR/crewdir/crew sup run"* ]]
+  [[ "$(cat "$CREW_DIR/launch/x.restart")" == *" execute" ]]
+}
+
+@test "lead-launcher: inner --fresh refuses a crew launcher running another verb" {
+  _engine_stub claude
+  _body 1 "$(_inner_body '"$CREW_LEAD_LAUNCHER" --fresh execute')"
+  run _crew_launcher status
+  [ "$(cat "$STUB_DIR/sup.comm")" = crew-go ]
+  [[ "$(cat "$STUB_DIR/sup.args")" == "$STUB_DIR/crewdir/crew status"* ]]
+  [ "$(cat "$STUB_DIR/inner.rc")" = 1 ]
+  [[ "$(cat "$STUB_DIR/inner.err")" == *"is an ancestor but not a lead-launcher"* ]]
+  _no_markers
+}

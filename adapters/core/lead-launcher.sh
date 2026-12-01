@@ -82,14 +82,19 @@ if [ "${1:-}" = --fresh ]; then
     _refuse "CREW_LEAD_LAUNCHER_PID=$launcher_pid is not an ancestor of this process"
   # The engine's args carry "lead-launcher" too (its prompt names the command):
   # only the launcher is one, whose comm is bash (macOS) or its script name
-  # (Linux).
+  # (Linux). A `crew sup run` supervisor is the other launcher: the nix wrapper
+  # ends `exec -a "$0" .../bin/crew-go`, so its comm is crew-go while its args
+  # read `<path>/crew sup run ...`.
   launcher_comm=$(ps -o comm= -p "$launcher_pid" 2>/dev/null) || launcher_comm=""
   launcher_comm=${launcher_comm##*/}
   launcher_comm=${launcher_comm#-}
-  case "$launcher_comm" in bash | lead-launcher) ;; *) launcher_comm="" ;; esac
-  if [[ $(ps -o args= -p "$launcher_pid" 2>/dev/null) != *lead-launcher* ]] || [ -z "$launcher_comm" ]; then
-    _refuse "CREW_LEAD_LAUNCHER_PID=$launcher_pid is an ancestor but not a lead-launcher"
-  fi
+  launcher_args=$(ps -o args= -p "$launcher_pid" 2>/dev/null) || launcher_args=""
+  sup_re='^([^ ]*/)?crew sup run( |$)'
+  case "$launcher_comm" in
+  bash | lead-launcher) [[ $launcher_args == *lead-launcher* ]] ;;
+  crew | crew-go) [[ $launcher_args =~ $sup_re ]] ;;
+  *) false ;;
+  esac || _refuse "CREW_LEAD_LAUNCHER_PID=$launcher_pid is an ancestor but not a lead-launcher"
   [ ! -L "$note" ] || _refuse "handoff note $note is a symlink — write a regular file"
   if [ ! -f "$note" ] || [ ! -s "$note" ]; then
     _refuse "handoff note $note is not a non-empty regular file — write it first"

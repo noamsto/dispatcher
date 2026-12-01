@@ -1181,7 +1181,8 @@ func TestAllowedArgvRepoScope(t *testing.T) {
 	}{
 		{[]string{"crew", "sup", "status", "worker:x"}, true},
 		{[]string{"crew", "sup"}, false},
-		{[]string{"crew", "sup", "takeover", "worker:x"}, false},
+		{[]string{"crew", "sup", "takeover", "worker:x"}, true},
+		{[]string{"crew", "sup", "takeover", "--no-wait", "worker:x"}, true},
 		{[]string{"crew", "sup", "respond", "worker:x"}, false},
 		{[]string{"crew", "sup", "resume", "worker:x"}, false},
 		{[]string{"crew", "sup", "show", "worker:x"}, false},
