@@ -20,7 +20,9 @@
 # also denied the pane-creating subcommands (new-window, split-window,
 # run-shell, respawn-pane, respawn-window, display-popup, new-session, and
 # if-shell and pipe-pane, whose commands the server runs through /bin/sh, with
-# their short forms) with no -L/-S.
+# their short forms) with no -L/-S, and any tmux call with no -L/-S that
+# carries a format job (`#(` in any argument, which the server runs through
+# /bin/sh) or is `send-keys`/`send`, which types into another pane.
 #
 # No worker may answer, resume or inspect a supervisor's permission requests:
 # `crew sup` at command position is denied when any later word of it is
@@ -73,10 +75,11 @@
 # kill-server'`, or tmux's own argument strings (`tmux new-session "tmux
 # kill-server"`, `tmux new -d \; kill-server`); a unique-prefix abbreviation
 # (`kill-serv`, and for the CREW_SUP=1 denies `split`, `new-w`, `if-sh`,
-# `pipe-p`); for CREW_SUP=1, a tmux format job (`#(cmd)` inside a format
-# argument, as in `tmux display -p '#(cmd)'`, which the server runs through
-# /bin/sh) and `send-keys` into another pane; `xargs tmux kill-server`; a long
-# wrapper option with a separate value (`env --unset TMUX tmux kill-server`).
+# `pipe-p`, `send-k`); for CREW_SUP=1, a `send-keys` chained after another
+# tmux subcommand with an escaped `\;`, `bind-key ... send-keys`, and indirect
+# expansion (`#{E:status-right}`, `#{T:...}`) of a job already stored in an
+# option; `xargs tmux kill-server`; a long wrapper option with a separate
+# value (`env --unset TMUX tmux kill-server`).
 # Here-doc bodies are read as commands, so a body line starting with `tmux
 # kill-server` is denied.
 # For deletes: symlinks into the runtime dir; `cd` then a relative path (`cd
@@ -514,13 +517,16 @@ tmux_value_letters=LSfcT
 
 # Judge one invocation; $@ is everything after the `tmux` word. Sets
 # $deny_what to the offending subcommand when it has no -L/-S and reaches the
-# server, or $pane_what when it opens a pane on it under CREW_SUP=1.
+# server, or $pane_what when it opens a pane on it under CREW_SUP=1, or
+# $job_what when it carries a format job or is send-keys under CREW_SUP=1.
 classify_tmux() {
-  local w rest c sock=0 sub='' skip=0
+  local w rest c sock=0 sub='' skip=0 fmt_job=0
   local g_re='^-[A-Za-z]*g[A-Za-z]*$' s_re='^-[A-Za-z]*s[A-Za-z]*$'
   deny_what=''
   pane_what=''
+  job_what=''
   for w in "$@"; do
+    case $w in *'#('*) fmt_job=1 ;; esac
     if ((skip)); then
       skip=0
       continue
@@ -574,6 +580,8 @@ classify_tmux() {
     pane_what=$sub
     ;;
   esac
+  if ((fmt_job)); then job_what="${sub:-tmux} #(...)"; fi
+  case $sub in send-keys | send) job_what=$sub ;; esac
 }
 
 at_cmd=1
@@ -584,6 +592,7 @@ in_tmux=0
 targs=()
 deny_what=''
 pane_what=''
+job_what=''
 in_crew=0
 cargs=()
 crew_what=''
@@ -1371,7 +1380,7 @@ while IFS= read -r w; do
     flush_tmux
     flush_crew
     flush_del
-    [[ -z $deny_what$pane_what$crew_what && -z $del_target ]] || break
+    [[ -z $deny_what$pane_what$job_what$crew_what && -z $del_target ]] || break
     at_cmd=1
     wrapper=''
     wrapper_val=0
@@ -1449,6 +1458,9 @@ if [[ -n $deny_what ]]; then
 Fix: run 'unset TMUX', point a private 'export TMUX_TMPDIR=\$(mktemp -d)', and pass '-L <name>' on every tmux call, including kill-server."
 elif [[ -n $pane_what ]]; then
   reason="This tmux command opens a pane, window, popup or shell on the live tmux server: '$pane_what' with no -L/-S. This session is supervised headless (CREW_SUP=1): it has no pane of its own, and anything it starts on the live server runs outside its supervisor.
+Fix: run 'unset TMUX', point a private 'export TMUX_TMPDIR=\$(mktemp -d)', and pass '-L <name>' on every tmux call."
+elif [[ -n $job_what ]]; then
+  reason="This tmux command reaches past the supervisor through the live tmux server: '$job_what' with no -L/-S. This session is supervised headless (CREW_SUP=1): a format job ('#(cmd)' in a format argument) runs its command through /bin/sh in the server, and send-keys types into another pane's shell, both outside its supervisor.
 Fix: run 'unset TMUX', point a private 'export TMUX_TMPDIR=\$(mktemp -d)', and pass '-L <name>' on every tmux call."
 elif [[ -n $crew_what ]]; then
   reason="This runs '$crew_what'. A worker cannot answer, resume or inspect a supervisor's permission requests: those verbs are for the dispatcher or the human at a terminal (the human answers with 'crew sup respond ... allow_once --digest <d>'), and text on the bus never approves a request.

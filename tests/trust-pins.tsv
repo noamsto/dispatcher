@@ -134,5 +134,7 @@ HL7	adapters/core/dispatch-notify.sh	[ "${CREW_SUP:-}" = 1 ] && exit 0	1	true	te
 HL8	adapters/core/tmux-server-guard.sh	((crew_sup)) || return 0	1	return 0	tests/tmux-server-guard.bats	^CREW_SUP=1: denies pane-creating tmux calls	supervised headless
 HL9	adapters/core/tmux-server-guard.sh	crew_what="crew sup ${cargs[i]}"	1	true	tests/tmux-server-guard.bats	^crew sup verbs: every worker is denied respond, resume and show	cannot answer, resume or inspect
 HL10	crew/internal/supctl/stamp.go	if parent, ok := t.Parent(sj.PID); !ok || parent != panePID {	1	if parent, ok := t.Parent(sj.PID); !ok || false && parent != panePID {	crew/internal/supctl/stamp_test.go	^TestLiveStamp$	LiveStamp(
+HL11	adapters/core/tmux-server-guard.sh	if ((fmt_job)); then job_what="${sub:-tmux} #(...)"; fi	1	true	tests/tmux-server-guard.bats	^CREW_SUP=1: denies tmux format jobs and send-keys	past the supervisor
+HL12	adapters/core/tmux-server-guard.sh	send-keys | send) job_what=$sub ;;	1	send-keys | send) ;;	tests/tmux-server-guard.bats	^CREW_SUP=1: denies tmux format jobs and send-keys	past the supervisor
 H9	adapters/core/launcher-common.sh	%s -n -E 75 9;	1	: %s;	tests/adapters.bats	^write_locked_launch_script: a held lock exits 75 without running the engine$	`[ "$status" -eq 75 ]' failed
 H10	crew/internal/sup/verbs.go	&& p.TTY	1	&& true	crew/internal/sup/verbs_test.go	^TestResumeTakeoverTokenlessRefusals$/^no_tty$	want refusal naming "takeover token mismatch"
