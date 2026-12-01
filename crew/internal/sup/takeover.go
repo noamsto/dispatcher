@@ -69,10 +69,9 @@ reap() {
 	[ -n "$pidf" ] && read -r pid <"$pidf"
 	if [ -z "$pid" ]; then
 		# The window can close between the helper's fork and its pid write.
-		# Stop every other member of this group instead, each by its own pid:
-		# KILL to the whole group would take this shell, which must hand back.
-		# TERM to the group is safe (this shell ignores it), so it backs up
-		# the per-pid signals when the scan fails.
+		# Stop the group's other members by pid: KILL to the group would take
+		# this shell, which must hand back. TERM to the group is safe (this
+		# shell ignores it) and backs up the per-pid signals if the scan fails.
 		pgid=$(ps -o pgid= -p $$)
 		pgid=${pgid// /}
 		[ -n "$pgid" ] || pgid=$$
@@ -84,9 +83,8 @@ reap() {
 			[ -n "$pid" ] && break
 			alive=
 			blind=
-			# When the scan itself fails the group counts as alive until the
-			# cap, signalled only as a group (TERM), and the exit stays
-			# unconfirmed.
+			# A failed scan counts the group as alive until the cap, signalled
+			# only as a group (TERM), and the exit stays unconfirmed.
 			if [ -z "$tmp" ] || ! ps -A -o pid= -o pgid= -o stat= >"$tmp"; then
 				blind=1
 				[ "$n" -lt $((4 * lim)) ] && alive=1
@@ -128,7 +126,9 @@ handback() {
 	trap '' HUP TERM INT QUIT
 	if [ -z "$rc" ]; then
 		# A signal (the window closing) ended this shell while the TUI may
-		# still write the session: the lock goes only once the TUI is gone.
+		# still write the session, so reap it before the lock goes. When reap
+		# could not list the group, the lock goes after its cap and the worker
+		# stays paused for a human check.
 		reap || unconfirmed=1
 		rc=129
 	fi
@@ -368,7 +368,8 @@ func handBack(ctx context.Context, sock, worker, token string, stderr io.Writer)
 
 // readTakeoverSessionID reads only session_id: session.json is child-writable,
 // so its model, effort, bin, argv and gate fields never reach the launch line,
-// which takes them from the dispatcher's own task header.
+// which takes them from the dispatcher's crew-log rows (dispatch resume
+// --takeover-line).
 func readTakeoverSessionID(dir string) (string, error) {
 	var s struct {
 		SessionID string `json:"session_id"`

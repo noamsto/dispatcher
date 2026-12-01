@@ -785,13 +785,16 @@ func TestTakeoverWrapperRaceEscalates(t *testing.T) {
 	}
 }
 
-// blindVariant makes the empty-pid scan unusable: ps fails (or, with
-// noTmp, mktemp yields no file), so reap cannot see the group's members.
+// blindVariant makes the empty-pid scan unusable so reap cannot see the
+// group's members: ps fails, or, with noTmp, mktemp yields no file (ps stays
+// working).
 func blindVariant(t *testing.T, body string, noTmp bool) string {
 	t.Helper()
-	extra := []string{"ps -A -o pid= -o pgid= -o stat=", "false", "lim=100", "lim=5"}
+	extra := []string{"lim=100", "lim=5"}
 	if noTmp {
 		extra = append(extra, "tmp=$(mktemp) || tmp=", "tmp=")
+	} else {
+		extra = append(extra, "ps -A -o pid= -o pgid= -o stat=", "false")
 	}
 	return raceVariant(t, body, extra...)
 }

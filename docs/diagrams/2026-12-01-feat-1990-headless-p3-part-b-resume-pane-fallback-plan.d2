@@ -1,0 +1,27 @@
+direction: down
+
+dispatch_row: "dispatch row\nlane: headless" {shape: cylinder}
+session_json: "session.json\n(child-writable)" {shape: cylinder}
+sup_session: "crew sup session\nshape filter, --probe --ensure" {class: good}
+resume: "dispatch-resume.sh\nheadless line / --pane" {class: good}
+sup: "crew sup run --resume\n(sup.lock, session.lock)"
+pane: "pane lane L9 line\nfd-9 lock holder" {class: good}
+resume_row: "resume row\nlane + effort" {shape: cylinder; class: good}
+takeover_line: "--takeover-line\nmodel/effort from bus rows" {class: good}
+wrapper: "takeoverWrapper reap()\nwaits for group" {class: good}
+verbs: "verbs.go resume\ntty peer, no token" {class: good}
+migrate: "crew migrate stop\nstop{drain} first" {class: good}
+bundle: "meta.json\nlane + sup fields" {class: good}
+
+session_json -> sup_session: "id, model, effort"
+dispatch_row -> resume: lane
+sup_session -> resume: "session id, state"
+resume -> sup: "headless" {style.animated: true}
+resume -> pane: "--pane after drain" {style.animated: true}
+resume -> resume_row
+takeover_line -> sup: "TUI line"
+wrapper -> sup: "hand-back"
+verbs -> sup: "recovers stranded token"
+migrate -> sup: "stop drain"
+sup_session -> bundle: "durable fields"
+migrate -> bundle

@@ -554,8 +554,7 @@ crew_id="$(_hdr crew_id)"
 # layout-1 crew, so they cannot select a layout-2 log.
 [ -z "${_anchor_lines[4]:-}" ] || [ "${_anchor_lines[4]}" = "$crew_id" ] || _anchor_mismatch "crew id" "$crew_id" "${_anchor_lines[4]}"
 crew_log="$(_crew_log "$crew_dir" "$crew_id")" || exit 1
-# A take-over's engine is the dispatcher's record, never the worker-writable
-# header: the newest dispatch or resume row ran it.
+# The engine is the newest dispatch or resume row's; the header is worker-writable.
 if [ -n "$takeover_line" ]; then
   agent="$(jq -nrR --arg b "$branch" '[inputs | fromjson? | objects | select((.kind == "dispatch" or .kind == "resume") and .branch == $b)] | (.[-1].engine // "" | strings)' "$crew_log" 2>/dev/null)" || agent=""
   case "$agent" in
@@ -651,12 +650,9 @@ _require_safe crew_id "$crew_id" "$_id_re"
 [[ -n $model_flag && $model == @* ]] || _require_safe model "$model" "$_model_re"
 _require_safe effort "$effort" "$_effort_re"
 
-# The lane is the dispatcher's record, never the worker-writable header: the
-# newest dispatch row chose it. run_lane is the lane of the newest dispatch or
-# resume row, the last run's; a pane-lane run since the supervisor may have
-# minted a session session.json never saw. run_engine is that row's engine: a
-# headless worker's header engine must match it, or its next resume would pick
-# a lane the dispatcher never chose.
+# Lane and engine come from crew-log rows; the header is worker-writable.
+# dispatched_lane is the newest dispatch row's. run_lane and run_engine are the
+# newest dispatch or resume row's, the last run's.
 lane=pane
 run_lane=pane
 dispatched_lane=pane
@@ -897,10 +893,8 @@ if [ -n "$takeover_line" ]; then
   code_mode=""
   advisor=""
   chrome=""
-  # The header is worker-writable, and a resume row copies it unless a flag set
-  # the value: only the newest dispatch row, or a newer resume row whose
-  # model_source/effort_source is "flag", names what the dispatcher chose. Rows
-  # of another engine name another engine's model.
+  # A resume row copies the worker-writable header unless a flag set the value,
+  # so only dispatch rows and flag-sourced resume rows of this engine count.
   model="" effort=""
   { IFS= read -r model && IFS= read -r effort; } < <(jq -nrR --arg b "$branch" --arg e "$agent" '[inputs | fromjson? | objects | select((.kind == "dispatch" or .kind == "resume") and .branch == $b and .engine == $e)] | (([.[] | select(.kind == "dispatch" or .model_source == "flag")] | (.[-1].model // "")), ([.[] | select((.effort // "") != "" and (.kind == "dispatch" or .effort_source == "flag"))] | (.[-1].effort // "")))' "$crew_log" 2>/dev/null) || true
   if [ -z "$model" ] || [ -z "$effort" ]; then
@@ -1161,11 +1155,10 @@ _drained_unlaunched() {
   [ "$1" -eq 0 ] || echo "dispatch resume --pane: the supervisor was drained but nothing was relaunched — rerun: dispatch resume $branch --pane" >&2
 }
 
-# --pane, once every gate has passed: drain a live supervisor, then take and
-# drop both locks (creating the sup dir and session.lock a dead supervisor never
-# made, which the launch wrapper locks). Before placement, which must see the
-# drained supervisor's pane as free. The refusals that need no drain run first;
-# one after it leaves the rerun line. --print stops at the gates.
+# --pane, once the gates pass: drain a live supervisor and create the sup dir
+# and session.lock a dead supervisor never made (the launch wrapper locks it).
+# Runs before placement, which must see the drained supervisor's pane as free;
+# the refusals that need no drain run first.
 sup_dir=""
 if [ -n "$pane_flag" ] && [ -z "$do_print" ]; then
   command -v flock >/dev/null 2>&1 || {
@@ -1241,9 +1234,8 @@ if [ -n "$reused" ] && crew engine-cmd "$pane_cmd" "$pane_pid" "$pane_sup" 2>/de
   exit 1
 fi
 
-# A headless lead's session may have moved on under its supervisor. The probe
-# refuses while a supervisor or a take-over TUI still holds the session, before
-# --print and before anything below writes.
+# The probe refuses while a supervisor or take-over TUI holds the session; it
+# runs before --print and before anything below writes.
 if [ "$lane" = headless ]; then
   _sup_read
   crew sup session --crew "$crew_id" --probe "worker:$branch" >/dev/null || exit 1
@@ -1299,11 +1291,9 @@ elif [ -f "$lead_rec" ]; then
     esac
   fi
 fi
-# session.json's id (read for a headless or --pane resume) wins only on the lead
-# record's own engine, only when no pane-lane run came after the supervisor's,
-# and only with a transcript in this worktree's own bucket: session.json is the
-# worker's to write, so it must not name another worktree's session. The
-# transcript probe below still decides fresh versus resume.
+# session.json is worker-written: its id wins only on the lead record's engine,
+# with no pane-lane run after the supervisor's, and with a transcript in this
+# worktree's own bucket.
 rec_id_recorded="$rec_id"
 if [ "$rec_state" = ok ] && [ "$rec_engine" = "$agent" ] &&
   [ "$sup_engine" = "$agent" ] && [ -n "$sup_session_id" ] && [ "$run_lane" = headless ] &&

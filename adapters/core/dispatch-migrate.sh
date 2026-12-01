@@ -528,9 +528,8 @@ else
   transcript=""
   transcript_why=""
   lead_rec="$crew_dir/leads/$branch"
-  # A headless worker's supervisor knows its session (crew sup session; never
-  # session.json from here). The lead record stays required, so a missing or
-  # bad record still means no transcript, headless or not.
+  # A headless worker's session id comes from crew sup session, never from
+  # session.json directly; the lead record is still required.
   sup_info=""
   sup_headless=""
   sup_sid=""

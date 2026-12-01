@@ -394,9 +394,9 @@ _record_lead_session() {
 }
 
 # _own_session_transcript <engine> <worktree> <uuid> — print the claude or pi
-# transcript of session <uuid> in <worktree>'s own session bucket, or fail. An
-# id the worker side wrote (session.json) is trusted only this way: an
-# all-projects glob would accept another worktree's session.
+# transcript of session <uuid> in <worktree>'s own session bucket, or fail. A
+# worker-written id (session.json) is checked here; an all-projects glob would
+# accept another worktree's session.
 _own_session_transcript() {
   local f agent_dir
   case "$1" in
@@ -1098,11 +1098,11 @@ headless_claude_args() {
 # write_locked_launch_script <var> <cmd> <lockfile> — like write_launch_script,
 # but the script first takes <lockfile> (exit 75 when held or not a plain file).
 # The engine is exec'd so it stays the pane's process-group leader, which
-# #{pane_current_command} (every engine-pane check) reads. fd 9 is closed before
-# the exec, so only the holder forked before it, never the engine's own
-# children, keeps the lock; it exits within ~1 s of the engine. It ignores
-# HUP, INT and TERM: reap's leftover sweep TERMs the worktree's processes right
-# after kill-window, while the engine may still be shutting down.
+# #{pane_current_command} reads. fd 9 is closed before the exec, so only the
+# forked holder, not the engine's children, keeps the lock; it exits within ~1 s
+# of the engine. It ignores HUP, INT and TERM: reap's leftover sweep TERMs the
+# worktree's processes right after kill-window, while the engine may still be
+# shutting down.
 write_locked_launch_script() {
   local -n _locked="$1"
   local _dir="$crew_dir/launch" _file _quoted _flock _ql _qf _envl
