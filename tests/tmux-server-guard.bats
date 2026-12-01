@@ -730,6 +730,9 @@ SUP_CREW_DENY=('crew sup respond w r1 deny --reason x' 'crew sup resume w' 'crew
   'echo ok; crew sup respond w r1 deny --reason x' 'crew sup -- show w r1'
   'crew sup -- respond w r1 allow_once --digest d' 'crew sup --crew c1 respond w r1 deny --reason x'
   'crew sup -- resume w')
+SUP_JOB_CMDS=("display -p '#(id)'" "display-message -p '#{pane_id} #(date)'" "set status-right '#(uptime)'"
+  "list-panes -F \"#(echo hi)\"" 'send-keys -t %1 "echo hi" Enter' 'send -t %1 C-c' 'send-keys -l x'
+  'paste-buffer -t %1' 'pasteb -t %1')
 
 @test "CREW_SUP=1: denies pane-creating tmux calls with no -L/-S" {
   export CREW_SUP=1
@@ -767,6 +770,66 @@ SUP_CREW_DENY=('crew sup respond w r1 deny --reason x' 'crew sup resume w' 'crew
       echo "CREW_SUP=$sup: $cmd"
       assert_allow
     done
+  done
+}
+
+@test "CREW_SUP=1: denies tmux format jobs and send-keys with no -L/-S" {
+  export CREW_SUP=1
+  local cmd frag
+  for cmd in "${SUP_JOB_CMDS[@]}"; do
+    if [[ $cmd == *'#('* ]]; then frag="'${cmd%% *} #(...)'"; else frag="'${cmd%% *}'"; fi
+    run run_guard <<<"$(pi_bash "tmux $cmd")"
+    echo "pi: tmux $cmd"
+    assert_block 'past the supervisor'
+    assert_block 'CREW_SUP=1'
+    assert_block "$frag"
+    run run_guard <<<"$(claude_bash "tmux $cmd")"
+    echo "claude: tmux $cmd"
+    assert_block 'past the supervisor'
+    assert_block 'CREW_SUP=1'
+    assert_block "$frag"
+  done
+  for cmd in 'echo ok; tmux send-keys -t %1 x Enter' "env -u TMUX tmux display -p '#(id)'"; do
+    run run_guard <<<"$(pi_bash "$cmd")"
+    echo "pi: $cmd"
+    assert_block 'past the supervisor'
+    assert_block 'CREW_SUP=1'
+  done
+}
+
+@test "CREW_SUP=1: allows format jobs and send-keys on a private server" {
+  export CREW_SUP=1
+  local cmd
+  for cmd in "${SUP_JOB_CMDS[@]}"; do
+    run run_guard <<<"$(pi_bash "tmux -L x $cmd")"
+    echo "tmux -L x $cmd"
+    assert_allow
+    run run_guard <<<"$(pi_bash "tmux -S /tmp/s $cmd")"
+    echo "tmux -S /tmp/s $cmd"
+    assert_allow
+  done
+}
+
+@test "CREW_SUP=1: without it, format jobs and send-keys are allowed" {
+  local cmd sup
+  for sup in unset 0; do
+    if [[ $sup == unset ]]; then unset CREW_SUP; else export CREW_SUP=$sup; fi
+    for cmd in "${SUP_JOB_CMDS[@]/#/tmux }"; do
+      run run_guard <<<"$(pi_bash "$cmd")"
+      echo "CREW_SUP=$sup: $cmd"
+      assert_allow
+    done
+  done
+}
+
+@test "CREW_SUP=1: plain formats and other send verbs pass" {
+  export CREW_SUP=1
+  local cmd
+  # send-k and paste-b are the documented uncaught abbreviations.
+  for cmd in "tmux display -p '#{pane_id}'" "tmux list-panes -F '#S:#I'" 'tmux send-prefix' "echo '#(x)'" 'tmux send-k -t %1 x' 'tmux paste-b -t %1' "tmux set-buffer 'x'"; do
+    run run_guard <<<"$(pi_bash "$cmd")"
+    echo "CREW_SUP=1: $cmd"
+    assert_allow
   done
 }
 

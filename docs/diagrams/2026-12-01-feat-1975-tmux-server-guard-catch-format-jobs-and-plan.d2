@@ -1,0 +1,16 @@
+direction: right
+cmd: "Bash command\n(CREW_SUP=1)"
+split: "split_words"
+loop: "main loop\ncollects targs\nbreaks on job_what too" {style.fill: "#dfd"}
+classify: "classify_tmux"
+deny: "deny_what\nkill-server, set -g ..."
+pane: "pane_what\nneww, splitw, run ..."
+job: "job_what (new)\n'#(' in any arg\nsend-keys | send\npaste-buffer | pasteb" {style.fill: "#dfd"}
+reason: "deny: 'reaches past the supervisor'" {style.fill: "#dfd"}
+copies: "gen-adapters.sh\nclaude/codex/cursor copies" {style.fill: "#dfd"}
+cmd -> split -> loop -> classify
+classify -> deny
+classify -> pane
+classify -> job: "after -L/-S + crew_sup checks"
+job -> reason
+classify -> copies: "byte copy" {style.stroke-dash: 3}
