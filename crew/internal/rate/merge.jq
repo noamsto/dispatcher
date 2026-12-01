@@ -32,15 +32,9 @@
              then {cost_proxy: ($r.cost_proxy + ($s.advisor_cost_proxy // 0))}
              else {} end)
      else {} end) as $adv
-  # transcripts may also vanish: an earlier sweep that found and read every
-  # session recorded token_* and (when the conservative gap rule applied)
-  # subtracted a dead gap from wall_clock_ms/cost_proxy. A later re-fold that
-  # can no longer read the transcripts rebuilds the RAW base, so it reverts
-  # wall_clock_ms/cost_proxy to that base (dead_gap_ms back to 0 via the fresh
-  # record). The carry here restores the measured token fields, and when the
-  # stored row had subtracted a gap it restores the adjusted wall clock,
-  # dead_gap_ms and cost_proxy too, so the gap is not re-billed. It sits after
-  # $adv so the restored cost_proxy overrides the advisor's fresh computation.
+  # A transcript can vanish (claude prunes sessions). Keep what an earlier
+  # sweep measured: token_*, and when it had subtracted a gap, the adjusted
+  # wall clock and cost_proxy (after $adv, so the restored proxy wins).
   | (if (($r | has("token_input")) | not) and ($s | has("token_input"))
      then ($s | with_entries(select(.key | startswith("token_"))))
           + (if (($s.dead_gap_ms // 0) > 0)

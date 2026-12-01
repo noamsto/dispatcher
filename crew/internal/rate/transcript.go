@@ -76,10 +76,8 @@ func readClaudeSession(path string, from, to int64) (sessionRead, bool) {
 	r := bufio.NewReader(f)
 	for {
 		line, err := r.ReadBytes('\n')
-		// Every line must be well-formed JSON: a torn line anywhere makes the
-		// read unknown, including a torn compaction/branch_summary the marker
-		// filter would not otherwise reach. A zero-length read is the EOF tail,
-		// not a line.
+		// A torn line anywhere makes the read unknown; the zero-length
+		// ReadBytes at EOF is the file tail, not a line.
 		if len(line) > 0 && !json.Valid(line) {
 			return sessionRead{}, false
 		}
@@ -193,10 +191,7 @@ func readPiSession(path string, from, to int64) (sessionRead, bool) {
 	r := bufio.NewReader(f)
 	for {
 		line, err := r.ReadBytes('\n')
-		// Every line must be well-formed JSON: a torn line anywhere makes the
-		// read unknown, including a torn compaction/branch_summary the marker
-		// filter would not otherwise reach. A zero-length read is the EOF tail,
-		// not a line.
+		// A torn line anywhere makes the read unknown.
 		if len(line) > 0 && !json.Valid(line) {
 			return sessionRead{}, false
 		}
