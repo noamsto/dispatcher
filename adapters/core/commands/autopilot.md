@@ -236,7 +236,7 @@ It blocks until checks finish (exit 0 green; 1 a check failed, the PR is closed/
 ### Check PR Comments
 
 ```bash
-forged pr view <PR-NUMBER> --json comments,reviewThreads
+forged pr view <PR-NUMBER> --json comments,reviewThreads,reviews
 ```
 
 - Follow `EVIDENCE_REVIEW.md` → PR feedback and completion: paginate all feedback,

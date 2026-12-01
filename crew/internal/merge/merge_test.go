@@ -577,9 +577,10 @@ func TestMergeableWait(t *testing.T) {
 		merged  bool
 		reads   int
 		waits   int
+		watches int // Watch calls: 0 when the guard returns before waiting
 	}{
-		{name: "unknown twice then mergeable merges", states: []string{"UNKNOWN", "UNKNOWN", "MERGEABLE"}, merged: true, reads: 3, waits: 2},
-		{name: "unknown past the bound refuses", states: []string{"UNKNOWN"}, code: 1, stderr: "still computing mergeability; retry", reads: 13, waits: 12},
+		{name: "unknown twice then mergeable merges", states: []string{"UNKNOWN", "UNKNOWN", "MERGEABLE"}, merged: true, reads: 3, waits: 2, watches: 1},
+		{name: "unknown past the bound refuses", states: []string{"UNKNOWN"}, code: 1, stderr: "still computing mergeability; retry", reads: 13, waits: 12, watches: 1},
 		{name: "no-wait refuses on the first unknown", states: []string{"UNKNOWN"}, req: merge.Request{NoWait: true}, code: 1, stderr: "still computing mergeability; retry", reads: 1},
 		{name: "closed PR is not waited on", prState: "CLOSED", states: []string{"UNKNOWN"}, code: 1, stderr: "closed, not OPEN", reads: 1},
 		{name: "draft PR is not waited on", draft: true, states: []string{"UNKNOWN"}, code: 1, stderr: "PR is a draft", reads: 1},
@@ -592,7 +593,7 @@ func TestMergeableWait(t *testing.T) {
 				t.Fatal(err)
 			}
 			state := cmp.Or(tt.prState, "OPEN")
-			var reads, waits int
+			var reads, waits, watches int
 			g := &ghtest.Fake{Func: func(args []string) (string, error) {
 				switch strings.Join(args, " ") {
 				case viewIn:
@@ -608,6 +609,7 @@ func TestMergeableWait(t *testing.T) {
 			}}
 			git := &gittest.Fake{Func: func(string, []string) (string, error) { return "", nil }}
 			wait := merge.MergeableWait{Every: every, Bound: bound, Watch: func(context.Context, string, string) (<-chan struct{}, func()) {
+				watches++
 				return nil, func() {}
 			}, After: func(d time.Duration) <-chan time.Time {
 				waits++
@@ -631,8 +633,8 @@ func TestMergeableWait(t *testing.T) {
 			if merged := slices.Contains(g.Calls(), mergeG); merged != tt.merged {
 				t.Errorf("merged = %v, want %v", merged, tt.merged)
 			}
-			if reads != tt.reads || waits != tt.waits {
-				t.Errorf("reads, waits = %d, %d; want %d, %d", reads, waits, tt.reads, tt.waits)
+			if reads != tt.reads || waits != tt.waits || watches != tt.watches {
+				t.Errorf("reads, waits, watches = %d, %d, %d; want %d, %d, %d", reads, waits, watches, tt.reads, tt.waits, tt.watches)
 			}
 		})
 	}
