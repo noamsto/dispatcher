@@ -3448,12 +3448,30 @@ bash -euo pipefail "$LAUNCHER" --fresh --note "$HANDOFF_NOTE_SRC"'
   CREW_ID=c-super run --separate-stderr run_launcher
 }
 
+# _seed_policy <git-common-dir> <name> <text> — one standing policy record in
+# the repo's policy dir, as `crew policy set` would write it.
+_seed_policy() {
+  local real dir
+  real=$(realpath "$1")
+  dir="$XDG_STATE_HOME/crew/policy/$(printf %s "$real" | sha256sum | cut -d' ' -f1)"
+  mkdir -p "$dir"
+  chmod 700 "$dir"
+  printf '{"name":"%s","text":"%s","repo":"%s","by":"owner","host":"h1","uid":%s,"tty":"/dev/pts/9","at":"2026-11-19T01:02:03Z"}\n' \
+    "$2" "$3" "$real" "$(id -u)" >"$dir/$2.json"
+  chmod 600 "$dir/$2.json"
+}
+
 @test "1972: the handoff prompt reads the roster and policy from outside a repo, dispatched repos named" {
-  _outside_handoff "$(git -C "$TEST_REPO" rev-parse --path-format=absolute --git-common-dir)"
+  local common
+  common=$(git -C "$TEST_REPO" rev-parse --path-format=absolute --git-common-dir)
+  _seed_policy "$common" night "merge when green"
+  _outside_handoff "$common"
   [ "$status" -eq 0 ]
   [ "$(_launches)" = 2 ]
   prompt=$(cat "$STUB_DIR/last.2")
   [[ "$prompt" == *"blocked at launch: "*"(feat/12-x)"* ]]
+  [[ "$prompt" == *"$(dirname "$(realpath "$common")"): 'night' set by owner@h1"* ]]
+  [[ "$prompt" == *"merge when green"* ]]
   [[ "$prompt" != *"roster failed at launch"* && "$prompt" != *"reported a problem"* ]]
 }
 

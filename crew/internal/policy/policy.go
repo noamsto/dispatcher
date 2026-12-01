@@ -107,7 +107,7 @@ const (
 	SetUsage     = "crew: policy set <name> <text>"
 	ClearUsage   = "crew: policy clear <name>"
 	ShowUsage    = "crew: policy show <name> [--json]"
-	ListUsage    = "crew: policy list [--json | --brief]"
+	ListUsage    = "crew: policy list [--crew ID] [--json | --brief]"
 	ProposeUsage = "crew: policy propose <name> <text>"
 	AcceptUsage  = "crew: policy accept <id>"
 )

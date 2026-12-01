@@ -50,8 +50,12 @@ func outsideCrew(p crewArgs) (string, bool) {
 // crew no state root knows is a layout-1 crew, which only its repo can resolve.
 func notInRepoMessage(p crewArgs, state string) string {
 	if id, reads := outsideCrew(p); reads && state != "" {
-		if _, err := bus.StatePaths(state).Crew(id); errors.Is(err, bus.ErrNotRepo) {
+		_, err := bus.StatePaths(state).Crew(id)
+		if errors.Is(err, bus.ErrNotRepo) {
 			return fmt.Sprintf("crew: crew %s is repo-local (layout 1); run from its repo\n", id)
+		}
+		if bus.IsRefusal(err) {
+			return fmt.Sprintf("crew: %v\n", err)
 		}
 	}
 	return "crew: not in a git repo\n"
@@ -63,8 +67,11 @@ func notInRepoMessage(p crewArgs, state string) string {
 func homeWorktrees(ctx context.Context, state, crew string) func() (string, error) {
 	return func() (string, error) {
 		home, err := homePaths(state, crew)
-		if err != nil {
+		if errors.Is(err, errNoHomeRepo) {
 			return "", nil
+		}
+		if err != nil {
+			return "", err
 		}
 		return git.Worktrees(ctx, git.Exec{}, home.Common, "")
 	}
@@ -107,7 +114,7 @@ func dispatchedCommons(state, crew string) ([]string, error) {
 	for _, ev := range events {
 		obj, _ := ev.Doc.(map[string]any)
 		repo, _ := obj["repo"].(string)
-		if ev.Kind != bus.KindDispatch || repo == "" {
+		if ev.Kind != bus.KindDispatch || ev.CrewID != crew || repo == "" {
 			continue
 		}
 		tag, err := bus.RepoTag(repo)
@@ -155,13 +162,12 @@ func policyListAll(ctx context.Context, req policy.Request, commons []string, o 
 			continue
 		}
 		printed = printed || out.Len() > 0
-		if req.Brief {
-			_, _ = out.WriteTo(stdout)
-			continue
-		}
 		label := repoLabel(common)
 		for line := range strings.Lines(out.String()) {
-			if !strings.HasPrefix(line, " ") {
+			if req.Brief && strings.TrimSpace(line) == "" {
+				continue
+			}
+			if req.Brief || !strings.HasPrefix(line, " ") {
 				line = label + ": " + line
 			}
 			_, _ = io.WriteString(stdout, line)
@@ -173,10 +179,11 @@ func policyListAll(ctx context.Context, req policy.Request, commons []string, o 
 	return code
 }
 
-// repoLabel names a repo by its checkout directory, given its git common dir.
+// repoLabel names a repo by the full path of its checkout, given its git
+// common dir, so same-named repos stay distinct.
 func repoLabel(common string) string {
 	if filepath.Base(common) == ".git" {
-		return filepath.Base(filepath.Dir(common))
+		return filepath.Dir(common)
 	}
-	return filepath.Base(common)
+	return common
 }

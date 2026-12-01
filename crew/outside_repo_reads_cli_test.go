@@ -40,7 +40,7 @@ func newOutsideReads(t *testing.T) *outsideReads {
 	if err != nil {
 		t.Fatal(err)
 	}
-	o := &outsideReads{lifecycleCLI: c, common: common, repoTag: common, label: filepath.Base(c.repo)}
+	o := &outsideReads{lifecycleCLI: c, common: common, repoTag: common, label: filepath.Dir(common)}
 
 	stubs := t.TempDir()
 	writeStub(t, stubs, "ssh", "#!/bin/sh\ncat >/dev/null\necho 'stub: no route' >&2\nexit 255\n")
@@ -57,6 +57,7 @@ func newOutsideReads(t *testing.T) *outsideReads {
 	}
 	o.crew(t, "c1", &common, rows("c1"))
 	o.crew(t, "c2", nil, rows("c2")+fmt.Sprintf(`{"ts":1700000000500,"crew_id":"c2","kind":"dispatch","branch":"feat/a","repo":%q}`+"\n", o.repoTag))
+	o.crew(t, "c4", nil, fmt.Sprintf(`{"ts":1700000000500,"crew_id":"c9","kind":"dispatch","branch":"feat/a","repo":%q}`+"\n", o.repoTag))
 	o.crew(t, "c3", nil, rows("c3"))
 
 	pol := policy.Record{Name: "night", Text: "merge when green", Repo: o.repoTag, By: "owner", Host: "h1", UID: os.Getuid(), TTY: "/dev/pts/9", At: "2026-11-19T01:02:03Z"}
@@ -204,10 +205,16 @@ func TestPolicyListOutsideRepo(t *testing.T) {
 			}
 		})
 		o.forms(t, "c2", []string{"policy", "list", "--brief"}, false, func(t *testing.T, out string) {
-			if !strings.HasPrefix(out, `'night' set by owner@h1`) || strings.Count(out, "\n") != 1 {
+			if !strings.HasPrefix(out, o.label+": 'night' set by owner@h1") || strings.Count(out, "\n") != 1 {
 				t.Errorf("out = %q, want one brief line", out)
 			}
 		})
+	})
+	t.Run("another crew's dispatch rows are ignored", func(t *testing.T) {
+		out, errOut, code := o.run("policy", "list", "--crew", "c4")
+		if code != 0 || errOut != "" || out != "no standing policy in this repo\n" {
+			t.Errorf("code %d stdout %q stderr %q", code, out, errOut)
+		}
 	})
 	t.Run("no repos", func(t *testing.T) {
 		for args, want := range map[string]string{"": "no standing policy in this repo\n", "--json": "[]\n", "--brief": ""} {
@@ -244,5 +251,76 @@ func TestReadsOutsideRepoRefuseConflictingCrewIDs(t *testing.T) {
 		if code != 1 || out != "" || errOut != "crew: conflicting crew ids\n" {
 			t.Errorf("%v: code %d stdout %q stderr %q", sub, code, out, errOut)
 		}
+	}
+}
+
+func TestPolicyListAllLabelsEachRepo(t *testing.T) {
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var commons []string
+	for _, repo := range []string{"a/app", "b/app"} {
+		common := filepath.Join(root, repo, ".git")
+		if err := os.MkdirAll(common, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		commons = append(commons, common)
+		rec := policy.Record{Name: "night", Text: "merge when green", Repo: common, By: "owner", Host: "h1", UID: os.Getuid(), TTY: "/dev/pts/9", At: "2026-11-19T01:02:03Z"}
+		if err := policy.Write(common, rec, policy.DefaultOptions()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, brief := range []bool{true, false} {
+		var out, errOut bytes.Buffer
+		if code := policyListAll(context.Background(), policy.Request{Action: "list", Brief: brief}, commons, policy.DefaultOptions(), &out, &errOut); code != 0 {
+			t.Fatalf("brief=%v: code %d stderr %q", brief, code, errOut.String())
+		}
+		for _, repo := range []string{"a/app", "b/app"} {
+			want := filepath.Join(root, repo) + ": "
+			if strings.Count(out.String(), want) != 1 {
+				t.Errorf("brief=%v: out = %q, want one line prefixed %q", brief, out.String(), want)
+			}
+		}
+		for line := range strings.Lines(out.String()) {
+			if !strings.HasPrefix(line, " ") && !strings.HasPrefix(line, root) {
+				t.Errorf("brief=%v: line %q carries no repo label", brief, line)
+			}
+		}
+	}
+}
+
+func TestPolicyListCrewFlagInsideRepoIsRefused(t *testing.T) {
+	o := newOutsideReads(t)
+	out, errOut, code := o.runIn(o.repo, "policy", "list", "--crew", "c1")
+	if code != 1 || out != "" || errOut != "crew: policy list: --crew is for use outside a repo\n" {
+		t.Errorf("code %d stdout %q stderr %q", code, out, errOut)
+	}
+}
+
+func TestHomeWorktreesFailsOnCorruptMeta(t *testing.T) {
+	o := newOutsideReads(t)
+	if out, err := homeWorktrees(context.Background(), o.state, "c2")(); out != "" || err != nil {
+		t.Errorf("no home repo: got %q, %v, want empty and nil", out, err)
+	}
+	if err := os.WriteFile(filepath.Join(bus.StoreDir(o.state, "c1"), "meta.json"), []byte("{"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := homeWorktrees(context.Background(), o.state, "c1")(); err == nil {
+		t.Error("corrupt meta.json: want an error, got nil")
+	}
+}
+
+func TestReadOutsideRepoNamesAnArchivedCrew(t *testing.T) {
+	o := newOutsideReads(t)
+	if err := os.MkdirAll(filepath.Dir(bus.ArchiveDir(o.state, "c3")), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(bus.StoreDir(o.state, "c3"), bus.ArchiveDir(o.state, "c3")); err != nil {
+		t.Fatal(err)
+	}
+	out, errOut, code := o.run("roster", "--crew", "c3")
+	if code != 1 || out != "" || errOut != "crew: crew c3 is archived\n" {
+		t.Errorf("code %d stdout %q stderr %q", code, out, errOut)
 	}
 }

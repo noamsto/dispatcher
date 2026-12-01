@@ -3,7 +3,7 @@ usage: crew policy set <name> <text>
        crew policy accept <id>
        crew policy clear <name>
        crew policy show <name> [--json]
-       crew policy list [--json | --brief]
+       crew policy list [--crew ID] [--json | --brief]
 
 A standing policy is the repo owner's own words, kept for an unattended
 dispatcher to act on while they are away (skill standing-policy). set, accept

@@ -1373,6 +1373,10 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, e env) in
 	if sub == "policy" {
 		o := policy.DefaultOptions()
 		o.Sender = senderProbes(e.proc)
+		if located && parsed.cmd == "policy list" && parsed.typed.Policy.List.CrewFlag != nil {
+			say(stderr, "crew: policy list: --crew is for use outside a repo\n")
+			return exitFailure
+		}
 		if crew, _ := outsideCrew(parsed); !located && parsed.cmd == "policy list" {
 			return runPolicyListOutside(ctx, policyRequest(parsed), paths.State, crew, o, stdout, stderr)
 		}

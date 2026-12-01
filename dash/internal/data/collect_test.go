@@ -891,3 +891,18 @@ func TestCollectRosterStampSinceResolvesLayout2DirFromRoot(t *testing.T) {
 		t.Error("crew where --dir --crew c1 was not called")
 	}
 }
+
+func TestCollectRosterLayout1SkipsStampRepoWhere(t *testing.T) {
+	common := filepath.Join(t.TempDir(), ".git")
+	if err := os.MkdirAll(filepath.Join(common, "crew", "crews", "c1"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	r := foreignRunner(t)
+	r.Responses["git rev-parse --path-format=absolute --git-common-dir"] = FakeResponse{Stdout: []byte(common + "\n")}
+	CollectRoster(context.Background(), r, baseConfig())
+	for _, c := range r.CallsSnapshot() {
+		if len(c.Args) > 1 && c.Args[0] == "where" && c.Args[1] == "--json" && c.Args[len(c.Args)-1] == "c1" {
+			t.Errorf("crew %v called for a layout-1 crew, want none", c.Args)
+		}
+	}
+}
