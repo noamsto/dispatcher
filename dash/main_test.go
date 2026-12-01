@@ -989,11 +989,12 @@ func TestSweepMapPNGs(t *testing.T) {
 }
 
 func TestMapDirIsPrivate(t *testing.T) {
-	dir, err := newMapDir()
+	out, release, err := newMapImage()
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	t.Cleanup(release)
+	dir := filepath.Dir(out)
 
 	info, err := os.Stat(dir)
 	if err != nil {
@@ -1005,13 +1006,48 @@ func TestMapDirIsPrivate(t *testing.T) {
 	if dir == os.TempDir() {
 		t.Errorf("map dir is the shared temp dir %s", dir)
 	}
-	out := filepath.Join(dir, "map.png")
-	if filepath.Dir(out) != dir {
-		t.Errorf("map.png outside the map dir: %s", out)
+	if filepath.Dir(out) == os.TempDir() {
+		t.Errorf("map.png directly in the shared temp dir: %s", out)
 	}
 	frame := strings.TrimSuffix(out, ".png") + ".1.png"
 	if filepath.Dir(frame) != dir {
 		t.Errorf("frame outside the map dir: %s", frame)
+	}
+}
+
+func TestSweepKeepsLiveMapDir(t *testing.T) {
+	out, release, err := newMapImage()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(release)
+	dir := filepath.Dir(out)
+
+	now := time.Now()
+	old := now.Add(-25 * time.Hour)
+	if err := os.Chtimes(dir, old, old); err != nil {
+		t.Fatal(err)
+	}
+
+	sweepMapPNGs(os.TempDir(), now)
+	if _, err := os.Lstat(dir); err != nil {
+		t.Fatalf("live map dir swept: %v", err)
+	}
+
+	stale, err := os.MkdirTemp("", "crew-dash-map-*")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(stale) })
+	if err := os.WriteFile(filepath.Join(stale, mapLockName), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(stale, old, old); err != nil {
+		t.Fatal(err)
+	}
+	sweepMapPNGs(os.TempDir(), now)
+	if _, err := os.Lstat(stale); !os.IsNotExist(err) {
+		t.Errorf("unlocked stale map dir not swept (err=%v)", err)
 	}
 }
 
