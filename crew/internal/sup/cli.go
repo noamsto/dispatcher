@@ -192,6 +192,7 @@ func RunRun(ctx context.Context, req RunRequest, stdout, stderr io.Writer, o Run
 		},
 		Factory: factory, Peers: o.Peers, Proc: o.Proc, Gate: gate,
 		Pane: o.Getenv("TMUX_PANE"), Tmux: o.Tmux, Seams: seams,
+		TmuxSocket: tmuxSocketOf(o.Getenv("TMUX")),
 	}
 	defer startPaneKeys(ctx, req, stderr, o)()
 	if err := cfg.Serve(ctx); err != nil {

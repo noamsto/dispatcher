@@ -84,6 +84,8 @@ func (s *server) status() Reply {
 		JournalAgeS:    int(s.journal.NewestAge().Seconds()),
 		JournalDropped: s.journal.Dropped(),
 		Unconfirmed:    unconfirmed && state == statePaused,
+		Tmux:           s.cfg.TmuxSocket,
+		Pane:           s.cfg.Pane,
 	}
 	if err := s.journal.Err(); err != nil {
 		rep.JournalError = scrubText(s.scrub, err.Error())

@@ -44,6 +44,8 @@ type Reply struct {
 	Applied        string    `json:"applied,omitempty"`
 	Token          string    `json:"token,omitempty"`
 	Unconfirmed    bool      `json:"unconfirmed,omitempty"`
+	Tmux           string    `json:"tmux,omitempty"`
+	Pane           string    `json:"pane,omitempty"`
 }
 
 // Pending is one open escalation in a status reply.

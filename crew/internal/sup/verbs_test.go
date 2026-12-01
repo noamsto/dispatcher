@@ -1,6 +1,7 @@
 package sup
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -830,4 +831,19 @@ func TestResumeTakeoverTokenlessRefusals(t *testing.T) {
 			t.Fatalf("state = %q", st.State)
 		}
 	})
+}
+
+type noTmux struct{}
+
+func (noTmux) Run(context.Context, ...string) (string, error) { return "", errors.New("no tmux") }
+
+func TestStatusCarriesTmuxSocketAndPane(t *testing.T) {
+	h := newHarness(t, func(c *Config) {
+		c.Pane, c.TmuxSocket, c.Tmux = "%7", "/tmp/tmux-1000/default", noTmux{}
+	})
+	h.start(t)
+	rep := h.call(t, Request{Verb: "status"})
+	if rep.Tmux != "/tmp/tmux-1000/default" || rep.Pane != "%7" {
+		t.Fatalf("status tmux %q pane %q", rep.Tmux, rep.Pane)
+	}
 }

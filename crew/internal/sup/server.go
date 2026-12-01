@@ -87,6 +87,7 @@ type Config struct {
 	Unread       time.Duration // zero selects DefaultUnread
 	Pane         string        // the pane stamped @crew_sup; "" stamps none
 	Tmux         tmux.Client   // sets the stamp; required with Pane
+	TmuxSocket   string        // the supervisor's tmux server socket, from $TMUX; "" outside tmux
 	Seams        *Seams        // arms the fresh-seam relaunch; nil leaves it off
 
 	wrapListener  func(*net.UnixListener) listener // test seam; nil serves the socket as bound

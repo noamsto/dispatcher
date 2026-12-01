@@ -16,6 +16,7 @@ import (
 	"strings"
 
 	"github.com/noamsto/dispatcher/crew/internal/bus"
+	"github.com/noamsto/dispatcher/crew/internal/supctl"
 )
 
 // defaultCrewBin prefers the `crew` wrapper on PATH, which sets up the PATH
@@ -204,9 +205,6 @@ func RunTakeover(ctx context.Context, req TakeoverRequest, stdout, stderr io.Wri
 	if !workerID.MatchString(req.Worker) {
 		return fail("worker id %q: want worker:<branch>[#s<n>]", req.Worker)
 	}
-	if o.Env("TMUX") == "" {
-		return fail("no tmux reachable ($TMUX is unset); run it from a tmux pane")
-	}
 	branch := workerBranch(req.Worker)
 	cwd, err := o.Getwd()
 	if err != nil {
@@ -239,13 +237,22 @@ func RunTakeover(ctx context.Context, req TakeoverRequest, stdout, stderr io.Wri
 		return fail("%v", err)
 	}
 
-	tmuxSock, err := tmuxOut(ctx, o.Tmux, "display-message", "-p", "#{socket_path}")
-	if err != nil {
-		return fail("tmux socket: %v", err)
-	}
-	session, err := tmuxOut(ctx, o.Tmux, "display-message", "-p", "#{session_name}")
-	if err != nil {
-		return fail("tmux session: %v", err)
+	var tmuxSock, session string
+	if o.Env("TMUX") != "" {
+		if tmuxSock, err = tmuxOut(ctx, o.Tmux, "display-message", "-p", "#{socket_path}"); err != nil {
+			return fail("tmux socket: %v", err)
+		}
+		if session, err = tmuxOut(ctx, o.Tmux, "display-message", "-p", "#{session_name}"); err != nil {
+			return fail("tmux session: %v", err)
+		}
+	} else {
+		if !usableTmuxSocket(st.Tmux) || !takeoverPane.MatchString(st.Pane) {
+			return fail("no tmux reachable ($TMUX is unset and the supervisor has no usable tmux); run it from a tmux pane")
+		}
+		tmuxSock = st.Tmux
+		if session, err = tmuxOut(ctx, o.Tmux, "-S", tmuxSock, "display-message", "-p", "-t", st.Pane, "#{session_name}"); err != nil {
+			return fail("tmux session: %v", err)
+		}
 	}
 	winName := "takeover-" + takeoverSlug(branch)
 	label := windowLabel(session + ":" + winName)
@@ -302,6 +309,9 @@ func RunTakeover(ctx context.Context, req TakeoverRequest, stdout, stderr io.Wri
 			return fmt.Errorf("tmux new-window printed %q, want a pane id", out)
 		}
 		pane = out
+		if _, err := tmuxOut(ctx, o.Tmux, "-S", tmuxSock, "set-option", "-w", "-t", pane, "@crew_id", crewID); err != nil {
+			say(stderr, "crew: sup takeover: @crew_id stamp: %v\n", err)
+		}
 		say(stdout, "takeover: %s pane %s engine %s session %s\npane: %s\n", label, pane, st.Engine, sid, pane)
 		if req.NoWait {
 			return nil
@@ -480,4 +490,20 @@ func takeoverChan() (string, error) {
 		return "", err
 	}
 	return fmt.Sprintf("crew-takeover-%d-%s", os.Getpid(), hex.EncodeToString(r[:])), nil
+}
+
+// usableTmuxSocket accepts the supervisor's reported tmux socket only when it
+// is an absolute path to a unix socket owned by the caller.
+func usableTmuxSocket(path string) bool {
+	if !filepath.IsAbs(path) {
+		return false
+	}
+	fi, err := os.Lstat(path)
+	return err == nil && fi.Mode().Type() == os.ModeSocket && supctl.OwnedBy(path, fi, currentUID()) == nil
+}
+
+// tmuxSocketOf is the socket path in a $TMUX value (<socket>,<pid>,<session>).
+func tmuxSocketOf(env string) string {
+	sock, _, _ := strings.Cut(env, ",")
+	return sock
 }
