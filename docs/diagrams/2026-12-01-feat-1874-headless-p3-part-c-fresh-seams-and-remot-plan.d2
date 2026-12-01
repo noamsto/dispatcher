@@ -1,0 +1,30 @@
+direction: right
+title: "Headless P3 part C: the change" {near: top-center; shape: text; style.font-size: 20}
+classes: {new: {style: {stroke: "#27ae60"; stroke-width: 3}}}
+
+dispatch: "dispatch.sh" {
+  hf: "--headless + fresh seams:\ncrew sup run ... --lead-launcher\n--crew-dir --note --*-prompt-file" {class: new}
+  hh: "--headless --host:\nforwarded to remote dispatch" {class: new}
+}
+sup: "crew sup run (server.go, seam.go)" {
+  env: "CREW_LEAD_* env,\nPID = crew sup" {class: new}
+  watch: "watch(): marker? → freshSeam\nelse teardown"
+  seam: "freshSeam: new sid, session.json,\nlead record, relaunch row,\nlaunch under held locks (I9)" {class: new}
+  status: "status: tmux, pane,\nunconfirmed" {class: new}
+}
+ll: "lead-launcher.sh --fresh" {
+  inner: "accepts comm crew|crew-go\n+ 'crew sup run'" {class: new}
+}
+remote: "remote-run RepoArgv" {
+  allow: "crew sup status +\ncrew sup takeover" {class: new}
+}
+tko: "RunTakeover" {
+  tmux: "no TMUX → supervisor's\nsocket + pane; @crew_id stamp" {class: new}
+  unc: "pause --unconfirmed →\n'TUI exit not confirmed'" {class: new}
+}
+dispatch.hf -> sup.env
+sup.env -> ll.inner: "child runs --fresh"
+ll.inner -> sup.watch: "marker + TERM engine"
+sup.watch -> sup.seam
+remote.allow -> tko.tmux: "on remote host"
+tko.tmux -> sup.status
