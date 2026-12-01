@@ -865,7 +865,7 @@ _ensure_roster_render() {
   fi
   local err rc=0
   err=$(CREW_ID="$1" crew roster-render --crew "$1" ${flags[@]+"${flags[@]}"} --detach 2>&1 >/dev/null) || rc=$?
-  [ "$rc" -eq 0 ] || echo "dispatcher: roster-render: $err" >&2
+  [ "$rc" -eq 0 ] || echo "dispatcher: roster-render: ${err:-exit $rc}" >&2
   return 0
 }
 

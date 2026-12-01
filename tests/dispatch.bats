@@ -7259,9 +7259,10 @@ esac
 exit 0
 EOF
   chmod +x "$STUB_DIR/crew"
-  DISPATCH_PROFILE=personal run run_dispatch standard sonnet --effort medium --crew-id c1 42 "Do a thing"
+  DISPATCH_PROFILE=personal run --separate-stderr run_dispatch standard sonnet --effort medium --crew-id c1 42 "Do a thing"
   [ "$status" -eq 0 ]
-  [[ "$output" == *"dispatcher: roster-render: crew: roster-render: renderer exited early: exit status 3: boom"* ]]
+  [[ "$stderr" == *"dispatcher: roster-render: crew: roster-render: renderer exited early: exit status 3: boom"* ]]
+  [[ "$output" != *"roster-render:"* ]]
   wait_for_log 'roster-render --crew c1 --detach$'
 }
 

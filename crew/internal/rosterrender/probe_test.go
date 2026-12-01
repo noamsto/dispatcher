@@ -7,6 +7,7 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 )
 
 func TestSpawnDetachedExitZeroInsideTheWindowIsSuccess(t *testing.T) {
@@ -29,6 +30,23 @@ func TestSpawnDetachedReportsAnEarlyFailureWithTheLogTail(t *testing.T) {
 	}
 }
 
+func TestSpawnDetachedFailureTailsOnlyThisChildsOutput(t *testing.T) {
+	log := filepath.Join(t.TempDir(), "r.log")
+	if err := os.WriteFile(log, []byte("old stale line\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	err := SpawnDetached([]string{"sh", "-c", "exit 3"}, os.Environ(), log)
+	if err == nil {
+		t.Fatal("a child that exited 3 was reported as started")
+	}
+	if !strings.Contains(err.Error(), "exit status 3") {
+		t.Errorf("error %q lacks the exit status", err)
+	}
+	if strings.Contains(err.Error(), "old stale line") {
+		t.Errorf("error %q carries an earlier run's output", err)
+	}
+}
+
 func TestSpawnDetachedLeavesALongLivedChildRunning(t *testing.T) {
 	log := filepath.Join(t.TempDir(), "r.log")
 	pidFile := filepath.Join(t.TempDir(), "pid")
@@ -36,13 +54,19 @@ func TestSpawnDetachedLeavesALongLivedChildRunning(t *testing.T) {
 	if err := SpawnDetached(argv, os.Environ(), log); err != nil {
 		t.Fatalf("a live child: %v", err)
 	}
-	raw, err := os.ReadFile(pidFile)
-	if err != nil {
-		t.Fatal(err)
-	}
 	var pid int
-	if _, err := fmt.Sscan(strings.TrimSpace(string(raw)), &pid); err != nil || pid <= 1 {
-		t.Fatalf("pid %q: %v", raw, err)
+	for range 250 {
+		raw, err := os.ReadFile(pidFile)
+		if err == nil {
+			if _, err := fmt.Sscan(strings.TrimSpace(string(raw)), &pid); err == nil && pid > 1 {
+				break
+			}
+			pid = 0
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if pid <= 1 {
+		t.Fatal("child never wrote its pid")
 	}
 	t.Cleanup(func() { _ = syscall.Kill(pid, syscall.SIGKILL) })
 	if err := syscall.Kill(pid, 0); err != nil {

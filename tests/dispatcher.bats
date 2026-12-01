@@ -794,10 +794,27 @@ fi
 exit 0
 EOF
   chmod +x "$STUB_DIR/crew"
-  TMUX=/tmp/fake,1,0 TMUX_PANE=%1 CREW_ID=c1 run run_launcher
+  TMUX=/tmp/fake,1,0 TMUX_PANE=%1 CREW_ID=c1 run --separate-stderr run_launcher
   [ "$status" -eq 0 ]
-  [[ "$output" == *"dispatcher: roster-render: crew: roster-render: renderer exited early: exit status 3: boom"* ]]
+  [[ "$stderr" == *"dispatcher: roster-render: crew: roster-render: renderer exited early: exit status 3: boom"* ]]
+  [[ "$output" != *"roster-render:"* ]]
   grep -q '^roster-render ' "$STUB_LOG"
+}
+
+@test "roster-render: a failing detach with no stderr reports its exit code" {
+  cat >"$STUB_DIR/crew" <<'EOF'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >>"$STUB_LOG"
+if [ "$1" = roster-render ]; then
+  exit 7
+fi
+exit 0
+EOF
+  chmod +x "$STUB_DIR/crew"
+  TMUX=/tmp/fake,1,0 TMUX_PANE=%1 CREW_ID=c1 run --separate-stderr run_launcher
+  [ "$status" -eq 0 ]
+  [[ "$stderr" == *"dispatcher: roster-render: exit 7"* ]]
+  [[ "$output" != *"roster-render:"* ]]
 }
 
 @test "roster-render: a successful detach prints nothing, even with a non-fatal stderr warning" {
@@ -815,6 +832,7 @@ EOF
   [ "$status" -eq 0 ]
   [[ "$output" != *"roster-render:"* ]]
   [[ "$output" != *"stdout noise"* ]]
+  grep -q '^roster-render ' "$STUB_LOG"
 }
 
 @test "registers and deregisters around the agent launch" {

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"regexp"
@@ -164,6 +165,10 @@ func SpawnDetached(argv, env []string, logPath string) error {
 		return err
 	}
 	defer func() { _ = log.Close() }()
+	off, err := log.Seek(0, io.SeekEnd)
+	if err != nil {
+		return err
+	}
 	cmd := exec.Command(argv[0], argv[1:]...)
 	cmd.Env = env
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = in, log, log
@@ -180,7 +185,7 @@ func SpawnDetached(argv, env []string, logPath string) error {
 		if err == nil {
 			return nil
 		}
-		if tail := logTail(logPath); tail != "" {
+		if tail := logTail(logPath, off); tail != "" {
 			return fmt.Errorf("renderer exited early: %w: %s", err, tail)
 		}
 		return fmt.Errorf("renderer exited early: %w", err)
@@ -189,12 +194,14 @@ func SpawnDetached(argv, env []string, logPath string) error {
 	}
 }
 
-// logTail is the last few lines of the log, bounded in lines and bytes.
-func logTail(path string) string {
+// logTail is the last few lines the log gained past off, bounded in lines and
+// bytes; earlier runs' output is not this child's.
+func logTail(path string, off int64) string {
 	b, err := os.ReadFile(path)
-	if err != nil {
+	if err != nil || int64(len(b)) <= off {
 		return ""
 	}
+	b = b[off:]
 	if len(b) > tailBytes {
 		b = b[len(b)-tailBytes:]
 	}
