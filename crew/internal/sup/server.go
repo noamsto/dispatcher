@@ -147,20 +147,21 @@ type server struct {
 
 	cmdMu sync.Mutex // serialises pause, resume and teardown
 
-	mu         sync.Mutex
-	run        *Run
-	runCause   launchCause
-	runStarted time.Time
-	sessLock   *lock.Lock
-	state      string
-	token      string
-	childTake  bool // the open take-over was opened by the engine child, whose token was stranded
-	planned    bool // the current child is being stopped on purpose
-	launching  bool // a child may be running whose pid run does not hold yet
-	stopping   bool
-	closing    bool
-	reading    map[*net.UnixConn]struct{}
-	seamsDone  []string // stages relaunched at so far
+	mu          sync.Mutex
+	run         *Run
+	runCause    launchCause
+	runStarted  time.Time
+	sessLock    *lock.Lock
+	state       string
+	token       string
+	unconfirmed bool // the paused state followed a take-over whose TUI exit was not confirmed
+	childTake   bool // the open take-over was opened by the engine child, whose token was stranded
+	planned     bool // the current child is being stopped on purpose
+	launching   bool // a child may be running whose pid run does not hold yet
+	stopping    bool
+	closing     bool
+	reading     map[*net.UnixConn]struct{}
+	seamsDone   []string // stages relaunched at so far
 
 	sessMu sync.Mutex
 	sess   Session

@@ -451,6 +451,7 @@ type VerbRequest struct {
 
 	Takeover      bool   // pause: hold the worker for a take-over
 	AfterTakeover string // resume, or pause after a failed take-over: the take-over token
+	Unconfirmed   bool   // pause --after-takeover: the TUI's exit was not confirmed
 }
 
 // VerbOptions are the seams of RunVerb; zero values select the real ones.
@@ -489,7 +490,7 @@ func RunVerb(ctx context.Context, req VerbRequest, stdout, stderr io.Writer, o V
 	wire := Request{
 		Verb: req.Verb, Text: req.Text, Wait: req.Wait, Req: req.Req, Verdict: req.Verdict,
 		Digest: req.Digest, Reason: req.Reason, Answers: req.Answers, Drain: req.Drain,
-		GraceMS: int(req.Grace.Milliseconds()), Takeover: req.Takeover, AfterTakeover: req.AfterTakeover,
+		GraceMS: int(req.Grace.Milliseconds()), Takeover: req.Takeover, AfterTakeover: req.AfterTakeover, Unconfirmed: req.Unconfirmed,
 	}
 	var rep Reply
 	if req.Verb == "respond" && (req.Verdict == "allow_once" || req.Verdict == "allow_session") {
@@ -526,6 +527,8 @@ func verbUsage(req VerbRequest) string {
 		return "verdict must be allow_once, allow_session, deny or answer"
 	case req.Takeover && req.AfterTakeover != "":
 		return "--takeover and --after-takeover exclude each other"
+	case req.Unconfirmed && req.AfterTakeover == "":
+		return "--unconfirmed requires --after-takeover"
 	case req.AfterTakeover != "" && !takeoverToken.MatchString(req.AfterTakeover):
 		return "--after-takeover must be a 16-digit lowercase hex token"
 	}

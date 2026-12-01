@@ -655,6 +655,7 @@ type supPauseCmd struct {
 	Crew          string `name:"crew"`
 	Takeover      bool   `name:"takeover" help:"Free the session for a take-over; prints the token that resume --after-takeover needs."`
 	AfterTakeover string `name:"after-takeover" help:"Close a take-over whose TUI never took the session, leaving the worker paused."`
+	Unconfirmed   bool   `name:"unconfirmed" help:"With --after-takeover: the TUI's exit was not confirmed; hold the worker with that caveat."`
 	Worker        string `arg:"" optional:"" name:"worker"`
 }
 

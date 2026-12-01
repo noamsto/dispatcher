@@ -34,6 +34,7 @@ type takeoverFx struct {
 	waitFor                    string // stub tmux wait-for body, default exit 0
 	afterWait                  string // state once the stub wait-for has run
 	waited                     string
+	afterUnconfirmed           bool // the paused status carries unconfirmed
 }
 
 func (fx *takeoverFx) setState(s string) {
@@ -68,7 +69,7 @@ func newTakeoverFx(t *testing.T) *takeoverFx {
 			if fx.afterWait != "" && readFileOr(t, fx.waited) != "" {
 				fx.state = fx.afterWait
 			}
-			return Reply{OK: true, State: fx.state, Engine: "claude", Work: fx.work}
+			return Reply{OK: true, State: fx.state, Engine: "claude", Work: fx.work, Unconfirmed: fx.afterUnconfirmed && fx.state == "paused"}
 		case "pause":
 			if fx.pauseFail != "" {
 				fx.state = "paused"
@@ -327,6 +328,18 @@ func TestTakeoverWaitsThenPrintsState(t *testing.T) {
 	}
 }
 
+func TestTakeoverUnconfirmedPausedRefuses(t *testing.T) {
+	fx := newTakeoverFx(t)
+	fx.afterWait, fx.afterUnconfirmed = "paused", true
+	code, _, stderr := fx.run(fx.opts(t, "", ""), false)
+	if code != 1 || !strings.Contains(stderr, "not confirmed") || !strings.Contains(stderr, "window sess:takeover-x ") {
+		t.Fatalf("code %d stderr %q", code, stderr)
+	}
+	if strings.Contains(stderr, "worker left paused; run `crew sup resume") {
+		t.Fatalf("stderr advises a bare resume: %q", stderr)
+	}
+}
+
 func TestTakeoverWaitForFailKeepsWindow(t *testing.T) {
 	fx := newTakeoverFx(t)
 	fx.waitFor = "echo no server >&2; exit 1"
@@ -543,8 +556,8 @@ func TestTakeoverWrapperLockHeld(t *testing.T) {
 	if got := readFileOr(t, fx.tuiEnv); got != "" {
 		t.Fatalf("TUI ran: %q", got)
 	}
-	if got := readFileOr(t, fx.crewLog); !strings.HasPrefix(got, "sup pause --crew c1 --after-takeover "+takeoverTok) {
-		t.Fatalf("crew argv %q, want the take-over closed with pause", got)
+	if want := "sup pause --crew c1 --after-takeover " + takeoverTok + " " + clientWorker + "\n"; readFileOr(t, fx.crewLog) != want {
+		t.Fatalf("crew argv %q, want %q (never locked: no --unconfirmed)", readFileOr(t, fx.crewLog), want)
 	}
 }
 
@@ -833,8 +846,8 @@ func blindRun(t *testing.T, ch, body string, noTmp, wantDead bool) {
 		t.Error("helper survived the group TERM")
 	}
 	got := readFileOr(t, fx.crewLog)
-	if !strings.HasPrefix(got, "sup pause --crew c1 --after-takeover "+takeoverTok) {
-		t.Fatalf("crew argv %q, want pause (the exit was never confirmed)", got)
+	if want := "sup pause --crew c1 --after-takeover " + takeoverTok + " --unconfirmed " + clientWorker + "\n"; got != want {
+		t.Fatalf("crew argv %q, want %q (the exit was never confirmed)", got, want)
 	}
 	if strings.Contains(got, "sup resume") {
 		t.Fatalf("crew log %q resumed an unconfirmed exit", got)

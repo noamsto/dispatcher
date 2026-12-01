@@ -631,6 +631,52 @@ func TestPauseAfterTakeoverCloses(t *testing.T) {
 	}
 }
 
+func TestPauseAfterTakeoverUnconfirmed(t *testing.T) {
+	holdRe := func(text string) *regexp.Regexp {
+		return regexp.MustCompile(`^blocked takeover: ` + text + `; paused since \d{4}-\d\d-\d\dT\d\d:\d\dZ$`)
+	}
+	t.Run("unconfirmed", func(t *testing.T) {
+		h := startHarness(t, nil)
+		tok := h.ok(t, Request{Verb: "pause", Takeover: true, Window: "%6"}).Token
+		if rep := h.ok(t, Request{Verb: "pause", AfterTakeover: tok, Unconfirmed: true}); rep.State != statePaused {
+			t.Fatalf("pause after takeover = %+v", rep)
+		}
+		if got := h.lastStatus(t); !holdRe("TUI exit not confirmed").MatchString(got) {
+			t.Fatalf("hold row = %q", got)
+		}
+		if st := h.ok(t, Request{Verb: "status"}); st.State != statePaused || !st.Unconfirmed {
+			t.Fatalf("status = %+v, want paused and unconfirmed", st)
+		}
+		if rep := h.ok(t, Request{Verb: "resume"}); rep.State != stateRunning {
+			t.Fatalf("resume = %+v", rep)
+		}
+		if st := h.ok(t, Request{Verb: "status"}); st.Unconfirmed {
+			t.Fatalf("status after resume = %+v, want unconfirmed cleared", st)
+		}
+	})
+	t.Run("confirmed", func(t *testing.T) {
+		h := startHarness(t, nil)
+		tok := h.ok(t, Request{Verb: "pause", Takeover: true, Window: "%6"}).Token
+		h.ok(t, Request{Verb: "pause", AfterTakeover: tok})
+		if got := h.lastStatus(t); !holdRe("TUI could not take session.lock").MatchString(got) {
+			t.Fatalf("hold row = %q", got)
+		}
+		if st := h.ok(t, Request{Verb: "status"}); st.State != statePaused || st.Unconfirmed {
+			t.Fatalf("status = %+v, want paused and confirmed", st)
+		}
+	})
+	t.Run("new takeover clears it", func(t *testing.T) {
+		h := startHarness(t, nil)
+		tok := h.ok(t, Request{Verb: "pause", Takeover: true, Window: "%6"}).Token
+		h.ok(t, Request{Verb: "pause", AfterTakeover: tok, Unconfirmed: true})
+		tok = h.ok(t, Request{Verb: "pause", Takeover: true, Window: "%7"}).Token
+		h.ok(t, Request{Verb: "pause", AfterTakeover: tok})
+		if st := h.ok(t, Request{Verb: "status"}); st.Unconfirmed {
+			t.Fatalf("status = %+v, want unconfirmed cleared by the later take-over", st)
+		}
+	})
+}
+
 func TestTakeoverPauseFailureHolds(t *testing.T) {
 	wantHold := func(t *testing.T, h *supHarness) {
 		t.Helper()

@@ -141,7 +141,7 @@ handback() {
 		else
 			echo "could not confirm the TUI exited; worker stays paused — check, then crew sup resume $worker"
 		fi
-		if "$crew" sup pause --crew "$crewid" --after-takeover "$token" "$worker"; then
+		if "$crew" sup pause --crew "$crewid" --after-takeover "$token" ${unconfirmed:+--unconfirmed} "$worker"; then
 			[ -n "$unconfirmed" ] || echo "resume it with: crew sup resume $worker"
 		else
 			echo "pause failed; recover with:"
@@ -335,6 +335,9 @@ func RunTakeover(ctx context.Context, req TakeoverRequest, stdout, stderr io.Wri
 	case stateRunning:
 		return exitOK
 	case statePaused:
+		if after.Unconfirmed {
+			return fail("worker left paused: the TUI's exit was not confirmed; make sure window %s is closed, then run `crew sup resume %s`", label, req.Worker)
+		}
 		return fail("worker left paused; run `crew sup resume %s`", req.Worker)
 	case stateTakeover:
 		return fail("take-over still open; run `crew sup resume %s --after-takeover %s`", req.Worker, token)

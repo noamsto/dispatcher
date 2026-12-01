@@ -72,7 +72,7 @@ func (s *server) handle(c *net.UnixConn, req Request) Reply {
 
 func (s *server) status() Reply {
 	s.mu.Lock()
-	run, state := s.run, s.state
+	run, state, unconfirmed := s.run, s.state, s.unconfirmed
 	if s.stopping {
 		state = stateStopping
 	}
@@ -83,6 +83,7 @@ func (s *server) status() Reply {
 		Work:           scrubText(s.workScrub, s.cfg.Opts.Work),
 		JournalAgeS:    int(s.journal.NewestAge().Seconds()),
 		JournalDropped: s.journal.Dropped(),
+		Unconfirmed:    unconfirmed && state == statePaused,
 	}
 	if err := s.journal.Err(); err != nil {
 		rep.JournalError = scrubText(s.scrub, err.Error())
@@ -288,7 +289,7 @@ func (s *server) pause(req Request, p peer.Placement) Reply {
 	s.cmdMu.Lock()
 	defer s.cmdMu.Unlock()
 	if req.AfterTakeover != "" {
-		return s.closeTakeover(req.AfterTakeover)
+		return s.closeTakeover(req.AfterTakeover, req.Unconfirmed)
 	}
 	s.mu.Lock()
 	run, state, stopping := s.run, s.state, s.stopping
@@ -371,7 +372,7 @@ func (s *server) openTakeover(sid, window, note string, byChild bool) Reply {
 		return refused("pause: " + err.Error())
 	}
 	s.mu.Lock()
-	s.state, s.token, s.childTake = stateTakeover, newToken(), byChild
+	s.state, s.token, s.childTake, s.unconfirmed = stateTakeover, newToken(), byChild, false
 	rep := Reply{OK: true, State: s.state, SessionID: sid, Token: s.token, Text: note}
 	s.mu.Unlock()
 	s.notify.setHold(s.childCtx, "takeover: "+window+" since "+since, window, true)
@@ -385,18 +386,23 @@ func (s *server) holdPauseFailed(err error) {
 	s.notify.setHold(s.childCtx, "takeover: pause failed: "+scrubText(s.scrub, err.Error())+"; paused since "+since, "", true)
 }
 
-// closeTakeover ends a take-over whose TUI never took session.lock: with the
-// matching token, takeover moves to paused, which a plain resume leaves.
-func (s *server) closeTakeover(tok string) Reply {
+// closeTakeover ends a take-over whose TUI never took session.lock, or whose
+// exit the wrapper could not confirm (unconfirmed): with the matching token,
+// takeover moves to paused, which a plain resume leaves.
+func (s *server) closeTakeover(tok string, unconfirmed bool) Reply {
 	s.mu.Lock()
 	if s.state != stateTakeover || subtle.ConstantTimeCompare([]byte(tok), []byte(s.token)) != 1 {
 		s.mu.Unlock()
 		return refused("takeover token mismatch")
 	}
-	s.state, s.token, s.childTake = statePaused, "", false
+	s.state, s.token, s.childTake, s.unconfirmed = statePaused, "", false, unconfirmed
 	s.mu.Unlock()
 	since := time.Now().UTC().Format("2006-01-02T15:04Z")
-	s.notify.setHold(s.childCtx, "takeover: TUI could not take session.lock; paused since "+since, "", true)
+	why := "TUI could not take session.lock"
+	if unconfirmed {
+		why = "TUI exit not confirmed"
+	}
+	s.notify.setHold(s.childCtx, "takeover: "+why+"; paused since "+since, "", true)
 	return Reply{OK: true, State: statePaused, SessionID: s.sessionID()}
 }
 
@@ -466,6 +472,9 @@ func (s *server) resume(req Request, p peer.Placement) Reply {
 		return refuse(errors.Join(fmt.Errorf("resume: %w", err), sl.Release()).Error())
 	}
 	s.notify.clearHold(s.childCtx)
+	s.mu.Lock()
+	s.unconfirmed = false
+	s.mu.Unlock()
 	rep := Reply{OK: true, State: stateRunning, SessionID: run.Engine.SessionID()}
 	if err := s.persist(sid, false); err != nil {
 		rep.OK, rep.Error = false, "resume: "+err.Error()
