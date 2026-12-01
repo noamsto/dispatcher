@@ -1,0 +1,17 @@
+direction: right
+task: "#2018 finish forged adoption"
+merge: "merge.go viewPR\nSleep(Every) + re-read\n(5s x 12, Bound 60s)" { style.stroke: red }
+roster: "rosterrender/ci.go refreshCI\nroster-render.ci.json\n+ 60s ciTTL" { style.stroke: red }
+rate: "rate/sweep.go do_threads\ngh api graphql\nreviewThreads" { style.stroke: red }
+docs: "adapters/core docs\ntell workers to poll:\ngh run watch / gh pr checks / gh api" { style.stroke: red }
+forged: "forged\ndaemon cache + push events"
+gh: "gh seam\ncrew/internal/gh"
+task -> merge: "PR mergeable still github-polled"
+task -> roster: "second cache over forged's"
+task -> rate: "GraphQL, off the cache"
+task -> docs: "agent-facing polling"
+merge -> gh: "pr view"
+roster -> gh: "fleet.PRChecks (Cached)"
+rate -> gh: "api graphql"
+gh -> forged: "pr view|list when installed"
+forged -> gh: "cache miss -> GitHub" { style.stroke-dash: 4 }

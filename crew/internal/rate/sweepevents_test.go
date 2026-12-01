@@ -37,10 +37,10 @@ func (f *fixture) suppliedEvents() []bus.Event {
 
 func openPRGh(args string) (string, bool) {
 	switch {
+	case strings.Contains(args, "reviewThreads"):
+		return `{"reviewThreads":[]}`, true
 	case strings.HasPrefix(args, "pr view"):
 		return `{"state":"OPEN","closedAt":null,"mergedAt":null,"mergeCommit":null,"commits":[],"reviews":[]}`, true
-	case strings.Contains(args, "graphql"):
-		return `{"data":{"repository":{"pullRequest":{"reviewThreads":{"nodes":[]}}}}}`, true
 	default:
 		return `{"workflow_runs":[]}`, true
 	}
@@ -52,7 +52,7 @@ func TestSweepEventsGhFailureIsAnError(t *testing.T) {
 	f.seedPRRow()
 	events := f.suppliedEvents()
 	f.gh = func(args string) (string, bool) {
-		if strings.HasPrefix(args, "pr view") {
+		if strings.HasPrefix(args, "pr view") && !strings.Contains(args, "reviewThreads") {
 			return "", false
 		}
 		return openPRGh(args)

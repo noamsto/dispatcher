@@ -576,10 +576,10 @@ func TestMergeableWait(t *testing.T) {
 		stderr  string
 		merged  bool
 		reads   int
-		sleeps  int
+		waits   int
 	}{
-		{name: "unknown twice then mergeable merges", states: []string{"UNKNOWN", "UNKNOWN", "MERGEABLE"}, merged: true, reads: 3, sleeps: 2},
-		{name: "unknown past the bound refuses", states: []string{"UNKNOWN"}, code: 1, stderr: "still computing mergeability; retry", reads: 13, sleeps: 12},
+		{name: "unknown twice then mergeable merges", states: []string{"UNKNOWN", "UNKNOWN", "MERGEABLE"}, merged: true, reads: 3, waits: 2},
+		{name: "unknown past the bound refuses", states: []string{"UNKNOWN"}, code: 1, stderr: "still computing mergeability; retry", reads: 13, waits: 12},
 		{name: "no-wait refuses on the first unknown", states: []string{"UNKNOWN"}, req: merge.Request{NoWait: true}, code: 1, stderr: "still computing mergeability; retry", reads: 1},
 		{name: "closed PR is not waited on", prState: "CLOSED", states: []string{"UNKNOWN"}, code: 1, stderr: "closed, not OPEN", reads: 1},
 		{name: "draft PR is not waited on", draft: true, states: []string{"UNKNOWN"}, code: 1, stderr: "PR is a draft", reads: 1},
@@ -592,7 +592,7 @@ func TestMergeableWait(t *testing.T) {
 				t.Fatal(err)
 			}
 			state := cmp.Or(tt.prState, "OPEN")
-			var reads, sleeps int
+			var reads, waits int
 			g := &ghtest.Fake{Func: func(args []string) (string, error) {
 				switch strings.Join(args, " ") {
 				case viewIn:
@@ -607,11 +607,14 @@ func TestMergeableWait(t *testing.T) {
 				return "", fmt.Errorf("no answer for %v", args)
 			}}
 			git := &gittest.Fake{Func: func(string, []string) (string, error) { return "", nil }}
-			wait := merge.MergeableWait{Every: every, Bound: bound, Sleep: func(d time.Duration) {
-				sleeps++
+			wait := merge.MergeableWait{Every: every, Bound: bound, After: func(d time.Duration) <-chan time.Time {
+				waits++
 				if d != every {
-					t.Errorf("slept %v, want %v", d, every)
+					t.Errorf("waited %v, want %v", d, every)
 				}
+				c := make(chan time.Time, 1)
+				c <- time.Time{}
+				return c
 			}}
 			req := tt.req
 			req.PR = "7"
@@ -626,10 +629,67 @@ func TestMergeableWait(t *testing.T) {
 			if merged := slices.Contains(g.Calls(), mergeG); merged != tt.merged {
 				t.Errorf("merged = %v, want %v", merged, tt.merged)
 			}
-			if reads != tt.reads || sleeps != tt.sleeps {
-				t.Errorf("reads, sleeps = %d, %d; want %d, %d", reads, sleeps, tt.reads, tt.sleeps)
+			if reads != tt.reads || waits != tt.waits {
+				t.Errorf("reads, waits = %d, %d; want %d, %d", reads, waits, tt.reads, tt.waits)
 			}
 		})
+	}
+}
+
+func TestMergeableWaitWakesOnForgedEvent(t *testing.T) {
+	dir := t.TempDir()
+	paths := bus.Paths{Common: dir, Dir: dir, Log: filepath.Join(dir, "events.jsonl")}
+	if err := os.WriteFile(paths.Log, []byte(okRow+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	unknown := view("OPEN", "false", "UNKNOWN", okRoll)
+	fresh := view("OPEN", "false", "MERGEABLE", okRoll)
+	stateFile := filepath.Join(dir, "mergeable.json")
+	log := filepath.Join(dir, "calls.log")
+	ghtest.Bins(t, map[string]string{
+		"forged": "echo \"forged $*\" >> " + log + "\n" +
+			"if [ \"$1\" = watch ]; then\n" +
+			"printf '%s\\n' '" + fresh + "' > " + stateFile + "\n" +
+			"echo '{\"event\":\"mergeable.changed\"}'\n" +
+			"sleep 30\n" +
+			"elif [ -f " + stateFile + " ]; then\n" +
+			"read -r v < " + stateFile + "\n" +
+			"printf '%s\\n' \"$v\"\n" +
+			"else\n" +
+			"printf '%s\\n' '" + unknown + "'\n" +
+			"fi\n",
+		"gh": "echo \"gh $*\" >> " + log + "\n" +
+			"case \"$*\" in\n" +
+			"*check-runs*) printf 'deploy\\tcompleted\\tfailure\\t" + jobURL + "2\\n' ;;\n" +
+			"*actions/jobs*) printf '\\t0\\n' ;;\n" +
+			"esac\n",
+	})
+	var waited []time.Duration
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	var stdout, stderr bytes.Buffer
+	code := merge.Run(ctx, merge.Request{PR: "7", DryRun: true}, paths, &stdout, &stderr, merge.Options{
+		GH:    gh.Exec{},
+		Git:   &gittest.Fake{Func: func(string, []string) (string, error) { return "", nil }},
+		Dir:   dir,
+		Reply: reply.Options{Clock: clock.FromEnv()},
+		Mergeable: merge.MergeableWait{Every: 5 * time.Second, Bound: 60 * time.Second, After: func(d time.Duration) <-chan time.Time {
+			waited = append(waited, d)
+			return make(chan time.Time)
+		}},
+	})
+	if code != 0 {
+		t.Fatalf("code = %d, stderr %q", code, stderr.String())
+	}
+	raw, err := os.ReadFile(log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Count(string(raw), "forged pr view"); got != 2 {
+		t.Errorf("forged pr view reads = %d, want 2\ncalls:\n%s", got, raw)
+	}
+	if len(waited) != 1 || waited[0] != 5*time.Second {
+		t.Errorf("fallback timer asked for %v, want one 5s ask the event beat", waited)
 	}
 }
 

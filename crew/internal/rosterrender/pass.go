@@ -105,7 +105,7 @@ func buildFrame(ctx context.Context, o Options, paths bus.Paths, cdir, crew stri
 		queued = append(queued, res.queued...)
 	}
 	at := o.Clock.Now()
-	applyCI(ps, refreshCI(ctx, o.Gh, cdir, wants, at, o.Stderr), at)
+	applyCI(ps, refreshCI(ctx, o.Gh, cdir, wants, at, o.Forged, o.Stderr), at)
 	tally(ps, &lg)
 	for _, p := range ps {
 		if p.host == "" && (p.class == classWorking || p.class == classBlocked) {

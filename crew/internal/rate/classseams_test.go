@@ -20,10 +20,10 @@ func settledFixture(t *testing.T) *fixture {
 	f.seedPRRow()
 	f.gh = func(args string) (string, bool) {
 		switch {
+		case strings.Contains(args, "reviewThreads"):
+			return `{"reviewThreads":[{"isResolved":false}]}`, true
 		case strings.HasPrefix(args, "pr view"):
 			return `{"state":"OPEN","closedAt":null,"mergedAt":null,"mergeCommit":null,"commits":[],"reviews":[]}`, true
-		case strings.Contains(args, "graphql"):
-			return `{"data":{"repository":{"pullRequest":{"reviewThreads":{"nodes":[{"isResolved":false}]}}}}}`, true
 		default:
 			return `{"workflow_runs":[]}`, true
 		}

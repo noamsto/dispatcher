@@ -1341,6 +1341,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, e env) in
 				return repos.Discover(repos.Options{Getenv: os.Getenv, Stderr: w, Prefix: "crew: roster-render"})
 			},
 			Gh:         ghc,
+			Forged:     gh.ForgedInstalled(),
 			BudgetFile: budgetFile(),
 			Budget: func(ctx context.Context) (int, error) {
 				ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
@@ -1506,7 +1507,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, e env) in
 		return merge.Run(ctx, merge.Request{PR: c.PR, DryRun: c.DryRun, AllowNoCI: c.AllowNoCI, NoLedger: c.NoLedger, NoWait: c.NoWait, Crew: str(c.Crew), Policy: str(c.Policy)}, paths, stdout, stderr, merge.Options{
 			GH: gh.Exec{}, Git: git.Exec{}, Dir: cwd,
 			Reply:     reply.Options{Clock: clock.FromEnv(), Proc: e.proc, Sender: senderProbes(e.proc)},
-			Mergeable: merge.MergeableWait{Every: 5 * time.Second, Bound: 60 * time.Second, Sleep: time.Sleep},
+			Mergeable: merge.MergeableWait{Every: 5 * time.Second, Bound: 60 * time.Second, After: time.After},
 			Policy: func(name string) (policy.Record, error) {
 				o := policy.DefaultOptions()
 				o.Sender = senderProbes(e.proc)

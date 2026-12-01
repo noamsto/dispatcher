@@ -217,10 +217,10 @@ func TestSweepWritesOneRowPerRun(t *testing.T) {
 	f.seedPRRow()
 	f.gh = func(args string) (string, bool) {
 		switch {
+		case strings.Contains(args, "reviewThreads"):
+			return `{"reviewThreads":[{"isResolved":false}]}`, true
 		case strings.HasPrefix(args, "pr view"):
 			return `{"state":"OPEN","closedAt":null,"mergedAt":null,"mergeCommit":null,"commits":[],"reviews":[]}`, true
-		case strings.Contains(args, "graphql"):
-			return `{"data":{"repository":{"pullRequest":{"reviewThreads":{"nodes":[{"isResolved":false}]}}}}}`, true
 		default:
 			return `{"workflow_runs":[]}`, true
 		}
@@ -254,8 +254,8 @@ func TestSweepWritesOneRowPerRun(t *testing.T) {
 	if !strings.Contains(f.callLog(), "gh api --method GET repos/acme/widgets/actions/runs -f branch=feat/x -F per_page=100") {
 		t.Errorf("actions argv:\n%s", f.callLog())
 	}
-	if !strings.Contains(f.callLog(), "gh api graphql -f query="+threadsQuery+" -F owner=acme -F name=widgets -F number=1") {
-		t.Errorf("graphql argv:\n%s", f.callLog())
+	if !strings.Contains(f.callLog(), "gh pr view https://github.com/acme/widgets/pull/1 --json reviewThreads") {
+		t.Errorf("reviewThreads argv:\n%s", f.callLog())
 	}
 }
 
@@ -313,7 +313,7 @@ func TestSweepMergedSkipsView(t *testing.T) {
 	if !strings.Contains(f.callLog(), "actions/runs") {
 		t.Errorf("a merged row with unknown CI skipped Actions:\n%s", f.callLog())
 	}
-	if strings.Contains(f.callLog(), "graphql") {
+	if strings.Contains(f.callLog(), "reviewThreads") {
 		t.Errorf("a merged row with known notes re-queried threads:\n%s", f.callLog())
 	}
 	rows := f.rows()
@@ -363,7 +363,7 @@ func TestSweepMergedPastGraceStopsQueryingActions(t *testing.T) {
 		if _, code := f.runQuiet(); code != 0 {
 			t.Fatalf("%s sweep exit %d", label, code)
 		}
-		for _, banned := range []string{"actions/runs", "graphql", "pr view"} {
+		for _, banned := range []string{"actions/runs", "reviewThreads", "pr view"} {
 			if strings.Contains(f.callLog(), banned) {
 				t.Errorf("%s sweep queried %s for a settled row:\n%s", label, banned, f.callLog())
 			}

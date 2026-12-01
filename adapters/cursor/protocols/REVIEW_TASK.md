@@ -101,7 +101,7 @@ Everything else goes to the dispatcher in the tally, never on the PR: checks tha
 
 Approve (`event=APPROVE`) only when **zero** findings survive verification and deslopping. One survivor of any severity means comment-only.
 
-**Never approve a draft.** Read `gh pr view "$pr" --json isDraft --jq .isDraft` before approving, not after.
+**Never approve a draft.** Read `forged pr view "$pr" --json isDraft --jq .isDraft` before approving, not after.
 
 **Decided once, at P1.** The review event you post at P1 is the verdict — a GitHub review event is immutable once posted, so nothing after it may contradict it. `approved` in the tally (below) means exactly "the posted review event was `event=APPROVE`", read from what you actually posted, never re-derived or revised afterward.
 
@@ -125,6 +125,6 @@ Map reviewer severities onto the tally as CRITICAL → `blocker`, HIGH → `shou
 
 `notes` carries one short string per answer to a question in the task doc's `## Task`, plus anything the dispatcher needs that the contract keeps off the PR; `[]` when there is none.
 
-The url slot carries the **PR** url, not the review url: `crew reap` feeds it to `gh pr view` to decide whether this worktree can be reclaimed, and a `#pullrequestreview-…` fragment is not a PR reference. The review url rides in the detail and in the tally.
+The url slot carries the **PR** url, not the review url: `crew reap` reads that PR (through the gh seam / `forged pr view`) to decide whether this worktree can be reclaimed, and a `#pullrequestreview-…` fragment is not a PR reference. The review url rides in the detail and in the tally.
 
 A review worker emits the tally **instead of** the outcome-metrics record in `WORKER_PROTOCOL.md` ("When done") — that record rates an implement pipeline this worker never ran.

@@ -63,6 +63,9 @@ type Options struct {
 	// Gh looks up the CI state of open PRs. Nil asks GitHub nothing and draws only
 	// the states already cached.
 	Gh gh.Client
+	// Forged is whether forged is on PATH. When set, refreshCI reads every wanted
+	// PR each pass through forged's cache instead of gating on a per-PR TTL file.
+	Forged bool
 	// BudgetFile is the engine quota cache the header's budget strip reads.
 	// Empty draws every engine as unknown.
 	BudgetFile string

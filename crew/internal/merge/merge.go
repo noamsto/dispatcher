@@ -5,6 +5,7 @@
 package merge
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -12,6 +13,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"slices"
 	"strconv"
 	"strings"
@@ -53,11 +55,20 @@ type Options struct {
 }
 
 // MergeableWait re-reads an UNKNOWN mergeable state every Every, up to Bound.
-// Sleep waits between reads (time.Sleep in production).
+// Watch wakes the wait when GitHub recomputes mergeability; nil takes the real
+// forged watch, and a wake is only a hint: the state is always re-read. After
+// is the fallback timer; nil takes time.After, and it is the only wake when
+// forged is absent or its stream ends.
 type MergeableWait struct {
 	Every, Bound time.Duration
-	Sleep        func(time.Duration)
+	Watch        Watch
+	After        func(time.Duration) <-chan time.Time
 }
+
+// Watch starts the wake source for one PR. The channel receives a hint per
+// event and is never closed (nil: no wake source); stop ends the source and
+// waits for it.
+type Watch func(ctx context.Context, repo, pr string) (events <-chan struct{}, stop func())
 
 // Request is the parsed command line.
 type Request struct {
@@ -301,11 +312,75 @@ func viewPR(ctx context.Context, number string, wait bool, o Options, refuse fun
 	if !wait || w.Every <= 0 {
 		return p, code
 	}
+	after := w.After
+	if after == nil {
+		after = time.After
+	}
+	watch := w.Watch
+	if watch == nil {
+		watch = startMergeableWatch
+	}
+	repo := ""
+	if o.Git != nil {
+		if url, err := o.Git.Run(ctx, o.Dir, "config", "--get", "remote.origin.url"); err == nil {
+			repo = git.RepoSlug(url)
+		}
+	}
+	events, stop := watch(ctx, repo, number)
+	defer stop()
 	for waited := w.Every; code == 0 && p.State == "OPEN" && !p.IsDraft && p.Mergeable == "UNKNOWN" && waited <= w.Bound; waited += w.Every {
-		w.Sleep(w.Every)
+		select {
+		case <-events:
+		case <-after(w.Every):
+		case <-ctx.Done():
+			return p, code
+		}
 		p, code = readPR(ctx, number, o, refuse)
 	}
 	return p, code
+}
+
+// startMergeableWatch runs `forged watch -R repo --pr pr --event
+// mergeable.changed` as a child; any output line is a wake hint. With no
+// forged, or once the stream ends, it stays silent and the timer carries the
+// wait.
+func startMergeableWatch(ctx context.Context, repo, pr string) (<-chan struct{}, func()) {
+	events := make(chan struct{}, 1)
+	noop := func() {}
+	if _, err := exec.LookPath("forged"); err != nil {
+		return events, noop
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	args := []string{"watch"}
+	if repo != "" {
+		args = append(args, "-R", repo)
+	}
+	args = append(args, "--pr", pr, "--event", "mergeable.changed")
+	cmd := exec.CommandContext(ctx, "forged", args...)
+	cmd.WaitDelay = 2 * time.Second
+	pipe, err := cmd.StdoutPipe()
+	if err != nil || cmd.Start() != nil {
+		cancel()
+		return events, noop
+	}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		sc := bufio.NewScanner(pipe)
+		for sc.Scan() {
+			select {
+			case events <- struct{}{}:
+			default:
+			}
+		}
+		// A broken stream is silent, like an absent forged: the timer carries on.
+		_ = sc.Err()
+		_ = cmd.Wait()
+	}()
+	return events, func() {
+		cancel()
+		<-done
+	}
 }
 
 func readPR(ctx context.Context, number string, o Options, refuse func(string, ...any) int) (pr, int) {

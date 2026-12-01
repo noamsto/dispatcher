@@ -59,10 +59,6 @@ const (
 	// legitimately unclassed model — so it says so once.
 	burnWarn = "crew rate: could not resolve settings (dispatch-config unavailable) — " +
 		"every model will read as unclassed; set DISPATCH_CONFIG_BIN or install dispatch-config beside crew"
-	// threadsQuery is the arm's GraphQL query, byte for byte: the stub gh in
-	// the bats suite matches on it.
-	threadsQuery = "query($owner:String!,$name:String!,$number:Int!){" +
-		"repository(owner:$owner,name:$name){pullRequest(number:$number){reviewThreads(first:100){nodes{isResolved}}}}}"
 )
 
 // sweep is one run of the arm's default mode, holding the paths it resolved
@@ -343,7 +339,6 @@ func (s *sweep) reconcile(records any, rows []any) (map[string]any, int) {
 			continue
 		}
 		owner, name := splitSlug(s.ghRepo)
-		number := url[strings.LastIndex(url, "/")+1:]
 
 		patch := map[string]any{}
 		tried, ok := false, true
@@ -396,8 +391,7 @@ func (s *sweep) reconcile(records any, rows []any) (map[string]any, int) {
 
 		if jsonval.Truthy(field(row, "do_threads")) {
 			tried = true
-			gh, callOK := s.gh("api", "graphql", "-f", "query="+threadsQuery,
-				"-F", "owner="+owner, "-F", "name="+name, "-F", "number="+number)
+			gh, callOK := s.gh("pr", "view", url, "--json", "reviewThreads")
 			if callOK {
 				next, err := s.patch(threadsProgram, gh, map[string]any{"p": patch})
 				if err != nil {

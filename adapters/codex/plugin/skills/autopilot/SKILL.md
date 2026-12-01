@@ -141,6 +141,7 @@ Under the parent-branch strategy the sub-ticket branch is stacked on the previou
 ```bash
 branch=$(git branch --show-current)
 gh_err=$(mktemp)
+# No PR number is known here (branch→PR lookup), so this stays on `gh pr view`; forged pr view takes PR numbers, not branch names.
 if stacked_base=$(gh pr view "$branch" --repo factify-inc/mono --json baseRefName,state --jq 'select(.state == "OPEN") | .baseRefName' 2>"$gh_err"); then
   rm -f "$gh_err"
   [ -n "$stacked_base" ] || stacked_base=$(git config --get "branch.$branch.autopilotBase")
@@ -150,7 +151,7 @@ elif grep -q 'no pull requests found' "$gh_err"; then
 else
   cat "$gh_err" >&2
   rm -f "$gh_err"
-  echo "gh pr view failed — stop and ask the user; do not fall back to the default branch" >&2
+  echo "gh pr view failed to read this branch's PR — stop and ask the user; do not fall back to the default branch" >&2
   exit 1
 fi
 if [ -n "$stacked_base" ]; then
@@ -218,7 +219,7 @@ Spawn one reviewer subagent per matched roster entry, its resolved `brief` as th
 
 ## Step 8: Watch Loop
 
-Wait for CI, then read PR comments once; repeat after each push until everything is clean. Never poll `gh pr checks` or sleep in a loop.
+Wait for CI, then read PR comments once; repeat after each push until everything is clean. Never poll `gh` or sleep for PR state: `crew ci wait <PR-NUMBER>` for PR CI, `forged watch` for push events.
 
 ### Wait for CI
 
@@ -229,13 +230,12 @@ crew ci wait <PR-NUMBER> --head "$(git rev-parse HEAD)" --ignore "Apps Sanity Ga
 It blocks until checks finish (exit 0 green; 1 a check failed, the PR is closed/merged, or the call errored (read the stderr line); 3 timed out or the PR has no checks). On exit 3 run `crew ci wait` once more; a second exit 3, or a PR with no checks, goes in the report as blocked.
 
 - **Ignore "Apps Sanity Gate"** — it's flaky, don't act on it (`--ignore` already skips it)
-- For any other failing check: read the detail once (`gh pr checks <PR-NUMBER>`, `gh run view <run-id> --log-failed`), diagnose, fix, and run affected checks. Behavioral fixes also pass the evidence and targeted review gates before push.
+- For any other failing check: read the detail once (`forged pr view <PR-NUMBER> --json checkRuns,statusCheckRollup`, `gh run view <run-id> --log-failed`), diagnose, fix, and run affected checks. Behavioral fixes also pass the evidence and targeted review gates before push.
 
 ### Check PR Comments
 
 ```bash
-gh api repos/factify-inc/mono/pulls/<PR-NUMBER>/comments
-gh api repos/factify-inc/mono/issues/<PR-NUMBER>/comments
+forged pr view <PR-NUMBER> --json comments
 ```
 
 - Follow `EVIDENCE_REVIEW.md` → PR feedback and completion: paginate all feedback,
