@@ -1,0 +1,20 @@
+direction: right
+
+dispatcher: "dispatcher.sh pi branch\n+ -e crew-lane + -e subagent\n(refuses if either is missing)" { style.fill: "#d5f5e3" }
+pi: "pi dispatcher session"
+ext: "crew-lane/index.ts\nsession_start / session_shutdown" { style.fill: "#d5f5e3" }
+lane: "crew-lane/lane.ts\nbackoff, dead-lane takeover,\nbus-data label" { style.fill: "#d5f5e3" }
+stream: "crew stream --crew id"
+fleet: "crew fleet stream --overseer --follow\n(only under CREW_SUPER,\nnot beside a legacy overseer)"
+bus: "crew bus\n(local + --host relay)"
+owner: "owner typing"
+
+dispatcher -> pi: launches
+dispatcher -> ext: loads
+ext -> lane: starts
+lane -> stream: spawns, restarts with backoff
+lane -> fleet: spawns, re-arms per SUPER_AGENT rules
+stream -> bus
+fleet -> bus
+lane -> pi: "sendMessage(crew-lane | crew-fleet,\ntriggerTurn, followUp)" { style.fill: "#d5f5e3" }
+owner -> pi: "interleaves, no park"

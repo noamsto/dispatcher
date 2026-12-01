@@ -1,0 +1,15 @@
+direction: right
+
+dispatcher: "dispatcher.sh pi branch\n(--append-system-prompt, --skill only)"
+pi: "pi dispatcher session"
+park: "foreground crew watch --timeout 270\n(DISPATCHER_PROTOCOL.pi.md)"
+bus: "crew bus\n(crew stream / watch)"
+remote: "--host worker\n(relay events)"
+owner: "owner typing"
+
+dispatcher -> pi: launches
+pi -> park: parks in a tool call
+park -> bus: reads local events
+remote -> bus: "relay: only a streaming lane sees it" { style.stroke-dash: 4 }
+owner -> pi: "queued behind the park" { style.stroke: "#c0392b" }
+remote -> park: "never seen: pi never dispatches --host" { style.stroke: "#c0392b"; style.stroke-dash: 4 }
