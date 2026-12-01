@@ -607,7 +607,9 @@ func TestMergeableWait(t *testing.T) {
 				return "", fmt.Errorf("no answer for %v", args)
 			}}
 			git := &gittest.Fake{Func: func(string, []string) (string, error) { return "", nil }}
-			wait := merge.MergeableWait{Every: every, Bound: bound, After: func(d time.Duration) <-chan time.Time {
+			wait := merge.MergeableWait{Every: every, Bound: bound, Watch: func(context.Context, string, string) (<-chan struct{}, func()) {
+				return nil, func() {}
+			}, After: func(d time.Duration) <-chan time.Time {
 				waits++
 				if d != every {
 					t.Errorf("waited %v, want %v", d, every)

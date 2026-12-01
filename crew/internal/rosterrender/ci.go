@@ -107,12 +107,14 @@ func validCI(e ciEntry) bool {
 }
 
 // refreshCI looks up the wanted PRs and returns the cache for the wanted ones.
-// Without a client it only reads. When forged is set, every read is served from
-// forged's own cache, so every want is looked up each pass and no per-PR TTL or
-// second cache file is kept. Otherwise only the wanted PRs whose entry is
-// missing or older than ciTTL are looked up, the file is rewritten only when the
-// cache changed, and a save that fails costs nothing but the next pass's lookup.
-// A failed lookup keeps the old entry either way.
+// Without a client it only reads. Both branches read the cache file, keep only
+// the wanted entries and rewrite the file when the cache changed, so the file
+// is the snapshot a client-less map render reads and the backoff a failed
+// lookup relies on. When forged is set every want is looked up each pass, since
+// forged's own cache serves every read and the per-PR ciTTL gate is skipped.
+// Otherwise only the wanted PRs whose entry is missing or older than ciTTL are
+// looked up. A save that fails costs nothing but the next pass's lookup. A
+// failed lookup keeps the old entry with Tried stamped either way.
 func refreshCI(ctx context.Context, c gh.Client, cdir string, wants []ciWant, now time.Time, forged bool, stderr io.Writer) map[string]ciEntry {
 	if c == nil {
 		return loadCI(cdir)
@@ -128,21 +130,18 @@ func refreshCI(ctx context.Context, c gh.Client, cdir string, wants []ciWant, no
 		due = append(due, w)
 	}
 
-	if forged {
-		entries := map[string]ciEntry{}
-		lookupCI(ctx, c, due, entries, now, stderr)
-		return entries
-	}
-
 	loaded := loadCI(cdir)
 	entries := maps.Clone(loaded)
-	var stale []ciWant
-	for _, w := range due {
-		if e, ok := entries[w.URL]; !ok || now.Sub(time.Unix(max(e.TS, e.Tried), 0)) >= ciTTL {
-			stale = append(stale, w)
+	if !forged {
+		var stale []ciWant
+		for _, w := range due {
+			if e, ok := entries[w.URL]; !ok || now.Sub(time.Unix(max(e.TS, e.Tried), 0)) >= ciTTL {
+				stale = append(stale, w)
+			}
 		}
+		due = stale
 	}
-	lookupCI(ctx, c, stale, entries, now, stderr)
+	lookupCI(ctx, c, due, entries, now, stderr)
 
 	maps.DeleteFunc(entries, func(url string, _ ciEntry) bool { return !seen[url] })
 	if maps.Equal(entries, loaded) {

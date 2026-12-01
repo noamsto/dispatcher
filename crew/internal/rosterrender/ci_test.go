@@ -125,15 +125,18 @@ func TestRefreshCIForgedDropsTTL(t *testing.T) {
 	if old[ciURL(1)].Tried != 0 || got[ciURL(1)].Tried != 0 {
 		t.Fatalf("a successful forged lookup kept a Tried stamp: old %v, got %v", old[ciURL(1)], got[ciURL(1)])
 	}
-	if _, err := os.Stat(filepath.Join(dir, fileCI)); !os.IsNotExist(err) {
-		t.Fatalf("forged refresh wrote the second cache: %v", err)
+	if _, err := os.Stat(filepath.Join(dir, fileCI)); err != nil {
+		t.Fatalf("forged refresh did not write the cache: %v", err)
+	}
+	if file := loadCI(dir); file[ciURL(1)].CI != "pass" || file[ciURL(1)].TS != t0.Add(2*time.Second).Unix() {
+		t.Fatalf("file = %v, want the fresh pass", file[ciURL(1)])
 	}
 
 	s.fail = map[string]bool{ciURL(1): true}
 	var stderr bytes.Buffer
 	got = refreshCI(t.Context(), s, dir, wants, t0.Add(4*time.Second), true, &stderr)
-	if got[ciURL(1)].CI != "" || got[ciURL(1)].Tried != t0.Add(4*time.Second).Unix() {
-		t.Fatalf("a failed forged lookup should leave only its attempt: %v", got[ciURL(1)])
+	if got[ciURL(1)].CI != "pass" || got[ciURL(1)].TS != t0.Add(2*time.Second).Unix() || got[ciURL(1)].Tried != t0.Add(4*time.Second).Unix() {
+		t.Fatalf("a failed forged lookup should keep the previous entry with its attempt: %v", got[ciURL(1)])
 	}
 	if line := "crew: roster-render: ci " + ciURL(1) + ": gh down\n"; !strings.Contains(stderr.String(), line) {
 		t.Fatalf("stderr %q lacks %q", stderr.String(), line)

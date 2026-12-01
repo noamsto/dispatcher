@@ -34,6 +34,10 @@ type fixture struct {
 	config     string
 	optionsNow func() time.Time
 	env        map[string]string
+	// forged is the rate.Options.Forged seam: default true, so the existing
+	// stubs' reviewThreads answers stay the route under test. Set it false to
+	// pin the GraphQL fallback a host with gh but no forged takes.
+	forged func() bool
 }
 
 func newFixture(t *testing.T) *fixture {
@@ -49,7 +53,13 @@ func newFixture(t *testing.T) *fixture {
 	if err := os.MkdirAll(f.paths.Dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	f.gh = func(string) (string, bool) { return "{}", true }
+	f.gh = func(args string) (string, bool) {
+		if strings.Contains(args, "reviewThreads") {
+			return `{"reviewThreads":[]}`, true
+		}
+		return "{}", true
+	}
+	f.forged = func() bool { return true }
 	// The checkout has a github origin, which is what gates the reconcile, and
 	// a toplevel for the repo-name fallback.
 	f.git = func(args string) (string, bool) {
@@ -145,6 +155,7 @@ func (f *fixture) options() Options {
 			}
 			return out, nil
 		}},
+		Forged: f.forged,
 		Run: func(args ...string) (string, error) {
 			joined := strings.Join(args, " ")
 			f.calls = append(f.calls, joined)
@@ -256,6 +267,74 @@ func TestSweepWritesOneRowPerRun(t *testing.T) {
 	}
 	if !strings.Contains(f.callLog(), "gh pr view https://github.com/acme/widgets/pull/1 --json reviewThreads") {
 		t.Errorf("reviewThreads argv:\n%s", f.callLog())
+	}
+}
+
+// TestSweepGraphQLFallbackWithoutForged pins the route a host with gh but no
+// forged takes: the review-thread read is the GraphQL query, not a
+// `pr view --json reviewThreads` that plain gh rejects as an unknown field.
+func TestSweepGraphQLFallbackWithoutForged(t *testing.T) {
+	f := newFixture(t)
+	f.seedSettings()
+	f.seedPRRow()
+	f.forged = func() bool { return false }
+	f.gh = func(args string) (string, bool) {
+		switch {
+		case strings.Contains(args, "graphql"):
+			return `{"data":{"repository":{"pullRequest":{"reviewThreads":{"nodes":[{"isResolved":false}]}}}}}`, true
+		case strings.HasPrefix(args, "pr view"):
+			return `{"state":"OPEN","closedAt":null,"mergedAt":null,"mergeCommit":null,"commits":[],"reviews":[]}`, true
+		default:
+			return `{"workflow_runs":[]}`, true
+		}
+	}
+	if _, code := f.runQuiet(); code != 0 {
+		t.Fatalf("exit %d", code)
+	}
+	rows := f.rows()
+	if len(rows) != 1 || rows[0]["unresolved_notes"] != float64(1) {
+		t.Fatalf("rows = %v, want unresolved_notes 1", rows)
+	}
+	if !strings.Contains(f.callLog(), "gh api graphql -f query="+threadsQuery+" -F owner=acme -F name=widgets -F number=1") {
+		t.Errorf("graphql argv:\n%s", f.callLog())
+	}
+	if strings.Contains(f.callLog(), "--json reviewThreads") {
+		t.Errorf("the GraphQL route still made a reviewThreads read:\n%s", f.callLog())
+	}
+}
+
+// TestSweepForgedNonArrayThreadsIsAFoldError pins that a forged response whose
+// reviewThreads is not an array is a failed call, never a measured zero: the
+// stored unresolved_notes survives and last_query_ok flips false.
+func TestSweepForgedNonArrayThreadsIsAFoldError(t *testing.T) {
+	f := newFixture(t)
+	f.seedSettings()
+	f.seedPRRow()
+	f.seedStore(`{"run_id":"acme/widgets:feat/x:1000","repo":"acme/widgets","pr_state":"OPEN","merged_at_ms":null,"merge_commit":null,"unresolved_notes":3,"first_ci_green":null,"swept_at":1}`)
+	f.gh = func(args string) (string, bool) {
+		switch {
+		case strings.Contains(args, "reviewThreads"):
+			return `{"reviewThreads":"nope"}`, true
+		case strings.HasPrefix(args, "pr view"):
+			return `{"state":"OPEN","closedAt":null,"mergedAt":null,"mergeCommit":null,"commits":[],"reviews":[]}`, true
+		default:
+			return `{"workflow_runs":[]}`, true
+		}
+	}
+	stderr, code := f.runQuiet()
+	if code != 0 {
+		t.Fatalf("exit %d", code)
+	}
+	if !strings.Contains(stderr, "1 gh call(s) failed") {
+		t.Errorf("stderr = %q, want the non-array response counted as a failed call", stderr)
+	}
+	rows := f.rows()
+	last := rows[len(rows)-1]
+	if last["unresolved_notes"] != float64(3) {
+		t.Errorf("unresolved_notes = %v, want the stored 3 preserved", last["unresolved_notes"])
+	}
+	if last["last_query_ok"] != false {
+		t.Errorf("last_query_ok = %v, want false", last["last_query_ok"])
 	}
 }
 
@@ -499,6 +578,8 @@ func TestSweepFoldErrorKeepsPartialPatch(t *testing.T) {
 			f.seedStore(`{"run_id":"acme/widgets:feat/x:1000","repo":"acme/widgets","pr_state":"OPEN","merged_at_ms":null,"merge_commit":null,"unresolved_notes":0,"first_ci_green":null,"swept_at":1}`)
 			f.gh = func(args string) (string, bool) {
 				switch {
+				case strings.Contains(args, "reviewThreads"):
+					return `{"reviewThreads":[]}`, true
 				case strings.Contains(args, "pr view"):
 					return c.view, true
 				case strings.Contains(args, "actions/runs"):

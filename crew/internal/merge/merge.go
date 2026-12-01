@@ -312,6 +312,9 @@ func viewPR(ctx context.Context, number string, wait bool, o Options, refuse fun
 	if !wait || w.Every <= 0 {
 		return p, code
 	}
+	if code != 0 || p.State != "OPEN" || p.IsDraft || p.Mergeable != "UNKNOWN" {
+		return p, code
+	}
 	after := w.After
 	if after == nil {
 		after = time.After
