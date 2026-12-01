@@ -58,7 +58,7 @@ func TestRunLegacyAllRepos(t *testing.T) {
 	o := opts(map[int]bool{4321: true}, nil)
 	o.State = state
 	var out, errB bytes.Buffer
-	code := RunLegacyAllRepos(found, indexed, &out, &errB, o)
+	code := RunLegacyAllRepos(found, indexed, nil, &out, &errB, o)
 	want := a.Common + "\tc1\n" + b.Common + "\tc3\n" + c.Common + "\tc4\n"
 	if code != 1 || out.String() != want {
 		t.Errorf("code %d, stdout %q; want 1, %q", code, out.String(), want)
@@ -73,8 +73,37 @@ func TestRunLegacyAllRepos(t *testing.T) {
 	out.Reset()
 	errB.Reset()
 	gone := filepath.Join(dir, "vanished", ".git")
-	if code := RunLegacyAllRepos(nil, []string{gone}, &out, &errB, o); code != 0 || out.Len() != 0 {
+	if code := RunLegacyAllRepos(nil, []string{gone}, nil, &out, &errB, o); code != 0 || out.Len() != 0 {
 		t.Errorf("gone entry: code %d, stdout %q; want 0, empty", code, out.String())
+	}
+}
+
+// TestRunLegacyAllReposProblems: a discovery or index problem fails the gate
+// (exit 1) and is printed, while the found crews are still listed.
+func TestRunLegacyAllReposProblems(t *testing.T) {
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := gitCommon(t, dir, "a")
+	crewDir(t, a, "c1", "4321\n")
+	missingRoot := filepath.Join(dir, "missing")
+	badIndex := filepath.Join(dir, "state", "repos", "bogus")
+	problems := []string{
+		missingRoot + " is not a directory",
+		badIndex + ": cannot read header",
+	}
+
+	found := []repos.Repo{{Common: a.Common, Status: repos.StatusOK}}
+	var out, errB bytes.Buffer
+	code := RunLegacyAllRepos(found, nil, problems, &out, &errB, opts(map[int]bool{4321: true}, nil))
+	if code != 1 || out.String() != a.Common+"\tc1\n" {
+		t.Errorf("code %d, stdout %q; want 1, %q", code, out.String(), a.Common+"\tc1\n")
+	}
+	wantErr := "crew: crews --legacy: " + problems[0] + "\n" +
+		"crew: crews --legacy: " + problems[1] + "\n"
+	if errB.String() != wantErr {
+		t.Errorf("stderr %q, want %q", errB.String(), wantErr)
 	}
 }
 

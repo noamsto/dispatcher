@@ -2299,14 +2299,25 @@ func runCrewsLegacyScope(ctx context.Context, c crewsCmd, stdout, stderr io.Writ
 	state := bus.StateRoot(os.Getenv)
 	options := crews.Options{Proc: e.proc, Clock: clock.FromEnv(), State: state}
 	local := func(w, errW io.Writer) int {
-		found := repos.Discover(repos.Options{Getenv: os.Getenv, Stderr: errW, Prefix: "crew: crews --legacy"})
+		var problems []string
+		found := repos.Discover(repos.Options{
+			Getenv:   os.Getenv,
+			Stderr:   errW,
+			Prefix:   "crew: crews --legacy",
+			Problems: &problems,
+		})
 		var indexed []string
 		if state != "" {
-			for _, h := range bus.IndexRepos(state) {
+			hdrs, idxProblems, err := bus.IndexReposStrict(state)
+			if err != nil {
+				problems = append(problems, err.Error())
+			}
+			problems = append(problems, idxProblems...)
+			for _, h := range hdrs {
 				indexed = append(indexed, h.Common)
 			}
 		}
-		return crews.RunLegacyAllRepos(found, indexed, w, errW, options)
+		return crews.RunLegacyAllRepos(found, indexed, problems, w, errW, options)
 	}
 	if c.Host == "" && !c.AllHosts {
 		return flush(out, stderr, local(out, stderr))

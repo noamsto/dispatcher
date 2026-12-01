@@ -55,7 +55,14 @@ var farCrewID = regexp.MustCompile(`^[A-Za-z0-9._-]+$`)
 // sorted by common dir. Index entries are crew-written state, so each is
 // checked before it is read. An entry skipped for any reason but "gone" was
 // not looked at, so that exits 1: empty stdout with exit 0 is the gate pass.
-func RunLegacyAllRepos(found []repos.Repo, indexed []string, stdout, stderr io.Writer, o Options) int {
+// Each discovery problem is printed to stderr, and the gate exits 1 when
+// discovery or the index reported a problem.
+func RunLegacyAllRepos(found []repos.Repo, indexed []string, problems []string, stdout, stderr io.Writer, o Options) int {
+	code := 0
+	for _, p := range problems {
+		say(stderr, "crew: crews --legacy: %s\n", p)
+		code = 1
+	}
 	seen := map[string]bool{}
 	var commons []string
 	add := func(common string) {
@@ -74,7 +81,6 @@ func RunLegacyAllRepos(found []repos.Repo, indexed []string, stdout, stderr io.W
 			add(r.Common)
 		}
 	}
-	code := 0
 	for _, common := range indexed {
 		if why := repos.IndexProblem(common); why != "" {
 			say(stderr, "crew: crews --legacy: %s: skipped (%s)\n", common, why)

@@ -49,6 +49,12 @@ type Options struct {
 	Stderr io.Writer
 	// Prefix leads every stderr note, e.g. "crew: rate --sweep-all".
 	Prefix string
+	// Problems, when non-nil, collects discovery problems instead of writing
+	// them to Stderr: a root that is not a directory (or, for the strict
+	// caller, cannot be listed) and a registry that cannot be read. Each is a
+	// message without the Prefix. Nil keeps today's stderr notes
+	// byte-identical.
+	Problems *[]string
 }
 
 const maxDepth = 6
@@ -178,6 +184,17 @@ func Prune(registry string) []string {
 	return dropped
 }
 
+// problem reports a discovery problem: it collects the Prefix-less message in
+// o.Problems when set, else writes today's note to stderr.
+func (o Options) problem(stderr io.Writer, format string, args ...any) {
+	msg := fmt.Sprintf(format, args...)
+	if o.Problems != nil {
+		*o.Problems = append(*o.Problems, msg)
+		return
+	}
+	say(stderr, "%s: %s\n", o.Prefix, msg)
+}
+
 // Discover returns every registry or walk candidate, byte-sorted and
 // deduplicated, each tagged with its status.
 func Discover(o Options) []Repo {
@@ -217,13 +234,34 @@ func Discover(o Options) []Repo {
 		seen[c] = true
 		found = append(found, c)
 	}
-	for _, c := range registryLines(registry) {
+	lines, problem := readRegistry(registry)
+	if problem != "" && o.Problems != nil {
+		o.problem(stderr, "%s", problem)
+	}
+	for _, c := range lines {
 		add(c)
 	}
 	for _, root := range rootList {
 		if info, err := os.Stat(root); err != nil || !info.IsDir() {
-			say(stderr, "%s: %s is not a directory\n", o.Prefix, root)
+			o.problem(stderr, "%s is not a directory", root)
 			continue
+		}
+		if o.Problems != nil {
+			// The gate must fail when it could not look, so probe the root the
+			// way walk will: it Lstats (never following a symlink) and readdirs.
+			fi, err := os.Lstat(root)
+			switch {
+			case err != nil:
+				o.problem(stderr, "%s cannot be read: %v", root, err)
+				continue
+			case !fi.IsDir():
+				o.problem(stderr, "%s is a symlink the sweep does not follow", root)
+				continue
+			}
+			if _, err := os.ReadDir(root); err != nil {
+				o.problem(stderr, "%s cannot be read: %v", root, err)
+				continue
+			}
 		}
 		walk(root, add)
 	}
@@ -260,9 +298,19 @@ func Registered(registry string, getenv func(string) string) []Repo {
 // registryLines is the registry's entries in file order; a missing file has
 // none.
 func registryLines(registry string) []string {
+	lines, _ := readRegistry(registry)
+	return lines
+}
+
+// readRegistry is registryLines plus why the registry could not be read, ""
+// when it could. A missing file has no entries and is not a problem.
+func readRegistry(registry string) ([]string, string) {
 	data, err := os.ReadFile(registry)
 	if err != nil {
-		return nil
+		if errors.Is(err, os.ErrNotExist) {
+			return nil, ""
+		}
+		return nil, fmt.Sprintf("registry %s cannot be read: %v", registry, err)
 	}
 	var lines []string
 	for line := range strings.SplitSeq(string(data), "\n") {
@@ -270,7 +318,7 @@ func registryLines(registry string) []string {
 			lines = append(lines, line)
 		}
 	}
-	return lines
+	return lines, ""
 }
 
 func statusOf(common string) Status {
@@ -386,8 +434,15 @@ func IndexProblem(common string) string {
 	if !filepath.IsAbs(common) {
 		return "not an absolute path"
 	}
-	if fi, err := os.Stat(common); err != nil || !fi.IsDir() {
-		return "gone"
+	fi, err := os.Stat(common)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return "gone"
+		}
+		return "cannot be read: " + err.Error()
+	}
+	if !fi.IsDir() {
+		return "not a directory"
 	}
 	if tag, err := bus.RepoTag(common); err != nil || tag != common {
 		return "not a resolved path"
