@@ -167,3 +167,14 @@ esac
 		t.Fatalf("--repo A: code = %d, stderr = %q", code, stderr)
 	}
 }
+
+// TestMergeRepoEmptyRefused pins that `--repo=` (empty) is refused with the
+// merge usage instead of silently merging in the caller's repo.
+func TestMergeRepoEmptyRefused(t *testing.T) {
+	repo, _ := repoWithLog(t, nil, 0)
+	clearMergeRepoEnv(t)
+	code, _, stderr := mergeRepoRun(t, repo, "merge", "7", "--repo=")
+	if code != 1 || !strings.Contains(stderr, "usage: crew merge") {
+		t.Fatalf("code = %d, stderr = %q, want the merge usage", code, stderr)
+	}
+}
