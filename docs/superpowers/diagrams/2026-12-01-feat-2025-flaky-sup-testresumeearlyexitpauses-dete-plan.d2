@@ -1,0 +1,27 @@
+# TestResumeEarlyExitPauses: poll the poster non-fatally, same assertion
+direction: down
+
+test: "TestResumeEarlyExitPauses (server_test.go)" {
+  resume: "resume (launch 1 = exitingEngine)"
+  waitState: "eventually: status.State == statePaused"
+  waitRow: "eventually: newestStatus() == blocked row"
+  ok: "polls until the row lands, or 2s deadline"
+}
+
+server: "server.resumeExited (unchanged)" {
+  s1: "s.state = statePaused  (under s.mu)"
+  s2: "run.ExpireAll + sl.Release()"
+  s3: "Engine.Wait + s.row(resume_failed)"
+  s4: "notify.setHold -> blocked status row"
+}
+
+accessor: "supHarness.newestStatus() (verbs_test.go)\nreturns \"\" when empty, else newest row" {
+  lastStatus: "lastStatus(t) keeps its t.Fatal by calling newestStatus"
+}
+
+test.resume -> server.s1
+server.s1 -> test.waitState: "paused"
+server.s1 -> server.s2 -> server.s3 -> server.s4
+test.waitRow -> accessor.lastStatus
+accessor -> test.ok: "newest row equals exact blocked string"
+server.s4 -> test.ok: "row arrives -> loop exits"

@@ -1,0 +1,26 @@
+# TestResumeEarlyExitPauses: state flips before the hold row lands
+direction: down
+
+test: "TestResumeEarlyExitPauses\n(server_test.go:1443)" {
+  resume: "resume (launch 1 = exitingEngine)"
+  waitState: "eventually: status.State == statePaused"
+  waitRow: "eventually: lastStatus(t) == blocked row"
+  fatal: "t.Fatal(\"no status rows\")"
+}
+
+server: "server.resumeExited (server.go:607)" {
+  s1: "s.state = statePaused  (under s.mu)"
+  s2: "run.ExpireAll + sl.Release()\n(session.lock file I/O)"
+  s3: "Engine.Wait + s.row(resume_failed)\n(journal fsync)"
+  s4: "notify.setHold -> blocked status row"
+}
+
+statusVerb: "status verb (verbs.go:75)\nreads s.state, no cmdMu"
+
+test.resume -> server.s1
+server.s1 -> statusVerb: "state visible here"
+statusVerb -> test.waitState: "paused"
+test.waitState -> test.waitRow: "reads poster immediately"
+test.waitRow -> test.fatal: "poster empty during window"
+server.s1 -> server.s2 -> server.s3 -> server.s4: ""
+test.fatal -. "race window (file I/O, CI load)" .-> server.s4: "row not posted yet"

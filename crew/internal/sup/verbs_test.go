@@ -622,14 +622,24 @@ func TestRespondRealPolicyClaudeSessionApplied(t *testing.T) {
 
 var tokenShape = regexp.MustCompile(`^[0-9a-f]{16}$`)
 
+// newestStatus is the newest status row as "<state> <detail>", or "" when the
+// poster has no row yet: a poll-safe read for eventual conditions.
+func (h *supHarness) newestStatus() string {
+	rows := h.poster.statuses()
+	if len(rows) == 0 {
+		return ""
+	}
+	return rows[len(rows)-1]
+}
+
 // lastStatus is the newest status row as "<state> <detail>".
 func (h *supHarness) lastStatus(t *testing.T) string {
 	t.Helper()
-	rows := h.poster.statuses()
-	if len(rows) == 0 {
+	got := h.newestStatus()
+	if got == "" {
 		t.Fatal("no status rows")
 	}
-	return rows[len(rows)-1]
+	return got
 }
 
 func TestPauseTakeoverJournalsPeer(t *testing.T) {
