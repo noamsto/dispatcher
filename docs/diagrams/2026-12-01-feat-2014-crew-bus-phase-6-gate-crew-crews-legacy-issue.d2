@@ -1,0 +1,14 @@
+direction: down
+gate: "§4.9 gate 1: crews --legacy\nprints nothing on every host"
+local: "crew crews --legacy\n(main.go → crews.RunLegacy)"
+repo: "one repo's <common>/crew/crews\n(outside a repo: exit 1)"
+rr: "crew remote-run --host h\n(repo scope: needs a mapped clone)"
+hs: "host-scope request\n(remote.BuildHostRequest)"
+allow: "HostArgv\ncrew overseer status|deliver only"
+far: "far crew remote-exec\nadmitHost, cwd=HOME"
+gate -> local: "local only"
+local -> repo: "per repo"
+gate -> rr: "remote?"
+rr -> hs: "no clone mapped → refused" {style.stroke-dash: 3}
+hs -> allow
+allow -> far: "crews not admitted" {style.stroke: red}

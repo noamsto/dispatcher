@@ -1,0 +1,14 @@
+direction: down
+cli: "crew crews --legacy\n--host h | --all-hosts  (new)" {style.stroke: green}
+fan: "crews.RunLegacyHosts (new)\nconcurrent, per-host timeout,\nfar lines validated" {style.stroke: green}
+local: "crews.RunLegacyAllRepos (new)\nrepos.Discover + bus index\n→ liveLegacy per repo" {style.stroke: green}
+hs: "remote.RunHost\nhost-scope request"
+allow: "allowedHostArgv\nHostArgv prefixes +\nHostExactArgv (new):\ncrew crews --legacy --all-repos" {style.stroke: green}
+far: "far crew remote-exec\nadmitHost → same --all-repos query"
+out: "stdout: host TAB common TAB crew_id\nunreachable: host TAB unknown, exit 1"
+cli -> fan
+fan -> local: "self"
+fan -> hs: "each settings host"
+hs -> allow
+allow -> far: "exact argv only"
+fan -> out
