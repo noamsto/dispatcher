@@ -188,6 +188,7 @@ let
       remoteControl = true;
       homeHost = "houston";
       sessionName = "super phone";
+      root = "/a/super";
     };
     repoTrackers."factify-inc/mono" = "linear:ENG";
     orgTrackers."factify-inc" = "linear:ENG";
@@ -476,6 +477,19 @@ in {
       }).programs.dispatcher.laneProfiles
       true))
   ]);
+  # sessionName is checked byte-wise by strMatching, which admits the C1
+  # controls (U+0080-U+009F) that dispatch-config refuses; a relative root is
+  # refused too. The last entry is the accepted pair.
+  superAgentValuesAccepted = map (cfg: (builtins.tryEval (builtins.deepSeq (eval {
+      enable = true;
+      superAgent = cfg;
+    }).programs.dispatcher.superAgent
+    true)).success) [
+    {sessionName = "a" + builtins.fromJSON "\"\\u0085\"" + "b";}
+    {sessionName = "a" + builtins.fromJSON "\"\\u009f\"" + "b";}
+    {root = "relative";}
+    {sessionName = "super phone"; root = "/a/super";}
+  ];
 }
 NIXEOF
   sed -i "s|@ROOT@|$root|" "$BATS_FILE_TMPDIR/eval-expr.nix"
@@ -971,6 +985,11 @@ worktree_git_lib_crew_go_row() { # bin
   [ "$status" -eq 0 ]
 }
 
+@test "superAgent.sessionName with a C1 control or a relative superAgent.root fails the option type" {
+  run jq -e '.superAgentValuesAccepted == [false, false, false, true]' "$EVAL"
+  [ "$status" -eq 0 ]
+}
+
 @test "hosts ssh and repo path values the resolver refuses fail the option type" {
   run jq -e '.badHostValuesRejected == 3' "$EVAL"
   [ "$status" -eq 0 ]
@@ -1170,7 +1189,7 @@ worktree_git_lib_crew_go_row() { # bin
   [ "$status" -eq 0 ]
   run jq -e '.full.locked.overseer == {"autoRelaunch": true, "autoStart": true, "acceptTrust": true, "digestEvery": 7200, "root": "/a/repos"}' "$EVAL"
   [ "$status" -eq 0 ]
-  run jq -e '.full.locked.superAgent == {"remoteControl": true, "homeHost": "houston", "sessionName": "super phone"}' "$EVAL"
+  run jq -e '.full.locked.superAgent == {"remoteControl": true, "homeHost": "houston", "sessionName": "super phone", "root": "/a/super"}' "$EVAL"
   [ "$status" -eq 0 ]
   run jq -e '.full.locked.engines == ["claude", "codex", "cursor", "pi"]' "$EVAL"
   [ "$status" -eq 0 ]

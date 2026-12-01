@@ -402,7 +402,7 @@ stays denied for every launch). Every other claude worker launch passes
 lean profile below denies `mcp__claude-in-chrome__*`, even where Claude's own
 default would enable it.
 
-`programs.dispatcher.superAgent.{remoteControl,homeHost,sessionName}` pin the
+`programs.dispatcher.superAgent.{remoteControl,homeHost,sessionName,root}` pin the
 matching `superAgent` keys in the locked layer; unset, they are not written (see
 `dispatcher --super` below).
 
@@ -931,8 +931,12 @@ and writes `remote-control.on` in the crew dir; every `--fresh` relaunch re-pass
 it while that marker exists, and the session writes or removes the marker only at
 the owner's word. A launch without `--fresh` resets the marker to the setting:
 written when it is on (claude), removed otherwise. Settings:
-`superAgent.remoteControl` (default false), `superAgent.homeHost` and
-`superAgent.sessionName` (at most 80 characters, not starting with `-`).
+`superAgent.remoteControl` (default false), `superAgent.homeHost`,
+`superAgent.sessionName` (at most 80 characters, not starting with `-`, no
+control characters) and `superAgent.root` (absolute path, default unset). With
+`root` set, `--super` switches into it before any check, so `$HOME` and an
+ancestor of it are still refused, the folder is the one pre-trusted, and
+`--fresh` and `--relaunch` use it too; unset, the launch folder is used.
 
 The `overseer` command resolves the repos root as the `overseer.root` setting,
 else the first entry of `$CREW_SWEEP_ROOTS`, else `$HOME`; it errors with exit 2

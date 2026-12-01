@@ -3630,9 +3630,10 @@ EOF
 # ---- super: dispatcher --super ----
 
 # _super_engine <bin> [first-launch body] — an engine stub that keeps each
-# launch's argv (argv.N), the identity env it saw (env.N) and a copy of the
-# system prompt file it was handed (protocol.N, protocol-path.N), because the
-# launcher deletes the combined file at exit. Only the first launch runs the body.
+# launch's argv (argv.N), the identity env it saw (env.N), its cwd (cwd.N) and
+# a copy of the system prompt file it was handed (protocol.N, protocol-path.N),
+# because the launcher deletes the combined file at exit. Only the first launch
+# runs the body.
 _super_engine() {
   {
     cat <<'EOF'
@@ -3640,6 +3641,7 @@ _super_engine() {
 n=$(($(cat "$STUB_DIR/launches" 2>/dev/null || echo 0) + 1))
 echo "$n" >"$STUB_DIR/launches"
 echo ENGINE >>"$STUB_LOG"
+pwd -P >"$STUB_DIR/cwd.$n"
 printf 'ARG %s\n' "$@" >"$STUB_DIR/argv.$n"
 printf 'CREW_SUPER=%s CREW_OVERSEER=%s RC=%s\n' "${CREW_SUPER-UNSET}" "${CREW_OVERSEER-UNSET}" "${DISPATCHER_RC_MARKER-UNSET}" >"$STUB_DIR/env.$n"
 prev=""
@@ -4034,4 +4036,175 @@ ln -s "$BATS_TEST_TMPDIR/real-file" "$DISPATCHER_RC_MARKER"
   CREW_SUPER=h DISPATCHER_RC_MARKER=/tmp/not-mine CREW_ID=c1 run run_launcher
   [ "$status" -eq 0 ]
   [ "$(cat "$STUB_DIR/env.1")" = "CREW_SUPER=UNSET CREW_OVERSEER=UNSET RC=UNSET" ]
+}
+
+# _super_root — superAgent.root set to a fresh folder $SUPER_HUB, with the
+# launch starting from an unrelated folder $SUPER_ELSE; both outside a repo.
+_super_root() {
+  SUPER_HUB="$BATS_TEST_TMPDIR/hub"
+  SUPER_ELSE="$BATS_TEST_TMPDIR/elsewhere"
+  mkdir -p "$SUPER_HUB" "$SUPER_ELSE"
+  SUPER_HUB=$(cd "$SUPER_HUB" && pwd -P)
+  _super_settings "{\"superAgent\":{\"root\":\"$SUPER_HUB\"}}"
+  cd "$SUPER_ELSE"
+}
+
+@test "super: superAgent.root is the launch folder, trusted and recorded, from any cwd" {
+  _super_setup
+  _super_root
+  _launch_record_l2_stub claude
+  CREW_ID=c-sa run --separate-stderr run_launcher --super
+  [ "$status" -eq 0 ]
+  [ "$(jq -r '.cwd' "$STUB_DIR/launch.json")" = "$SUPER_HUB" ]
+  [ "$(cat "$XDG_STATE_HOME/crew/crews/c-sa/super")" = "$SUPER_HUB" ]
+  jq -e --arg p "$SUPER_HUB" '.projects[$p].hasTrustDialogAccepted == true' "$HOME/.claude.json"
+  jq -e --arg p "$SUPER_ELSE" '.projects[$p] | not' "$HOME/.claude.json"
+}
+
+_super_root_row() { # root-json-string status message
+  _super_settings "{\"superAgent\":{\"root\":$1}}"
+  _fresh_refusal_row "$2" "$3" --super
+}
+
+@test "super: superAgent.root still meets the launch checks, and an unreadable one refuses" {
+  _super_setup
+  begin_rows
+  keep_row home _super_root_row "\"$HOME\"" 2 "never records trust"
+  keep_row ancestor _super_root_row "\"$(dirname "$HOME")\"" 2 "an ancestor of \$HOME"
+  keep_row in-repo _super_root_row "\"$TEST_REPO\"" 2 "not inside one"
+  keep_row non-dir _super_root_row "\"$BATS_TEST_TMPDIR/absent\"" 2 "superAgent.root '$BATS_TEST_TMPDIR/absent' is not a directory"
+  finish_rows 4
+  _fake_settings '{}'
+  touch "$STUB_DIR/settings.fail"
+  _fresh_refusal_row 1 "cannot read the settings" --super
+}
+
+@test "super: --fresh keeps superAgent.root, and a relative --note survives the cd" {
+  _super_setup
+  _super_root
+  _super_crash c-sa --super
+  printf 'queue\n' >rel.md
+  CREW_ID=c-sa run --separate-stderr run_launcher --super --fresh --note rel.md
+  [ "$status" -eq 0 ]
+  [ "$(cat "$STUB_DIR/cwd.1")" = "$SUPER_HUB" ]
+  cmp rel.md "$XDG_STATE_HOME/crew/crews/c-sa/handoff/c-sa.md"
+}
+
+_super_record() { # crew-dir cwd
+  printf '{"agent":"claude","model":"opus","effort":"high","autocompact":"auto","super":true,"cwd":"%s"}\n' "$2" >"$1/launch"
+}
+
+@test "super: --relaunch from an unrelated folder opens the window in superAgent.root" {
+  _relaunch_l2_setup outside
+  _super_root
+  _super_record "$C2" "$SUPER_HUB"
+  run run_launcher --relaunch c2
+  [ "$status" -eq 0 ]
+  live_pid=$(cat "$STUB_DIR/dispatcher.pid")
+  grep -qxF "$SUPER_HUB" "$STUB_DIR/new-window.argv"
+  [ "$(tail -n 1 "$STUB_DIR/respawn-pane.argv")" = --super ]
+}
+
+@test "super: --relaunch of a homeless crew from inside a repo refuses" {
+  _relaunch_l2_setup outside
+  _super_record "$C2" "$(pwd -P)"
+  cd "$TEST_REPO"
+  : >"$STUB_LOG"
+  run run_launcher --relaunch c2
+  [ "$status" -eq 1 ]
+  _no_new_window
+}
+
+# _crew_where_fails <id> — a crew stub whose `where --dir` for <id> fails.
+_crew_where_fails() {
+  cat >"$STUB_DIR/crew" <<EOF
+#!/usr/bin/env bash
+printf '%s\n' "\$*" >>"\$STUB_LOG"
+[ "\$*" != "where --dir --crew $1" ] || exit 1
+exec "\$CREW" "\$@"
+EOF
+}
+
+@test "super: --super refuses to mint when it cannot tell whether a crew is the super agent" {
+  _super_setup
+  _super_crash c-sa --super
+  _crew_where_fails c-sa
+  : >"$STUB_LOG"
+  run --separate-stderr run_launcher --super
+  [ "$status" -eq 1 ]
+  [[ "$stderr" == *"cannot tell whether crew c-sa is the super agent (crew where --dir failed)"* ]]
+  if grep -q '^register ' "$STUB_LOG"; then return 1; fi
+  [ "$(_launches)" = 0 ]
+}
+
+@test "super: a plain launch outside a repo warns and mints beside a crew it cannot classify" {
+  _super_setup
+  _super_crash c-sa --super
+  _crew_where_fails c-sa
+  run --separate-stderr run_launcher
+  [[ "$stderr" == *"cannot tell whether crew c-sa is the super agent"* ]]
+  _super_minted c-sa
+}
+
+@test "super: a dead super crew relaunches beside a live homeless crew, a plain crew does not" {
+  _relaunch_l2_setup outside
+  crews_tsv "$(printf 'c2\t5\t5\t1\t999999\tno')" "$(printf 'c3\t5\t5\t1\t4321\tyes')" >"$STUB_DIR/crews.tsv"
+  : >"$STUB_LOG"
+  run run_launcher --relaunch c2
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"crew c3's dispatcher is live in this repo"* ]]
+  _no_new_window
+  _super_record "$C2" "$(pwd -P)"
+  run run_launcher --relaunch c2
+  [ "$status" -eq 0 ]
+  live_pid=$(cat "$STUB_DIR/dispatcher.pid")
+}
+
+@test "super: a lost launch record relaunches from the super marker, and refuses from another folder" {
+  _relaunch_l2_setup outside
+  _fake_settings "$_auto_start_on"
+  rm "$C2/launch"
+  printf '%s\n' /nonexistent/repos >"$C2/super"
+  : >"$STUB_LOG"
+  run run_launcher --relaunch c2
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"launch record names '/nonexistent/repos' as the launch folder"* ]]
+  _no_new_window
+  pwd -P >"$C2/super"
+  run run_launcher --relaunch c2
+  [ "$status" -eq 0 ]
+  live_pid=$(cat "$STUB_DIR/dispatcher.pid")
+  [[ "$output" == *"left a super marker"* ]]
+  [ "$(tail -n 1 "$STUB_DIR/respawn-pane.argv")" = --super ]
+}
+
+@test "super: a lost launch record with no usable marker relaunches plain, and names --super when refusing" {
+  _relaunch_l2_setup outside
+  _fake_settings "$_auto_start_on"
+  rm "$C2/launch"
+  pwd -P >"$BATS_TEST_TMPDIR/real-marker"
+  ln -s "$BATS_TEST_TMPDIR/real-marker" "$C2/super"
+  run run_launcher --relaunch c2
+  [ "$status" -eq 0 ]
+  live_pid=$(cat "$STUB_DIR/dispatcher.pid")
+  [ "$(tail -n 1 "$STUB_DIR/respawn-pane.argv")" != --super ]
+  rmdir "$C2/.relaunch.lock" 2>/dev/null || true
+  rm -f -- "$C2/relaunch" "$C2/super"
+  _fake_settings '{"overseer":{"autoStart":false}}'
+  pwd -P >"$C2/super"
+  run run_launcher --relaunch c2
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"relaunch by hand with --super --agent/--model"* ]]
+}
+
+@test "super: a plain launch under the crew's id removes a stale super marker" {
+  _super_setup
+  CREW_ID=c-sa run --separate-stderr run_launcher --super
+  [ "$status" -eq 0 ]
+  [ -f "$XDG_STATE_HOME/crew/crews/c-sa/super" ]
+  rm "$STUB_DIR/launches"
+  cd "$TEST_REPO"
+  CREW_ID=c-sa run --separate-stderr run_launcher
+  [ "$status" -eq 0 ]
+  [ ! -e "$XDG_STATE_HOME/crew/crews/c-sa/super" ]
 }
