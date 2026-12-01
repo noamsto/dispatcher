@@ -152,10 +152,8 @@ for g in "${!grouped[@]}"; do
   }
 done
 
-# Shard assignment: rows are walked in index order. A grouped ID is one mutation
-# unit: its first row takes the next round-robin ordinal and every later row of
-# that ID copies its leader's shard, so the group stays whole. Every other row is
-# its own independent unit and takes its own ordinal, even when the ID repeats.
+# Shard assignment: a grouped ID is one mutation unit, so its followers copy
+# the leader's shard; every other row is its own unit, even a repeated ID.
 r_shard=()
 if [ -n "$shard" ]; then
   declare -A shard_of=()
