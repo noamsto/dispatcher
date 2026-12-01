@@ -1,0 +1,12 @@
+direction: right
+super: "super agent session\n(dispatcher --super, layout-2 crew)"
+head: "in-chat instructions,\npending decisions, triage reasoning" {style.stroke: red; style.font-color: red}
+note: "handoff note (crew_dir/handoff/<id>.md)\none-shot, written at --fresh"
+merge: "crew merge <N>\n(policy.Load(paths.Common), Dir: cwd)"
+cwd: "cwd must be the PR's repo" {style.stroke: red; style.font-color: red}
+crash: "crash" {style.stroke: red}
+super -> head: holds only
+super -> note: writes at a handoff
+crash -> head: loses everything since the last handoff {style.stroke: red}
+super -> merge: runs from inside the repo
+merge -> cwd: fails outside it {style.stroke: red}

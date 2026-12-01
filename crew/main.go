@@ -45,6 +45,7 @@ import (
 	"github.com/noamsto/dispatcher/crew/internal/log"
 	"github.com/noamsto/dispatcher/crew/internal/merge"
 	"github.com/noamsto/dispatcher/crew/internal/migrate"
+	"github.com/noamsto/dispatcher/crew/internal/notes"
 	"github.com/noamsto/dispatcher/crew/internal/nudge"
 	"github.com/noamsto/dispatcher/crew/internal/overseer"
 	"github.com/noamsto/dispatcher/crew/internal/peer"
@@ -204,7 +205,7 @@ var subcommands = []string{
 	"where", "identity", "resolve-target", "crews", "register", "deregister", "init", "log", "sessions", "inbox",
 	"roster", "report", "retro", "rate", "fleet", "stack", "roster-render", "pi-agent-dir", "gh-rate-limit",
 	"adopt", "index", "gc", "await", "dash", "git-baseline", "merge",
-	"git-guard", "help", "hold", "msg", "nudge", "queue", "policy",
+	"git-guard", "help", "hold", "msg", "nudge", "queue", "policy", "notes",
 	"pr-watch", "reap", "reap-autosweep", "cleanup",
 	"relay", "reply", "role-watch", "stall-watch", "status", "stream", "watch",
 	"remote-run", "remote-exec", "dispatch-row", "peer-sync", "peer-claims", "decide", "decisions", "spec-lint", "followups", "class", "trial", "ci", "route", "overseer", "sup", "migrate", "completion",
@@ -218,7 +219,7 @@ var typedSubcommands = map[string]bool{
 	"deregister": true, "init": true, "log": true, "sessions": true, "inbox": true,
 	"roster": true, "report": true, "retro": true, "rate": true, "fleet": true,
 	"stack": true, "roster-render": true, "pi-agent-dir": true, "gh-rate-limit": true,
-	"status": true, "msg": true, "reply": true, "hold": true, "queue": true, "policy": true,
+	"status": true, "msg": true, "reply": true, "hold": true, "queue": true, "policy": true, "notes": true,
 	"nudge": true, "await": true, "watch": true, "relay": true, "stream": true,
 	"git-guard": true, "git-baseline": true, "reap": true, "reap-autosweep": true, "cleanup": true,
 	"adopt": true, "index": true, "gc": true, "merge": true, "pr-watch": true, "role-watch": true, "stall-watch": true, "help": true,
@@ -281,6 +282,7 @@ type root struct {
 	Hold   holdCmd   `cmd:"" name:"hold" help:"Queued dispatches waiting on a quota window."`
 	Queue  queueCmd  `cmd:"" name:"queue" help:"Filed tasks not yet dispatched."`
 	Policy policyCmd `cmd:"" name:"policy" help:"Standing per-repo owner policy for unattended runs."`
+	Notes  notesCmd  `cmd:"" name:"notes" help:"Read or write a crew's durable standing notes."`
 	Nudge  nudgeCmd  `cmd:"" name:"nudge" help:"Type into a lead's pane."`
 	Await  awaitCmd  `cmd:"" name:"await" help:"Block until a msg answers an agent."`
 	Watch  watchCmd  `cmd:"" name:"watch" help:"Park until a worker event qualifies."`
@@ -429,6 +431,8 @@ func refusalKey(args []string) string {
 			return "queue " + args[1]
 		case args[0] == "policy" && slices.Contains([]string{"set", "clear", "show", "list", "propose", "accept"}, args[1]):
 			return "policy " + args[1]
+		case args[0] == "notes" && slices.Contains([]string{"set", "show"}, args[1]):
+			return "notes " + args[1]
 		case args[0] == "overseer" && slices.Contains([]string{"msg", "status", "deliver", "trust"}, args[1]):
 			return "overseer " + args[1]
 		case args[0] == "sup" && slices.Contains([]string{"run", "status", "send", "interrupt", "show", "respond", "pause", "resume", "stop"}, args[1]):
@@ -499,6 +503,17 @@ func policyRequest(p crewArgs) policy.Request {
 	default:
 		return policy.Request{Action: action, JSON: c.List.JSON, Brief: c.List.Brief}
 	}
+}
+
+// notesRequest is the typed notes call: the action is the word after `notes`
+// in the command kong selected.
+func notesRequest(p crewArgs) notes.Request {
+	n := p.typed.Notes
+	action := strings.Fields(p.cmd)[1]
+	if action == "set" {
+		return notes.Request{Set: true, Crew: str(n.Set.Crew), Path: n.Set.Path}
+	}
+	return notes.Request{Show: true, Crew: str(n.Show.Crew)}
 }
 
 // queueRequest is the typed queue call: the action is the word after `queue`
@@ -997,6 +1012,19 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, e env) in
 		return runRoleWatch(ctx, e, cwd, parsed.typed.RoleWatch, stderr)
 	}
 
+	// merge --repo <path> runs as if the caller stood in <path>: the bus, its
+	// policy and the git Dir all resolve there, so a cross-repo dispatcher need
+	// not cd. Refused before any bus lookup, so a bad path names itself.
+	if sub == "merge" {
+		if repo := str(parsed.typed.Merge.Repo); repo != "" {
+			if git.Toplevel(ctx, git.Exec{}, repo) == "" {
+				say(stderr, "crew: merge: --repo %s is not a git work tree\n", repo)
+				return exitFailure
+			}
+			cwd = repo
+		}
+	}
+
 	paths, err := bus.Locate(ctx, cwd)
 	located := err == nil
 	if err != nil {
@@ -1329,6 +1357,16 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, e env) in
 		o := policy.DefaultOptions()
 		o.Sender = senderProbes(e.proc)
 		return policy.Run(ctx, policyRequest(parsed), paths.Common, stdout, stderr, o)
+	}
+
+	// notes is the super agent's durable per-crew standing notes: it reads and
+	// writes one file in the crew's store dir, so it owns its run like policy.
+	if sub == "notes" {
+		return notes.Run(notesRequest(parsed), paths, stdout, stderr, notes.Options{
+			CrewID: func() string { return e.crewID(ctx, cwd, "", false) },
+			Getenv: os.Getenv,
+			Stdin:  os.Stdin,
+		})
 	}
 
 	// retro folds the whole bus with no crew filter, and prints the TSV rows, the
