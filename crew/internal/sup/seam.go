@@ -115,7 +115,7 @@ func readMarker(path string, now time.Time) (stage, why string, found bool) {
 	if err != nil {
 		return "", "restart marker is not a regular file", true
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 	body, _ := io.ReadAll(io.LimitReader(f, markerMaxBytes))
 	line, _, _ := strings.Cut(string(body), "\n")
 	fields := strings.Fields(line)
