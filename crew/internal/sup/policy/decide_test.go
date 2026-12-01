@@ -222,6 +222,30 @@ func TestDecideBaseline(t *testing.T) {
 	}
 }
 
+func TestDecideApproverFile(t *testing.T) {
+	for _, engine := range []string{"claude", "pi"} {
+		f := newDecideFixture(t, engine)
+		file := filepath.Join(f.work, "approver")
+		mkfile(t, file)
+		f.c.ApproverFile = file
+		p := f.policy(t)
+		write, edit, read := "Write", "Edit", "Read"
+		in := filePath
+		if engine == "pi" {
+			write, edit, read, in = "write", "edit", "read", pathIn
+		}
+		mk := func(tool string) *event.Request {
+			if engine == "claude" {
+				return claudeReq(tool, in(file))
+			}
+			return permReq(engine, tool, in(file))
+		}
+		wantOutcome(t, engine+" write", p.Decide(mk(write)), "deny", "approver file")
+		wantOutcome(t, engine+" edit", p.Decide(mk(edit)), "deny", "approver file")
+		wantOutcome(t, engine+" read", p.Decide(mk(read)), "allow_once", "read baseline")
+	}
+}
+
 func TestDecideRequestShape(t *testing.T) {
 	f := newDecideFixture(t, "claude")
 	p := f.policy(t)

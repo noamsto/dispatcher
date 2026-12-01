@@ -4,6 +4,8 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/ed25519"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"io"
@@ -16,6 +18,7 @@ import (
 	"testing"
 
 	"github.com/noamsto/dispatcher/crew/internal/bus"
+	"github.com/noamsto/dispatcher/crew/internal/sup/approver"
 )
 
 const clientWorker = "worker:feat/x#s1"
@@ -138,6 +141,9 @@ func (f *clientFixture) verb(t *testing.T, req VerbRequest, o VerbOptions) (code
 	}
 	req.Crew = "c1"
 	o.Getwd = func() (string, error) { return f.repo, nil }
+	if o.ApproverPath == nil {
+		o.ApproverPath = approverAt(filepath.Join(f.repo, "no-approver"))
+	}
 	var so, se bytes.Buffer
 	code = RunVerb(context.Background(), req, &so, &se, o)
 	return code, so.String(), se.String()
@@ -145,20 +151,52 @@ func (f *clientFixture) verb(t *testing.T, req VerbRequest, o VerbOptions) (code
 
 const shownDigest = "d1g3st"
 
-func showHandler(applied *bool) func(Request) Reply {
+// showHandler serves a held permission request pinned to approver fingerprint
+// fp and applies a respond only when its approval verifies against key.
+func showHandler(fp string, key ed25519.PublicKey, applied *bool) func(Request) Reply {
 	return func(r Request) Reply {
 		switch r.Verb {
 		case "show":
-			return Reply{OK: true, Show: &Show{Class: "permission", Tool: "Bash", Input: json.RawMessage(`{"command":"ls"}`), EngineID: "r1", Digest: shownDigest}}
+			return Reply{OK: true, Show: &Show{Class: "permission", Tool: "Bash", Input: json.RawMessage(`{"command":"ls"}`), EngineID: "r1", Digest: shownDigest, Approver: fp}}
 		case "respond":
-			if !r.Confirmed {
+			if r.Approval == "" {
 				return Reply{Error: "unconfirmed"}
+			}
+			if !approver.Verify(key, r.Req, shownDigest, r.Verdict, r.Approval) {
+				return Reply{Error: "bad approval"}
 			}
 			*applied = true
 			return Reply{OK: true, Applied: r.Verdict}
 		}
 		return Reply{OK: true}
 	}
+}
+
+const testPassphrase = "correct horse battery staple"
+
+// testVerifierFor derives the shared verifier once: a full-strength KDF run
+// per test would dominate the package's time.
+var testVerifierFor = sync.OnceValues(func() (approver.Verifier, error) {
+	v, _, err := approver.New([]byte(testPassphrase), approver.MinIterations, rand.Reader)
+	return v, err
+})
+
+func approverAt(path string) func() (string, error) {
+	return func() (string, error) { return path, nil }
+}
+
+// writeApprover writes the shared verifier into a fresh dir and returns its path.
+func writeApprover(t *testing.T) (string, approver.Verifier) {
+	t.Helper()
+	v, err := testVerifierFor()
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "crew", "approver")
+	if err := approver.Write(path, v, false); err != nil {
+		t.Fatal(err)
+	}
+	return path, v
 }
 
 type fakeTTY struct {
@@ -296,40 +334,41 @@ func TestRunVerbSendWireFields(t *testing.T) {
 	}
 }
 
-func TestTTYConfirmedSendsConfirmed(t *testing.T) {
+func TestAllowSignedApprovalApplied(t *testing.T) {
 	var applied bool
-	f := newClientFixture(t, showHandler(&applied))
-	tty := &fakeTTY{in: strings.NewReader("yes\n")}
-	code, stdout, stderr := f.verb(t, respondAllow(shownDigest), VerbOptions{TTY: ttyOf(tty)})
+	path, v := writeApprover(t)
+	f := newClientFixture(t, showHandler(approver.Fingerprint(v.Key), v.Key, &applied))
+	tty := &fakeTTY{in: strings.NewReader(testPassphrase + "\n")}
+	code, stdout, stderr := f.verb(t, respondAllow(shownDigest), VerbOptions{TTY: ttyOf(tty), ApproverPath: approverAt(path)})
 	if code != 0 || !applied || !strings.Contains(stdout, "applied: allow_once") {
 		t.Fatalf("code %d applied %v stdout %q stderr %q", code, applied, stdout, stderr)
 	}
-	if !f.sup.last("respond").Confirmed {
-		t.Fatal("respond sent without confirmed")
+	got := f.sup.last("respond")
+	if !approver.Verify(v.Key, "r1", shownDigest, "allow_once", got.Approval) {
+		t.Fatalf("respond approval %q does not verify against the verifier key", got.Approval)
 	}
 	shown := tty.out.String()
-	if !strings.Contains(shown, `{"command":"ls"}`) || !strings.Contains(shown, shownDigest) {
-		t.Fatalf("tty did not show input and digest: %q", shown)
+	if !strings.Contains(shown, `{"command":"ls"}`) || !strings.Contains(shown, shownDigest) || !strings.HasSuffix(shown, "passphrase to allow_once: ") {
+		t.Fatalf("tty did not show input, digest and the passphrase prompt: %q", shown)
 	}
-	if strings.Contains(shown, "redacted below") {
-		t.Fatalf("tty warned of redactions when none were made: %q", shown)
+	if strings.Contains(shown, testPassphrase) || strings.Contains(shown, "redacted below") {
+		t.Fatalf("tty echoed the passphrase or warned of redactions when none were made: %q", shown)
 	}
 }
 
 func TestTTYWarnsOfRedactedSpans(t *testing.T) {
 	var applied bool
+	path, v := writeApprover(t)
+	fp := approver.Fingerprint(v.Key)
 	f := newClientFixture(t, func(r Request) Reply {
 		if r.Verb == "show" {
 			return Reply{OK: true, Show: &Show{Class: "permission", Tool: "Bash", Input: json.RawMessage(`{"command":"curl -H 'Authorization: Bearer [redacted]'"}`),
-				EngineID: "r1", Digest: shownDigest, Redacted: 1}}
+				EngineID: "r1", Digest: shownDigest, Redacted: 1, Approver: fp}}
 		}
-		return showHandler(&applied)(r)
+		return showHandler(fp, v.Key, &applied)(r)
 	})
-	tty := &fakeTTY{in: strings.NewReader("yes\n")}
-	code, _, stderr := f.verb(t, respondAllow(shownDigest), VerbOptions{TTY: ttyOf(tty)})
-	if code != 0 || !applied {
-		t.Fatalf("code %d applied %v stderr %q", code, applied, stderr)
-	}
+	tty := &fakeTTY{in: strings.NewReader("")}
+	f.verb(t, respondAllow(shownDigest), VerbOptions{TTY: ttyOf(tty), ApproverPath: approverAt(path)})
 	shown := tty.out.String()
 	warn := strings.Index(shown, "1 secret-shaped span(s) are redacted below")
 	if warn < 0 || warn > strings.Index(shown, "input:") {
@@ -337,28 +376,48 @@ func TestTTYWarnsOfRedactedSpans(t *testing.T) {
 	}
 }
 
-func TestTTYOpenErrorRefusesWithoutRespond(t *testing.T) {
-	var applied bool
-	f := newClientFixture(t, showHandler(&applied))
+func TestAllowRefusedLocally(t *testing.T) {
+	path, v := writeApprover(t)
+	fp := approver.Fingerprint(v.Key)
 	open := func() (io.ReadWriteCloser, error) { return nil, errors.New("no tty") }
-	code, _, stderr := f.verb(t, respondAllow(shownDigest), VerbOptions{TTY: open})
-	if code != 1 || !strings.Contains(stderr, "no human confirmation") {
-		t.Fatalf("code %d stderr %q", code, stderr)
+	cases := map[string]struct {
+		pinned string
+		path   string
+		tty    TTYOpener
+		want   []string
+	}{
+		"missing verifier":   {fp, filepath.Join(t.TempDir(), "nope"), ttyOf(&fakeTTY{in: strings.NewReader(testPassphrase + "\n")}), []string{"no human confirmation", "no approver key at", "run crew sup approver init on this host"}},
+		"fingerprint":        {"0123456789abcdef", path, ttyOf(&fakeTTY{in: strings.NewReader(testPassphrase + "\n")}), []string{"approver key mismatch: supervisor pinned 0123456789abcdef, " + path + " holds " + fp}},
+		"supervisor, no key": {"", path, ttyOf(&fakeTTY{in: strings.NewReader(testPassphrase + "\n")}), []string{"this supervisor started without an approver key; take over the worker to approve in its TUI"}},
+		"tty open error":     {fp, path, open, []string{"no human confirmation", "no terminal"}},
+		"empty input":        {fp, path, ttyOf(&fakeTTY{in: strings.NewReader("")}), []string{"no human confirmation"}},
+		"blank line":         {fp, path, ttyOf(&fakeTTY{in: strings.NewReader("\n")}), []string{"no human confirmation"}},
 	}
-	if n := f.sup.count("respond"); n != 0 {
-		t.Fatalf("respond called %d times", n)
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			var applied bool
+			f := newClientFixture(t, showHandler(c.pinned, v.Key, &applied))
+			code, _, stderr := f.verb(t, respondAllow(shownDigest), VerbOptions{TTY: c.tty, ApproverPath: approverAt(c.path)})
+			if code != 1 || applied || f.sup.count("respond") != 0 {
+				t.Fatalf("code %d applied %v respond %d stderr %q", code, applied, f.sup.count("respond"), stderr)
+			}
+			for _, w := range c.want {
+				if !strings.Contains(stderr, w) {
+					t.Errorf("stderr %q lacks %q", stderr, w)
+				}
+			}
+		})
 	}
 }
 
-func TestTTYNotYesRefusesWithoutRespond(t *testing.T) {
+func TestAllowWrongPassphraseRefusedLocally(t *testing.T) {
 	var applied bool
-	f := newClientFixture(t, showHandler(&applied))
-	for _, in := range []string{"no\n", "", "y\n"} {
-		tty := &fakeTTY{in: strings.NewReader(in)}
-		code, _, stderr := f.verb(t, respondAllow(shownDigest), VerbOptions{TTY: ttyOf(tty)})
-		if code != 1 || !strings.Contains(stderr, "no human confirmation") {
-			t.Fatalf("input %q: code %d stderr %q", in, code, stderr)
-		}
+	path, v := writeApprover(t)
+	f := newClientFixture(t, showHandler(approver.Fingerprint(v.Key), v.Key, &applied))
+	tty := &fakeTTY{in: strings.NewReader("not the right passphrase\n")}
+	code, _, stderr := f.verb(t, respondAllow(shownDigest), VerbOptions{TTY: ttyOf(tty), ApproverPath: approverAt(path)})
+	if code != 1 || !strings.Contains(stderr, "no human confirmation: wrong passphrase") {
+		t.Fatalf("code %d stderr %q", code, stderr)
 	}
 	if n := f.sup.count("respond"); n != 0 {
 		t.Fatalf("respond called %d times", n)
@@ -367,7 +426,7 @@ func TestTTYNotYesRefusesWithoutRespond(t *testing.T) {
 
 func TestTTYDigestMismatchNeverOpensTerminal(t *testing.T) {
 	var applied bool
-	f := newClientFixture(t, showHandler(&applied))
+	f := newClientFixture(t, showHandler("", nil, &applied))
 	opened := false
 	open := func() (io.ReadWriteCloser, error) {
 		opened = true
@@ -381,7 +440,7 @@ func TestTTYDigestMismatchNeverOpensTerminal(t *testing.T) {
 
 func TestTTYDenyAndAnswerSkipConfirmation(t *testing.T) {
 	var applied bool
-	f := newClientFixture(t, showHandler(&applied))
+	f := newClientFixture(t, showHandler("", nil, &applied))
 	open := func() (io.ReadWriteCloser, error) { return nil, errors.New("no tty") }
 	for _, verdict := range []string{"deny", "answer"} {
 		req := VerbRequest{Verb: "respond", Req: "r1", Verdict: verdict, Reason: "no"}

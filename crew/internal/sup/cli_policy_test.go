@@ -18,12 +18,14 @@ func runPolicy(t *testing.T, fx *e2eFx, edit func(*RunRequest, *RunOptions)) (in
 		Argv: []string{"claude"}, Policy: "tool", Branch: "feat/e2e",
 	}
 	env := map[string]string{"HOME": fx.home, "XDG_STATE_HOME": filepath.Join(fx.home, "state")}
+	approverFile := filepath.Join(t.TempDir(), "approver")
 	o := RunOptions{
-		Getwd:      func() (string, error) { return fx.repo, nil },
-		Getenv:     func(k string) string { return env[k] },
-		Environ:    func() []string { return nil },
-		GrantRoots: func(context.Context) ([]string, error) { return nil, nil },
-		Build:      Build{GatePath: fx.gate, GateSHA256: fx.gateSHA},
+		ApproverPath: func() (string, error) { return approverFile, nil },
+		Getwd:        func() (string, error) { return fx.repo, nil },
+		Getenv:       func(k string) string { return env[k] },
+		Environ:      func() []string { return nil },
+		GrantRoots:   func(context.Context) ([]string, error) { return nil, nil },
+		Build:        Build{GatePath: fx.gate, GateSHA256: fx.gateSHA},
 	}
 	edit(&req, &o)
 	var se bytes.Buffer
@@ -107,7 +109,7 @@ func TestRunPiGateRefused(t *testing.T) {
 			var se bytes.Buffer
 			code := RunRun(context.Background(), RunRequest{
 				Crew: e2eCrew, Worker: e2eWorker, Engine: "pi", Work: t.TempDir(), Session: e2eSession, Argv: []string{"pi"},
-			}, &bytes.Buffer{}, &se, RunOptions{Build: b})
+			}, &bytes.Buffer{}, &se, RunOptions{Build: b, ApproverPath: func() (string, error) { return filepath.Join(t.TempDir(), "approver"), nil }})
 			if code != exitRefused || !strings.Contains(se.String(), "crew: sup run: pi gate: ") {
 				t.Fatalf("exit %d stderr %q, want a pi gate refusal", code, se.String())
 			}

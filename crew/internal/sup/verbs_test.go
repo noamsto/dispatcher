@@ -2,7 +2,9 @@ package sup
 
 import (
 	"context"
+	"crypto/ed25519"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -14,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/noamsto/dispatcher/crew/internal/sup/approver"
 	"github.com/noamsto/dispatcher/crew/internal/sup/event"
 	suppolicy "github.com/noamsto/dispatcher/crew/internal/sup/policy"
 )
@@ -68,14 +71,19 @@ func (h *supHarness) raise(t *testing.T, r *event.Request) string {
 	return id
 }
 
-// ask raises a permission request for Bash and returns its issued id.
-func (h *supHarness) ask(t *testing.T, engineID string) string {
-	t.Helper()
-	return h.raise(t, &event.Request{
+// askReq is the permission request for Bash that ask raises.
+func askReq(engineID string) *event.Request {
+	return &event.Request{
 		ID: engineID, Engine: "fake", Class: event.ClassPermission, Tool: "Bash",
 		Detail: event.Detail{Kind: "bash", Command: "touch " + engineID},
 		Input:  json.RawMessage(`{"command":"touch ` + engineID + `"}`),
-	})
+	}
+}
+
+// ask raises askReq(engineID) and returns its issued id.
+func (h *supHarness) ask(t *testing.T, engineID string) string {
+	t.Helper()
+	return h.raise(t, askReq(engineID))
 }
 
 func (h *supHarness) digestOf(t *testing.T, id string) string {
@@ -83,10 +91,16 @@ func (h *supHarness) digestOf(t *testing.T, id string) string {
 	return h.ok(t, Request{Verb: "show", Req: id}).Show.Digest
 }
 
-// allow is a respond that passes every check: shown digest, confirmed.
+// allow is a respond that passes every check: shown digest, signed by the
+// harness's approver key.
 func (h *supHarness) allow(t *testing.T, id string) Request {
 	t.Helper()
-	return Request{Verb: "respond", Req: id, Verdict: "allow_once", Digest: h.digestOf(t, id), Confirmed: true}
+	return h.signedAllow(id, h.digestOf(t, id))
+}
+
+func (h *supHarness) signedAllow(id, digest string) Request {
+	return Request{Verb: "respond", Req: id, Verdict: "allow_once", Digest: digest,
+		Approval: h.sign(id, digest, "allow_once")}
 }
 
 // wantRefusedRow checks the call journaled one peer row and one refused row
@@ -158,6 +172,32 @@ func TestShowCountsRedactions(t *testing.T) {
 	}
 }
 
+func TestShowPeerRefused(t *testing.T) {
+	for name, mod := range map[string]func(*Config, *testSource){
+		"descendant chain": func(c *Config, _ *testSource) { c.Proc = descendantTable() },
+		"child pgid":       func(_ *Config, s *testSource) { s.pgid = testChildPID },
+		"dead pin":         func(_ *Config, s *testSource) { s.dead = true },
+		"unplaceable":      func(c *Config, _ *testSource) { c.Proc = tableOf(map[int]int{testPeerPID: 4000}) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := startEscalating(t, mod)
+			id := h.ask(t, "r1")
+			rep := h.call(t, Request{Verb: "show", Req: id})
+			if rep.OK || rep.Error != "peer refused" || rep.Show != nil {
+				t.Fatalf("show = %+v, want peer refused", rep)
+			}
+			rows := h.rows(t, "refused")
+			if len(rows) != 1 || rows[0]["verb"] != "show" || rows[0]["req"] != id || rows[0]["error"] != "peer refused" ||
+				rows[0]["peer_pid"] != float64(testPeerPID) || !strings.HasPrefix(rows[0]["check"].(string), "refused") {
+				t.Fatalf("refused rows = %v", rows)
+			}
+			if rows := h.rows(t, "peer"); len(rows) != 0 {
+				t.Fatalf("show journaled peer rows %v", rows)
+			}
+		})
+	}
+}
+
 func TestRespondRefusedWhileStopping(t *testing.T) {
 	h := startEscalating(t, func(c *Config, _ *testSource) { c.Grace = 10 * time.Second })
 	id := h.ask(t, "r1")
@@ -202,7 +242,8 @@ func TestRespondPeerRefused(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			h := startEscalating(t, mod)
 			id := h.ask(t, "r1")
-			rep := h.call(t, h.allow(t, id))
+			// show refuses this peer too, so the digest is computed here.
+			rep := h.call(t, h.signedAllow(id, digest(askReq("r1"))))
 			if rep.OK || rep.Error != "peer refused" {
 				t.Fatalf("descendant respond applied, want peer refused: %+v", rep)
 			}
@@ -260,7 +301,7 @@ func TestRespondVerdictNotValidForClass(t *testing.T) {
 		{"allow_once on question", question, "allow_once"},
 		{"unknown verdict", perm, "maybe"},
 	} {
-		req := Request{Verb: "respond", Req: tc.id, Verdict: tc.verdict, Digest: h.digestOf(t, tc.id), Confirmed: true,
+		req := Request{Verb: "respond", Req: tc.id, Verdict: tc.verdict, Digest: h.digestOf(t, tc.id),
 			Answers: map[string]string{"colour?": "red"}}
 		h.refusedWith(t, req, "verdict not valid for this class")
 	}
@@ -287,7 +328,7 @@ func TestRespondDigestMismatch(t *testing.T) {
 		{"no digest", second, "allow_session", ""},
 		{"plan approval without digest", plan, "allow_once", ""},
 	} {
-		rep := h.call(t, Request{Verb: "respond", Req: tc.id, Verdict: tc.verdict, Digest: tc.digest, Confirmed: true})
+		rep := h.call(t, Request{Verb: "respond", Req: tc.id, Verdict: tc.verdict, Digest: tc.digest})
 		if rep.OK || rep.Error != "digest mismatch" {
 			t.Fatalf("%s: stale digest applied, want digest mismatch: %+v", tc.name, rep)
 		}
@@ -297,25 +338,69 @@ func TestRespondDigestMismatch(t *testing.T) {
 	}
 }
 
-func TestRespondNoHumanConfirmation(t *testing.T) {
+// TestRespondApproval: an allow applies only with the approver key's
+// signature over this request, its shown digest and the verdict sent.
+func TestRespondApproval(t *testing.T) {
+	_, other, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
 	for name, tc := range map[string]struct {
-		tty, confirmed bool
+		verdict  string
+		approval func(h *supHarness, id, d string) string
 	}{
-		"unconfirmed":       {tty: true, confirmed: false},
-		"peer without tty":  {tty: false, confirmed: true},
-		"neither confirmed": {tty: false, confirmed: false},
+		"another key": {"allow_once", func(_ *supHarness, id, d string) string {
+			return base64.StdEncoding.EncodeToString(ed25519.Sign(other, approver.Message(id, d, "allow_once")))
+		}},
+		"another req": {"allow_once", func(h *supHarness, _, d string) string { return h.sign("00000000", d, "allow_once") }},
+		"another digest": {"allow_once", func(h *supHarness, id, _ string) string {
+			return h.sign(id, strings.Repeat("0", 64), "allow_once")
+		}},
+		"allow_once sent as allow_session": {"allow_session", func(h *supHarness, id, d string) string {
+			return h.sign(id, d, "allow_once")
+		}},
+		"empty":   {"allow_once", func(*supHarness, string, string) string { return "" }},
+		"garbage": {"allow_once", func(*supHarness, string, string) string { return "not base64 !!" }},
 	} {
 		t.Run(name, func(t *testing.T) {
-			h := startEscalating(t, func(_ *Config, s *testSource) { s.tty = tc.tty })
+			h := startEscalating(t, nil)
 			id := h.ask(t, "r1")
-			req := h.allow(t, id)
-			req.Confirmed = tc.confirmed
-			rep := h.call(t, req)
+			d := h.digestOf(t, id)
+			rep := h.call(t, Request{Verb: "respond", Req: id, Verdict: tc.verdict, Digest: d, Approval: tc.approval(h, id, d)})
 			if rep.OK || rep.Error != "no human confirmation" {
-				t.Fatalf("unconfirmed allow applied, want no human confirmation: %+v", rep)
+				t.Fatalf("allow applied, want no human confirmation: %+v", rep)
 			}
 			h.wantRefusedRow(t, "no human confirmation")
+			if d := h.fake(0).decisions(); len(d) != 0 {
+				t.Fatalf("engine got %v from a refused allow", d)
+			}
 		})
+	}
+}
+
+func TestRespondNoApproverKey(t *testing.T) {
+	h := startEscalating(t, func(c *Config, _ *testSource) { c.Approver = nil })
+	id := h.ask(t, "r1")
+	rep := h.call(t, h.allow(t, id))
+	if rep.OK || rep.Error != "no human confirmation: this supervisor has no approver key" {
+		t.Fatalf("allow without an approver key = %+v", rep)
+	}
+	h.wantRefusedRow(t, "no human confirmation: this supervisor has no approver key")
+	if d := h.fake(0).decisions(); len(d) != 0 {
+		t.Fatalf("engine got %v from a refused allow", d)
+	}
+}
+
+// TestRespondSignedAllowWithoutTTY: the signature is the human's proof, so
+// a signed allow applies whether or not the relaying peer has a terminal.
+func TestRespondSignedAllowWithoutTTY(t *testing.T) {
+	h := startEscalating(t, func(_ *Config, s *testSource) { s.tty = false })
+	id := h.ask(t, "r1")
+	if rep := h.ok(t, h.allow(t, id)); rep.Applied != "allow_once" {
+		t.Fatalf("respond = %+v", rep)
+	}
+	if d := h.fake(0).decisions(); len(d) != 1 || d[0].Verdict != "allow_once" {
+		t.Fatalf("engine decisions = %+v", d)
 	}
 }
 
@@ -329,8 +414,20 @@ func TestRespondRecheckRefused(t *testing.T) {
 	}
 }
 
-func TestRespondQuestionAnswer(t *testing.T) {
+// TestShowDispatcherPath: a peer outside the child's tree without a terminal,
+// as the dispatcher is, may show, deny and answer; only an allow needs the
+// human's signature.
+func TestShowDispatcherPath(t *testing.T) {
 	h := startEscalating(t, func(_ *Config, s *testSource) { s.tty = false })
+	perm := h.ask(t, "r1")
+	sh := h.ok(t, Request{Verb: "show", Req: perm}).Show
+	if sh.Approver != approver.Fingerprint(h.cfg.Approver) || sh.Digest != digest(askReq("r1")) {
+		t.Fatalf("show = %+v, want the harness approver fingerprint", sh)
+	}
+	if rep := h.ok(t, Request{Verb: "respond", Req: perm, Verdict: "deny", Reason: "no"}); rep.Applied != "deny" {
+		t.Fatalf("deny = %+v", rep)
+	}
+
 	id := h.raise(t, &event.Request{ID: "q1", Engine: "fake", Class: event.ClassQuestion, Tool: "AskUserQuestion",
 		Input: json.RawMessage(`{"questions":[{"question":"colour?"}]}`)})
 	answers := map[string]string{"colour?": "red"}
@@ -338,12 +435,15 @@ func TestRespondQuestionAnswer(t *testing.T) {
 		t.Fatalf("respond = %+v", rep)
 	}
 	d := h.fake(0).decisions()
-	if len(d) != 1 || d[0].Verdict != "answer" || d[0].Answers["colour?"] != "red" {
+	if len(d) != 2 || d[0].Verdict != "deny" || d[1].Verdict != "answer" || d[1].Answers["colour?"] != "red" {
 		t.Fatalf("engine decisions = %+v", d)
 	}
 	rows := h.rows(t, "answer")
-	if len(rows) != 1 || rows[0]["applied"] != "answer" || rows[0]["peer_pid"] != float64(testPeerPID) {
+	if len(rows) != 2 || rows[1]["applied"] != "answer" || rows[1]["peer_pid"] != float64(testPeerPID) {
 		t.Fatalf("answer rows = %v", rows)
+	}
+	if rows := h.rows(t, "refused"); len(rows) != 0 {
+		t.Fatalf("refused rows = %v", rows)
 	}
 }
 
@@ -377,7 +477,7 @@ func TestRespondAllowSessionDowngradeReported(t *testing.T) {
 	h.start(t)
 	id := h.ask(t, "r1")
 	req := h.allow(t, id)
-	req.Verdict = "allow_session"
+	req.Verdict, req.Approval = "allow_session", h.sign(id, req.Digest, "allow_session")
 	if rep := h.ok(t, req); rep.Applied != "allow_once" {
 		t.Fatalf("applied = %q, want the adapter's allow_once", rep.Applied)
 	}
@@ -435,7 +535,7 @@ func TestRespondGranterSkippedWithoutAllow(t *testing.T) {
 	g := &grantPolicy{}
 	h := startEscalating(t, func(c *Config, _ *testSource) { c.Policy = g })
 	id := h.ask(t, "r1")
-	h.refusedWith(t, Request{Verb: "respond", Req: "00000000", Verdict: "allow_once", Confirmed: true}, "unknown request")
+	h.refusedWith(t, Request{Verb: "respond", Req: "00000000", Verdict: "allow_once"}, "unknown request")
 	if rep := h.ok(t, Request{Verb: "respond", Req: id, Verdict: "deny", Reason: "no"}); rep.Applied != "deny" {
 		t.Fatalf("deny = %+v", rep)
 	}
@@ -511,7 +611,7 @@ func TestRespondRealPolicyClaudeSessionApplied(t *testing.T) {
 		Detail: event.Detail{Kind: "write", Path: target},
 		Input:  json.RawMessage(`{"file_path":"` + target + `","content":"x"}`)})
 	req := h.allow(t, id)
-	req.Verdict = "allow_session"
+	req.Verdict, req.Approval = "allow_session", h.sign(id, req.Digest, "allow_session")
 	if rep := h.ok(t, req); rep.Applied != "allow_session" {
 		t.Fatalf("respond = %+v, want allow_session reported", rep)
 	}

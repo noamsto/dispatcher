@@ -2158,6 +2158,9 @@ func runSup(ctx context.Context, parsed crewArgs, e env, stdout, stderr io.Write
 		return sup.RunTakeover(ctx, sup.TakeoverRequest{Crew: t.Crew, Worker: t.Worker, NoWait: t.NoWait},
 			stdout, stderr, sup.TakeoverOptions{Getwd: e.getwd, Flock: flockBin})
 	}
+	if verb == "approver" {
+		return sup.RunApproverInit(ctx, sup.ApproverInitRequest{Force: c.Approver.Init.Force}, stdout, stderr, sup.ApproverInitOptions{})
+	}
 	if verb == "session" {
 		s := c.Session
 		return sup.RunSession(ctx, sup.SessionRequest{Crew: s.Crew, Worker: s.Worker, Probe: s.Probe, Ensure: s.Ensure},

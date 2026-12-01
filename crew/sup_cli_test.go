@@ -13,7 +13,7 @@ func TestSupHelp(t *testing.T) {
 		{"sup", "--help"}, {"sup", "-h"}, {"sup", "status", "--help"}, {"sup", "run", "-h"}, {"sup", "bogus", "--help"},
 	} {
 		code, out, errs := crewRun(t, noCwdEnv, args...)
-		if code != 0 || !strings.HasPrefix(out, "usage: crew sup <run|status|send|interrupt|show|respond|pause|resume|stop> ...") || errs != "" {
+		if code != 0 || !strings.HasPrefix(out, "usage: crew sup <run|status|send|interrupt|show|respond|approver|pause|resume|stop> ...") || errs != "" {
 			t.Errorf("crew %v = %d %q %q, want the sup screen", args, code, out, errs)
 		}
 	}
@@ -190,6 +190,37 @@ func TestRespondAnswersFileErrorsEchoNoWorkerText(t *testing.T) {
 		if msg := err.Error(); strings.ContainsAny(msg, "\x1b\x07") || strings.Contains(msg, "52;c;x") {
 			t.Errorf("%s: error %q echoes worker-written text", body, msg)
 		}
+	}
+}
+
+func TestSupApproverInitParses(t *testing.T) {
+	for _, tc := range []struct {
+		args  []string
+		force bool
+	}{
+		{[]string{"sup", "approver", "init"}, false},
+		{[]string{"sup", "approver", "init", "--force"}, true},
+	} {
+		var r root
+		var capture passthroughCmd
+		p, err := newCrewParser(&r, &capture)
+		if err != nil {
+			t.Fatal(err)
+		}
+		kctx, err := p.Parse(tc.args)
+		if err != nil {
+			t.Fatalf("%v: %v", tc.args, err)
+		}
+		if kctx.Command() != "sup approver init" || r.Sup.Approver.Init.Force != tc.force {
+			t.Errorf("%v: command %q force %v, want sup approver init %v", tc.args, kctx.Command(), r.Sup.Approver.Init.Force, tc.force)
+		}
+	}
+}
+
+func TestSupApproverNeedsInit(t *testing.T) {
+	code, _, errs := crewRun(t, noCwdEnv, "sup", "approver")
+	if code != exitUsage || !strings.Contains(errs, "usage: crew sup <run|") {
+		t.Fatalf("crew sup approver = %d %q, want usage refusal exit %d", code, errs, exitUsage)
 	}
 }
 

@@ -86,6 +86,9 @@ func (p *Policy) protectedWrite(path string) (string, bool) {
 			return "read-only root", true
 		}
 	}
+	if p.c.ApproverFile != "" && underAnyFold(path, spellings(p.c.ApproverFile)) {
+		return "approver file", true
+	}
 	for _, wt := range []string{p.work, p.lexWork} {
 		for _, name := range []string{".claude", ".mcp.json", ".pi", ".git"} {
 			if underFold(path, filepath.Join(wt, name)) {
