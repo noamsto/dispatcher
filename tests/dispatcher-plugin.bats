@@ -413,6 +413,21 @@ TRANSCRIPT_FIXTURE="$BATS_TEST_DIRNAME/fixtures/claude-transcript.jsonl"
   [[ $output == *"dispatcher --fresh --note"* ]]
 }
 
+@test "prompt-submit handoff: stdin is read without timeout(1) or gtimeout" {
+  local bin="$BATS_TEST_TMPDIR/notimeout" t p
+  mkdir -p "$bin"
+  for t in bash env git jq tr sed head cut date stat grep sleep kill dirname cat setsid nohup ps wc tail seq; do
+    p=$(command -v "$t") && [[ $p == /* ]] && ln -sf "$p" "$bin/$t"
+  done
+  ln -sf "$STUB_DIR"/* "$bin/"
+  ! PATH=$bin command -v timeout
+  ! PATH=$bin command -v gtimeout
+  jq -nc --arg t "$TRANSCRIPT_FIXTURE" '{session_id: "s1", transcript_path: $t}' >"$BATS_TEST_TMPDIR/in.json"
+  PATH=$bin STATE=alive run "$(command -v bash)" "$HOOK" prompt-submit <"$BATS_TEST_TMPDIR/in.json"
+  [ "$status" -eq 0 ]
+  [[ $output == *"dispatcher --fresh --note"* ]]
+}
+
 @test "prompt-submit handoff: the default threshold is 350000" {
   run submit s1 "$TRANSCRIPT_FIXTURE"
   [[ $output == *"dispatcher --fresh --note"* ]]

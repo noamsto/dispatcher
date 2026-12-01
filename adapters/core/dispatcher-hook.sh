@@ -13,7 +13,7 @@
 # instead. The relay can land one tool call late when the writer is still running.
 #
 # Prints nothing outside a dispatcher session. It exits 0 on every path (no `set -e`);
-# claude prompt-submit reads its hook envelope from stdin (bounded to 1 s) and the other
+# claude prompt-submit reads its hook envelope from stdin (builtin read, bounded to 1 s) and the other
 # claude modes ignore it; it never prints an env dump or reads secret files.
 
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -99,15 +99,15 @@ pending_dir=$crew_dir/dispatcher-hook
 # handoff_warn <hook-input-json> — once per crossing of DISPATCHER_HANDOFF_WARN_TOKENS (default
 # 350000): the marker holds the warned session_id and is dropped when the context shrinks
 # (a handoff or compaction), which re-arms the warning. Context size is the latest
-# main-chain assistant usage in the transcript tail; sidechain and <synthetic> lines
-# (zero usage) are not the live context.
+# main-chain assistant usage in the transcript's last 4 MB (a cut first line is skipped
+# by fromjson?); sidechain and <synthetic> lines are not the live context.
 handoff_warn() {
   local threshold=${DISPATCHER_HANDOFF_WARN_TOKENS:-} sid path tokens marker=$pending_dir/handoff-warned
   [[ $threshold =~ ^[0-9]+$ ]] && ((threshold > 0)) || threshold=350000
   sid=$(jq -r '.session_id // empty' <<<"$1" 2>/dev/null)
   path=$(jq -r '.transcript_path // empty' <<<"$1" 2>/dev/null)
   [[ $sid =~ ^[A-Za-z0-9._-]+$ && -f $path ]] || return 0
-  tokens=$(tail -n 300 "$path" 2>/dev/null | jq -nR '
+  tokens=$(tail -c 4000000 "$path" 2>/dev/null | jq -nR '
     [inputs | fromjson? | select(type == "object" and .type == "assistant" and .isSidechain != true and .message.model != "<synthetic>")
       | .message.usage | ((.input_tokens // 0) + (.cache_creation_input_tokens // 0) + (.cache_read_input_tokens // 0)) | select(. > 0)]
     | last // empty' 2>/dev/null)
@@ -123,7 +123,7 @@ handoff_warn() {
 
 prompt_submit() {
   local state input warn
-  input=$(_bounded 1 cat 2>/dev/null)
+  IFS= read -r -d '' -t 1 input || true
   warn=$(handoff_warn "$input")
   state=$(_bounded 1 crew stream --status --crew "$id" 2>/dev/null | jq -r '.state // empty' 2>/dev/null)
   case $state in
