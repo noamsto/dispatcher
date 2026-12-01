@@ -1034,10 +1034,20 @@ func TestSweepKeepsLiveMapDir(t *testing.T) {
 		t.Fatalf("live map dir swept: %v", err)
 	}
 
-	release()
+	stale, err := os.MkdirTemp("", "crew-dash-map-*")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(stale) })
+	if err := os.WriteFile(filepath.Join(stale, mapLockName), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(stale, old, old); err != nil {
+		t.Fatal(err)
+	}
 	sweepMapPNGs(os.TempDir(), now)
-	if _, err := os.Lstat(dir); !os.IsNotExist(err) {
-		t.Errorf("released map dir not swept (err=%v)", err)
+	if _, err := os.Lstat(stale); !os.IsNotExist(err) {
+		t.Errorf("unlocked stale map dir not swept (err=%v)", err)
 	}
 }
 
