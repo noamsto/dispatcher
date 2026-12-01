@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/noamsto/dispatcher/crew/internal/bus"
 	"github.com/noamsto/dispatcher/crew/internal/repos"
@@ -52,7 +53,8 @@ var farCrewID = regexp.MustCompile(`^[A-Za-z0-9._-]+$`)
 // RunLegacyAllRepos prints `<git-common>\t<crew_id>` for every live layout-1
 // crew of the found repos (gone ones skipped) and the indexed common dirs,
 // sorted by common dir. Index entries are crew-written state, so each is
-// checked before it is read. It always exits 0.
+// checked before it is read. An entry skipped for any reason but "gone" was
+// not looked at, so that exits 1: empty stdout with exit 0 is the gate pass.
 func RunLegacyAllRepos(found []repos.Repo, indexed []string, stdout, stderr io.Writer, o Options) int {
 	seen := map[string]bool{}
 	var commons []string
@@ -72,9 +74,13 @@ func RunLegacyAllRepos(found []repos.Repo, indexed []string, stdout, stderr io.W
 			add(r.Common)
 		}
 	}
+	code := 0
 	for _, common := range indexed {
 		if why := repos.IndexProblem(common); why != "" {
 			say(stderr, "crew: crews --legacy: %s: skipped (%s)\n", common, why)
+			if why != "gone" {
+				code = 1
+			}
 			continue
 		}
 		add(common)
@@ -85,7 +91,7 @@ func RunLegacyAllRepos(found []repos.Repo, indexed []string, stdout, stderr io.W
 			say(stdout, "%s\t%s\n", common, id)
 		}
 	}
-	return 0
+	return code
 }
 
 // hostAnswer is one target's result: its validated lines, or why it is unknown.
@@ -199,7 +205,7 @@ func askHost(ctx context.Context, a *hostAnswer, timeout time.Duration, run Runn
 	case out.over:
 		a.why = "answer over 1 MiB"
 	case rc == 2 || rc == 64:
-		a.why = fmt.Sprintf("refused (crew on %s may predate this query)", a.label)
+		a.why = fmt.Sprintf("refused (exit %d): here, or by a crew on %s that predates this query", rc, a.label)
 	case rc != 0:
 		a.why = fmt.Sprintf("exit %d", rc)
 	default:
@@ -223,7 +229,9 @@ func farLines(s string) ([]string, bool) {
 	}
 	lines := strings.Split(strings.TrimSuffix(s, "\n"), "\n")
 	for _, l := range lines {
-		if strings.IndexFunc(l, func(r rune) bool { return r != '\t' && unicode.IsControl(r) }) >= 0 {
+		if !utf8.ValidString(l) || strings.IndexFunc(l, func(r rune) bool {
+			return (r != '\t' && unicode.IsControl(r)) || unicode.Is(unicode.Cf, r)
+		}) >= 0 {
 			return nil, false
 		}
 		path, id, ok := strings.Cut(l, "\t")

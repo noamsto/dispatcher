@@ -31,7 +31,8 @@ outside a repo, it lists the layout-2 crews with no home repo.
 
   --all-repos  With --legacy: every repo on this machine, found the way
             'crew rate --sweep-all' finds them. Runs anywhere, even outside a repo.
-            Each row is <git-common>\t<id>.
+            Each row is <git-common>\t<id>. An index entry skipped for any
+            reason but "gone" prints a stderr note and the command exits 1.
 
   --host <h>, --all-hosts
             With --legacy: ask the settings host <h>, or this host and every

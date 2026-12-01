@@ -60,13 +60,21 @@ func TestRunLegacyAllRepos(t *testing.T) {
 	var out, errB bytes.Buffer
 	code := RunLegacyAllRepos(found, indexed, &out, &errB, o)
 	want := a.Common + "\tc1\n" + b.Common + "\tc3\n" + c.Common + "\tc4\n"
-	if code != 0 || out.String() != want {
-		t.Errorf("code %d, stdout %q; want 0, %q", code, out.String(), want)
+	if code != 1 || out.String() != want {
+		t.Errorf("code %d, stdout %q; want 1, %q", code, out.String(), want)
 	}
 	wantErr := "crew: crews --legacy: rel/.git: skipped (not an absolute path)\n" +
 		"crew: crews --legacy: " + notGit + ": skipped (not a .git dir)\n"
 	if errB.String() != wantErr {
 		t.Errorf("stderr %q, want %q", errB.String(), wantErr)
+	}
+
+	// A gone index entry is a repo that no longer exists: nothing to look at.
+	out.Reset()
+	errB.Reset()
+	gone := filepath.Join(dir, "vanished", ".git")
+	if code := RunLegacyAllRepos(nil, []string{gone}, &out, &errB, o); code != 0 || out.Len() != 0 {
+		t.Errorf("gone entry: code %d, stdout %q; want 0, empty", code, out.String())
 	}
 }
 
@@ -130,7 +138,7 @@ func TestRunLegacyHosts(t *testing.T) {
 			wantOut: "mbp\t/r/.git\tc1\nzed\tunknown\n", wantErr: "crew: crews --legacy: zed: exit 255\n",
 			wantCode: 1, wantCalls: []string{"mini", "zed"}},
 		{name: "b far refused", req: HostsRequest{Host: "zed"}, answers: map[string]farAnswer{"zed": {rc: 64}},
-			wantOut: "zed\tunknown\n", wantErr: "crew: crews --legacy: zed: refused (crew on zed may predate this query)\n",
+			wantOut: "zed\tunknown\n", wantErr: "crew: crews --legacy: zed: refused (exit 64): here, or by a crew on zed that predates this query\n",
 			wantCode: 1, wantCalls: []string{"zed"}},
 		{name: "b far timeout", req: HostsRequest{Host: "zed"}, answers: map[string]farAnswer{"zed": {block: true, rc: 255}},
 			wantOut: "zed\tunknown\n", wantErr: "crew: crews --legacy: zed: no answer within 50ms\n",
@@ -196,6 +204,8 @@ func TestRunLegacyHostsRejectsMalformedFarAnswers(t *testing.T) {
 		"relative path": {"/a/.git\tc1\nr/.git\tc2\n", "malformed far answer"},
 		"bad crew id":   {"/a/.git\tc 1\n", "malformed far answer"},
 		"control char":  {"/a/\x1b[31m.git\tc1\n", "malformed far answer"},
+		"8-bit CSI":     {"/a\x9b31m\tid\n", "malformed far answer"},
+		"bidi format":   {"/a\u202egnp\tid\n", "malformed far answer"},
 		"missing tab":   {"/a/.git c1\n", "malformed far answer"},
 		"extra field":   {"/a/.git\tc1\tx\n", "malformed far answer"},
 		"empty id":      {"/a/.git\t\n", "malformed far answer"},
