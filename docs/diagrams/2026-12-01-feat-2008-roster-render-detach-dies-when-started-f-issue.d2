@@ -1,0 +1,11 @@
+direction: down
+launcher: "launcher-common.sh\n_ensure_roster_render"
+cmd: "crew roster-render --detach\nrosterrender.go Run"
+spawn: "probe.go SpawnDetached\nSetsid, stdio /dev/null"
+daemon: "renderer daemon\n(lock, pass loop)"
+lost: "failure invisible" {style.stroke-dash: 3}
+launcher -> cmd: "stderr to /dev/null, || true"
+cmd -> spawn
+spawn -> daemon: "returns right after Start"
+daemon -> lost: "early exit / error"
+cmd -> lost: "exit 1 swallowed"

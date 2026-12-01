@@ -136,7 +136,7 @@ const (
 	// death before leaving it to run.
 	settleWindow = 400 * time.Millisecond
 	// maxLogBytes is the size past which a spawn starts the log afresh, so the
-	// append-only log cannot grow without bound.
+	// append-only log stays bounded across spawns.
 	maxLogBytes = 256 << 10
 	// tailLines and tailBytes bound the log excerpt in a failed spawn's error.
 	tailLines = 10
