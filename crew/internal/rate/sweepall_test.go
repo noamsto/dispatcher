@@ -387,8 +387,8 @@ func TestSweepAllSkipsInvalidIndexHeaders(t *testing.T) {
 	if err := os.MkdirAll(notGit, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	// A regular file where a common dir is expected: IndexProblem's `not a
-	// directory`, distinct from `gone`, and still only a skipped repo.
+	// A regular file where a common dir is expected: IndexProblem reports
+	// "not a directory", and the loop still only skips the repo.
 	regular := filepath.Join(f.root, "regular", ".git")
 	if err := os.MkdirAll(filepath.Dir(regular), 0o755); err != nil {
 		t.Fatal(err)

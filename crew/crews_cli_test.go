@@ -592,11 +592,10 @@ func runLegacyGate(t *testing.T, c *crewsCLI) (string, string, int) {
 	return stdout.String(), stderr.String(), code
 }
 
-// TestCrewsLegacyAllReposStrict checks every strict failure the phase-6 gate
-// reports: a sweep root that is not a directory, an index entry under an
-// unreadable parent, an unreadable index dir, and a malformed index file all
-// exit 1; a clean empty machine exits 0 with empty stdout. Each of (a)-(d)
-// exercises a signal origin/main did not have, so each fails there.
+// TestCrewsLegacyAllReposStrict checks the strict --all-repos gate: an
+// unusable root, an index entry under an unreadable parent, an unreadable
+// index dir, and a malformed index file each exit 1; a clean empty machine
+// exits 0 with empty stdout.
 func TestCrewsLegacyAllReposStrict(t *testing.T) {
 	t.Run("a sweep root that is not a directory fails the gate", func(t *testing.T) {
 		c := newCrewsCLI(t)
