@@ -534,16 +534,24 @@ else
   sup_info=""
   sup_headless=""
   sup_sid=""
+  sup_transcript=""
   if [ "$agent" = claude ] || [ "$agent" = pi ]; then
     sup_info="$(crew sup session --crew "$crew_id" "worker:$branch" 2>/dev/null)" || sup_info=""
     if jq -e '.state | strings | . != "none"' <<<"$sup_info" >/dev/null 2>&1; then
-      sup_headless=1
       # Only a newest run on the headless lane is the supervisor's; a pane-lane
       # run since (a lane-less row is one) may hold a newer session it never saw.
       last_lane="$(jq -rnR --arg b "$branch" '[inputs | fromjson? | objects
         | select((.kind == "dispatch" or .kind == "resume") and .branch == $b)] | last | .lane // "" | strings' "$events")"
-      [ "$last_lane" != headless ] || sup_sid="$(jq -r --arg a "$agent" 'select(.engine == $a) | .session_id // "" | strings' <<<"$sup_info")"
-      [[ $sup_sid =~ ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ ]] || sup_sid=""
+      if [ "$last_lane" = headless ]; then
+        sup_headless=1
+        sup_sid="$(jq -r --arg a "$agent" 'select(.engine == $a) | .session_id // "" | strings' <<<"$sup_info")"
+        [[ $sup_sid =~ ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ ]] || sup_sid=""
+        # session.json is the worker's to write: its id counts only with a
+        # transcript in this worktree's own bucket, never another worktree's.
+        if [ -n "$sup_sid" ] && ! sup_transcript="$(_own_session_transcript "$agent" "$wt" "$sup_sid")"; then
+          sup_sid=""
+        fi
+      fi
     fi
   fi
   _uuid_re='^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
@@ -554,9 +562,12 @@ else
   else
     rec_engine="" rec_id="" rec_extra=""
     read -r rec_engine rec_id rec_extra <"$lead_rec" || true
-    sid="${sup_sid:-$rec_id}"
+    sid="$rec_id"
     if [ "$rec_engine" != "$agent" ] || [ -n "$rec_extra" ] || ! [[ $rec_id =~ $_uuid_re ]]; then
       transcript_why="the lead session record is not a $agent session"
+    elif [ -n "$sup_sid" ]; then
+      transcript="$sup_transcript"
+      session="$sup_sid"
     elif [ "$agent" = claude ]; then
       projects="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects"
       # A symlink would carry whatever it points at to the other host.
@@ -655,7 +666,7 @@ else
     handoff="$(printf '%s' "$handoff" | head -c $(((64 << 10) - 64)))"$'\n(truncated to 64 KiB)'
   fi
   jq -n --arg b "$branch" --arg t "$tip" --arg f "$from_host" --arg m "$mode" --arg s "$session" --arg h "$handoff" \
-    --argjson sup "$([ -n "$sup_headless" ] && jq -c '{engine, session_id, model, effort, gate_hash} | with_entries(select(.value != null))' <<<"$sup_info" || echo null)" \
+    --argjson sup "$([ -n "$sup_headless" ] && jq -c --arg s "$sup_sid" '{engine, model, effort, gate_hash} + (if $s != "" then {session_id: $s} else {} end) | with_entries(select(.value != null))' <<<"$sup_info" || echo null)" \
     '{v: 1, branch: $b, tip: $t, from_host: $f, mode: $m} + (if $s != "" then {session: $s} else {} end)
      + (if $sup != null then {lane: "headless", sup: $sup} else {} end) + {handoff: $h}' |
     _bundle_put meta.json

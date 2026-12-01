@@ -24,6 +24,8 @@ var (
 	durableModel  = regexp.MustCompile(`^[A-Za-z0-9][][A-Za-z0-9._/:=,-]*$`)
 	durableEffort = regexp.MustCompile(`^(low|medium|high|xhigh|max|ultra)$`)
 	durableGate   = regexp.MustCompile(`^[0-9a-f]{64}$`)
+	// Lowercase only: the remote migrate checker and the shell scripts reject uppercase.
+	durableSession = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 )
 
 // Durable is the part of session.json a caller may trust to be shaped: every
@@ -80,7 +82,7 @@ func ReadDurable(dir string) (Durable, error) {
 		}
 	}
 	keep(&d.Engine, s.Engine, durableEngine)
-	keep(&d.SessionID, s.SessionID, sessionUUID)
+	keep(&d.SessionID, s.SessionID, durableSession)
 	keep(&d.Model, s.Model, durableModel)
 	keep(&d.Effort, s.Effort, durableEffort)
 	keep(&d.GateHash, s.GateHash, durableGate)

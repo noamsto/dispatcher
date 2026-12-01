@@ -760,6 +760,14 @@ func TestResumeTakeoverTokenlessRefusals(t *testing.T) {
 		h.src.set(func(s *testSource) { s.tty = false })
 		h.refusedWith(t, Request{Verb: "resume"}, "takeover token mismatch")
 	})
+	t.Run("human opened", func(t *testing.T) {
+		h := startHarness(t, nil)
+		h.src.set(func(s *testSource) { s.pgid = testPeerPID; s.tty = true })
+		if rep := h.ok(t, Request{Verb: "pause", Takeover: true, Window: "%9"}); rep.State != stateTakeover {
+			t.Fatalf("human takeover = %+v", rep)
+		}
+		h.refusedWith(t, Request{Verb: "resume"}, "takeover token mismatch")
+	})
 	t.Run("session busy", func(t *testing.T) {
 		h := childTakeover(t)
 		release := holdLock(t, filepath.Join(h.dir, SessionLockFile))

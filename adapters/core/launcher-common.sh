@@ -393,6 +393,32 @@ _record_lead_session() {
   )
 }
 
+# _own_session_transcript <engine> <worktree> <uuid> — print the claude or pi
+# transcript of session <uuid> in <worktree>'s own session bucket, or fail. An
+# id the worker side wrote (session.json) is trusted only this way: an
+# all-projects glob would accept another worktree's session.
+_own_session_transcript() {
+  local f agent_dir
+  case "$1" in
+  claude)
+    f="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects/${2//[^A-Za-z0-9]/-}/$3.jsonl"
+    ;;
+  pi)
+    agent_dir="$(crew pi-agent-dir 2>/dev/null)" || return 1
+    [[ $agent_dir == /* ]] || return 1
+    # pi's bucket: the cwd with separators and colons as dashes, wrapped in --.
+    for f in "$agent_dir/sessions/--$(printf '%s' "${2#/}" | tr '/\\:' '---')--"/*_"$3".jsonl; do
+      [ -f "$f" ] && [ ! -L "$f" ] && break
+    done
+    ;;
+  *) return 1 ;;
+  esac
+  if [ ! -f "$f" ] || [ -L "$f" ]; then
+    return 1
+  fi
+  printf '%s\n' "$f"
+}
+
 # ssh Host aliases are written github.com-<name>. Anything else (a lookalike
 # host, an extra @, a slash) is not GitHub.
 _github_ssh_host() {
@@ -1072,9 +1098,11 @@ headless_claude_args() {
 # write_locked_launch_script <var> <cmd> <lockfile> — like write_launch_script,
 # but the script first takes <lockfile> (exit 75 when held or not a plain file).
 # The engine is exec'd so it stays the pane's process-group leader, which
-# #{pane_current_command} (every engine-pane check) reads. A background holder
-# keeps the lock's open file description until the engine pid is gone; fd 9 is
-# closed before the exec, so the engine and its descendants never hold the lock.
+# #{pane_current_command} (every engine-pane check) reads. fd 9 is closed before
+# the exec, so only the holder forked before it, never the engine's own
+# children, keeps the lock; it exits within ~1 s of the engine. It ignores
+# HUP, INT and TERM: reap's leftover sweep TERMs the worktree's processes right
+# after kill-window, while the engine may still be shutting down.
 write_locked_launch_script() {
   local -n _locked="$1"
   local _dir="$crew_dir/launch" _file _quoted _flock _ql _qf _envl
@@ -1089,7 +1117,7 @@ write_locked_launch_script() {
   printf -v _qf '%q' "$_flock"
   _file="$(mktemp "$_dir/launch.XXXXXX")"
   # shellcheck disable=SC2016 # the $l and $p are the generated script's own, expanded when IT runs, not now
-  printf '#!/usr/bin/env bash\nl=%s\nif [ -L "$l" ] || [ ! -f "$l" ] || ! { exec 9<>"$l" && %s -n -E 75 9; }; then\n  echo "dispatch resume --pane: session busy: $l is held (or not a plain file)" >&2\n  exit 75\nfi\np=$$\n( exec </dev/null >/dev/null 2>&1; trap %s HUP INT; while kill -0 "$p" 2>/dev/null; do sleep 1; done ) &\nexec 9>&-\nexec env %s%s\n' "$_ql" "$_qf" "''" "$_envl" "$2" >"$_file"
+  printf '#!/usr/bin/env bash\nl=%s\nif [ -L "$l" ] || [ ! -f "$l" ] || ! { exec 9<>"$l" && %s -n -E 75 9; }; then\n  echo "dispatch resume --pane: session busy: $l is held (or not a plain file)" >&2\n  exit 75\nfi\np=$$\n( exec </dev/null >/dev/null 2>&1; trap %s HUP INT TERM; while kill -0 "$p" 2>/dev/null; do sleep 1; done ) &\nexec 9>&-\nexec env %s%s\n' "$_ql" "$_qf" "''" "$_envl" "$2" >"$_file"
   chmod 700 "$_file"
   shell_quote _quoted "$_file"
   _locked="bash $_quoted"

@@ -642,15 +642,22 @@ _require_safe effort "$effort" "$_effort_re"
 # The lane is the dispatcher's record, never the worker-writable header: the
 # newest dispatch row chose it. run_lane is the lane of the newest dispatch or
 # resume row, the last run's; a pane-lane run since the supervisor may have
-# minted a session session.json never saw.
+# minted a session session.json never saw. run_engine is that row's engine: a
+# headless worker's header engine must match it, or its next resume would pick
+# a lane the dispatcher never chose.
 lane=pane
 run_lane=pane
 dispatched_lane=pane
+run_engine=""
 if [ -z "$takeover_line$rearm_roles" ] && [ -e "$crew_log" ]; then
-  if lanes="$(jq -nrR --arg b "$branch" 'def lane: if (.[-1].lane // "") == "headless" then "headless" else "pane" end; [inputs | fromjson? | objects | select((.kind == "dispatch" or .kind == "resume") and .branch == $b)] | ([.[] | select(.kind == "dispatch")] | lane), lane' "$crew_log" 2>/dev/null)"; then
-    { IFS= read -r dispatched_lane && IFS= read -r run_lane; } <<<"$lanes" || true
-  else
-    echo "dispatch resume: could not read $crew_log — resuming on the pane lane" >&2
+  lanes="$(jq -nrR --arg b "$branch" 'def lane: if (.[-1].lane // "") == "headless" then "headless" else "pane" end; [inputs | fromjson? | objects | select((.kind == "dispatch" or .kind == "resume") and .branch == $b)] | ([.[] | select(.kind == "dispatch")] | lane), lane, (.[-1].engine // "" | strings)' "$crew_log" 2>/dev/null)" || {
+    echo "dispatch resume: could not read $crew_log — cannot tell this worker's lane" >&2
+    exit 1
+  }
+  { IFS= read -r dispatched_lane && IFS= read -r run_lane && IFS= read -r run_engine; } <<<"$lanes" || true
+  if [ "$dispatched_lane" = headless ] && [ -z "$agent_flag" ] && [ "$agent" != "$run_engine" ]; then
+    echo "dispatch resume: WORKER_TASK.md says engine $agent but the dispatcher's record says ${run_engine:-no engine} — refusing; pass --agent to change engines" >&2
+    exit 1
   fi
   if [ "$dispatched_lane" = headless ] && [ -z "$pane_flag" ]; then
     case "$agent" in
@@ -885,10 +892,12 @@ if [ -n "$takeover_line" ]; then
   code_mode=""
   advisor=""
   chrome=""
-  # The header is worker-writable; the bus row is what dispatch adjudicated.
+  # The header is worker-writable, and a resume row copies it unless a flag set
+  # the value: only the newest dispatch row, or a newer resume row whose
+  # model_source/effort_source is "flag", names what the dispatcher chose.
   model="" effort=""
   if [ -e "$crew_log" ]; then
-    { IFS= read -r model && IFS= read -r effort; } < <(jq -nrR --arg b "$branch" '[inputs | fromjson? | objects | select((.kind == "dispatch" or .kind == "resume") and .branch == $b)] | ((.[-1].model // ""), ([.[] | select((.effort // "") != "")] | (.[-1].effort // "")))' "$crew_log" 2>/dev/null) || true
+    { IFS= read -r model && IFS= read -r effort; } < <(jq -nrR --arg b "$branch" '[inputs | fromjson? | objects | select((.kind == "dispatch" or .kind == "resume") and .branch == $b)] | (([.[] | select(.kind == "dispatch" or .model_source == "flag")] | (.[-1].model // "")), ([.[] | select((.effort // "") != "" and (.kind == "dispatch" or .effort_source == "flag"))] | (.[-1].effort // "")))' "$crew_log" 2>/dev/null) || true
   fi
   if [ -z "$model" ] || [ -z "$effort" ]; then
     echo "dispatch resume: --takeover-line: no dispatcher record of the model and effort for $branch" >&2
@@ -1056,32 +1065,6 @@ $(tmux list-panes -t "$win" -F '#{pane_id}'$'\x1f''#{@crew_role}'$'\x1f''#{@crew
 PANES
 }
 
-# --pane, once every gate has passed: drain a live supervisor, then take and
-# drop both locks (creating the sup dir and session.lock a dead supervisor never
-# made, which the launch wrapper locks). Before placement, which must see the
-# drained supervisor's pane as free. --print stops at the gates.
-sup_dir=""
-if [ -n "$pane_flag" ] && [ -z "$do_print" ]; then
-  command -v flock >/dev/null 2>&1 || {
-    echo "dispatch resume --pane: flock is not on PATH — the pane launch takes the session lock with it" >&2
-    exit 1
-  }
-  case "$sup_state" in
-  running | paused)
-    crew sup stop --crew "$crew_id" --drain "worker:$branch" || {
-      echo "dispatch resume --pane: crew sup stop --drain failed for worker:$branch — launching nothing" >&2
-      exit 1
-    }
-    ;;
-  esac
-  sup_probe="$(crew sup session --crew "$crew_id" --probe --ensure "worker:$branch")" || exit 1
-  sup_dir="$(jq -r '.dir // ""' <<<"$sup_probe" 2>/dev/null)" || sup_dir=""
-  [[ $sup_dir == /* ]] || {
-    echo "dispatch resume --pane: crew sup session named no sup dir for worker:$branch" >&2
-    exit 1
-  }
-fi
-
 # Placement. dispatch always opens a fresh window and refuses when anything
 # already sits at the worktree — including a pane with an empty @crew_name,
 # i.e. a human in a plain shell, which is exactly whoever runs this command.
@@ -1093,58 +1076,58 @@ fi
 rj="$crew_dir/artifacts/$branch/roles.json"
 # Role panes _rearm_role_panes handled (watched or already watched).
 rearmed=0
-win=""
-pane=""
-pane_cmd=""
-pane_pid=""
-pane_sup=""
-win_own=""
-reused=""
-# --exec: the caller's own pane among the candidates, and an engine in another.
-exec_win=""
-exec_cmd=""
-exec_pid=""
-exec_sup=""
-exec_own=""
-exec_rival=""
-# A restored grid window also has role panes at the worktree: never launch the
-# lead into one, and prefer this worker's own window (stamped for the branch,
-# or restored with its codename) over a human shell at the same path elsewhere.
-# \x1f, not tab: tab is IFS whitespace, so an empty field would collapse and
-# shift the rest.
-while IFS=$'\x1f' read -r cand_win cand_pane cand_path cand_cmd cand_name cand_role cand_branch cand_pid cand_sup; do
-  [ -n "$cand_win" ] || continue
-  [ "$cand_path" = "$wt_path" ] || continue
-  [ -z "$cand_role" ] || [ "$cand_role" = lead ] || continue
-  cand_own=""
-  if [ "$cand_branch" = "$branch" ] || { [ -z "$cand_branch" ] && [ "$cand_name" = "$agent_name" ]; }; then
-    cand_own=1
-  fi
-  if [ -n "$exec_inplace" ]; then
-    if [ "$cand_pane" = "$TMUX_PANE" ]; then
-      exec_win="$cand_win"
-      exec_cmd="$cand_cmd"
-      exec_pid="$cand_pid"
-      exec_sup="$cand_sup"
-      exec_own="$cand_own"
-    elif crew engine-cmd "$cand_cmd" "$cand_pid" "$cand_sup" 2>/dev/null; then
-      exec_rival="$cand_pane"
+
+# _place_lead [read_sup] — set the pane to launch into (win, pane, pane_cmd,
+# pane_pid, pane_sup, win_own, reused) and, for --exec, the caller's own pane
+# (exec_*) and another pane running an engine (exec_rival). read_sup=0 ignores
+# @crew_sup stamps, so a live supervisor --pane is about to drain is no rival.
+_place_lead() {
+  local read_sup="${1:-1}" cand_win cand_pane cand_path cand_cmd cand_name cand_role cand_branch cand_pid cand_sup cand_own rival_sup
+  win="" pane="" pane_cmd="" pane_pid="" pane_sup="" win_own="" reused=""
+  exec_win="" exec_cmd="" exec_pid="" exec_sup="" exec_own="" exec_rival=""
+  # A restored grid window also has role panes at the worktree: never launch the
+  # lead into one, and prefer this worker's own window (stamped for the branch,
+  # or restored with its codename) over a human shell at the same path elsewhere.
+  # \x1f, not tab: tab is IFS whitespace, so an empty field would collapse and
+  # shift the rest.
+  while IFS=$'\x1f' read -r cand_win cand_pane cand_path cand_cmd cand_name cand_role cand_branch cand_pid cand_sup; do
+    [ -n "$cand_win" ] || continue
+    [ "$cand_path" = "$wt_path" ] || continue
+    [ -z "$cand_role" ] || [ "$cand_role" = lead ] || continue
+    cand_own=""
+    if [ "$cand_branch" = "$branch" ] || { [ -z "$cand_branch" ] && [ "$cand_name" = "$agent_name" ]; }; then
+      cand_own=1
     fi
-  fi
-  if [ -z "$reused" ] || { [ -n "$cand_own" ] && [ -z "$win_own" ]; }; then
-    win="$cand_win"
-    pane="$cand_pane"
-    pane_cmd="$cand_cmd"
-    pane_pid="$cand_pid"
-    pane_sup="$cand_sup"
-    win_own="$cand_own"
-    reused=1
-  fi
-done <<PANES
+    if [ -n "$exec_inplace" ]; then
+      rival_sup="$cand_sup"
+      [ "$read_sup" = 1 ] || rival_sup=""
+      if [ "$cand_pane" = "$TMUX_PANE" ]; then
+        exec_win="$cand_win"
+        exec_cmd="$cand_cmd"
+        exec_pid="$cand_pid"
+        exec_sup="$cand_sup"
+        exec_own="$cand_own"
+      elif crew engine-cmd "$cand_cmd" "$cand_pid" "$rival_sup" 2>/dev/null; then
+        exec_rival="$cand_pane"
+      fi
+    fi
+    if [ -z "$reused" ] || { [ -n "$cand_own" ] && [ -z "$win_own" ]; }; then
+      win="$cand_win"
+      pane="$cand_pane"
+      pane_cmd="$cand_cmd"
+      pane_pid="$cand_pid"
+      pane_sup="$cand_sup"
+      win_own="$cand_own"
+      reused=1
+    fi
+  done <<PANES
 $(tmux list-panes -a -F '#{window_id}'$'\x1f''#{pane_id}'$'\x1f''#{pane_current_path}'$'\x1f''#{pane_current_command}'$'\x1f''#{@crew_name}'$'\x1f''#{@crew_role}'$'\x1f''#{@crew_branch}'$'\x1f''#{pane_pid}'$'\x1f''#{@crew_sup}' 2>/dev/null || true)
 PANES
+}
 
-if [ -n "$exec_inplace" ]; then
+# _exec_refusals — --exec runs only in the worker's own lead pane, and never
+# beside another pane already running an engine.
+_exec_refusals() {
   if [ -z "$exec_win" ]; then
     # Not resume's pane to keep open.
     [ -z "$exec_root" ] || tmux set-option -p -t "$TMUX_PANE" remain-on-exit off 2>/dev/null || true
@@ -1155,6 +1138,57 @@ if [ -n "$exec_inplace" ]; then
     echo "dispatch resume: $wt_path's pane ($exec_rival) is already running an engine — a worker session is alive there; --exec starts no second lead" >&2
     exit 1
   fi
+}
+
+_refuse_bad_protocol_dirs() {
+  local bad
+  if bad="$(_protocol_dirs_record_bad)"; then
+    echo "dispatch resume: $bad is a symlink or the wrong type — refusing to write the protocol-dirs record" >&2
+    exit 1
+  fi
+}
+
+# The EXIT trap once --pane has drained a supervisor, cleared at the launch.
+_drained_unlaunched() {
+  [ "$1" -eq 0 ] || echo "dispatch resume --pane: the supervisor was drained but nothing was relaunched — rerun: dispatch resume $branch --pane" >&2
+}
+
+# --pane, once every gate has passed: drain a live supervisor, then take and
+# drop both locks (creating the sup dir and session.lock a dead supervisor never
+# made, which the launch wrapper locks). Before placement, which must see the
+# drained supervisor's pane as free. The refusals that need no drain run first;
+# one after it leaves the rerun line. --print stops at the gates.
+sup_dir=""
+if [ -n "$pane_flag" ] && [ -z "$do_print" ]; then
+  command -v flock >/dev/null 2>&1 || {
+    echo "dispatch resume --pane: flock is not on PATH — the pane launch takes the session lock with it" >&2
+    exit 1
+  }
+  _refuse_bad_protocol_dirs
+  if [ -n "$exec_inplace" ]; then
+    _place_lead 0
+    _exec_refusals
+  fi
+  case "$sup_state" in
+  running | paused)
+    crew sup stop --crew "$crew_id" --drain "worker:$branch" || {
+      echo "dispatch resume --pane: crew sup stop --drain failed for worker:$branch — launching nothing" >&2
+      exit 1
+    }
+    trap '_drained_unlaunched $?' EXIT
+    ;;
+  esac
+  sup_probe="$(crew sup session --crew "$crew_id" --probe --ensure "worker:$branch")" || exit 1
+  sup_dir="$(jq -r '.dir // ""' <<<"$sup_probe" 2>/dev/null)" || sup_dir=""
+  [[ $sup_dir == /* ]] || {
+    echo "dispatch resume --pane: crew sup session named no sup dir for worker:$branch" >&2
+    exit 1
+  }
+fi
+
+_place_lead
+if [ -n "$exec_inplace" ]; then
+  _exec_refusals
   win="$exec_win"
   pane="$TMUX_PANE"
   pane_cmd="$exec_cmd"
@@ -1258,11 +1292,14 @@ elif [ -f "$lead_rec" ]; then
   fi
 fi
 # session.json's id (read for a headless or --pane resume) wins only on the lead
-# record's own engine, and only when no pane-lane run came after the
-# supervisor's; the transcript probe below still decides fresh versus resume.
+# record's own engine, only when no pane-lane run came after the supervisor's,
+# and only with a transcript in this worktree's own bucket: session.json is the
+# worker's to write, so it must not name another worktree's session. The
+# transcript probe below still decides fresh versus resume.
 rec_id_recorded="$rec_id"
 if [ "$rec_state" = ok ] && [ "$rec_engine" = "$agent" ] &&
-  [ "$sup_engine" = "$agent" ] && [ -n "$sup_session_id" ] && [ "$run_lane" = headless ]; then
+  [ "$sup_engine" = "$agent" ] && [ -n "$sup_session_id" ] && [ "$run_lane" = headless ] &&
+  _own_session_transcript "$agent" "$wt_path" "$sup_session_id" >/dev/null; then
   rec_id="$sup_session_id"
 fi
 
@@ -1360,10 +1397,7 @@ fi
 
 # Rewrite the protocol-dirs record before anything opens a window, so the lead
 # and a lazy --spawn-role launch against the same dirs (#496).
-if bad="$(_protocol_dirs_record_bad)"; then
-  echo "dispatch resume: $bad is a symlink or the wrong type — refusing to write the protocol-dirs record" >&2
-  exit 1
-fi
+_refuse_bad_protocol_dirs
 _record_protocol_dirs "$wt_path"
 
 if [ "$agent" = pi ]; then
@@ -1576,9 +1610,11 @@ line=$(jq -nc --arg crew "$crew_id" --arg branch "$branch" \
   --argjson code_mode "$([ -n "$code_mode" ] && echo true || echo false)" \
   --arg advisor "$advisor" \
   --arg lane "$lane" --arg effort "$effort" \
+  --arg model_source "$([ -n "$model_flag$escalated_from_event" ] && echo flag || echo header)" \
+  --arg effort_source "$([ -n "$effort_flag" ] && echo flag || echo header)" \
   '{ts:(now*1000|floor), crew_id:$crew, kind:"resume", branch:$branch, repo:$repo,
      worker_id:$worker, prev_worker_id:$prev, engine:$engine, model:$model,
-     effort:$effort, lane:$lane,
+     model_source:$model_source, effort:$effort, effort_source:$effort_source, lane:$lane,
      session:$session, continued:$continued, window_id:$window_id,
      engine_session:(if $engine_session == "" then null else $engine_session end)}
    + if $escalated_from != "" then {escalated_from:$escalated_from} else {} end
@@ -1798,8 +1834,10 @@ if [ -n "$exec_inplace" ]; then
   # The pane shell's PATH, as a typed launch would run under: exec-only from the
   # restore shell down, so the engine leads the pane and #{pane_current_command}
   # names it for the engine-already-running guards.
+  trap - EXIT
   eval "exec env PATH=$(printf %q "$(engine_path)") $launch_line"
 fi
 
+trap - EXIT
 tmux send-keys -t "$pane" "$launch_line" Enter
 _post_launch

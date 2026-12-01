@@ -111,6 +111,15 @@ func TestSessionDropsHostileFields(t *testing.T) {
 	}
 }
 
+func TestSessionDropsUppercaseSessionID(t *testing.T) {
+	fx := newSessionFx(t)
+	fx.writeSession(t, `{"engine":"pi","session_id":"AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEEE"}`)
+	m := fx.report(t, SessionRequest{})
+	if _, ok := m["session_id"]; ok || m["engine"] != "pi" {
+		t.Fatalf("report %v, want engine only", m)
+	}
+}
+
 func TestSessionValidFields(t *testing.T) {
 	fx := newSessionFx(t)
 	hash := strings.Repeat("ab", 32)

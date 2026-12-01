@@ -270,7 +270,7 @@
           # itself uses for `wt`.
           dispatch-resume = let
             # One list, read twice: the preamble's runtimeInputs and the bake.
-            rt = (with pkgs; [git jq gnused gnugrep coreutils findutils diffutils tmux procps]) ++ [crew];
+            rt = (with pkgs; [git jq gnused gnugrep coreutils findutils diffutils tmux procps flock]) ++ [crew];
           in
             pkgs.writeShellApplication {
               name = "dispatch-resume";

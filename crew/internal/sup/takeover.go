@@ -71,21 +71,27 @@ reap() {
 		# KILL to the whole group would take this shell, which must hand back.
 		pgid=$(ps -o pgid= -p $$)
 		pgid=${pgid// /}
+		[ -n "$pgid" ] || pgid=$$
 		kill -s HUP -- "-$pgid" 2>/dev/null
-		tmp=$(mktemp)
+		tmp=$(mktemp) || tmp=
 		lim=100 n=0 sig=
 		while :; do
 			[ -n "$pidf" ] && read -r pid <"$pidf"
 			[ -n "$pid" ] && break
-			ps -A -o pid= -o pgid= -o stat= >"$tmp"
 			alive=
+			# When the scan itself fails the group counts as alive; a failing
+			# scan gives up only two rounds of escalation after KILL.
+			if [ -z "$tmp" ] || ! ps -A -o pid= -o pgid= -o stat= >"$tmp"; then
+				[ "$n" -lt $((4 * lim)) ] && alive=1
+				[ -z "$tmp" ] || : >"$tmp"
+			fi
 			# A zombie holds no fds, and kill -0 still succeeds on it.
 			while read -r p g st; do
 				[ "$g" = "$pgid" ] && [ "$p" != $$ ] && [ "${st#Z}" = "$st" ] || continue
 				kill -0 "$p" 2>/dev/null || continue
 				alive=1
 				[ -z "$sig" ] || kill -s "$sig" "$p" 2>/dev/null
-			done <"$tmp"
+			done <"${tmp:-/dev/null}"
 			[ -n "$alive" ] || break
 			sleep 0.1
 			n=$((n + 1))
