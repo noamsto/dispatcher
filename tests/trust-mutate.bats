@@ -132,6 +132,20 @@ mutate_shard() {
   [[ $output == *"1 mutations (1 rows)"* ]]
 }
 
+@test "trust-mutate: --shard splits a repeated non-grouped ID across shards" {
+  write_pins \
+    'A\tlib.sh\tguard a\t1\ttrue\ttests/inner.bats\tf refuses\t"$status" -eq 1' \
+    'A\tlib.sh\tguard a\t2\ttrue\ttests/inner.bats\tf refuses\t"$status" -eq 1'
+  mutate_shard 1/2
+  [ "$status" -eq 0 ]
+  [[ $output == *"red     A"* ]]
+  [[ $output == *"1 mutations (1 rows)"* ]]
+  mutate_shard 2/2
+  [ "$status" -eq 0 ]
+  [[ $output == *"red     A"* ]]
+  [[ $output == *"1 mutations (1 rows)"* ]]
+}
+
 @test "trust-mutate: --shard composes with a positional row ID" {
   write_pins \
     'A\tlib.sh\tguard a\t1\ttrue\ttests/inner.bats\tf refuses\t"$status" -eq 1' \
@@ -151,6 +165,9 @@ mutate_shard() {
   [ "$status" -eq 2 ]
   [[ $stderr == *"usage:"* ]]
   mutate_shard 0/2
+  [ "$status" -eq 2 ]
+  [[ $stderr == *"usage:"* ]]
+  mutate_shard ''
   [ "$status" -eq 2 ]
   [[ $stderr == *"usage:"* ]]
 }

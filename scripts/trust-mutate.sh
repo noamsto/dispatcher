@@ -65,6 +65,7 @@ while (($#)); do
     ;;
   --shard)
     (($# >= 2)) || usage
+    [[ -n $2 ]] || usage
     shard=$2
     shift 2
     ;;
@@ -422,7 +423,10 @@ for i in "${!r_id[@]}"; do
     printf 'FAIL    %-5s %s\n' "${r_id[$i]}" "$res"
   fi
 done
-distinct="$(printf '%s\n' "${ran[@]}" | sort -u | wc -l)"
+distinct=0
+if ((${#ran[@]})); then
+  distinct="$(printf '%s\n' "${ran[@]}" | sort -u | wc -l)"
+fi
 [ -z "$shard" ] || printf 'trust-mutate: shard %s\n' "$shard"
 printf 'trust-mutate: %d mutations (%d rows): %d red, %d failed, %ds\n' "$total" "$distinct" "$red" "$bad" "$((SECONDS - start))"
 ((bad == 0))
