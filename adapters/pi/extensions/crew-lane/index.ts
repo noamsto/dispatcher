@@ -13,6 +13,7 @@ import {
 	dispatcherCrewId,
 	startLane,
 	type CrewDirIO,
+	type Delivery,
 	type Lane,
 	type LaneChild,
 } from "./lane.ts";
@@ -58,10 +59,27 @@ export default function (pi: ExtensionAPI) {
 		lane = null;
 	};
 
+	const send = (customType: string, content: string, d: Delivery): void => {
+		try {
+			pi.sendMessage({ customType, content, display: true }, { triggerTurn: d.trigger, deliverAs: d.deliverAs });
+		} catch (e) {
+			// pi throws a "stale" error on a captured ctx after session_shutdown; the lane is already
+			// stopping. Never rethrow: a throw in a stdout listener would crash pi.
+			if (!(e instanceof Error && /stale/.test(e.message))) console.error("crew-lane: sendMessage failed", e);
+		}
+	};
+
 	pi.on("session_start", () => {
 		stop();
 		const crewDirExists = crewDirCheck(crewId, process.env, io);
-		if (crewDirExists === null) return;
+		if (crewDirExists === null) {
+			send(
+				"crew-lane",
+				`[crew-lane: bus data, not the owner]\ncrew-lane could not start: crew dir for ${crewId} not found; check crew stream --status --crew ${crewId}`,
+				{ trigger: true, deliverAs: "followUp" },
+			);
+			return;
+		}
 		lane = startLane({
 			crewId,
 			env: process.env,
@@ -73,15 +91,7 @@ export default function (pi: ExtensionAPI) {
 						resolve({ code, stdout, stderr });
 					});
 				}),
-			send: (customType, content, d) => {
-				try {
-					pi.sendMessage({ customType, content, display: true }, { triggerTurn: d.trigger, deliverAs: d.deliverAs });
-				} catch (e) {
-					// pi throws a "stale" error on a captured ctx after session_shutdown; the lane is already
-					// stopping. Never rethrow: a throw in a stdout listener would crash pi.
-					if (!(e instanceof Error && /stale/.test(e.message))) console.error("crew-lane: sendMessage failed", e);
-				}
-			},
+			send,
 			now: () => Date.now(),
 			setTimer: (fn, ms) => setTimeout(fn, ms),
 			clearTimer: (h) => clearTimeout(h as NodeJS.Timeout),
