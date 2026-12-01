@@ -1,0 +1,218 @@
+package rate
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+// claudeAssistant is one claude transcript assistant line. Claude writes one
+// line per content block and repeats the message's usage on every line, so a
+// caller can pass the same line twice to prove the (message.id, requestId)
+// dedupe.
+func claudeAssistant(id, ts string, in, out, cacheRead, cacheWrite int) string {
+	return fmt.Sprintf(`{"type":"assistant","timestamp":%q,"requestId":"req_%s","message":{"id":%q,"role":"assistant","usage":{"input_tokens":%d,"output_tokens":%d,"cache_read_input_tokens":%d,"cache_creation_input_tokens":%d,"iterations":[]}}}`,
+		ts, id, id, in, out, cacheRead, cacheWrite)
+}
+
+// piAssistant is one pi transcript assistant message line.
+func piAssistant(ts string, in, out, cacheRead, cacheWrite int) string {
+	return fmt.Sprintf(`{"type":"message","timestamp":%q,"message":{"role":"assistant","usage":{"input":%d,"output":%d,"cacheRead":%d,"cacheWrite":%d}}}`, ts, in, out, cacheRead, cacheWrite)
+}
+
+func stamp(ms int64) string {
+	return time.UnixMilli(ms).UTC().Format(time.RFC3339Nano)
+}
+
+// dispatchSession is a dispatch on a session-bearing engine with no advisor
+// key, so the advisor gate leaves the row alone and only tokens/gaps move.
+func (a *advisorSweep) dispatchSession(branch string, ts int64, engine, sid string) {
+	a.event(fmt.Sprintf(`{"ts":%d,"crew_id":"c1","kind":"dispatch","branch":%q,"engine":%q,"model":"sonnet","tier":"standard","effort":"medium","engine_session":%q,"title":"t"}`,
+		ts, branch, engine, sid))
+}
+
+// piTranscript writes a pi session under root/<project>/<ts>_<sid>.jsonl.
+func piTranscript(t *testing.T, root, sid string, lines ...string) string {
+	t.Helper()
+	dir := filepath.Join(root, "-home-noams-repo")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	p := filepath.Join(dir, "2026-06-01T00-00-00-000Z_"+sid+".jsonl")
+	if err := os.WriteFile(p, []byte(strings.Join(lines, "\n")+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+var tokenKeys = []string{"token_input", "token_output", "token_cache_read", "token_cache_write"}
+
+func requireTokens(t *testing.T, row map[string]any, want map[string]float64) {
+	t.Helper()
+	for _, k := range tokenKeys {
+		w := want[k]
+		if got := advNum(t, row, k); got != w {
+			t.Errorf("%s = %v, want %v (row %v)", k, got, w, row)
+		}
+	}
+}
+
+func requireNoTokens(t *testing.T, row map[string]any) {
+	t.Helper()
+	for _, k := range tokenKeys {
+		if v, ok := row[k]; ok {
+			t.Errorf("%s = %v, want absent (row %v)", k, v, row)
+		}
+	}
+}
+
+func TestSweepRecordsClaudeTokens(t *testing.T) {
+	a := newAdvisorSweep(t)
+	a.dispatchSession("b", 1000, "claude", "sid-1")
+	a.status("worker:b", 61000, "done")
+	turn := claudeAssistant("m1", stamp(2000), 100, 20, 30, 40)
+	a.transcript("sid-1",
+		turn,
+		turn, // same message written twice: counted once
+		claudeAssistant("m2", stamp(3000), 1, 2, 3, 4),
+	)
+	a.sweep()
+
+	requireTokens(t, a.row("b"), map[string]float64{
+		"token_input": 101, "token_output": 22, "token_cache_read": 33, "token_cache_write": 44,
+	})
+}
+
+func TestSweepRecordsMissingTranscriptTokensNull(t *testing.T) {
+	a := newAdvisorSweep(t)
+	a.dispatchSession("b", 1000, "claude", "sid-1")
+	a.status("worker:b", 61000, "done")
+	a.sweep()
+
+	row := a.row("b")
+	requireNoTokens(t, row)
+	if got := advNum(t, row, "wall_clock_raw_ms"); got != advNum(t, row, "wall_clock_ms") {
+		t.Errorf("wall_clock_raw_ms = %v, wall_clock_ms = %v", row["wall_clock_raw_ms"], row["wall_clock_ms"])
+	}
+}
+
+func TestSweepRecordsPiTokens(t *testing.T) {
+	a := newAdvisorSweep(t)
+	piroot := t.TempDir()
+	a.env["CREW_PI_SESSIONS"] = piroot
+	a.dispatchSession("b", 1000, "pi", "sid-pi")
+	a.status("worker:b", 61000, "done")
+	piTranscript(t, piroot, "sid-pi",
+		piAssistant(stamp(2000), 100, 20, 30, 40),
+		piAssistant(stamp(3000), 1, 2, 3, 4),
+		`{"type":"message","timestamp":"`+stamp(4000)+`","message":{"role":"user","usage":{"input":9999,"output":9999}}}`,
+	)
+	a.sweep()
+
+	requireTokens(t, a.row("b"), map[string]float64{
+		"token_input": 101, "token_output": 22, "token_cache_read": 33, "token_cache_write": 44,
+	})
+}
+
+func TestSweepPiTokensFromDefaultRoot(t *testing.T) {
+	home := t.TempDir()
+	root := filepath.Join(home, ".pi", "dispatcher-worker", "sessions")
+	a := newAdvisorSweep(t)
+	a.env["HOME"] = home
+	a.dispatchSession("b", 1000, "pi", "sid-pi")
+	a.status("worker:b", 61000, "done")
+	piTranscript(t, root, "sid-pi",
+		piAssistant(stamp(2000), 7, 8, 9, 10),
+		piAssistant(stamp(3000), 1, 1, 1, 1),
+	)
+	a.sweep()
+
+	requireTokens(t, a.row("b"), map[string]float64{
+		"token_input": 8, "token_output": 9, "token_cache_read": 10, "token_cache_write": 11,
+	})
+}
+
+// withTokenFields stamps the four transcript token totals on a row, the shape
+// transcript.go writes; a row without them is one whose transcript was never
+// found, so the column k falls below n.
+func withTokenFields(row string, in, out, cacheRead, cacheWrite int) string {
+	return strings.Replace(row, "{", fmt.Sprintf(`{"token_input":%d,"token_output":%d,"token_cache_read":%d,"token_cache_write":%d,`,
+		in, out, cacheRead, cacheWrite), 1)
+}
+
+// The report renders token totals as integers (12345, not 12345.0), marks the
+// row whose tokens were measured over fewer runs than it has, and carries the
+// four {value,k,n} objects in --json.
+func TestReportShowsTokens(t *testing.T) {
+	store := storeOf(
+		withTokenFields(mergedRow("acme/widgets", "tk1", "claude", "opus", "deep", ""), 12345, 2345, 345, 45),
+		mergedRow("acme/widgets", "tk2", "claude", "opus", "deep", ""),
+	)
+	out := reportOut(t, store, Request{})
+	row := lineWithPrefix(t, out, "claude  ")
+	for _, cell := range []string{"12345(1)!", "2345(1)!", "345(1)!", "45(1)!"} {
+		if !strings.Contains(row, cell) {
+			t.Errorf("row = %q, want the integer token cell %q", row, cell)
+		}
+	}
+	for _, frac := range []string{"12345.0", "2345.0", "345.0", "45.0"} {
+		if strings.Contains(out, frac) {
+			t.Errorf("report printed a float token cell %q:\n%s", frac, out)
+		}
+	}
+
+	groups := decodeGroups(t, reportOut(t, store, Request{JSON: true}))
+	if len(groups) != 1 {
+		t.Fatalf("groups = %v, want one", groups)
+	}
+	want := map[string]float64{"tok_in": 12345, "tok_out": 2345, "tok_cr": 345, "tok_cw": 45}
+	for _, k := range []string{"tok_in", "tok_out", "tok_cr", "tok_cw"} {
+		agg, ok := groups[0][k].(map[string]any)
+		if !ok {
+			t.Fatalf("%s = %v, want a {value,k,n} object", k, groups[0][k])
+		}
+		if agg["value"] != want[k] || agg["k"] != float64(1) || agg["n"] != float64(2) {
+			t.Errorf("%s = %v, want {value:%v k:1 n:2}", k, agg, want[k])
+		}
+	}
+}
+
+// A store written by a real claude transcript sweep must feed the report's
+// token aggregates: this pins the field names the writer emits against the
+// ones report.jq reads.
+func TestReportTokensFromSweptStore(t *testing.T) {
+	a := newAdvisorSweep(t)
+	a.dispatchSession("b", 1000, "claude", "sid-1")
+	a.status("worker:b", 61000, "done")
+	a.transcript("sid-1",
+		claudeAssistant("m1", stamp(2000), 100, 20, 30, 40),
+		claudeAssistant("m2", stamp(3000), 1, 2, 3, 4),
+	)
+	a.sweep()
+	data, err := os.ReadFile(a.store)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := string(data)
+
+	groups := decodeGroups(t, reportOut(t, &store, Request{JSON: true}))
+	if len(groups) != 1 {
+		t.Fatalf("groups = %v, want the one swept row", groups)
+	}
+	want := map[string]float64{"tok_in": 101, "tok_out": 22, "tok_cr": 33, "tok_cw": 44}
+	for _, k := range []string{"tok_in", "tok_out", "tok_cr", "tok_cw"} {
+		agg, ok := groups[0][k].(map[string]any)
+		if !ok {
+			t.Fatalf("%s = %v, want a {value,k,n} object (store row %v)", k, groups[0][k], a.rows())
+		}
+		if agg["value"] != want[k] || agg["k"] != float64(1) || agg["n"] != float64(1) {
+			t.Errorf("%s = %v, want {value:%v k:1 n:1}", k, agg, want[k])
+		}
+	}
+	if out := reportOut(t, &store, Request{}); !strings.Contains(out, "101") || strings.Contains(out, "101.0") {
+		t.Errorf("report text lacks the integer token cell 101:\n%s", out)
+	}
+}

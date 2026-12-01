@@ -32,7 +32,17 @@
              then {cost_proxy: ($r.cost_proxy + ($s.advisor_cost_proxy // 0))}
              else {} end)
      else {} end) as $adv
-  | ($r + $adv + $t2 + {
+  # transcripts may also vanish: an earlier sweep that found and read every
+  # session recorded token_* and (when the conservative gap rule applied)
+  # subtracted a dead gap from wall_clock_ms/cost_proxy. A later re-fold that
+  # can no longer read the transcripts rebuilds the RAW base, so it reverts
+  # wall_clock_ms/cost_proxy to that base (dead_gap_ms back to 0 via the fresh
+  # record). The token/advisor carry here still restores the measured fields
+  # layered on that base, but the gap subtraction itself is not recovered.
+  | (if (($r | has("token_input")) | not) and ($s | has("token_input"))
+     then ($s | with_entries(select(.key | startswith("token_"))))
+     else {} end) as $tok
+  | ($r + $adv + $tok + $t2 + {
       merged: (if $t2.pr_state == null then null else ($t2.pr_state == "MERGED") end),
       time_to_merge_ms: (if $t2.merged_at_ms == null then null else ($t2.merged_at_ms - $r.t0_ms) end),
       last_query_ok: $p.last_query_ok,

@@ -443,6 +443,14 @@ func TestSweepCostIsWeightTimesWallClock(t *testing.T) {
 			if row["cost_class"] != tc.want.class || row["cost_proxy"] != tc.want.proxy {
 				t.Errorf("cost_class/cost_proxy = %v/%v, want %v/%v", row["cost_class"], row["cost_proxy"], tc.want.class, tc.want.proxy)
 			}
+			// These rows have no transcript and no >30 min gap, so the raw
+			// clock is the reported clock and nothing was subtracted.
+			if row["wall_clock_raw_ms"] != row["wall_clock_ms"] {
+				t.Errorf("wall_clock_raw_ms = %v, want wall_clock_ms = %v", row["wall_clock_raw_ms"], row["wall_clock_ms"])
+			}
+			if row["dead_gap_ms"] != float64(0) {
+				t.Errorf("dead_gap_ms = %v, want 0", row["dead_gap_ms"])
+			}
 		})
 	}
 }

@@ -1,0 +1,42 @@
+direction: down
+
+bus: "bus events.jsonl" {
+  d: "dispatch row (t0)"
+  s: "status done (t_end)"
+  mid: "status rows inside the run"
+  gaps: "gaps > 30 min with no activity"
+}
+
+fold: "records.jq fold" {
+  raw: "wall_clock_raw_ms = t_end - t0"
+  zero: "dead_gap_ms = 0"
+}
+
+measure: "measureRuns (transcript.go)" {
+  claude: "readClaudeSession -> token_* + activity"
+  pi: "readPiSession (pi sessions dir)"
+  gap: "bus + transcript activity -> dead_gap_ms"
+  adj: "wall_clock_ms = raw - dead_gap_ms; cost_proxy scaled"
+  unknown: "no readable transcript -> no subtraction, tokens null"
+}
+
+store: "ratings store (merge.jq carries token_*)" {
+  rows: "one row per run: raw/adjusted wall, token totals"
+}
+
+report: "report.jq --report / --json" {
+  cols: "tok_in tok_out tok_cr tok_cw beside cost"
+}
+
+bus.d -> fold
+bus.s -> fold
+fold.raw -> measure
+fold.zero -> measure
+bus.mid -> measure.gap
+bus.gaps -> measure.gap
+measure.claude -> measure.gap
+measure.pi -> measure.gap
+measure.gap -> measure.adj
+measure.unknown -> store.rows
+measure.adj -> store.rows
+store.rows -> report.cols
