@@ -578,7 +578,7 @@ func stallRequest(p crewArgs) stall.Request {
 // root alone: the crew lifecycle commands, which resolve layout-2 crews there.
 func repoOptional(p crewArgs) bool {
 	switch p.sub {
-	case "register", "deregister", "init", "crews", "index":
+	case "register", "deregister", "init", "crews", "index", "notes":
 		return true
 	case "where":
 		return p.typed.Where.Log || p.typed.Where.Dir || p.typed.Where.JSON || p.typed.Where.Home
@@ -1021,7 +1021,16 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, e env) in
 				say(stderr, "crew: merge: --repo %s is not a git work tree\n", repo)
 				return exitFailure
 			}
-			cwd = repo
+			abs, aerr := filepath.Abs(repo)
+			if aerr != nil {
+				say(stderr, "crew: merge: --repo %s: %v\n", repo, aerr)
+				return exitFailure
+			}
+			if cerr := os.Chdir(abs); cerr != nil {
+				say(stderr, "crew: merge: --repo %s: %v\n", repo, cerr)
+				return exitFailure
+			}
+			cwd = abs
 		}
 	}
 

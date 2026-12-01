@@ -1649,7 +1649,7 @@ func validate(sub string, r *root) *refusal {
 		}
 	case "merge":
 		c := r.Merge
-		if c.PR == "" || given(c.Crew) || given(c.Policy) {
+		if c.PR == "" || given(c.Crew) || given(c.Policy) || given(c.Repo) {
 			return fail(merge.Usage)
 		}
 	case "sup respond":

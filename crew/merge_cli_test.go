@@ -16,6 +16,17 @@ import (
 // to resolve somewhere else.
 func mergeRepoRun(t *testing.T, cwd string, args ...string) (code int, stdout, stderr string) {
 	t.Helper()
+	// merge --repo now chdirs for real, so gh resolves the path; restore the
+	// process cwd after each call or a later test's relative data dirs break.
+	old, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := os.Chdir(old); err != nil {
+			t.Fatalf("restore cwd: %v", err)
+		}
+	}()
 	var out, errb bytes.Buffer
 	code = run(context.Background(), args, &out, &errb, env{getwd: func() (string, error) { return cwd, nil }})
 	return code, out.String(), errb.String()
@@ -91,9 +102,35 @@ func TestMergeRepoLoadsPolicyFromPath(t *testing.T) {
 	if err := policy.Write(commonB, recB, policy.DefaultOptions()); err != nil {
 		t.Fatal(err)
 	}
-	_, _, stderr = mergeRepoRun(t, repoA, "merge", "7", "--repo", repoB, "--policy", "night")
-	if strings.Contains(stderr, "not in force") {
-		t.Fatalf("B's policy should be in force; stderr = %q", stderr)
+	code, _, stderr = mergeRepoRun(t, repoA, "merge", "7", "--repo", repoB, "--policy", "night")
+	if code != 1 || !strings.Contains(stderr, "gh pr view failed") {
+		t.Fatalf("B's policy should be in force and the gh stub reached: code = %d, stderr = %q", code, stderr)
+	}
+}
+
+// TestMergeRepoRunsGhInPath pins that --repo makes the gh calls run inside
+// <path>: gh's own cwd, not the caller's, is what names the repository.
+func TestMergeRepoRunsGhInPath(t *testing.T) {
+	repoA, _ := repoWithLog(t, nil, 0)
+	repoB, _ := repoWithLog(t, nil, 0)
+	clearMergeRepoEnv(t)
+	stubDir := t.TempDir()
+	cwdLog := filepath.Join(stubDir, "cwd.log")
+	t.Setenv("GH_CWD_LOG", cwdLog)
+	writeStub(t, stubDir, "gh", "#!/bin/sh\npwd -P >>\"$GH_CWD_LOG\"\nexit 1\n")
+	gitPath, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", stubDir+string(os.PathListSeparator)+filepath.Dir(gitPath))
+	// t.Chdir restores the process cwd after run chdirs into --repo.
+	t.Chdir(repoA)
+
+	var stdout, stderr bytes.Buffer
+	_ = run(context.Background(), []string{"merge", "7", "--repo", repoB, "--dry-run"}, &stdout, &stderr, env{getwd: func() (string, error) { return repoA, nil }})
+	got := strings.Fields(stubLog(t, cwdLog))
+	if len(got) == 0 || got[0] != repoB {
+		t.Fatalf("gh cwd %v, want %s (stderr %q)", got, repoB, stderr.String())
 	}
 }
 

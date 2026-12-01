@@ -1,6 +1,8 @@
 package main
 
 import (
+	"bytes"
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
@@ -91,6 +93,46 @@ func TestNotesSetRefusesWorker(t *testing.T) {
 	out, errs, code := h.run("notes", "set", "--crew", "c1", file)
 	if code != 1 || out != "" || !strings.Contains(errs, "workers never write dispatcher notes") {
 		t.Errorf("set under CREW_WORKER_ID: code %d stdout %q stderr %q", code, out, errs)
+	}
+}
+
+// TestNotesOutsideRepo pins that `crew notes` is repo-optional: the super
+// agent runs from a folder no git repo owns, so the crew resolves from the
+// state root alone.
+func TestNotesOutsideRepo(t *testing.T) {
+	state := t.TempDir()
+	t.Setenv("XDG_STATE_HOME", state)
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("CREW_ID", "c1")
+	for _, k := range []string{"CREW_WORKER_ID", "CREW_ROLE_ID", "CREW_OVERSEER", "TMUX_PANE"} {
+		t.Setenv(k, "")
+		if err := os.Unsetenv(k); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := bus.CreateMeta(bus.StateRoot(os.Getenv), bus.Meta{ID: "c1", Created: 1700000000000, HomeHost: "h", CreatedBy: "register"}); err != nil {
+		t.Fatal(err)
+	}
+
+	outside, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GIT_CEILING_DIRECTORIES", filepath.Dir(outside))
+	e := env{getwd: func() (string, error) { return outside, nil }}
+
+	file := filepath.Join(t.TempDir(), "note")
+	if err := os.WriteFile(file, []byte("standing note\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var stdout, stderr bytes.Buffer
+	if code := run(context.Background(), []string{"notes", "set", file}, &stdout, &stderr, e); code != 0 || stdout.String() != "" || stderr.String() != "" {
+		t.Fatalf("notes set outside a repo: code %d stdout %q stderr %q", code, stdout.String(), stderr.String())
+	}
+	stdout.Reset()
+	stderr.Reset()
+	if code := run(context.Background(), []string{"notes", "show"}, &stdout, &stderr, e); code != 0 || stderr.String() != "" || stdout.String() != "standing note\n" {
+		t.Fatalf("notes show outside a repo: code %d stdout %q stderr %q", code, stdout.String(), stderr.String())
 	}
 }
 
