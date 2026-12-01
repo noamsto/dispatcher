@@ -731,7 +731,8 @@ SUP_CREW_DENY=('crew sup respond w r1 deny --reason x' 'crew sup resume w' 'crew
   'crew sup -- respond w r1 allow_once --digest d' 'crew sup --crew c1 respond w r1 deny --reason x'
   'crew sup -- resume w')
 SUP_JOB_CMDS=("display -p '#(id)'" "display-message -p '#{pane_id} #(date)'" "set status-right '#(uptime)'"
-  "list-panes -F \"#(echo hi)\"" 'send-keys -t %1 "echo hi" Enter' 'send -t %1 C-c' 'send-keys -l x')
+  "list-panes -F \"#(echo hi)\"" 'send-keys -t %1 "echo hi" Enter' 'send -t %1 C-c' 'send-keys -l x'
+  'paste-buffer -t %1' 'pasteb -t %1')
 
 @test "CREW_SUP=1: denies pane-creating tmux calls with no -L/-S" {
   export CREW_SUP=1
@@ -824,7 +825,8 @@ SUP_JOB_CMDS=("display -p '#(id)'" "display-message -p '#{pane_id} #(date)'" "se
 @test "CREW_SUP=1: plain formats and other send verbs pass" {
   export CREW_SUP=1
   local cmd
-  for cmd in "tmux display -p '#{pane_id}'" "tmux list-panes -F '#S:#I'" 'tmux send-prefix' "echo '#(x)'"; do
+  # send-k and paste-b are the documented uncaught abbreviations.
+  for cmd in "tmux display -p '#{pane_id}'" "tmux list-panes -F '#S:#I'" 'tmux send-prefix' "echo '#(x)'" 'tmux send-k -t %1 x' 'tmux paste-b -t %1' "tmux set-buffer 'x'"; do
     run run_guard <<<"$(pi_bash "$cmd")"
     echo "CREW_SUP=1: $cmd"
     assert_allow
