@@ -360,6 +360,106 @@ monitor_for() {
   [ ! -s "$STUB_LOG" ]
 }
 
+# --- prompt-submit: context-size handoff reminder ---
+
+# submit <session_id> <transcript_path> — a claude prompt-submit with the hook envelope on stdin.
+submit() {
+  jq -nc --arg s "$1" --arg t "$2" '{session_id: $s, transcript_path: $t}' |
+    STATE=alive bash "$HOOK" prompt-submit
+}
+
+TRANSCRIPT_FIXTURE="$BATS_TEST_DIRNAME/fixtures/claude-transcript.jsonl"
+
+@test "prompt-submit handoff: below the threshold prints nothing" {
+  DISPATCHER_HANDOFF_WARN_TOKENS=400001 run submit s1 "$TRANSCRIPT_FIXTURE"
+  [ "$status" -eq 0 ] && [ -z "$output" ]
+}
+
+@test "prompt-submit handoff: the first crossing warns once per session" {
+  export DISPATCHER_HANDOFF_WARN_TOKENS=400000
+  run submit s1 "$TRANSCRIPT_FIXTURE"
+  [ "$status" -eq 0 ]
+  [[ $output == *"dispatcher --fresh --note"* ]]
+  [[ $output == *"c1"* ]]
+  run submit s1 "$TRANSCRIPT_FIXTURE"
+  [ "$status" -eq 0 ] && [ -z "$output" ]
+}
+
+@test "prompt-submit handoff: a fresh session warns again" {
+  export DISPATCHER_HANDOFF_WARN_TOKENS=400000
+  run submit s1 "$TRANSCRIPT_FIXTURE"
+  [[ $output == *"dispatcher --fresh --note"* ]]
+  run submit s2 "$TRANSCRIPT_FIXTURE"
+  [[ $output == *"dispatcher --fresh --note"* ]]
+}
+
+@test "prompt-submit handoff: dropping below the threshold re-arms the warning" {
+  export DISPATCHER_HANDOFF_WARN_TOKENS=400000
+  local small=$BATS_TEST_TMPDIR/small.jsonl
+  head -n 3 "$TRANSCRIPT_FIXTURE" >"$small"
+  run submit s1 "$TRANSCRIPT_FIXTURE"
+  [[ $output == *"dispatcher --fresh --note"* ]]
+  run submit s1 "$small"
+  [ -z "$output" ]
+  run submit s1 "$TRANSCRIPT_FIXTURE"
+  [[ $output == *"dispatcher --fresh --note"* ]]
+}
+
+@test "prompt-submit handoff: sidechain and synthetic lines are not measured" {
+  export DISPATCHER_HANDOFF_WARN_TOKENS=400001
+  run submit s1 "$TRANSCRIPT_FIXTURE"
+  [ -z "$output" ]
+  DISPATCHER_HANDOFF_WARN_TOKENS=400000 run submit s1 "$TRANSCRIPT_FIXTURE"
+  [[ $output == *"dispatcher --fresh --note"* ]]
+  local side=$BATS_TEST_TMPDIR/side.jsonl
+  { cat "$TRANSCRIPT_FIXTURE"; sed -n 2p "$TRANSCRIPT_FIXTURE"; } >"$side"
+  DISPATCHER_HANDOFF_WARN_TOKENS=400001 run submit s1 "$side"
+  [ "$status" -eq 0 ] && [ -z "$output" ]
+}
+
+@test "prompt-submit handoff: stdin is read without timeout(1) or gtimeout" {
+  local bin="$BATS_TEST_TMPDIR/notimeout" t p
+  mkdir -p "$bin"
+  for t in bash env git jq tr sed head cut date stat grep sleep kill dirname cat setsid nohup ps wc tail seq; do
+    p=$(command -v "$t") && [[ $p == /* ]] && ln -sf "$p" "$bin/$t"
+  done
+  ln -sf "$STUB_DIR"/* "$bin/"
+  ! PATH=$bin command -v timeout
+  ! PATH=$bin command -v gtimeout
+  jq -nc --arg t "$TRANSCRIPT_FIXTURE" '{session_id: "s1", transcript_path: $t}' >"$BATS_TEST_TMPDIR/in.json"
+  PATH=$bin STATE=alive run "$(command -v bash)" "$HOOK" prompt-submit <"$BATS_TEST_TMPDIR/in.json"
+  [ "$status" -eq 0 ]
+  [[ $output == *"dispatcher --fresh --note"* ]]
+}
+
+@test "prompt-submit handoff: the default threshold is 350000" {
+  run submit s1 "$TRANSCRIPT_FIXTURE"
+  [[ $output == *"dispatcher --fresh --note"* ]]
+  rm -f "$CREW_DIR/dispatcher-hook/handoff-warned"
+  DISPATCHER_HANDOFF_WARN_TOKENS=junk run submit s1 "$TRANSCRIPT_FIXTURE"
+  [[ $output == *"dispatcher --fresh --note"* ]]
+}
+
+@test "prompt-submit handoff: a missing or garbage transcript prints nothing" {
+  export DISPATCHER_HANDOFF_WARN_TOKENS=1
+  run submit s1 "$BATS_TEST_TMPDIR/absent.jsonl"
+  [ "$status" -eq 0 ] && [ -z "$output" ]
+  printf 'not json\n{"type":\n' >"$BATS_TEST_TMPDIR/garbage.jsonl"
+  run submit s1 "$BATS_TEST_TMPDIR/garbage.jsonl"
+  [ "$status" -eq 0 ] && [ -z "$output" ]
+  run bash -c 'echo "not json" | STATE=alive bash "$1" prompt-submit' _ "$HOOK"
+  [ "$status" -eq 0 ] && [ -z "$output" ]
+}
+
+@test "prompt-submit handoff: workers and plain sessions are not warned" {
+  export DISPATCHER_HANDOFF_WARN_TOKENS=1
+  CREW_WORKER_ID='worker:x#s1-1' run submit s1 "$TRANSCRIPT_FIXTURE"
+  [ -z "$output" ]
+  unset DISPATCHER_LAUNCHER_PID
+  run submit s1 "$TRANSCRIPT_FIXTURE"
+  [ -z "$output" ]
+}
+
 # --- pre-compact ---
 
 @test "pre-compact: a dispatcher is reminded to hand off; others get nothing" {

@@ -1344,9 +1344,15 @@ if [ "$registers" = 1 ]; then
     export DISPATCHER_LAUNCHER_PID=$$
     export DISPATCHER_HANDOFF_DIR="$handoff_dir"
     export DISPATCHER_HANDOFF_CREW="$CREW_ID"
+    if [ "$agent" = claude ]; then
+      DISPATCHER_HANDOFF_WARN_TOKENS=$(jq -r '.handoffWarnTokens' <<<"$settings")
+      export DISPATCHER_HANDOFF_WARN_TOKENS
+    else
+      unset DISPATCHER_HANDOFF_WARN_TOKENS
+    fi
   else
     handoff_dir=""
-    unset DISPATCHER_LAUNCHER_PID DISPATCHER_HANDOFF_DIR DISPATCHER_HANDOFF_CREW
+    unset DISPATCHER_LAUNCHER_PID DISPATCHER_HANDOFF_DIR DISPATCHER_HANDOFF_CREW DISPATCHER_HANDOFF_WARN_TOKENS
   fi
 
   # --new confirmation: minting next to crews the caller chose not to adopt is
@@ -1372,7 +1378,7 @@ if [ "$registers" = 1 ]; then
     } || true
   fi
 else
-  unset DISPATCHER_LAUNCHER_PID DISPATCHER_HANDOFF_DIR DISPATCHER_HANDOFF_CREW
+  unset DISPATCHER_LAUNCHER_PID DISPATCHER_HANDOFF_DIR DISPATCHER_HANDOFF_CREW DISPATCHER_HANDOFF_WARN_TOKENS
 fi
 
 # #936: @launcherRuntimePath@, substituted by flake.nix's launcherPath, is this

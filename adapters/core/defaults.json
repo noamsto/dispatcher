@@ -436,6 +436,7 @@
   },
   "dispatcherChrome": false,
   "freshSeams": false,
+  "handoffWarnTokens": 350000,
   "crewLayout": 2,
   "dashTailscale": false,
   "dashAutoOpen": true,

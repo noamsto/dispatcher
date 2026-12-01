@@ -37,7 +37,7 @@ STUB
   # (_store_launcher) have no sibling file and an unsubstituted placeholder.
   export CLAUDE_WORKER_SETTINGS_LIB="$BATS_TEST_DIRNAME/../adapters/core/claude-worker-settings.sh"
   unset TMUX CREW_ID DISPATCH_DISPATCHER_MCP ENABLE_CLAUDEAI_MCP_SERVERS CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION
-  unset DISPATCHER_LAUNCHER_PID DISPATCHER_HANDOFF_DIR DISPATCHER_HANDOFF_CREW DISPATCH_DASH_PLACEMENT
+  unset DISPATCHER_LAUNCHER_PID DISPATCHER_HANDOFF_DIR DISPATCHER_HANDOFF_CREW DISPATCHER_HANDOFF_WARN_TOKENS DISPATCH_DASH_PLACEMENT
   # A user settings file keeps the first-launch hint quiet; its tests remove it.
   mkdir -p "$XDG_CONFIG_HOME/dispatcher"
   echo '{}' >"$XDG_CONFIG_HOME/dispatcher/settings.json"
@@ -1948,6 +1948,29 @@ EOF
   rm -f "$STUB_DIR/registered.pid"
   CREW_ID=c1 run_launcher
   grep -qx "claude LPID=$(cat "$STUB_DIR/registered.pid") HDIR=$HANDOFF HCREW=c1" "$STUB_LOG"
+}
+
+@test "2009: only a claude dispatcher gets the handoff warn threshold, from the setting, over an inherited value" {
+  _handoff_setup
+  local bin
+  for bin in claude pi codex; do
+    cat >"$STUB_DIR/$bin" <<EOF
+#!/usr/bin/env bash
+printf '$bin WARN=%s\n' "\${DISPATCHER_HANDOFF_WARN_TOKENS-UNSET}" >>"\$STUB_LOG"
+EOF
+    chmod +x "$STUB_DIR/$bin"
+  done
+  export DISPATCHER_HANDOFF_WARN_TOKENS=1
+  CREW_ID=c1 run_launcher
+  CREW_ID=c1 run_launcher --agent pi
+  CREW_ID=c1 run_launcher --agent codex
+  grep -qx 'claude WARN=350000' "$STUB_LOG"
+  grep -qx 'pi WARN=UNSET' "$STUB_LOG"
+  grep -qx 'codex WARN=UNSET' "$STUB_LOG"
+  printf '{"handoffWarnTokens":420000}\n' >"$XDG_CONFIG_HOME/dispatcher/settings.json"
+  : >"$STUB_LOG"
+  CREW_ID=c1 run_launcher
+  grep -qx 'claude WARN=420000' "$STUB_LOG"
 }
 
 @test "701: the section the handoff prompt cites exists in the protocol and both renders" {

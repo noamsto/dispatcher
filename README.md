@@ -474,7 +474,7 @@ it as the dev/test override it always was.
 are honoured only from the locked layer or the environment — a copy in the
 base or user layer is dropped with a warning. `workerDeniedMcpServers` lists the MCP servers denied to claude workers and
 `dispatcherChrome` (default off) launches the claude dispatcher with `--chrome`;
-both, and `dispatcherMcp` (below), are honoured from any layer (see "Lean claude workers"). `fleetBudget` (default 8, 0
+both, and `dispatcherMcp` (below), are honoured from any layer (see "Lean claude workers"). `handoffWarnTokens` (default 350000) is the context size at which the claude dispatcher's prompt hook reminds it to hand off with `dispatcher --fresh --note`, once per crossing; the default `autoCompact` (300000) sits below it, so raise `autoCompact` for the reminder to fire. `fleetBudget` (default 8, 0
 disables) is the machine-wide fan-out cap: `dispatch` refuses a new lead when
 the live leads on the host (trivial=1, standard=2, deep=3, from every
 dispatcher) plus its own would exceed it, or when the 1-minute load average is
