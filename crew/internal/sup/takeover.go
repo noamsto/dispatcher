@@ -140,7 +140,7 @@ handback() {
 		if [ -z "$locked" ]; then
 			echo "could not take session.lock; worker stays paused"
 		else
-			echo "could not confirm the TUI exited; worker stays paused — check, then crew sup resume $worker"
+			echo "could not confirm the TUI exited (it may outlive this window); worker stays paused — make sure no engine still runs on its session, then crew sup resume $worker"
 		fi
 		if "$crew" sup pause --crew "$crewid" --after-takeover "$token" ${unconfirmed:+--unconfirmed} "$worker"; then
 			[ -n "$unconfirmed" ] || echo "resume it with: crew sup resume $worker"
@@ -264,7 +264,11 @@ func RunTakeover(ctx context.Context, req TakeoverRequest, stdout, stderr io.Wri
 	if !rep.OK {
 		say(stderr, "crew: sup takeover: %s\n", rep.Error)
 		if after, err := Call(ctx, sock, Request{Verb: "status"}); err == nil && after.OK && after.State == statePaused {
-			say(stderr, "crew: sup takeover: run `crew sup resume %s`\n", req.Worker)
+			if after.Unconfirmed {
+				say(stderr, "crew: sup takeover: %s\n", unconfirmedCaveat(label, after.SessionID, req.Worker))
+			} else {
+				say(stderr, "crew: sup takeover: run `crew sup resume %s`\n", req.Worker)
+			}
 		}
 		return exitRefused
 	}
@@ -346,13 +350,20 @@ func RunTakeover(ctx context.Context, req TakeoverRequest, stdout, stderr io.Wri
 		return exitOK
 	case statePaused:
 		if after.Unconfirmed {
-			return fail("worker left paused: the TUI's exit was not confirmed; make sure window %s is closed, then run `crew sup resume %s`", label, req.Worker)
+			return fail("%s", unconfirmedCaveat(label, after.SessionID, req.Worker))
 		}
 		return fail("worker left paused; run `crew sup resume %s`", req.Worker)
 	case stateTakeover:
 		return fail("take-over still open; run `crew sup resume %s --after-takeover %s`", req.Worker, token)
 	}
 	return fail("worker left %s", after.State)
+}
+
+// unconfirmedCaveat is why a worker stays paused after a take-over whose TUI
+// exit was not confirmed. The TUI holds no lock and can outlive its window,
+// so the check is for an engine on the session, not for the window.
+func unconfirmedCaveat(label, sid, worker string) string {
+	return fmt.Sprintf("worker left paused: the TUI's exit was not confirmed and it may have outlived window %s; make sure no engine process still runs on session %s, then run `crew sup resume %s`", label, sid, worker)
 }
 
 // handBack resumes the paused worker after a failed open and, when that fails

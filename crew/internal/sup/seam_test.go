@@ -10,9 +10,11 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/noamsto/dispatcher/crew/internal/sup/event"
 	"github.com/noamsto/dispatcher/crew/internal/sup/lock"
 )
 
@@ -598,5 +600,97 @@ func TestSeamPauseDropsMarker(t *testing.T) {
 	}
 	if h.launches() != 2 || len(h.rows(t, "relaunch")) != 0 {
 		t.Errorf("relaunched after resume: %d launches", h.launches())
+	}
+}
+
+func TestSeamLaunchFailureLeavesRecordsUntouched(t *testing.T) {
+	var n atomic.Int32
+	h := newHarness(t, func(c *Config) {
+		armSeams(t, c)
+		base := c.Factory
+		c.Factory = func(o event.Options) (event.Engine, error) {
+			if n.Add(1) == 2 {
+				return nil, errors.New("factory boom")
+			}
+			return base(o)
+		}
+	})
+	h.start(t)
+	first := h.opt(0).SessionID
+	writeMarker(t, h.cfg.Seams, freshMarker("execute"))
+	if err := h.fake(0).Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.wait(t); err != nil {
+		t.Fatalf("Serve = %v", err)
+	}
+	if s := h.session(t); s.SessionID != first || s.LaunchSessionID != first {
+		t.Errorf("session.json = %+v, want launch 0's id %s", s, first)
+	}
+	rec := filepath.Join(h.cfg.Seams.CrewDir, "leads", "feat", "x")
+	if _, err := os.Stat(rec); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("lead record written for a session never created: %v", err)
+	}
+	if got := h.poster.relaunches(); len(got) != 0 {
+		t.Errorf("relaunch posted: %v", got)
+	}
+	if rows := h.rows(t, "relaunch"); len(rows) != 0 {
+		t.Errorf("relaunch rows %v", rows)
+	}
+	if stop := h.rows(t, "stop"); len(stop) != 1 {
+		t.Errorf("stop rows %v", stop)
+	}
+}
+
+func TestSeamResumeKeepsHandoffNote(t *testing.T) {
+	h := newHarness(t, func(c *Config) {
+		armSeams(t, c)
+		c.ResumeGrace = time.Nanosecond
+	})
+	h.start(t)
+	s := h.cfg.Seams
+	if err := os.WriteFile(s.Note, []byte("handoff"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	noteBefore, err := os.Stat(s.Note)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sinceBefore, err := os.Stat(s.since(os.Getpid()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.ok(t, Request{Verb: "pause"})
+	h.ok(t, Request{Verb: "resume"})
+	noteAfter, err := os.Stat(s.Note)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sinceAfter, err := os.Stat(s.since(os.Getpid()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !noteAfter.ModTime().Equal(noteBefore.ModTime()) {
+		t.Errorf("resume back-dated the note: %v -> %v", noteBefore.ModTime(), noteAfter.ModTime())
+	}
+	if !sinceAfter.ModTime().Equal(sinceBefore.ModTime()) {
+		t.Errorf("resume re-stamped since: %v -> %v", sinceBefore.ModTime(), sinceAfter.ModTime())
+	}
+}
+
+func TestSeamLaunchBackdatesNote(t *testing.T) {
+	h := newHarness(t, func(c *Config) { armSeams(t, c) })
+	h.start(t)
+	s := h.cfg.Seams
+	if err := os.WriteFile(s.Note, []byte("handoff"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h.seamTo(t, 0, "execute")
+	fi, err := os.Stat(s.Note)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !fi.ModTime().Equal(seamEpoch) {
+		t.Errorf("seam launch left note mtime %v, want %v", fi.ModTime(), seamEpoch)
 	}
 }

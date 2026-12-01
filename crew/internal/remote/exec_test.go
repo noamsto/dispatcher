@@ -1191,6 +1191,7 @@ func TestAllowedArgvRepoScope(t *testing.T) {
 		{[]string{"crew", "sup", "stop", "worker:x"}, false},
 		{[]string{"crew", "sup", "run", "worker:x"}, false},
 		{[]string{"crew", "sup", "interrupt", "worker:x"}, false},
+		{[]string{"crew", "sup", "session", "worker:x"}, false},
 	}
 	for _, c := range cases {
 		if got := allowedArgv(c.argv); got != c.want {

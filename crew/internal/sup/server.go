@@ -493,8 +493,12 @@ func (s *server) launch(sid string, resume bool, by launchCause) (*Run, error) {
 		// A marker left at launch lost the race to a planned stop; the new
 		// child never wrote it.
 		s.dropMarker()
-		if err := seams.prepare(s.self); err != nil {
-			return nil, fmt.Errorf("seam stamp: %w", err)
+		// A resume continues the session the note belongs to; re-stamping would
+		// back-date a note the lead already wrote.
+		if by == causeStart || by == causeSeam {
+			if err := seams.prepare(s.self); err != nil {
+				return nil, fmt.Errorf("seam stamp: %w", err)
+			}
 		}
 		o.Env = append(slices.Clone(o.Env), seams.env(s.self, done)...)
 	}
@@ -661,14 +665,6 @@ func (s *server) freshSeam(run *Run) {
 		text = s.cfg.Seams.ReviewText
 	}
 	sid := newSessionUUID()
-	if err := s.persistSeam(sid); err != nil {
-		s.row("error", map[string]any{"text": "session.json: " + err.Error()})
-	}
-	if err := writeLeadRecord(s.cfg.Seams.CrewDir, workerBranch(s.cfg.Worker), s.cfg.Engine, sid); err != nil {
-		s.row("error", map[string]any{"text": "lead record: " + err.Error()})
-	}
-	s.post("relaunch", func(ctx context.Context, p Poster) error { return p.Relaunch(ctx, stage, sid) })
-	s.row("relaunch", map[string]any{"stage": stage, "session": sid})
 	s.mu.Lock()
 	s.seamsDone = append(s.seamsDone, stage)
 	s.mu.Unlock()
@@ -678,6 +674,14 @@ func (s *server) freshSeam(run *Run) {
 		s.requestStop(exited)
 		return
 	}
+	if err := s.persistSeam(sid); err != nil {
+		s.row("error", map[string]any{"text": "session.json: " + err.Error()})
+	}
+	if err := writeLeadRecord(s.cfg.Seams.CrewDir, workerBranch(s.cfg.Worker), s.cfg.Engine, sid); err != nil {
+		s.row("error", map[string]any{"text": "lead record: " + err.Error()})
+	}
+	s.post("relaunch", func(ctx context.Context, p Poster) error { return p.Relaunch(ctx, stage, sid) })
+	s.row("relaunch", map[string]any{"stage": stage, "session": sid})
 	if err := next.Send(text); err != nil {
 		s.row("error", map[string]any{"text": "relaunch prompt: " + err.Error()})
 		s.requestStop(stopCause{reason: "relaunch prompt: " + err.Error()})

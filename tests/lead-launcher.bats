@@ -541,13 +541,14 @@ EOF
 }
 
 # _crew_launcher <verb...> — run the engine stub under a process shaped like a
-# production supervisor: comm crew-go, args `<dir>/crew <verb...> --x` (the nix
-# wrapper's `exec -a "$0" …/crew-go`). Its script, named for the verb, exports
-# the lead variables and runs the engine as its direct child.
+# production supervisor: comm $CREW_BIN (default crew-go), args
+# `<dir>/crew <verb...> --x` (the nix wrapper's `exec -a "$0" …/crew-go`). Its
+# script, named for the first verb, exports the lead variables and runs the
+# engine as its direct child.
 _crew_launcher() {
-  local dir="$STUB_DIR/crewdir"
+  local dir="$STUB_DIR/crewdir" bin="${CREW_BIN:-crew-go}"
   mkdir -p "$dir"
-  cp "$(command -v bash)" "$dir/crew-go"
+  cp "$(command -v bash)" "$dir/$bin"
   cat >"$dir/$1" <<SCRIPT
 ps -o comm= -p \$\$ >"$STUB_DIR/sup.comm"
 ps -o args= -p \$\$ >"$STUB_DIR/sup.args"
@@ -556,7 +557,7 @@ export CREW_LEAD_RESTART="$CREW_DIR/launch/x.restart" CREW_LEAD_NOTE="$NOTE" CRE
 touch "\$CREW_LEAD_SINCE"
 "$STUB_DIR/claude"
 SCRIPT
-  (cd "$dir" && exec -a "$dir/crew" "$dir/crew-go" "$@" --x)
+  (cd "$dir" && exec -a "$dir/crew" "$dir/$bin" "$@" --x)
 }
 
 @test "lead-launcher: inner --fresh accepts a crew sup run launcher" {
@@ -568,12 +569,21 @@ SCRIPT
   [[ "$(cat "$CREW_DIR/launch/x.restart")" == *" execute" ]]
 }
 
+@test "lead-launcher: inner --fresh accepts a launcher whose comm is crew" {
+  _engine_stub claude
+  _body 1 "$(_seam_body execute)"
+  CREW_BIN=crew run _crew_launcher sup run
+  [ "$(cat "$STUB_DIR/sup.comm")" = crew ]
+  [[ "$(cat "$STUB_DIR/sup.args")" == "$STUB_DIR/crewdir/crew sup run"* ]]
+  [[ "$(cat "$CREW_DIR/launch/x.restart")" == *" execute" ]]
+}
+
 @test "lead-launcher: inner --fresh refuses a crew launcher running another verb" {
   _engine_stub claude
   _body 1 "$(_inner_body '"$CREW_LEAD_LAUNCHER" --fresh execute')"
-  run _crew_launcher status
+  run _crew_launcher sup takeover
   [ "$(cat "$STUB_DIR/sup.comm")" = crew-go ]
-  [[ "$(cat "$STUB_DIR/sup.args")" == "$STUB_DIR/crewdir/crew status"* ]]
+  [[ "$(cat "$STUB_DIR/sup.args")" == "$STUB_DIR/crewdir/crew sup takeover"* ]]
   [ "$(cat "$STUB_DIR/inner.rc")" = 1 ]
   [[ "$(cat "$STUB_DIR/inner.err")" == *"is an ancestor but not a lead-launcher"* ]]
   _no_markers

@@ -657,7 +657,6 @@ EOF
   [ -n "$worker_id" ]
   row="$(local_dispatch_rows)"
   jq -e '.lane == "headless" and .host == "mini"' <<<"$row"
-  branch="$(jq -r .branch <<<"$row")"
 
   # `working` rows never reach the stream, so wait on the remote bus for the
   # supervisor's start status.

@@ -71,7 +71,7 @@ func newTakeoverFx(t *testing.T) *takeoverFx {
 			if fx.afterWait != "" && readFileOr(t, fx.waited) != "" {
 				fx.state = fx.afterWait
 			}
-			return Reply{OK: true, State: fx.state, Engine: "claude", Work: fx.work, Unconfirmed: fx.afterUnconfirmed && fx.state == "paused", Tmux: fx.statusTmux, Pane: fx.statusPane}
+			return Reply{OK: true, State: fx.state, Engine: "claude", Work: fx.work, Unconfirmed: fx.afterUnconfirmed && fx.state == "paused", SessionID: takeoverSID, Tmux: fx.statusTmux, Pane: fx.statusPane}
 		case "pause":
 			if fx.pauseFail != "" {
 				fx.state = "paused"
@@ -411,10 +411,30 @@ func TestTakeoverUnconfirmedPausedRefuses(t *testing.T) {
 	fx := newTakeoverFx(t)
 	fx.afterWait, fx.afterUnconfirmed = "paused", true
 	code, _, stderr := fx.run(fx.opts(t, "", ""), false)
-	if code != 1 || !strings.Contains(stderr, "not confirmed") || !strings.Contains(stderr, "window sess:takeover-x ") {
+	if code != 1 || !strings.Contains(stderr, "not confirmed") || !strings.Contains(stderr, "window sess:takeover-x;") {
 		t.Fatalf("code %d stderr %q", code, stderr)
 	}
+	for _, want := range []string{"may have outlived", "no engine process still runs on session " + takeoverSID} {
+		if !strings.Contains(stderr, want) {
+			t.Fatalf("stderr lacks %q: %q", want, stderr)
+		}
+	}
+	if strings.Contains(stderr, "is closed") {
+		t.Fatalf("stderr asks for a window check: %q", stderr)
+	}
 	if strings.Contains(stderr, "worker left paused; run `crew sup resume") {
+		t.Fatalf("stderr advises a bare resume: %q", stderr)
+	}
+}
+
+func TestTakeoverRefusedUnconfirmedPauseKeepsCaveat(t *testing.T) {
+	fx := newTakeoverFx(t)
+	fx.pauseFail, fx.afterUnconfirmed = "pause: still taken over", true
+	code, _, stderr := fx.run(fx.opts(t, "", ""), true)
+	if code != 1 || !strings.Contains(stderr, "may have outlived") || !strings.Contains(stderr, "no engine process still runs on session "+takeoverSID) {
+		t.Fatalf("code %d stderr %q", code, stderr)
+	}
+	if strings.Contains(stderr, "run `crew sup resume "+clientWorker+"`\n") && !strings.Contains(stderr, "make sure") {
 		t.Fatalf("stderr advises a bare resume: %q", stderr)
 	}
 }
