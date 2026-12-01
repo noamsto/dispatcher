@@ -984,8 +984,9 @@ out-of-tree pty or keys typed into a human's shell. It can still:
   passphrase failing against it (`approver key mismatch`).
 - **Take over itself and type into the TUI.** `pause` with `takeover` is open to any same-uid peer, the child included, and the
   take-over window runs at pane-lane trust (3.9), so keys a worker sends into that window (`tmux send-keys`) can run the
-  request without the passphrase. The trace is the `takeover:` hold row; a take-over the child opened is flagged
-  `descendant: true` on the journal's `pause` row.
+  request without the passphrase. The trace is the `takeover:` hold row; a take-over sent from inside the child's
+  tree is flagged `descendant: true` on the journal's `pause` row; one sent from an out-of-tree process is
+  indistinguishable from the human's, apart from the `peer_comm`, `peer_args` and `peer_tty` fields on that row.
 - **Version skew.** Supervisors started from a binary before this change keep the old gate until restarted. After upgrading,
   stop and `dispatch resume` every running headless worker. An old supervisor's `status` carries no `approver` field, which the
   new CLI prints as `approver: none`, the same as a supervisor that pinned no key; only the missing `approver` row in its
