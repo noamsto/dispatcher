@@ -29,10 +29,24 @@ type postedRow struct {
 type fakePoster struct {
 	mu   sync.Mutex
 	log  []postedRow
+	msgs []string
 	fail int // the next fail Status calls fail
 }
 
 func (*fakePoster) Exited(context.Context) error { return nil }
+
+func (p *fakePoster) Msg(_ context.Context, text string) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.msgs = append(p.msgs, text)
+	return nil
+}
+
+func (p *fakePoster) sentMsgs() []string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return append([]string(nil), p.msgs...)
+}
 
 func (p *fakePoster) Status(_ context.Context, state, detail string, restamp bool) error {
 	p.mu.Lock()
@@ -638,5 +652,107 @@ func TestBusPosterStatusRow(t *testing.T) {
 	}
 	if st, src := p.NewestOwn(t.Context()); st != "blocked" || src != "" {
 		t.Fatalf("newest after the worker's own row = %q %q", st, src)
+	}
+}
+
+func TestBusPosterMsgRow(t *testing.T) {
+	log := filepath.Join(t.TempDir(), "events.jsonl")
+	p := busPoster{log: log, crew: "c1", worker: clientWorker}
+	if err := p.Msg(t.Context(), "takeover: still open"); err != nil {
+		t.Fatal(err)
+	}
+	rows := readLogRows(t, log)
+	if len(rows) != 1 {
+		t.Fatalf("rows %v", rows)
+	}
+	r := rows[0]
+	if r["crew_id"] != "c1" || r["from"] != clientWorker || r["to"] != "dispatcher:c1" || r["kind"] != "msg" ||
+		r["body"] != "takeover: still open" || r["ts"] == nil || len(r) != 6 {
+		t.Fatalf("row %v", r)
+	}
+}
+
+func TestHoldRestampAndMsg(t *testing.T) {
+	x := newNotifyFixture(t)
+	ft := &fakeTicker{c: make(chan time.Time)}
+	x.n.ticker = ft.start
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		x.n.run(ctx)
+	}()
+	defer func() {
+		cancel()
+		<-done
+	}()
+	nposted := func(n int) func() bool { return func() bool { return len(x.p.posted()) == n } }
+	tick := func(n int) {
+		t.Helper()
+		ft.c <- x.now
+		eventually(t, fmt.Sprintf("row %d", n), nposted(n))
+	}
+
+	const base = "takeover: %7 since 2026-12-01T10:00Z"
+	x.n.setHold(ctx, base, "%7", true)
+	x.wantRows(t, postedRow{"blocked", base, supSource, false})
+	eventually(t, "ticker started", func() bool { r, _ := ft.state(); return r })
+	if !x.n.update(ctx) || len(x.p.posted()) != 1 {
+		t.Fatalf("update over a hold posted %+v", x.p.posted())
+	}
+	for k := 1; k <= restampCycles; k++ {
+		tick(1 + k)
+		r := x.p.posted()[k]
+		if want := fmt.Sprintf("%s (cycle %d of %d)", base, k, restampCycles); r != (postedRow{"blocked", want, supSource, true}) {
+			t.Fatalf("tick %d row %+v", k, r)
+		}
+		if msgs := x.p.sentMsgs(); k < restampCycles && len(msgs) != 0 {
+			t.Fatalf("msg before cycle %d: %v", restampCycles, msgs)
+		}
+	}
+	want := "takeover: worker:feat/x#s1 still open in %7 after ~2h; ask the human to close the TUI"
+	if msgs := x.p.sentMsgs(); len(msgs) != 1 || msgs[0] != want {
+		t.Fatalf("msgs %v", msgs)
+	}
+	tick(restampCycles + 2)
+	if r := x.p.posted()[restampCycles+1]; !strings.HasSuffix(r.detail, fmt.Sprintf(" (cycle %d of %d)", restampCycles, restampCycles)) {
+		t.Fatalf("restamp after cap %+v", r)
+	}
+	if msgs := x.p.sentMsgs(); len(msgs) != 1 {
+		t.Fatalf("msg sent again: %v", msgs)
+	}
+
+	x.n.clearHold(ctx)
+	n := restampCycles + 3
+	if r := x.p.posted()[n-1]; r != (postedRow{"working", "sup: resumed after takeover", supSource, false}) {
+		t.Fatalf("release row %+v", r)
+	}
+	eventually(t, "ticker stopped", func() bool { r, _ := ft.state(); return !r })
+
+	// Refused and resume-failed holds carry no window: they never send the msg.
+	x.n.setHold(ctx, "takeover: resume failed: boom", "", false)
+	eventually(t, "ticker restarted", func() bool { r, _ := ft.state(); return r })
+	for k := 1; k <= restampCycles+1; k++ {
+		tick(n + 1 + k)
+	}
+	if msgs := x.p.sentMsgs(); len(msgs) != 1 {
+		t.Fatalf("windowless hold sent a msg: %v", msgs)
+	}
+	x.n.clearHold(ctx)
+	if got := x.p.posted(); got[len(got)-1] != (postedRow{"working", "sup: resumed", supSource, false}) {
+		t.Fatalf("release row %+v", got[len(got)-1])
+	}
+	x.n.clearHold(ctx)
+	if got := len(x.p.posted()); got != n+restampCycles+3 {
+		t.Fatalf("clearHold without a hold posted: %d rows", got)
+	}
+}
+
+func TestHoldDetailClipped(t *testing.T) {
+	base := strings.Repeat("x", 2*detailMax)
+	for _, cycle := range []int{0, 3, restampCycles} {
+		if got := holdDetail(base, cycle); utf8.RuneCountInString(got) != detailMax {
+			t.Fatalf("cycle %d: %d runes", cycle, utf8.RuneCountInString(got))
+		}
 	}
 }

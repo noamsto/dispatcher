@@ -1,0 +1,25 @@
+direction: right
+
+pane: "supervisor pane\n(tty, unread)" {class: warn}
+human: {shape: person}
+dash: "dash T8\n(no take-over)" {class: warn}
+cli: "crew sup pause/resume\n(no --takeover flags)" {class: warn}
+
+sup: "crew sup (verbs.go)" {
+  pause: "pause(takeover)\ntoken, no bus row"
+  resume: "resume(after_takeover)"
+  watch: "watch(): early exit\n= teardown" {class: warn}
+  notify: "notifier\nescalations only" {class: warn}
+}
+
+builder: "dispatch-resume.sh L9\n(only inside a full resume)" {class: warn}
+remote: "remote-run allowlist\n(no crew sup)" {class: warn}
+lock: "session.lock" {shape: cylinder}
+
+human -> pane: "C-t ignored"
+human -> dash
+human -> cli
+cli -> sup.pause: "never sets takeover"
+sup.pause -> lock: release
+sup.resume -> lock: "flock -n"
+sup.resume -> sup.watch: "child dies at start"

@@ -123,6 +123,25 @@ func TestPlaceDescendantViaChain(t *testing.T) {
 	}
 }
 
+func TestPlaceSelfNotDescendant(t *testing.T) {
+	for name, tc := range map[string]struct {
+		pid  int
+		want bool
+	}{
+		"supervisor itself": {self, false},
+		"direct child":      {peerPID, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, s := live()
+			s.pid, s.pgid = tc.pid, tc.pid
+			got := Place(table(map[int]int{peerPID: self}), s, nil, self, childGrp, true)
+			if got.Err != nil || got.Descendant != tc.want {
+				t.Fatalf("Place = %+v, want descendant %v", got, tc.want)
+			}
+		})
+	}
+}
+
 // A double-forked descendant reparented to init is caught by its process group.
 func TestPlaceDescendantViaPGID(t *testing.T) {
 	_, s := live()

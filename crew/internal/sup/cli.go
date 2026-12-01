@@ -50,7 +50,7 @@ type RunRequest struct {
 }
 
 // Build holds the paths and hash the crew-go build pins.
-type Build struct{ GatePath, GateSHA256, SecretReadGuard, TmuxServerGuard, Bash string }
+type Build struct{ GatePath, GateSHA256, SecretReadGuard, TmuxServerGuard, Bash, Flock string }
 
 // RunOptions are the seams of RunRun; zero values select the real ones.
 type RunOptions struct {
@@ -63,6 +63,9 @@ type RunOptions struct {
 	Environ    func() []string
 	GrantRoots func(context.Context) ([]string, error)
 	Tmux       tmux.Client // stamps $TMUX_PANE
+
+	Input         io.Reader // pane key source; nil reads stdin when it is a terminal
+	OnTakeoverKey func()    // replaces the C-t take-over; a test seam
 }
 
 func say(w io.Writer, format string, a ...any) { _, _ = fmt.Fprintf(w, format, a...) }
@@ -179,6 +182,7 @@ func RunRun(ctx context.Context, req RunRequest, stdout, stderr io.Writer, o Run
 		Factory: factory, Peers: o.Peers, Proc: o.Proc, Gate: gate,
 		Pane: o.Getenv("TMUX_PANE"), Tmux: o.Tmux,
 	}
+	defer startPaneKeys(ctx, req, stderr, o)()
 	if err := cfg.Serve(ctx); err != nil {
 		say(stderr, "crew: sup run: %v\n", err)
 		return exitRefused
@@ -317,11 +321,11 @@ func (p busPoster) Exited(ctx context.Context) error {
 	type body struct {
 		State string `json:"state"`
 	}
-	return p.append(body{"exited"})
+	return p.append(bus.KindStatus, body{"exited"})
 }
 
 func (p busPoster) Status(_ context.Context, state, detail string, restamp bool) error {
-	return p.append(struct {
+	return p.append(bus.KindStatus, struct {
 		State   string `json:"state"`
 		Detail  string `json:"detail,omitempty"`
 		Source  string `json:"source"`
@@ -329,15 +333,19 @@ func (p busPoster) Status(_ context.Context, state, detail string, restamp bool)
 	}{state, detail, supSource, restamp})
 }
 
-func (p busPoster) append(body any) error {
+func (p busPoster) Msg(_ context.Context, text string) error {
+	return p.append(bus.KindMsg, text)
+}
+
+func (p busPoster) append(kind bus.Kind, body any) error {
 	row, err := json.Marshal(struct {
-		TS     int64  `json:"ts"`
-		CrewID string `json:"crew_id"`
-		From   string `json:"from"`
-		To     string `json:"to"`
-		Kind   string `json:"kind"`
-		Body   any    `json:"body"`
-	}{time.Now().UnixMilli(), p.crew, p.worker, "dispatcher:" + p.crew, "status", body})
+		TS     int64    `json:"ts"`
+		CrewID string   `json:"crew_id"`
+		From   string   `json:"from"`
+		To     string   `json:"to"`
+		Kind   bus.Kind `json:"kind"`
+		Body   any      `json:"body"`
+	}{time.Now().UnixMilli(), p.crew, p.worker, "dispatcher:" + p.crew, kind, body})
 	if err != nil {
 		return err
 	}
@@ -372,6 +380,9 @@ type VerbRequest struct {
 	Answers map[string]string
 	Drain   bool
 	Grace   time.Duration
+
+	Takeover      bool   // pause: hold the worker for a take-over
+	AfterTakeover string // resume, or pause after a failed take-over: the take-over token
 }
 
 // VerbOptions are the seams of RunVerb; zero values select the real ones.
@@ -410,7 +421,7 @@ func RunVerb(ctx context.Context, req VerbRequest, stdout, stderr io.Writer, o V
 	wire := Request{
 		Verb: req.Verb, Text: req.Text, Wait: req.Wait, Req: req.Req, Verdict: req.Verdict,
 		Digest: req.Digest, Reason: req.Reason, Answers: req.Answers, Drain: req.Drain,
-		GraceMS: int(req.Grace.Milliseconds()),
+		GraceMS: int(req.Grace.Milliseconds()), Takeover: req.Takeover, AfterTakeover: req.AfterTakeover,
 	}
 	var rep Reply
 	if req.Verb == "respond" && (req.Verdict == "allow_once" || req.Verdict == "allow_session") {
@@ -445,6 +456,10 @@ func verbUsage(req VerbRequest) string {
 		return "a request id is required"
 	case req.Verb == "respond" && !slices.Contains([]string{"allow_once", "allow_session", "deny", "answer"}, req.Verdict):
 		return "verdict must be allow_once, allow_session, deny or answer"
+	case req.Takeover && req.AfterTakeover != "":
+		return "--takeover and --after-takeover exclude each other"
+	case req.AfterTakeover != "" && !takeoverToken.MatchString(req.AfterTakeover):
+		return "--after-takeover must be a 16-digit lowercase hex token"
 	}
 	return ""
 }

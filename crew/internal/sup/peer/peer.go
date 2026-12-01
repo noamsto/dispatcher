@@ -22,8 +22,8 @@ const chainBound = 64
 var ErrUID = errors.New("uid")
 
 // Placement is one peer as Place saw it. Descendant: the chain contains the
-// supervisor's own pid, or the peer's process group is the child's. Err: any
-// condition that left the peer unplaceable.
+// supervisor's pid (the supervisor itself excepted), or the peer's process
+// group is the child's. Err: any condition that left the peer unplaceable.
 type Placement struct {
 	UID, PID   int
 	Start      string
@@ -86,7 +86,9 @@ func Place(t proc.Table, src Source, c *net.UnixConn, self, childPGID int, decis
 		p.Err = err
 		return p
 	}
-	p.Descendant = slices.Contains(chain, self)
+	// The supervisor calling itself (take-over hand-back in its own pane) heads
+	// its own chain; SO_PEERCRED keeps a child from claiming that pid.
+	p.Descendant = pid != self && slices.Contains(chain, self)
 	if childPGID > 0 {
 		pgid, err := src.PGID(pid)
 		if err != nil {

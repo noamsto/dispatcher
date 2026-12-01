@@ -1,0 +1,32 @@
+direction: right
+
+human: {shape: person}
+pane: "supervisor pane\nC-t reader (pane.go)" {class: good}
+dash: "dash T\ntake over" {class: good}
+cli: "crew sup takeover\n(takeover.go)" {class: good}
+
+sup: "crew sup (verbs.go)" {
+  pause: "pause(takeover, window)\nprobe session.lock" {class: accent}
+  resume: "resume(after_takeover)\nlaunch error / early exit\n→ paused" {class: accent}
+  notify: "notifier hold\nrestamp, 2h msg" {class: good}
+}
+
+builder: "dispatch resume\n--takeover-line\n(_l9_engine_line)" {class: good}
+window: "tmux window wrapper\nshell holds session.lock fd\nTUI runs with fd closed" {class: good}
+lock: "session.lock" {shape: cylinder}
+bus: "crew bus" {shape: queue}
+remote: "remote-run\ncrew sup status" {class: info}
+
+human -> pane: C-t
+human -> dash
+human -> cli
+pane -> cli: "same code path"
+dash -> cli: "--no-wait"
+cli -> sup.pause: "1 pause" {style.animated: true}
+cli -> builder: "2 line (session id)" {style.animated: true}
+cli -> window: "3 new-window" {style.animated: true}
+window -> lock: "holds"
+window -> sup.resume: "EXIT trap\n(lock not taken: pause)" {style.animated: true}
+sup.pause -> sup.notify: "takeover: <window>"
+sup.resume -> sup.notify: "working"
+sup.notify -> bus

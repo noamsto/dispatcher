@@ -121,6 +121,16 @@ func NudgeArgv(crew []string, crewID, name, branch string) []string {
 	return crewArgv(crew, "nudge", crewID, NudgeTarget(name, branch))
 }
 
+// TakeoverArgv takes a headless worker's session over; --no-wait makes crew
+// print the pane line and return instead of blocking on the handover.
+func TakeoverArgv(crew []string, crewID, branch string) []string {
+	argv := append(slices.Clone(crew), "sup", "takeover")
+	if crewID != "" {
+		argv = append(argv, "--crew", crewID)
+	}
+	return append(argv, "--no-wait", "worker:"+branch)
+}
+
 func ReplyArgv(crew []string, crewID, branch, text string) []string {
 	return crewArgv(crew, "reply", crewID, "worker:"+branch, text)
 }

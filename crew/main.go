@@ -1933,6 +1933,7 @@ func runFleetLoad(ctx context.Context, c fleetLoadCmd, stdout, stderr io.Writer)
 // overrides it.
 var (
 	bashBin         = "bash"
+	flockBin        = "flock"
 	budgetGateLib   string
 	publicLeakGuard string
 	localModelsLib  string
@@ -2147,8 +2148,13 @@ func runSup(ctx context.Context, parsed crewArgs, e env, stdout, stderr io.Write
 			Policy: r.Policy, Branch: r.Branch, RORoots: r.RORoot,
 		}, stdout, stderr, sup.RunOptions{Proc: e.proc, Getwd: e.getwd, Build: sup.Build{
 			GatePath: supGatePath, GateSHA256: supGateSHA256,
-			SecretReadGuard: secretReadGuard, TmuxServerGuard: tmuxServerGuard, Bash: bashBin,
+			SecretReadGuard: secretReadGuard, TmuxServerGuard: tmuxServerGuard, Bash: bashBin, Flock: flockBin,
 		}})
+	}
+	if verb == "takeover" {
+		t := c.Takeover
+		return sup.RunTakeover(ctx, sup.TakeoverRequest{Crew: t.Crew, Worker: t.Worker, NoWait: t.NoWait},
+			stdout, stderr, sup.TakeoverOptions{Getwd: e.getwd, Flock: flockBin})
 	}
 	req := sup.VerbRequest{Verb: verb}
 	switch verb {
@@ -2157,9 +2163,9 @@ func runSup(ctx context.Context, parsed crewArgs, e env, stdout, stderr io.Write
 	case "interrupt":
 		req.Crew, req.Worker = c.Interrupt.Crew, c.Interrupt.Worker
 	case "pause":
-		req.Crew, req.Worker = c.Pause.Crew, c.Pause.Worker
+		req.Crew, req.Worker, req.Takeover, req.AfterTakeover = c.Pause.Crew, c.Pause.Worker, c.Pause.Takeover, c.Pause.AfterTakeover
 	case "resume":
-		req.Crew, req.Worker = c.Resume.Crew, c.Resume.Worker
+		req.Crew, req.Worker, req.AfterTakeover = c.Resume.Crew, c.Resume.Worker, c.Resume.AfterTakeover
 	case "send":
 		s := c.Send
 		req.Crew, req.Worker, req.Text, req.Wait = s.Crew, s.Worker, s.Text, s.Wait != nil

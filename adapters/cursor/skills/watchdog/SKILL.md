@@ -129,6 +129,22 @@ description: Use when a watchdog detail prefix, a prompt dialog or a role-pane w
     `source:"watchdog"`): the supervisor and its engine are gone. Handle it as a dead
     worker: `dispatch resume <branch>` relaunches it on the pane lane (the headless
     lane does not resume headless yet).
+  - `blocked "takeover: <session>:takeover-<slug> since <time>"` (`source:"sup"`, re-stamped
+    ` (cycle K of 24)`): a human holds the session in its TUI. Leave it: no `crew reply`,
+    no `crew sup respond`; bus messages wait unread until hand-back. After 24 cycles
+    (~2 h) the supervisor sends you one msg: ask the human to close the TUI. Never run
+    `crew sup takeover` yourself (it opens a TUI with nobody in it and blocks): relay
+    `crew sup takeover <worker>` for the human to run in a tmux pane, and never the
+    engine's own resume command (e.g. a bare `claude --resume`; the session lock is
+    advisory). `working "sup: resumed after takeover"` (or `sup: resumed`): informational.
+    Failure rows leave the worker paused:
+    - `takeover: refused, session.lock held`, `takeover: TUI could not take session.lock`,
+      `takeover: pause failed: <error>` (each `; paused since <t>`): once any lock holder
+      has ended, run `crew sup resume <worker>`.
+    - `takeover: resume failed: <error>` (hand-back) and `paused: resume failed: <error>`
+      (a plain `crew sup resume`): run `crew sup resume <worker>` to retry, or `crew sup
+      stop <worker>` and re-dispatch. To inspect first, relay `crew sup takeover <worker>`
+      for the human.
   - **Peeking:** the pane shows only crew sup's stderr, not the engine's TUI, so a pane
     capture says nothing. Read `crew sup status <worker>` (state; `awaiting: true` while
     the lead sits in `crew await`) instead. The `prompt:` / `permission-check` paths never

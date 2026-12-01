@@ -26,9 +26,10 @@ const (
 	actPeek
 	actMerge
 	actRelaunch
+	actTakeover
 )
 
-var actionNames = [...]string{"jump", "open PR", "reply", "nudge", "peek", "merge", "relaunch"}
+var actionNames = [...]string{"jump", "open PR", "reply", "nudge", "peek", "merge", "relaunch", "take over"}
 
 func (a action) String() string { return actionNames[a] }
 
@@ -77,6 +78,15 @@ func disabledReason(a action, w data.Worker, inTmux, have bool) string {
 		if w.State != "blocked" && w.State != "answered" {
 			return "not blocked"
 		}
+	case actTakeover:
+		switch {
+		case w.Host != "":
+			return "remote worker (host " + cleanText(w.Host) + ")"
+		case !inTmux:
+			return "not inside tmux"
+		case w.Branch == "":
+			return "no branch"
+		}
 	case actNudge:
 		if vm.NudgeTarget(w.Name, w.Branch) == "" {
 			return "no name or branch"
@@ -117,6 +127,18 @@ func parseJumpPane(out string) (string, error) {
 		return "", errors.New("remote worker")
 	}
 	return pane, nil
+}
+
+// parsePaneLine extracts the pane id from the `pane: %N` line of `crew sup
+// takeover` output.
+func parsePaneLine(out string) (string, error) {
+	for _, line := range strings.Split(out, "\n") {
+		pane, ok := strings.CutPrefix(strings.TrimSpace(line), "pane: ")
+		if ok && paneIDRe.MatchString(pane) {
+			return pane, nil
+		}
+	}
+	return "", errors.New("no pane id")
 }
 
 func statusCmd(text string, isErr bool) tea.Cmd {
@@ -196,6 +218,9 @@ func (u *actionUI) start(a action, sel data.Worker, have bool) tea.Cmd {
 		u.fit()
 		u.input.Focus()
 		return textinput.Blink
+	case actTakeover:
+		u.mode, u.target = modeConfirmTakeover, sel
+		return nil
 	default:
 		u.mode, u.target = modeConfirmNudge, sel
 		return nil
@@ -222,6 +247,8 @@ func (u *actionUI) handleKey(msg tea.KeyMsg) (cmd tea.Cmd, handled bool) {
 		return u.handleReplyKey(msg), true
 	case modeConfirmNudge:
 		return u.handleConfirmKey(msg), true
+	case modeConfirmTakeover:
+		return u.handleTakeoverKey(msg), true
 	}
 	return nil, false
 }
@@ -252,6 +279,21 @@ func (u *actionUI) handleConfirmKey(msg tea.KeyMsg) tea.Cmd {
 	return runActionCmd(u.acts.ctx, u.acts.runner, actNudge, "", vm.NudgeArgv(u.acts.crew, u.target.Crew, u.target.Name, u.target.Branch), nil)
 }
 
+func (u *actionUI) handleTakeoverKey(msg tea.KeyMsg) tea.Cmd {
+	u.mode = modeNormal
+	if msg.String() != "y" {
+		return statusCmd("take over: cancelled", false)
+	}
+	then := func(out string) ([]string, error) {
+		pane, err := parsePaneLine(out)
+		if err != nil {
+			return nil, err
+		}
+		return switchArgv(pane), nil
+	}
+	return runActionCmd(u.acts.ctx, u.acts.runner, actTakeover, "", vm.TakeoverArgv(u.acts.crew, u.target.Crew, u.target.Branch), then)
+}
+
 // prompt is the open reply prompt or nudge confirm, else fallback.
 func (u *actionUI) prompt(fallback string) string {
 	switch u.mode {
@@ -259,6 +301,8 @@ func (u *actionUI) prompt(fallback string) string {
 		return u.input.View()
 	case modeConfirmNudge:
 		return "nudge " + cleanText(vm.NudgeTarget(u.target.Name, u.target.Branch)) + "? y/N"
+	case modeConfirmTakeover:
+		return "take over " + cleanText(u.target.Branch) + "? y/N"
 	}
 	return fallback
 }
@@ -272,7 +316,7 @@ func (u *actionUI) promptKeys() []key.Binding {
 			key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", "send")),
 			key.NewBinding(key.WithKeys("esc"), key.WithHelp("esc", "cancel")),
 		}
-	case modeConfirmNudge:
+	case modeConfirmNudge, modeConfirmTakeover:
 		return []key.Binding{
 			key.NewBinding(key.WithKeys("y"), key.WithHelp("y", "confirm")),
 			key.NewBinding(key.WithKeys("n", "esc"), key.WithHelp("n/esc", "cancel")),

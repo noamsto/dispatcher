@@ -126,7 +126,7 @@
             # pinned bash (the interpreter writeShellApplication gives crew);
             # `crew class` and the rate sweep run model-resolve under it too; the
             # supervisor's pi gate and the two guards it runs are baked the same way.
-            ldflags = ["-s" "-w" "-X main.bashBin=${pkgs.bash}/bin/bash" "-X main.budgetGateLib=${./adapters/core/budget-gate.sh}" "-X main.publicLeakGuard=${./adapters/core/public-leak-guard.sh}" "-X main.localModelsLib=${./adapters/core/local-models.sh}" "-X main.modelResolveScript=${./adapters/core/model-resolve.sh}" "-X main.supGatePath=${./adapters/pi/extensions/sup-gate/index.ts}" "-X main.supGateSHA256=${builtins.hashFile "sha256" ./adapters/pi/extensions/sup-gate/index.ts}" "-X main.secretReadGuard=${./adapters/core/secret-read-guard.sh}" "-X main.tmuxServerGuard=${./adapters/core/tmux-server-guard.sh}"];
+            ldflags = ["-s" "-w" "-X main.bashBin=${pkgs.bash}/bin/bash" "-X main.flockBin=${pkgs.flock}/bin/flock" "-X main.budgetGateLib=${./adapters/core/budget-gate.sh}" "-X main.publicLeakGuard=${./adapters/core/public-leak-guard.sh}" "-X main.localModelsLib=${./adapters/core/local-models.sh}" "-X main.modelResolveScript=${./adapters/core/model-resolve.sh}" "-X main.supGatePath=${./adapters/pi/extensions/sup-gate/index.ts}" "-X main.supGateSHA256=${builtins.hashFile "sha256" ./adapters/pi/extensions/sup-gate/index.ts}" "-X main.secretReadGuard=${./adapters/core/secret-read-guard.sh}" "-X main.tmuxServerGuard=${./adapters/core/tmux-server-guard.sh}"];
             nativeCheckInputs = [pkgs.git pkgs.ps];
             postInstall = "mv $out/bin/crew $out/bin/crew-go";
           };
@@ -531,7 +531,8 @@
               ${./adapters/pi/extensions/sup-gate/index.ts} \
               ${builtins.hashFile "sha256" ./adapters/pi/extensions/sup-gate/index.ts} \
               ${./adapters/core/secret-read-guard.sh} \
-              ${./adapters/core/tmux-server-guard.sh}; do
+              ${./adapters/core/tmux-server-guard.sh} \
+              ${pkgs.flock}/bin/flock; do
               grep -qF -- "$v" ${config.packages.crew-go}/bin/crew-go || { echo "crew-go does not embed $v" >&2; exit 1; }
             done
             touch $out
@@ -606,6 +607,7 @@
               pkgs.d2
               pkgs.git
               pkgs.tmux
+              pkgs.flock
               pkgs.gh
               pkgs.go
               pkgs.golangci-lint

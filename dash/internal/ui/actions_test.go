@@ -8,6 +8,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 
 	"github.com/noamsto/dispatcher/dash/internal/data"
+	vm "github.com/noamsto/dispatcher/dash/internal/view"
 )
 
 const wherePrefix = "sage — main:3.0 \"feat/584-crew-dash\" (lead pane)   "
@@ -386,7 +387,7 @@ func TestKeysPerMode(t *testing.T) {
 		}
 		return strings.Join(parts, ", ")
 	}
-	if got, want := helps(v), "j/k move, enter events, t jump, o open PR, m reply, n nudge, a show reaped"; got != want {
+	if got, want := helps(v), "j/k move, enter events, t jump, o open PR, m reply, n nudge, T take over, a show reaped"; got != want {
 		t.Errorf("normal keys = %q, want %q", got, want)
 	}
 	reply := press(v, keyRune('m'))
@@ -647,5 +648,87 @@ func TestReplyIsAllowedOnAnsweredWorker(t *testing.T) {
 	w := data.Worker{State: "answered", Branch: "feat/x", Origin: "local"}
 	if got := disabledReason(actReply, w, true, true); got != "" {
 		t.Errorf("reply on an answered worker disabled: %q", got)
+	}
+}
+
+func TestTakeoverArgv(t *testing.T) {
+	got := vm.TakeoverArgv([]string{"crew"}, "c1", "feat/a")
+	want := []string{"crew", "sup", "takeover", "--crew", "c1", "--no-wait", "worker:feat/a"}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("argv = %q, want %q", got, want)
+	}
+	got = vm.TakeoverArgv([]string{"crew"}, "", "feat/a")
+	want = []string{"crew", "sup", "takeover", "--no-wait", "worker:feat/a"}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("no crew: argv = %q, want %q", got, want)
+	}
+}
+
+func TestTakeoverDisabledReasons(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		w      data.Worker
+		inTmux bool
+		have   bool
+		want   string
+	}{
+		{"nothing selected", data.Worker{}, true, false, "no worker selected"},
+		{"remote", data.Worker{Branch: "b", Host: "mini"}, true, true, "remote worker (host mini)"},
+		{"no tmux", data.Worker{Branch: "b"}, false, true, "not inside tmux"},
+		{"no branch", data.Worker{}, true, true, "no branch"},
+		{"peer", data.Worker{Branch: "b", Origin: "peer"}, true, true, "peer worker: read-only"},
+		{"ok", data.Worker{Branch: "b"}, true, true, ""},
+	} {
+		if got := disabledReason(actTakeover, tc.w, tc.inTmux, tc.have); got != tc.want {
+			t.Errorf("%s: %q, want %q", tc.name, got, tc.want)
+		}
+	}
+}
+
+func TestParsePaneLine(t *testing.T) {
+	if got, err := parsePaneLine("taking over\npane: %12\ndone\n"); err != nil || got != "%12" {
+		t.Errorf("got %q, %v; want %%12", got, err)
+	}
+	for _, out := range []string{"", "no pane here\n", "pane: main:3.0\n", "pane: %1x\n", "pane: \n"} {
+		if got, err := parsePaneLine(out); err == nil {
+			t.Errorf("%q: got %q, want error", out, got)
+		}
+	}
+}
+
+func TestTakeoverConfirmYRunsTakeoverThenSwitch(t *testing.T) {
+	fake := &data.FakeRunner{Responses: map[string]data.FakeResponse{
+		"crew sup takeover --crew c1 --no-wait worker:feat/584-crew-dash": ok("taking over\npane: %42\n"),
+		"tmux switch-client -t %42":                                       ok(""),
+	}}
+	m := selectName(t, actionModel(t, loadFullSnapshot(t), fake, true), "sage")
+	m = send(m, keyRune('T'))
+	wantCalls(t, fake)
+	m = send(m, keyRune('y'))
+	wantCalls(t, fake,
+		[]string{"crew", "sup", "takeover", "--crew", "c1", "--no-wait", "worker:feat/584-crew-dash"},
+		[]string{"tmux", "switch-client", "-t", "%42"})
+	wantStatus(t, m, "take over: ok")
+}
+
+func TestTakeoverConfirmOtherKeyCancels(t *testing.T) {
+	fake := &data.FakeRunner{}
+	m := selectName(t, actionModel(t, loadFullSnapshot(t), fake, true), "sage")
+	m = send(m, keyRune('T'))
+	m = send(m, keyRune('x'))
+	wantCalls(t, fake)
+	wantStatus(t, m, "take over: cancelled")
+}
+
+func TestTakeoverKeyOpensConfirm(t *testing.T) {
+	snap := loadFullSnapshot(t)
+	v := testLiveView(snap, allLoaded, liveDeps{}, fixedNow(snap))
+	v.acts = actionDeps{runner: &data.FakeRunner{}, crew: []string{"crew"}, inTmux: true}
+	v = press(v, keyRune('T'))
+	if v.mode != modeConfirmTakeover {
+		t.Fatalf("mode = %v, want modeConfirmTakeover", v.mode)
+	}
+	if got := v.prompt(""); !strings.HasPrefix(got, "take over ") || !strings.HasSuffix(got, "? y/N") {
+		t.Errorf("prompt = %q", got)
 	}
 }

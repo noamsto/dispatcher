@@ -16,6 +16,7 @@ type Request struct {
 	Confirmed     bool              `json:"confirmed,omitempty"`
 	Takeover      bool              `json:"takeover,omitempty"`
 	AfterTakeover string            `json:"after_takeover,omitempty"`
+	Window        string            `json:"window,omitempty"`
 	Drain         bool              `json:"drain,omitempty"`
 	GraceMS       int               `json:"grace_ms,omitempty"`
 }

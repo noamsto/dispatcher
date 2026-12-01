@@ -7,6 +7,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"testing"
@@ -515,5 +516,206 @@ func TestRespondRealPolicyClaudeSessionApplied(t *testing.T) {
 	}
 	if d := h.fake(0).decisions(); len(d) != 1 || d[0].Verdict != "allow_session" {
 		t.Fatalf("engine decisions = %+v", d)
+	}
+}
+
+var tokenShape = regexp.MustCompile(`^[0-9a-f]{16}$`)
+
+// lastStatus is the newest status row as "<state> <detail>".
+func (h *supHarness) lastStatus(t *testing.T) string {
+	t.Helper()
+	rows := h.poster.statuses()
+	if len(rows) == 0 {
+		t.Fatal("no status rows")
+	}
+	return rows[len(rows)-1]
+}
+
+func TestPauseTakeoverJournalsPeer(t *testing.T) {
+	h := startHarness(t, nil)
+	h.refusedWith(t, Request{Verb: "pause", Takeover: true, Window: "%3\x1b[2J"}, "bad window")
+	h.refusedWith(t, Request{Verb: "pause", Takeover: true, Window: strings.Repeat("w", 65)}, "bad window")
+	if st := h.ok(t, Request{Verb: "status"}); st.State != stateRunning {
+		t.Fatalf("bad window changed state: %q", st.State)
+	}
+	tok := h.ok(t, Request{Verb: "pause", Takeover: true, Window: strings.Repeat("w", 64)}).Token
+	h.ok(t, Request{Verb: "resume", AfterTakeover: tok})
+	rows := h.rows(t, "pause")
+	if len(rows) != 3 {
+		t.Fatalf("pause rows = %v", rows)
+	}
+	for _, r := range rows {
+		if r["verb"] != "pause" || r["check"] != "ok" || r["peer_pid"] != float64(testPeerPID) || r["takeover"] != true {
+			t.Fatalf("pause row = %v", r)
+		}
+	}
+	if rows[2]["window"] != strings.Repeat("w", 64) {
+		t.Fatalf("window = %v", rows[2]["window"])
+	}
+	h.ok(t, Request{Verb: "pause"})
+	if rows := h.rows(t, "pause"); len(rows) != 4 || rows[3]["takeover"] != false || rows[3]["window"] != "" {
+		t.Fatalf("plain pause row = %v", rows[len(rows)-1])
+	}
+}
+
+func TestTakeoverFromPaused(t *testing.T) {
+	h := startHarness(t, nil)
+	first := h.ok(t, Request{Verb: "pause", Takeover: true, Window: "%1"}).Token
+	h.ok(t, Request{Verb: "resume", AfterTakeover: first})
+	if got := h.lastStatus(t); got != "working sup: resumed after takeover" {
+		t.Fatalf("resume row = %q", got)
+	}
+
+	h.ok(t, Request{Verb: "pause"})
+	h.refusedWith(t, Request{Verb: "pause"}, "already paused")
+	rep := h.ok(t, Request{Verb: "pause", Takeover: true, Window: "%4"})
+	if rep.State != stateTakeover || !tokenShape.MatchString(rep.Token) || rep.Token == first {
+		t.Fatalf("takeover from paused = %+v", rep)
+	}
+	if got := h.lastStatus(t); !regexp.MustCompile(`^blocked takeover: %4 since \d{4}-\d\d-\d\dT\d\d:\d\dZ$`).MatchString(got) {
+		t.Fatalf("hold row = %q", got)
+	}
+	wantFree(t, filepath.Join(h.dir, SessionLockFile))
+	if h.launches() != 2 {
+		t.Fatalf("launches = %d", h.launches())
+	}
+	h.refusedWith(t, Request{Verb: "pause", Takeover: true, Window: "%4"}, "takeover open")
+	if rep := h.ok(t, Request{Verb: "resume", AfterTakeover: rep.Token}); rep.State != stateRunning {
+		t.Fatalf("resume = %+v", rep)
+	}
+	if got := h.lastStatus(t); got != "working sup: resumed after takeover" {
+		t.Fatalf("resume row = %q", got)
+	}
+}
+
+func TestTakeoverProbeRefusesHeldLock(t *testing.T) {
+	h := startHarness(t, nil)
+	h.ok(t, Request{Verb: "pause"})
+	release := holdLock(t, filepath.Join(h.dir, SessionLockFile))
+	h.refusedWith(t, Request{Verb: "pause", Takeover: true, Window: "%2"},
+		"session busy: session.lock held by another process; worker stays paused")
+	if st := h.ok(t, Request{Verb: "status"}); st.State != statePaused {
+		t.Fatalf("status after refused probe = %+v", st)
+	}
+	if got := h.lastStatus(t); !strings.HasPrefix(got, "blocked takeover: refused, session.lock held; paused since ") {
+		t.Fatalf("hold row = %q", got)
+	}
+	release()
+	rep := h.ok(t, Request{Verb: "pause", Takeover: true, Window: "%2"})
+	if rep.State != stateTakeover || !tokenShape.MatchString(rep.Token) {
+		t.Fatalf("takeover after release = %+v", rep)
+	}
+}
+
+func TestPauseAfterTakeoverCloses(t *testing.T) {
+	h := startHarness(t, nil)
+	h.refusedWith(t, Request{Verb: "pause", AfterTakeover: "0123456789abcdef"}, "takeover token mismatch")
+	tok := h.ok(t, Request{Verb: "pause", Takeover: true, Window: "%6"}).Token
+	h.refusedWith(t, Request{Verb: "pause", AfterTakeover: "0123456789abcdef"}, "takeover token mismatch")
+	if st := h.ok(t, Request{Verb: "status"}); st.State != stateTakeover {
+		t.Fatalf("wrong token changed state: %q", st.State)
+	}
+	if rep := h.ok(t, Request{Verb: "pause", AfterTakeover: tok}); rep.State != statePaused {
+		t.Fatalf("pause after takeover = %+v", rep)
+	}
+	if got := h.lastStatus(t); !regexp.MustCompile(`^blocked takeover: TUI could not take session.lock; paused since \d{4}-\d\d-\d\dT\d\d:\d\dZ$`).MatchString(got) {
+		t.Fatalf("hold row = %q", got)
+	}
+	if rows := h.rows(t, "pause"); len(rows) != 4 {
+		t.Fatalf("pause rows = %v", rows)
+	}
+	h.refusedWith(t, Request{Verb: "pause", AfterTakeover: tok}, "takeover token mismatch")
+	h.refusedWith(t, Request{Verb: "resume", AfterTakeover: tok}, "takeover token mismatch")
+	if rep := h.ok(t, Request{Verb: "resume"}); rep.State != stateRunning {
+		t.Fatalf("plain resume = %+v", rep)
+	}
+}
+
+func TestTakeoverPauseFailureHolds(t *testing.T) {
+	wantHold := func(t *testing.T, h *supHarness) {
+		t.Helper()
+		got := h.lastStatus(t)
+		if !strings.HasPrefix(got, "blocked takeover: pause failed: ") || !strings.Contains(got, "; paused since ") || strings.Contains(got, h.dir) {
+			t.Fatalf("hold row = %q", got)
+		}
+		if st := h.ok(t, Request{Verb: "status"}); st.State != statePaused {
+			t.Fatalf("state = %q", st.State)
+		}
+	}
+	t.Run("persist", func(t *testing.T) {
+		h := startHarness(t, nil)
+		sess := filepath.Join(h.dir, SessionFile)
+		if err := os.Remove(sess); err != nil {
+			t.Fatal(err)
+		}
+		// A non-empty directory in its place makes the rename over it fail.
+		if err := os.MkdirAll(filepath.Join(sess, "x"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.RemoveAll(sess) })
+		h.refusedWith(t, Request{Verb: "pause", Takeover: true, Window: "%7"}, "pause: ")
+		wantHold(t, h)
+	})
+	t.Run("probe", func(t *testing.T) {
+		h := startHarness(t, nil)
+		h.ok(t, Request{Verb: "pause"})
+		lockFile := filepath.Join(h.dir, SessionLockFile)
+		if err := os.Remove(lockFile); err != nil {
+			t.Fatal(err)
+		}
+		// The lock opens with O_NOFOLLOW: a symlink is an error, not ErrHeld.
+		if err := os.Symlink(filepath.Join(h.dir, "elsewhere"), lockFile); err != nil {
+			t.Fatal(err)
+		}
+		h.refusedWith(t, Request{Verb: "pause", Takeover: true, Window: "%8"}, "pause: "+SessionLockFile)
+		wantHold(t, h)
+	})
+}
+
+func TestResumeAfterTakeoverStaleToken(t *testing.T) {
+	h := startHarness(t, nil)
+	stale := h.ok(t, Request{Verb: "pause", Takeover: true}).Token
+	h.ok(t, Request{Verb: "resume", AfterTakeover: stale})
+	fresh := h.ok(t, Request{Verb: "pause", Takeover: true}).Token
+	h.refusedWith(t, Request{Verb: "resume", AfterTakeover: stale}, "takeover token mismatch")
+	h.ok(t, Request{Verb: "resume", AfterTakeover: fresh})
+
+	h.ok(t, Request{Verb: "pause"})
+	h.refusedWith(t, Request{Verb: "resume", AfterTakeover: fresh}, "takeover token mismatch")
+	if st := h.ok(t, Request{Verb: "status"}); st.State != statePaused {
+		t.Fatalf("state = %q after a stale token", st.State)
+	}
+	if h.launches() != 3 {
+		t.Fatalf("launches = %d", h.launches())
+	}
+	h.ok(t, Request{Verb: "resume"})
+}
+
+func TestResumeLaunchErrorPauses(t *testing.T) {
+	h := newHarness(t, nil)
+	var failed bool
+	h.cfg.Factory = func(o event.Options) (event.Engine, error) {
+		if h.launches() == 1 && !failed {
+			failed = true
+			return nil, errors.New("engine would not start")
+		}
+		return h.factory(o)
+	}
+	h.start(t)
+	tok := h.ok(t, Request{Verb: "pause", Takeover: true, Window: "%5"}).Token
+	h.refusedWith(t, Request{Verb: "resume", AfterTakeover: tok}, "engine would not start")
+	if st := h.ok(t, Request{Verb: "status"}); st.State != statePaused {
+		t.Fatalf("status after launch error = %+v", st)
+	}
+	if got := h.lastStatus(t); got != "blocked takeover: resume failed: engine would not start" {
+		t.Fatalf("hold row = %q", got)
+	}
+	wantFree(t, filepath.Join(h.dir, SessionLockFile))
+	h.refusedWith(t, Request{Verb: "resume", AfterTakeover: tok}, "takeover token mismatch")
+	if rep := h.ok(t, Request{Verb: "resume"}); rep.State != stateRunning {
+		t.Fatalf("retry = %+v", rep)
+	}
+	if got := h.lastStatus(t); got != "working sup: resumed" {
+		t.Fatalf("resume row = %q", got)
 	}
 }
