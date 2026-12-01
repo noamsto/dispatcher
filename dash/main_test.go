@@ -958,11 +958,24 @@ func TestSweepMapPNGs(t *testing.T) {
 	if err := os.Mkdir(filepath.Join(dir, "crew-dash-map-dir.png"), 0o700); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.Mkdir(filepath.Join(dir, "crew-dash-map-private"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(filepath.Join(dir, "crew-dash-map-private"), old, old); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(dir, "crew-dash-map-fresh-dir"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	write("target.txt", old)
+	if err := os.Symlink(filepath.Join(dir, "target.txt"), filepath.Join(dir, "crew-dash-map-link.png")); err != nil {
+		t.Fatal(err)
+	}
 
 	sweepMapPNGs(dir, now)
 
-	gone := []string{"crew-dash-map-old.png"}
-	kept := []string{"crew-dash-map-fresh.png", "other-old.png", "crew-dash-map-old.txt", "crew-dash-map-dir.png"}
+	gone := []string{"crew-dash-map-old.png", "crew-dash-map-private"}
+	kept := []string{"crew-dash-map-fresh.png", "other-old.png", "crew-dash-map-old.txt", "crew-dash-map-dir.png", "crew-dash-map-fresh-dir", "crew-dash-map-link.png", "target.txt"}
 	for _, n := range gone {
 		if _, err := os.Lstat(filepath.Join(dir, n)); !os.IsNotExist(err) {
 			t.Errorf("%s should be removed (err=%v)", n, err)
@@ -975,25 +988,30 @@ func TestSweepMapPNGs(t *testing.T) {
 	}
 }
 
-func TestRemoveMapPNGs(t *testing.T) {
-	dir := t.TempDir()
-	for _, n := range []string{"crew-dash-map-a.png", "crew-dash-map-a.1.png", "crew-dash-map-a.7.png", "crew-dash-map-b.png", "crew-dash-map-b.1.png"} {
-		if err := os.WriteFile(filepath.Join(dir, n), []byte("x"), 0o600); err != nil {
-			t.Fatal(err)
-		}
+func TestMapDirIsPrivate(t *testing.T) {
+	dir, err := newMapDir()
+	if err != nil {
+		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
 
-	removeMapPNGs(filepath.Join(dir, "crew-dash-map-a.png"))
-
-	for _, n := range []string{"crew-dash-map-a.png", "crew-dash-map-a.1.png", "crew-dash-map-a.7.png"} {
-		if _, err := os.Lstat(filepath.Join(dir, n)); !os.IsNotExist(err) {
-			t.Errorf("%s should be removed (err=%v)", n, err)
-		}
+	info, err := os.Stat(dir)
+	if err != nil {
+		t.Fatal(err)
 	}
-	for _, n := range []string{"crew-dash-map-b.png", "crew-dash-map-b.1.png"} {
-		if _, err := os.Lstat(filepath.Join(dir, n)); err != nil {
-			t.Errorf("%s should be kept: %v", n, err)
-		}
+	if perm := info.Mode().Perm(); perm != 0o700 {
+		t.Errorf("map dir mode = %o, want 700", perm)
+	}
+	if dir == os.TempDir() {
+		t.Errorf("map dir is the shared temp dir %s", dir)
+	}
+	out := filepath.Join(dir, "map.png")
+	if filepath.Dir(out) != dir {
+		t.Errorf("map.png outside the map dir: %s", out)
+	}
+	frame := strings.TrimSuffix(out, ".png") + ".1.png"
+	if filepath.Dir(frame) != dir {
+		t.Errorf("frame outside the map dir: %s", frame)
 	}
 }
 

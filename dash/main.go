@@ -146,12 +146,11 @@ func resolveMap(runner data.Runner) (ui.MapDeps, func()) {
 		_ = tty.Close()
 		return notCapable(why), func() {}
 	}
-	png, err := os.CreateTemp("", "crew-dash-map-*.png")
+	dir, err := newMapDir()
 	if err != nil {
 		_ = tty.Close()
-		return notCapable("cannot create the map image file: " + err.Error()), func() {}
+		return notCapable("cannot create the map image dir: " + err.Error()), func() {}
 	}
-	_ = png.Close()
 
 	cellW, cellH := kitty.FallbackCellW, kitty.FallbackCellH
 	if query, err := os.OpenFile("/dev/tty", os.O_RDWR, 0); err == nil {
@@ -164,11 +163,11 @@ func resolveMap(runner data.Runner) (ui.MapDeps, func()) {
 		Capable: func() (bool, string) { return true, "" },
 		Direct:  mode == kitty.ModeDirect,
 		Animate: mode == kitty.ModeFile && isKittyTerm(run),
-		OutPath: png.Name(),
+		OutPath: filepath.Join(dir, "map.png"),
 		IDBase:  kitty.ID(host, os.Getenv("TMUX_PANE")),
 	}, func() {
 		_ = tty.Close()
-		removeMapPNGs(png.Name())
+		_ = os.RemoveAll(dir)
 	}
 }
 
@@ -189,25 +188,32 @@ func isKittyTerm(run kitty.Runner) bool {
 	return strings.HasPrefix(name, "xterm-kitty")
 }
 
-// removeMapPNGs removes the map image and its animation frames
-// (<stem>.<i>.png beside it).
-func removeMapPNGs(out string) {
-	frames, _ := filepath.Glob(strings.TrimSuffix(out, ".png") + ".*.png")
-	for _, p := range append(frames, out) {
-		_ = os.Remove(p)
-	}
+// newMapDir makes the private directory holding the map image and its frames.
+// MkdirTemp creates it 0700, so another local user cannot pre-create the path.
+func newMapDir() (string, error) {
+	return os.MkdirTemp("", "crew-dash-map-*")
 }
 
-// sweepMapPNGs removes map images a killed dash left behind: regular files
-// named crew-dash-map-*.png in dir untouched for over a day.
+// sweepMapPNGs removes map directories and images a killed dash left behind
+// in dir: crew-dash-map-* entries owned by this user and untouched for over a
+// day. Symlinks are never followed.
 func sweepMapPNGs(dir string, now time.Time) {
-	matches, _ := filepath.Glob(filepath.Join(dir, "crew-dash-map-*.png"))
+	matches, _ := filepath.Glob(filepath.Join(dir, "crew-dash-map-*"))
 	for _, p := range matches {
 		info, err := os.Lstat(p)
-		if err != nil || !info.Mode().IsRegular() || now.Sub(info.ModTime()) <= 24*time.Hour {
+		if err != nil || now.Sub(info.ModTime()) <= 24*time.Hour {
 			continue
 		}
-		_ = os.Remove(p)
+		st, ok := info.Sys().(*syscall.Stat_t)
+		if !ok || st.Uid != uint32(os.Getuid()) {
+			continue
+		}
+		switch {
+		case info.IsDir():
+			_ = os.RemoveAll(p)
+		case info.Mode().IsRegular() && strings.HasSuffix(p, ".png"):
+			_ = os.Remove(p)
+		}
 	}
 }
 
