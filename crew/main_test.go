@@ -594,6 +594,8 @@ func TestRunRateSweepAllOutsideRepo(t *testing.T) {
 func TestRunBusSubsRefuseOutsideRepo(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("GIT_CEILING_DIRECTORIES", dir)
+	t.Setenv("CREW_ID", "")
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	e := env{getwd: func() (string, error) { return dir, nil }}
 	for _, sub := range []string{
 		"log", "report", "sessions", "roster", "identity", "inbox", "hold", "await", "watch",

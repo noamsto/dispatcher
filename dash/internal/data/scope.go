@@ -65,12 +65,15 @@ func paneScope(ctx context.Context, r Runner, cfg Config, rows []crewRow) Scope 
 	if err != nil {
 		return Scope{Err: "tmux list-panes: " + firstLineOrExit(errb, exitCode(err))}
 	}
-	events, err := EventsPath(ctx, r, cfg.Git)
-	if err != nil {
-		return Scope{Err: err.Error()}
+	// Outside a repo there is no layout-1 crews dir; each crew's dir then
+	// comes from crew where, which resolves layout-2 crews from crew state.
+	crewsDir, repoRoot, gitErr := "", "/", ""
+	if events, err := EventsPath(ctx, r, cfg.Git); err == nil {
+		crewsDir = filepath.Join(filepath.Dir(events), "crews")
+		repoRoot = strings.TrimSuffix(filepath.Dir(filepath.Dir(events)), "/.git")
+	} else {
+		gitErr = err.Error()
 	}
-	crewsDir := filepath.Join(filepath.Dir(events), "crews")
-	repoRoot := strings.TrimSuffix(filepath.Dir(filepath.Dir(events)), "/.git")
 	panes := map[string]bool{}
 	for _, id := range strings.Fields(string(out)) {
 		if id != cfg.Pane {
@@ -82,7 +85,7 @@ func paneScope(ctx context.Context, r Runner, cfg Config, rows []crewRow) Scope 
 	for _, row := range rows {
 		file := filepath.Join(crewsDir, row.id, "pane")
 		b, err := os.ReadFile(file)
-		if err != nil {
+		if err != nil || crewsDir == "" {
 			dir, derr := cfg.Dirs.Resolve(ctx, r, cfg, repoRoot, row.id)
 			if derr != nil {
 				continue
@@ -106,7 +109,21 @@ func paneScope(ctx context.Context, r Runner, cfg Config, rows []crewRow) Scope 
 		best, bestMod = row.id, mod
 	}
 	if best == "" {
-		return Scope{}
+		return Scope{Err: gitErr}
 	}
 	return Scope{Crew: best, Source: "pane"}
+}
+
+// PaneCrew is the crew whose dispatcher pane shares the dash's tmux window,
+// "" when cfg.Pane is unset or nothing matches. Unlike resolveScope it reads
+// the crew list itself, for callers that must pick a bus before collecting.
+func PaneCrew(ctx context.Context, r Runner, cfg Config) string {
+	if cfg.Pane == "" {
+		return ""
+	}
+	out, _, err := r.Run(ctx, cfg.Crew[0], crewArgs(cfg, "crews")...)
+	if err != nil {
+		return ""
+	}
+	return paneScope(ctx, r, cfg, parseCrewRows(out)).Crew
 }

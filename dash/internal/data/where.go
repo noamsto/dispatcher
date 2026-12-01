@@ -131,3 +131,28 @@ func RepoFromLog(path, crewID string) string {
 	}
 	return ""
 }
+
+// dispatchRepos maps each branch the crew dispatched to the repo name on its
+// latest dispatch row in the log; an unreadable log gives an empty map.
+func dispatchRepos(path, crewID string) map[string]string {
+	repos := map[string]string{}
+	f, err := os.Open(path)
+	if err != nil {
+		return repos
+	}
+	defer func() { _ = f.Close() }()
+	scanner := bufio.NewScanner(f)
+	scanner.Buffer(make([]byte, 0, 64*1024), 16*1024*1024)
+	for scanner.Scan() {
+		ev, ok := decodeLine(scanner.Bytes())
+		if !ok || ev["kind"] != "dispatch" || ev["crew_id"] != crewID {
+			continue
+		}
+		branch, _ := ev["branch"].(string)
+		repo, _ := ev["repo"].(string)
+		if branch != "" && repo != "" {
+			repos[branch] = RepoName(repo)
+		}
+	}
+	return repos
+}

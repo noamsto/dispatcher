@@ -3427,6 +3427,63 @@ _l2_dir() { "$CREW" where --dir --crew "$1"; }
   [ -d "$XDG_STATE_HOME/crew/crews/c-l2" ]
 }
 
+# _outside_handoff <dispatch-repo> — an in-session --fresh from outside a repo,
+# its crew holding one blocked worker and, when a repo is given, a dispatch row
+# naming it.
+_outside_handoff() {
+  local body='log=$("$CREW" where --log --crew "$CREW_ID")
+printf "%s\n" "{\"ts\":$(date +%s)000,\"crew_id\":\"$CREW_ID\",\"kind\":\"status\",\"from\":\"worker:feat/12-x#s1-1\",\"to\":\"dispatcher:$CREW_ID\",\"body\":{\"state\":\"blocked\",\"detail\":\"which?\"}}" >>"$log"'
+  if [ -n "$1" ]; then
+    body+='
+printf "%s\n" "{\"ts\":1,\"crew_id\":\"$CREW_ID\",\"kind\":\"dispatch\",\"branch\":\"feat/12-x\",\"repo\":\"'$1'\"}" >>"$log"'
+  fi
+  body+='
+printf "queue: #12\n" >"$HANDOFF_NOTE_SRC"
+bash -euo pipefail "$LAUNCHER" --fresh --note "$HANDOFF_NOTE_SRC"'
+  _real_crew_logged
+  _engine_stub claude "$body"
+  umask 077
+  export LAUNCHER HANDOFF_NOTE_SRC="$BATS_TEST_TMPDIR/note.md"
+  _outside_repo
+  CREW_ID=c-super run --separate-stderr run_launcher
+}
+
+# _seed_policy <git-common-dir> <name> <text> — one standing policy record in
+# the repo's policy dir, as `crew policy set` would write it.
+_seed_policy() {
+  local real dir
+  real=$(realpath "$1")
+  dir="$XDG_STATE_HOME/crew/policy/$(printf %s "$real" | sha256sum | cut -d' ' -f1)"
+  mkdir -p "$dir"
+  chmod 700 "$dir"
+  printf '{"name":"%s","text":"%s","repo":"%s","by":"owner","host":"h1","uid":%s,"tty":"/dev/pts/9","at":"2026-11-19T01:02:03Z"}\n' \
+    "$2" "$3" "$real" "$(id -u)" >"$dir/$2.json"
+  chmod 600 "$dir/$2.json"
+}
+
+@test "1972: the handoff prompt reads the roster and policy from outside a repo, dispatched repos named" {
+  local common
+  common=$(git -C "$TEST_REPO" rev-parse --path-format=absolute --git-common-dir)
+  _seed_policy "$common" night "merge when green"
+  _outside_handoff "$common"
+  [ "$status" -eq 0 ]
+  [ "$(_launches)" = 2 ]
+  prompt=$(cat "$STUB_DIR/last.2")
+  [[ "$prompt" == *"blocked at launch: "*"(feat/12-x)"* ]]
+  [[ "$prompt" == *"$(dirname "$(realpath "$common")"): 'night' set by owner@h1"* ]]
+  [[ "$prompt" == *"merge when green"* ]]
+  [[ "$prompt" != *"roster failed at launch"* && "$prompt" != *"reported a problem"* ]]
+}
+
+@test "1972: the handoff prompt reads the roster and policy from outside a repo, no repo dispatched" {
+  _outside_handoff ""
+  [ "$status" -eq 0 ]
+  [ "$(_launches)" = 2 ]
+  prompt=$(cat "$STUB_DIR/last.2")
+  [[ "$prompt" == *"blocked at launch: "*"(feat/12-x)"* ]]
+  [[ "$prompt" != *"roster failed at launch"* && "$prompt" != *"reported a problem"* ]]
+}
+
 @test "1747: a legacy crew dir keeps a layout-2 launch on layout 1, handoff dir included" {
   _real_crew_logged
   _engine_stub claude "$_handoff_body"

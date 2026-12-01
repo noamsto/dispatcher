@@ -540,6 +540,7 @@ func collectCrew(ctx context.Context, r Runner, cfg Config, id string, loc *Disp
 	}
 	rows, wErr := fetchRosterList(ctx, r, cfg, crewArgs(cfg, "roster", id, "--peers"))
 	wg.Wait()
+	stampRepo(ctx, r, cfg, id, crewsDir, rows)
 
 	workers := []map[string]any{}
 	var peers []map[string]any
@@ -560,6 +561,33 @@ func collectCrew(ctx context.Context, r Runner, cfg Config, id string, loc *Disp
 		queued = []QueuedTask{}
 	}
 	return RosterCrew{ID: id, Workers: workers, Holds: holds, WorkersError: wErr, HoldsError: hErr, Queued: queued, QueuedError: qErr, Lane: lane, Dispatcher: loc}, peers
+}
+
+// stampRepo sets repo on each worker row without one to the repo of the
+// branch's latest dispatch in the crew's log: a crew spans repos and the
+// roster fold does not carry the repo. Only a layout-2 crew has a log of its
+// own: a layout-1 crew shares its repo's log, so scanning it per crew each tick
+// would be N full scans.
+func stampRepo(ctx context.Context, r Runner, cfg Config, id, crewsDir string, rows []map[string]any) {
+	if len(rows) == 0 {
+		return
+	}
+	if crewsDir != "" {
+		if _, err := os.Stat(filepath.Join(crewsDir, id)); err == nil {
+			return
+		}
+	}
+	bus, err := ResolveCrewBus(ctx, r, cfg, id)
+	if err != nil || bus.Layout != 2 || bus.Log == "" {
+		return
+	}
+	repos := dispatchRepos(bus.Log, id)
+	for _, w := range rows {
+		branch, _ := w["branch"].(string)
+		if _, has := w["repo"]; !has && repos[branch] != "" {
+			w["repo"] = repos[branch]
+		}
+	}
 }
 
 // probeLane reads `crew stream --crew <id> --status`. The command exits 2 for

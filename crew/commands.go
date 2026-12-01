@@ -91,7 +91,8 @@ type gcCmd struct {
 }
 
 type logCmd struct {
-	Crew string `arg:"" optional:"" name:"crew"`
+	CrewFlag *string `name:"crew"`
+	Crew     string  `arg:"" optional:"" name:"crew"`
 }
 
 type sessionsCmd struct {
@@ -103,14 +104,16 @@ type inboxCmd struct {
 	Since       *string `name:"since"`
 	From        *string `name:"from"`
 	Undelivered bool    `name:"undelivered"`
+	CrewFlag    *string `name:"crew"`
 	Agent       string  `arg:"" optional:"" name:"agent"`
 	Crew        string  `arg:"" optional:"" name:"crew"`
 }
 
 type rosterCmd struct {
-	Live  bool   `name:"live"`
-	Peers bool   `name:"peers"`
-	Crew  string `arg:"" optional:"" name:"crew"`
+	Live     bool    `name:"live"`
+	Peers    bool    `name:"peers"`
+	CrewFlag *string `name:"crew"`
+	Crew     string  `arg:"" optional:"" name:"crew"`
 }
 
 type reportCmd struct {
@@ -401,8 +404,9 @@ type policyShowCmd struct {
 }
 
 type policyListCmd struct {
-	JSON  bool `name:"json"`
-	Brief bool `name:"brief"`
+	JSON     bool    `name:"json"`
+	Brief    bool    `name:"brief"`
+	CrewFlag *string `name:"crew"`
 }
 
 type policyProposeCmd struct {
@@ -1279,6 +1283,18 @@ func optWaitMapper(ctx *kong.DecodeContext, target reflect.Value) error {
 // given is a *string flag that was passed with an empty or missing value.
 func given(s *string) bool { return s != nil && *s == "" }
 
+// crewNaming refuses a --crew with no value, or one that names a different crew
+// than the positional.
+func crewNaming(flag *string, positional string) *refusal {
+	switch {
+	case given(flag):
+		return &refusal{"crew: --crew needs a value", exitFailure}
+	case flag != nil && positional != "" && *flag != positional:
+		return &refusal{"crew: conflicting crew ids", exitFailure}
+	}
+	return nil
+}
+
 // validSinceMS is a millisecond cursor: digits only, within int64.
 func validSinceMS(s string) bool {
 	_, err := strconv.ParseInt(s, 10, 64)
@@ -1368,8 +1384,19 @@ func validate(sub string, r *root) *refusal {
 		if c.Branch == "" {
 			return fail(sessionsUsage)
 		}
+	case "log", "roster":
+		flag, pos := r.Log.CrewFlag, r.Log.Crew
+		if sub == "roster" {
+			flag, pos = r.Roster.CrewFlag, r.Roster.Crew
+		}
+		if ref := crewNaming(flag, pos); ref != nil {
+			return ref
+		}
 	case "inbox":
 		c := r.Inbox
+		if ref := crewNaming(c.CrewFlag, c.Crew); ref != nil {
+			return ref
+		}
 		// Only a worker id promises a session: a branch-only one matches no message
 		// the caller could be waiting for, and #290's marks are per session.
 		if strings.HasPrefix(c.Agent, "worker:") && !bus.IsSessionID(c.Agent) {
@@ -1561,7 +1588,11 @@ func validate(sub string, r *root) *refusal {
 			return fail(policy.ShowUsage)
 		}
 	case "policy list":
-		if c := r.Policy.List; c.JSON && c.Brief {
+		c := r.Policy.List
+		if ref := crewNaming(c.CrewFlag, ""); ref != nil {
+			return ref
+		}
+		if c.JSON && c.Brief {
 			return fail(policy.ListUsage)
 		}
 	case "policy propose":

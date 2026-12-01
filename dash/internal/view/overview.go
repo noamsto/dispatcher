@@ -118,6 +118,7 @@ type AgentRow struct {
 	Crew    string      `json:"crew"`
 	Branch  string      `json:"branch"`
 	Host    string      `json:"host"`
+	Repo    string      `json:"repo,omitempty"`
 	Origin  Origin      `json:"origin"`
 	Lead    AgentNode   `json:"lead"`
 	Roles   []AgentNode `json:"roles"`
@@ -277,6 +278,9 @@ func agentRow(w WorkerRow, in Inputs, now int64) AgentRow {
 			State: w.State, Detail: w.Detail, AgeSec: w.AgeS,
 		},
 		Execute: []AgentNode{},
+	}
+	if w.Repo != nil {
+		row.Repo = *w.Repo
 	}
 	if w.Origin != OriginLocal {
 		return row
