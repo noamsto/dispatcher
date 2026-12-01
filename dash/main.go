@@ -146,7 +146,7 @@ func resolveMap(runner data.Runner) (ui.MapDeps, func()) {
 		_ = tty.Close()
 		return notCapable(why), func() {}
 	}
-	dir, err := newMapDir()
+	out, release, err := newMapImage()
 	if err != nil {
 		_ = tty.Close()
 		return notCapable("cannot create the map image dir: " + err.Error()), func() {}
@@ -163,11 +163,11 @@ func resolveMap(runner data.Runner) (ui.MapDeps, func()) {
 		Capable: func() (bool, string) { return true, "" },
 		Direct:  mode == kitty.ModeDirect,
 		Animate: mode == kitty.ModeFile && isKittyTerm(run),
-		OutPath: filepath.Join(dir, "map.png"),
+		OutPath: out,
 		IDBase:  kitty.ID(host, os.Getenv("TMUX_PANE")),
 	}, func() {
 		_ = tty.Close()
-		_ = os.RemoveAll(dir)
+		release()
 	}
 }
 
@@ -188,15 +188,49 @@ func isKittyTerm(run kitty.Runner) bool {
 	return strings.HasPrefix(name, "xterm-kitty")
 }
 
-// newMapDir makes the private directory holding the map image and its frames.
-// MkdirTemp creates it 0700, so another local user cannot pre-create the path.
-func newMapDir() (string, error) {
-	return os.MkdirTemp("", "crew-dash-map-*")
+// mapLockName is flocked by the live dash for its lifetime, so a sweep from
+// another dash skips its directory even when the directory's mtime is old.
+const mapLockName = "lock"
+
+// newMapImage makes the private directory holding the map image and its frames
+// and returns the image path plus a release func that unlocks and removes it.
+// MkdirTemp creates the dir 0700, so another local user cannot pre-create the path.
+func newMapImage() (string, func(), error) {
+	dir, err := os.MkdirTemp("", "crew-dash-map-*")
+	if err != nil {
+		return "", nil, err
+	}
+	release := func() { _ = os.RemoveAll(dir) }
+	lock, err := os.OpenFile(filepath.Join(dir, mapLockName), os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		release()
+		return "", nil, err
+	}
+	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX); err != nil {
+		_ = lock.Close()
+		release()
+		return "", nil, err
+	}
+	return filepath.Join(dir, "map.png"), func() {
+		_ = lock.Close()
+		release()
+	}, nil
+}
+
+// heldByLiveDash reports whether a live dash holds the map dir's lock.
+func heldByLiveDash(dir string) bool {
+	f, err := os.OpenFile(filepath.Join(dir, mapLockName), os.O_RDONLY|syscall.O_NOFOLLOW, 0)
+	if err != nil {
+		return false
+	}
+	defer func() { _ = f.Close() }()
+	return syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) != nil
 }
 
 // sweepMapPNGs removes map directories and images a killed dash left behind
 // in dir: crew-dash-map-* entries owned by this user and untouched for over a
-// day. Symlinks are never followed.
+// day. A directory whose lock a live dash holds is kept. Symlinks are never
+// followed.
 func sweepMapPNGs(dir string, now time.Time) {
 	matches, _ := filepath.Glob(filepath.Join(dir, "crew-dash-map-*"))
 	for _, p := range matches {
@@ -210,7 +244,9 @@ func sweepMapPNGs(dir string, now time.Time) {
 		}
 		switch {
 		case info.IsDir():
-			_ = os.RemoveAll(p)
+			if !heldByLiveDash(p) {
+				_ = os.RemoveAll(p)
+			}
 		case info.Mode().IsRegular() && strings.HasSuffix(p, ".png"):
 			_ = os.Remove(p)
 		}
