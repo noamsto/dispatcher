@@ -76,13 +76,14 @@
 # kill-server'`, or tmux's own argument strings (`tmux new-session "tmux
 # kill-server"`, `tmux new -d \; kill-server`); a unique-prefix abbreviation
 # (`kill-serv`, and for the CREW_SUP=1 denies `split`, `new-w`, `if-sh`,
-# `pipe-p`, `send-k`, `paste-b`); for CREW_SUP=1, a `send-keys` chained after
-# another tmux subcommand with an escaped `\;`, `bind-key ... send-keys`,
-# indirect expansion (`#{E:status-right}`, `#{T:...}`) of a job already stored
-# in an option; ANSI-C quoting (`$'\x23(cmd)'`, `$'send-keys'`); a subcommand
-# or argument built from a variable (`s=send-keys; tmux $s`);
-# `xargs tmux kill-server`; a long wrapper option with a separate
-# value (`env --unset TMUX tmux kill-server`).
+# `pipe-p`, `send-k`, `paste-b`); for CREW_SUP=1, a `send-keys` or
+# `paste-buffer` chained after another tmux subcommand with an escaped `\;`
+# (`tmux set-buffer x \; paste-buffer`), `bind-key ... send-keys` or
+# `paste-buffer`, indirect expansion (`#{E:status-right}`, `#{T:...}`) of a
+# job already stored in an option; ANSI-C quoting (`$'\x23(cmd)'`,
+# `$'send-keys'`); a subcommand or argument built from a variable
+# (`s=send-keys; tmux $s`); `xargs tmux kill-server`; a long wrapper option
+# with a separate value (`env --unset TMUX tmux kill-server`).
 # Here-doc bodies are read as commands, so a body line starting with `tmux
 # kill-server` is denied.
 # For deletes: symlinks into the runtime dir; `cd` then a relative path (`cd
