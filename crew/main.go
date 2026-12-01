@@ -2146,6 +2146,8 @@ func runSup(ctx context.Context, parsed crewArgs, e env, stdout, stderr io.Write
 			Crew: r.Crew, Worker: r.Worker, Engine: r.Engine, Work: r.Work, Session: r.Session,
 			Resume: r.Resume, PromptFile: r.PromptFile, Argv: r.Argv,
 			Policy: r.Policy, Branch: r.Branch, RORoots: r.RORoot,
+			LeadLauncher: r.LeadLauncher, CrewDir: r.CrewDir, Note: r.Note,
+			ExecutePromptFile: r.ExecutePromptFile, ReviewPromptFile: r.ReviewPromptFile,
 		}, stdout, stderr, sup.RunOptions{Proc: e.proc, Getwd: e.getwd, Build: sup.Build{
 			GatePath: supGatePath, GateSHA256: supGateSHA256,
 			SecretReadGuard: secretReadGuard, TmuxServerGuard: tmuxServerGuard, Bash: bashBin, Flock: flockBin,

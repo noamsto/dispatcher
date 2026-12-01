@@ -48,6 +48,9 @@ type RunRequest struct {
 	Policy     string // "", "deny-all" or "tool"; "" is deny-all
 	Branch     string
 	RORoots    []string
+
+	// The fresh-seam group arms the lead-launcher's outer loop; all or none.
+	LeadLauncher, CrewDir, Note, ExecutePromptFile, ReviewPromptFile string
 }
 
 // Build holds the paths and hash the crew-go build pins.
@@ -131,6 +134,11 @@ func RunRun(ctx context.Context, req RunRequest, stdout, stderr io.Writer, o Run
 		say(stderr, "crew: sup run: %s\n", msg)
 		return exitUsage
 	}
+	seams, err := seamsFrom(req)
+	if err != nil {
+		say(stderr, "crew: sup run: %v\n", err)
+		return exitUsage
+	}
 	opts := event.Options{Argv: req.Argv, Work: req.Work, SessionID: req.Session, Resume: req.Resume}
 	if _, err := args(opts); err != nil {
 		say(stderr, "crew: sup run: %v\n", err)
@@ -183,7 +191,7 @@ func RunRun(ctx context.Context, req RunRequest, stdout, stderr io.Writer, o Run
 			log: crew.Log, crew: crew.ID, worker: req.Worker, branch: workerBranch(req.Worker), engine: req.Engine,
 		},
 		Factory: factory, Peers: o.Peers, Proc: o.Proc, Gate: gate,
-		Pane: o.Getenv("TMUX_PANE"), Tmux: o.Tmux,
+		Pane: o.Getenv("TMUX_PANE"), Tmux: o.Tmux, Seams: seams,
 	}
 	defer startPaneKeys(ctx, req, stderr, o)()
 	if err := cfg.Serve(ctx); err != nil {
@@ -211,6 +219,45 @@ func policyUsage(req RunRequest) string {
 		return fmt.Sprintf("--policy must be deny-all or tool (got %q)", req.Policy)
 	}
 	return ""
+}
+
+// seamsFrom reads the fresh-seam flag group: nil when none is set, an error
+// when it is partial, a path is relative or a prompt file is unreadable.
+func seamsFrom(req RunRequest) (*Seams, error) {
+	flags := []struct{ name, v string }{
+		{"--lead-launcher", req.LeadLauncher}, {"--crew-dir", req.CrewDir}, {"--note", req.Note},
+		{"--execute-prompt-file", req.ExecutePromptFile}, {"--review-prompt-file", req.ReviewPromptFile},
+	}
+	var missing []string
+	for _, f := range flags {
+		if f.v == "" {
+			missing = append(missing, f.name)
+		}
+	}
+	if len(missing) == len(flags) {
+		return nil, nil
+	}
+	if len(missing) > 0 {
+		return nil, fmt.Errorf("the fresh-seam flags are all or none; missing %s", strings.Join(missing, ", "))
+	}
+	for _, f := range flags[:3] {
+		if !filepath.IsAbs(f.v) {
+			return nil, fmt.Errorf("%s %q is not absolute", f.name, f.v)
+		}
+	}
+	execText, err := os.ReadFile(req.ExecutePromptFile)
+	if err != nil {
+		return nil, fmt.Errorf("--execute-prompt-file: %w", err)
+	}
+	reviewText, err := os.ReadFile(req.ReviewPromptFile)
+	if err != nil {
+		return nil, fmt.Errorf("--review-prompt-file: %w", err)
+	}
+	return &Seams{
+		Launcher: req.LeadLauncher, CrewDir: req.CrewDir, Note: req.Note,
+		ExecutePrompt: req.ExecutePromptFile, ReviewPrompt: req.ReviewPromptFile,
+		ExecuteText: string(execText), ReviewText: string(reviewText),
+	}, nil
 }
 
 // workerBranch is the branch a worker or role id names, "" for neither.
