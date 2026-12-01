@@ -38,6 +38,8 @@ _resolve_dir PROTOCOL_DIR DISPATCHER_PROTOCOL_DIR "@protocolDir@" dispatcher
 _resolve_dir SKILLS_DIR DISPATCHER_SKILLS_DIR "@skillsDir@" dispatcher
 _resolve_dir REVIEWERS_DIR DISPATCHER_REVIEWERS_DIR "@reviewersDir@" dispatcher
 _resolve_dir CRITICS_DIR DISPATCHER_CRITICS_DIR "@criticsDir@" dispatcher
+# The crew-lane and subagent extensions a pi dispatcher loads.
+_resolve_dir PI_DIR DISPATCHER_PI_DIR "@piDir@" dispatcher
 for _n in PROTOCOL SKILLS REVIEWERS CRITICS; do
   _v="${_n}_DIR"
   _v="${!_v:-}"
@@ -875,6 +877,14 @@ elif [ ! -f "$protocol" ]; then
   echo "dispatcher: missing protocol file $protocol${DISPATCHER_PROTOCOL_DIR:+ (DISPATCHER_PROTOCOL_DIR=$DISPATCHER_PROTOCOL_DIR)}; regenerate with scripts/gen-adapters.sh or point DISPATCHER_PROTOCOL_DIR at a dir that has it" >&2
   exit 1
 fi
+if [ "$agent" = pi ] && [ "$overseer" != 1 ]; then
+  for pi_ext in crew-lane subagent; do
+    if [ ! -f "$PI_DIR/extensions/$pi_ext/index.ts" ]; then
+      echo "dispatcher: pi $pi_ext extension missing: $PI_DIR/extensions/$pi_ext/index.ts — set DISPATCHER_PI_DIR to an adapters/pi checkout or rebuild" >&2
+      exit 1
+    fi
+  done
+fi
 if [ "$super" = 1 ]; then
   super_protocol="$PROTOCOL_DIR/SUPER_AGENT.$agent.md"
   if [ ! -f "$super_protocol" ]; then
@@ -1467,9 +1477,9 @@ _handoff_prompt() {
     echo "dispatcher: standing policy in force: ${policy//$'\n'/; }" >&2
     policy_block=" Standing policy in force — the repo owner's own words, written from their own terminal with crew policy set or crew policy accept, verbatim: ${policy//$'\n'/; }. Load the standing-policy skill (DISPATCHER_PROTOCOL.md \"Rare-path skills\") and act on it only as it allows: only what it names, never force-push, deploy, close issues or PRs by hand, or an owner-auth class."
   fi
-  # pi's park blocks its turn, so parking first would hold up steps 2-5.
+  # pi's lane is its crew-lane extension's: it re-arms itself, so nothing parks.
   if [ "$agent" = pi ]; then
-    lane="re-arm your bus lane only after step 5, by parking as usual"
+    lane="your crew-lane extension re-arms its own lane (the previous session's lane is not yours): run crew stream --status --crew $CREW_ID and tell the owner if it stays dead (never park)"
   else
     lane="re-arm your bus lane (the previous session's lane is not yours)"
   fi
@@ -1694,6 +1704,9 @@ while :; do
     if [ -n "$catalog" ]; then
       mcp_file="$(mcp_render_pi dispatcher "$catalog")" || exit 1
       set -- "$@" -e "$mcp_file"
+    fi
+    if [ "$overseer" != 1 ]; then
+      set -- "$@" -e "$PI_DIR/extensions/crew-lane/index.ts" -e "$PI_DIR/extensions/subagent/index.ts"
     fi
     [ -n "$first_prompt" ] && set -- "$@" "$first_prompt"
     env PATH="$engine_env_path" pi "$@" || rc=$?

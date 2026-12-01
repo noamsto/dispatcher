@@ -525,6 +525,30 @@
                 touch $out
               '';
 
+          # The pi dispatcher's crew-lane extension: index.ts is typechecked against
+          # pi's types; lane.ts and its tests import nothing external.
+          crew-lane-typecheck = import ./nix/pi-subagent-typecheck.nix {
+            inherit pkgs;
+            name = "crew-lane-typecheck";
+            pi = inputs.nixpkgs-pi.legacyPackages.${system}.pi-coding-agent;
+            contract = ./adapters/pi/extensions/subagent/contract.txt;
+            src = ./adapters/pi/extensions/crew-lane;
+          };
+
+          crew-lane-behaviour = assert pkgs.lib.versionAtLeast pkgs.nodejs.version "22.18";
+            pkgs.runCommand "crew-lane-behaviour" {
+              nativeBuildInputs = [pkgs.nodejs pkgs.gnugrep];
+            } ''
+              work=$(mktemp -d)
+              cp ${./adapters/pi/extensions/crew-lane}/*.ts "$work/"
+              printf '{"type":"module"}\n' >"$work/package.json"
+              cd "$work"
+              set -o pipefail
+              timeout 300 node --test --test-force-exit --test-reporter=tap | tee test.log
+              grep -Eq '^# pass [1-9]' test.log
+              touch $out
+            '';
+
           # The values crewGo bakes via ldflags must survive into the binary.
           sup-gate-baked = pkgs.runCommand "sup-gate-baked" {nativeBuildInputs = [pkgs.gnugrep];} ''
             for v in \

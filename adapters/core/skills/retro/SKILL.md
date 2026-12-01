@@ -5,7 +5,7 @@ description: Use when a batch leaves the roster drained, to write the retro synt
 
 # retro
 
-**Retro synthesis — claude: any batch that leaves the roster DRAINED, heartbeat as backstop; cursor/codex/pi: at a DRAINED roster, before the re-arm.** (**ACTIVE** = `working`+`blocked`; **TERMINAL / budget-freeing** = `pr_open`+`done`+`failed`; **DRAINED** = nothing active.) Read the crew's notes and roster, then write:
+**Retro synthesis — claude: any batch that leaves the roster DRAINED, heartbeat as backstop; cursor/codex: at a DRAINED roster, before the re-arm; pi: at a batch that leaves the roster DRAINED.** (**ACTIVE** = `working`+`blocked`; **TERMINAL / budget-freeing** = `pr_open`+`done`+`failed`; **DRAINED** = nothing active.) Read the crew's notes and roster, then write:
 
 1. For each terminal worker, compare its outcome against your `{tier, engine, model, plan}` call; emit `misrouted` **only** on a contradiction, naming it (e.g. "trivial, but the diff touched an auth path — no review gate ran").
 2. Emit `fanout_binder` when a concrete binder capped fan-out (429, drag, pile-up); `spec_too_thin` when a worker blocked on what the inlined spec should have answered.

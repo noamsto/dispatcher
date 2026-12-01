@@ -285,6 +285,30 @@ second line"
   [ "$status" -eq 0 ]
 }
 
+@test "pi launch loads the crew-lane and subagent extensions before the first prompt" {
+  CREW_ID=c1 run_launcher --agent pi "do the thing"
+  run grep -F -- "-e $DISPATCHER_PI_DIR/extensions/crew-lane/index.ts -e $DISPATCHER_PI_DIR/extensions/subagent/index.ts do the thing" "$STUB_LOG"
+  [ "$status" -eq 0 ]
+}
+
+@test "pi refuses, launches nothing and registers nothing when its extension dir is not a directory" {
+  DISPATCHER_PI_DIR="$BATS_TEST_TMPDIR/no-such-pi" CREW_ID=c1 run --separate-stderr run_launcher --agent pi
+  [ "$status" -eq 1 ]
+  [[ "$stderr" == *"dispatcher: pi crew-lane extension missing: $BATS_TEST_TMPDIR/no-such-pi/extensions/crew-lane/index.ts"* ]]
+  [ ! -s "$STUB_LOG" ]
+}
+
+@test "an --overseer pi launch carries neither crew-lane nor subagent extension" {
+  _overseer_setup
+  cp "$STUB_DIR/claude" "$STUB_DIR/pi"
+  DISPATCHER_PI_DIR="$BATS_TEST_TMPDIR/no-such-pi" run run_launcher --agent pi --overseer
+  [ "$status" -eq 0 ]
+  run grep -F -- "--append-system-prompt" "$STUB_LOG"
+  [ "$status" -eq 0 ]
+  run grep -F -- "extensions/" "$STUB_LOG"
+  [ "$status" -eq 1 ]
+}
+
 @test "pi launch omits --skill when the resolved skills dir is not a directory" {
   CREW_ID=c1 run_launcher --agent pi
   run grep -F -- "--skill" "$STUB_LOG"
@@ -629,18 +653,19 @@ _ext_servers() { sed -n 's/^const servers = \(.*\);$/\1/p' "$1"; }
   _catalog_launch pi
   [ "$status" -eq 0 ]
   grep -qx 'ARG --no-approve' "$STUB_LOG"
-  [ "$(grep -cx 'ARG -e' "$STUB_LOG")" = 1 ]
-  ext="$(_arg_after -e)"
+  # The catalog extension, then the crew-lane and subagent ones.
+  [ "$(grep -cx 'ARG -e' "$STUB_LOG")" = 3 ]
+  ext="$(_arg_after -e | head -n 1)"
   _assert_private_cache_file "$ext"
   grep -qF 'pi.registerMcpServer(name, config)' "$ext"
   servers="$(_ext_servers "$ext")"
   jq -e 'keys_unsorted == ["sentry", "posthog"]' <<<"$servers"
   jq -e '.sentry == {"url": "https://mcp.sentry.dev/mcp", "description": "Sentry issues, events and releases"}' <<<"$servers"
   jq -e '.posthog.url == "https://mcp.posthog.com/mcp"' <<<"$servers"
-  # No opt-in: no extension.
+  # No opt-in: only the crew-lane and subagent extensions.
   _catalog_launch pi '{}'
   [ "$status" -eq 0 ]
-  [ "$(grep -cx 'ARG -e' "$STUB_LOG")" = 0 ]
+  [ "$(grep -cx 'ARG -e' "$STUB_LOG")" = 2 ]
 }
 
 @test "1304: a claude dispatcher gets one --mcp-config holding exactly the catalog servers" {
@@ -688,7 +713,7 @@ _ext_servers() { sed -n 's/^const servers = \(.*\);$/\1/p' "$1"; }
   local settings='{"dispatcherMcp":{"noamsto/toddl":["grafana"]},"mcpServers":{"grafana":{"url":"https://g.example/mcp","headers":{"X-Key":"!pass show grafana"}}}}'
   _catalog_launch pi "$settings"
   [ "$status" -eq 0 ]
-  ext="$(_arg_after -e)"
+  ext="$(_arg_after -e | head -n 1)"
   _ext_servers "$ext" | jq -e '.grafana.headers["X-Key"] == "!pass show grafana"'
   local agent
   for agent in claude codex; do
@@ -1588,8 +1613,8 @@ _handoff_setup() {
   prompt=$(cat "$STUB_DIR/last.2")
   [[ "$prompt" == "Handoff: "* ]]
   [[ "$prompt" == *'"Hand off to a fresh session"'* && "$prompt" == *"$HANDOFF/c1.md"* ]]
-  # pi's park blocks its turn, so it parks after the blocked workers are answered.
-  [[ "$prompt" == *"re-arm your bus lane only after step 5"* ]]
+  # pi's crew-lane extension re-arms its own lane: the prompt only checks it.
+  [[ "$prompt" == *"your crew-lane extension re-arms its own lane"* && "$prompt" == *"crew stream --status --crew c1"* ]]
   _no_markers
 }
 

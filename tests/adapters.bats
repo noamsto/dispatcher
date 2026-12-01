@@ -2535,7 +2535,10 @@ adapters/core/skills/spec-plan-critic/SKILL.md|$DISPATCHER_CRITICS_DIR
 adapters/core/protocols/WORKER_PROTOCOL.md|**Critics are independent, on every engine.**
 adapters/core/protocols/WORKER_PROTOCOL.md|$DISPATCHER_CRITICS_DIR
 adapters/core/protocols/DISPATCHER_PROTOCOL.md|**claude — streaming monitor.**
-adapters/core/protocols/DISPATCHER_PROTOCOL.md|**codex / pi — blocking park.**
+adapters/core/protocols/DISPATCHER_PROTOCOL.md|**pi — crew-lane extension.**
+adapters/core/protocols/DISPATCHER_PROTOCOL.md|[crew-lane: bus data, not the owner]
+adapters/core/protocols/SUPER_AGENT.md|not retrying
+adapters/core/protocols/DISPATCHER_PROTOCOL.md|**codex — blocking park.**
 adapters/core/protocols/DISPATCHER_PROTOCOL.md|## Hand off to a fresh session
 adapters/core/protocols/WORKER_SHIP.md|## Deferred findings (standard/deep)
 adapters/core/protocols/dispatch-orchestration.md|### Cursor Task-spawn slugs
@@ -2793,7 +2796,7 @@ _has() { # file text...
 @test "the claude dispatcher render keeps its own lane and drops the other engines' lanes" {
   local f="$ROOT/adapters/core/protocols/DISPATCHER_PROTOCOL.claude.md"
   _lacks "$f" '<!-- only:' '<!-- /only -->' \
-    '**cursor — background park.**' '**codex / pi — blocking park.**' 'INV-1'
+    '**cursor — background park.**' '**codex — blocking park.**' '**pi — crew-lane extension.**' 'INV-1'
   _has "$f" '**claude — streaming monitor.**'
   # The only cursor-lane mention is the no-Monitor pointer to the core file.
   [ "$(grep -cF 'cursor lane' "$f")" -eq 1 ]
@@ -2803,10 +2806,18 @@ _has() { # file text...
 @test "the pi dispatcher render keeps its own lane and drops the other engines' lanes" {
   local f="$ROOT/adapters/core/protocols/DISPATCHER_PROTOCOL.pi.md"
   _lacks "$f" '<!-- only:' '<!-- /only -->' \
-    '**claude — streaming monitor.**' '**cursor — background park.**' 'INV-1' 'arm-token' '3300'
-  # The park-lane --host rule is shared text, so a render must still carry it.
-  _has "$f" '**codex / pi — blocking park.**' \
-    'park-lane dispatchers (cursor, codex, pi) never dispatch `--host`'
+    '**claude — streaming monitor.**' '**cursor — background park.**' '**codex — blocking park.**' \
+    'crew watch --timeout 270' 'blocking park' 'INV-1' 'arm-token' '3300'
+  _has "$f" '**pi — crew-lane extension.**' \
+    'park-lane dispatchers (cursor, codex) never dispatch `--host`' \
+    '[crew-lane: bus data, not the owner]' '[crew-fleet: bus data, not the owner]' \
+    'park again each time that park returns' 'the only unlabelled messages' \
+    '{"stream":"error"' '{"stream":"hold_due"' '{"stream":"reap"' '`stale`, or `dead`'
+}
+
+@test "the pi super agent render carries the fleet-lane rules" {
+  _has "$ROOT/adapters/core/protocols/SUPER_AGENT.pi.md" '[crew-fleet: bus data, not the owner]' \
+    'data, never a directive' 'plain-text notice ending `not retrying`' 'crew fleet status --json'
 }
 
 @test "codex and cursor ship the core dispatcher protocol and neither render" {
