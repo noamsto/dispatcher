@@ -30,6 +30,60 @@ func TestIndexRepos(t *testing.T) {
 	}
 }
 
+func TestIndexReposStrict(t *testing.T) {
+	state := filepath.Join(t.TempDir(), "crew")
+	for _, c := range []string{"/z/.git", "/a/.git"} {
+		if _, err := IndexAdd(state, c, "s", "c1", time.UnixMilli(1)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	dir := filepath.Dir(IndexPath(state, "/a/.git"))
+	malformed := filepath.Join(dir, "malformed")
+	writeStateFile(t, malformed, "garbage\n")
+	misnamed := filepath.Join(dir, "misnamed")
+	writeStateFile(t, misnamed, `{"v":1,"common":"/m/.git","slug":""}`+"\n")
+	writeStateFile(t, filepath.Join(dir, ".index.tmp"), `{"v":1,"common":"/t/.git","slug":""}`+"\n")
+
+	want := []IndexHeader{{V: 1, Common: "/a/.git", Slug: "s"}, {V: 1, Common: "/z/.git", Slug: "s"}}
+	hdrs, problems, err := IndexReposStrict(state)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(hdrs, want) {
+		t.Fatalf("IndexReposStrict hdrs = %v, want %v", hdrs, want)
+	}
+	wantProblems := []string{
+		malformed + ": cannot read header",
+		misnamed + ": header names /m/.git",
+	}
+	if !reflect.DeepEqual(problems, wantProblems) {
+		t.Fatalf("IndexReposStrict problems = %v, want %v", problems, wantProblems)
+	}
+	if got := IndexRepos(state); !reflect.DeepEqual(got, want) {
+		t.Fatalf("IndexRepos = %v, want %v", got, want)
+	}
+
+	if hdrs, problems, err := IndexReposStrict(filepath.Join(t.TempDir(), "none")); hdrs != nil || problems != nil || err != nil {
+		t.Fatalf("missing state dir: %v %v %v", hdrs, problems, err)
+	}
+
+	if os.Geteuid() == 0 {
+		t.Skip("root ignores mode bits")
+	}
+	blocked := filepath.Join(t.TempDir(), "crew")
+	if _, err := IndexAdd(blocked, "/a/.git", "s", "c1", time.UnixMilli(1)); err != nil {
+		t.Fatal(err)
+	}
+	blockedDir := indexDir(blocked)
+	if err := os.Chmod(blockedDir, 0o000); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = os.Chmod(blockedDir, 0o755) }()
+	if _, _, err := IndexReposStrict(blocked); err == nil {
+		t.Fatal("non-ENOENT ReadDir failure: err = nil")
+	}
+}
+
 type repoFx struct {
 	t     *testing.T
 	state string

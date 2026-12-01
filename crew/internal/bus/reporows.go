@@ -16,23 +16,43 @@ import (
 // Common. A file without a v1 header, or whose name is not IndexPath of its
 // header's Common, is skipped.
 func IndexRepos(state string) []IndexHeader {
-	entries, err := os.ReadDir(indexDir(state))
+	hdrs, _, _ := IndexReposStrict(state)
+	return hdrs
+}
+
+// IndexReposStrict is IndexRepos plus why the index could not be read: a
+// non-ENOENT ReadDir error is returned as err; a file whose v1 header
+// cannot be read, or whose name is not IndexPath of its header's Common,
+// is a problem line. A missing index dir is empty, not an error.
+func IndexReposStrict(state string) ([]IndexHeader, []string, error) {
+	dir := indexDir(state)
+	entries, err := os.ReadDir(dir)
 	if err != nil {
-		return nil
+		if errors.Is(err, os.ErrNotExist) {
+			return nil, nil, nil
+		}
+		return nil, nil, fmt.Errorf("cannot read %s: %w", dir, err)
 	}
 	var hdrs []IndexHeader
+	var problems []string
 	for _, e := range entries {
 		if !indexFileName(e.Name()) {
 			continue
 		}
-		hdr, ok := readIndexHeader(indexDir(state) + "/" + e.Name())
-		if !ok || filepath.Base(IndexPath(state, hdr.Common)) != e.Name() {
+		path := dir + "/" + e.Name()
+		hdr, ok := readIndexHeader(path)
+		if !ok {
+			problems = append(problems, path+": cannot read header")
+			continue
+		}
+		if filepath.Base(IndexPath(state, hdr.Common)) != e.Name() {
+			problems = append(problems, path+": header names "+hdr.Common)
 			continue
 		}
 		hdrs = append(hdrs, hdr)
 	}
 	slices.SortFunc(hdrs, func(a, b IndexHeader) int { return strings.Compare(a.Common, b.Common) })
-	return hdrs
+	return hdrs, problems, nil
 }
 
 // readIndexHeader is line 1 of an index file; ok is false for a missing file or

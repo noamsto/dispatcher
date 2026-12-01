@@ -428,6 +428,10 @@ func TestIndexProblem(t *testing.T) {
 	if err := os.MkdirAll(notGit, 0o755); err != nil {
 		t.Fatal(err)
 	}
+	file := filepath.Join(dir, "file")
+	if err := os.WriteFile(file, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
 	link := filepath.Join(dir, "link")
 	if err := os.Symlink(filepath.Join(dir, "r"), link); err != nil {
 		t.Fatal(err)
@@ -438,9 +442,74 @@ func TestIndexProblem(t *testing.T) {
 		filepath.Join(dir, "gone"):  "gone",
 		filepath.Join(link, ".git"): "not a resolved path",
 		notGit:                      "not a .git dir",
+		file:                        "not a directory",
 	} {
 		if got := IndexProblem(in); got != want {
 			t.Errorf("IndexProblem(%q) = %q, want %q", in, got, want)
 		}
+	}
+	if os.Geteuid() == 0 {
+		t.Log("running as root; the unreadable-parent case is not exercised")
+		return
+	}
+	locked := filepath.Join(dir, "locked")
+	if err := os.Mkdir(locked, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(locked, 0); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = os.Chmod(locked, 0o755) }()
+	if got := IndexProblem(filepath.Join(locked, "r", ".git")); !strings.HasPrefix(got, "cannot be read: ") {
+		t.Errorf("IndexProblem under an unreadable parent = %q, want a %q prefix", got, "cannot be read: ")
+	}
+}
+
+func TestDiscoverProblems(t *testing.T) {
+	root := t.TempDir()
+	valid := mkbus(t, filepath.Join(root, "a"))
+	missing := filepath.Join(root, "nope")
+	// A registry that is a directory makes os.ReadFile fail (EISDIR).
+	reg := filepath.Join(root, "regdir")
+	if err := os.Mkdir(reg, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	opts := Options{
+		Registry: reg,
+		Roots:    []string{root, missing},
+		Getenv:   envOf(nil),
+		Prefix:   "crew: rate --sweep-all",
+	}
+
+	var problems []string
+	collect := opts
+	collect.Problems = &problems
+	if got := commons(Discover(collect)); !reflect.DeepEqual(got, []string{valid}) {
+		t.Fatalf("commons = %v, want %v", got, []string{valid})
+	}
+	if len(problems) != 2 {
+		t.Fatalf("problems = %v, want 2", problems)
+	}
+	if want := "registry " + reg + " cannot be read: "; !strings.HasPrefix(problems[0], want) {
+		t.Errorf("registry problem = %q, want prefix %q", problems[0], want)
+	}
+	if want := missing + " is not a directory"; problems[1] != want {
+		t.Errorf("root problem = %q, want %q", problems[1], want)
+	}
+
+	var errb bytes.Buffer
+	plain := opts
+	plain.Stderr = &errb
+	if got := commons(Discover(plain)); !reflect.DeepEqual(got, []string{valid}) {
+		t.Fatalf("plain commons = %v, want %v", got, []string{valid})
+	}
+	if len(problems) != 2 {
+		t.Errorf("plain Discover appended %v, want nothing", problems[2:])
+	}
+	if want := opts.Prefix + ": registry " + reg + " cannot be read: "; !strings.Contains(errb.String(), want) {
+		t.Errorf("stderr = %q, want it to contain %q", errb.String(), want)
+	}
+	if want := opts.Prefix + ": " + missing + " is not a directory\n"; !strings.Contains(errb.String(), want) {
+		t.Errorf("stderr = %q, want it to contain %q", errb.String(), want)
 	}
 }

@@ -387,17 +387,30 @@ func TestSweepAllSkipsInvalidIndexHeaders(t *testing.T) {
 	if err := os.MkdirAll(notGit, 0o755); err != nil {
 		t.Fatal(err)
 	}
+	// A regular file where a common dir is expected: IndexProblem's `not a
+	// directory`, distinct from `gone`, and still only a skipped repo.
+	regular := filepath.Join(f.root, "regular", ".git")
+	if err := os.MkdirAll(filepath.Dir(regular), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(regular, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
 	indexRepo(t, state, missing)
 	indexRepo(t, state, notGit)
+	indexRepo(t, state, regular)
 
 	out, _, code := f.run(stateOptions(f.options(), state), Request{SweepAll: true, Roots: []string{f.root}})
 	if code != 0 || len(f.swept) != 0 {
 		t.Errorf("rc %d, swept %v, want rc 0 and none", code, f.swept)
 	}
-	for _, c := range []string{missing, notGit} {
+	for _, c := range []string{missing, notGit, regular} {
 		if !strings.Contains(out, c+": skipped (") {
 			t.Errorf("stdout = %q, want a skipped line for %s", out, c)
 		}
+	}
+	if want := regular + ": skipped (not a directory)"; !strings.Contains(out, want) {
+		t.Errorf("stdout = %q, want %q", out, want)
 	}
 }
 

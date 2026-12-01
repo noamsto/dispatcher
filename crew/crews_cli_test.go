@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/noamsto/dispatcher/crew/internal/bus"
 	"github.com/noamsto/dispatcher/crew/internal/peer"
 	"github.com/noamsto/dispatcher/crew/internal/proc"
 	"github.com/noamsto/dispatcher/crew/internal/proc/proctest"
@@ -531,6 +532,167 @@ func TestCrewsLegacyHostFlags(t *testing.T) {
 			}
 			eq(t, "stdout", out, want)
 		}
+	})
+}
+
+// gateEnv is a fresh machine for the strict --all-repos gate: a temp HOME,
+// data dir, state dir and sweep root, none of which exist as repos.
+type gateEnv struct {
+	home, data, state, roots string
+}
+
+func newGateEnv(t *testing.T) *gateEnv {
+	t.Helper()
+	g := &gateEnv{
+		home:  t.TempDir(),
+		data:  t.TempDir(),
+		state: t.TempDir(),
+		roots: t.TempDir(),
+	}
+	t.Setenv("HOME", g.home)
+	t.Setenv("XDG_DATA_HOME", g.data)
+	t.Setenv("XDG_STATE_HOME", g.state)
+	t.Setenv("CREW_SWEEP_ROOTS", g.roots)
+	return g
+}
+
+// stateRoot is the layout-2 state root bus.StateRoot derives from XDG_STATE_HOME.
+func (g *gateEnv) stateRoot() string { return filepath.Join(g.state, "crew") }
+
+// indexDir is the repo index dir under g's state root.
+func (g *gateEnv) indexDir() string { return filepath.Join(g.stateRoot(), "index", "repos") }
+
+// writeIndexHeader writes one valid repo index file for common under stateRoot
+// and returns its path, the name bus.IndexPath gives it.
+func writeIndexHeader(t *testing.T, stateRoot, common string) string {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Join(stateRoot, "index", "repos"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	body, err := json.Marshal(bus.IndexHeader{V: 1, Common: common})
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := bus.IndexPath(stateRoot, common)
+	if err := os.WriteFile(path, append(body, '\n'), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+// runLegacyGate drives the real `crews --legacy --all-repos` entry point in
+// process, outside any repo, over the current env.
+func runLegacyGate(t *testing.T, c *crewsCLI) (string, string, int) {
+	t.Helper()
+	dir := t.TempDir()
+	t.Chdir(dir)
+	e := env{getwd: func() (string, error) { return dir, nil }, proc: c.proc}
+	var stdout, stderr bytes.Buffer
+	code := run(context.Background(), []string{"crews", "--legacy", "--all-repos"}, &stdout, &stderr, e)
+	return stdout.String(), stderr.String(), code
+}
+
+// TestCrewsLegacyAllReposStrict checks every strict failure the phase-6 gate
+// reports: a sweep root that is not a directory, an index entry under an
+// unreadable parent, an unreadable index dir, and a malformed index file all
+// exit 1; a clean empty machine exits 0 with empty stdout. Each of (a)-(d)
+// exercises a signal origin/main did not have, so each fails there.
+func TestCrewsLegacyAllReposStrict(t *testing.T) {
+	t.Run("a sweep root that is not a directory fails the gate", func(t *testing.T) {
+		c := newCrewsCLI(t)
+		newGateEnv(t)
+		missingRoot := filepath.Join(t.TempDir(), "missing-root")
+		t.Setenv("CREW_SWEEP_ROOTS", missingRoot)
+		t.Setenv("HOME", filepath.Join(t.TempDir(), "missing-home"))
+		out, errOut, code := runLegacyGate(t, c)
+		if code == 0 {
+			t.Fatalf("code 0, want non-zero (stdout %q, stderr %q)", out, errOut)
+		}
+		eq(t, "stdout", out, "")
+		contains(t, "stderr", errOut, missingRoot, "is not a directory")
+	})
+
+	t.Run("an index entry under an unreadable parent fails the gate", func(t *testing.T) {
+		if os.Geteuid() == 0 {
+			t.Skip("root ignores directory permission bits")
+		}
+		c := newCrewsCLI(t)
+		g := newGateEnv(t)
+		blocked := filepath.Join(t.TempDir(), "blocked")
+		common := filepath.Join(blocked, "repo", ".git")
+		if err := os.MkdirAll(common, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		writeIndexHeader(t, g.stateRoot(), common)
+		if err := os.Chmod(blocked, 0o000); err != nil {
+			t.Fatal(err)
+		}
+		defer func() {
+			if err := os.Chmod(blocked, 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}()
+		out, errOut, code := runLegacyGate(t, c)
+		if code == 0 {
+			t.Fatalf("code 0, want non-zero (stdout %q, stderr %q)", out, errOut)
+		}
+		eq(t, "stdout", out, "")
+		contains(t, "stderr", errOut, "cannot be read:")
+	})
+
+	t.Run("an unreadable index dir fails the gate", func(t *testing.T) {
+		if os.Geteuid() == 0 {
+			t.Skip("root ignores directory permission bits")
+		}
+		c := newCrewsCLI(t)
+		g := newGateEnv(t)
+		dir := g.indexDir()
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chmod(dir, 0o000); err != nil {
+			t.Fatal(err)
+		}
+		defer func() {
+			if err := os.Chmod(dir, 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}()
+		out, errOut, code := runLegacyGate(t, c)
+		if code == 0 {
+			t.Fatalf("code 0, want non-zero (stdout %q, stderr %q)", out, errOut)
+		}
+		eq(t, "stdout", out, "")
+		contains(t, "stderr", errOut, "cannot read ")
+	})
+
+	t.Run("a malformed index file fails the gate", func(t *testing.T) {
+		c := newCrewsCLI(t)
+		g := newGateEnv(t)
+		if err := os.MkdirAll(g.indexDir(), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		bad := filepath.Join(g.indexDir(), "badheader")
+		if err := os.WriteFile(bad, []byte("not json\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		out, errOut, code := runLegacyGate(t, c)
+		if code == 0 {
+			t.Fatalf("code 0, want non-zero (stdout %q, stderr %q)", out, errOut)
+		}
+		eq(t, "stdout", out, "")
+		contains(t, "stderr", errOut, bad)
+	})
+
+	t.Run("a clean empty machine exits 0 with empty stdout", func(t *testing.T) {
+		c := newCrewsCLI(t)
+		newGateEnv(t)
+		out, errOut, code := runLegacyGate(t, c)
+		if code != 0 {
+			t.Fatalf("code %d, want 0 (stderr %q)", code, errOut)
+		}
+		eq(t, "stdout", out, "")
+		lacks(t, "stderr", errOut, "skipped", "cannot be read", "cannot read ")
 	})
 }
 
