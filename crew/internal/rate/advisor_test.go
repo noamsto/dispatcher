@@ -73,7 +73,7 @@ func TestAdvisorUsageMeasured(t *testing.T) {
 	a.advised("b", 1000, "sid-1", "opus")
 	a.status("worker:b", 2000, "done")
 	a.transcript("sid-1",
-		`not json advisor_message`,
+		`{"type":"system"}`, // valid JSON, not an assistant/cost-state marker: skipped
 		`{"type":"assistant","message":{"usage":{"iterations":[{"type":"advisor_message","model":"x","input_tokens":"many"}]}}}`,
 		`{"type":"user","message":{"usage":{"iterations":[{"type":"advisor_message","input_tokens":99}]}}}`,
 		advisorIter(100, 10),

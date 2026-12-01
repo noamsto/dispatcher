@@ -28,6 +28,7 @@
           | ($t - ($i * 10)) as $f
           | "\($i).\($f)"
         end;
+      def fmt_int: if . == null then null else (. | floor | tostring) end;
       # One humanised-duration rule, shared by ttpr/ttmerge.
       def humanize_ms:
         if . == null then null
@@ -189,13 +190,29 @@
                 burn_median: (
                   ($n | map(.cost_proxy) | map(select(. != null))) as $vals
                   | agg(($vals|length); $ncount; (($vals | median) | if . == null then null else . / 3600000 end))
+                ),
+                tok_in: (
+                  ($n | map(.token_input) | map(select(. != null))) as $vals
+                  | agg(($vals|length); $ncount; ($vals | mean))
+                ),
+                tok_out: (
+                  ($n | map(.token_output) | map(select(. != null))) as $vals
+                  | agg(($vals|length); $ncount; ($vals | mean))
+                ),
+                tok_cr: (
+                  ($n | map(.token_cache_read) | map(select(. != null))) as $vals
+                  | agg(($vals|length); $ncount; ($vals | mean))
+                ),
+                tok_cw: (
+                  ($n | map(.token_cache_write) | map(select(. != null))) as $vals
+                  | agg(($vals|length); $ncount; ($vals | mean))
                 )
               }
           )
         | sort_by([.engine, .model, .tier] + (if $cohort then [.cohort] else [] end));
 
-      with_cohort(["engine","model","tier","n","inc","run","pend","pr%","merge%","ttpr","ttmerge","rework","high","rounds","blocked","ci1","notes","rev","cost"]; "cohort") as $headers
-      | with_cohort([true,true,true,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false]; true) as $left
+      with_cohort(["engine","model","tier","n","inc","run","pend","pr%","merge%","ttpr","ttmerge","rework","high","rounds","blocked","ci1","notes","rev","cost","tok_in","tok_out","tok_cr","tok_cw"]; "cohort") as $headers
+      | with_cohort([true,true,true,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false]; true) as $left
       | (stats | map(if $cohort then . else del(.cohort) end)) as $groups
       | if $want_json then $groups
         else
@@ -215,7 +232,11 @@
                 render_agg(.ci1_pct.k; .ci1_pct.n; (.ci1_pct.value|tostring)),
                 render_agg(.notes.k; .notes.n; (.notes.value|fmt1)),
                 (.rev|tostring),
-                render_agg(.cost_hours.k; .cost_hours.n; (.cost_hours.value|fmt1))
+                render_agg(.cost_hours.k; .cost_hours.n; (.cost_hours.value|fmt1)),
+                render_agg(.tok_in.k; .tok_in.n; (.tok_in.value|fmt_int)),
+                render_agg(.tok_out.k; .tok_out.n; (.tok_out.value|fmt_int)),
+                render_agg(.tok_cr.k; .tok_cr.n; (.tok_cr.value|fmt_int)),
+                render_agg(.tok_cw.k; .tok_cw.n; (.tok_cw.value|fmt_int))
               ] | with_cohort(.; $g.cohort)
             )) as $rows
           | ([$headers] + $rows) as $all
@@ -241,7 +262,8 @@
                 )) as $body_lines
               | ($groups | map(
                   [.n.k, .pr_pct.k, .merge_pct.k, .ttpr_ms.k, .ttmerge_ms.k, .rework.k, .high.k,
-                   .rounds.k, .blocked.k, .ci1_pct.k, .notes.k, .cost_hours.k]
+                   .rounds.k, .blocked.k, .ci1_pct.k, .notes.k, .cost_hours.k,
+                   .tok_in.k, .tok_out.k, .tok_cr.k, .tok_cw.k]
                   | any(. < 5)
                 ) | map(select(.)) | length) as $flagged_count
               | ($groups | length) as $total

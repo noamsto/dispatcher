@@ -26,8 +26,8 @@ const (
 	// headerScoped is padded to the widths the scoped single-row table
 	// produces; headerBare is the header-alone render of an empty store,
 	// where only the header names set the widths.
-	headerScoped = "engine  model  tier   n  inc  run  pend   pr%  merge%  ttpr  ttmerge  rework  high  rounds  blocked   ci1  notes  rev  cost"
-	headerBare   = "engine  model  tier  n  inc  run  pend  pr%  merge%  ttpr  ttmerge  rework  high  rounds  blocked  ci1  notes  rev  cost"
+	headerScoped = "engine  model  tier   n  inc  run  pend   pr%  merge%  ttpr  ttmerge  rework  high  rounds  blocked   ci1  notes  rev  cost  tok_in  tok_out  tok_cr  tok_cw"
+	headerBare   = "engine  model  tier  n  inc  run  pend  pr%  merge%  ttpr  ttmerge  rework  high  rounds  blocked  ci1  notes  rev  cost  tok_in  tok_out  tok_cr  tok_cw"
 )
 
 // fakeGit answers the two probes the arm makes; an empty return stands in for

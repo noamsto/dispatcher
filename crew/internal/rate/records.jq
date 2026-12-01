@@ -91,6 +91,8 @@
           owns_pr: $owns_pr,
           time_to_pr_ms: (if $owns_pr and $propen != null then ($propen.ts - $t0) else null end),
           wall_clock_ms: $wall,
+          wall_clock_raw_ms: $wall,
+          dead_gap_ms: 0,
           cost_class: (if $cw == null then null else $cw[0] end),
           cost_proxy: (if $cw == null or $wall == null then null else ($cw[1] * $wall) end),
           # `done` is the success signal a worker posts for itself, and plenty

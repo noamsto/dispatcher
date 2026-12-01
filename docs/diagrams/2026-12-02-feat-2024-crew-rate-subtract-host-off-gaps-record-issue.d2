@@ -1,0 +1,31 @@
+direction: down
+
+bus: "bus events.jsonl" {
+  d: "dispatch row (t0)"
+  s: "status done (t_end)"
+}
+
+fold: "records.jq fold" {
+  wall: "wall_clock_ms = t_end - t0 (raw wall clock)"
+  proxy: "cost_proxy = weight x wall"
+}
+
+issue: "issue #2024" {
+  off: "host powered off / idle 4.6h"
+  no_event: "no bus event in the gap"
+  counts: "gap still counts as spend"
+  worst: "cheapest-by-tokens run reads costliest"
+}
+
+tokens: "tokens unseen" {
+  tr: "engine transcript (claude/pi)"
+  unused: "per-run token totals never recorded"
+}
+
+bus.d -> fold
+bus.s -> fold
+fold.proxy -> issue.counts
+issue.off -> issue.no_event
+issue.no_event -> issue.counts
+issue.counts -> issue.worst
+tokens.tr -> tokens.unused

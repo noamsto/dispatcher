@@ -211,7 +211,7 @@ func (s *sweep) foldRecords(raws []any, repo string) (any, int) {
 		say(s.stderr, "crew: rate: %s: %v\n", s.paths.Log, err)
 		return nil, exitType
 	}
-	measureAdvisor(records, raws, s.o.Getenv)
+	measureRuns(records, raws, s.o.Getenv)
 	return records, 0
 }
 

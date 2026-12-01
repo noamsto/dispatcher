@@ -32,7 +32,18 @@
              then {cost_proxy: ($r.cost_proxy + ($s.advisor_cost_proxy // 0))}
              else {} end)
      else {} end) as $adv
-  | ($r + $adv + $t2 + {
+  # A transcript can vanish (claude prunes sessions). Keep what an earlier
+  # sweep measured: token_*, and when it had subtracted a gap, the adjusted
+  # wall clock and cost_proxy (after $adv, so the restored proxy wins).
+  | (if (($r | has("token_input")) | not) and ($s | has("token_input"))
+     then ($s | with_entries(select(.key | startswith("token_"))))
+          + (if (($s.dead_gap_ms // 0) > 0)
+             then {wall_clock_ms: $s.wall_clock_ms,
+                   dead_gap_ms: $s.dead_gap_ms,
+                   cost_proxy: $s.cost_proxy}
+             else {} end)
+     else {} end) as $tok
+  | ($r + $adv + $tok + $t2 + {
       merged: (if $t2.pr_state == null then null else ($t2.pr_state == "MERGED") end),
       time_to_merge_ms: (if $t2.merged_at_ms == null then null else ($t2.merged_at_ms - $r.t0_ms) end),
       last_query_ok: $p.last_query_ok,

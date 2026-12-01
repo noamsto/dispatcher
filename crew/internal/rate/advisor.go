@@ -2,7 +2,6 @@ package rate
 
 import (
 	"bufio"
-	"bytes"
 	"encoding/json"
 	"errors"
 	"io"
@@ -25,93 +24,6 @@ type advisorUsage struct {
 	leadModels                       map[string]bool    // every model the main transcript's assistant turns ran on
 	hasCost                          bool               // the transcript carried a cost-state line
 	mixed                            bool               // the advisor model changed within the session
-}
-
-type transcriptLine struct {
-	Type      string `json:"type"`
-	RequestID string `json:"requestId"`
-	Message   struct {
-		ID    string `json:"id"`
-		Model string `json:"model"`
-		Usage struct {
-			Iterations []struct {
-				Type         string `json:"type"`
-				Model        string `json:"model"`
-				InputTokens  int    `json:"input_tokens"`
-				OutputTokens int    `json:"output_tokens"`
-			} `json:"iterations"`
-		} `json:"usage"`
-	} `json:"message"`
-	ModelUsage map[string]struct {
-		CostUSD float64 `json:"costUSD"`
-	} `json:"modelUsage"`
-}
-
-// readAdvisorUsage parses only the advisor iterations and the cost-state line;
-// the transcript is untrusted content, so a line of the wrong shape is skipped.
-func readAdvisorUsage(path string) (advisorUsage, bool) {
-	f, err := os.Open(path)
-	if err != nil {
-		return advisorUsage{}, false
-	}
-	defer func() { _ = f.Close() }()
-
-	u := advisorUsage{cost: map[string]float64{}, leadModels: map[string]bool{}}
-	seen := map[string]bool{}
-	r := bufio.NewReader(f)
-	for {
-		line, err := r.ReadBytes('\n')
-		if bytes.Contains(line, []byte(`"assistant"`)) || bytes.Contains(line, []byte(`"cost-state"`)) {
-			u.absorb(line, seen)
-		}
-		if errors.Is(err, io.EOF) {
-			return u, true
-		}
-		if err != nil {
-			return advisorUsage{}, false
-		}
-	}
-}
-
-// absorb counts each (message id, request id) once: claude writes one line per
-// content block and every line repeats the message's usage.
-func (u *advisorUsage) absorb(line []byte, seen map[string]bool) {
-	var l transcriptLine
-	if json.Unmarshal(line, &l) != nil {
-		return
-	}
-	switch l.Type {
-	case "assistant":
-		if l.Message.Model != "" {
-			u.leadModels[l.Message.Model] = true
-		}
-		key := l.Message.ID + "/" + l.RequestID
-		if seen[key] {
-			return
-		}
-		seen[key] = true
-		for _, it := range l.Message.Usage.Iterations {
-			if it.Type != "advisor_message" {
-				continue
-			}
-			u.calls++
-			u.inputTokens += it.InputTokens
-			u.outputTokens += it.OutputTokens
-			switch {
-			case it.Model == "":
-			case u.advisorModel == "":
-				u.advisorModel = it.Model
-			case u.advisorModel != it.Model:
-				u.mixed = true
-			}
-		}
-	case "cost-state":
-		u.hasCost = true
-		u.cost = map[string]float64{}
-		for model, mu := range l.ModelUsage {
-			u.cost[model] = mu.CostUSD
-		}
-	}
 }
 
 type subagentLine struct {
@@ -178,8 +90,15 @@ func findTranscript(root, sid string) (string, bool) {
 		return "", false
 	}
 	for _, d := range dirs {
+		// Only a real project directory may contain the transcript; a symlinked
+		// entry names a path elsewhere and is not followed.
+		if !d.IsDir() {
+			continue
+		}
 		p := filepath.Join(root, d.Name(), sid+".jsonl")
-		if st, err := os.Stat(p); err == nil && st.Mode().IsRegular() {
+		// Lstat, not Stat: a symlinked transcript is rejected so the read cannot
+		// leave root.
+		if st, err := os.Lstat(p); err == nil && st.Mode().IsRegular() {
 			return p, true
 		}
 	}
@@ -274,44 +193,6 @@ func pool(sessions []advisorUsage, subagents map[string]bool, subagentsUnknown b
 	}
 	run.costed = attributable && haveAdvisorCost && run.leadUSD > 0
 	return run
-}
-
-// measureAdvisor replaces "unmeasured" on advised runs with the usage read from
-// their claude transcripts. A run with any session lacking a readable
-// transcript stays unmeasured, so a merge carries an earlier full measurement.
-func measureAdvisor(records any, raws []any, getenv func(string) string) {
-	root := transcriptRoot(getenv)
-	recs, _ := records.([]any)
-	for _, r := range recs {
-		rec, _ := r.(map[string]any)
-		if rec["advisor_burn"] != "unmeasured" || rec["outcome"] == "running" {
-			continue
-		}
-		sids := runSessions(rec, raws)
-		if len(sids) == 0 {
-			continue
-		}
-		var sessions []advisorUsage
-		subagents := map[string]bool{}
-		unknown := false
-		for _, sid := range sids {
-			path, ok := findTranscript(root, sid)
-			if !ok {
-				break
-			}
-			u, ok := readAdvisorUsage(path)
-			if !ok {
-				break
-			}
-			sessions = append(sessions, u)
-			sub, ok := subagentModels(path)
-			unknown = unknown || !ok
-			maps.Copy(subagents, sub)
-		}
-		if len(sessions) == len(sids) {
-			applyAdvisorUsage(rec, pool(sessions, subagents, unknown))
-		}
-	}
 }
 
 func applyAdvisorUsage(rec map[string]any, u advisorRun) {
