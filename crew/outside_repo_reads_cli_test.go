@@ -55,8 +55,15 @@ func newOutsideReads(t *testing.T) *outsideReads {
 {"ts":1700000004000,"crew_id":%[1]q,"kind":"msg","from":"worker:feat/a#s1-1","to":"dispatcher:%[1]s","body":"hello"}
 `, id)
 	}
-	o.crew(t, "c1", &common, rows("c1"))
-	o.crew(t, "c2", nil, rows("c2")+fmt.Sprintf(`{"ts":1700000000500,"crew_id":"c2","kind":"dispatch","branch":"feat/a","repo":%q}`+"\n", o.repoTag))
+	// extra seeds one matured hold and one queued task, so `hold due` and
+	// `queue drop` have something to read and clear from outside a repo.
+	extra := func(id string) string {
+		return fmt.Sprintf(`{"ts":1700000006000,"crew_id":%[1]q,"from":"dispatcher:%[1]s","to":"hold:%[1]s","kind":"msg","body":"{\"id\":\"h1\",\"wait\":{\"engine\":\"claude\",\"window\":\"5h\",\"resets_at\":1},\"task\":{\"ref\":\"r1\",\"branch\":\"b1\",\"tier\":\"standard\",\"engine\":\"codex\",\"model\":\"sonnet\",\"effort\":\"medium\",\"plan\":null,\"mcp\":null,\"draft\":false,\"shape\":null,\"title\":\"t-h1\",\"spec\":null}}"}
+{"ts":1700000007000,"crew_id":%[1]q,"from":"dispatcher:%[1]s","to":"queue:%[1]s","kind":"msg","body":"{\"id\":\"q1\",\"task\":{\"ref\":\"#1\",\"branch\":\"feat/q\",\"title\":\"Q\"},\"after\":[]}"}
+`, id)
+	}
+	o.crew(t, "c1", &common, rows("c1")+extra("c1"))
+	o.crew(t, "c2", nil, rows("c2")+fmt.Sprintf(`{"ts":1700000000500,"crew_id":"c2","kind":"dispatch","branch":"feat/a","repo":%q}`+"\n", o.repoTag)+extra("c2"))
 	o.crew(t, "c4", nil, fmt.Sprintf(`{"ts":1700000000500,"crew_id":"c9","kind":"dispatch","branch":"feat/a","repo":%q}`+"\n", o.repoTag))
 	o.crew(t, "c3", nil, rows("c3"))
 
@@ -180,6 +187,57 @@ func TestHoldAndQueueListOutsideRepo(t *testing.T) {
 				o.forms(t, id, sub, false, func(*testing.T, string) {})
 			})
 		}
+	}
+}
+
+func TestHoldDueOutsideRepo(t *testing.T) {
+	o := newOutsideReads(t)
+	for _, id := range []string{"c1", "c2"} {
+		t.Run(id, func(t *testing.T) {
+			o.forms(t, id, []string{"hold", "due"}, false, func(t *testing.T, out string) {
+				if !strings.Contains(out, "h1") {
+					t.Errorf("hold due = %q, want the matured hold h1", out)
+				}
+			})
+		})
+	}
+}
+
+func TestQueueDropOutsideRepo(t *testing.T) {
+	o := newOutsideReads(t)
+	for _, id := range []string{"c1", "c2"} {
+		t.Run(id, func(t *testing.T) {
+			assertDropped := func(t *testing.T) {
+				t.Helper()
+				evs, err := bus.ReadEvents(o.store(id) + "/events.jsonl")
+				if err != nil {
+					t.Fatal(err)
+				}
+				if len(evs) == 0 {
+					t.Fatal("no events")
+				}
+				doc, _ := evs[len(evs)-1].Doc.(map[string]any)
+				body, _ := doc["body"].(string)
+				var got struct {
+					ID      string `json:"id"`
+					Dropped bool   `json:"dropped"`
+				}
+				if err := json.Unmarshal([]byte(body), &got); err != nil || got.ID != "q1" || !got.Dropped {
+					t.Errorf("last row body = %q (%v), want {\"id\":\"q1\",\"dropped\":true}", body, err)
+				}
+			}
+			check := func(args ...string) {
+				t.Helper()
+				out, errOut, code := o.run(args...)
+				if code != 0 || errOut != "" {
+					t.Fatalf("%v: code %d stdout %q stderr %q", args, code, out, errOut)
+				}
+				assertDropped(t)
+			}
+			check("queue", "drop", "--crew", id, "q1")
+			t.Setenv("CREW_ID", id)
+			check("queue", "drop", "q1")
+		})
 	}
 }
 

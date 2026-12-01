@@ -1,0 +1,26 @@
+direction: down
+
+run: "run()\ncrew/main.go"
+locate: "bus.Locate(cwd)"
+gate: "repoOptional / stateOnly\ncrew/main.go"
+read: "readCrew\ncrew/outside_repo_reads.go\nroster · log · inbox · policy · hold-list · queue-list"
+refuse: "crew: not in a git repo"
+hold: "crew hold due"
+qdrop: "crew queue drop <id>"
+rr: "crew roster-render --crew C"
+store: "layout-2 store\nstate/crews/C (no repo)"
+wt: "passProbes worktrees\ngit worktree list (cwd)"
+fail: "exit status 128\nfatal: not a git repository"
+
+run -> locate
+locate -> gate: "ErrNotRepo"
+gate -> read: "which crew?"
+read -> hold: "not listed" { style.stroke: "#c0392b" }
+read -> qdrop: "not listed" { style.stroke: "#c0392b" }
+read -> rr: "not listed" { style.stroke: "#c0392b" }
+hold -> refuse { style.stroke: "#c0392b" }
+qdrop -> refuse { style.stroke: "#c0392b" }
+rr -> refuse: "detached child / build hop\nre-enters from store dir" { style.stroke: "#c0392b" }
+rr -> store: "os.Chdir (layout 2)"
+store -> wt
+wt -> fail: "no repo anchor" { style.stroke: "#c0392b" }

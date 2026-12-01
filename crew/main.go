@@ -590,7 +590,9 @@ func repoOptional(p crewArgs) bool {
 // stateOnly reports whether a call may run outside a repo because it needs no
 // repo path: remote-run in crew scope, and relay or dispatch-row naming a
 // layout-2 crew under the state root. reply, merge, watch, stream, nudge, hold
-// due and where (outside its path modes) qualify the same way.
+// due, the read verbs (roster, log, inbox, policy list, hold list, queue list,
+// queue drop), roster-render and where (outside its path modes) qualify the
+// same way.
 func stateOnly(p crewArgs, state string) bool {
 	var crew *string
 	if id, reads := outsideCrew(p); reads {
@@ -611,6 +613,8 @@ func stateOnly(p crewArgs, state string) bool {
 		crew = p.typed.Watch.Crew
 	case "stream":
 		crew = p.typed.Stream.Crew
+	case "roster-render":
+		crew = p.typed.RosterRender.Crew
 	case "nudge":
 		crew = p.typed.Nudge.Crew
 	case "where":
@@ -1082,12 +1086,14 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, e env) in
 			crew = str(parsed.typed.Where.Crew)
 		case "hold":
 			crew = str(parsed.typed.Hold.Due.Crew)
+		case "roster-render":
+			crew = str(parsed.typed.RosterRender.Crew)
 		}
 		if crew != "" {
 			var herr error
 			home, herr = homePaths(paths.State, crew)
 			// A crew with no home repo, a visiting one included, has its windows found by crew id.
-			tolerated := sub == "reply" || sub == "hold" || (errors.Is(herr, errNoHomeRepo) && (sub == "nudge" || sub == "where"))
+			tolerated := sub == "reply" || sub == "hold" || (errors.Is(herr, errNoHomeRepo) && (sub == "nudge" || sub == "where" || sub == "roster-render"))
 			if herr != nil && !tolerated {
 				say(stderr, "crew: %s: %v\n", sub, herr)
 				return exitFailure
@@ -1100,7 +1106,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, e env) in
 					return exitFailure
 				}
 				cwd, paths = home.Common, home
-			case sub == "nudge" || sub == "hold" || sub == "where":
+			case sub == "nudge" || sub == "hold" || sub == "where" || sub == "roster-render":
 				paths = home
 			}
 		}

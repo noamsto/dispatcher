@@ -20,7 +20,12 @@ import (
 //
 // The tmux window list is the pass's too, so every repo shares one probe.
 func (o Options) passProbes(ctx context.Context, common string, windows func() map[string]bool) (roster.Probes, roster.Liveness) {
-	wt := sync.OnceValues(func() (string, error) { return git.Worktrees(ctx, o.Git, "", common) })
+	wt := sync.OnceValues(func() (string, error) {
+		if common == "" {
+			return "", nil
+		}
+		return git.Worktrees(ctx, o.Git, "", common)
+	})
 	return roster.Probes{Tmux: o.Probes.Tmux, Worktrees: wt},
 		roster.Liveness{Windows: windows, Worktrees: wt}
 }

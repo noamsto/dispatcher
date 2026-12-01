@@ -19,8 +19,8 @@ import (
 )
 
 // readCrew is the crew a read names, --crew before the positional; reads is
-// false for a call that is not one of the reads that resolve a layout-2 crew
-// outside a repo.
+// false for a call that is not one of the reads or hold/queue verbs that
+// resolve a layout-2 crew outside a repo.
 func readCrew(p crewArgs) (id string, reads bool) {
 	t := p.typed
 	switch {
@@ -34,8 +34,12 @@ func readCrew(p crewArgs) (id string, reads bool) {
 		return str(t.Policy.List.CrewFlag), true
 	case p.cmd == "hold list":
 		return str(t.Hold.List.Crew), true
+	case p.cmd == "hold due":
+		return str(t.Hold.Due.Crew), true
 	case p.cmd == "queue list":
 		return str(t.Queue.List.Crew), true
+	case strings.HasPrefix(p.cmd, "queue drop"):
+		return str(t.Queue.Drop.Crew), true
 	}
 	return "", false
 }

@@ -1,0 +1,25 @@
+direction: down
+
+gate: "repoOptional / stateOnly\ncrew/main.go\n+ hold due · queue drop · roster-render" { style.fill: "#e6f6e6" }
+read: "readCrew\ncrew/outside_repo_reads.go\n+ hold due · queue drop · roster-render" { style.fill: "#e6f6e6" }
+hold: "crew hold due"
+qdrop: "crew queue drop <id>"
+rr: "crew roster-render --crew C"
+store: "layout-2 store\nstate/crews/C (no repo)"
+home: "home block (main.go)\nroster-render → paths = home" { style.fill: "#e6f6e6" }
+probe: "passProbes\ncommon == \"\" → no worktree probe" { style.fill: "#e6f6e6" }
+draw: "frame drawn\nfileDrawn written (draw oracle)"
+reattach: "detached child / build hop\nre-enters from store dir"
+
+gate -> read: "resolves by crew id"
+read -> hold
+read -> qdrop
+read -> rr
+rr -> store: "os.Chdir (layout 2)"
+store -> reattach
+reattach -> gate: "now resolved"
+store -> home: "home repo when it has one"
+home -> probe
+probe -> draw
+hold -> draw
+qdrop -> draw
