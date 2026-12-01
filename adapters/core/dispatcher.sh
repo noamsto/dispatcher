@@ -206,9 +206,11 @@ if { [ "$super" = 1 ] && [ -n "${CREW_OVERSEER:-}" ]; } || { [ "$overseer" = 1 ]
   exit 2
 fi
 # _enter_super_root — cd into superAgent.root when the settings set one; unset
-# leaves the launch folder.
+# leaves the launch folder. The resolved root stays in super_root.
+super_root=""
 _enter_super_root() {
   local root
+  super_root=""
   root=$("${DISPATCH_CONFIG_BIN:-@dispatchConfig@}" | jq -r '.superAgent.root // empty') || {
     echo "dispatcher: cannot read the settings, so superAgent.root is unknown" >&2
     exit 1
@@ -219,6 +221,7 @@ _enter_super_root() {
     exit 2
   fi
   cd -- "$root" || exit 1
+  super_root=$root
 }
 
 if [ "$super" = 1 ]; then
@@ -687,6 +690,13 @@ if [ -n "$relaunch_id" ]; then
     rec_from="the settings default (orchestratorDefaults.$rec_agent)"
     echo "dispatcher: --relaunch: crew $CREW_ID has no launch record — using the settings defaults (overseer.autoStart)" >&2
     if rec_cwd=$(_crew_super_marker "$crew_dir"); then
+      case "$rec_agent" in
+      claude | pi) ;;
+      *)
+        echo "dispatcher: --relaunch: crew $CREW_ID left a super marker, and dispatcherAgent $rec_agent cannot be the super agent — relaunch by hand with --super --agent/--model" >&2
+        exit 1
+        ;;
+      esac
       rec_super_raw=true
       echo "dispatcher: --relaunch: crew $CREW_ID left a super marker — relaunching it as the super agent from ${rec_cwd@Q}" >&2
     fi
@@ -746,7 +756,13 @@ if [ -n "$relaunch_id" ]; then
     wt=$(pwd -P)
     if [ "$(pwd -P)" != "$rec_cwd" ]; then
       shown=${rec_cwd:0:80}
-      echo "dispatcher: --relaunch: crew $CREW_ID is the super agent; its launch record names ${shown@Q} as the launch folder — run --relaunch from the folder you launched it from" >&2
+      if [ -n "$super_root" ]; then
+        echo "dispatcher: --relaunch: superAgent.root ${super_root@Q} differs from the folder crew $CREW_ID was launched from ${shown@Q} — relaunch by hand with --super, or set superAgent.root back" >&2
+        exit 1
+      fi
+      rec_src="its launch record"
+      [ -e "$record" ] || rec_src="its super marker"
+      echo "dispatcher: --relaunch: crew $CREW_ID is the super agent; $rec_src names ${shown@Q} as the launch folder — run --relaunch from the folder you launched it from" >&2
       exit 1
     fi
     ;;
@@ -1090,17 +1106,20 @@ _pane_for_pid() {
   return 0
 }
 
-# _crew_is_super <id> [<cwd>] — 0 when crew <id>'s launch record, or failing
-# that its super marker, names it the super agent (launched from <cwd>, when
-# given); 1 when not; 2 when its dir cannot be resolved. Both files are
-# worker-writable, so cwd is only compared.
+# _crew_is_super <id> [<cwd>] — 0 when crew <id>'s launch record names it the
+# super agent, or, only when there is no record file, its super marker does
+# (launched from <cwd>, when given); 1 when not; 2 when its dir cannot be
+# resolved. Both files are worker-writable, so cwd is only compared.
 _crew_is_super() {
   local dir marker_cwd
   dir=$(crew where --dir --crew "$1" 2>/dev/null) || {
     echo "dispatcher: cannot tell whether crew $1 is the super agent (crew where --dir failed)" >&2
     return 2
   }
-  ! jq -e --arg cwd "${2:-}" '.super == true and ($cwd == "" or .cwd == $cwd)' "$dir/launch" >/dev/null 2>&1 || return 0
+  if [ -e "$dir/launch" ]; then
+    jq -e --arg cwd "${2:-}" '.super == true and ($cwd == "" or .cwd == $cwd)' "$dir/launch" >/dev/null 2>&1
+    return
+  fi
   marker_cwd=$(_crew_super_marker "$dir") || return 1
   [ -z "${2:-}" ] || [ "$marker_cwd" = "$2" ]
 }

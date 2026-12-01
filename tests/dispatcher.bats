@@ -4105,6 +4105,17 @@ _super_record() { # crew-dir cwd
   [ "$(tail -n 1 "$STUB_DIR/respawn-pane.argv")" = --super ]
 }
 
+@test "super: --relaunch refuses when superAgent.root differs from the recorded folder, naming both" {
+  _relaunch_l2_setup outside
+  _super_root
+  _super_record "$C2" /nonexistent/repos
+  : >"$STUB_LOG"
+  run run_launcher --relaunch c2
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"superAgent.root '$SUPER_HUB' differs from the folder crew c2 was launched from '/nonexistent/repos' — relaunch by hand with --super, or set superAgent.root back"* ]]
+  _no_new_window
+}
+
 @test "super: --relaunch of a homeless crew from inside a repo refuses" {
   _relaunch_l2_setup outside
   _super_record "$C2" "$(pwd -P)"
@@ -4168,7 +4179,7 @@ EOF
   : >"$STUB_LOG"
   run run_launcher --relaunch c2
   [ "$status" -eq 1 ]
-  [[ "$output" == *"launch record names '/nonexistent/repos' as the launch folder"* ]]
+  [[ "$output" == *"its super marker names '/nonexistent/repos' as the launch folder"* ]]
   _no_new_window
   pwd -P >"$C2/super"
   run run_launcher --relaunch c2
@@ -4195,6 +4206,36 @@ EOF
   run run_launcher --relaunch c2
   [ "$status" -eq 1 ]
   [[ "$output" == *"relaunch by hand with --super --agent/--model"* ]]
+}
+
+@test "super: a lost launch record with a super marker refuses when dispatcherAgent cannot be the super agent" {
+  _relaunch_l2_setup outside
+  _fake_settings '{"dispatcherAgent":"codex","overseer":{"autoStart":true},"orchestratorDefaults":{"codex":{"model":"gpt-5"}}}'
+  rm "$C2/launch"
+  pwd -P >"$C2/super"
+  : >"$STUB_LOG"
+  run run_launcher --relaunch c2
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"left a super marker, and dispatcherAgent codex cannot be the super agent — relaunch by hand with --super --agent/--model"* ]]
+  [ ! -e "$C2/relaunch" ]
+  _no_new_window
+}
+
+@test "super: a plain launch record decides alone, so a stray marker does not make the crew super" {
+  _super_setup
+  _super_crash c-sa --super
+  printf '{"agent":"claude","model":"opus","effort":"high","autocompact":"auto"}\n' >"$XDG_STATE_HOME/crew/crews/c-sa/launch"
+  run --separate-stderr run_launcher --super
+  _super_minted c-sa
+}
+
+@test "super: with superAgent.root unset the launch folder is the cwd" {
+  _super_setup
+  _launch_record_l2_stub claude
+  CREW_ID=c-sa run --separate-stderr run_launcher --super
+  [ "$status" -eq 0 ]
+  [ "$(jq -r '.cwd' "$STUB_DIR/launch.json")" = "$(pwd -P)" ]
+  jq -e --arg p "$(pwd -P)" '.projects[$p].hasTrustDialogAccepted == true' "$HOME/.claude.json"
 }
 
 @test "super: a plain launch under the crew's id removes a stale super marker" {

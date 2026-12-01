@@ -908,7 +908,7 @@ EOF
   [ "$status" -eq 0 ]
   jq -e '.superAgent.root == "/a/super"' <<<"$output"
 
-  for bad in '"relative"' '7'; do
+  for bad in '"relative"' '7' '"/a/b\nc"'; do
     user_settings "{\"superAgent\":{\"root\":$bad}}"
     run --separate-stderr "$CONFIG"
     [ "$status" -eq 1 ]
