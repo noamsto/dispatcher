@@ -551,6 +551,9 @@ func TestDiscoverStrictUnreadableRoot(t *testing.T) {
 	if len(problems) != 1 {
 		t.Errorf("plain Discover appended %v, want nothing", problems[1:])
 	}
+	if strings.Contains(errb.String(), "cannot be read") {
+		t.Errorf("plain stderr = %q, want no root note", errb.String())
+	}
 }
 
 func TestDiscoverStrictSymlinkRoot(t *testing.T) {
@@ -587,5 +590,8 @@ func TestDiscoverStrictSymlinkRoot(t *testing.T) {
 	}
 	if len(problems) != 1 {
 		t.Errorf("plain Discover appended %v, want nothing", problems[1:])
+	}
+	if strings.Contains(errb.String(), "symlink") {
+		t.Errorf("plain stderr = %q, want no symlink note", errb.String())
 	}
 }
