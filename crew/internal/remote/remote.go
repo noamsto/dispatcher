@@ -9,8 +9,9 @@
 // bus row.
 //
 // A request has one of three scopes: repo (a mapped clone, the default), host
-// (no clone, HostArgv/HostExactArgv only) and crew (request v2, no clone, CrewArgv only, for
-// a layout-2 crew visiting this host from DISPATCH_ORIGIN_HOST).
+// (no clone, HostArgv or HostExactArgv only) and crew (request v2, no clone,
+// CrewArgv only, for a layout-2 crew visiting this host from
+// DISPATCH_ORIGIN_HOST).
 package remote
 
 import (
@@ -94,9 +95,9 @@ var CrewArgv = [][]string{{"crew", "relay"}, {"crew", "dispatch-row"}, {"crew", 
 // host, and settles no request. respond, resume and show never pass remote-run.
 var RepoArgv = [][]string{{"crew", "sup", "status"}, {"crew", "sup", "takeover"}}
 
-// scopeHost marks a request that names no clone and runs a HostArgv or HostExactArgv command;
-// scopeCrew one that names no clone and runs a CrewArgv command for the
-// visiting crew its env names.
+// scopeHost marks a request that names no clone and runs a HostArgv or
+// HostExactArgv command; scopeCrew one that names no clone and runs a CrewArgv
+// command for the visiting crew its env names.
 const (
 	scopeHost = "host"
 	scopeCrew = "crew"

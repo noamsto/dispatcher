@@ -196,8 +196,8 @@ func TestRunLegacyHosts(t *testing.T) {
 	}
 }
 
-// TestRunLegacyHostsRejectsMalformedFarAnswers is row (c) and (d): any bad
-// line, or an answer over the cap, makes the whole host unknown.
+// TestRunLegacyHostsRejectsMalformedFarAnswers: any bad line, or an answer over
+// the cap, makes the whole host unknown.
 func TestRunLegacyHostsRejectsMalformedFarAnswers(t *testing.T) {
 	big := strings.Repeat("/r/.git\tc1\n", (1<<20)/11+1)
 	for name, tc := range map[string]struct{ out, why string }{
