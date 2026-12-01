@@ -9,7 +9,8 @@
 // tighter and refused whenever a probe cannot be read: only a session marked
 // CREW_OVERSEER=<this host's name>, with no worker or role id and outside every
 // crew pane, posts as it, and a marked session or the overseer's own pane posts
-// as nothing else.
+// as nothing else. The super agent session (CREW_SUPER) passes Super for fleet
+// reads and never posts as overseer:<host>.
 package sender
 
 import (
@@ -172,6 +173,9 @@ func (p Probes) overseerEnv(from string) string {
 	}
 	if p.Getenv == nil {
 		return "the session env cannot be read, and " + overseerRule
+	}
+	if p.Getenv("CREW_SUPER") != "" {
+		return "this is the super agent session (CREW_SUPER is set), which never posts as overseer:<host>"
 	}
 	if p.Getenv("CREW_WORKER_ID") != "" || p.Getenv("CREW_ROLE_ID") != "" {
 		return "this is a worker or role session (CREW_WORKER_ID or CREW_ROLE_ID is set) and only the overseer session posts as overseer:<host>; post as your own id ($CREW_WORKER_ID for a lead, role:<branch>:<role> for a grid role)"

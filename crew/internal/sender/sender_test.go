@@ -72,6 +72,7 @@ const (
 	overseerIDs     = "this is a worker or role session (CREW_WORKER_ID or CREW_ROLE_ID is set) and only the overseer session posts as overseer:<host>; post as your own id ($CREW_WORKER_ID for a lead, role:<branch>:<role> for a grid role)"
 	overseerProbe   = "the pane stamps cannot be read (tmux list-panes or the process ancestry failed), and only a session outside every crew pane posts as overseer:h1"
 	overseerStamped = "this pane is stamped as the overseer's (@crew_role overseer), which posts only as overseer:h1"
+	superNoPost     = "this is the super agent session (CREW_SUPER is set), which never posts as overseer:<host>"
 	notH1           = "the overseer session on h1 posts only as overseer:h1, not "
 )
 
@@ -83,6 +84,8 @@ func TestCheck(t *testing.T) {
 	reviewer := pane("100", "feat/x", "reviewer", "c1", "@1", "%1")
 	dispatcherPane := pane("100", "", "", "", "@1", "%1")
 	marked := map[string]string{"CREW_OVERSEER": "h1"}
+	superEnv := map[string]string{"CREW_SUPER": "h1"}
+	superMarked := map[string]string{"CREW_SUPER": "h1", "CREW_OVERSEER": "h1"}
 	markedWorker := map[string]string{"CREW_OVERSEER": "h1", "CREW_WORKER_ID": "worker:feat/x#s1-2"}
 	markedRole := map[string]string{"CREW_OVERSEER": "h1", "CREW_ROLE_ID": "role:feat/x:reviewer"}
 	overseerPane := pane("100", "", "overseer", "", "@1", "%1")
@@ -172,6 +175,10 @@ func TestCheck(t *testing.T) {
 		{"overseer refuses parent cycle", "overseer:h1", "c1", fixture{env: marked, tree: map[int]int{self: 200, 200: self}}, overseerProbe},
 		{"overseer allows own pid as its pane", "overseer:h1", "c1", fixture{env: marked, panes: pane(strconv.Itoa(self), "", "overseer", "", "@1", "%1"), tree: map[int]int{}}, ""},
 
+		{"super refuses overseer", "overseer:h1", "c1", fixture{env: superEnv}, superNoPost},
+		{"super with overseer mark refuses overseer", "overseer:h1", "c1", fixture{env: superMarked}, superNoPost},
+		{"super allows dispatcher", "dispatcher:c1", "c1", fixture{env: superEnv}, ""},
+		{"super allows dispatcher from its pane", "dispatcher:c1", "c1", fixture{env: superEnv, panes: pane("100", "", "super", "", "@1", "%1")}, ""},
 		{"marked refuses dispatcher", "dispatcher:c1", "c1", fixture{env: marked}, markedOnly},
 		{"marked refuses worker", "worker:feat/x", "c1", fixture{env: marked}, markedOnly},
 		{"marked refuses worker session", "worker:feat/x#s1-2", "c1", fixture{env: marked}, markedOnly},
