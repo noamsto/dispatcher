@@ -785,6 +785,77 @@ func TestTakeoverWrapperRaceEscalates(t *testing.T) {
 	}
 }
 
+// blindVariant makes the empty-pid scan unusable: ps fails (or, with
+// noTmp, mktemp yields no file), so reap cannot see the group's members.
+func blindVariant(t *testing.T, body string, noTmp bool) string {
+	t.Helper()
+	extra := []string{"ps -A -o pid= -o pgid= -o stat=", "false", "lim=100", "lim=5"}
+	if noTmp {
+		extra = append(extra, "tmp=$(mktemp) || tmp=", "tmp=")
+	}
+	return raceVariant(t, body, extra...)
+}
+
+func pidAlive(pid int) bool { return syscall.Kill(pid, 0) == nil }
+
+// blindRun starts a blind-scan wrapper whose helper runs body, closes the
+// "window" and waits for the wrapper to finish. With wantDead the lock must
+// stay held while the helper lives; the hand-back must pause, never resume.
+func blindRun(t *testing.T, ch, body string, noTmp, wantDead bool) {
+	t.Helper()
+	fx := newWrapperFx(t, "", "")
+	started := filepath.Join(fx.dir, "started")
+	hp := filepath.Join(fx.dir, "helper.pid")
+	fx.script = blindVariant(t, "trap \"\" "+body+"; echo $$ > "+hp+"; touch "+started+"; while :; do sleep 0.1; done;", noTmp)
+	wait := fx.waiter(t, ch)
+	r := fx.raceRun(t, ch, started)
+	helper, _ := strconv.Atoi(strings.TrimSpace(readFileOr(t, hp)))
+	if helper == 0 {
+		t.Fatal("helper pid not recorded")
+	}
+	t.Cleanup(func() { _ = syscall.Kill(helper, syscall.SIGKILL) })
+	if err := syscall.Kill(-r.cmd.Process.Pid, syscall.SIGHUP); err != nil {
+		t.Fatal(err)
+	}
+	for deadline := time.Now().Add(15 * time.Second); !r.exited(); time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("wrapper did not finish after SIGHUP")
+		}
+		if !fx.lockHeld() && pidAlive(helper) && wantDead {
+			t.Fatal("session.lock free while the helper was still alive")
+		}
+	}
+	wait()
+	if wantDead && pidAlive(helper) {
+		t.Error("helper survived the group TERM")
+	}
+	got := readFileOr(t, fx.crewLog)
+	if !strings.HasPrefix(got, "sup pause --crew c1 --after-takeover "+takeoverTok) {
+		t.Fatalf("crew argv %q, want pause (the exit was never confirmed)", got)
+	}
+	if strings.Contains(got, "sup resume") {
+		t.Fatalf("crew log %q resumed an unconfirmed exit", got)
+	}
+}
+
+// TestTakeoverWrapperBlindScanStopsHUPIgnorer: with no usable ps scan the
+// group still gets TERM, and the hand-back pauses since nothing was confirmed.
+func TestTakeoverWrapperBlindScanStopsHUPIgnorer(t *testing.T) {
+	blindRun(t, "chan-blind1", "HUP", false, true)
+}
+
+// TestTakeoverWrapperBlindScanFailsClosed: a helper that survives HUP and
+// TERM leaves the worker paused, never resumed.
+func TestTakeoverWrapperBlindScanFailsClosed(t *testing.T) {
+	blindRun(t, "chan-blind2", "HUP TERM", false, false)
+}
+
+// TestTakeoverWrapperNoTmpFailsClosed: mktemp giving no file is the same blind
+// scan.
+func TestTakeoverWrapperNoTmpFailsClosed(t *testing.T) {
+	blindRun(t, "chan-blind3", "HUP TERM", true, false)
+}
+
 // TestTakeoverWrapperSurvivesSIGINT sends C-c's SIGINT to the pane's process
 // group: a TUI that handles it keeps running and keeps the session.
 func TestTakeoverWrapperSurvivesSIGINT(t *testing.T) {

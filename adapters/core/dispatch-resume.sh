@@ -554,6 +554,18 @@ crew_id="$(_hdr crew_id)"
 # layout-1 crew, so they cannot select a layout-2 log.
 [ -z "${_anchor_lines[4]:-}" ] || [ "${_anchor_lines[4]}" = "$crew_id" ] || _anchor_mismatch "crew id" "$crew_id" "${_anchor_lines[4]}"
 crew_log="$(_crew_log "$crew_dir" "$crew_id")" || exit 1
+# A take-over's engine is the dispatcher's record, never the worker-writable
+# header: the newest dispatch or resume row ran it.
+if [ -n "$takeover_line" ]; then
+  agent="$(jq -nrR --arg b "$branch" '[inputs | fromjson? | objects | select((.kind == "dispatch" or .kind == "resume") and .branch == $b)] | (.[-1].engine // "" | strings)' "$crew_log" 2>/dev/null)" || agent=""
+  case "$agent" in
+  claude | pi) ;;
+  *)
+    echo "dispatch resume: --takeover-line: no dispatcher record of the engine for $branch" >&2
+    exit 1
+    ;;
+  esac
+fi
 # A layout-2 crew's panes resolve it through XDG_STATE_HOME, which a pane takes
 # from the tmux server's env, not this process's.
 state_home="$(_crew_state_home "$crew_log" "$crew_dir" "$crew_id")"
@@ -881,28 +893,24 @@ _l9_engine_line() {
 # task-doc rewrite, lead record or protocol-dirs record. Only the launch script
 # is written, and its path printed.
 if [ -n "$takeover_line" ]; then
-  case "$agent" in
-  claude | pi) ;;
-  *)
-    echo "dispatch resume: --takeover-line supports claude and pi workers; $branch runs $agent" >&2
-    exit 1
-    ;;
-  esac
   # Headless refuses all three at dispatch, so none can be carried here.
   code_mode=""
   advisor=""
   chrome=""
   # The header is worker-writable, and a resume row copies it unless a flag set
   # the value: only the newest dispatch row, or a newer resume row whose
-  # model_source/effort_source is "flag", names what the dispatcher chose.
+  # model_source/effort_source is "flag", names what the dispatcher chose. Rows
+  # of another engine name another engine's model.
   model="" effort=""
-  if [ -e "$crew_log" ]; then
-    { IFS= read -r model && IFS= read -r effort; } < <(jq -nrR --arg b "$branch" '[inputs | fromjson? | objects | select((.kind == "dispatch" or .kind == "resume") and .branch == $b)] | (([.[] | select(.kind == "dispatch" or .model_source == "flag")] | (.[-1].model // "")), ([.[] | select((.effort // "") != "" and (.kind == "dispatch" or .effort_source == "flag"))] | (.[-1].effort // "")))' "$crew_log" 2>/dev/null) || true
-  fi
+  { IFS= read -r model && IFS= read -r effort; } < <(jq -nrR --arg b "$branch" --arg e "$agent" '[inputs | fromjson? | objects | select((.kind == "dispatch" or .kind == "resume") and .branch == $b and .engine == $e)] | (([.[] | select(.kind == "dispatch" or .model_source == "flag")] | (.[-1].model // "")), ([.[] | select((.effort // "") != "" and (.kind == "dispatch" or .effort_source == "flag"))] | (.[-1].effort // "")))' "$crew_log" 2>/dev/null) || true
   if [ -z "$model" ] || [ -z "$effort" ]; then
     echo "dispatch resume: --takeover-line: no dispatcher record of the model and effort for $branch" >&2
     exit 1
   fi
+  _own_session_transcript "$agent" "$wt_path" "$session_id" >/dev/null || {
+    echo "dispatch resume: --takeover-line: session $session_id has no transcript in this worktree's $agent sessions" >&2
+    exit 1
+  }
   _require_safe model "$model" "$_model_re"
   _require_safe effort "$effort" "$_effort_re"
   printf -v q_agent_name '%q' "$agent_name"

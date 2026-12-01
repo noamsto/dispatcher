@@ -4744,16 +4744,18 @@ _takeover_sid=0a1b2c3d-1111-4222-8333-444455556666
 _takeover_fixture() {
   setup_worker_wt
   seed_dispatch_row feat/7-a-thing iris "$(uname -n)"
-  jq -nc '{ts: 1, crew_id: "c1", kind: "dispatch", branch: "feat/7-a-thing", model: "sonnet", effort: "medium"}' >>"$TEST_REPO/.git/crew/events.jsonl"
+  jq -nc '{ts: 1, crew_id: "c1", kind: "dispatch", branch: "feat/7-a-thing", engine: "claude", model: "sonnet", effort: "medium"}' >>"$TEST_REPO/.git/crew/events.jsonl"
+  claude_transcript "$_takeover_sid" 0
   cd "$WT"
 }
 
 # _takeover_pi_fixture — a pi worker whose PATH `pi` is a wrapper naming the real
-# binary on a `bin=` line, with a compiled alternative on an indented one.
+# binary on a `bin=` line, with a compiled alternative on an indented one. Only
+# the bus row says pi: the header keeps the claude worker's engine and model.
 _takeover_pi_fixture() {
   _takeover_fixture
-  sed -i -e 's/^engine: claude/engine: pi/' -e 's|^model: sonnet|model: openrouter/deepseek/deepseek-v4-flash|' "$WT/WORKER_TASK.md"
-  jq -nc '{ts: 1, crew_id: "c1", kind: "dispatch", branch: "feat/7-a-thing", model: "openrouter/deepseek/deepseek-v4-flash", effort: "medium"}' >>"$TEST_REPO/.git/crew/events.jsonl"
+  jq -nc '{ts: 1, crew_id: "c1", kind: "dispatch", branch: "feat/7-a-thing", engine: "pi", model: "openrouter/deepseek/deepseek-v4-flash", effort: "medium"}' >>"$TEST_REPO/.git/crew/events.jsonl"
+  pi_own_transcript "$_takeover_sid"
   REAL_PI="$BATS_TEST_TMPDIR/realpi/bin/pi"
   mkdir -p "$(dirname "$REAL_PI")"
   printf '#!/usr/bin/env bash\nexit 0\n' >"$REAL_PI"
@@ -4806,8 +4808,8 @@ _takeover_script_cmd() {
 
 @test "takeover-line claude: a newer resume row's model wins, effort stays from the dispatch row, advisor and code mode dropped" {
   _takeover_fixture
-  jq -nc '{ts: 2, crew_id: "c1", kind: "dispatch", branch: "feat/7-a-thing", advisor: "opus", code_mode: true, model: "sonnet", effort: "medium"}' >>"$TEST_REPO/.git/crew/events.jsonl"
-  jq -nc '{ts: 3, crew_id: "c1", kind: "resume", branch: "feat/7-a-thing", model: "opus", model_source: "flag"}' >>"$TEST_REPO/.git/crew/events.jsonl"
+  jq -nc '{ts: 2, crew_id: "c1", kind: "dispatch", branch: "feat/7-a-thing", engine: "claude", advisor: "opus", code_mode: true, model: "sonnet", effort: "medium"}' >>"$TEST_REPO/.git/crew/events.jsonl"
+  jq -nc '{ts: 3, crew_id: "c1", kind: "resume", branch: "feat/7-a-thing", engine: "claude", model: "opus", model_source: "flag"}' >>"$TEST_REPO/.git/crew/events.jsonl"
   run --separate-stderr run_resume --takeover-line feat/7-a-thing --session-id "$_takeover_sid"
   [ "$status" -eq 0 ]
   cmd="$(_takeover_script_cmd "$output")"
@@ -4817,8 +4819,8 @@ _takeover_script_cmd() {
 
 @test "takeover-line: a resume row copying the worker-writable header never reaches the take-over line" {
   _takeover_fixture
-  jq -nc '{ts: 2, crew_id: "c1", kind: "resume", branch: "feat/7-a-thing", model: "claude-opus-9", model_source: "header", effort: "max", effort_source: "header"}' >>"$TEST_REPO/.git/crew/events.jsonl"
-  jq -nc '{ts: 3, crew_id: "c1", kind: "resume", branch: "feat/7-a-thing", model: "claude-opus-8", effort: "xhigh"}' >>"$TEST_REPO/.git/crew/events.jsonl"
+  jq -nc '{ts: 2, crew_id: "c1", kind: "resume", branch: "feat/7-a-thing", engine: "claude", model: "claude-opus-9", model_source: "header", effort: "max", effort_source: "header"}' >>"$TEST_REPO/.git/crew/events.jsonl"
+  jq -nc '{ts: 3, crew_id: "c1", kind: "resume", branch: "feat/7-a-thing", engine: "claude", model: "claude-opus-8", effort: "xhigh"}' >>"$TEST_REPO/.git/crew/events.jsonl"
   run --separate-stderr run_resume --takeover-line feat/7-a-thing --session-id "$_takeover_sid"
   [ "$status" -eq 0 ]
   cmd="$(_takeover_script_cmd "$output")"
@@ -4827,21 +4829,69 @@ _takeover_script_cmd() {
 
 @test "takeover-line: a resume row's flag-set effort wins over the dispatch row's" {
   _takeover_fixture
-  jq -nc '{ts: 2, crew_id: "c1", kind: "resume", branch: "feat/7-a-thing", model: "claude-opus-9", model_source: "header", effort: "high", effort_source: "flag"}' >>"$TEST_REPO/.git/crew/events.jsonl"
+  jq -nc '{ts: 2, crew_id: "c1", kind: "resume", branch: "feat/7-a-thing", engine: "claude", model: "claude-opus-9", model_source: "header", effort: "high", effort_source: "flag"}' >>"$TEST_REPO/.git/crew/events.jsonl"
   run --separate-stderr run_resume --takeover-line feat/7-a-thing --session-id "$_takeover_sid"
   [ "$status" -eq 0 ]
   cmd="$(_takeover_script_cmd "$output")"
   [[ $cmd == *"--model sonnet --effort high "* ]]
 }
 
-@test "takeover-line: no dispatch or resume row for the branch is refused" {
+@test "takeover-line: no dispatch or resume row naming the model and effort is refused" {
   _takeover_fixture
   : >"$TEST_REPO/.git/crew/events.jsonl"
   seed_dispatch_row feat/7-a-thing iris "$(uname -n)"
+  jq -nc '{ts: 2, crew_id: "c1", kind: "dispatch", branch: "feat/7-a-thing", engine: "claude"}' >>"$TEST_REPO/.git/crew/events.jsonl"
   run --separate-stderr run_resume --takeover-line feat/7-a-thing --session-id "$_takeover_sid"
   [ "$status" -eq 1 ]
   [ -z "$output" ]
   [[ $stderr == *"no dispatcher record of the model and effort for feat/7-a-thing"* ]]
+}
+
+@test "takeover-line: the engine comes from the bus row, never the worker-writable header" {
+  _takeover_pi_fixture
+  : >"$TEST_REPO/.git/crew/events.jsonl"
+  seed_dispatch_row feat/7-a-thing iris "$(uname -n)"
+  jq -nc '{ts: 1, crew_id: "c1", kind: "dispatch", branch: "feat/7-a-thing", engine: "claude", model: "sonnet", effort: "medium"}' >>"$TEST_REPO/.git/crew/events.jsonl"
+  sed -i -e 's/^engine: claude/engine: pi/' "$WT/WORKER_TASK.md"
+  run --separate-stderr run_resume --takeover-line feat/7-a-thing --session-id "$_takeover_sid"
+  [ "$status" -eq 0 ]
+  cmd="$(_takeover_script_cmd "$output")"
+  [[ $cmd == *" claude --resume $_takeover_sid --name iris --model sonnet --effort medium "* ]]
+  [[ $cmd != *"--thinking"* ]]
+  [[ $cmd != *PI_CODING_AGENT_DIR* ]]
+  [[ $cmd != *" -e "* ]]
+}
+
+@test "takeover-line: no engine on the newest dispatch or resume row is refused" {
+  _takeover_fixture
+  : >"$TEST_REPO/.git/crew/events.jsonl"
+  seed_dispatch_row feat/7-a-thing iris "$(uname -n)"
+  jq -nc '{ts: 1, crew_id: "c1", kind: "dispatch", branch: "feat/7-a-thing", model: "sonnet", effort: "medium"}' >>"$TEST_REPO/.git/crew/events.jsonl"
+  run --separate-stderr run_resume --takeover-line feat/7-a-thing --session-id "$_takeover_sid"
+  [ "$status" -eq 1 ]
+  [ -z "$output" ]
+  [[ $stderr == *"--takeover-line: no dispatcher record of the engine for feat/7-a-thing"* ]]
+}
+
+@test "takeover-line: a session id with no transcript in this worktree's own bucket is refused" {
+  _takeover_fixture
+  rm -f -- "$HOME/.claude/projects/$(git -C "$WT" rev-parse --show-toplevel | sed 's/[^a-zA-Z0-9]/-/g')/$_takeover_sid.jsonl"
+  mkdir -p "$HOME/.claude/projects/-elsewhere-wt"
+  printf '{}\n' >"$HOME/.claude/projects/-elsewhere-wt/$_takeover_sid.jsonl"
+  run --separate-stderr run_resume --takeover-line feat/7-a-thing --session-id "$_takeover_sid"
+  [ "$status" -eq 1 ]
+  [ -z "$output" ]
+  [[ $stderr == *"--takeover-line: session $_takeover_sid has no transcript in this worktree's claude sessions"* ]]
+}
+
+@test "takeover-line: model and effort come only from rows of the take-over's engine" {
+  _takeover_fixture
+  jq -nc '{ts: 2, crew_id: "c1", kind: "resume", branch: "feat/7-a-thing", engine: "pi", model: "openrouter/deepseek/deepseek-v4-flash", model_source: "flag", effort: "high", effort_source: "flag"}' >>"$TEST_REPO/.git/crew/events.jsonl"
+  jq -nc '{ts: 3, crew_id: "c1", kind: "resume", branch: "feat/7-a-thing", engine: "claude", model: "claude-opus-9", model_source: "header", effort: "max", effort_source: "header"}' >>"$TEST_REPO/.git/crew/events.jsonl"
+  run --separate-stderr run_resume --takeover-line feat/7-a-thing --session-id "$_takeover_sid"
+  [ "$status" -eq 0 ]
+  cmd="$(_takeover_script_cmd "$output")"
+  [[ $cmd == *" claude --resume $_takeover_sid --name iris --model sonnet --effort medium "* ]]
 }
 
 @test "takeover-line refuses --model, --effort and --agent" {
@@ -4913,11 +4963,11 @@ _takeover_script_cmd() {
   local eng
   for eng in codex cursor; do
     _takeover_fixture
-    sed -i "s/^engine: claude/engine: $eng/" "$WT/WORKER_TASK.md"
+    jq -nc --arg e "$eng" '{ts: 2, crew_id: "c1", kind: "dispatch", branch: "feat/7-a-thing", engine: $e, model: "sonnet", effort: "medium"}' >>"$TEST_REPO/.git/crew/events.jsonl"
     run --separate-stderr run_resume --takeover-line feat/7-a-thing --session-id "$_takeover_sid"
     [ "$status" -eq 1 ]
     [ -z "$output" ]
-    [[ $stderr == *"supports claude and pi"* ]]
+    [[ $stderr == *"no dispatcher record of the engine for feat/7-a-thing"* ]]
     teardown_repo
     setup
   done
@@ -4950,7 +5000,8 @@ _takeover_script_cmd() {
 
 @test "takeover-line works while the worker's pane runs crew sup" {
   _target_restored_fixture
-  jq -nc '{ts: 1, crew_id: "c1", kind: "dispatch", branch: "feat/7-a-thing", model: "sonnet", effort: "medium"}' >>"$TEST_REPO/.git/crew/events.jsonl"
+  jq -nc '{ts: 1, crew_id: "c1", kind: "dispatch", branch: "feat/7-a-thing", engine: "claude", model: "sonnet", effort: "medium"}' >>"$TEST_REPO/.git/crew/events.jsonl"
+  claude_transcript "$_takeover_sid" 0
   export STUB_SUP_LIVE=/sup/sup.json
   local u=$'\x1f'
   STUB_PANES_A="@4${u}%8${u}$WT${u}crew${u}iris${u}lead${u}feat/7-a-thing${u}4242${u}/sup/sup.json"
@@ -5487,6 +5538,7 @@ _log_line() { grep -nE -- "$1" "$STUB_LOG" | head -1 | cut -d: -f1; }
   [ "$status" -eq 0 ]
   row="$(jq -c 'select(.kind == "resume")' "$(bus_log)" | tail -1)"
   jq -e '.model == "opus" and .model_source == "header" and .effort == "high" and .effort_source == "header"' <<<"$row"
+  claude_transcript "$_takeover_sid" 0
   run --separate-stderr run_resume --takeover-line feat/7-a-thing --session-id "$_takeover_sid"
   [ "$status" -eq 0 ]
   cmd="$(_takeover_script_cmd "$output")"
@@ -5501,6 +5553,7 @@ _log_line() { grep -nE -- "$1" "$STUB_LOG" | head -1 | cut -d: -f1; }
   [ "$status" -eq 0 ]
   row="$(jq -c 'select(.kind == "resume")' "$(bus_log)" | tail -1)"
   jq -e '.model_source == "header" and .effort == "high" and .effort_source == "flag"' <<<"$row"
+  claude_transcript "$_takeover_sid" 0
   run --separate-stderr run_resume --takeover-line feat/7-a-thing --session-id "$_takeover_sid"
   [ "$status" -eq 0 ]
   cmd="$(_takeover_script_cmd "$output")"
@@ -5591,4 +5644,48 @@ _log_line() { grep -nE -- "$1" "$STUB_LOG" | head -1 | cut -d: -f1; }
   [[ $stderr == *"--exec runs in the worker's own lead pane at $WT"* ]]
   [[ $stderr != *"rerun: dispatch resume"* ]]
   run ! grep -qE '^sup stop|--ensure' "$STUB_LOG"
+}
+
+# stub_tmux_exec_beside_sup — the caller's pane %8 is a plain shell at $WT; %20
+# at $WT runs the live supervisor (crew, stamped /sup/sup.json) until the crew
+# stub has logged `sup stop`.
+stub_tmux_exec_beside_sup() {
+  export STUB_SUP_LIVE=/sup/sup.json
+  cat >"$STUB_DIR/tmux" <<EOF
+#!/usr/bin/env bash
+printf '%s\n' "\$*" >>"\$STUB_LOG"
+case "\$1" in
+list-panes)
+  [ "\$2" = -a ] || exit 0
+  printf '%s\x1f%s\x1f%s\x1f%s\x1f%s\x1f%s\x1f%s\x1f%s\x1f%s\n' '@4' '%8' '$WT' 'bash' '' '' '' '1' ''
+  grep -q '^sup stop' "\$STUB_LOG" ||
+    printf '%s\x1f%s\x1f%s\x1f%s\x1f%s\x1f%s\x1f%s\x1f%s\x1f%s\n' '@5' '%20' '$WT' 'crew' 'iris' 'lead' 'feat/7-a-thing' '4242' '/sup/sup.json'
+  ;;
+display-message)
+  case "\$*" in
+  *'#{pane_pid}'*) printf '%s\n' "\${STUB_PANE_PID:-}" ;;
+  *'#{pid}:#{start_time}'*) printf '%s\n' "\${STUB_TMUX_SERVER-4321:8765}" ;;
+  *) printf '%s\n' '80 24 on' ;;
+  esac
+  ;;
+esac
+exit 0
+EOF
+  chmod +x "$STUB_DIR/tmux"
+}
+
+@test "resume --pane --exec: the draining supervisor's own pane is no rival" {
+  _headless_fixture
+  stub_tmux_exec_beside_sup
+  _exec_engine_stub
+  record_lead "claude $LEAD_ID"
+  claude_transcript "$SUP_ID" 60
+  _sup_state running "$SUP_ID"
+  # The real `crew sup session --ensure` makes the lock the exec'd script takes.
+  mkdir -p "$BATS_TEST_TMPDIR/supdir"
+  : >"$BATS_TEST_TMPDIR/supdir/session.lock"
+  TMUX_PANE=%8 STUB_PANE_PID=1 run --separate-stderr run_resume --exec --pane
+  [ "$status" -eq 0 ]
+  grep -q '^sup stop --crew c1 --drain worker:feat/7-a-thing$' "$STUB_LOG"
+  grep -q "^engine: .*--resume $SUP_ID --name iris " "$STUB_LOG"
 }
