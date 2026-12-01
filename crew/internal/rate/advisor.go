@@ -90,8 +90,15 @@ func findTranscript(root, sid string) (string, bool) {
 		return "", false
 	}
 	for _, d := range dirs {
+		// Only a real project directory may contain the transcript; a symlinked
+		// entry names a path elsewhere and is not followed.
+		if !d.IsDir() {
+			continue
+		}
 		p := filepath.Join(root, d.Name(), sid+".jsonl")
-		if st, err := os.Stat(p); err == nil && st.Mode().IsRegular() {
+		// Lstat, not Stat: a symlinked transcript is rejected so the read cannot
+		// leave root.
+		if st, err := os.Lstat(p); err == nil && st.Mode().IsRegular() {
 			return p, true
 		}
 	}

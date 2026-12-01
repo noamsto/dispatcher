@@ -76,6 +76,13 @@ func readClaudeSession(path string, from, to int64) (sessionRead, bool) {
 	r := bufio.NewReader(f)
 	for {
 		line, err := r.ReadBytes('\n')
+		// Every line must be well-formed JSON: a torn line anywhere makes the
+		// read unknown, including a torn compaction/branch_summary the marker
+		// filter would not otherwise reach. A zero-length read is the EOF tail,
+		// not a line.
+		if len(line) > 0 && !json.Valid(line) {
+			return sessionRead{}, false
+		}
 		if bytes.Contains(line, []byte(`"assistant"`)) || bytes.Contains(line, []byte(`"cost-state"`)) {
 			if !out.absorbClaude(line, seen, from, to) {
 				return sessionRead{}, false
@@ -94,16 +101,12 @@ func readClaudeSession(path string, from, to int64) (sessionRead, bool) {
 // tokens (once per message) and activity, cost-state lines carry the advisor's
 // last USD snapshot. It reports false for a torn line.
 func (s *sessionRead) absorbClaude(line []byte, seen map[string]bool, from, to int64) bool {
-	if !json.Valid(line) {
-		return false
-	}
 	var l claudeLine
 	if json.Unmarshal(line, &l) != nil {
 		return true // well-formed JSON of the wrong shape: skipped
 	}
 	switch l.Type {
 	case "assistant":
-		s.hasUsage = true
 		if l.Message.Model != "" {
 			s.advisor.leadModels[l.Message.Model] = true
 		}
@@ -117,6 +120,10 @@ func (s *sessionRead) absorbClaude(line []byte, seen map[string]bool, from, to i
 		if tsOK && (ts < from || ts >= to) {
 			return true
 		}
+		// Only usage that falls in the run's window marks the read as measured;
+		// an out-of-window (or empty) transcript leaves tokens unknown and must
+		// not subtract a dead gap.
+		s.hasUsage = true
 		key := l.Message.ID + "/" + l.RequestID
 		if seen[key] {
 			return true
@@ -186,6 +193,13 @@ func readPiSession(path string, from, to int64) (sessionRead, bool) {
 	r := bufio.NewReader(f)
 	for {
 		line, err := r.ReadBytes('\n')
+		// Every line must be well-formed JSON: a torn line anywhere makes the
+		// read unknown, including a torn compaction/branch_summary the marker
+		// filter would not otherwise reach. A zero-length read is the EOF tail,
+		// not a line.
+		if len(line) > 0 && !json.Valid(line) {
+			return sessionRead{}, false
+		}
 		if bytes.Contains(line, []byte(`"message"`)) || bytes.Contains(line, []byte(`"usage"`)) {
 			if !out.absorbPi(line, from, to) {
 				return sessionRead{}, false
@@ -204,9 +218,6 @@ func readPiSession(path string, from, to int64) (sessionRead, bool) {
 // usage-bearing entry contributes its top-level usage object. It reports false
 // for a torn line.
 func (s *sessionRead) absorbPi(line []byte, from, to int64) bool {
-	if !json.Valid(line) {
-		return false
-	}
 	var l piLine
 	if json.Unmarshal(line, &l) != nil {
 		return true // well-formed JSON of the wrong shape: skipped
@@ -220,7 +231,6 @@ func (s *sessionRead) absorbPi(line []byte, from, to int64) bool {
 	default:
 		return true
 	}
-	s.hasUsage = true
 	ts, tsOK := activityStamp(l.Timestamp)
 	if tsOK {
 		s.activity = append(s.activity, ts)
@@ -228,6 +238,10 @@ func (s *sessionRead) absorbPi(line []byte, from, to int64) bool {
 	if tsOK && (ts < from || ts >= to) {
 		return true
 	}
+	// Only usage inside the run's window marks the read as measured; an
+	// out-of-window (or empty) transcript leaves tokens unknown and must not
+	// subtract a dead gap.
+	s.hasUsage = true
 	s.inputTokens += usage.Input
 	s.outputTokens += usage.Output
 	s.cacheReadTokens += usage.CacheRead
@@ -364,6 +378,12 @@ func measureRuns(records any, raws []any, getenv func(string) string) {
 		if raw, ok := asFloat(rec["wall_clock_raw_ms"]); ok {
 			to = from + int64(raw)
 		}
+		// A superseded run shares its engine_session with the later dispatch;
+		// bound the window at the run's own next dispatch so it cannot read the
+		// later run's turns.
+		if end, ok := asFloat(rec["window_end_ms"]); ok && int64(end) < to {
+			to = int64(end)
+		}
 		var reads []sessionRead
 		subagents := map[string]bool{}
 		subagentsUnknown := false
@@ -403,20 +423,20 @@ func measureRuns(records any, raws []any, getenv func(string) string) {
 			hasUsage = hasUsage || sr.hasUsage
 			advisorSessions = append(advisorSessions, sr.advisor)
 		}
-		// An empty transcript recognized no usage: its tokens stay absent, never
-		// a zero. Only a recognized usage line lets the totals be written.
+		// An empty or fully out-of-window transcript recognized no usage: its
+		// tokens stay absent, never a zero, and it must not subtract a dead gap
+		// either.
 		if hasUsage {
 			rec["token_input"] = input
 			rec["token_output"] = output
 			rec["token_cache_read"] = cacheRead
 			rec["token_cache_write"] = cacheWrite
+			adjustRunWall(rec, raws, activity)
 		}
 
 		if rec["advisor_burn"] == "unmeasured" && rec["outcome"] != "running" {
 			applyAdvisorUsage(rec, pool(advisorSessions, subagents, subagentsUnknown))
 		}
-
-		adjustRunWall(rec, raws, activity)
 	}
 }
 

@@ -274,3 +274,24 @@ func TestReportTokensFromSweptStore(t *testing.T) {
 		t.Errorf("report text lacks the integer token cell 101:\n%s", out)
 	}
 }
+
+// TestFindTranscriptRejectsSymlink: the sid comes off the bus, so a symlinked
+// <root>/<project>/<sid>.jsonl must not let the lookup leave root.
+func TestFindTranscriptRejectsSymlink(t *testing.T) {
+	root := t.TempDir()
+	outside := t.TempDir()
+	real := filepath.Join(outside, "sid-1.jsonl")
+	if err := os.WriteFile(real, []byte("{}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	project := filepath.Join(root, "-repo-slug")
+	if err := os.MkdirAll(project, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(real, filepath.Join(project, "sid-1.jsonl")); err != nil {
+		t.Fatal(err)
+	}
+	if p, ok := findTranscript(root, "sid-1"); ok {
+		t.Errorf("findTranscript = %q, true, want false for a symlinked transcript", p)
+	}
+}
