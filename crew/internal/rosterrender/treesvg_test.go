@@ -79,6 +79,22 @@ func animates(t *testing.T, svg string) map[string]int {
 	return out
 }
 
+// checkAnimationKinds fails on a banned construct and on an animate of an
+// attribute outside the whitelist.
+func checkAnimationKinds(t *testing.T, svg string) {
+	t.Helper()
+	for _, banned := range []string{"aeye-", "<filter", "foreignObject", "<script", "<style", "<animateTransform", "<set "} {
+		if strings.Contains(svg, banned) {
+			t.Errorf("svg contains %q", banned)
+		}
+	}
+	decodeSVG(t, svg).walk(func(n xnode) {
+		if n.XMLName.Local == "animate" && !slices.Contains([]string{"opacity", "stroke-dashoffset", "stroke-opacity", "stroke-width", "stroke", "fill", "transform", "r", "x", "cx", "cy"}, n.attr("attributeName")) {
+			t.Errorf("animate of %q", n.attr("attributeName"))
+		}
+	})
+}
+
 func TestAnimationKinds(t *testing.T) {
 	w := func(branch, state string, age float64) planet { return crewWorker(branch, branch, state, agoMs(age)) }
 	var ps []planet
@@ -105,16 +121,13 @@ func TestAnimationKinds(t *testing.T) {
 		t.Errorf("animations = %v, want %v", got, want)
 	}
 
-	for _, banned := range []string{"aeye-", "<filter", "foreignObject", "<script", "<style", "<animateTransform", "<set "} {
-		if strings.Contains(svg, banned) {
-			t.Errorf("svg contains %q", banned)
-		}
+	checkAnimationKinds(t, svg)
+	shotTree, shotLegend := allShotsTree()
+	shotSVG, _, _ := drawTree(shotTree, shotLegend, selection{})
+	if !strings.Contains(shotSVG, `begin="-`) {
+		t.Fatal("the one-shot roster draws no one-shot")
 	}
-	decodeSVG(t, svg).walk(func(n xnode) {
-		if n.XMLName.Local == "animate" && !slices.Contains([]string{"opacity", "stroke-dashoffset", "stroke-opacity", "stroke-width", "stroke", "fill", "transform"}, n.attr("attributeName")) {
-			t.Errorf("animate of %q", n.attr("attributeName"))
-		}
-	})
+	checkAnimationKinds(t, shotSVG)
 
 	recent := w("feat/50-recent", "working", 5)
 	tr, lg = buildFixture([]planet{recent}, nil, nil)
@@ -135,7 +148,7 @@ func TestFirstFrameIsComplete(t *testing.T) {
 			if n.attr("stroke-dasharray") == "" {
 				t.Errorf("%s has no static dashes", id)
 			}
-		case n.XMLName.Local == "rect" && len(n.Nodes) == 1 && n.Nodes[0].attr("attributeName") == "opacity":
+		case n.XMLName.Local == "rect" && id != "ripple" && id != "loop-keeper" && len(n.Nodes) == 1 && n.Nodes[0].attr("attributeName") == "opacity":
 			rings++
 			if o, err := strconv.ParseFloat(n.attr("opacity"), 64); err != nil || o <= 0 {
 				t.Errorf("glow ring opacity %q", n.attr("opacity"))
@@ -144,6 +157,23 @@ func TestFirstFrameIsComplete(t *testing.T) {
 	})
 	if flows == 0 || rings == 0 {
 		t.Errorf("fixture b draws %d flows and %d glow rings", flows, rings)
+	}
+
+	tr, lg := allShotsTree()
+	shotSVG, _, _ := drawTree(tr, lg, selection{})
+	var effects int
+	decodeSVG(t, shotSVG).walk(func(n xnode) {
+		id := n.attr("id")
+		if id != "ripple" && !strings.HasPrefix(id, "dot-") {
+			return
+		}
+		effects++
+		if n.attr("opacity") != "0" && n.attr("stroke-opacity") != "0" {
+			t.Errorf("%s is visible at rest", id)
+		}
+	})
+	if effects == 0 {
+		t.Error("the one-shot roster draws no dot or ripple")
 	}
 }
 

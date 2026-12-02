@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -1025,5 +1026,157 @@ func TestCardsOnlyArgvSurvivesTheDetachAndTheHop(t *testing.T) {
 	want := mustReal(t, newer) + " roster-render --crew c1 --interval 2 --quiet 5 --cards-only"
 	if got := strings.Join(l.hops[0].argv, " "); got != want {
 		t.Errorf("hop argv = %q, want %q", got, want)
+	}
+}
+
+// seedReply is a bus whose launch is long over and whose worker replied
+// agoMS before atMS: the reply is the only live one-shot.
+func (l *loop) seedReply(t *testing.T, atMS, agoMS int64) {
+	t.Helper()
+	l.seed(t,
+		dispatchEvent("feat/1-a", atMS-10_000, "sage", "green", "colour28", "Alpha", "standard", "claude", "sonnet"),
+		msgRow(atMS-agoMS, "c1", "worker:feat/1-a#s1", "dispatcher:c1"))
+}
+
+func TestPassReturnsWhenTheLastOneShotEnds(t *testing.T) {
+	l := newLoop(t)
+	atMS := l.wallNow() * 1000
+	l.seedReply(t, atMS, 300)
+	cdir := l.cdir()
+	if err := os.MkdirAll(cdir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	_, redrawAt, _, err := passOrient(context.Background(), l.opts, l.paths, cdir, "c1", true, nil, orientAuto, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(l.published(), `begin="-0.3s"`) {
+		t.Errorf("the reply is not animating in %s", l.published())
+	}
+	if want := atMS - 300 + 1800; redrawAt != want {
+		t.Errorf("redrawAt = %d, want %d", redrawAt, want)
+	}
+
+	if err := os.RemoveAll(cdir); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(cdir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	_, redrawAt, _, err = passOrient(context.Background(), l.opts, l.paths, cdir, "c1", true, nil, orientAuto, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(l.published(), "begin=") || redrawAt != 0 {
+		t.Errorf("shots=false animated or asked for a redraw at %d", redrawAt)
+	}
+}
+
+func TestOnceEmitsNoOneShot(t *testing.T) {
+	l := newLoop(t)
+	l.seedReply(t, l.wallNow()*1000, 300)
+	if code, errOut := l.once(Request{}); code != exitOK {
+		t.Fatalf("code %d: %s", code, errOut)
+	}
+	if strings.Contains(l.published(), "begin=") {
+		t.Errorf("--once drew a one-shot: %s", l.published())
+	}
+}
+
+// msLoop runs the loop on one millisecond clock that the sleep probe advances by
+// the duration it is given. Without a CREW_CLOCK file the virtual and the real
+// reads are the same clock, so the bus rows and the daemon's timers agree. The
+// shared harness cannot do this: its seed dispatch is stamped at its fixed clock
+// and would expire at once on an advancing one.
+type msLoop struct {
+	*loop
+	ms     atomic.Int64
+	sleeps []time.Duration
+	// seen is the diagram as drawn at each sleep, with the clock then.
+	seen []msSeen
+}
+
+type msSeen struct {
+	at  int64
+	svg string
+}
+
+// msLoopFor stops the run 59 s in, inside the 60 s backstop; onSleep sees the
+// number of sleeps so far, this one included.
+func msLoopFor(t *testing.T, onSleep func(m *msLoop, n int)) *msLoop {
+	t.Helper()
+	m := &msLoop{loop: newLoop(t)}
+	m.ms.Store(m.wallNow() * 1000)
+	m.opts.Clock = clock.Clock{Now: func() time.Time { return time.UnixMilli(m.ms.Load()) }}
+	m.opts.Probes.Sleep = func(ctx context.Context, d time.Duration) error {
+		m.sleeps = append(m.sleeps, d)
+		if svg, err := os.ReadFile(m.diagramPath()); err == nil {
+			m.seen = append(m.seen, msSeen{m.ms.Load(), string(svg)})
+		}
+		if onSleep != nil {
+			onSleep(m, len(m.sleeps))
+		}
+		m.ms.Add(d.Milliseconds())
+		if m.ms.Load() >= m.wallNow()*1000+59_000 || len(m.sleeps) > 200 {
+			return context.Canceled
+		}
+		return ctx.Err()
+	}
+	return m
+}
+
+func TestDaemonRedrawsWhenTheOneShotEnds(t *testing.T) {
+	m := msLoopFor(t, nil)
+	start := m.ms.Load()
+	m.seedReply(t, start, 0)
+	m.run("1800")
+
+	if len(m.sleeps) == 0 || m.sleeps[0] > 1800*time.Millisecond {
+		t.Fatalf("sleeps %v, want the first at most 1.8 s", m.sleeps)
+	}
+	var writes []msSeen
+	for _, s := range m.seen {
+		if len(writes) == 0 || writes[len(writes)-1].svg != s.svg {
+			writes = append(writes, s)
+		}
+	}
+	if len(writes) != 2 {
+		t.Fatalf("%d distinct diagrams over the quiet bus, want the effect and its end", len(writes))
+	}
+	if !strings.Contains(writes[0].svg, "begin=") {
+		t.Errorf("the first diagram has no one-shot: %s", writes[0].svg)
+	}
+	if strings.Contains(writes[1].svg, "begin=") {
+		t.Errorf("the second diagram still has a one-shot")
+	}
+	if writes[1].at < start+1800 {
+		t.Errorf("the second diagram was seen at +%d ms, before the effect ends", writes[1].at-start)
+	}
+}
+
+func TestDaemonRetriesAFailedExpiryRedraw(t *testing.T) {
+	m := msLoopFor(t, func(m *msLoop, n int) {
+		if n != 1 {
+			return
+		}
+		// The bus turns unparseable before the expiry pass.
+		if err := os.WriteFile(m.paths.Log, []byte("{not json\n"), 0o644); err != nil {
+			t.Error(err)
+		}
+	})
+	m.seedReply(t, m.ms.Load(), 0)
+	m.run("1800")
+
+	if len(m.sleeps) < 3 {
+		t.Fatalf("sleeps %v, want the loop to keep retrying", m.sleeps)
+	}
+	for _, d := range m.sleeps[1:] {
+		if d != 2*time.Second {
+			t.Errorf("sleeps %v, want one interval after the first", m.sleeps)
+			break
+		}
+	}
+	if len(m.sleeps) > 40 {
+		t.Errorf("%d sleeps in 59 s: the loop spins", len(m.sleeps))
 	}
 }

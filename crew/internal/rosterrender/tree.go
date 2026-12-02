@@ -33,6 +33,7 @@ type node struct {
 	on                string
 	flow, pulse, glow bool
 	flash             bool
+	shots             []shot
 }
 
 // waitNode is a queued hold or task, which has no worker yet.

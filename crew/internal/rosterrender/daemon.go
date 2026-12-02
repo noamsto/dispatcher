@@ -23,6 +23,9 @@ import (
 // stale on a quiet host.
 const rebuildBackstop = 60
 
+// minRedrawSleep floors the sleep to an expiry redraw that is nearly due.
+const minRedrawSleep = 50 * time.Millisecond
+
 // maxSleepInterval is the longest --interval, in seconds, that survives the trip
 // to a time.Duration: past it, seconds times a billion wraps past MaxInt64.
 const maxSleepInterval = int64(math.MaxInt64 / int64(time.Second))
@@ -77,6 +80,9 @@ func (o Options) daemon(ctx context.Context, paths bus.Paths, cdir string, c cal
 		lastBuild int64 = 0
 		idleSince int64
 		idleSet   = false
+		// redrawAt is the real-clock ms at which the last one-shot drawn ends: one
+		// more pass then, so the effect leaves the diagram on a silent bus.
+		redrawAt int64
 	)
 
 	cards := tmuxcards.NewWriter()
@@ -101,26 +107,31 @@ func (o Options) daemon(ctx context.Context, paths bus.Paths, cdir string, c cal
 		newSig := loopSig(busSize(paths, c.crew), cdir, roles) +
 			joinedSig(o.sources(ctx, paths, c.crew)[1:], panes, c.crew) +
 			"|" + orient.String()
-		if newSig != sig || now-lastBuild >= rebuildBackstop {
+		due := redrawAt > 0 && o.Clock.RealMS() >= redrawAt
+		if newSig != sig || now-lastBuild >= rebuildBackstop || due {
 			// A failed pass keeps the last live count rather than reading as
 			// drained: one malformed line must not retire the renderer.
 			var (
-				got  int64
-				fold *busFold
-				err  error
+				got, at int64
+				fold    *busFold
+				err     error
 			)
 			if c.cardsOnly {
 				got, fold, err = o.cardsPass(ctx, paths, c.crew, roles)
 			} else {
-				got, fold, err = passOrient(ctx, o, paths, cdir, c.crew, c.noOpen, roles, orient)
+				got, at, fold, err = passOrient(ctx, o, paths, cdir, c.crew, c.noOpen, roles, orient, true)
 			}
 			if err == nil {
-				live = got
+				live, redrawAt = got, at
 				if err := o.stampCards(ctx, cdir, c.crew, fold, float64(o.wallSec()), cards); err != nil {
 					say(o.Stderr, "crew: roster-render: window cards: %v\n", err)
 				}
 			} else {
 				say(o.Stderr, "crew: roster-render: %v\n", err)
+				if due {
+					// Due again at once would spin on a bus that stays unreadable.
+					redrawAt = o.Clock.RealMS() + c.interval*1000
+				}
 			}
 			sig = newSig
 			lastBuild = now
@@ -151,6 +162,9 @@ func (o Options) daemon(ctx context.Context, paths bus.Paths, cdir string, c cal
 		}
 
 		d := time.Duration(c.interval) * time.Second
+		if redrawAt > 0 {
+			d = min(d, max(time.Duration(redrawAt-o.Clock.RealMS())*time.Millisecond, minRedrawSleep))
+		}
 		if w == nil {
 			if o.Probes.Sleep(ctx, d) != nil {
 				return exitOK

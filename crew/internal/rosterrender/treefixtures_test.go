@@ -63,6 +63,12 @@ func buildFixture(ps []planet, holds []queuedHold, queued []queuedTask) (tree, l
 	return t, lg
 }
 
+// shotFixture marks the live one-shots of a fixture tree at fixtureNow.
+func shotFixture(t tree, lg legend) (tree, legend) {
+	markShots(&t, fixtureNow*1000)
+	return t, lg
+}
+
 func fixtureWorker(i, issue int, repo, repoLabel, title, state, tier, engine, model string) planet {
 	p := crewWorker("feat/"+strconv.Itoa(issue)+"-w"+strconv.Itoa(i), codenames[i%len(codenames)], state, agoMs(900+float64(i)*70))
 	p.repo, p.repoLabel = repo, repoLabel
@@ -88,7 +94,9 @@ func fixtureA() (tree, legend) {
 	amber.ci, amber.rounds, amber.detail = "pass", 1, "awaiting merge"
 	jade := fixtureWorker(2, 1870, repoMain, labelMain, "fix watchdog prompt detection", "blocked", "trivial", "claude", "haiku")
 	jade.detail, jade.waiting = "needs permission: git push", true
-	return buildFixture([]planet{cobalt, amber, jade}, nil, nil)
+	cobalt.ev.launch = agoMs(0.4)
+	amber.ev.msgIn = agoMs(0.9)
+	return shotFixture(buildFixture([]planet{cobalt, amber, jade}, nil, nil))
 }
 
 func fixtureB() (tree, legend) {
@@ -115,13 +123,15 @@ func fixtureB() (tree, legend) {
 	ivory.ci, ivory.detail = "pass", "merged"
 	slate := fixtureWorker(9, 1877, repoMain, labelMain, "overseer: capacity notice parsing", "blocked", "standard", "pi", "qwen3.6")
 	slate.host, slate.detail, slate.stale = "strata", "waiting for acceptance waiver", true
-	return buildFixture(
+	ruby.ev.msgOut = agoMs(0.6)
+	topaz.ev.msgIn = agoMs(1.2)
+	return shotFixture(buildFixture(
 		[]planet{cobalt, amber, jade, onyx, coral, indigo, ruby, topaz, ivory, slate},
 		[]queuedHold{{id: "h1", label: "1890", engine: "claude", window: "5h"}},
 		[]queuedTask{
 			{id: "q1", label: "1893", repo: repoMain, repoLabel: labelMain, after: []string{"1881"}},
 			{id: "q2", label: "1894", repo: repoMain, repoLabel: labelMain},
-		})
+		}))
 }
 
 func fixtureC() (tree, legend) {
@@ -165,14 +175,20 @@ func fixtureC() (tree, legend) {
 		if e[0] == "pi" && i%2 == 1 {
 			p.host = "strata"
 		}
+		switch i {
+		case 2:
+			p.ev.launch = agoMs(0.4)
+		case 4, 12:
+			p.ev.msgIn = agoMs(0.3)
+		}
 		if i%10 == 3 {
 			p.base = ps[i-1].branch
 		}
 		ps = append(ps, p)
 	}
-	return buildFixture(ps,
+	return shotFixture(buildFixture(ps,
 		[]queuedHold{{id: "h1", label: "1890", engine: "claude", window: "5h"}},
-		[]queuedTask{{id: "q1", label: "1893", repo: repoMain, repoLabel: labelMain, after: []string{"1800"}}})
+		[]queuedTask{{id: "q1", label: "1893", repo: repoMain, repoLabel: labelMain, after: []string{"1800"}}}))
 }
 
 var treeFixtures = []treeFixture{{"a", fixtureA}, {"b", fixtureB}, {"c", fixtureC}}

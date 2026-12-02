@@ -2,6 +2,7 @@ package rosterrender
 
 import (
 	"fmt"
+	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -61,12 +62,27 @@ func renderTreeSVG(t tree, g treeGeom, hdr headerInfo, sel selection) string {
 	if len(g.cards)+len(g.waits) > 0 {
 		writeDispatcher(&s, g.disp, len(g.cards), len(t.waiting))
 	}
+	var shotCards bool
+	rippleAge := math.Inf(1)
+	for _, c := range g.cards {
+		shotCards = shotCards || len(c.n.shots) > 0
+		if age, ok := shotAge(c.n.shots, shotLaunch); ok {
+			rippleAge = min(rippleAge, age)
+		}
+	}
+	if !math.IsInf(rippleAge, 1) {
+		writeRipple(&s, g.disp, rippleAge)
+	}
 	for i, c := range g.cards {
 		selected := sel.branch != "" && c.n.p.branch == sel.branch && (sel.repo == "" || c.n.p.repoLabel == sel.repo)
 		writeWorker(&s, i, c, selected, g.orient)
 	}
+	writeDots(&s, g)
 	for i, w := range g.waits {
 		writeWait(&s, i, w, t.mode == modeRepos)
+	}
+	if shotCards {
+		writeLoopKeeper(&s)
 	}
 	writeTreeHeader(&s, t, g.hdr, hdr, g.orient)
 	s.WriteString("</svg>\n")
@@ -312,6 +328,13 @@ func writeWorker(s *strings.Builder, idx int, c treeCardGeom, selected bool, ori
 		w := textWidthAt(label, 10.5) + 12
 		element(s, "rect", rectAttrs(rect{r.x + padX, r.y - 8, w, 16}, 8, colWaiting, "", 0, ""))
 		svgText(s, r.x+padX+6, r.y+4, 10.5, colBG, "", "700", label)
+	}
+	if age, ok := shotAge(c.n.shots, shotLaunch); ok {
+		base := 1.0
+		if dim {
+			base = dimOpacity
+		}
+		s.WriteString(cardFade(base, age) + "\n")
 	}
 	s.WriteString("</g>\n")
 

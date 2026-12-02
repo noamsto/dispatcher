@@ -157,6 +157,17 @@ func model(ctx context.Context, paths bus.Paths, crew string, nowSec float64, ro
 		rounds[branch] = n
 	}
 	m["rounds"] = rounds
+	evs := map[string]any{}
+	for branch, e := range branchEvents(events, crew) {
+		doc := map[string]any{}
+		for key, ts := range map[string]float64{"launch": e.launch, "msg_in": e.msgIn, "msg_out": e.msgOut} {
+			if ts != 0 {
+				doc[key] = ts
+			}
+		}
+		evs[branch] = doc
+	}
+	m["events"] = evs
 	return m, fold, nil
 }
 
