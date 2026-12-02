@@ -86,8 +86,9 @@ Grants and authorization
   --attach FILE           Copy an image (png, jpeg, gif, webp; 10 MiB each, 25 MiB and 10 files per
                           dispatch) into the worker's artifacts dir and list it in WORKER_TASK.md
                           (repeatable; local only, refused with --host)
-  --read-repo NAME|PATH   Copy a sibling repo's origin/main (no .git) into the worker's artifacts dir and
-                          list it in WORKER_TASK.md (repeatable; local only, refused with --host)
+  --read-repo NAME|PATH   Copy a sibling repo's origin default branch (origin/HEAD, else origin/main) as of
+                          its last fetch (dispatch fetches nothing; no .git) into the worker's artifacts
+                          dir and list it in WORKER_TASK.md (repeatable; local only, refused with --host)
   --owner-auth TEXT       The owner's own words authorizing a gated action
 
 Overrides
@@ -6422,7 +6423,7 @@ if [ "${#attach_flags[@]}" -gt 0 ]; then
   done
 fi
 
-# --read-repo: git archive exports of each source's origin/main, refreshed on a
+# --read-repo: git archive exports of each source's origin default branch (origin/HEAD, else origin/main), refreshed on a
 # re-dispatch that repeats the flag.
 for read_repo_spec in ${read_repo_specs[@]+"${read_repo_specs[@]}"}; do
   IFS=$'\t' read -r read_repo_name read_repo_path read_repo_ref read_repo_sha <<<"$read_repo_spec"

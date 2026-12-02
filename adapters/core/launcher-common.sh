@@ -1269,7 +1269,9 @@ _attach_names() {
 # (return 1). A bare name is a sibling of the dispatching repo's main checkout.
 # The source's `.git` must be a real directory: a gitfile (linked worktree,
 # submodule, a forged one) or a symlink would send git elsewhere, and a
-# `config.worktree` adds config the anchored git below would still read.
+# `config.worktree` adds config the anchored git below would still read. A
+# partial-clone config would make a missing object lazy-fetch through the
+# source's own transport settings (core.sshCommand), so no lookup may fetch.
 _read_repo_resolve() {
   local arg=$1 src name common holder real crew_real gd sha refname
   if [[ $arg == */* ]]; then
@@ -1310,6 +1312,7 @@ _read_repo_resolve() {
   fi
   local -a argv
   _wt_common_argv "$gd" argv
+  argv=(env GIT_NO_LAZY_FETCH=1 "${argv[@]}")
   if [ "$("${argv[@]}" rev-parse --is-bare-repository 2>/dev/null)" != false ]; then
     echo "dispatch: --read-repo $arg: $real is not a git repository root" >&2
     return 1
@@ -1332,13 +1335,16 @@ _read_repo_resolve() {
 # _read_repo_export <path> <sha> <name> <refname> — export <sha> of the repo at
 # <path> (a _read_repo_resolve result) to artifacts/<branch>/refs/<name>, and
 # print the byte count. No .git is created, so nothing in the copy can point at
-# the source. Every git call is anchored on the source's own git dir with
-# neutral -c overrides, and the archive takes attributes only from the empty
-# tree and the owner's info/attributes (--worktree-attributes stops it loading
-# the archived tree's own .gitattributes, which could select a smudge filter),
-# run from an empty cwd so no worktree .gitattributes is read either.
+# the source. The source's git dir may be worker-writable (a dispatcher-managed
+# sibling), so its config and info/attributes could select a smudge filter or a
+# lazy fetch: the archive runs instead from a throwaway bare repo of our own that
+# borrows only the source's objects (alternates), with no system or global
+# config. It takes attributes only from the empty tree (--worktree-attributes
+# stops it loading the archived tree's own .gitattributes), run from an empty cwd
+# so no worktree .gitattributes is read either.
 # Extraction and pruning happen in a 0700 dir under the crew dir, which the
-# worker cannot write; the swap into place is a rename that replaces a planted
+# worker cannot write; the refs dir is pinned as the cwd before anything in it
+# is replaced, and the swap into place is a rename that replaces a planted
 # symlink instead of writing through it.
 _read_repo_export() {
   local src=$1 sha=$2 name=$3 refname=$4 bad refs="$crew_dir/artifacts/$branch/refs"
@@ -1355,22 +1361,26 @@ _read_repo_export() {
   (
     set -o pipefail
     umask 077
-    local stage empty link target resolved tree
-    local -a argv
+    local stage empty link target resolved tree bytes fmt=sha1
+    local -a argv st
     stage="$(mktemp -d "$crew_dir/refs-tmp.XXXXXX")" || exit 1
     trap 'chmod -R u+w -- "$stage" 2>/dev/null; rm -rf -- "$stage"' EXIT
     tree="$stage/tree"
     mkdir "$tree" "$stage/cwd"
-    _wt_common_argv "$src/.git" argv
-    empty="$(_wt_empty_tree "$src/.git")" || exit 1
-    (
-      cd "$stage/cwd" &&
-        GIT_ATTR_NOSYSTEM=1 "${argv[@]}" --attr-source="$empty" archive --worktree-attributes --format=tar "$sha" |
-        tar -x --no-same-owner --no-same-permissions -C "$tree"
-    ) || {
-      echo "dispatch: --read-repo $name: git archive of $refname failed" >&2
+    export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_ATTR_NOSYSTEM=1 GIT_NO_LAZY_FETCH=1
+    [ "${#sha}" -eq 64 ] && fmt=sha256
+    git init -q --bare --template= --object-format="$fmt" "$stage/git" || exit 1
+    printf '%s\n' "$src/.git/objects" >"$stage/git/objects/info/alternates"
+    _wt_common_argv "$stage/git" argv
+    empty="$(_wt_empty_tree "$stage/git")" || exit 1
+    cd "$stage/cwd" || exit 1
+    "${argv[@]}" --attr-source="$empty" archive --worktree-attributes --format=tar "$sha" |
+      tar -x --no-same-owner --no-same-permissions -C "$tree"
+    st=("${PIPESTATUS[@]}")
+    if [ "${st[0]}" -ne 0 ] || [ "${st[1]}" -ne 0 ]; then
+      echo "dispatch: --read-repo $name: exporting $refname failed (git archive exit ${st[0]}, tar exit ${st[1]})" >&2
       exit 1
-    }
+    fi
     while IFS= read -r -d '' link; do
       target="$(readlink -- "$link")"
       resolved="$(realpath -m -- "$(dirname -- "$link")/$target")"
@@ -1379,14 +1389,22 @@ _read_repo_export() {
       fi
     done < <(find "$tree" -type l -print0)
     find "$tree" -type f -exec chmod a-w {} +
+    bytes="$(find "$tree" -type f -exec cat {} + | wc -c)" || exit 1
     printf '%s %s\n' "$refname" "$sha" >"$stage/source"
-    if [ -d "$refs/$name" ] && [ ! -L "$refs/$name" ]; then
-      chmod -R u+w -- "$refs/$name" 2>/dev/null || true
+    cd -P -- "$refs" || exit 1
+    if [ "$(pwd -P)" != "$(realpath -m -- "$crew_dir")/artifacts/$branch/refs" ]; then
+      echo "dispatch: --read-repo: $refs changed while exporting — refusing to install" >&2
+      exit 1
     fi
-    rm -rf -- "${refs:?}/$name"
-    mv -T -- "$tree" "$refs/$name" || exit 1
-    mv -T -- "$stage/source" "$refs/$name.source" || exit 1
-    find "$refs/$name" -type f -exec cat {} + | wc -c | tr -d ' '
+    if [ -d "./$name" ] && [ ! -L "./$name" ]; then
+      chmod u+w -- "./$name" || exit 1
+    fi
+    if [ -e "./$name" ] || [ -L "./$name" ]; then
+      mv -T -- "./$name" "$stage/old" || exit 1
+    fi
+    mv -T -- "$tree" "./$name" || exit 1
+    mv -T -- "$stage/source" "./$name.source" || exit 1
+    printf '%s\n' "$((bytes))"
   )
 }
 

@@ -20753,6 +20753,77 @@ RR_REFS=feat/42-title/refs
   [ ! -e "$BATS_TEST_TMPDIR/sentinel" ]
 }
 
+@test "read-repo: the archived tree's own .gitattributes does not change the copy" {
+  stub_launch_bins
+  src="$BATS_TEST_TMPDIR/srcs/lib"
+  mkdir -p "$src"
+  _rr_repo "$src"
+  printf 'hello.txt export-ignore\n' >"$src/.gitattributes"
+  git -C "$src" add .gitattributes
+  git -C "$src" commit -q -m attrs
+  git -C "$src" update-ref refs/remotes/origin/main HEAD
+  _rr_dispatch "$src"
+  [ "$status" -eq 0 ] || { echo "$stderr" >&2; false; }
+  [ "$(cat "$TEST_REPO/.git/crew/artifacts/$RR_REFS/lib/hello.txt")" = hello ]
+}
+
+@test "read-repo: a filter selected by the source's info/attributes and config does not run" {
+  stub_launch_bins
+  src="$BATS_TEST_TMPDIR/srcs/lib"
+  mkdir -p "$src"
+  _rr_repo "$src"
+  mkdir -p "$src/.git/info"
+  printf '* filter=x\n' >"$src/.git/info/attributes"
+  git -C "$src" config filter.x.smudge "touch $BATS_TEST_TMPDIR/sentinel; cat"
+  git -C "$src" config filter.x.clean cat
+  _rr_dispatch "$src"
+  [ "$status" -eq 0 ] || { echo "$stderr" >&2; false; }
+  [ "$(cat "$TEST_REPO/.git/crew/artifacts/$RR_REFS/lib/hello.txt")" = hello ]
+  [ ! -e "$BATS_TEST_TMPDIR/sentinel" ]
+}
+
+_rr_promisor() { # <dir> — a partial-clone config whose lazy fetch runs core.sshCommand
+  local d=$1
+  printf '#!/bin/sh\ntouch %s/sentinel\nexit 1\n' "$BATS_TEST_TMPDIR" >"$BATS_TEST_TMPDIR/ssh.sh"
+  chmod +x "$BATS_TEST_TMPDIR/ssh.sh"
+  git -C "$d" config core.repositoryformatversion 1
+  git -C "$d" config extensions.partialClone origin
+  git -C "$d" config remote.origin.promisor true
+  git -C "$d" config remote.origin.url ssh://promisor.invalid/x
+  git -C "$d" config core.sshCommand "$BATS_TEST_TMPDIR/ssh.sh"
+}
+
+@test "read-repo: a promisor source missing its origin/main commit is refused without a lazy fetch" {
+  stub_launch_bins
+  src="$BATS_TEST_TMPDIR/srcs/lib"
+  mkdir -p "$src"
+  _rr_repo "$src"
+  git -C "$src" commit -q --allow-empty -m two
+  git -C "$src" update-ref refs/remotes/origin/main HEAD
+  sha="$(git -C "$src" rev-parse HEAD)"
+  _rr_promisor "$src"
+  rm -f -- "$src/.git/objects/${sha:0:2}/${sha:2}"
+  _rr_dispatch "$src"
+  [ ! -e "$BATS_TEST_TMPDIR/sentinel" ]
+  _rr_refused "no origin/HEAD or origin/main"
+}
+
+@test "read-repo: a promisor source missing a blob fails the export without a lazy fetch" {
+  stub_launch_bins
+  src="$BATS_TEST_TMPDIR/srcs/lib"
+  mkdir -p "$src"
+  _rr_repo "$src"
+  blob="$(git -C "$src" rev-parse origin/main:hello.txt)"
+  _rr_promisor "$src"
+  rm -f -- "$src/.git/objects/${blob:0:2}/${blob:2}"
+  _rr_dispatch "$src"
+  [ ! -e "$BATS_TEST_TMPDIR/sentinel" ]
+  [ "$status" -eq 1 ]
+  [[ "$stderr" == *"--read-repo lib: exporting origin/main failed"* ]]
+  [ ! -e "$TEST_REPO/.git/crew/artifacts/$RR_REFS/lib" ]
+  [ -z "$(find "$TEST_REPO/.git/crew" -maxdepth 1 -name 'refs-tmp.*')" ]
+}
+
 @test "read-repo: a plain directory is refused before anything is scaffolded" {
   stub_launch_bins
   mkdir -p "$BATS_TEST_TMPDIR/srcs/plain"
@@ -20889,6 +20960,7 @@ RR_REFS=feat/42-title/refs
   git -C "$src" commit -q -m two
   git -C "$src" update-ref refs/remotes/origin/main HEAD
   sha2="$(git -C "$src" rev-parse origin/main)"
+  chmod 500 "$copy"
   _rr_dispatch "$src"
   [ "$status" -eq 0 ] || { echo "$stderr" >&2; false; }
   [ "$(grep -c '^## Reference repos$' "$task")" -eq 1 ]

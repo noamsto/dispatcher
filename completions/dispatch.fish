@@ -58,7 +58,7 @@ complete -c dispatch -n 'not __fish_seen_subcommand_from resume migrate' -l draf
 complete -c dispatch -n 'not __fish_seen_subcommand_from resume migrate' -l no-draft -d 'Ready for review'
 complete -c dispatch -n 'not __fish_seen_subcommand_from resume migrate' -l add-dir -r -F -d 'Grant read access to a directory'
 complete -c dispatch -n 'not __fish_seen_subcommand_from resume migrate' -l attach -r -F -d 'Copy an image into the worker artifacts dir'
-complete -c dispatch -n 'not __fish_seen_subcommand_from resume migrate' -l read-repo -r -d 'Copy a repo (origin/main) into the worker artifacts dir, read-only'
+complete -c dispatch -n 'not __fish_seen_subcommand_from resume migrate' -l read-repo -r -d 'Copy a repo origin default branch as of its last fetch (no fetch, no .git) into the worker artifacts dir, read-only'
 complete -c dispatch -n 'not __fish_seen_subcommand_from resume migrate' -l owner-auth -r -f -d "The owner's words authorizing a gated action"
 complete -c dispatch -n 'not __fish_seen_subcommand_from resume migrate' -l ignore-budget -d 'Spend past the quota stop'
 complete -c dispatch -n 'not __fish_seen_subcommand_from resume migrate' -l fleet-hold -r -f -d 'The fleet hold this dispatch takes'
