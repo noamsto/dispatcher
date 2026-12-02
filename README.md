@@ -751,6 +751,14 @@ printing the key) and falls back to the pi-session estimate
 (`spend_source: sessions`), which sees only this host's pi spend. With the cost
 report in use, re-enter `asOf` and `balanceUsd` only per grant.
 
+`dispatch --read-repo <name|path>` (repeatable) gives a worker another repo to
+read without a grant root: a bare name is a sibling repo next to the dispatching
+checkout, a path must be a git repo root. The copy is a `git archive` export of
+`origin/main` (no `.git`) under the worker's `artifacts/<branch>/refs/<name>`,
+listed under `## Reference repos` in `WORKER_TASK.md`, kept by a same-branch
+re-dispatch, deleted by reap, and refused with `--host`. Reserve `--add-dir` for
+narrow writable dirs.
+
 Claude workers also get the protocol, skills, reviewers and critics dirs
 granted read-only (an `Edit` deny rule alongside the `--add-dir`), so a
 `DISPATCHER_*_DIR` override pointing at a writable checkout can't be edited

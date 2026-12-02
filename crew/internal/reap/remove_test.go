@@ -604,3 +604,74 @@ func TestSanitizeAndLine2(t *testing.T) {
 		}
 	}
 }
+
+func TestForgetRefs(t *testing.T) {
+	write := func(p string) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exists := func(p string) bool {
+		t.Helper()
+		_, err := os.Lstat(p)
+		return err == nil
+	}
+
+	t.Run("removes the refs tree only", func(t *testing.T) {
+		f := newFx(t)
+		a := f.paths.Dir + "/artifacts/" + rb
+		write(a + "/refs/x/file")
+		write(a + "/refs/x.source")
+		write(a + "/discarded-x.patch")
+		write(f.paths.Dir + "/artifacts/feat/other/refs/y/file")
+		f.run().forget(rb, "")
+		if exists(a + "/refs") {
+			t.Error("refs tree still there")
+		}
+		for _, p := range []string{a + "/discarded-x.patch", f.paths.Dir + "/artifacts/feat/other/refs/y/file"} {
+			if !exists(p) {
+				t.Errorf("%s removed", p)
+			}
+		}
+	})
+
+	t.Run("symlinked artifacts parent is not followed", func(t *testing.T) {
+		f := newFx(t)
+		elsewhere := filepath.Join(f.root, "elsewhere-artifacts")
+		write(elsewhere + "/r/refs/f")
+		if err := os.MkdirAll(f.paths.Dir+"/artifacts", 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(elsewhere, f.paths.Dir+"/artifacts/feat"); err != nil {
+			t.Fatal(err)
+		}
+		f.run().forget(rb, "")
+		if !exists(elsewhere + "/r/refs/f") {
+			t.Error("symlink target removed")
+		}
+	})
+
+	t.Run("symlinked refs leaf is not followed", func(t *testing.T) {
+		f := newFx(t)
+		target := filepath.Join(f.root, "refs-target")
+		write(target + "/f")
+		a := f.paths.Dir + "/artifacts/" + rb
+		if err := os.MkdirAll(a, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(target, a+"/refs"); err != nil {
+			t.Fatal(err)
+		}
+		f.run().forget(rb, "")
+		if !exists(target + "/f") {
+			t.Error("symlink target removed")
+		}
+		if !exists(a + "/refs") {
+			t.Error("refs symlink removed")
+		}
+	})
+}

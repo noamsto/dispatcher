@@ -16,8 +16,9 @@ var forgetProg string
 
 // forget is `_reap_forget`: drop the reaped branch's grants, protocol-dirs and
 // leads files and its sessions' await marks, phase-status and
-// directive-delivery records, by exact derived path. artifacts/<branch> stays:
-// it can hold a --discard patch. Best-effort throughout. A layout-2 crewID
+// directive-delivery records, by exact derived path, and its --read-repo
+// reference copies (the artifacts/<branch>/refs tree). artifacts/<branch>
+// itself stays: it can hold a --discard patch. Best-effort throughout. A layout-2 crewID
 // adds its own log's sessions, whose marks live under its store dir.
 func (r *run) forget(branch, crewID string) {
 	dir := r.paths.Dir
@@ -32,6 +33,13 @@ func (r *run) forget(branch, crewID string) {
 		leaf := dir + "/" + cat + "/" + branch
 		if fi, err := os.Lstat(leaf); err == nil && fi.Mode().IsRegular() {
 			rmF(leaf)
+		}
+	}
+
+	if chainBad(dir+"/artifacts", branch) == "" {
+		refs := dir + "/artifacts/" + branch + "/refs"
+		if fi, err := os.Lstat(refs); err == nil && fi.IsDir() {
+			_ = os.RemoveAll(refs)
 		}
 	}
 
