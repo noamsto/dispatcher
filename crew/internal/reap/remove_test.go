@@ -737,7 +737,10 @@ func TestForgetRefs(t *testing.T) {
 		a := arts + "/" + rb
 		write(a + "/refs/x/file")
 		write(a + "/refs/x.source")
-		forgetRefsBeforeOpen = func() {
+		forgetRefsBeforeOpen = func(walked string) {
+			if walked != rb+"/refs" {
+				return
+			}
 			if err := os.Rename(a+"/refs", a+"/refs.moved"); err != nil {
 				t.Error(err)
 			}
@@ -748,6 +751,33 @@ func TestForgetRefs(t *testing.T) {
 		t.Cleanup(func() { forgetRefsBeforeOpen = nil })
 		f.run().forget(rb, "")
 		for _, p := range []string{arts + "/feat/other/refs/y/f", arts + "/feat/other/refs/y.source", arts + "/feat/other/refs", a + "/refs.moved/x/file"} {
+			if !exists(p) {
+				t.Errorf("%s removed after the swap", p)
+			}
+		}
+	})
+
+	t.Run("a middle component swapped for a symlink mid-call deletes nothing", func(t *testing.T) {
+		f := newFx(t)
+		arts := f.paths.Dir + "/artifacts"
+		write(arts + "/feat/other/refs/y/f")
+		write(arts + "/feat/other/refs/y.source")
+		write(arts + "/feat/mine/x/refs/z/file")
+		write(arts + "/feat/mine/x/refs/z.source")
+		forgetRefsBeforeOpen = func(walked string) {
+			if walked != "feat/mine/x" {
+				return
+			}
+			if err := os.Rename(arts+"/feat/mine/x", arts+"/feat/mine/x.moved"); err != nil {
+				t.Error(err)
+			}
+			if err := os.Symlink("../other", arts+"/feat/mine/x"); err != nil {
+				t.Error(err)
+			}
+		}
+		t.Cleanup(func() { forgetRefsBeforeOpen = nil })
+		forgetRefs(arts, "feat/mine/x")
+		for _, p := range []string{arts + "/feat/other/refs/y/f", arts + "/feat/other/refs/y.source", arts + "/feat/other/refs", arts + "/feat/mine/x.moved/refs/z/file"} {
 			if !exists(p) {
 				t.Errorf("%s removed after the swap", p)
 			}
