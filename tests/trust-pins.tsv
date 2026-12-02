@@ -153,6 +153,9 @@ RR16	adapters/core/launcher-common.sh	[ "${#sha}" -eq 64 ] && fmt=sha256	1	[ "${
 @grouped	RR14
 RR14	adapters/core/launcher-common.sh	if [ -L "$refs" ] || { [ -e "$refs" ] && [ ! -d "$refs" ]; }; then	1	if false; then	tests/dispatch.bats	^read-repo: a symlinked refs dir is refused and its target stays empty	"$status" -eq 1
 RR14	adapters/core/launcher-common.sh	if [ "$(pwd -P)" != 	1	if false && [ "$(pwd -P)" != 	tests/dispatch.bats	^read-repo: a symlinked refs dir is refused and its target stays empty	"$status" -eq 1
-RR10	crew/internal/reap/forget.go	if fi, err := os.Lstat(artifacts + "/" + rel); err != nil || !fi.IsDir() {	1	if _, err := os.Lstat(artifacts + "/" + rel); err != nil {	crew/internal/reap/remove_test.go	^TestForgetRefs$/^symlinked_refs_leaf_is_not_followed$	symlink target removed
+@grouped	RR11
 RR11	crew/internal/reap/forget.go	chainBad(dir+"/artifacts", branch) == ""	1	true	crew/internal/reap/remove_test.go	^TestForgetRefs$/^symlinked_artifacts_parent_is_not_followed$	symlink target removed
+RR11	crew/internal/reap/forget.go	if err != nil || !fi.IsDir() {	1	if err != nil {	crew/internal/reap/remove_test.go	^TestForgetRefs$/^symlinked_artifacts_parent_is_not_followed$	symlink target removed
+RR11	crew/internal/reap/forget.go	if st, err := next.Stat("."); err != nil || !os.SameFile(st, fi) {	1	if st, err := next.Stat("."); err != nil || st == nil {	crew/internal/reap/remove_test.go	^TestForgetRefs$/^symlinked_artifacts_parent_is_not_followed$	symlink target removed
 RR15	crew/internal/reap/forget.go	strings.HasPrefix(branch, "/") || slices.ContainsFunc(	1	false && slices.ContainsFunc(	crew/internal/reap/remove_test.go	^TestForgetRefs$/^dot-dot_branch_is_refused$	removed outside the crew dir
+RR17	crew/internal/reap/forget.go	if st, err := next.Stat("."); err != nil || !os.SameFile(st, fi) {	1	if st, err := next.Stat("."); err != nil || st == nil {	crew/internal/reap/remove_test.go	^TestForgetRefs$/^refs_swapped_for_an_in-tree_symlink_mid-call_deletes_nothing$	removed after the swap

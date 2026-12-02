@@ -92,19 +92,45 @@ var refNameRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
 
 // forgetRefs removes only export-shaped entries of artifacts/<branch>/refs: a
 // former branch literally named <branch>/refs keeps its whole artifacts dir
-// there. Removal goes through an os.Root so a parent swapped for a symlink
-// after chainBad cannot redirect it outside artifacts.
+// there. os.Root only confines resolution to artifacts and still follows
+// symlinks inside it, so each component down to refs is opened through its
+// parent handle and compared (SameFile) with its Lstat; every read and removal
+// then goes through the pinned refs handle.
 func forgetRefs(artifacts, branch string) {
-	rel := branch + "/refs"
-	if fi, err := os.Lstat(artifacts + "/" + rel); err != nil || !fi.IsDir() {
-		return
-	}
-	root, err := os.OpenRoot(artifacts)
+	cur, err := os.OpenRoot(artifacts)
 	if err != nil {
 		return
 	}
-	defer func() { _ = root.Close() }()
-	ents, err := fs.ReadDir(root.FS(), rel)
+	handles := []*os.Root{cur}
+	defer func() {
+		for _, h := range handles {
+			_ = h.Close()
+		}
+	}()
+	var parent *os.Root
+	var pinned fs.FileInfo
+	walked := ""
+	for _, c := range strings.Split(branch+"/refs", "/") {
+		walked += c
+		fi, err := cur.Lstat(c)
+		if err != nil || !fi.IsDir() {
+			return
+		}
+		if forgetRefsBeforeOpen != nil {
+			forgetRefsBeforeOpen(walked)
+		}
+		walked += "/"
+		next, err := cur.OpenRoot(c)
+		if err != nil {
+			return
+		}
+		handles = append(handles, next)
+		if st, err := next.Stat("."); err != nil || !os.SameFile(st, fi) {
+			return
+		}
+		parent, cur, pinned = cur, next, fi
+	}
+	ents, err := fs.ReadDir(cur.FS(), ".")
 	if err != nil {
 		return
 	}
@@ -113,13 +139,20 @@ func forgetRefs(artifacts, branch string) {
 		if !ok || !e.Type().IsRegular() || !refNameRe.MatchString(name) || strings.HasSuffix(name, ".source") {
 			continue
 		}
-		if fi, err := root.Lstat(rel + "/" + name); err == nil && fi.IsDir() {
-			_ = root.RemoveAll(rel + "/" + name)
+		if fi, err := cur.Lstat(name); err == nil && fi.IsDir() {
+			_ = cur.RemoveAll(name)
 		}
-		_ = root.Remove(rel + "/" + e.Name())
+		_ = cur.Remove(e.Name())
 	}
-	_ = root.Remove(rel)
+	if fi, err := parent.Lstat("refs"); err == nil && os.SameFile(fi, pinned) {
+		_ = parent.Remove("refs")
+	}
 }
+
+// forgetRefsBeforeOpen is a test hook run between forgetRefs's Lstat and
+// OpenRoot of each path component, given the path walked so far (relative to
+// artifacts); nil in production.
+var forgetRefsBeforeOpen func(walked string)
 
 // sanitize is `tr -c 'A-Za-z0-9._-' '_'`, bytewise.
 func sanitize(s string) string {
