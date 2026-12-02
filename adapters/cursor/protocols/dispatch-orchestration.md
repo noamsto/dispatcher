@@ -5,7 +5,7 @@ Canonical reference for how the dispatcher judges a task into **tier**, **engine
 ```mermaid
 flowchart TD
     T(["Incoming task"]) --> TIER{"Tier? (pipeline depth)"}
-    T --> ENG{"Engine? (judge per task: claude ⇄ codex ⇄ cursor ⇄ pi — no default)"}
+    T --> ENG{"Engine? (judge per task: claude ⇄ codex ⇄ cursor ⇄ pi ⇄ agy — no default)"}
 
     TIER -->|"ambiguous / architectural / security / wide blast"| DEEP["deep — spec + plan critics"]
     TIER -->|"bounded, clear, few files"| STD["standard — plan-critic"]
@@ -15,6 +15,7 @@ flowchart TD
     ENG -->|"UI/frontend, ambiguous spec, security-adjacent"| CLAUDE["Claude"]
     ENG -->|"PR review/finish, eval + measurement, distinct 3rd perspective"| CURSOR["Cursor"]
     ENG -->|"DeepSeek / independent model family"| PI["pi"]
+    ENG -->|"Gemini 4 family, 512K context, flash/flash_lite subagents"| AGY["agy"]
 
     CLAUDE --> OPUS["opus — deep; escalation rung for standard/trivial"]
     CLAUDE --> HAIKU["haiku — leads trivial and fully specified standard"]
@@ -24,8 +25,9 @@ flowchart TD
     CODEX --> GL["codex · trivial → model map"]
     CURSOR --> CU["cursor · tier → model map"]
     PI --> PM["pi · tier → model map"]
+    AGY --> AG["agy · tier → model map"]
 
-    OPUS --> D[["dispatch &lt;tier&gt; &lt;model|@class&gt; [--agent claude|codex|cursor|pi] [id] &lt;title&gt;"]]
+    OPUS --> D[["dispatch &lt;tier&gt; &lt;model|@class&gt; [--agent claude|codex|cursor|pi|agy] [id] &lt;title&gt;"]]
     HAIKU --> D
     SONNET --> D
     GH --> D
@@ -33,6 +35,7 @@ flowchart TD
     GL --> D
     CU --> D
     PM --> D
+    AG --> D
 ```
 
 ## Model map (single source of truth)
@@ -78,6 +81,9 @@ class admission and refusal text only, so the checked id is the launched one.
 | cursor | `@premium` | `deep` | `deep` | `kimi-*-high`, `grok-*-high`, `grok-*-high-fast`, `cursor-grok-*-high`, `cursor-grok-*-high-fast` | `kimi-k3-high` |
 | pi | `@standard` | `trivial`, `standard`, `deep` | `trivial`, `standard`, `deep` | `openrouter/deepseek/deepseek-v*-flash`, `openrouter/z-ai/glm-*-flash`, `openrouter/qwen/qwen*-flash`, `anthropic/claude-sonnet-*` (needs anthropic_credits), `google/gemini-4-hydrogen` (needs gemini_budget) | `openrouter/deepseek/deepseek-v4.1-flash` |
 | pi | `@premium` | — | `deep` | `openrouter/anthropic/claude-opus-*` (needs pi_month_target), `anthropic/claude-opus-*` (needs anthropic_credits), `google/gemini-4-argon` (needs gemini_budget) | — |
+| agy | `@cheap` | `trivial` | `trivial`, `standard` | `gemini-*-hydrogen-low`, `gemini-*-hydrogen-medium` | `gemini-4-hydrogen-low` |
+| agy | `@standard` | `standard` | `standard`, `deep` | `gemini-*-neon-medium`, `gemini-*-neon-low`, `gemini-*-hydrogen-high`, `gemini-*-hydrogen-xhigh` | `gemini-4-neon-medium` |
+| agy | `@premium` | `deep` | `deep` | `gemini-*-neon-high`, `gemini-*-neon-xhigh`, `gemini-pro-orchestrator`, `gemini-pro-orchestrator-neon`, `gemini-pro-orchestrator-argon`, `gemini-pro-orchestrator-hydrogen`, `gemini-pro-orchestrator-carbon` | `gemini-4-neon-high` |
 
 <!-- END generated:model-classes -->
 
@@ -104,18 +110,18 @@ budget tightens (`DISPATCHER_PROTOCOL.md` → "Budget is the fifth lever"), walk
 down a burn class before walking down a tier — burn only sets model strength,
 tier sets review depth.
 
-| Tier       | claude (worker → execute → escalate) | codex (worker → execute → escalate) | cursor (worker → execute → escalate) | pi (worker → execute → escalate) |
-| ---------- | ------------------------------------ | ----------------------------------- | ------------------------------------ | -------------------------------- |
-| `deep`     | **@premium** → @standard / @cheap (named-edit plan steps, never the lead) → escalated @premium; escalate to **fable** only as a last resort after @premium @**`xhigh`** has failed on hard architecture/complex-bug work | **@premium** → @standard → escalated @premium | **@premium** (kimi) → @standard (Grok) → escalated Grok @premium | **@standard** @max → `execute` `:high` / `execute-light` `:low` → `execute-escalated` `:max`; default grid `spec-critic,plan-critic` |
-| `standard` | **@standard** @**medium** when design work is unsettled (`--plan required`) or the task is UI; otherwise **@cheap** @**medium** leads (fully specified, `--plan provided`) → @standard / @cheap (named-edit plan steps) → escalated @premium @**medium**; @premium stays admitted in the row as the one-rung escalation; security-adjacent work leads on @premium @**medium** (Sonnet 5.5's safeguard fallback is Sonnet 5 with thinking disabled); the fully specified @cheap lead is a route: pass `@auto` (`--plan provided`, a spec that lints clean) and routing resolves the class — never for security-adjacent or UI work, which names its model whether or not you pass `--profile security`, and with no active trial or unsuspended route for that cohort `@auto` is this row's class, so until the owner seeds that route name @cheap yourself; `@auto` is refused with `--host`, `--ignore-map`, `--profile security` or `tier deep` — name a model there; `DISPATCHER_PROTOCOL.md` → "Routing trials and routes" names the input refusals | **@standard** → @cheap → escalated @standard | **@standard** → @cheap → escalated @standard | **@standard** → `execute` `:high` / `execute-light` `:low` → `execute-escalated` `:max`; no default grid; the other standard families (glm, qwen) rotate in |
-| `trivial`  | **@cheap** @**low** → escalated @standard @**low** (@standard never leads this row) → @premium @**low**; no delegation | **@cheap** — no delegation | **@cheap** — no delegation | **@standard** — no grid |
-| local      | — | — | — | ids from the `localModels` setting (trivial/standard by default) — see "Local models" |
+| Tier       | claude (worker → execute → escalate) | codex (worker → execute → escalate) | cursor (worker → execute → escalate) | pi (worker → execute → escalate) | agy (worker → execute → escalate) |
+| ---------- | ------------------------------------ | ----------------------------------- | ------------------------------------ | -------------------------------- | --------------------------------- |
+| `deep`     | **@premium** → @standard / @cheap (named-edit plan steps, never the lead) → escalated @premium; escalate to **fable** only as a last resort after @premium @**`xhigh`** has failed on hard architecture/complex-bug work | **@premium** → @standard / @cheap (named-edit) → escalated @premium | **@premium** (kimi) → @standard / @cheap (Grok; named-edit) → escalated Grok @premium | **@standard** @max → `execute` `:high` / `execute-light` `:low` → `execute-escalated` `:max`; default grid `spec-critic,plan-critic` | **@premium** (Neon) → `flash` / `flash_lite` (named-edit) → escalated `pro` / `inherit` |
+| `standard` | **@standard** @**medium** when design work is unsettled (`--plan required`) or the task is UI; otherwise **@cheap** @**medium** leads (fully specified, `--plan provided`) → @standard / @cheap (named-edit plan steps) → escalated @premium @**medium**; @premium stays admitted in the row as the one-rung escalation; security-adjacent work leads on @premium @**medium** (Sonnet 5.5's safeguard fallback is Sonnet 5 with thinking disabled); the fully specified @cheap lead is a route: pass `@auto` (`--plan provided`, a spec that lints clean) and routing resolves the class — never for security-adjacent or UI work, which names its model whether or not you pass `--profile security`, and with no active trial or unsuspended route for that cohort `@auto` is this row's class, so until the owner seeds that route name @cheap yourself; `@auto` is refused with `--host`, `--ignore-map`, `--profile security` or `tier deep` — name a model there; `DISPATCHER_PROTOCOL.md` → "Routing trials and routes" names the input refusals | **@standard** → @cheap → escalated @standard | **@standard** → @cheap → escalated @standard | **@standard** → `execute` `:high` / `execute-light` `:low` → `execute-escalated` `:max`; no default grid; the other standard families (glm, qwen) rotate in | **@standard** (Neon medium) → `flash` / `flash_lite` (named-edit) → escalated `pro` |
+| `trivial`  | **@cheap** @**low** → escalated @standard @**low** (@standard never leads this row) → @premium @**low**; no delegation | **@cheap** — no delegation | **@cheap** — no delegation | **@standard** — no grid | **@cheap** (Hydrogen) — no delegation |
+| local      | — | — | — | ids from the `localModels` setting (trivial/standard by default) — see "Local models" | — |
 
 On claude the classes are its aliases (`@cheap` haiku, `@standard` sonnet, `@premium` opus). Haiku leads `trivial` at `low` and leads a fully specified `standard` at `medium`; sonnet leads `standard` at `medium` only when design work is unsettled (`--plan required`) or the task is UI, and never leads `trivial`, where it is the in-row escalation after a failed haiku run. An opus escalation on those rows runs at that same tier-typical effort, never deep's `high` by habit; raise either only on the signals in `DISPATCHER_PROTOCOL.md` → "Effort is a sixth lever". On sonnet the ceiling is `high`: `dispatch` refuses sonnet @`xhigh`/`max`, and the next step past sonnet@`high` is opus@`medium` (standard), never sonnet `xhigh`/`max`. When the budget pace gate refuses opus, the fallback is `sonnet` at the same effort — or `sonnet at high` when the refused effort was `xhigh`/`max` (sonnet's ceiling) — not opus at a lower effort. An opus launch at `low` is *not* refused as a premium model rung — its burn class follows effort and it counts as standard (Burn classes, above) — while `medium` and above still refuse. The one-rung opus escalation after a failed sonnet run is exempt from the model refusal; effort refusals and the 95% stop still apply.
 
 **Haiku on claude.** Haiku (alias `haiku`; accepts `low` through `max` effort, default `medium`) leads the `trivial` tier by default at `low`: `trivial` runs no critics and a failed haiku run costs one rerun, so the cheap rung is the default. It leads claude `standard` at `medium` whenever the work is bounded and fully specified — dispatched `--plan provided` with root cause or mechanism, an explicit file list, a named approach, and acceptance criteria all present — and not security-adjacent, UI, or genuinely underspecified. Sonnet leads `standard` at `medium` only when design work is unsettled (`--plan required`) or the task is UI, and never leads `trivial`. A small change to a condition, guard or error path is never `trivial`: it takes this same `standard` row, haiku when fully specified and `--plan provided`, else sonnet. A failed haiku run escalates to sonnet in-row (`haiku → sonnet`) on both rows, then to opus. Haiku never leads `deep`. On claude `standard`/`deep`, an execute subagent runs `model: haiku` for a plan step whose files and edit are named (Agent `model: haiku`), and `model: sonnet` for a step that needs judgment; security or UI steps never use haiku. Haiku has no effort ceiling to enforce — it accepts every level, so the gate refuses none — so do not raise effort to compensate for a task that needs judgment; escalate the model instead. The fully specified claude `standard` lead is now a route, not a hand-alternation: pass `@auto` with `--plan provided` and a `DISPATCH_SPEC` that lints clean, and routing resolves the cohort's class — never for security-adjacent or UI work, which names its model whether or not you pass `--profile security`. A clean spec-lint is necessary, not sufficient — it judges structure, premise, named paths and CI commands, never root cause, your file list, your named approach, the quality of your acceptance criteria or whether the work is security-adjacent or UI; those stay your judgment, and `--plan provided` is your assertion of them. With no active trial or unsuspended route for that cohort `@auto` is the row's class, `@standard`, so until the owner has seeded that route name `@cheap` yourself. `@auto` is refused with `--host`, `--ignore-map`, `--profile security` or `tier deep`; there, name the model. `DISPATCHER_PROTOCOL.md` → "Routing trials and routes" names the input refusals.
 
-**Every `deep` row also grids by default** — claude, codex, and cursor each pick up `spec-critic,plan-critic` panes (critics only; their native code-review batch is unchanged), all on the lead's own engine and model unless `--roles` says otherwise. Pi's `deep` cell does the same; its execute and review stages run as native `subagent` agents (the pinned extension and generated roster in `adapters/pi`).
+**Every `deep` row also grids by default** — claude, codex, cursor, and agy each pick up `spec-critic,plan-critic` panes (critics only; their native code-review batch is unchanged), all on the lead's own engine and model unless `--roles` says otherwise. Pi's `deep` cell does the same; its execute and review stages run as native `subagent` agents (the pinned extension and generated roster in `adapters/pi`).
 
 **Pi effort.** Pi's tier-typical effort is **`high` for `trivial`, `high` for
 `standard`, and `max` for `deep`** — the lever that separates pi `standard`
@@ -185,12 +191,12 @@ against `--agent` before scaffolding — see **Model gate** below.
 **Worker-session model vs execute-subagent model.** The first class in each map
 cell is the **worker session** — it does spec / plan / reconcile / judging. The
 second is the **default execute subagent**; the third is the escalated execute
-rung for plan-tagged high-risk steps. Claude, Codex, Cursor, and pi (via its `subagent` agents) follow this split
+rung for plan-tagged high-risk steps. Claude, Codex, Cursor, pi (via its `subagent` agents), and agy (via `invoke_subagent`) follow this split
 on standard/deep (trivial does not delegate). See `WORKER_PROTOCOL.md` rule 1 (and
 the fast deterministic gate + parallel review gate it describes). `dispatch.sh`
 sets codex `agents.*` guardrails and a process-authority spawn clause only —
 never model slugs for execute subagents (those stay in this table / rule 1).
-Cursor has no CLI concurrency cap; the cap of 3 is protocol-only.
+Cursor and agy have no CLI concurrency cap; the cap of 3 is protocol-only.
 
 The role grid is now the **default on `deep`, on every engine**. The default
 grid is **critics only** (`spec-critic,plan-critic`, no `reviewer`): every
@@ -282,6 +288,12 @@ and refusal text `expected` in `adapters/core/defaults.json` (plus
   `pi --list-models`. A dated snapshot (`…-1017`) is admitted for trial and is
   never a default: an undated OpenRouter slug is pinned to one dated snapshot,
   so a new release never arrives under a slug a row already names.
+- **agy** — lowercase `[a-z0-9][a-z0-9.-]*` (rejecting bare claude aliases),
+  with effort encoded in the model id (`gemini-4-neon-high`,
+  `gemini-4-hydrogen-low`), except `gemini-pro-orchestrator*` which has a fixed
+  reasoning budget. When `${XDG_DATA_HOME:-~/.local/share}/crew/agy-models-cache.json`
+  is readable, at most 24h old, and holds a non-empty `.models` array, the id
+  must appear in it (`refresh-models` populates it via `agy models`).
 
 The Model gate enforces **dispatchability**, not tier-appropriateness; the Tier
 map gate below enforces **tier-appropriateness**.
@@ -612,6 +624,8 @@ forms; `outOfRow` stays exact ids, since it widens what the tier gate admits.
 | pi | `openrouter/anthropic/claude-opus-*` | `@standard` |
 | pi | `anthropic/claude-opus-*` | `anthropic/claude-sonnet-5-5` |
 | pi | `google/gemini-4-argon` | `google/gemini-4-hydrogen` |
+| agy | `gemini-4-neon-high`, `gemini-4-neon-xhigh`, `gemini-pro-orchestrator*` | `gemini-4-neon-medium` |
+| agy | `@premium` | `@standard` |
 
 <!-- END generated:pace-downgrades -->
 
@@ -696,7 +710,7 @@ holds.
 ## Orchestrator engines (dispatcher session)
 
 The dispatcher itself can run on any engine in the machine-local
-`dispatch --engines` roster — `dispatcher --agent claude|codex|cursor|pi`.
+`dispatch --engines` roster — `dispatcher --agent claude|codex|cursor|pi|agy`.
 Orchestrator defaults — sourced from `orchestratorDefaults` in
 `adapters/core/defaults.json`, each a pinned id equal to the seed default of
 the class below (`dispatcher` takes no `@class`); bump it when a model ships:
@@ -707,8 +721,9 @@ the class below (`dispatcher` takes no `@class`); bump it when a model ships:
 | codex | **premium** | **high** — not xhigh: blocked workers wait on a bounded ~2h in-band window | **300000** via `-c model_auto_compact_token_limit` |
 | cursor | **premium** (kimi) | fixed in the model id (no knob; `--model` overrides: composer, Grok) | none — no knob |
 | pi | **standard** | **high** through `--thinking` | none — no per-launch knob |
+| agy | **premium** (Neon) | fixed in the model id (no knob; `--model` overrides) | none — no knob |
 
-All four rows are pinned in `adapters/core/defaults.json` →
+All five rows are pinned in `adapters/core/defaults.json` →
 `orchestratorDefaults`, claude included — `dispatcher.sh` only reads them via
 `orch_default`, so no model literal remains there. `/model` and `/effort`
 persist across sessions, so an unpinned claude dispatcher would inherit whatever
@@ -732,7 +747,7 @@ boundaries (`dispatcher --fresh`, `DISPATCHER_PROTOCOL.md` → "Hand off to a
 fresh session"), which keeps it near its floor.
 
 Claude and pi bake their render (`DISPATCHER_PROTOCOL.claude.md` / `.pi.md`,
-rendered from `DISPATCHER_PROTOCOL.md`) as a system prompt; codex/cursor inject
+rendered from `DISPATCHER_PROTOCOL.md`) as a system prompt; codex/cursor/agy inject
 `DISPATCHER_PROTOCOL.md` as the first prompt. The judging rubric
 is identical across engines; the crew-watch park primitive is not — see
 `DISPATCHER_PROTOCOL.md` → "Read the bus".
@@ -757,8 +772,8 @@ A worker lead's context only grows: by execute or review it re-reads about twice
 ## Three orthogonal levers
 
 - **Tier = pipeline depth (who reviews).** Driven by risk/ambiguity/blast-radius, not size. A one-line security change is still `standard`/`deep`. Pipeline depth also flexes **down** when the target repo self-reviews: a repo with an active automated PR-review gauntlet permits a light internal pass except for cross-component correctness risk, which promotes one reviewer per `EVIDENCE_REVIEW.md` (see `WORKER_REVIEW.md` → Code review gate, "Repo-aware scaling"). Targeted re-review after behavioral fixes still applies. Tier sets *planning* depth regardless — review scaling does not rewrite the spec or plan.
-- **Engine = who implements.** First run `dispatch --engines`; judge only its output per task (claude ⇄ codex ⇄ cursor ⇄ pi) — no default, and **on neutral fit rotate to the least-recently-dispatched engine** rather than drifting back to claude (see `DISPATCHER_PROTOCOL.md` engine lever). Every engine automatically gets critic panes on `deep`; pi supplies an independent OpenRouter family (DeepSeek, with Moonshot/Z.ai/Qwen alternatives) and, like the others, executes and reviews through native subagents. The other routing preferences remain in `DISPATCHER_PROTOCOL.md`.
-- **Model/effort = how strong / how hard it thinks.** All engines pick the tier's class from the model map. Claude, codex, and pi have explicit effort knobs; cursor folds effort into the model id. Effort is judged separately from model strength — see `DISPATCHER_PROTOCOL.md` → "Effort is a sixth lever" for the raise/hold signals.
+- **Engine = who implements.** First run `dispatch --engines`; judge only its output per task (claude ⇄ codex ⇄ cursor ⇄ pi ⇄ agy) — no default, and **on neutral fit rotate to the least-recently-dispatched engine** rather than drifting back to claude (see `DISPATCHER_PROTOCOL.md` engine lever). Every engine automatically gets critic panes on `deep`; pi supplies an independent OpenRouter family (DeepSeek, with Moonshot/Z.ai/Qwen alternatives) and, like the others, executes and reviews through native subagents. The other routing preferences remain in `DISPATCHER_PROTOCOL.md`.
+- **Model/effort = how strong / how hard it thinks.** All engines pick the tier's class from the model map. Claude, codex, and pi have explicit effort knobs; cursor and agy fold effort into the model id. Effort is judged separately from model strength — see `DISPATCHER_PROTOCOL.md` → "Effort is a sixth lever" for the raise/hold signals.
 
 ## MCP is no longer a routing factor
 
@@ -770,11 +785,12 @@ Configured engines defer MCP tool schemas, so the base stack is ~free until a to
 - **Interactive browser MCP servers are excluded from workers by default**, since they drive the owner's authenticated browser or a shared, locked profile. Claude: the worker-only settings layer denies them (`workerDeniedMcpServers`, default `plugin_hm_playwright`, `plugin_hm_firefox-devtools`). The one carve-out: a claude lead dispatched with `--chrome` gets Claude in Chrome (launched with `--chrome`, its `mcp__claude-in-chrome__*` deny lifted for that launch only; playwright/firefox-devtools stay denied; one live per machine; never role panes or non-claude engines; `--host` only to a host with `hosts.<h>.chrome`; dispatcher-only, refused from a worker or role pane; refused outright when `workerDeniedMcpServers` lists `claude-in-chrome`). Every other claude worker launch passes `--no-chrome` and denies `mcp__claude-in-chrome__*` regardless of `workerDeniedMcpServers`. `dispatcherChrome` (`programs.dispatcher.chrome`, default off) adds `--chrome` to the claude `dispatcher` launch. Codex/cursor: the owner's generated worker MCP configs omit them (codex's worker profile `shell_environment_policy` must pass both `AGENT_BROWSER_SESSION` and `AGENT_BROWSER_CONFIG`). Browser checks use `agent-browser` in the per-worktree `AGENT_BROWSER_SESSION` (branch slug plus a worktree hash) that `dispatch` and `dispatch resume` export on every launch, with `AGENT_BROWSER_CONFIG` pointing at a dispatcher-owned empty config so no repo or user agent-browser config applies; launches strip inherited `AGENT_BROWSER_*` variables that could redirect the browser (profile, CDP, auto-connect, …) (role panes share their lead's session), so parallel workers never share cookies, storage or tabs.
 - **Pi** — uses its own global provider/tool configuration; a worker's seeded
   agent dir has no `mcp.json`, so it starts with no MCP server.
+- **agy** — uses its global `~/.gemini/config/mcp_config.json` (plus any enabled plugin `mcp_config.json`); there is no per-invocation `--mcp-config` flag, so per-task `--mcp` catalog names are refused.
 
 Per-task MCP comes from the `mcpServers` catalog: `dispatch --mcp <name>[,…]`
 loads exactly the named servers on the lead (claude: a generated
 `--mcp-config`; pi: a generated `-e` extension; codex: `-c mcp_servers.*`
 overrides), never on role panes, and records them in `mcp:` for `dispatch
-resume`; cursor refuses catalog names. The additive `--mcp analytics` profile
+resume`; cursor and agy refuse catalog names. The additive `--mcp analytics` profile
 stays claude-only. The dispatcher's own session gets catalog servers per
 project through `dispatcherMcp`.

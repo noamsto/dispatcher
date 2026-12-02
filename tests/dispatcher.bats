@@ -51,7 +51,7 @@ teardown() {
 @test "rejects an unknown agent" {
   run run_launcher --agent bogus
   [ "$status" -eq 1 ]
-  [[ "$output" == *"--agent must be claude, codex, cursor, or pi"* ]]
+  [[ "$output" == *"--agent must be claude, codex, cursor, pi, or agy"* ]]
 }
 
 @test "rejects an engine that is not on the roster" {
@@ -1928,10 +1928,10 @@ DISPATCHER_LAUNCHER_PID=$$ bash -euo pipefail "$LAUNCHER" --fresh --note "$HANDO
   [[ "$output" != *"is mode"* ]]
 }
 
-@test "701: codex and cursor launch without the handoff pair, even when inherited" {
+@test "701: codex, cursor, and agy launch without the handoff pair, even when inherited" {
   _handoff_setup
   local bin
-  for bin in claude codex cursor-agent; do
+  for bin in claude codex cursor-agent agy; do
     cat >"$STUB_DIR/$bin" <<EOF
 #!/usr/bin/env bash
 printf '$bin LPID=%s HDIR=%s HCREW=%s\n' "\${DISPATCHER_LAUNCHER_PID-UNSET}" "\${DISPATCHER_HANDOFF_DIR-UNSET}" "\${DISPATCHER_HANDOFF_CREW-UNSET}" >>"\$STUB_LOG"
@@ -1941,8 +1941,10 @@ EOF
   export DISPATCHER_LAUNCHER_PID=4242 DISPATCHER_HANDOFF_DIR=/tmp/inherited DISPATCHER_HANDOFF_CREW=c9
   CREW_ID=c1 run_launcher --agent codex
   CREW_ID=c1 run_launcher --agent cursor
+  CREW_ID=c1 run_launcher --agent agy
   grep -qx 'codex LPID=UNSET HDIR=UNSET HCREW=UNSET' "$STUB_LOG"
   grep -qx 'cursor-agent LPID=UNSET HDIR=UNSET HCREW=UNSET' "$STUB_LOG"
+  grep -qx 'agy LPID=UNSET HDIR=UNSET HCREW=UNSET' "$STUB_LOG"
   # Control: claude gets this launcher's own pair in place of the inherited one.
   : >"$STUB_LOG"
   rm -f "$STUB_DIR/registered.pid"
@@ -2339,7 +2341,7 @@ exit 0
 EOF
   cat >"$STUB_DIR/dispatch" <<'EOF'
 #!/usr/bin/env bash
-[ "$1" = --engines ] && printf '%s\n' claude codex cursor pi
+[ "$1" = --engines ] && printf '%s\n' claude codex cursor pi agy
 EOF
   cat >"$STUB_DIR/dispatcher" <<'EOF'
 #!/usr/bin/env bash
@@ -3220,7 +3222,7 @@ _remux_launch() { # engine [launcher args...]
 }
 
 @test "1588: launcher stamps for every engine, never a pin-clear" {
-  for bin in claude pi codex cursor-agent; do
+  for bin in claude pi codex cursor-agent agy; do
     : >"$STUB_LOG"
     agent=${bin%-agent}
     _remux_launch "$bin" --agent "$agent"
@@ -4400,4 +4402,27 @@ EOF
   CREW_ID=c-sa run --separate-stderr run_launcher
   [ "$status" -eq 0 ]
   [ ! -e "$XDG_STATE_HOME/crew/crews/c-sa/super" ]
+}
+
+@test "agy: dispatcher launches with defaults, warns on ignored flags/MCP, and refuses exclusive modes" {
+  DISPATCH_PROFILE=personal CREW_ID=c1 run --separate-stderr \
+    run_launcher --agent agy --effort high --autocompact 250000
+  [ "$status" -eq 0 ] || { echo "status=$status stderr=$stderr" >&2; false; }
+  [[ "$stderr" == *"--effort is ignored for agy"* ]]
+  [[ "$stderr" == *"--autocompact is ignored for agy"* ]]
+  run grep -F -- '--dangerously-skip-permissions --model gemini-4-neon-high -i' "$STUB_LOG"
+  [ "$status" -eq 0 ]
+
+  : >"$STUB_LOG"
+  _catalog_launch agy
+  [ "$status" -eq 0 ]
+  [[ "$stderr" == *"agy has no verified per-launch MCP config; dispatcherMcp servers for "* ]]
+  [[ "$stderr" == *"(sentry posthog) are not loaded"* ]]
+  grep -qx 'ARG --dangerously-skip-permissions' "$STUB_LOG"
+
+  begin_rows
+  keep_row fresh _fresh_refusal_row 2 "--fresh is claude and pi only" --fresh --agent agy
+  keep_row overseer _fresh_refusal_row 2 "--overseer is claude and pi only" --overseer --agent agy
+  keep_row super _fresh_refusal_row 2 "--super is claude and pi only" --super --agent agy
+  finish_rows 3
 }

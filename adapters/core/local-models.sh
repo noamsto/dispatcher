@@ -23,7 +23,7 @@ _is_engine_cmd() {
   local c="${1#.}"
   c="${c%-wrapped}"
   case "$c" in
-  claude | codex | cursor-agent | node | pi) return 0 ;;
+  agy | claude | codex | cursor-agent | node | pi) return 0 ;;
   esac
   return 1
 }

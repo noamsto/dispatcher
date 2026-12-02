@@ -10,7 +10,7 @@ one parked on a prompt looks exactly like one that is working.
   <target>    worker:<branch>#s…, a bare branch, or role:<branch>:<role> (a role
               id selects prompt-only mode)
   --pane      tmux pane id to sample (required)
-  --engine    Engine family (claude|codex|cursor|pi); the default "unknown"
+  --engine    Engine family (claude|codex|cursor|pi|agy); the default "unknown"
               leaves the prompt, meter, quota and runaway detectors off
   --grace     Silence after launch (default 45)
   --stall     Meter-advancing/token-static window before turn-stall: (default 300)

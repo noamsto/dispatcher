@@ -36,7 +36,7 @@ role-watch) exec "$CREW_REAL" "$@" ;;
 index) exec "$CREW_REAL" "$@" ;;
 where) case "${2:-}" in --log | --dir) exec "$CREW_REAL" "$@" ;; esac ;;
 engine-cmd)
-  case "${2:-}" in claude | codex | cursor-agent | node | pi) exit 0 ;; esac
+  case "${2:-}" in agy | claude | codex | cursor-agent | node | pi) exit 0 ;; esac
   [ "$#" -eq 4 ] && [ "$2" = crew ] && [ -n "${STUB_SUP_STAMP:-}" ] && [ "$4" = "$STUB_SUP_STAMP" ] && exit 0
   exit 1
   ;;
@@ -631,7 +631,7 @@ EOF
 @test "rejects an unknown agent" {
   run run_dispatch standard sonnet --agent bogus --effort medium "title"
   [ "$status" -eq 1 ]
-  [[ "$output" == *"--agent must be claude, codex, cursor, or pi"* ]]
+  [[ "$output" == *"--agent must be claude, codex, cursor, pi, or agy"* ]]
 }
 
 @test "rejects ultra for pi (codex-only)" {
@@ -1863,7 +1863,7 @@ EOF
   [ "$status" -eq 0 ]
   run grep -F -- 'grid_note' "$DISPATCH"
   [ "$status" -eq 0 ]
-  [ "$(grep -c '\${grid_note}' "$DISPATCH")" -eq 5 ]
+  [ "$(grep -c '\${grid_note}' "$DISPATCH")" -eq 6 ]
 }
 
 @test "grid_note never tells the lead the review gate is substitutive" {
@@ -1986,11 +1986,11 @@ EOF
 }
 
 @test "shell_quote is applied at every prompt-quoting call site" {
-  # Six call sites build their tmux send-keys prompt this way: the four main
-  # launch branches (codex, cursor, pi, claude) plus launch_role's $prompt and
+  # Seven call sites build their tmux send-keys prompt this way: the five main
+  # launch branches (codex, cursor, agy, pi, claude) plus launch_role's $prompt and
   # $first. A change to this count means a call site was added, removed, or
   # reverted to hand-rolled quoting — worth a second look either way.
-  [ "$(grep -cF -- 'shell_quote quoted_' "$DISPATCH")" -eq 6 ]
+  [ "$(grep -cF -- 'shell_quote quoted_' "$DISPATCH")" -eq 7 ]
   [ "$(grep -cF -- 'escaped=${' "$DISPATCH")" -eq 0 ]
 }
 
@@ -21094,4 +21094,64 @@ or_exhausted() {
   run run_dispatch --spawn-role reviewer
   [ "$status" -eq 0 ] || { echo "$output"; false; }
   [[ "$output" != *"quota exhausted"* ]]
+}
+
+@test "agy: lead launch uses --dangerously-skip-permissions, --model, -i and records -" {
+  stub_launch_bins
+  DISPATCH_PROFILE=personal DISPATCH_ENGINES="agy" run --separate-stderr \
+    run_dispatch standard gemini-4-neon-medium --agent agy --effort medium --no-grid --crew-id c1 42 "agy lead"
+  [ "$status" -eq 0 ] || { echo "status=$status stderr=$stderr" >&2; false; }
+  grep -qE "agy --dangerously-skip-permissions --model '?gemini-4-neon-medium'? -i " <(launch_log)
+  [ "$(cat "$TEST_REPO/.git/crew/leads/feat/42-agy-lead")" = "agy -" ]
+}
+
+@test "agy: model gate and tier gate enforce the Hydrogen/Neon ladder" {
+  stub_launch_bins
+  local row tier model want
+  while IFS='|' read -r row tier model want; do
+    [ -n "$row" ] || continue
+    if [ "$want" = "OK" ]; then
+      DISPATCH_PROFILE=personal DISPATCH_ENGINES="agy" DISPATCH_PRECHECK=1 run --separate-stderr \
+        run_dispatch "$tier" "$model" --agent agy --effort medium --no-grid --crew-id c1 42 "gate $row"
+      [ "$status" -eq 0 ] || { echo "row $row ($tier/$model): status=$status stderr=$stderr" >&2; false; }
+    else
+      DISPATCH_PROFILE=personal DISPATCH_ENGINES="agy" DISPATCH_PRECHECK=1 run --separate-stderr \
+        run_dispatch "$tier" "$model" --agent agy --effort medium --no-grid --crew-id c1 42 "gate $row"
+      [ "$status" -eq 1 ] || { echo "row $row ($tier/$model) unexpectedly passed" >&2; false; }
+      [[ "$stderr" == *"$want"* ]] || { echo "row $row stderr=$stderr" >&2; false; }
+    fi
+  done <<'ROWS'
+accept-deep-neon|deep|gemini-4-neon-high|OK
+accept-deep-orch|deep|gemini-pro-orchestrator-neon|OK
+accept-trivial-hydrogen|trivial|gemini-4-hydrogen-low|OK
+reject-opus|deep|opus|does not match --agent agy
+reject-bare-neon|standard|gemini-4-neon|is not an agy id
+reject-tier|trivial|gemini-4-neon-high|is not trivial's row
+ROWS
+}
+
+@test "agy: role pane uses pull delivery and rejects @effort suffix" {
+  stub_launch_bins
+  _grid_tmux_stub
+  DISPATCH_PROFILE=personal DISPATCH_ENGINES="claude agy" run --separate-stderr \
+    run_dispatch standard sonnet --agent claude --effort high --roles 'reviewer=agy:gemini-4-neon-medium' --crew-id c1 42 "agy role"
+  [ "$status" -eq 0 ] || { echo "status=$status stderr=$stderr" >&2; false; }
+  grep -qx 'set-option -p -t %6 @crew_delivery pull' "$STUB_LOG"
+
+  DISPATCH_PROFILE=personal DISPATCH_ENGINES="claude agy" run --separate-stderr \
+    run_dispatch standard sonnet --agent claude --effort high --roles 'reviewer=agy:gemini-4-neon-high@high' --crew-id c1 "agy role effort"
+  [ "$status" -eq 1 ]
+  [[ "$stderr" == *"agy"* || "$stderr" == *"effort"* ]]
+}
+
+@test "agy: --mcp catalog names and --headless are refused before launch" {
+  stub_launch_bins
+  _mcp_dispatch agy gemini-4-neon-medium --no-grid --mcp sentry
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"--mcp sentry is unsupported for agy"* ]]
+  run grep -c 'new-window' "$STUB_LOG"
+  [ "$output" = 0 ]
+
+  DISPATCH_PROFILE=personal DISPATCH_ENGINES="agy" \
+    headless_refusal "--headless supports claude and pi only" standard gemini-4-neon-medium --agent agy --effort medium --no-grid --crew-id c1 --headless 42 "t"
 }

@@ -32,6 +32,9 @@ Fast deterministic gate green → before `/deslop` + push, get an independent re
 <!-- only:pi -->
   - pi: `subagent` tool, parallel mode, at most 3 tasks per call (split a larger batch into consecutive calls): a harness identity runs as the agent of that name, a new repo entry as `repo-reviewer`; the task text carries the resolved brief verbatim, the task requirements and evidence packet, and the diff as a file: write `git diff "$base_ref"...HEAD > <crew_dir>/artifacts/<branch>/review.diff` and name its absolute path in the task (never inline it: a child's task is one argv string). Reviewer, critic and refuter agents have read-only tools (no bash), so they cannot run the code under review; `test-runner` keeps bash for the named tests only. Targeted test-runner: `test-runner`. Rung: every reviewer agent is pinned to pi's escalate rung (pi's seed standard default at `:max`) whatever model leads, which also meets EVIDENCE_REVIEW's risk promotion.
 <!-- /only -->
+<!-- only:agy -->
+  - agy: `invoke_subagent` with `TypeName: "research"` (read-only) and `Model: "pro"`, resolved brief inline in `Prompt`, launched concurrently (≤ 3), then stop calling tools to await all completion messages before reconciling; `test-runner` via `TypeName: "self"`, `Model: "flash"`. Adapter-local `reviewers/` sits inside the `dispatcher` plugin tree.
+<!-- /only -->
 
   Every engine always runs the native batch, even in grid mode; a reviewer role pane (explicit `--roles`) is only an additive second opinion, never satisfying the gate alone.
 <!-- only:pi -->
@@ -39,7 +42,7 @@ Fast deterministic gate green → before `/deslop` + push, get an independent re
 <!-- /only -->
 
   - Language reviewer: one per matched roster entry, with the single risk promotion from EVIDENCE_REVIEW.md when triggered. Plan phase skipped (plan of record) → have it add an approach-sanity check against the task doc: right fix, not merely faithful.
-  - Targeted test-runner: a subagent runs the acceptance-criteria / behavior-specific tests, reports pass/fail.
+  - Targeted test-runner: a lesser-model subagent runs the acceptance-criteria / behavior-specific tests and reports pass/fail (`claude`: `model: haiku`, or `sonnet` if failure diagnosis is needed; `codex`: cheap `-luna`; `cursor`: Grok cheap `-low`; `pi`: `test-runner` agent; `agy`: `TypeName: "self"`, `Model: "flash"` or `"flash_lite"`).
   - diverse-engine reviewer (deep tier, any implementer): read-only one-shot to a different-model-family engine, read `WORKER_PLAN` "Cross-engine one-shots" before running it (picks, runs and gates it; its prompt carries the never-read-secrets line; read-only flags only; never cursor `--force`); fresh-context rules below apply. A should, not a blocker: unavailable → drop it, review same-engine, never stall the gate. Only it is exempt: language reviewer and test-runner still run; no reviewer at all → the unavailable-gate path.
 <!-- only:claude -->
     A claude lead may instead use the `codex-diverse` subagent (reuse/adapt `pr-reviewers` `codex-reviewer`; `mcp__codex__*` tools drive the read-only `codex` MCP server).

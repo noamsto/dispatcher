@@ -48,7 +48,7 @@ if [ "$1" = engine-cmd ]; then
   c="${2#.}"
   c="${c%-wrapped}"
   case "$c" in
-  claude | codex | cursor-agent | node | pi) exit 0 ;;
+  agy | claude | codex | cursor-agent | node | pi) exit 0 ;;
   esac
   exit 1
 fi
@@ -2086,7 +2086,7 @@ if [ "$1" = engine-cmd ]; then
   c="${2#.}"
   c="${c%-wrapped}"
   case "$c" in
-  claude | codex | cursor-agent | node | pi) exit 0 ;;
+  agy | claude | codex | cursor-agent | node | pi) exit 0 ;;
   esac
   exit 1
 fi
@@ -3144,7 +3144,7 @@ if [ "$1" = engine-cmd ]; then
   c="${2#.}"
   c="${c%-wrapped}"
   case "$c" in
-  claude | codex | cursor-agent | node | pi) exit 0 ;;
+  agy | claude | codex | cursor-agent | node | pi) exit 0 ;;
   esac
   exit 1
 fi
@@ -5699,4 +5699,18 @@ EOF
   [ "$status" -eq 0 ]
   grep -q '^sup stop --crew c1 --drain worker:feat/7-a-thing$' "$STUB_LOG"
   grep -q "^engine: .*--resume $SUP_ID --name iris " "$STUB_LOG"
+}
+
+@test "agy: resume launches fresh with reorient note and records -" {
+  setup_worker_wt
+  sed -i -e 's/^engine: claude/engine: agy/' -e 's/^model: sonnet/model: gemini-4-neon-medium/' "$WT/WORKER_TASK.md"
+  record_lead "agy -"
+  stub_tmux_with_pane_at_wt '@4' '%8' iris
+  cd "$WT"
+  DISPATCH_PROFILE=personal DISPATCH_ENGINES="agy" run --separate-stderr run_resume
+  [ "$status" -eq 0 ] || { echo "status=$status stderr=$stderr" >&2; false; }
+  grep -qE "agy --dangerously-skip-permissions --model '?gemini-4-neon-medium'? -i " <(launch_log)
+  grep -q 'Read SPEC.md and PLAN.md' <(launch_log)
+  [ "$(jq -r 'select(.kind == "resume") | .continued' "$(bus_log)" | tail -1)" = false ]
+  [ "$(cat "$(lead_rec)")" = "agy -" ]
 }

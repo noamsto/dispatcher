@@ -12,7 +12,7 @@ import (
 func TestEngineCmd(t *testing.T) {
 	cases := map[string]int{
 		// The engines, as tmux reports them.
-		"claude": 0, "codex": 0, "cursor-agent": 0, "node": 0, "pi": 0,
+		"agy": 0, "claude": 0, "codex": 0, "cursor-agent": 0, "node": 0, "pi": 0,
 		// makeWrapper's hidden inner exec, and both at once.
 		".claude": 0, ".node": 0, "pi-wrapped": 0, ".claude-wrapped": 0,
 		// Everything else a pane can be running.

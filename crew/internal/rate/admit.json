@@ -147,6 +147,43 @@
         ],
         "expected": "openrouter/deepseek/deepseek-v4.1-flash, openrouter/deepseek/deepseek-v4.1-flash-1017, or openrouter/deepseek/deepseek-v4-flash"
       }
+    },
+    "agy": {
+      "deep": {
+        "default": "gemini-4-neon-high",
+        "models": [
+          "gemini-4-neon-high",
+          "gemini-4-neon-xhigh",
+          "gemini-4-neon-medium",
+          "gemini-pro-orchestrator-neon",
+          "gemini-pro-orchestrator",
+          "gemini-pro-orchestrator-argon"
+        ],
+        "regex": [
+          "^claude-(opus|sonnet)-[a-z0-9.-]*-(low|medium|high|xhigh|max)$"
+        ],
+        "expected": "gemini-4-neon-high, gemini-4-neon-xhigh, gemini-4-neon-medium, gemini-pro-orchestrator*, or an effort-suffixed claude-* id"
+      },
+      "standard": {
+        "default": "gemini-4-neon-medium",
+        "models": [
+          "gemini-4-neon-medium",
+          "gemini-4-neon-low",
+          "gemini-4-hydrogen-high",
+          "gemini-4-hydrogen-medium",
+          "gemini-4-hydrogen-low"
+        ],
+        "expected": "gemini-4-neon-medium, gemini-4-neon-low, or gemini-4-hydrogen-*"
+      },
+      "trivial": {
+        "default": "gemini-4-hydrogen-low",
+        "models": [
+          "gemini-4-hydrogen-low",
+          "gemini-4-hydrogen-medium",
+          "gemini-4-neon-low"
+        ],
+        "expected": "gemini-4-hydrogen-low, gemini-4-hydrogen-medium, or gemini-4-neon-low"
+      }
     }
   },
   "classes": {
@@ -263,6 +300,38 @@
         "trivial": {
           "class": "standard",
           "admits": ["standard"]
+        }
+      }
+    },
+    "agy": {
+      "cheap": ["gemini-*-hydrogen-low", "gemini-*-hydrogen-medium"],
+      "standard": [
+        "gemini-*-neon-medium",
+        "gemini-*-neon-low",
+        "gemini-*-hydrogen-high",
+        "gemini-*-hydrogen-xhigh"
+      ],
+      "premium": [
+        "gemini-*-neon-high",
+        "gemini-*-neon-xhigh",
+        "gemini-pro-orchestrator",
+        "gemini-pro-orchestrator-neon",
+        "gemini-pro-orchestrator-argon",
+        "gemini-pro-orchestrator-hydrogen",
+        "gemini-pro-orchestrator-carbon"
+      ],
+      "tiers": {
+        "deep": {
+          "class": "premium",
+          "admits": ["standard", "premium"]
+        },
+        "standard": {
+          "class": "standard",
+          "admits": ["cheap", "standard"]
+        },
+        "trivial": {
+          "class": "cheap",
+          "admits": ["cheap"]
         }
       }
     }

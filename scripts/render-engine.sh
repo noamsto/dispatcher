@@ -8,7 +8,7 @@
 # Blocks cannot nest, hold headings, or have markers inside a code fence. A
 # fence is 3+ backticks or tildes after any indent and closes on the same
 # character at least as long.
-# Usage: render-engine.sh <engine> <file>   (engine: claude|codex|cursor|pi)
+# Usage: render-engine.sh <engine> <file>   (engine: claude|codex|cursor|pi|agy)
 set -euo pipefail
 
 [[ $# -eq 2 ]] || {
@@ -16,7 +16,7 @@ set -euo pipefail
   exit 2
 }
 case $1 in
-claude | codex | cursor | pi) ;;
+claude | codex | cursor | pi | agy) ;;
 *)
   echo "render-engine.sh: unknown engine '$1'" >&2
   exit 2
@@ -59,7 +59,7 @@ function fail(msg) {
   if (n == 0) fail("empty engine list")
   keep = 0
   for (i = 1; i <= n; i++) {
-    if (engines[i] !~ /^(claude|codex|cursor|pi)$/) fail("unknown engine \"" engines[i] "\"")
+    if (engines[i] !~ /^(claude|codex|cursor|pi|agy)$/) fail("unknown engine \"" engines[i] "\"")
     if (engines[i] == engine) keep = 1
   }
   open = 1

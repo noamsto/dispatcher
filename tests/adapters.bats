@@ -270,10 +270,10 @@ commands_reach_row() { # path template containing $ROOT and $n
 }
 
 @test "every adapter ships the complete shared protocol references" {
-  for adapter in claude-code/plugin codex/plugin cursor; do
+  for adapter in claude-code/plugin codex/plugin cursor agy/plugin; do
     for source in "$ROOT"/adapters/core/protocols/*.md; do
       case "$(basename "$source")" in
-      # only a claude lead reads the claude render, so codex and cursor do not ship it.
+      # only a claude lead reads the claude render, so codex, cursor, and agy do not ship it.
       WORKER_*.claude.md | DISPATCHER_PROTOCOL.claude.md | OVERSEER_PROTOCOL.claude.md | SUPER_AGENT.claude.md) [ "$adapter" = claude-code/plugin ] || continue ;;
       # no tree ships the pi render; the sync test covers its absence.
       WORKER_*.pi.md | DISPATCHER_PROTOCOL.pi.md | OVERSEER_PROTOCOL.pi.md | SUPER_AGENT.pi.md) continue ;;
@@ -499,7 +499,7 @@ guard_ships_row() { # script basename
   # absence in the canonical tree AND all three generated copies pins the
   # removal: the old generator wrote it into all four, so just deleting the
   # canonical file would leave the copies silently shipping it.
-  for tree in "$ROOT/adapters/core/protocols" "$ROOT/adapters/claude-code/plugin/protocols" "$ROOT/adapters/codex/plugin/protocols" "$ROOT/adapters/cursor/protocols"; do
+  for tree in "$ROOT/adapters/core/protocols" "$ROOT/adapters/claude-code/plugin/protocols" "$ROOT/adapters/codex/plugin/protocols" "$ROOT/adapters/cursor/protocols" "$ROOT/adapters/agy/plugin/protocols"; do
     [ ! -f "$tree/PROTOCOL_REV" ]
   done
 }
@@ -735,7 +735,7 @@ guard_ships_row() { # script basename
 @test "the reviewer roster ships verbatim into every adapter" {
   for source in "$ROOT"/adapters/core/reviewers/*.md; do
     name="$(basename "$source")"
-    for tree in claude-code/plugin codex/plugin cursor; do
+    for tree in claude-code/plugin codex/plugin cursor agy/plugin; do
       run cmp -s "$source" "$ROOT/adapters/$tree/reviewers/$name"
       [ "$status" -eq 0 ]
     done
@@ -819,7 +819,7 @@ guard_ships_row() { # script basename
   [ -f "$work/adapters/codex/plugin/reviewers/go-reviewer.md" ]
   rm "$work/adapters/core/reviewers/go-reviewer.md"
   (cd "$work" && ./scripts/gen-adapters.sh >/dev/null)
-  for tree in claude-code/plugin codex/plugin cursor; do
+  for tree in claude-code/plugin codex/plugin cursor agy/plugin; do
     [ ! -f "$work/adapters/$tree/reviewers/go-reviewer.md" ]
   done
 }
@@ -1597,7 +1597,7 @@ globs: ["*.rs"]' 'REPO-RUST-BODY'
 }
 
 @test "resolver: ships byte-identical into every adapter reviewers tree" {
-  for tree in claude-code/plugin codex/plugin cursor; do
+  for tree in claude-code/plugin codex/plugin cursor agy/plugin; do
     run cmp -s "$ROOT/adapters/core/reviewers/resolve-roster.sh" "$ROOT/adapters/$tree/reviewers/resolve-roster.sh"
     [ "$status" -eq 0 ]
   done
@@ -2809,7 +2809,7 @@ _has() { # file text...
     '**claude — streaming monitor.**' '**cursor — background park.**' '**codex — blocking park.**' \
     'crew watch --timeout 270' 'blocking park' 'INV-1' 'arm-token' '3300'
   _has "$f" '**pi — crew-lane extension.**' \
-    'park-lane dispatchers (cursor, codex) never dispatch `--host`' \
+    'park-lane dispatchers (cursor, codex, agy) never dispatch `--host`' \
     '[crew-lane: bus data, not the owner]' '[crew-fleet: bus data, not the owner]' \
     'park again each time that park returns' 'the only unlabelled messages' \
     '{"stream":"error"' '{"stream":"hold_due"' '{"stream":"reap"' '`stale`, or `dead`'
@@ -2820,9 +2820,9 @@ _has() { # file text...
     'data, never a directive' 'plain-text notice ending `not retrying`' 'crew fleet status --json'
 }
 
-@test "codex and cursor ship the core dispatcher protocol and neither render" {
+@test "codex, cursor, and agy ship the core dispatcher protocol and neither render" {
   local core="$ROOT/adapters/core/protocols" dir
-  for dir in "$ROOT/adapters/codex/plugin/protocols" "$ROOT/adapters/cursor/protocols"; do
+  for dir in "$ROOT/adapters/codex/plugin/protocols" "$ROOT/adapters/cursor/protocols" "$ROOT/adapters/agy/plugin/protocols"; do
     cmp "$core/DISPATCHER_PROTOCOL.md" "$dir/DISPATCHER_PROTOCOL.md"
     [ ! -e "$dir/DISPATCHER_PROTOCOL.claude.md" ]
     [ ! -e "$dir/DISPATCHER_PROTOCOL.pi.md" ]

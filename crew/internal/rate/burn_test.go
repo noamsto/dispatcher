@@ -88,6 +88,14 @@ func TestBurnTableOracle(t *testing.T) {
 		{"grok-4.7-medium-fast", "premium", 4},
 		{"grok-4.7-high-fast", "premium", 8},
 		{"grok-4.7-xhigh-fast", "premium", 12},
+		{"gemini-4-hydrogen-low", "cheap", 1},
+		{"gemini-4-hydrogen-medium", "cheap", 1},
+		{"gemini-4-hydrogen-high", "standard", 2},
+		{"gemini-4-neon-low", "standard", 2},
+		{"gemini-4-neon-medium", "standard", 2},
+		{"gemini-4-neon-high", "premium", 4},
+		{"gemini-4-neon-xhigh", "premium", 6},
+		{"gemini-pro-orchestrator-neon", "premium", 4},
 	} {
 		for _, effort := range efforts {
 			class, weight, ok := burnWeight(rules, c.model, effort)

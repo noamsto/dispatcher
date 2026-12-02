@@ -9,6 +9,7 @@ self: {
   codexPlugin = "${self}/adapters/codex/plugin";
   codexVersion = (lib.importJSON "${codexPlugin}/.codex-plugin/plugin.json").version;
   codexCache = ".codex/plugins/cache/dispatcher/dispatcher";
+  agyPlugin = "${self}/adapters/agy/plugin";
   hasEngine = e: cfg.engines == null || lib.elem e cfg.engines;
   # `github` or `linear:TEAM`. TEAM is `[A-Z][A-Z0-9]*`.
   trackerValue = lib.types.strMatching "github|linear:[A-Z][A-Z0-9]*";
@@ -235,7 +236,7 @@ in {
     };
 
     engines = lib.mkOption {
-      type = lib.types.nullOr (lib.types.nonEmptyListOf (lib.types.enum ["claude" "codex" "cursor" "pi"]));
+      type = lib.types.nullOr (lib.types.nonEmptyListOf (lib.types.enum ["claude" "codex" "cursor" "pi" "agy"]));
       default = null;
       description = ''
         Engines this machine may dispatch, and gates the per-engine artifacts
@@ -243,8 +244,8 @@ in {
         PATH before scaffolding. Set, it is emitted into the locked settings
         layer and wins over the user settings file's `engines`. Unset (the
         default), the locked layer omits the key, so the user settings file's
-        value governs -- or, absent that too, all four engines are allowed at
-        runtime. `null` also installs the codex and cursor artifacts below,
+        value governs -- or, absent that too, all five engines are allowed at
+        runtime. `null` also installs the codex, cursor, and agy artifacts below,
         since Nix cannot see which engines an out-of-store user file will
         enable. Set this to restrict the roster; the old default was
         `["claude" "pi"]`. An empty list is rejected by the type -- leave the
@@ -1108,6 +1109,16 @@ in {
             run chmod -R u+w "$HOME/${codexCache}"
             ${lib.optionalString (cfg.agentBrowser.package != null) ''run cp -rL ${agentBrowserSkillTree}/agent-browser "$HOME/${codexCache}/${codexVersion}/skills/"''}
             ${lib.optionalString (cfg.agentBrowser.package != null) ''run chmod -R u+w "$HOME/${codexCache}/${codexVersion}/skills/agent-browser"''}
+          '';
+        }
+        // lib.optionalAttrs (hasEngine "agy") {
+          dispatcherAgyPlugin = lib.hm.dag.entryAfter ["writeBoundary"] ''
+            run rm -rf "$HOME/.gemini/config/plugins/dispatcher"
+            run mkdir -p "$HOME/.gemini/config/plugins"
+            run cp -rL ${agyPlugin} "$HOME/.gemini/config/plugins/dispatcher"
+            run chmod -R u+w "$HOME/.gemini/config/plugins/dispatcher"
+            ${lib.optionalString (cfg.agentBrowser.package != null) ''run cp -rL ${agentBrowserSkillTree}/agent-browser "$HOME/.gemini/config/plugins/dispatcher/skills/"''}
+            ${lib.optionalString (cfg.agentBrowser.package != null) ''run chmod -R u+w "$HOME/.gemini/config/plugins/dispatcher/skills/agent-browser"''}
           '';
         }
         // lib.optionalAttrs (hasEngine "cursor") {

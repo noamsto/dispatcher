@@ -34,12 +34,12 @@ Consumers must ignore unknown keys.
 
 ## Top Level
 
-| Field            | Type      | Description                                                     |
-| ---------------- | --------- | --------------------------------------------------------------- |
-| `schema_version` | `1`       | Schema major version.                                           |
-| `fetched_at`     | `string`  | UTC ISO-8601 time of the write.                                 |
-| `fetched_epoch`  | `integer` | Unix epoch seconds of the write.                                |
-| `engines`        | `object`  | Keys `claude`, `codex`, `cursor`, `pi`; each an object or null. |
+| Field            | Type      | Description                                                                         |
+| ---------------- | --------- | ----------------------------------------------------------------------------------- |
+| `schema_version` | `1`       | Schema major version.                                                               |
+| `fetched_at`     | `string`  | UTC ISO-8601 time of the write.                                                     |
+| `fetched_epoch`  | `integer` | Unix epoch seconds of the write.                                                    |
+| `engines`        | `object`  | Keys `claude`, `codex`, `cursor`, `pi`, and optional `agy`; each an object or null. |
 
 Units: times are epoch seconds, percentages are 0-100 (may exceed 100), money is USD. An engine that is `null` is **unknown** (its probe failed or never ran), never free.
 

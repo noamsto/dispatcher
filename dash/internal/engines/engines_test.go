@@ -25,8 +25,14 @@ func TestLabelsMatchHookyardEngines(t *testing.T) {
 		}
 	}
 	for id, l := range mapped {
-		if !slices.Contains(known, id) {
-			t.Errorf("label %q maps to %q, unknown to hookyard", l, id)
+		if slices.Contains(known, id) {
+			if UnhookedLabels[l] {
+				t.Errorf("label %q maps to %q, now known to hookyard — remove it from UnhookedLabels", l, id)
+			}
+			continue
+		}
+		if !UnhookedLabels[l] {
+			t.Errorf("label %q maps to %q, unknown to hookyard and absent from UnhookedLabels", l, id)
 		}
 	}
 }

@@ -21,6 +21,7 @@ set -euo pipefail
 
 OUT_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/crew"
 OUT="$OUT_DIR/cursor-models-cache.json"
+AGY_OUT="$OUT_DIR/agy-models-cache.json"
 CATALOG="$OUT_DIR/model-catalog.json"
 OPENROUTER_URL="https://openrouter.ai/api/v1/models"
 MAX_MODELS=2000
@@ -170,6 +171,50 @@ pi_models() {
   SOURCE="pi --list-models; openrouter /api/v1/models"
 }
 
+agy_models() {
+  local raw
+  if ! command -v agy >/dev/null 2>&1; then
+    warn "agy not found on PATH; keeping any existing snapshot"
+    return 1
+  fi
+  if ! raw=$(agy models 2>/dev/null); then
+    warn "agy models failed; keeping any existing snapshot"
+    return 1
+  fi
+
+  local slugs
+  slugs=$(printf '%s\n' "$raw" | sed 's/.*\r//' | sed -nE 's/^([a-z0-9][a-z0-9.-]*)[[:space:]]+.*/\1/p') || true
+  if [[ -z $slugs ]]; then
+    warn "agy models produced no usable model lines; keeping any existing snapshot"
+    return 1
+  fi
+
+  local models
+  models=$(jq -R -s 'split("\n") | map(select(length > 0)) | map({slug: .})' <<<"$slugs")
+
+  local tmp="$AGY_OUT.tmp.$$"
+  jq -n \
+    --arg fetched_at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+    --argjson fetched_epoch "$(date +%s)" \
+    --argjson models "$models" \
+    '{
+       fetched_at: $fetched_at,
+       fetched_epoch: $fetched_epoch,
+       models: $models
+     }' >"$tmp" || {
+    rm -f "$tmp"
+    warn "agy cache write failed; keeping any existing cache"
+    return 1
+  }
+  mv "$tmp" "$AGY_OUT"
+
+  printf '%s\n' "$AGY_OUT"
+  jq -r '"\(.models | length) models cached"' "$AGY_OUT"
+
+  SOURCE="agy models"
+  MODELS=$(ids_to_models <<<"$slugs")
+}
+
 main() {
   mkdir -p "$OUT_DIR"
 
@@ -182,7 +227,7 @@ main() {
 
   local refreshed=0 dropped engine clean now MODELS SOURCE
   now=$(date +%s)
-  for engine in claude codex cursor pi; do
+  for engine in claude codex cursor pi agy; do
     MODELS='' SOURCE=''
     "${engine}_models" || continue
     clean=$(sanitize_models <<<"$MODELS") || clean='[]'

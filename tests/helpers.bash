@@ -103,6 +103,7 @@ setup_repo() {
   stub_bin codex
   stub_bin cursor-agent
   stub_bin pi
+  stub_bin agy
 }
 
 assert_isolated_xdg_data_home() {

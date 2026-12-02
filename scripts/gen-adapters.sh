@@ -32,6 +32,8 @@ cu="$root/adapters/cursor/commands"
 cus="$root/adapters/cursor/skills"
 cca="$root/adapters/claude-code/plugin/agents"
 ccs="$root/adapters/claude-code/plugin/skills"
+ag="$root/adapters/agy/plugin"
+ags="$ag/skills"
 
 # Render the Model map's generated doc regions (#560) before the protocols
 # directory is copied into each plugin tree below.
@@ -110,8 +112,8 @@ _body() {
 # or removed: the idempotence test never exercises removal (it reruns with an
 # unchanged source), and the CI drift gate sees no diff for a stale dir nobody
 # rewrote — so the orphan would persist silently and forever.
-rm -rf "$cc" "$cu" "$cx" "$cca" "$ccs" "$cus"
-mkdir -p "$cc" "$cu" "$cx" "$cca" "$ccs" "$cus"
+rm -rf "$cc" "$cu" "$cx" "$cca" "$ccs" "$cus" "$ags"
+mkdir -p "$cc" "$cu" "$cx" "$cca" "$ccs" "$cus" "$ags"
 
 # Commands that drive Claude Code agent teams (TaskCreate/SendMessage/
 # subagent_type/teammateMode, plus /loop and /schedule) and have no codex/cursor
@@ -141,6 +143,11 @@ for f in "$src"/*.md; do
     printf -- '---\n'
     _body "$f"
   } >"$cx/$name/SKILL.md"
+  # Skip legacy single-repo autopilot on agy.
+  if [ "$name" != autopilot ]; then
+    mkdir -p "$ags/$name"
+    cp "$cx/$name/SKILL.md" "$ags/$name/SKILL.md"
+  fi
 done
 
 # Ship the notify hook, the guards, and the protocols inside both
@@ -148,7 +155,7 @@ done
 # agent to fall back to the plugin-local protocols when
 # $DISPATCHER_PROTOCOL_DIR is unset (a non-Nix install, where nothing exports
 # it).
-for d in "$root/adapters/claude-code/plugin" "$root/adapters/codex/plugin"; do
+for d in "$root/adapters/claude-code/plugin" "$root/adapters/codex/plugin" "$ag"; do
   mkdir -p "$d/scripts"
   cp "$root/adapters/core/dispatch-notify.sh" "$d/scripts/dispatch-notify.sh"
   chmod +x "$d/scripts/dispatch-notify.sh"
@@ -183,14 +190,16 @@ for stem in "${worker_stems[@]}"; do
 done
 cp "$protocols/DISPATCHER_PROTOCOL.claude.md" "$root/adapters/claude-code/plugin/protocols/DISPATCHER_PROTOCOL.md"
 # Only a claude lead reads the claude render and only a pi lead the pi render;
-# codex and cursor never launch one.
+# codex, cursor, and agy never launch one.
 rm -f "$root/adapters/claude-code/plugin/protocols/"*.pi.md
 rm -f "$root/adapters/codex/plugin/protocols/"*.claude.md "$root/adapters/codex/plugin/protocols/"*.pi.md
+rm -f "$ag/protocols/"*.claude.md "$ag/protocols/"*.pi.md
 
-# codex reads a critic the way it reads a reviewer — body into a subagent
+# codex and agy read a critic the way they read a reviewer — body into a subagent
 # prompt. claude is not in this loop: its copy IS the agents/ registry below.
-rm -rf "$root/adapters/codex/plugin/critics"
+rm -rf "$root/adapters/codex/plugin/critics" "$ag/critics"
 cp -r "$critics" "$root/adapters/codex/plugin/critics"
+cp -r "$critics" "$ag/critics"
 
 # Cursor has no plugin tree to be self-contained inside, and ~/.cursor/hooks.json
 # is a single shared file several flakes write — so the hooks ship as loose
@@ -246,10 +255,11 @@ done
 # Written after the clears above, so a renamed skill leaves no orphan.
 for d in "$skills"/*/; do
   name="$(basename "$d")"
-  mkdir -p "$ccs/$name" "$cx/$name" "$cus/$name"
+  mkdir -p "$ccs/$name" "$cx/$name" "$cus/$name" "$ags/$name"
   cp "$d/SKILL.md" "$ccs/$name/SKILL.md"
   cp "$d/SKILL.md" "$cx/$name/SKILL.md"
   cp "$d/SKILL.md" "$cus/$name/SKILL.md"
+  cp "$d/SKILL.md" "$ags/$name/SKILL.md"
 done
 
 # pi has no plugin registry: its lead spawns children through the pinned

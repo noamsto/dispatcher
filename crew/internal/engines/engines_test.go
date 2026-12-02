@@ -25,8 +25,14 @@ func TestLabelsMatchHookyardEngines(t *testing.T) {
 		}
 	}
 	for id, l := range mapped {
-		if !slices.Contains(known, id) {
-			t.Errorf("label %q maps to %q, unknown to hookyard", l, id)
+		if slices.Contains(known, id) {
+			if _, ok := UnhookedProcessNames[l]; ok {
+				t.Errorf("label %q maps to %q, now known to hookyard — remove it from UnhookedProcessNames", l, id)
+			}
+			continue
+		}
+		if _, ok := UnhookedProcessNames[l]; !ok {
+			t.Errorf("label %q maps to %q, unknown to hookyard and absent from UnhookedProcessNames", l, id)
 		}
 	}
 }
@@ -34,7 +40,7 @@ func TestLabelsMatchHookyardEngines(t *testing.T) {
 func TestProcessNames(t *testing.T) {
 	got := slices.Clone(ProcessNames())
 	slices.Sort(got)
-	want := []string{"claude", "codex", "cursor-agent", "node", "pi"}
+	want := []string{"agy", "claude", "codex", "cursor-agent", "node", "pi"}
 	if !slices.Equal(got, want) {
 		t.Errorf("ProcessNames = %v, want %v", got, want)
 	}

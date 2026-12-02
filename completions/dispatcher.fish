@@ -13,7 +13,7 @@ end
 
 complete -c dispatcher -f
 
-complete -c dispatcher -l agent -r -f -n 'not __fish_seen_argument -l overseer -l super' -a 'claude codex cursor pi' -d 'Engine for the dispatcher'
+complete -c dispatcher -l agent -r -f -n 'not __fish_seen_argument -l overseer -l super' -a 'claude codex cursor pi agy' -d 'Engine for the dispatcher'
 complete -c dispatcher -l agent -r -f -n '__fish_seen_argument -l overseer -l super' -a 'claude pi' -d 'Engine for the overseer or super agent'
 complete -c dispatcher -l model -r -f -a '(__dispatch_models)' -d 'Model for that engine'
 complete -c dispatcher -l effort -r -f -a 'low medium high xhigh max ultra' -d 'Reasoning effort'

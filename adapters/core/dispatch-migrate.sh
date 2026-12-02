@@ -257,7 +257,7 @@ title="$(_hdr title)"
 _require_safe tier "$tier" '^(trivial|standard|deep)$'
 _require_safe model "$model" '^[@A-Za-z0-9][][A-Za-z0-9._/:=,-]*$'
 _require_safe effort "$effort" '^(low|medium|high|xhigh|max|ultra)$'
-_require_safe engine "$agent" '^(claude|codex|cursor|pi)$'
+_require_safe engine "$agent" '^(claude|codex|cursor|pi|agy)$'
 _require_safe plan "$plan" '^(provided|required)$'
 [ -z "$mcp" ] || _require_safe mcp "$mcp" '^[A-Za-z0-9][A-Za-z0-9._,-]*$'
 [ -n "$title" ] || _die 2 "$branch's task doc has no title"
@@ -304,7 +304,7 @@ rj="$crew_dir/artifacts/$branch/roles.json"
 if ! _artifacts_dir_bad "$branch" >/dev/null && [ -f "$rj" ] && [ ! -L "$rj" ]; then
   roles="$(jq -r 'to_entries | map("\(.key)=\(.value.agent):\(.value.model)\(if (.value.effort // "") != "" then "@" + .value.effort else "" end)") | join(",")' "$rj" 2>/dev/null)" ||
     _die 2 "$rj is not a roles record"
-  _require_safe roles "$roles" '^[A-Za-z0-9][A-Za-z0-9._-]*=(claude|codex|cursor|pi):[A-Za-z0-9][][A-Za-z0-9._/:-]*(@(low|medium|high|xhigh|max|ultra))?(,[A-Za-z0-9][A-Za-z0-9._-]*=(claude|codex|cursor|pi):[A-Za-z0-9][][A-Za-z0-9._/:-]*(@(low|medium|high|xhigh|max|ultra))?)*$'
+  _require_safe roles "$roles" '^[A-Za-z0-9][A-Za-z0-9._-]*=(claude|codex|cursor|pi|agy):[A-Za-z0-9][][A-Za-z0-9._/:-]*(@(low|medium|high|xhigh|max|ultra))?(,[A-Za-z0-9][A-Za-z0-9._-]*=(claude|codex|cursor|pi|agy):[A-Za-z0-9][][A-Za-z0-9._/:-]*(@(low|medium|high|xhigh|max|ultra))?)*$'
 else
   roles="$(_hdr roles)"
   [ -z "$roles" ] || _require_safe roles "$roles" '^[A-Za-z0-9][A-Za-z0-9._-]*(,[A-Za-z0-9][A-Za-z0-9._-]*)*$'

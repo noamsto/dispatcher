@@ -375,7 +375,7 @@ check_task_profiles() {
   local result
   result=$(jq -c --arg file "$2" --arg layer "$3" '
     def alt: if length > 1 then (.[:-1] | join(", ")) + " or " + .[-1] else .[0] end;
-    {tier: ["trivial", "standard", "deep"], engine: ["claude", "codex", "cursor", "pi"],
+    {tier: ["trivial", "standard", "deep"], engine: ["claude", "codex", "cursor", "pi", "agy"],
      class: ["cheap", "standard", "premium"],
      effort: ["low", "medium", "high", "xhigh", "max", "ultra"]} as $enums
     | def reason($k; $v):
@@ -765,7 +765,7 @@ printf '%s\n' "$base" "$user" "$locked" "$env_layer" | jq -n --argjson show_orig
   def lower_engines:
     if (.disabledEngines | type) == "object" then
       (if (.enabledEngines | type) == "object" then .enabledEngines else {} end) as $en
-      | (.disabledEngines | with_entries(select((.key | IN("claude", "codex", "cursor", "pi")) and (.value | type) == "boolean"))) as $ok
+      | (.disabledEngines | with_entries(select((.key | IN("claude", "codex", "cursor", "pi", "agy")) and (.value | type) == "boolean"))) as $ok
       | .enabledEngines = (if (.enabledEngines | type) == "object" or (.enabledEngines | type) == "null" then (($ok | with_entries(.value |= not)) + $en) else .enabledEngines end)
       | .disabledEngines |= with_entries(select(.key as $k | ($ok | has($k) | not)))
       | if (.disabledEngines | length) == 0 then del(.disabledEngines) else . end
@@ -806,12 +806,12 @@ printf '%s\n' "$base" "$user" "$locked" "$env_layer" | jq -n --argjson show_orig
   | need(["repoTrackers"]; "an object of strings"; type == "object" and all(.[]; type == "string"))
   | need(["orgTrackers"]; "an object of strings"; type == "object" and all(.[]; type == "string"))
   | need(["workerDeniedMcpServers"]; "an array of MCP server names (letters, digits, \"_\", \"-\")"; string_array and all(.[]; test("^[A-Za-z0-9_-]+$")))
-  | need(["dispatcherAgent"]; "one of claude, codex, cursor or pi"; IN("claude", "codex", "cursor", "pi"))
-  | need(["disabledEngines"]; "an object of engine booleans (claude, codex, cursor, pi)"; type == "object" and all(keys[]; IN("claude", "codex", "cursor", "pi")) and all(.[]; type == "boolean"))
-  | need(["enabledEngines"]; "an object of engine booleans (claude, codex, cursor, pi)"; type == "object" and all(keys[]; IN("claude", "codex", "cursor", "pi")) and all(.[]; type == "boolean"))
+  | need(["dispatcherAgent"]; "one of claude, codex, cursor, pi or agy"; IN("claude", "codex", "cursor", "pi", "agy"))
+  | need(["disabledEngines"]; "an object of engine booleans (claude, codex, cursor, pi, agy)"; type == "object" and all(keys[]; IN("claude", "codex", "cursor", "pi", "agy")) and all(.[]; type == "boolean"))
+  | need(["enabledEngines"]; "an object of engine booleans (claude, codex, cursor, pi, agy)"; type == "object" and all(keys[]; IN("claude", "codex", "cursor", "pi", "agy")) and all(.[]; type == "boolean"))
   | if (($env | has("engines")) | not) and ((.enabledEngines // {} | to_entries | any(.value == false))) then
       ([.enabledEngines | to_entries[] | select(.value == false) | .key]) as $off
-      | ((.engines // ["claude", "codex", "cursor", "pi"]) | map(select(IN($off[]) | not))) as $eff
+      | ((.engines // ["claude", "codex", "cursor", "pi", "agy"]) | map(select(IN($off[]) | not))) as $eff
       | if ($eff | length) == 0 then
           "dispatch-config: enabledEngines leaves no enabled engines (merged settings)\n" | halt_error(1)
         else

@@ -2362,7 +2362,7 @@ CREDIT_NOW=1793404800
   jq -e '.engines.pi == {anthropic: {balance_usd: 200, spent_usd: 3.75, spend_source: "sessions", remaining_usd: 196.25, used_pct: 1.9,
     starts_at: 1790812800, resets_at: 1796083200, expired: false}}' "$XDG_DATA_HOME/crew/engine-budget.json"
   # No OpenRouter key: the OpenRouter side stays unknown, then the credit line.
-  [[ "$output" == *$'pi: unknown\npi: anthropic credit $196.25 of $200.00 left (1.9% used, spend from sessions, 49.2% of grant period elapsed, expires 2026-12-01T00:00:00Z, in 31d 0h)'* ]]
+  [[ "$output" == *$'pi: unknown\nagy: unknown\npi: anthropic credit $196.25 of $200.00 left (1.9% used, spend from sessions, 49.2% of grant period elapsed, expires 2026-12-01T00:00:00Z, in 31d 0h)'* ]]
   SHIM_NOW=$CREDIT_NOW run --separate-stderr bash "$SCRIPT" --report --json
   [ "$status" -eq 0 ]
   jq -e '.engines.pi == null
@@ -2713,7 +2713,7 @@ schema_json() {
     run --separate-stderr bash "$SCRIPT"
   [ "$status" -eq 0 ]
   cache="$XDG_DATA_HOME/crew/engine-budget.json"
-  jq -e '.engines | all(.[]; . != null) and (.pi | has("anthropic") and has("gemini") and has("windows"))' "$cache"
+  jq -e '.engines | del(.agy) | all(.[]; . != null) and (.pi | has("anthropic") and has("gemini") and has("windows"))' "$cache"
   run jq '.schema_version' "$cache"
   [ "$output" = "1" ]
   run schema_json "$cache"
