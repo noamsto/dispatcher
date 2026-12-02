@@ -783,4 +783,31 @@ func TestForgetRefs(t *testing.T) {
 			}
 		}
 	})
+
+	t.Run("refs swapped for an in-tree symlink mid-call deletes nothing", func(t *testing.T) {
+		f := newFx(t)
+		arts := f.paths.Dir + "/artifacts"
+		write(arts + "/feat/mine/sub/refs/y/f")
+		write(arts + "/feat/mine/sub/refs/y.source")
+		write(arts + "/feat/mine/refs/z/file")
+		write(arts + "/feat/mine/refs/z.source")
+		forgetRefsBeforeOpen = func(walked string) {
+			if walked != "feat/mine/refs" {
+				return
+			}
+			if err := os.Rename(arts+"/feat/mine/refs", arts+"/feat/mine/refs.moved"); err != nil {
+				t.Error(err)
+			}
+			if err := os.Symlink("sub/refs", arts+"/feat/mine/refs"); err != nil {
+				t.Error(err)
+			}
+		}
+		t.Cleanup(func() { forgetRefsBeforeOpen = nil })
+		forgetRefs(arts, "feat/mine")
+		for _, p := range []string{arts + "/feat/mine/sub/refs/y/f", arts + "/feat/mine/sub/refs/y.source", arts + "/feat/mine/sub/refs", arts + "/feat/mine/refs.moved/z/file"} {
+			if !exists(p) {
+				t.Errorf("%s removed after the swap", p)
+			}
+		}
+	})
 }
