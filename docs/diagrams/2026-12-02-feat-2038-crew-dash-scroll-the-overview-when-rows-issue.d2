@@ -1,0 +1,10 @@
+direction: down
+keys: "overview.go handleKey\n(j/k only)"
+place: "overview_render.go place()\nwindow follows selected worker"
+stack: "stackBody / layoutPanels\npanelLayout{items}"
+render: "renderOverview body()\ncount text only"
+hidden: "Rows past the window:\nno indicator, no paging,\nworker==-1 rows unreachable" {style.stroke: red}
+keys -> place
+place -> stack
+stack -> render
+render -> hidden
