@@ -14,13 +14,36 @@ import (
 // caller can pass the same line twice to prove the (message.id, requestId)
 // dedupe.
 func claudeAssistant(id, ts string, in, out, cacheRead, cacheWrite int) string {
-	return fmt.Sprintf(`{"type":"assistant","timestamp":%q,"requestId":"req_%s","message":{"id":%q,"role":"assistant","usage":{"input_tokens":%d,"output_tokens":%d,"cache_read_input_tokens":%d,"cache_creation_input_tokens":%d,"iterations":[]}}}`,
-		ts, id, id, in, out, cacheRead, cacheWrite)
+	return claudeAssistantModel(id, ts, "", in, out, cacheRead, cacheWrite)
+}
+
+// claudeAssistantModel is claudeAssistant with the model the turn ran on: a
+// claude assistant line carries it, and a subagent transcript's model is what
+// makes an advisor cost unattributable.
+func claudeAssistantModel(id, ts, model string, in, out, cacheRead, cacheWrite int) string {
+	return fmt.Sprintf(`{"type":"assistant","timestamp":%q,"requestId":"req_%s","message":{"id":%q,"model":%q,"role":"assistant","usage":{"input_tokens":%d,"output_tokens":%d,"cache_read_input_tokens":%d,"cache_creation_input_tokens":%d,"iterations":[]}}}`,
+		ts, id, id, model, in, out, cacheRead, cacheWrite)
 }
 
 // piAssistant is one pi transcript assistant message line.
 func piAssistant(ts string, in, out, cacheRead, cacheWrite int) string {
 	return fmt.Sprintf(`{"type":"message","timestamp":%q,"message":{"role":"assistant","usage":{"input":%d,"output":%d,"cacheRead":%d,"cacheWrite":%d}}}`, ts, in, out, cacheRead, cacheWrite)
+}
+
+// claudeSubagentTranscript writes one of a claude session's subagent
+// transcripts: claude keeps them in a <sid>/subagents directory beside the
+// lead <sid>.jsonl, in the same project directory.
+func (a *advisorSweep) claudeSubagentTranscript(t *testing.T, sid, name string, lines ...string) string {
+	t.Helper()
+	dir := filepath.Join(a.root, "-repo-slug", sid, "subagents")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	p := filepath.Join(dir, name+".jsonl")
+	if err := os.WriteFile(p, []byte(strings.Join(lines, "\n")+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return p
 }
 
 func stamp(ms int64) string {
@@ -84,6 +107,97 @@ func TestSweepRecordsClaudeTokens(t *testing.T) {
 	requireTokens(t, a.row("b"), map[string]float64{
 		"token_input": 101, "token_output": 22, "token_cache_read": 33, "token_cache_write": 44,
 	})
+}
+
+// TestSweepRecordsClaudeSubagentTokens: a claude run's subagent transcripts
+// sit in <sid>/subagents/ beside its lead transcript, and their tokens are the
+// run's too, so the totals are lead + every subagent file (each still deduped
+// within its own file). token_src says which definition the row's totals hold.
+func TestSweepRecordsClaudeSubagentTokens(t *testing.T) {
+	a := newAdvisorSweep(t)
+	a.dispatchSession("b", 1000, "claude", "sid-1")
+	a.status("worker:b", 61000, "done")
+	turn := claudeAssistant("m1", stamp(2000), 100, 20, 30, 40)
+	a.transcript("sid-1",
+		turn,
+		turn, // same message written twice: counted once
+		claudeAssistant("m2", stamp(3000), 1, 2, 3, 4),
+	)
+	a.claudeSubagentTranscript(t, "sid-1", "agent-1",
+		claudeAssistant("s1", stamp(2500), 5, 1, 0, 0),
+	)
+	a.claudeSubagentTranscript(t, "sid-1", "agent-2",
+		claudeAssistant("s2", stamp(2600), 6, 2, 1, 1),
+		claudeAssistant("s2", stamp(2600), 6, 2, 1, 1), // same message twice: counted once
+	)
+	a.sweep()
+
+	row := a.row("b")
+	requireTokens(t, row, map[string]float64{
+		"token_input": 112, "token_output": 25, "token_cache_read": 34, "token_cache_write": 45,
+	})
+	if row["token_src"] != "lead+sub" {
+		t.Errorf("token_src = %v, want \"lead+sub\" (row %v)", row["token_src"], row)
+	}
+}
+
+// TestSweepTornSubagentTranscriptLeavesTokensUnknown: a subagent transcript is
+// part of the run's usage, so a torn line in one makes the whole run's totals
+// unknown rather than counting the readable files as if they were all of it.
+func TestSweepTornSubagentTranscriptLeavesTokensUnknown(t *testing.T) {
+	a := newAdvisorSweep(t)
+	a.dispatchSession("b", 1000, "claude", "sid-1")
+	a.status("worker:b", 61000, "done")
+	a.transcript("sid-1", claudeAssistant("m1", stamp(2000), 100, 20, 30, 40))
+	a.claudeSubagentTranscript(t, "sid-1", "agent-1",
+		claudeAssistant("s1", stamp(2500), 5, 1, 0, 0),
+		`{"type":"assistant","timestamp":"`, // torn: invalid JSON
+	)
+	a.sweep()
+
+	row := a.row("b")
+	requireNoTokens(t, row)
+	if v, ok := row["token_src"]; ok {
+		t.Errorf("token_src = %v, want absent with the totals unknown (row %v)", v, row)
+	}
+}
+
+// TestSweepSubagentTokensBoundToRunWindow: the subagent transcripts are read
+// through the same half-open window as the lead, so a superseded run's totals
+// stop at its own next dispatch even though the shared session's subagent file
+// keeps going.
+func TestSweepSubagentTokensBoundToRunWindow(t *testing.T) {
+	a := newAdvisorSweep(t)
+	t0a := int64(1000)
+	t0b := t0a + 10*minuteMs
+	a.dispatchSession("b", t0a, "claude", "sid-1")
+	a.dispatchSession("b", t0b, "claude", "sid-1")
+	a.status("worker:b", t0b+9*minuteMs, "done")
+	a.transcript("sid-1",
+		claudeAssistant("mA", stamp(t0a+minuteMs), 10, 1, 2, 3),
+		claudeAssistant("mB", stamp(t0b+minuteMs), 20, 2, 4, 6),
+	)
+	a.claudeSubagentTranscript(t, "sid-1", "agent-1",
+		claudeAssistant("sA", stamp(t0a+2*minuteMs), 5, 1, 1, 1),
+		claudeAssistant("sB", stamp(t0b+2*minuteMs), 700, 7, 7, 7), // the later run's turn
+	)
+	a.sweep()
+
+	var first map[string]any
+	for _, r := range a.folded() {
+		if advNum(t, r, "t0_ms") == float64(t0a) {
+			first = r
+		}
+	}
+	if first == nil {
+		t.Fatalf("folded rows = %v, want the first dispatch", a.folded())
+	}
+	requireTokens(t, first, map[string]float64{
+		"token_input": 15, "token_output": 2, "token_cache_read": 3, "token_cache_write": 4,
+	})
+	if first["token_src"] != "lead+sub" {
+		t.Errorf("token_src = %v, want \"lead+sub\" (row %v)", first["token_src"], first)
+	}
 }
 
 func TestSweepRecordsMissingTranscriptTokensNull(t *testing.T) {

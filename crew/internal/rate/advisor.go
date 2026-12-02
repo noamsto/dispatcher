@@ -1,17 +1,11 @@
 package rate
 
 import (
-	"bufio"
-	"encoding/json"
-	"errors"
-	"io"
-	"io/fs"
 	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
-	"strings"
 )
 
 var sessionIDPattern = regexp.MustCompile(`^[A-Za-z0-9-]+$`)
@@ -24,59 +18,6 @@ type advisorUsage struct {
 	leadModels                       map[string]bool    // every model the main transcript's assistant turns ran on
 	hasCost                          bool               // the transcript carried a cost-state line
 	mixed                            bool               // the advisor model changed within the session
-}
-
-type subagentLine struct {
-	Type    string `json:"type"`
-	Message struct {
-		Model string `json:"model"`
-	} `json:"message"`
-}
-
-// subagentModels is the set of models the session's subagents ran on, from
-// <projectdir>/<sid>/subagents/*.jsonl. A subagents dir that exists but cannot
-// be read in full reports !ok: its models are unknown.
-func subagentModels(transcript string) (map[string]bool, bool) {
-	dir := filepath.Join(strings.TrimSuffix(transcript, ".jsonl"), "subagents")
-	entries, err := os.ReadDir(dir)
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil, true
-	}
-	if err != nil {
-		return nil, false
-	}
-	models := map[string]bool{}
-	for _, e := range entries {
-		if filepath.Ext(e.Name()) != ".jsonl" {
-			continue
-		}
-		if !readSubagentModels(filepath.Join(dir, e.Name()), models) {
-			return nil, false
-		}
-	}
-	return models, true
-}
-
-func readSubagentModels(path string, models map[string]bool) bool {
-	f, err := os.Open(path)
-	if err != nil {
-		return false
-	}
-	defer func() { _ = f.Close() }()
-	r := bufio.NewReader(f)
-	for {
-		line, err := r.ReadBytes('\n')
-		var l subagentLine
-		if json.Unmarshal(line, &l) == nil && l.Type == "assistant" && l.Message.Model != "" {
-			models[l.Message.Model] = true
-		}
-		if errors.Is(err, io.EOF) {
-			return true
-		}
-		if err != nil {
-			return false
-		}
-	}
 }
 
 // findTranscript looks for <root>/<project>/<sid>.jsonl; the sid comes off the
