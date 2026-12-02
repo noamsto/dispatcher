@@ -1,0 +1,29 @@
+direction: down
+
+dispatch: "dispatch.sh" {
+  addflag: "--add-dir parse"
+  guard: "_add_dir_ok\nrefuses repo roots"
+  rr: "--read-repo parse + validate (NEW)" {style.stroke: green}
+  export: "_read_repo_export (NEW)\ngit archive, no .git" {style.stroke: green}
+  doc: "WORKER_TASK.md\n## Reference repos (NEW)" {style.stroke: green}
+}
+
+store: "artifacts/<branch>/refs/<name>\nread by every engine, no grant root" {style.stroke: green}
+
+src: "sibling repo origin/HEAD" {
+  note: "read via throwaway bare repo\nborrowing objects only"
+}
+
+reap: "crew reap forget.go" {
+  del: "forgetRefs (NEW)\ndeletes export copies only" {style.stroke: green}
+}
+
+migrate: "dispatch-migrate.sh\nrefuses a non-empty refs dir (NEW)" {style.stroke: green}
+
+dispatch.addflag -> dispatch.guard: "writable dirs only"
+dispatch.rr -> src.note: "resolve name|path"
+src.note -> dispatch.export: "objects, no config/hooks"
+dispatch.export -> store
+dispatch.rr -> dispatch.doc: "list copies"
+reap.del -> store: "removed with the worker"
+migrate -> store: "refuses to move it"
