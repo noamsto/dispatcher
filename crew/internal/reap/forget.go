@@ -2,7 +2,10 @@ package reap
 
 import (
 	_ "embed"
+	"io/fs"
 	"os"
+	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -16,10 +19,20 @@ var forgetProg string
 
 // forget is `_reap_forget`: drop the reaped branch's grants, protocol-dirs and
 // leads files and its sessions' await marks, phase-status and
-// directive-delivery records, by exact derived path. artifacts/<branch> stays:
-// it can hold a --discard patch. Best-effort throughout. A layout-2 crewID
-// adds its own log's sessions, whose marks live under its store dir.
+// directive-delivery records, by exact derived path, and its --read-repo
+// export copies (each <name> dir with its <name>.source sidecar under
+// artifacts/<branch>/refs, then refs itself once empty). The rest of
+// artifacts/<branch> stays: it can hold a --discard patch. Best-effort
+// throughout. A layout-2 crewID adds its own log's sessions, whose marks live
+// under its store dir.
 func (r *run) forget(branch, crewID string) {
+	// The branch comes from a self-asserted bus row; a .. component would
+	// resolve the derived paths outside the crew dir.
+	if strings.HasPrefix(branch, "/") || slices.ContainsFunc(strings.Split(branch, "/"), func(c string) bool {
+		return c == "" || c == "." || c == ".."
+	}) {
+		return
+	}
 	dir := r.paths.Dir
 	parent := ""
 	if i := strings.LastIndex(branch, "/"); i >= 0 {
@@ -33,6 +46,10 @@ func (r *run) forget(branch, crewID string) {
 		if fi, err := os.Lstat(leaf); err == nil && fi.Mode().IsRegular() {
 			rmF(leaf)
 		}
+	}
+
+	if chainBad(dir+"/artifacts", branch) == "" {
+		forgetRefs(dir+"/artifacts", branch)
 	}
 
 	raws, err := readRaws(r.paths.Log)
@@ -69,6 +86,39 @@ func (r *run) forget(branch, crewID string) {
 			rmF(d)
 		}
 	}
+}
+
+var refNameRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
+
+// forgetRefs removes only export-shaped entries of artifacts/<branch>/refs: a
+// former branch literally named <branch>/refs keeps its whole artifacts dir
+// there. Removal goes through an os.Root so a parent swapped for a symlink
+// after chainBad cannot redirect it outside artifacts.
+func forgetRefs(artifacts, branch string) {
+	rel := branch + "/refs"
+	if fi, err := os.Lstat(artifacts + "/" + rel); err != nil || !fi.IsDir() {
+		return
+	}
+	root, err := os.OpenRoot(artifacts)
+	if err != nil {
+		return
+	}
+	defer func() { _ = root.Close() }()
+	ents, err := fs.ReadDir(root.FS(), rel)
+	if err != nil {
+		return
+	}
+	for _, e := range ents {
+		name, ok := strings.CutSuffix(e.Name(), ".source")
+		if !ok || !e.Type().IsRegular() || !refNameRe.MatchString(name) || strings.HasSuffix(name, ".source") {
+			continue
+		}
+		if fi, err := root.Lstat(rel + "/" + name); err == nil && fi.IsDir() {
+			_ = root.RemoveAll(rel + "/" + name)
+		}
+		_ = root.Remove(rel + "/" + e.Name())
+	}
+	_ = root.Remove(rel)
 }
 
 // sanitize is `tr -c 'A-Za-z0-9._-' '_'`, bytewise.

@@ -30,6 +30,10 @@ keeping the local branch. It refuses an open PR, a live engine pane, a
 non-terminal latest status, a busy reap lock and a tree holding an embedded git
 repository. Never implicit: plain reap and the stream's reaps never discard.
 
+Reaping a branch also removes its --read-repo reference copies (each copy dir
+and its .source sidecar under artifacts/<branch>/refs, then refs once empty);
+the rest of artifacts/<branch> stays.
+
 A kept worktree reap marks "stale: needs human cleanup" is reviewed, archived and
 removed with `crew cleanup`; its keep (snooze) silences the stale report for 14 days.
 

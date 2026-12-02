@@ -1,0 +1,24 @@
+direction: down
+
+dispatch: "dispatch.sh" {
+  addflag: "--add-dir parse"
+  guard: "_add_dir_ok (grant-check.sh)\nrefuses repo roots, needs grant root"
+  attach: "--attach copy → artifacts/<branch>/attachments"
+}
+
+launch: "launcher-common.sh launch_dir_args" {
+  art: "artifacts/<branch> granted on every engine"
+}
+
+reap: "crew reap forget.go" {
+  keep: "keeps artifacts/<branch>"
+}
+
+worker: "worker needs to read a sibling repo"
+gap: "no read-only path: improvises its own clone" {style.stroke: red}
+
+worker -> dispatch.addflag: "only tool today"
+dispatch.addflag -> dispatch.guard: "refused for a repo root"
+dispatch.guard -> gap
+dispatch.attach -> launch.art: "already readable, no prompt"
+reap.keep -> gap: "nothing cleans an improvised copy" {style.stroke-dash: 3}

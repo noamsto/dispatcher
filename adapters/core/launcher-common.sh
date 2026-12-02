@@ -1264,6 +1264,173 @@ _attach_names() {
   done | sort -n | cut -f2-
 }
 
+# _read_repo_resolve <name|path> — resolve one --read-repo value to a git repo
+# root and print `name<TAB>path<TAB>refname<TAB>sha`; a refusal goes to stderr
+# (return 1). A bare name is a sibling of the dispatching repo's main checkout.
+# The source's `.git` must be a real directory: a gitfile (linked worktree,
+# submodule, a forged one) or a symlink would send git elsewhere, and a
+# `config.worktree` adds config the anchored git below would still read. A
+# partial-clone config would make a missing object lazy-fetch through the
+# source's own transport settings (core.sshCommand), so no lookup may fetch.
+_read_repo_resolve() {
+  local arg=$1 src name common holder real crew_real gd sha refname
+  if [[ $arg == */* ]]; then
+    src="${arg%"${arg##*[!/]}"}"
+  else
+    common="${crew_dir%/crew}"
+    holder="$(dirname -- "$(dirname -- "$common")")"
+    [ "${common##*/}" = .git ] || holder="$(dirname -- "$common")"
+    src="$holder/$arg"
+  fi
+  name="${src##*/}"
+  if ! [[ $name =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$ ]] || [[ $name == *.source ]]; then
+    echo "dispatch: --read-repo $arg: '$name' is not a valid copy name (letters, digits, . _ -, at most 64, not ending in .source)" >&2
+    return 1
+  fi
+  if [ ! -d "$src" ]; then
+    echo "dispatch: --read-repo $arg: $src not found (a bare name is a sibling of the dispatching repo)" >&2
+    return 1
+  fi
+  real="$(realpath -e -- "$src")" || return 1
+  if [[ $real == *[[:cntrl:]]* ]]; then
+    echo "dispatch: --read-repo $arg: path has control characters" >&2
+    return 1
+  fi
+  crew_real="$(realpath -m -- "$crew_dir")"
+  if [ "$real" = "$crew_real" ] || [[ $real == "$crew_real"/* ]] || [[ $crew_real == "$real"/* ]]; then
+    echo "dispatch: --read-repo $arg: $real is inside or above the crew dir" >&2
+    return 1
+  fi
+  gd="$real/.git"
+  if [ -L "$gd" ] || [ ! -d "$gd" ]; then
+    echo "dispatch: --read-repo $arg: $real is not a git repository root (.git must be a real directory)" >&2
+    return 1
+  fi
+  if [ -e "$gd/config.worktree" ] || [ -L "$gd/config.worktree" ]; then
+    echo "dispatch: --read-repo $arg: $gd/config.worktree exists — refusing a repo with per-worktree config" >&2
+    return 1
+  fi
+  local -a argv
+  _wt_common_argv "$gd" argv
+  argv=(env GIT_NO_LAZY_FETCH=1 "${argv[@]}")
+  if [ "$("${argv[@]}" rev-parse --is-bare-repository 2>/dev/null)" != false ]; then
+    echo "dispatch: --read-repo $arg: $real is not a git repository root" >&2
+    return 1
+  fi
+  refname="$("${argv[@]}" symbolic-ref -q refs/remotes/origin/HEAD 2>/dev/null)" || refname=""
+  refname="${refname#refs/remotes/}"
+  [[ $refname =~ ^origin/[A-Za-z0-9._/-]+$ ]] || refname=origin/main
+  sha="$("${argv[@]}" rev-parse --verify -q "refs/remotes/$refname^{commit}" 2>/dev/null)" || sha=""
+  if [ -z "$sha" ] && [ "$refname" != origin/main ]; then
+    refname=origin/main
+    sha="$("${argv[@]}" rev-parse --verify -q "refs/remotes/origin/main^{commit}" 2>/dev/null)" || sha=""
+  fi
+  if ! [[ $sha =~ ^[0-9a-f]{40,64}$ ]]; then
+    echo "dispatch: --read-repo $arg: $real has no origin/HEAD or origin/main to copy (dispatch fetches nothing; objects missing locally are never fetched)" >&2
+    return 1
+  fi
+  printf '%s\t%s\t%s\t%s\n' "$name" "$real" "$refname" "$sha"
+}
+
+# _read_repo_export <path> <sha> <name> <refname> — export <sha> of the repo at
+# <path> (a _read_repo_resolve result) to artifacts/<branch>/refs/<name>, and
+# print the byte count. No .git is created, so nothing in the copy can point at
+# the source. The source's git dir may be worker-writable (a dispatcher-managed
+# sibling), so its config and info/attributes could select a smudge filter or a
+# lazy fetch: the archive runs instead from a throwaway bare repo of our own that
+# borrows only the source's objects (alternates), with no system or global
+# config. It takes attributes only from the empty tree (--worktree-attributes
+# stops it loading the archived tree's own .gitattributes), run from an empty cwd
+# so no worktree .gitattributes is read either.
+# Extraction and pruning happen in a 0700 dir under the crew dir, which the
+# worker cannot write; the refs dir is pinned as the cwd before anything in it
+# is replaced, and the swap into place is a rename that replaces a planted
+# symlink instead of writing through it.
+_read_repo_export() {
+  local src=$1 sha=$2 name=$3 refname=$4 bad refs="$crew_dir/artifacts/$branch/refs"
+  if bad="$(_artifacts_dir_bad "$branch")"; then
+    echo "dispatch: --read-repo: $bad is a symlink or not a directory — refusing to export" >&2
+    return 1
+  fi
+  mkdir -p -- "$crew_dir/artifacts/$branch"
+  if [ -L "$refs" ] || { [ -e "$refs" ] && [ ! -d "$refs" ]; }; then
+    echo "dispatch: --read-repo: $refs is a symlink or not a directory — refusing to export" >&2
+    return 1
+  fi
+  mkdir -p -- "$refs"
+  (
+    set -o pipefail
+    umask 077
+    local stage empty link target resolved tree bytes fmt=sha1
+    local -a argv st
+    stage="$(mktemp -d "$crew_dir/refs-tmp.XXXXXX")" || exit 1
+    trap 'chmod -R u+w -- "$stage" 2>/dev/null; rm -rf -- "$stage"' EXIT
+    tree="$stage/tree"
+    mkdir "$tree" "$stage/cwd"
+    export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_ATTR_NOSYSTEM=1 GIT_NO_LAZY_FETCH=1
+    [ "${#sha}" -eq 64 ] && fmt=sha256
+    git init -q --bare --template= --object-format="$fmt" "$stage/git" || exit 1
+    printf '%s\n' "$src/.git/objects" >"$stage/git/objects/info/alternates"
+    _wt_common_argv "$stage/git" argv
+    empty="$(_wt_empty_tree "$stage/git")" || exit 1
+    cd "$stage/cwd" || exit 1
+    "${argv[@]}" --attr-source="$empty" archive --worktree-attributes --format=tar "$sha" |
+      tar -x --no-same-owner --no-same-permissions -C "$tree"
+    st=("${PIPESTATUS[@]}")
+    if [ "${st[0]}" -ne 0 ] || [ "${st[1]}" -ne 0 ]; then
+      echo "dispatch: --read-repo $name: exporting $refname failed (git archive exit ${st[0]}, tar exit ${st[1]}) (objects missing locally are never fetched)" >&2
+      exit 1
+    fi
+    while IFS= read -r -d '' link; do
+      target="$(readlink -- "$link")"
+      resolved="$(realpath -m -- "$(dirname -- "$link")/$target")"
+      if [[ $target == /* ]] || { [ "$resolved" != "$tree" ] && [[ $resolved != "$tree"/* ]]; }; then
+        rm -f -- "$link"
+      fi
+    done < <(find "$tree" -type l -print0)
+    find "$tree" -type f -exec chmod a-w {} +
+    bytes="$(find "$tree" -type f -exec cat {} + | wc -c)" || exit 1
+    printf '%s %s\n' "$refname" "$sha" >"$stage/source"
+    cd -P -- "$refs" || exit 1
+    if [ "$(pwd -P)" != "$(realpath -m -- "$crew_dir")/artifacts/$branch/refs" ]; then
+      echo "dispatch: --read-repo: $refs changed while exporting — refusing to install" >&2
+      exit 1
+    fi
+    if [ -d "./$name" ] && [ ! -L "./$name" ]; then
+      chmod u+w -- "./$name" || exit 1
+    fi
+    if [ -e "./$name" ] || [ -L "./$name" ]; then
+      mv -T -- "./$name" "$stage/old" || exit 1
+    fi
+    mv -T -- "$tree" "./$name" || exit 1
+    mv -T -- "$stage/source" "./$name.source" || exit 1
+    printf '%s\n' "$((bytes))"
+  )
+}
+
+# _read_repo_names <refs dir> — one `<path> (origin/<branch> @ <sha7>)` line per
+# reference copy: real, non-symlink dirs with a valid name. The sidecar is read
+# only when it is a regular file of the exact shape, else the copy is listed
+# without a ref.
+_read_repo_names() {
+  local d name side line
+  for d in "$1"/*; do
+    [ -d "$d" ] && [ ! -L "$d" ] || continue
+    name="${d##*/}"
+    [[ $name =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$ ]] && [[ $name != *.source ]] || continue
+    side="$d.source"
+    line=""
+    if [ -f "$side" ] && [ ! -L "$side" ]; then
+      line="$(head -c 300 -- "$side" | head -n1)"
+    fi
+    if [[ $line =~ ^(origin/[A-Za-z0-9._/-]+)\ ([0-9a-f]{40,64})$ ]]; then
+      printf '%s (%s @ %s)\n' "$d" "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]:0:7}"
+    else
+      printf '%s\n' "$d"
+    fi
+  done | sort
+}
+
 # _protocol_dirs_record_bad — succeed, printing the first offender, when
 # $crew_dir/protocol-dirs, a dir above a slashed branch's leaf, or the record
 # itself is a symlink or the wrong type (mkdir/mv/reads follow a planted link).

@@ -254,7 +254,7 @@
             # issue body through.
             # lead-launcher: resolved by `command -v` into the lead's launch line as
             # a store path; the HM module doesn't install it, so it stays here (#700).
-            rt = (with pkgs; [git jq gnused coreutils findutils diffutils tmux direnv curl gnugrep betterleaks procps]) ++ [crew dispatch-resume dispatch-migrate lead-launcher];
+            rt = (with pkgs; [git jq gnused coreutils findutils diffutils tmux direnv curl gnugrep betterleaks procps gnutar]) ++ [crew dispatch-resume dispatch-migrate lead-launcher];
           in
             pkgs.writeShellApplication {
               name = "dispatch";

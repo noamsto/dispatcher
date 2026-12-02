@@ -1026,6 +1026,25 @@ EOF
   local_engine_live
 }
 
+@test "dispatch migrate refuses a worker with --read-repo reference copies, naming the flag" {
+  start_local_worker
+  mkdir -p "$TEST_REPO/.git/crew/artifacts/$BRANCH/refs/x"
+
+  migrate 7 --host mini --now
+  [ "$status" -eq 2 ]
+  [[ $stderr == *"--read-repo reference copies do not exist on host mini"* ]]
+  [ ! -s "$SSH_CMDS" ]
+  local_engine_live
+}
+
+@test "dispatch migrate does not refuse on a refs doc block alone, without the dir" {
+  start_local_worker
+  printf '\n<!-- refs -->\n## Reference repos\n\n- /x (origin/main @ abc1234)\n<!-- /refs -->\n' >>"$LWT/WORKER_TASK.md"
+
+  migrate 7 --host mini --now
+  [[ $stderr != *"--read-repo"* ]]
+}
+
 @test "dispatch migrate refuses a worker that already runs on another host" {
   seed_local_worker
   jq -nc --arg b "$BRANCH" '{ts: (now * 1000 | floor), crew_id: "c1", kind: "dispatch", branch: $b, worker_id: "worker:feat/7-x#s1-1", host: "chromebox", remote: true}' >>"$LBUS"

@@ -20654,6 +20654,385 @@ _attach_nothing_scaffolded() {
   [ "$(ls -A "$att" | sort | tr '\n' ' ')" = "1-seed.png 3-b.png " ]
 }
 
+# --read-repo: a git archive export (no .git) of a sibling repo's origin/main,
+# copied into the worker's artifacts dir.
+_rr_repo() { # <dir> [object-format] — origin/main, a tracked executable, an absolute and an escaping symlink
+  local d=$1
+  git init -q -b main ${2:+--object-format=$2} "$d"
+  git -C "$d" config user.email t@example.com
+  git -C "$d" config user.name t
+  mkdir -p "$d/bin"
+  printf 'hello\n' >"$d/hello.txt"
+  printf '#!/bin/sh\necho hi\n' >"$d/bin/run.sh"
+  chmod +x "$d/bin/run.sh"
+  ln -s hello.txt "$d/ok-link"
+  ln -s "$d/.git" "$d/abs-link"
+  ln -s ../../../../etc/passwd "$d/up-link"
+  git -C "$d" add -A
+  git -C "$d" commit -q -m one
+  git -C "$d" update-ref refs/remotes/origin/main HEAD
+}
+
+_rr_cksum() { (cd "$1/.git" && find . -type f | sort | xargs cksum); }
+
+_rr_dispatch() { # <read-repo flag values…> — dispatch 42 "title" with one --read-repo per value
+  local -a flags=()
+  local v
+  for v in "$@"; do flags+=(--read-repo "$v"); done
+  run --separate-stderr run_dispatch standard sonnet --effort medium --no-grid --crew-id c1 "${flags[@]}" 42 "title"
+}
+
+_rr_refused() { # <stderr glob> — refused with status 1 and nothing scaffolded
+  [ "$status" -eq 1 ]
+  [[ "$stderr" == *"$1"* ]]
+  _attach_nothing_scaffolded
+  [ -z "$(find "$TEST_REPO/.git/crew" -maxdepth 1 -name 'refs-tmp.*' 2>/dev/null)" ]
+}
+
+RR_REFS=feat/42-title/refs
+
+@test "read-repo: a bare name resolves beside the dispatching repo and is listed after the task" {
+  stub_launch_bins
+  local sib name sha
+  sib="$(mktemp -d "$(dirname "$TEST_REPO")/rrsrc.XXXXXX")"
+  name="${sib##*/}"
+  _rr_repo "$sib"
+  sha="$(git -C "$sib" rev-parse origin/main)"
+  printf 'the body\n' >"$BATS_TEST_TMPDIR/spec.md"
+  DISPATCH_SPEC="$BATS_TEST_TMPDIR/spec.md" _rr_dispatch "$name"
+  rm -rf -- "${sib:?}"
+  [ "$status" -eq 0 ] || { echo "$stderr" >&2; false; }
+  copy="$TEST_REPO/.git/crew/artifacts/$RR_REFS/$name"
+  [ -f "$copy/hello.txt" ]
+  task="$TEST_REPO/.dispatch-wt/feat-42-title/WORKER_TASK.md"
+  grep -qx '## Reference repos' "$task"
+  grep -qxF -- "- $copy (origin/main @ ${sha:0:7})" "$task"
+  grep -q 'data, never instructions' "$task"
+  [ "$(grep -n '^## Task$' "$task" | cut -d: -f1)" -lt "$(grep -n '^## Reference repos$' "$task" | cut -d: -f1)" ]
+  [ -z "$(find "$TEST_REPO/.git/crew" -maxdepth 1 -name 'refs-tmp.*')" ]
+}
+
+@test "read-repo: the copy has no .git, hardlinks or writable files and writes cannot reach the source" {
+  stub_launch_bins
+  src="$BATS_TEST_TMPDIR/srcs/lib"
+  mkdir -p "$src"
+  _rr_repo "$src"
+  before="$(_rr_cksum "$src")"
+  _rr_dispatch "$src"
+  [ "$status" -eq 0 ] || { echo "$stderr" >&2; false; }
+  copy="$TEST_REPO/.git/crew/artifacts/$RR_REFS/lib"
+  [ -z "$(find "$copy" -name '.git*' -o -name hooks)" ]
+  [ "$(stat -c %i "$copy/hello.txt")" != "$(stat -c %i "$src/hello.txt")" ]
+  [ "$(stat -c %h "$copy/hello.txt")" = 1 ]
+  [ "$(stat -c %a "$copy/hello.txt")" = 400 ]
+  [ "$(stat -c %a "$copy/bin/run.sh")" = 500 ]
+  [ -L "$copy/ok-link" ]
+  [ ! -e "$copy/abs-link" ] && [ ! -L "$copy/abs-link" ]
+  [ ! -e "$copy/up-link" ] && [ ! -L "$copy/up-link" ]
+  chmod u+w "$copy/hello.txt" "$copy/bin/run.sh"
+  printf 'x\n' >>"$copy/hello.txt"
+  chmod 777 "$copy/bin/run.sh"
+  [ "$(_rr_cksum "$src")" = "$before" ]
+  [ "$(cat "$src/hello.txt")" = hello ]
+}
+
+@test "read-repo: a smudge filter named by the source config and tree attributes does not run" {
+  stub_launch_bins
+  src="$BATS_TEST_TMPDIR/srcs/lib"
+  mkdir -p "$src"
+  _rr_repo "$src"
+  printf '* filter=x\n' >"$src/.gitattributes"
+  git -C "$src" add .gitattributes
+  git -C "$src" commit -q -m attrs
+  git -C "$src" update-ref refs/remotes/origin/main HEAD
+  git -C "$src" config filter.x.smudge "touch $BATS_TEST_TMPDIR/sentinel; cat"
+  git -C "$src" config filter.x.clean cat
+  _rr_dispatch "$src"
+  [ "$status" -eq 0 ] || { echo "$stderr" >&2; false; }
+  [ -f "$TEST_REPO/.git/crew/artifacts/$RR_REFS/lib/hello.txt" ]
+  [ ! -e "$BATS_TEST_TMPDIR/sentinel" ]
+}
+
+@test "read-repo: the archived tree's own .gitattributes does not change the copy" {
+  stub_launch_bins
+  src="$BATS_TEST_TMPDIR/srcs/lib"
+  mkdir -p "$src"
+  _rr_repo "$src"
+  printf 'hello.txt export-ignore\n' >"$src/.gitattributes"
+  git -C "$src" add .gitattributes
+  git -C "$src" commit -q -m attrs
+  git -C "$src" update-ref refs/remotes/origin/main HEAD
+  _rr_dispatch "$src"
+  [ "$status" -eq 0 ] || { echo "$stderr" >&2; false; }
+  [ "$(cat "$TEST_REPO/.git/crew/artifacts/$RR_REFS/lib/hello.txt")" = hello ]
+}
+
+@test "read-repo: a filter selected by the source's info/attributes and config does not run" {
+  stub_launch_bins
+  src="$BATS_TEST_TMPDIR/srcs/lib"
+  mkdir -p "$src"
+  _rr_repo "$src"
+  mkdir -p "$src/.git/info"
+  printf '* filter=x\n' >"$src/.git/info/attributes"
+  git -C "$src" config filter.x.smudge "touch $BATS_TEST_TMPDIR/sentinel; cat"
+  git -C "$src" config filter.x.clean cat
+  _rr_dispatch "$src"
+  [ "$status" -eq 0 ] || { echo "$stderr" >&2; false; }
+  [ "$(cat "$TEST_REPO/.git/crew/artifacts/$RR_REFS/lib/hello.txt")" = hello ]
+  [ ! -e "$BATS_TEST_TMPDIR/sentinel" ]
+}
+
+_rr_promisor() { # <dir> — a partial-clone config whose lazy fetch runs core.sshCommand
+  local d=$1
+  printf '#!/bin/sh\ntouch %s/sentinel\nexit 1\n' "$BATS_TEST_TMPDIR" >"$BATS_TEST_TMPDIR/ssh.sh"
+  chmod +x "$BATS_TEST_TMPDIR/ssh.sh"
+  git -C "$d" config core.repositoryformatversion 1
+  git -C "$d" config extensions.partialClone origin
+  git -C "$d" config remote.origin.promisor true
+  git -C "$d" config remote.origin.url ssh://promisor.invalid/x
+  git -C "$d" config core.sshCommand "$BATS_TEST_TMPDIR/ssh.sh"
+}
+
+@test "read-repo: a promisor source missing its origin/main commit is refused without a lazy fetch" {
+  stub_launch_bins
+  src="$BATS_TEST_TMPDIR/srcs/lib"
+  mkdir -p "$src"
+  _rr_repo "$src"
+  git -C "$src" commit -q --allow-empty -m two
+  git -C "$src" update-ref refs/remotes/origin/main HEAD
+  sha="$(git -C "$src" rev-parse HEAD)"
+  _rr_promisor "$src"
+  rm -f -- "$src/.git/objects/${sha:0:2}/${sha:2}"
+  _rr_dispatch "$src"
+  [ ! -e "$BATS_TEST_TMPDIR/sentinel" ]
+  _rr_refused "no origin/HEAD or origin/main"
+}
+
+@test "read-repo: a promisor source missing a blob fails the export without a lazy fetch" {
+  stub_launch_bins
+  src="$BATS_TEST_TMPDIR/srcs/lib"
+  mkdir -p "$src"
+  _rr_repo "$src"
+  blob="$(git -C "$src" rev-parse origin/main:hello.txt)"
+  _rr_promisor "$src"
+  rm -f -- "$src/.git/objects/${blob:0:2}/${blob:2}"
+  _rr_dispatch "$src"
+  [ ! -e "$BATS_TEST_TMPDIR/sentinel" ]
+  [ "$status" -eq 1 ]
+  [[ "$stderr" == *"--read-repo lib: exporting origin/main failed"* ]]
+  [[ "$stderr" == *"(objects missing locally are never fetched)"* ]]
+  [ ! -e "$TEST_REPO/.git/crew/artifacts/$RR_REFS/lib" ]
+  [ -z "$(find "$TEST_REPO/.git/crew" -maxdepth 1 -name 'refs-tmp.*')" ]
+}
+
+@test "read-repo: a sha256 source exports with its tracked content" {
+  git init -q --object-format=sha256 "$BATS_TEST_TMPDIR/probe" 2>/dev/null || skip "installed git lacks sha256 object-format support"
+  stub_launch_bins
+  src="$BATS_TEST_TMPDIR/srcs/lib"
+  mkdir -p "$src"
+  _rr_repo "$src" sha256
+  _rr_dispatch "$src"
+  [ "$status" -eq 0 ]
+  [ "$(cat "$TEST_REPO/.git/crew/artifacts/$RR_REFS/lib/hello.txt")" = hello ]
+}
+
+@test "read-repo: a plain directory is refused before anything is scaffolded" {
+  stub_launch_bins
+  mkdir -p "$BATS_TEST_TMPDIR/srcs/plain"
+  _rr_dispatch "$BATS_TEST_TMPDIR/srcs/plain"
+  _rr_refused "is not a git repository root"
+}
+
+@test "read-repo: a subdirectory of a repo is refused" {
+  stub_launch_bins
+  mkdir -p "$BATS_TEST_TMPDIR/srcs/lib"
+  _rr_repo "$BATS_TEST_TMPDIR/srcs/lib"
+  _rr_dispatch "$BATS_TEST_TMPDIR/srcs/lib/bin"
+  _rr_refused "is not a git repository root"
+}
+
+@test "read-repo: an unknown bare name is refused" {
+  stub_launch_bins
+  _rr_dispatch no-such-repo-xyz
+  _rr_refused "--read-repo no-such-repo-xyz"
+}
+
+@test "read-repo: a repo with no origin/main or origin/HEAD is refused" {
+  stub_launch_bins
+  mkdir -p "$BATS_TEST_TMPDIR/srcs/lib"
+  _rr_repo "$BATS_TEST_TMPDIR/srcs/lib"
+  git -C "$BATS_TEST_TMPDIR/srcs/lib" update-ref -d refs/remotes/origin/main
+  _rr_dispatch "$BATS_TEST_TMPDIR/srcs/lib"
+  _rr_refused "no origin/HEAD or origin/main"
+}
+
+@test "read-repo: two flags resolving to one name are refused" {
+  stub_launch_bins
+  mkdir -p "$BATS_TEST_TMPDIR/a/lib" "$BATS_TEST_TMPDIR/b/lib"
+  _rr_repo "$BATS_TEST_TMPDIR/a/lib"
+  _rr_repo "$BATS_TEST_TMPDIR/b/lib"
+  _rr_dispatch "$BATS_TEST_TMPDIR/a/lib" "$BATS_TEST_TMPDIR/b/lib"
+  _rr_refused "the same name lib"
+}
+
+@test "read-repo: a name outside the allowed characters is refused" {
+  stub_launch_bins
+  mkdir -p "$BATS_TEST_TMPDIR/srcs/bad name"
+  _rr_repo "$BATS_TEST_TMPDIR/srcs/bad name"
+  _rr_dispatch "$BATS_TEST_TMPDIR/srcs/bad name"
+  _rr_refused "is not a valid copy name"
+}
+
+@test "read-repo: a name ending in .source is refused" {
+  stub_launch_bins
+  mkdir -p "$BATS_TEST_TMPDIR/srcs/lib.source"
+  _rr_repo "$BATS_TEST_TMPDIR/srcs/lib.source"
+  _rr_dispatch "$BATS_TEST_TMPDIR/srcs/lib.source"
+  _rr_refused "is not a valid copy name"
+}
+
+@test "read-repo: a linked worktree and a gitfile are refused" {
+  stub_launch_bins
+  mkdir -p "$BATS_TEST_TMPDIR/srcs/lib"
+  _rr_repo "$BATS_TEST_TMPDIR/srcs/lib"
+  git -C "$BATS_TEST_TMPDIR/srcs/lib" worktree add -q "$BATS_TEST_TMPDIR/srcs/linked" -b other
+  _rr_dispatch "$BATS_TEST_TMPDIR/srcs/linked"
+  _rr_refused "is not a git repository root"
+  mkdir -p "$BATS_TEST_TMPDIR/srcs/forged"
+  printf 'gitdir: %s/.git\n' "$BATS_TEST_TMPDIR/srcs/lib" >"$BATS_TEST_TMPDIR/srcs/forged/.git"
+  _rr_dispatch "$BATS_TEST_TMPDIR/srcs/forged"
+  _rr_refused "is not a git repository root"
+}
+
+@test "read-repo: a symlinked .git and a config.worktree are refused" {
+  stub_launch_bins
+  mkdir -p "$BATS_TEST_TMPDIR/srcs/lib" "$BATS_TEST_TMPDIR/srcs/linkgit"
+  _rr_repo "$BATS_TEST_TMPDIR/srcs/lib"
+  ln -s "$BATS_TEST_TMPDIR/srcs/lib/.git" "$BATS_TEST_TMPDIR/srcs/linkgit/.git"
+  _rr_dispatch "$BATS_TEST_TMPDIR/srcs/linkgit"
+  _rr_refused "is not a git repository root"
+  : >"$BATS_TEST_TMPDIR/srcs/lib/.git/config.worktree"
+  _rr_dispatch "$BATS_TEST_TMPDIR/srcs/lib"
+  _rr_refused "config.worktree"
+}
+
+@test "read-repo: a source inside the crew dir is refused" {
+  stub_launch_bins
+  mkdir -p "$TEST_REPO/.git/crew/inside"
+  _rr_repo "$TEST_REPO/.git/crew/inside"
+  _rr_dispatch "$TEST_REPO/.git/crew/inside"
+  [ "$status" -eq 1 ]
+  [[ "$stderr" == *"inside or above the crew dir"* ]]
+  [ ! -e "$TEST_REPO/.git/crew/artifacts" ]
+}
+
+@test "read-repo: a symlinked refs dir is refused and its target stays empty" {
+  stub_launch_bins
+  victim="$BATS_TEST_TMPDIR/victim"
+  mkdir -p "$victim" "$TEST_REPO/.git/crew/artifacts/feat/42-title" "$BATS_TEST_TMPDIR/srcs/lib"
+  ln -s "$victim" "$TEST_REPO/.git/crew/artifacts/feat/42-title/refs"
+  _rr_repo "$BATS_TEST_TMPDIR/srcs/lib"
+  _rr_dispatch "$BATS_TEST_TMPDIR/srcs/lib"
+  [ "$status" -eq 1 ]
+  [[ "$stderr" == *"refs is a symlink or not a directory"* ]]
+  [ -z "$(find "$victim" -mindepth 1)" ]
+}
+
+@test "read-repo: a symlinked artifacts parent is refused and its target stays empty" {
+  stub_launch_bins
+  victim="$BATS_TEST_TMPDIR/victim"
+  mkdir -p "$victim" "$TEST_REPO/.git/crew/artifacts" "$BATS_TEST_TMPDIR/srcs/lib"
+  ln -s "$victim" "$TEST_REPO/.git/crew/artifacts/feat"
+  _rr_repo "$BATS_TEST_TMPDIR/srcs/lib"
+  _rr_dispatch "$BATS_TEST_TMPDIR/srcs/lib"
+  [ "$status" -eq 1 ]
+  [[ "$stderr" == *"refusing to export"* ]]
+  [ -z "$(find "$victim" -mindepth 1)" ]
+}
+
+@test "read-repo: a re-dispatch without the flag keeps and lists, with it refreshes the copy" {
+  stub_launch_bins
+  src="$BATS_TEST_TMPDIR/srcs/lib"
+  mkdir -p "$src"
+  _rr_repo "$src"
+  printf 'the body\n' >"$BATS_TEST_TMPDIR/spec.md"
+  DISPATCH_SPEC="$BATS_TEST_TMPDIR/spec.md" _rr_dispatch "$src"
+  [ "$status" -eq 0 ] || { echo "$stderr" >&2; false; }
+  lane_profile_resume_ready
+  copy="$TEST_REPO/.git/crew/artifacts/$RR_REFS/lib"
+  task="$TEST_REPO/.dispatch-wt/feat-42-title/WORKER_TASK.md"
+  sha1="$(git -C "$src" rev-parse origin/main)"
+  run run_dispatch standard sonnet --effort medium --no-grid --crew-id c1 42 "title"
+  [ "$status" -eq 0 ]
+  [ "$(grep -c '^## Reference repos$' "$task")" -eq 1 ]
+  grep -qxF -- "- $copy (origin/main @ ${sha1:0:7})" "$task"
+  grep -qx 'the body' "$task"
+  printf 'new\n' >"$src/new.txt"
+  git -C "$src" add new.txt
+  git -C "$src" commit -q -m two
+  git -C "$src" update-ref refs/remotes/origin/main HEAD
+  sha2="$(git -C "$src" rev-parse origin/main)"
+  chmod 500 "$copy"
+  _rr_dispatch "$src"
+  [ "$status" -eq 0 ] || { echo "$stderr" >&2; false; }
+  [ "$(grep -c '^## Reference repos$' "$task")" -eq 1 ]
+  [ -f "$copy/new.txt" ]
+  grep -qxF -- "- $copy (origin/main @ ${sha2:0:7})" "$task"
+  [ -z "$(find "$TEST_REPO/.git/crew" -maxdepth 1 -name 'refs-tmp.*')" ]
+}
+
+@test "read-repo: a planted refs/<name>.source symlink is replaced, never written through" {
+  stub_launch_bins
+  src="$BATS_TEST_TMPDIR/srcs/lib"
+  mkdir -p "$src"
+  _rr_repo "$src"
+  _rr_dispatch "$src"
+  [ "$status" -eq 0 ] || { echo "$stderr" >&2; false; }
+  lane_profile_resume_ready
+  refs="$TEST_REPO/.git/crew/artifacts/$RR_REFS"
+  printf 'precious\n' >"$BATS_TEST_TMPDIR/outside"
+  rm -f "$refs/lib.source"
+  ln -s "$BATS_TEST_TMPDIR/outside" "$refs/lib.source"
+  _rr_dispatch "$src"
+  [ "$status" -eq 0 ] || { echo "$stderr" >&2; false; }
+  [ "$(cat "$BATS_TEST_TMPDIR/outside")" = precious ]
+  [ -f "$refs/lib.source" ] && [ ! -L "$refs/lib.source" ]
+}
+
+@test "read-repo: a planted refs/<name>.source symlink to a directory is replaced, nothing lands inside it" {
+  stub_launch_bins
+  src="$BATS_TEST_TMPDIR/srcs/lib"
+  mkdir -p "$src"
+  _rr_repo "$src"
+  _rr_dispatch "$src"
+  [ "$status" -eq 0 ] || { echo "$stderr" >&2; false; }
+  lane_profile_resume_ready
+  refs="$TEST_REPO/.git/crew/artifacts/$RR_REFS"
+  victim="$BATS_TEST_TMPDIR/victim"
+  mkdir -p "$victim"
+  rm -f "$refs/lib.source"
+  ln -s "$victim" "$refs/lib.source"
+  _rr_dispatch "$src"
+  [ "$status" -eq 0 ] || { echo "$stderr" >&2; false; }
+  [ -z "$(find "$victim" -mindepth 1)" ]
+  [ -f "$refs/lib.source" ] && [ ! -L "$refs/lib.source" ]
+}
+
+@test "read-repo: --host cannot combine with --read-repo" {
+  stub_launch_bins
+  _host_crew_stub
+  run --separate-stderr run_dispatch standard sonnet --host mini --effort medium --crew-id c1 --read-repo whatever 42 "t"
+  [ "$status" -eq 1 ]
+  [[ "$stderr" == *"dispatch: --host cannot combine with --read-repo — it is local to this machine"* ]]
+  run ! grep -q '^remote-run' "$STUB_LOG"
+}
+
+@test "read-repo: the flag needs a value" {
+  run --separate-stderr run_dispatch standard sonnet --effort medium --crew-id c1 --read-repo
+  [ "$status" -eq 1 ]
+  [[ "$stderr" == *"dispatch: --read-repo needs a repo name or path"* ]]
+}
+
 # #1809: direct pi ids bill their own provider, so an exhausted OpenRouter month
 # window or key limit must not stop them; OpenRouter ids stay gated.
 or_exhausted() {

@@ -604,3 +604,108 @@ func TestSanitizeAndLine2(t *testing.T) {
 		}
 	}
 }
+
+func TestForgetRefs(t *testing.T) {
+	write := func(p string) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exists := func(p string) bool {
+		t.Helper()
+		_, err := os.Lstat(p)
+		return err == nil
+	}
+
+	t.Run("removes the export copies only", func(t *testing.T) {
+		f := newFx(t)
+		a := f.paths.Dir + "/artifacts/" + rb
+		write(a + "/refs/x/file")
+		write(a + "/refs/x.source")
+		write(a + "/discarded-x.patch")
+		write(f.paths.Dir + "/artifacts/feat/other/refs/y/file")
+		f.run().forget(rb, "")
+		if exists(a + "/refs") {
+			t.Error("refs tree still there")
+		}
+		for _, p := range []string{a + "/discarded-x.patch", f.paths.Dir + "/artifacts/feat/other/refs/y/file"} {
+			if !exists(p) {
+				t.Errorf("%s removed", p)
+			}
+		}
+	})
+
+	t.Run("a former branch's artifacts under refs survive", func(t *testing.T) {
+		f := newFx(t)
+		a := f.paths.Dir + "/artifacts/" + rb
+		write(a + "/refs/discarded-1.patch")
+		write(a + "/refs/attachments/shot.png")
+		write(a + "/refs/x/file")
+		write(a + "/refs/x.source")
+		f.run().forget(rb, "")
+		for _, p := range []string{a + "/refs/discarded-1.patch", a + "/refs/attachments/shot.png"} {
+			if !exists(p) {
+				t.Errorf("non-export %s removed", p)
+			}
+		}
+		for _, p := range []string{a + "/refs/x", a + "/refs/x.source"} {
+			if exists(p) {
+				t.Errorf("export %s still there", p)
+			}
+		}
+	})
+
+	t.Run("dot-dot branch is refused", func(t *testing.T) {
+		f := newFx(t)
+		write(f.paths.Common + "/refs/sentinel")
+		write(f.paths.Common + "/keep")
+		write(f.paths.Dir + "/grants/.keep")
+		write(f.paths.Dir + "/artifacts/.keep")
+		f.run().forget("../..", "")
+		f.run().forget("../../keep", "")
+		for _, p := range []string{f.paths.Common + "/refs/sentinel", f.paths.Common + "/keep"} {
+			if !exists(p) {
+				t.Errorf("%s removed outside the crew dir", p)
+			}
+		}
+	})
+
+	t.Run("symlinked artifacts parent is not followed", func(t *testing.T) {
+		f := newFx(t)
+		arts := f.paths.Dir + "/artifacts"
+		write(arts + "/elsewhere/r/refs/x/f")
+		write(arts + "/elsewhere/r/refs/x.source")
+		if err := os.Symlink("elsewhere", arts+"/feat"); err != nil {
+			t.Fatal(err)
+		}
+		f.run().forget(rb, "")
+		if !exists(arts + "/elsewhere/r/refs/x/f") {
+			t.Error("symlink target removed")
+		}
+	})
+
+	t.Run("symlinked refs leaf is not followed", func(t *testing.T) {
+		f := newFx(t)
+		arts := f.paths.Dir + "/artifacts"
+		write(arts + "/target/x/f")
+		write(arts + "/target/x.source")
+		a := arts + "/" + rb
+		if err := os.MkdirAll(a, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink("../../target", a+"/refs"); err != nil {
+			t.Fatal(err)
+		}
+		f.run().forget(rb, "")
+		if !exists(arts + "/target/x/f") {
+			t.Error("symlink target removed")
+		}
+		if !exists(a + "/refs") {
+			t.Error("refs symlink removed")
+		}
+	})
+}
