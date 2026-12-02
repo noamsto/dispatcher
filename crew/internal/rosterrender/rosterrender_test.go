@@ -279,8 +279,25 @@ func TestRoleRowsAreThisCrewsLiveRolePanes(t *testing.T) {
 		"",
 	}, "\n") + "\n"
 	got := roleRows(panes, "/bus/crew", "c1")
-	want := []string{"feat/1-a\tspec-critic\tidle"}
+	want := []string{"feat/1-a\tspec-critic\tidle\t/bus/crew"}
 	if len(got) != len(want) || got[0] != want[0] {
+		t.Errorf("roleRows = %q, want %q", got, want)
+	}
+}
+
+func TestRoleRowsWithoutAnAnchorDrawTheCrewsPanesInEveryRepo(t *testing.T) {
+	panes := strings.Join([]string{
+		"/repo-a/.git/crew\tc1\tfeat/1-a\tspec-critic\tidle\t",
+		"/repo-b/.git/crew\tc1\tfeat/2-b\tplan-critic\tworking\t",
+		"/repo-b/.git/crew\tc2\tfeat/3-c\treviewer\tidle\t",
+		"\tc1\tfeat/4-d\treviewer\tidle\t",
+	}, "\n") + "\n"
+	got := roleRows(panes, "", "c1")
+	want := []string{
+		"feat/1-a\tspec-critic\tidle\t/repo-a/.git/crew",
+		"feat/2-b\tplan-critic\tworking\t/repo-b/.git/crew",
+	}
+	if len(got) != len(want) || got[0] != want[0] || got[1] != want[1] {
 		t.Errorf("roleRows = %q, want %q", got, want)
 	}
 }

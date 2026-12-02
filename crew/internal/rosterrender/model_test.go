@@ -245,7 +245,7 @@ func TestRoleEngineIsOnlyAKnownEngine(t *testing.T) {
 	if err := os.MkdirAll(dir+"/artifacts/"+branch, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	rows := []string{branch + "\tspec-critic\tidle"}
+	rows := []string{branch + "\tspec-critic\tidle\t" + dir}
 
 	write := func(text string) {
 		t.Helper()
@@ -254,7 +254,7 @@ func TestRoleEngineIsOnlyAKnownEngine(t *testing.T) {
 		}
 	}
 	engine := func() string {
-		list := roleList(rows, dir)
+		list := roleList(rows)
 		got, _ := list[0].(map[string]any)["engine"].(string)
 		return got
 	}
@@ -289,6 +289,37 @@ func TestRoleEngineIsOnlyAKnownEngine(t *testing.T) {
 	}
 	if got := engine(); got != "?" {
 		t.Errorf("a symlinked roles.json was read: %q", got)
+	}
+}
+
+// TestRoleListReadsEachRowsOwnCrewDir: with no anchor, each pane's engine comes
+// from the roles.json in its own repo's crew dir, not a shared one.
+func TestRoleListReadsEachRowsOwnCrewDir(t *testing.T) {
+	repoA, repoB := t.TempDir(), t.TempDir()
+	for _, repo := range []struct{ dir, branch, engine string }{
+		{repoA, "feat/1-a", "claude"},
+		{repoB, "feat/2-b", "pi"},
+	} {
+		if err := os.MkdirAll(repo.dir+"/artifacts/"+repo.branch, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		text := `{"spec-critic":{"agent":"` + repo.engine + `"}}`
+		if err := os.WriteFile(repo.dir+"/artifacts/"+repo.branch+"/roles.json", []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rows := []string{
+		"feat/1-a\tspec-critic\tidle\t" + repoA,
+		"feat/2-b\tspec-critic\tidle\t" + repoB,
+	}
+	list := roleList(rows)
+	if len(list) != 2 {
+		t.Fatalf("roleList = %v, want two rows", list)
+	}
+	for i, want := range []string{"claude", "pi"} {
+		if got := list[i].(map[string]any)["engine"]; got != want {
+			t.Errorf("row %d engine = %v, want %q", i, got, want)
+		}
 	}
 }
 

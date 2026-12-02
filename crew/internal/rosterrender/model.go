@@ -119,7 +119,7 @@ func model(ctx context.Context, paths bus.Paths, crew string, nowSec float64, ro
 		return nil, err
 	}
 	out, err := jqrun.RunAny(modelProg,
-		[]any{kept, pending, identityIDs(docs, pending), holds, roleList(roleRows, paths.Dir)},
+		[]any{kept, pending, identityIDs(docs, pending), holds, roleList(roleRows)},
 		nowSec, nil)
 	if err != nil {
 		return nil, err
@@ -203,19 +203,16 @@ func identityIDs(docs []any, pending any) map[string]any {
 }
 
 // roleList is the arm's roles loop over `_rr_role_panes`' rows: `branch\trole\t
-// state` per live role pane, with the engine read from the worker-writable
-// roles.json beside it.
-func roleList(rows []string, dir string) []any {
+// state\tcrew dir` per live role pane, with the engine read from the
+// worker-writable roles.json beside it in that pane's own crew dir.
+func roleList(rows []string) []any {
 	out := make([]any, 0, len(rows))
 	for _, line := range rows {
-		if line == "" {
+		f := strings.Split(line, "\t")
+		if len(f) != 4 {
 			continue
 		}
-		br, rest, ok := strings.Cut(line, "\t")
-		if !ok {
-			continue
-		}
-		role, state, _ := strings.Cut(rest, "\t")
+		br, role, state, dir := f[0], f[1], f[2], f[3]
 		if !roleRe.MatchString(role) {
 			continue
 		}
@@ -283,10 +280,12 @@ func liveCount(m map[string]any) (int64, error) {
 	return int64(n), nil
 }
 
-// roleRows is `_rr_role_panes`: this dir's, this crew's live role panes — a
-// branch, a role that is not `lead`, no `@crew_exited` — as sorted
-// `branch\trole\tstate` lines. The renderer sorts by role again, so the byte-wise
-// order only settles the signature the daemon compares.
+// roleRows is `_rr_role_panes`: this crew's live role panes — a branch, a role
+// that is not `lead`, no `@crew_exited` — as sorted `branch\trole\tstate\tcrew
+// dir` lines. An anchored dir keeps only panes of that repo; with no anchor a
+// crew with home repos in several places matches by id alone. The renderer sorts
+// by role again, so the byte-wise order only settles the signature the daemon
+// compares.
 func roleRows(panes, dir, crew string) []string {
 	var rows []string
 	for line := range strings.SplitSeq(strings.TrimRight(panes, "\n"), "\n") {
@@ -294,10 +293,10 @@ func roleRows(panes, dir, crew string) []string {
 		if len(f) < 6 {
 			continue
 		}
-		if f[0] != dir || f[1] != crew || f[2] == "" || f[3] == "" || f[3] == "lead" || f[5] != "" {
+		if (dir != "" && f[0] != dir) || f[0] == "" || f[1] != crew || f[2] == "" || f[3] == "" || f[3] == "lead" || f[5] != "" {
 			continue
 		}
-		rows = append(rows, f[2]+"\t"+f[3]+"\t"+f[4])
+		rows = append(rows, f[2]+"\t"+f[3]+"\t"+f[4]+"\t"+f[0])
 	}
 	slices.Sort(rows)
 	return rows
