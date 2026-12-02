@@ -1326,7 +1326,7 @@ _read_repo_resolve() {
     sha="$("${argv[@]}" rev-parse --verify -q "refs/remotes/origin/main^{commit}" 2>/dev/null)" || sha=""
   fi
   if ! [[ $sha =~ ^[0-9a-f]{40,64}$ ]]; then
-    echo "dispatch: --read-repo $arg: $real has no origin/HEAD or origin/main to copy (dispatch fetches nothing)" >&2
+    echo "dispatch: --read-repo $arg: $real has no origin/HEAD or origin/main to copy (dispatch fetches nothing; objects missing locally are never fetched)" >&2
     return 1
   fi
   printf '%s\t%s\t%s\t%s\n' "$name" "$real" "$refname" "$sha"
@@ -1378,7 +1378,7 @@ _read_repo_export() {
       tar -x --no-same-owner --no-same-permissions -C "$tree"
     st=("${PIPESTATUS[@]}")
     if [ "${st[0]}" -ne 0 ] || [ "${st[1]}" -ne 0 ]; then
-      echo "dispatch: --read-repo $name: exporting $refname failed (git archive exit ${st[0]}, tar exit ${st[1]})" >&2
+      echo "dispatch: --read-repo $name: exporting $refname failed (git archive exit ${st[0]}, tar exit ${st[1]}) (objects missing locally are never fetched)" >&2
       exit 1
     fi
     while IFS= read -r -d '' link; do

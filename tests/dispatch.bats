@@ -20656,9 +20656,9 @@ _attach_nothing_scaffolded() {
 
 # --read-repo: a git archive export (no .git) of a sibling repo's origin/main,
 # copied into the worker's artifacts dir.
-_rr_repo() { # <dir> — origin/main, a tracked executable, an absolute and an escaping symlink
+_rr_repo() { # <dir> [object-format] — origin/main, a tracked executable, an absolute and an escaping symlink
   local d=$1
-  git init -q -b main "$d"
+  git init -q -b main ${2:+--object-format=$2} "$d"
   git -C "$d" config user.email t@example.com
   git -C "$d" config user.name t
   mkdir -p "$d/bin"
@@ -20820,8 +20820,20 @@ _rr_promisor() { # <dir> — a partial-clone config whose lazy fetch runs core.s
   [ ! -e "$BATS_TEST_TMPDIR/sentinel" ]
   [ "$status" -eq 1 ]
   [[ "$stderr" == *"--read-repo lib: exporting origin/main failed"* ]]
+  [[ "$stderr" == *"(objects missing locally are never fetched)"* ]]
   [ ! -e "$TEST_REPO/.git/crew/artifacts/$RR_REFS/lib" ]
   [ -z "$(find "$TEST_REPO/.git/crew" -maxdepth 1 -name 'refs-tmp.*')" ]
+}
+
+@test "read-repo: a sha256 source exports with its tracked content" {
+  git init -q --object-format=sha256 "$BATS_TEST_TMPDIR/probe" 2>/dev/null || skip "installed git lacks sha256 object-format support"
+  stub_launch_bins
+  src="$BATS_TEST_TMPDIR/srcs/lib"
+  mkdir -p "$src"
+  _rr_repo "$src" sha256
+  _rr_dispatch "$src"
+  [ "$status" -eq 0 ]
+  [ "$(cat "$TEST_REPO/.git/crew/artifacts/$RR_REFS/lib/hello.txt")" = hello ]
 }
 
 @test "read-repo: a plain directory is refused before anything is scaffolded" {

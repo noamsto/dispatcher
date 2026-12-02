@@ -149,6 +149,7 @@ RR8	adapters/core/launcher-common.sh	mv -T -- "$stage/source"	1	mv -- "$stage/so
 RR9	adapters/core/dispatch-migrate.sh	if ! _artifacts_dir_bad "$branch" >/dev/null && [ -d "$refs_dir" ]	1	if false && [ -d "$refs_dir" ]	tests/dispatch-migrate.bats	^dispatch migrate refuses a worker with --read-repo reference copies, naming the flag	"$status" -eq 2
 RR12	adapters/core/launcher-common.sh	_wt_common_argv "$stage/git" argv	1	_wt_common_argv "$src/.git" argv	tests/dispatch.bats	^read-repo: a filter selected by the source's info/attributes and config does not run	sentinel
 RR13	adapters/core/launcher-common.sh	argv=(env GIT_NO_LAZY_FETCH=1 "${argv[@]}")	1	argv=(env "${argv[@]}")	tests/dispatch.bats	^read-repo: a promisor source missing its origin/main commit is refused without a lazy fetch	sentinel
+RR16	adapters/core/launcher-common.sh	[ "${#sha}" -eq 64 ] && fmt=sha256	1	[ "${#sha}" -eq 64 ] && fmt=sha1	tests/dispatch.bats	^read-repo: a sha256 source exports with its tracked content	"$status" -eq 0
 @grouped	RR14
 RR14	adapters/core/launcher-common.sh	if [ -L "$refs" ] || { [ -e "$refs" ] && [ ! -d "$refs" ]; }; then	1	if false; then	tests/dispatch.bats	^read-repo: a symlinked refs dir is refused and its target stays empty	"$status" -eq 1
 RR14	adapters/core/launcher-common.sh	if [ "$(pwd -P)" != 	1	if false && [ "$(pwd -P)" != 	tests/dispatch.bats	^read-repo: a symlinked refs dir is refused and its target stays empty	"$status" -eq 1

@@ -760,7 +760,8 @@ linked worktree's path is refused: pass its main checkout). The copy is a
 `artifacts/<branch>/refs/<name>`, listed under `## Reference repos` in
 `WORKER_TASK.md`, kept by a same-branch re-dispatch, deleted by reap, and
 refused with `--host`. `dispatch` fetches nothing: run `git -C <repo> fetch`
-first when the copy must be current. Use `--add-dir` for a narrow writable dir,
+first when the copy must be current. A partial (promisor) clone's missing
+objects are never fetched: use a full clone. Use `--add-dir` for a narrow writable dir,
 or a read-only path `--read-repo` cannot copy (not a git repo root, or content
 not on its origin).
 
