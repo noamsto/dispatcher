@@ -708,4 +708,49 @@ func TestForgetRefs(t *testing.T) {
 			t.Error("refs symlink removed")
 		}
 	})
+
+	t.Run("refs symlinked to a sibling's refs deletes nothing", func(t *testing.T) {
+		f := newFx(t)
+		arts := f.paths.Dir + "/artifacts"
+		write(arts + "/feat/other/refs/y/f")
+		write(arts + "/feat/other/refs/y.source")
+		a := arts + "/" + rb
+		if err := os.MkdirAll(a, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink("../other/refs", a+"/refs"); err != nil {
+			t.Fatal(err)
+		}
+		f.run().forget(rb, "")
+		for _, p := range []string{arts + "/feat/other/refs/y/f", arts + "/feat/other/refs/y.source", arts + "/feat/other/refs"} {
+			if !exists(p) {
+				t.Errorf("%s removed through the symlink", p)
+			}
+		}
+	})
+
+	t.Run("refs swapped for a symlink mid-call deletes nothing", func(t *testing.T) {
+		f := newFx(t)
+		arts := f.paths.Dir + "/artifacts"
+		write(arts + "/feat/other/refs/y/f")
+		write(arts + "/feat/other/refs/y.source")
+		a := arts + "/" + rb
+		write(a + "/refs/x/file")
+		write(a + "/refs/x.source")
+		forgetRefsBeforeOpen = func() {
+			if err := os.Rename(a+"/refs", a+"/refs.moved"); err != nil {
+				t.Error(err)
+			}
+			if err := os.Symlink("../other/refs", a+"/refs"); err != nil {
+				t.Error(err)
+			}
+		}
+		t.Cleanup(func() { forgetRefsBeforeOpen = nil })
+		f.run().forget(rb, "")
+		for _, p := range []string{arts + "/feat/other/refs/y/f", arts + "/feat/other/refs/y.source", arts + "/feat/other/refs", a + "/refs.moved/x/file"} {
+			if !exists(p) {
+				t.Errorf("%s removed after the swap", p)
+			}
+		}
+	})
 }

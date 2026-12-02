@@ -92,19 +92,32 @@ var refNameRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
 
 // forgetRefs removes only export-shaped entries of artifacts/<branch>/refs: a
 // former branch literally named <branch>/refs keeps its whole artifacts dir
-// there. Removal goes through an os.Root so a parent swapped for a symlink
-// after chainBad cannot redirect it outside artifacts.
+// there. os.Root only confines resolution to artifacts and still follows
+// symlinks inside it, so the refs dir is pinned once (inode compared with the
+// Lstat) and every read and removal goes through that handle.
 func forgetRefs(artifacts, branch string) {
 	rel := branch + "/refs"
-	if fi, err := os.Lstat(artifacts + "/" + rel); err != nil || !fi.IsDir() {
+	pinned, err := os.Lstat(artifacts + "/" + rel)
+	if err != nil || !pinned.IsDir() {
 		return
+	}
+	if forgetRefsBeforeOpen != nil {
+		forgetRefsBeforeOpen()
 	}
 	root, err := os.OpenRoot(artifacts)
 	if err != nil {
 		return
 	}
 	defer func() { _ = root.Close() }()
-	ents, err := fs.ReadDir(root.FS(), rel)
+	sub, err := root.OpenRoot(rel)
+	if err != nil {
+		return
+	}
+	defer func() { _ = sub.Close() }()
+	if fi, err := sub.Stat("."); err != nil || !os.SameFile(fi, pinned) {
+		return
+	}
+	ents, err := fs.ReadDir(sub.FS(), ".")
 	if err != nil {
 		return
 	}
@@ -113,13 +126,19 @@ func forgetRefs(artifacts, branch string) {
 		if !ok || !e.Type().IsRegular() || !refNameRe.MatchString(name) || strings.HasSuffix(name, ".source") {
 			continue
 		}
-		if fi, err := root.Lstat(rel + "/" + name); err == nil && fi.IsDir() {
-			_ = root.RemoveAll(rel + "/" + name)
+		if fi, err := sub.Lstat(name); err == nil && fi.IsDir() {
+			_ = sub.RemoveAll(name)
 		}
-		_ = root.Remove(rel + "/" + e.Name())
+		_ = sub.Remove(e.Name())
 	}
-	_ = root.Remove(rel)
+	if fi, err := root.Lstat(rel); err == nil && os.SameFile(fi, pinned) {
+		_ = root.Remove(rel)
+	}
 }
+
+// forgetRefsBeforeOpen is a test hook run between forgetRefs's Lstat and its
+// OpenRoot; nil in production.
+var forgetRefsBeforeOpen func()
 
 // sanitize is `tr -c 'A-Za-z0-9._-' '_'`, bytewise.
 func sanitize(s string) string {
