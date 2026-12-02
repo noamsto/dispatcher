@@ -475,23 +475,24 @@ func (v *overviewView) step(d int, crossing bool) {
 // another panel.
 func (v *overviewView) page(d int) {
 	pl := v.layout().panels[v.st.focus]
-	v.scroll(d * max(1, len(pl.items)-1))
+	v.scroll(d*max(1, len(pl.items)-1), false)
 }
 
 // edge jumps the focused panel to its first (d < 0) or last entry.
 func (v *overviewView) edge(d int) {
 	pl := v.layout().panels[v.st.focus]
-	v.scroll(d * (pl.above + pl.below + len(pl.items)))
+	v.scroll(d*(pl.above+pl.below+len(pl.items)), true)
 }
 
 // scroll moves the focused panel by d entries, never crossing panels: the
-// strip and Recent Events move their cursor, a body panel its window.
-func (v *overviewView) scroll(d int) {
+// strip and Recent Events move their cursor, a body panel its window. An edge
+// jump selects the panel's first or last worker rather than the nearest one.
+func (v *overviewView) scroll(d int, edge bool) {
 	switch v.st.focus {
 	case panelAttention, panelEvents:
 		v.step(d, false)
 	default:
-		v.scrollPanel(v.st.focus, d)
+		v.scrollPanel(v.st.focus, d, edge)
 	}
 }
 
@@ -499,20 +500,20 @@ func (v *overviewView) scroll(d int) {
 // The selection follows into the window when it left it; a window that holds
 // no selectable worker leaves the selection alone and stops the layout pulling
 // it back.
-func (v *overviewView) scrollPanel(p ovPanel, d int) {
+func (v *overviewView) scrollPanel(p ovPanel, d int, edge bool) {
 	r := v.layout()
 	pl := r.panels[p]
 	es := panelEntries(p, v.model, newOvIndex(v.model, v.st), r.cardLines)
 	start := clamp(pl.off+d, 0, maxStart(es, pl.inner.h))
 	v.st.off[p] = start
 	win := es[start:windowEnd(es, pl.inner.h, start)]
-	if r.sel.worker >= 0 && slices.ContainsFunc(win, func(e entry) bool { return e.worker == r.sel.worker }) {
+	if !edge && r.sel.worker >= 0 && slices.ContainsFunc(win, func(e entry) bool { return e.worker == r.sel.worker }) {
 		v.st.free = false
 		return
 	}
 	pick := func(e entry) bool { return e.worker >= 0 }
 	i := slices.IndexFunc(win, pick)
-	if d < 0 {
+	if d < 0 != edge {
 		i = -1
 		for j := len(win) - 1; j >= 0 && i < 0; j-- {
 			if pick(win[j]) {
@@ -538,7 +539,7 @@ func (v *overviewView) wheel(x, y, d int) {
 		if p != v.st.focus {
 			v.setFocus(p)
 		}
-		v.scroll(d)
+		v.scroll(d, false)
 		return
 	}
 }

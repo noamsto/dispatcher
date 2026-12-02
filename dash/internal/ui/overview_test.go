@@ -1781,6 +1781,36 @@ func TestOverviewJScrollsKeepsSelection(t *testing.T) {
 	if !scrolled {
 		t.Error("window never scrolled")
 	}
+	for _, p := range []ovPanel{panelChecklists, panelAgents} {
+		v.setFocus(p)
+		ws := panelWorkers(p, v.model, newOvIndex(v.model, v.st))
+		v, _ = ovKeys(v, "G")
+		if got := v.layout().sel.worker; got != ws[len(ws)-1] {
+			t.Errorf("panel %d G: worker %d, want last %d", p, got, ws[len(ws)-1])
+		}
+		v, _ = ovKeys(v, "g")
+		if got := v.layout().sel.worker; got != ws[0] {
+			t.Errorf("panel %d g: worker %d, want first %d", p, got, ws[0])
+		}
+		for k, want := range map[string]int{"G": ws[len(ws)-1], "g": ws[0]} {
+			v, _ = ovKeys(v, k)
+			pl := v.layout().panels[p]
+			mid := -1
+			for _, w := range ws {
+				if w != want && ovShows(pl, w) {
+					mid = w
+				}
+			}
+			if mid < 0 {
+				t.Fatalf("panel %d: no other worker in the %s window", p, k)
+			}
+			v.setWorker(mid)
+			v, _ = ovKeys(v, k)
+			if got := v.layout().sel.worker; got != want {
+				t.Errorf("panel %d %s from window worker %d: worker %d, want %d", p, k, mid, got, want)
+			}
+		}
+	}
 }
 
 func TestOverviewMonitorsPagingReachesBudgets(t *testing.T) {
@@ -1796,9 +1826,13 @@ func TestOverviewMonitorsPagingReachesBudgets(t *testing.T) {
 			t.Errorf("%s: off=%d shown=%d above=%d below=%d of %d entries (last %d)", label, pl.off, len(pl.items), pl.above, pl.below, len(es), last)
 		}
 	}
+	first := panelWorkers(panelMonitors, v.model, newOvIndex(v.model, v.st))[0]
 	for _, k := range []string{"G", "end"} {
 		v, _ = ovKeys(v, "g")
 		check("g", true)
+		if got := v.layout().sel.worker; got != first {
+			t.Errorf("g: worker %d, want first %d", got, first)
+		}
 		v, _ = ovKeys(v, k)
 		check(k, false)
 	}
