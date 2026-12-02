@@ -197,7 +197,7 @@ func (a *advisorSweep) replaceStore(t *testing.T, row map[string]any) {
 	}
 }
 
-// TestSweepFinalRunKeepsGapAndFollowsCostProxy: a skipped run still carries its
+// TestSweepFinalRunKeepsGapAndTokens: a skipped run still carries its
 // measured gap and tokens, and its cost_proxy is the fresh fold's price scaled
 // by that gap (not a stale stored price).
 func TestSweepFinalRunKeepsGapAndTokens(t *testing.T) {
@@ -215,6 +215,9 @@ func TestSweepFinalRunKeepsGapAndTokens(t *testing.T) {
 	if advNum(t, want, "dead_gap_ms") == 0 {
 		t.Fatal("setup: no gap measured")
 	}
+	stale := a.row("b")
+	stale["cost_proxy"] = 1.0
+	a.replaceStore(t, stale)
 	a.sweep()
 	got := a.row("b")
 	for _, k := range []string{"wall_clock_ms", "dead_gap_ms", "cost_proxy", "token_src"} {

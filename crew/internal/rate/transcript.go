@@ -421,7 +421,8 @@ func tokensFinal(rec, stored map[string]any) bool {
 // carryMeasured copies a final run's stored measurement into the fresh record
 // and re-derives the gap-dependent fields from the fresh fold, so a changed
 // burn table still reprices cost_proxy (merge.jq's vanished-transcript restore
-// would otherwise carry the stored, stale price).
+// would otherwise carry the stored, stale price). An advised run's stored
+// advisor share is not repriced: it is restored as measured.
 func carryMeasured(rec, stored map[string]any) {
 	for k, v := range stored {
 		if strings.HasPrefix(k, "token_") {
