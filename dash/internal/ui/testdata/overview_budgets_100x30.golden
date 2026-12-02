@@ -1,10 +1,10 @@
-╭ ▸ ATTENTION ──────────────────────────────────────────────────────────────────── 12 need action ─╮
+╭ ▸ ATTENTION ─────────────────────────────────────────────────────────────── 12 need action · ↓8 ─╮
 │▌1 ✗ feat/h exit 1 after test failure                                               20m → peek    │
 │ 2 ✗ feat/g dead: quiet: no output 20m                                              15m → peek    │
 │ 3 ✗ otter  reviewer: role reviewer engine exited (pane %9)                          6m → peek    │
 │ 4 ✗ c2     crew stream lane is dead                                                now → inspect │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────╯
-╭ CHECKLISTS ─────────── 0 of 13 done ─╮╭ AGENTS ──────── 17 agents ─╮╭ MONITORS ───── 11 watched ─╮
+╭ CHECKLISTS ────── 0 of 13 done · ↓2 ─╮╭ AGENTS ─── 17 agents · ↓2 ─╮╭ MONITORS ───── 11 watched ─╮
 │ ● otter standard                 AC —││ ● otter sonnet standard    ││ WATCHDOG ──────────────────│
 │   ●─●─◉─○─○─○ execute                ││   roles ● pla ✗ rev   sub ●││ otter      ▁▁▁█▄ ok now    │
 │ ● heron standard               AC 5/5││ ● heron sonnet standard    ││ heron      ▁▁▁▁▁ ok 10m    │

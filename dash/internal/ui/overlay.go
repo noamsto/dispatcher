@@ -100,6 +100,9 @@ type helpKey struct{ keys, text string }
 var overviewHelp = []helpKey{
 	{"tab / shift+tab", "cycle focus: attention, checklists, agents, monitors, events (narrow: agents before checklists)"},
 	{"h j k l / arrows", "move toward the panel drawn in that direction; j k step rows and cross at an edge (narrow stacks panels: h l stay put)"},
+	{"pgup / pgdn", "page the focused panel without crossing to another"},
+	{"g / G / home / end", "jump the focused panel to its first or last row"},
+	{"wheel", "scroll the panel under the pointer"},
 	{"1-9", "act on the attention row with that number"},
 	{"enter", "attention: select its worker, or inspect a crew item; else the detail overlay, esc closes"},
 	{"p", "peek (crew where; switches to the pane inside tmux)"},

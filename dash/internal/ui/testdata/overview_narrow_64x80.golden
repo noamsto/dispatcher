@@ -1,4 +1,4 @@
-╭ ▸ ATTENTION ──────────────────────────────── 12 need action ─╮
+╭ ▸ ATTENTION ─────────────────────────── 12 need action · ↓3 ─╮
 │▌1 ✗ feat/h exit 1 after test failure           20m → peek    │
 │ 2 ✗ feat/g dead: quiet: no output 20m          15m → peek    │
 │ 3 ✗ otter  reviewer: role reviewer engine ex…   6m → peek    │
@@ -9,7 +9,7 @@
 │ 8 ! feat/d prompt: permission dialog            3m → peek    │
 │ 9 ! feat/f runaway: 900 tool calls in 10m       2m → peek    │
 ╰──────────────────────────────────────────────────────────────╯
-╭ AGENTS ────────────────────────────────────────── 17 agents ─╮
+╭ AGENTS ───────────────────────────────────── 17 agents · ↓3 ─╮
 │ ● otter sonnet                                               │
 │   roles ● pla ✗ rev   sub ●1                                 │
 │ ● heron sonnet                                               │
@@ -32,7 +32,7 @@
 │   roles —                                                    │
 │                                                              │
 ╰──────────────────────────────────────────────────────────────╯
-╭ CHECKLISTS ─────────────────────────────────── 0 of 13 done ─╮
+╭ CHECKLISTS ────────────────────────────── 0 of 13 done · ↓3 ─╮
 │ ● otter standard                                         AC —│
 │   ●─●─◉─○─○─○ execute                                        │
 │ ● heron standard                                       AC 5/5│
@@ -74,7 +74,7 @@
 │ claude subscription 5h ██░░░░░░░░░░░░░░░░░░  10%             │
 │ claude subscription 7d ████████████░░░░░░░░  62% ↑           │
 ╰──────────────────────────────────────────────────────────────╯
-╭ RECENT EVENTS ─────────────────────────────────── 19 events ─╮
+╭ RECENT EVENTS ───────────────────────────── 19 events · ↓17 ─╮
 │   1m c1 otter              working execute                   │
 │   4m c2 feat/j             working execute                   │
 ╰──────────────────────────────────────────────────────────────╯

@@ -476,7 +476,8 @@ func fleetLayout(w, h int, fv vm.FleetView, st fleetState) fleetRects {
 		if p == fpCrews && hasLegend(inner) {
 			placeIn.h--
 		}
-		r.panels[p] = panelLayout{shown: true, rect: outer, inner: inner, items: place(es, placeIn, selIdx)}
+		items, _, _, _ := place(es, placeIn, selIdx, 0, false)
+		r.panels[p] = panelLayout{shown: true, rect: outer, inner: inner, items: items}
 	}
 	return r
 }

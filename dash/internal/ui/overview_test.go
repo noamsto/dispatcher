@@ -1681,3 +1681,231 @@ func TestOverviewHjklAgentsWithSubagentNodes(t *testing.T) {
 		t.Errorf("k returned focus=%v worker=%d, want agents worker %d", v.st.focus, v.sel().worker, ws[len(ws)-1])
 	}
 }
+
+func ovBorder(v overviewView, w, h int, p ovPanel) string {
+	rc := v.layout().panels[p].rect
+	return ansi.Cut(strings.Split(stripped(v.View(w, h)), "\n")[rc.y], rc.x, rc.x+rc.w)
+}
+
+func ovWheel(v overviewView, x, y int, b tea.MouseButton) overviewView {
+	nv, _ := v.Update(tea.MouseMsg{X: x, Y: y, Action: tea.MouseActionPress, Button: b})
+	return nv.(overviewView)
+}
+
+func ovShows(pl panelLayout, worker int) bool {
+	return slices.ContainsFunc(pl.items, func(it placed) bool { return it.worker == worker })
+}
+
+// ovBudgetMonitors fills Monitors with watchdog, PR and budget rows, the first
+// worker owning a row in both Watchdogs and PRChecks.
+func ovBudgetMonitors(v overviewView) overviewView {
+	w := v.model.Workers[0]
+	m := &v.model.Monitors
+	m.Watchdogs = slices.Clone(m.Watchdogs)
+	m.PRChecks = slices.Clone(m.PRChecks)
+	m.Watchdogs[0].Crew, m.Watchdogs[0].Branch = w.Crew, w.Branch
+	m.PRChecks[0].Crew, m.PRChecks[0].Branch = w.Crew, w.Branch
+	m.Budgets = nil
+	for i := range 40 {
+		m.Budgets = append(m.Budgets, vm.BudgetRow{Engine: "claude", Label: "win" + strconv.Itoa(i), UsedPct: 10})
+	}
+	return v
+}
+
+func TestOverviewScrollIndicators(t *testing.T) {
+	v, _ := ovFixture(t, 100, 30, false, nil)
+	r := v.layout()
+	ix := newOvIndex(v.model, v.st)
+	for _, p := range []ovPanel{panelChecklists, panelAgents} {
+		pl := r.panels[p]
+		es := panelEntries(p, v.model, ix, r.cardLines)
+		if pl.above != 0 || pl.below != len(es)-len(pl.items) || pl.below == 0 {
+			t.Fatalf("panel %d: above=%d below=%d with %d of %d entries", p, pl.above, pl.below, len(pl.items), len(es))
+		}
+		want := "↓" + strconv.Itoa(pl.below)
+		if b := ovBorder(v, 100, 30, p); !strings.Contains(b, want) {
+			t.Errorf("panel %d border %q lacks %q", p, b, want)
+		}
+	}
+
+	mv := ovBudgetMonitors(v)
+	if b := ovBorder(mv, 100, 30, panelMonitors); !strings.Contains(b, "↓") {
+		t.Errorf("clipped monitors border %q has no down count", b)
+	}
+	mv.st.focus = panelMonitors
+	mv, _ = ovKeys(mv, "G")
+	if b := ovBorder(mv, 100, 30, panelMonitors); !strings.Contains(b, "↑") || strings.Contains(b, "↓") {
+		t.Errorf("monitors at the end: border %q, want an up count only", b)
+	}
+}
+
+func TestOverviewIndicatorFallbackOrder(t *testing.T) {
+	asciiProfile(t)
+	sp := panelSpec{title: "AGENTS", count: "17 agents", color: colPurple, indicator: "↑12 ↓34"}
+	top := func(w int) string { return stripped(renderPanel(w, 3, sp, pillSquare, nil)[0]) }
+	if s := top(40); !strings.Contains(s, "17 agents · ↑12 ↓34") {
+		t.Errorf("wide: %q", s)
+	}
+	if s := top(26); strings.Contains(s, "17 agents") || !strings.Contains(s, "↑12 ↓34") {
+		t.Errorf("indicator alone: %q", s)
+	}
+	if s := top(20); !strings.Contains(s, "↑12↓34") || strings.Contains(s, "↑12 ↓34") {
+		t.Errorf("compact: %q", s)
+	}
+	if s := top(10); strings.Contains(s, "↑") {
+		t.Errorf("none: %q", s)
+	}
+}
+
+func TestOverviewJScrollsKeepsSelection(t *testing.T) {
+	v, _ := ovFixture(t, 100, 30, false, nil)
+	v.setFocus(panelChecklists)
+	n := len(panelWorkers(panelChecklists, v.model, newOvIndex(v.model, v.st)))
+	scrolled := false
+	for i := range n + 2 {
+		v, _ = ovKeys(v, "j")
+		v.View(100, 30)
+		r := v.layout()
+		if v.st.focus != panelChecklists {
+			break
+		}
+		pl := r.panels[panelChecklists]
+		if !ovShows(pl, r.sel.worker) {
+			t.Fatalf("after %d j: selected worker %d not drawn", i+1, r.sel.worker)
+		}
+		if v.st.off[panelChecklists] != pl.off {
+			t.Fatalf("after %d j: stored off %d, drawn %d", i+1, v.st.off[panelChecklists], pl.off)
+		}
+		scrolled = scrolled || pl.off > 0
+	}
+	if !scrolled {
+		t.Error("window never scrolled")
+	}
+}
+
+func TestOverviewMonitorsPagingReachesBudgets(t *testing.T) {
+	v, _ := ovFixture(t, 100, 30, false, nil)
+	v = ovBudgetMonitors(v)
+	v.setFocus(panelMonitors)
+	es := panelEntries(panelMonitors, v.model, newOvIndex(v.model, v.st), 3)
+	last := len(es) - 1
+	check := func(label string, wantTop bool) {
+		t.Helper()
+		pl := v.layout().panels[panelMonitors]
+		if wantTop && pl.off != 0 || !wantTop && (pl.below != 0 || pl.off+len(pl.items) != len(es)) {
+			t.Errorf("%s: off=%d shown=%d above=%d below=%d of %d entries (last %d)", label, pl.off, len(pl.items), pl.above, pl.below, len(es), last)
+		}
+	}
+	for _, k := range []string{"G", "end"} {
+		v, _ = ovKeys(v, "g")
+		check("g", true)
+		v, _ = ovKeys(v, k)
+		check(k, false)
+	}
+	v, _ = ovKeys(v, "g")
+	for range len(es) {
+		v, _ = ovKeys(v, "pgdown")
+	}
+	check("pgdown", false)
+	for range len(es) {
+		v, _ = ovKeys(v, "pgup")
+	}
+	check("pgup", true)
+	v, _ = ovKeys(v, "G")
+	v, _ = ovKeys(v, "home")
+	check("home", true)
+	if v.st.focus != panelMonitors {
+		t.Errorf("paging crossed panels: focus %v", v.st.focus)
+	}
+}
+
+func TestOverviewWheelScrollsPanelUnderPointer(t *testing.T) {
+	v, _ := ovFixture(t, 100, 30, false, nil)
+	pl := v.layout().panels[panelAgents]
+	x, y := pl.inner.x+1, pl.inner.y+1
+	v = ovWheel(v, x, y, tea.MouseButtonWheelDown)
+	if v.st.focus != panelAgents || v.st.off[panelAgents] != 1 {
+		t.Fatalf("wheel down: focus %v off %d, want agents and 1", v.st.focus, v.st.off[panelAgents])
+	}
+	v = ovWheel(v, x, y, tea.MouseButtonWheelUp)
+	v = ovWheel(v, x, y, tea.MouseButtonWheelUp)
+	if v.st.off[panelAgents] != 0 || v.layout().panels[panelAgents].off != 0 {
+		t.Errorf("wheel up past the top: off %d", v.st.off[panelAgents])
+	}
+	if ovWheel(v, x, y, tea.MouseButtonWheelDown).st.focus != panelAgents {
+		t.Error("wheel lost focus")
+	}
+}
+
+func TestOverviewResizeKeepsSelectionAndJClearsFree(t *testing.T) {
+	v, _ := ovFixture(t, 100, 30, false, nil)
+	v.setFocus(panelChecklists)
+	for range 8 {
+		v, _ = ovKeys(v, "j")
+	}
+	for _, h := range []int{30, 20, 14} {
+		v.View(100, h)
+		r := v.layout()
+		if pl := r.panels[panelChecklists]; !pl.shown || !ovShows(pl, r.sel.worker) {
+			t.Errorf("height %d: selected worker %d not drawn", h, r.sel.worker)
+		}
+	}
+	v.View(100, 30)
+	v = ovBudgetMonitors(v)
+	v.setFocus(panelMonitors)
+	v.setWorker(panelWorkers(panelMonitors, v.model, newOvIndex(v.model, v.st))[0])
+	v, _ = ovKeys(v, "G")
+	if !v.st.free {
+		t.Fatal("G over budget-only rows did not set free")
+	}
+	v, _ = ovKeys(v, "j")
+	if v.st.free {
+		t.Error("j did not clear free")
+	}
+}
+
+func TestOverviewPagingStripAndEvents(t *testing.T) {
+	v, _ := ovFixture(t, 150, 60, false, nil)
+	for len(v.model.Events) < 60 {
+		v.model.Events = append(v.model.Events, vm.EventRow{TS: v.model.GeneratedAt, Text: "extra"})
+	}
+	n := len(v.model.Events)
+	rows := len(v.layout().panels[panelEvents].items)
+	v = ovEventsAt(v, 0)
+	v, _ = ovKeys(v, "pgdown")
+	if r := v.layout(); r.evCursor != rows-1 {
+		t.Errorf("pgdown: cursor %d, want %d", r.evCursor, rows-1)
+	}
+	v, _ = ovKeys(v, "G")
+	if r := v.layout(); r.evCursor != n-1 || r.evOff != n-rows {
+		t.Errorf("G: cursor %d off %d, want %d and %d", r.evCursor, r.evOff, n-1, n-rows)
+	}
+	v, _ = ovKeys(v, "pgdown")
+	if v.st.focus != panelEvents {
+		t.Errorf("pgdown at the end crossed to %v", v.st.focus)
+	}
+	v, _ = ovKeys(v, "pgup", "home")
+	if r := v.layout(); r.evCursor != 0 || r.evOff != 0 {
+		t.Errorf("home: cursor %d off %d", r.evCursor, r.evOff)
+	}
+
+	v.setFocus(panelAttention)
+	v, _ = ovKeys(v, "G")
+	nAttn := len(v.model.Attention)
+	if r := v.layout(); r.sel.cursor != nAttn-1 || v.st.focus != panelAttention {
+		t.Errorf("strip G: cursor %d focus %v", r.sel.cursor, v.st.focus)
+	}
+	v, _ = ovKeys(v, "pgup")
+	if c := v.layout().sel.cursor; c >= nAttn-1 {
+		t.Errorf("strip pgup: cursor %d", c)
+	}
+}
+
+func TestOverviewNoIndicatorWhenRowsFit(t *testing.T) {
+	v, _ := ovFixture(t, 200, 60, false, nil)
+	for _, p := range []ovPanel{panelChecklists, panelAgents, panelMonitors} {
+		if b := ovBorder(v, 200, 60, p); strings.ContainsAny(b, "↑↓") {
+			t.Errorf("panel %d border %q shows an indicator with every row visible", p, b)
+		}
+	}
+}

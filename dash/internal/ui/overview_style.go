@@ -197,6 +197,7 @@ func (s *spans) String() string {
 type panelSpec struct {
 	title, count string
 	color        lipgloss.Color
+	indicator    string // the clipped-entry counts, e.g. "↑2 ↓3"; outranks count when room is short
 	focused      bool
 }
 
@@ -237,9 +238,19 @@ func renderPanel(w, h int, sp panelSpec, mode pillMode, body []string) []string 
 	}
 	count := ""
 	countW := 0
-	if sp.count != "" && iw-headW-tail-(ansi.StringWidth(sp.count)+2) >= 1 {
-		count = fg(colDim).Render(" " + sp.count + " ")
-		countW = ansi.StringWidth(sp.count) + 2
+	cands := []string{sp.count}
+	if sp.indicator != "" {
+		cands = []string{sp.count + " · " + sp.indicator, sp.indicator, strings.ReplaceAll(sp.indicator, " ", "")}
+		if sp.count == "" {
+			cands = cands[1:]
+		}
+	}
+	for _, c := range cands {
+		if cw := ansi.StringWidth(c) + 2; c != "" && iw-headW-tail-cw >= 1 {
+			count = fg(colDim).Render(" " + c + " ")
+			countW = cw
+			break
+		}
 	}
 	fill := iw - headW - countW - tail
 	top := bs.Render(b.TopLeft) + head + bs.Render(strings.Repeat(b.Top, max0(fill))) + count +

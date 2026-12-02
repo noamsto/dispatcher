@@ -92,8 +92,16 @@ func (v overviewView) Update(msg tea.Msg) (view, tea.Cmd) {
 	case tea.WindowSizeMsg:
 		*v.size = ovSize{msg.Width, msg.Height}
 	case tea.MouseMsg:
-		if v.mode == ovNormal && msg.Action == tea.MouseActionPress && msg.Button == tea.MouseButtonLeft {
+		if v.mode != ovNormal || msg.Action != tea.MouseActionPress {
+			break
+		}
+		switch msg.Button {
+		case tea.MouseButtonLeft:
 			v.click(msg.X, msg.Y)
+		case tea.MouseButtonWheelUp:
+			v.wheel(msg.X, msg.Y, -1)
+		case tea.MouseButtonWheelDown:
+			v.wheel(msg.X, msg.Y, 1)
 		}
 	case tea.KeyMsg:
 		cmd := v.handleKey(msg)
@@ -151,6 +159,8 @@ func (v overviewView) Keys() []key.Binding {
 	}
 	return []key.Binding{
 		key.NewBinding(key.WithKeys("h", "j", "k", "l", "left", "down", "up", "right"), key.WithHelp("hjkl", "move")),
+		key.NewBinding(key.WithKeys("pgup", "pgdown"), key.WithHelp("pgup/pgdn", "page")),
+		key.NewBinding(key.WithKeys("g", "G", "home", "end"), key.WithHelp("g/G", "top/bottom")),
 		key.NewBinding(key.WithKeys("tab"), key.WithHelp("tab", "focus")),
 		key.NewBinding(key.WithKeys("1"), key.WithHelp("1-9", "attention")),
 		key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", "detail")),
@@ -215,6 +225,7 @@ func (v *overviewView) setFocus(p ovPanel) {
 		v.setWorker(s.worker)
 	}
 	v.st.focus = p
+	v.st.free = false
 	if fullWidth(p) {
 		v.st.ret, v.st.retWorker = 0, workerKey{}
 	}
@@ -240,11 +251,13 @@ func (v *overviewView) setCursor(i int) {
 func (v *overviewView) setWorker(i int) {
 	w := v.model.Workers[i]
 	v.st.worker = workerKey{w.Crew, w.Branch}
+	v.st.free = false
 }
 
 func (v *overviewView) handleKey(msg tea.KeyMsg) tea.Cmd {
 	switch v.mode {
 	case ovFilter:
+		v.st.free = false
 		return v.filterKey(msg, &v.st.filter)
 	case ovReply:
 		return v.replyKey(msg)
@@ -280,8 +293,16 @@ func (v *overviewView) handleKey(msg tea.KeyMsg) tea.Cmd {
 		v.move(-1)
 	case "enter":
 		return v.enterKey()
+	case "pgup":
+		v.page(-1)
+	case "pgdown":
+		v.page(1)
+	case "g", "home":
+		v.edge(-1)
+	case "G", "end":
+		v.edge(1)
 	case "esc":
-		v.st.filter = ""
+		v.st.filter, v.st.free = "", false
 	case "/":
 		return v.openFilter(v.st.filter)
 	case "?":
@@ -393,20 +414,27 @@ func (v *overviewView) cross(r overviewRects, d int) {
 // move steps the strip cursor, the Recent Events cursor, or the selected
 // worker over the focused panel's rows, from what is drawn; at a panel's edge
 // it crosses to the panel in that direction.
-func (v *overviewView) move(d int) {
+func (v *overviewView) move(d int) { v.step(d, true) }
+
+// step is move for any |d|; without crossing it stops at a panel's edge.
+func (v *overviewView) step(d int, crossing bool) {
 	r := v.layout()
+	edge := func() {
+		if crossing {
+			v.cross(r, d)
+		}
+	}
 	switch v.st.focus {
 	case panelAttention:
 		c := clamp(r.sel.cursor+d, 0, len(v.model.Attention)-1)
 		if c == r.sel.cursor {
 			if d > 0 {
-				v.cross(r, d)
+				edge()
 			}
 			return
 		}
-		// The window scrolls one row with the cursor until it reaches an end;
-		// the layout clamps it and keeps the cursor inside, and that window is
-		// the one kept.
+		// The window scrolls with the cursor until it reaches an end; the layout
+		// clamps it and keeps the cursor inside, and that window is the one kept.
 		v.st.stripOff = r.stripOff + d
 		v.setCursor(c)
 		v.st.stripOff = v.layout().stripOff
@@ -415,7 +443,7 @@ func (v *overviewView) move(d int) {
 		c := clamp(r.evCursor+d, 0, len(v.model.Events)-1)
 		if r.evCursor < 0 || c == r.evCursor {
 			if d < 0 {
-				v.cross(r, d)
+				edge()
 			}
 			return
 		}
@@ -426,7 +454,7 @@ func (v *overviewView) move(d int) {
 	ws := panelWorkers(v.st.focus, v.model, newOvIndex(v.model, v.st))
 	pos := slices.Index(ws, r.sel.worker)
 	if len(ws) == 0 || d < 0 && pos == 0 || d > 0 && pos == len(ws)-1 {
-		v.cross(r, d)
+		edge()
 		return
 	}
 	switch {
@@ -435,9 +463,84 @@ func (v *overviewView) move(d int) {
 	case pos < 0:
 		pos = 0
 	default:
-		pos += d
+		pos = clamp(pos+d, 0, len(ws)-1)
 	}
+	f := v.st.focus
+	v.st.off[f] = r.panels[f].off
 	v.setWorker(ws[pos])
+	v.st.off[f] = v.layout().panels[f].off
+}
+
+// page moves the focused panel by a screenful of entries without crossing to
+// another panel.
+func (v *overviewView) page(d int) {
+	pl := v.layout().panels[v.st.focus]
+	v.scroll(d * max(1, len(pl.items)-1))
+}
+
+// edge jumps the focused panel to its first (d < 0) or last entry.
+func (v *overviewView) edge(d int) {
+	pl := v.layout().panels[v.st.focus]
+	v.scroll(d * (pl.above + pl.below + len(pl.items)))
+}
+
+// scroll moves the focused panel by d entries, never crossing panels: the
+// strip and Recent Events move their cursor, a body panel its window.
+func (v *overviewView) scroll(d int) {
+	switch v.st.focus {
+	case panelAttention, panelEvents:
+		v.step(d, false)
+	default:
+		v.scrollPanel(v.st.focus, d)
+	}
+}
+
+// scrollPanel slides body panel p's window d entries from where it is drawn.
+// The selection follows into the window when it left it; a window that holds
+// no selectable worker leaves the selection alone and stops the layout pulling
+// it back.
+func (v *overviewView) scrollPanel(p ovPanel, d int) {
+	r := v.layout()
+	pl := r.panels[p]
+	es := panelEntries(p, v.model, newOvIndex(v.model, v.st), r.cardLines)
+	start := clamp(pl.off+d, 0, maxStart(es, pl.inner.h))
+	v.st.off[p] = start
+	win := es[start:windowEnd(es, pl.inner.h, start)]
+	if r.sel.worker >= 0 && slices.ContainsFunc(win, func(e entry) bool { return e.worker == r.sel.worker }) {
+		v.st.free = false
+		return
+	}
+	pick := func(e entry) bool { return e.worker >= 0 }
+	i := slices.IndexFunc(win, pick)
+	if d < 0 {
+		i = -1
+		for j := len(win) - 1; j >= 0 && i < 0; j-- {
+			if pick(win[j]) {
+				i = j
+			}
+		}
+	}
+	if i < 0 {
+		v.st.free = true
+		return
+	}
+	v.setWorker(win[i].worker)
+}
+
+// wheel scrolls the panel under the pointer one entry, focusing it first.
+func (v *overviewView) wheel(x, y, d int) {
+	r := v.layout()
+	for p := panelAttention; p <= panelEvents; p++ {
+		pl := r.panels[p]
+		if !pl.shown || x < pl.rect.x || x >= pl.rect.x+pl.rect.w || y < pl.rect.y || y >= pl.rect.y+pl.rect.h {
+			continue
+		}
+		if p != v.st.focus {
+			v.setFocus(p)
+		}
+		v.scroll(d)
+		return
+	}
 }
 
 // enterKey on the strip hands focus to the checklists with the cursor's worker
