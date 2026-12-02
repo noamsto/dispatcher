@@ -186,6 +186,11 @@ func sweepEvents(paths bus.Paths, events []bus.Event, cwd string, stderr io.Writ
 		return code, 0
 	}
 
+	// Measurement runs after the store read: it skips runs whose totals the
+	// store already holds as final. Nothing between the fold and here reads a
+	// measured field.
+	measureRuns(records, raws, snapshot, s.o.Getenv)
+
 	// --- t2: the GitHub reconcile, unlocked ---------------------------------
 	// The lock is never held across the network: on a repo with many
 	// historical runs the reconcile is minutes long, and every other repo's
@@ -211,7 +216,6 @@ func (s *sweep) foldRecords(raws []any, repo string) (any, int) {
 		say(s.stderr, "crew: rate: %s: %v\n", s.paths.Log, err)
 		return nil, exitType
 	}
-	measureRuns(records, raws, s.o.Getenv)
 	return records, 0
 }
 

@@ -346,16 +346,116 @@ func findEngineSession(engine, claudeRoot string, piIndex map[string]string, sid
 	return "", false
 }
 
+// claudeSubagentTranscripts lists a claude session's subagent transcripts:
+// the *.jsonl files in <stem>/subagents, the directory claude writes beside the
+// lead transcript (os.ReadDir returns them name-sorted). A session with no such
+// directory has no subagents to read, which is not a failure. A directory that
+// exists but cannot be listed, or that holds a non-regular *.jsonl entry, is a
+// failure: the run's usage is then incomplete, and a symlink is never followed
+// out of the transcript tree.
+func claudeSubagentTranscripts(transcript string) ([]string, bool) {
+	dir := filepath.Join(strings.TrimSuffix(transcript, ".jsonl"), "subagents")
+	entries, err := os.ReadDir(dir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, true
+	}
+	if err != nil {
+		return nil, false
+	}
+	var paths []string
+	for _, e := range entries {
+		if filepath.Ext(e.Name()) != ".jsonl" {
+			continue
+		}
+		// DirEntry.Type is lstat-based: only a real transcript in the directory
+		// may be read, so a symlinked or directory-shaped entry fails the read
+		// closed rather than counting what it points at.
+		if !e.Type().IsRegular() {
+			return nil, false
+		}
+		paths = append(paths, filepath.Join(dir, e.Name()))
+	}
+	return paths, true
+}
+
+// tokensFinal reports that a run's stored totals cannot move, so its
+// transcripts need not be parsed again. All three must hold: the stored row
+// carries totals under the current definition (token_src names it, so rows
+// written before subagents were counted re-measure once); the run is terminal;
+// and the stored window equals the folded one, so a run that just finished or
+// whose window grew is measured again (its dead gap is taken only then).
+func tokensFinal(rec, stored map[string]any) bool {
+	if stored == nil {
+		return false
+	}
+	if _, ok := stored["token_input"]; !ok {
+		return false
+	}
+	if _, ok := stored["token_src"]; !ok {
+		return false
+	}
+	switch fieldText(stored, "terminal_state") {
+	case "done", "failed":
+	default:
+		switch fieldText(stored, "outcome") {
+		case "done", "failed", "merged":
+		default:
+			return false
+		}
+	}
+	// An unbounded window (no raw clock) can still gain turns, whatever the
+	// outcome label says.
+	if _, ok := asFloat(stored["wall_clock_raw_ms"]); !ok {
+		return false
+	}
+	for _, k := range []string{"wall_clock_raw_ms", "window_end_ms"} {
+		a, aok := asFloat(stored[k])
+		b, bok := asFloat(rec[k])
+		if aok != bok || a != b {
+			return false
+		}
+	}
+	return true
+}
+
+// carryMeasured copies a final run's stored measurement into the fresh record
+// and re-derives the gap-dependent fields from the fresh fold, so a changed
+// burn table still reprices cost_proxy (merge.jq's vanished-transcript restore
+// would otherwise carry the stored, stale price). An advised run's stored
+// advisor share is not repriced: it is restored as measured.
+func carryMeasured(rec, stored map[string]any) {
+	for k, v := range stored {
+		if strings.HasPrefix(k, "token_") {
+			rec[k] = v
+		}
+	}
+	raw, rawOK := asFloat(rec["wall_clock_raw_ms"])
+	dead, deadOK := asFloat(stored["dead_gap_ms"])
+	if rawOK && deadOK {
+		applyDeadGap(rec, raw, dead)
+	}
+}
+
 // measureRuns replaces each run's transcript-derived unknowns: token totals,
 // the dead-gap-adjusted wall clock, and the advisor usage. A run whose engine
 // has no reader, whose transcript is missing, or that has no session at all
 // keeps the fold's values — unknown never deflates a real run.
-func measureRuns(records any, raws []any, getenv func(string) string) {
+func measureRuns(records any, raws []any, stored []any, getenv func(string) string) {
 	claudeRoot := transcriptRoot(getenv)
 	piIndex := piSessionIndex(piSessionsRoot(getenv))
+	storedByRun := map[string]map[string]any{}
+	for _, row := range stored {
+		if m, ok := row.(map[string]any); ok {
+			storedByRun[fieldText(m, "run_id")] = m
+		}
+	}
 	recs, _ := records.([]any)
 	for _, r := range recs {
 		rec, _ := r.(map[string]any)
+		if prior := storedByRun[fieldText(rec, "run_id")]; tokensFinal(rec, prior) {
+			carryMeasured(rec, prior)
+			continue
+		}
 		sids := runSessions(rec, raws)
 		if len(sids) == 0 {
 			continue
@@ -380,9 +480,21 @@ func measureRuns(records any, raws []any, getenv func(string) string) {
 			to = int64(end)
 		}
 		var reads []sessionRead
+		// subReads is the run's subagent transcripts, read through the same
+		// window. They feed the token sums, the activity and the subagent model
+		// set only: a subagent's cost-state line is its own session's, so pooling
+		// it would move the advisor's USD off the lead's numbers.
+		var subReads []sessionRead
 		subagents := map[string]bool{}
 		subagentsUnknown := false
-		allRead := true
+		// subagentsRead marks that at least one subagent transcript was read, so
+		// the row can say which definition its totals hold.
+		subagentsRead := false
+		// allRead is the lead transcripts, which is what gates the advisor
+		// measurement; tokensRead is leads plus subagents, since one unreadable
+		// subagent file leaves the token totals incomplete. The two are separate
+		// so a subagent problem costs the tokens and nothing else.
+		allRead, tokensRead := true, true
 		for _, sid := range sids {
 			path, ok := findEngineSession(engine, claudeRoot, piIndex, sid)
 			if !ok {
@@ -396,9 +508,21 @@ func measureRuns(records any, raws []any, getenv func(string) string) {
 			}
 			reads = append(reads, sr)
 			if engine == "claude" {
-				sub, ok := subagentModels(path)
-				subagentsUnknown = subagentsUnknown || !ok
-				maps.Copy(subagents, sub)
+				subs, listed := claudeSubagentTranscripts(path)
+				if !listed {
+					subagentsUnknown, tokensRead = true, false
+					continue
+				}
+				for _, subPath := range subs {
+					subRead, ok := readClaudeSession(subPath, from, to)
+					if !ok {
+						subagentsUnknown, tokensRead = true, false
+						continue
+					}
+					subReads = append(subReads, subRead)
+					subagentsRead = true
+					maps.Copy(subagents, subRead.advisor.leadModels)
+				}
 			}
 		}
 		if !allRead || len(reads) != len(sids) {
@@ -418,14 +542,30 @@ func measureRuns(records any, raws []any, getenv func(string) string) {
 			hasUsage = hasUsage || sr.hasUsage
 			advisorSessions = append(advisorSessions, sr.advisor)
 		}
+		for _, sr := range subReads {
+			input += sr.inputTokens
+			output += sr.outputTokens
+			cacheRead += sr.cacheReadTokens
+			cacheWrite += sr.cacheWriteTokens
+			activity = append(activity, sr.activity...)
+			hasUsage = hasUsage || sr.hasUsage
+		}
 		// An empty or fully out-of-window transcript recognized no usage: its
 		// tokens stay absent, never a zero, and it must not subtract a dead gap
-		// either.
-		if hasUsage {
+		// either. An unreadable subagent transcript is unknown the same way: no
+		// partial sum, and no gap subtracted from an incomplete activity set.
+		if hasUsage && tokensRead {
 			rec["token_input"] = input
 			rec["token_output"] = output
 			rec["token_cache_read"] = cacheRead
 			rec["token_cache_write"] = cacheWrite
+			// The four totals mean lead+subagent only when the subagents were
+			// there to read; a later reader must be able to tell the two apart.
+			if subagentsRead {
+				rec["token_src"] = "lead+sub"
+			} else {
+				rec["token_src"] = "lead"
+			}
 			adjustRunWall(rec, raws, activity)
 		}
 
@@ -484,12 +624,18 @@ func adjustRunWall(rec map[string]any, raws []any, transcript []int64) {
 			dead += gap
 		}
 	}
-	adjusted := raw - float64(dead)
+	applyDeadGap(rec, raw, float64(dead))
+}
+
+// applyDeadGap stamps the dead gap and re-derives the wall clock and the
+// cost proxy from the freshly folded values.
+func applyDeadGap(rec map[string]any, raw, dead float64) {
+	adjusted := raw - dead
 	if adjusted < 0 {
 		adjusted = 0
 	}
 	rec["wall_clock_raw_ms"] = raw
-	rec["dead_gap_ms"] = float64(dead)
+	rec["dead_gap_ms"] = dead
 	rec["wall_clock_ms"] = adjusted
 	if raw <= 0 {
 		return
