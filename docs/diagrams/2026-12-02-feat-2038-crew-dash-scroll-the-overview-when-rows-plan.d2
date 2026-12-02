@@ -1,0 +1,10 @@
+direction: down
+keys: "overview.go handleKey\nj/k + PgUp/PgDn + g/G + wheel" {style.stroke: green}
+scroll: "scrollPanel / step\nst.off[panel], st.free" {style.stroke: green}
+place: "place(es, inner, sel, off, free)\nreturns start, above, below" {style.stroke: green}
+stack: "stackBody / layoutPanels\npanelLayout{off, above, below}"
+render: "renderPanel\nindicator ↑N ↓M with fallbacks" {style.stroke: green}
+keys -> scroll
+scroll -> place
+place -> stack
+stack -> render

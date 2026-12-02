@@ -3,6 +3,7 @@ package ui
 import (
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/charmbracelet/lipgloss"
@@ -45,8 +46,13 @@ type overviewState struct {
 	stripOff  int
 	evCursor  int // the Recent Events cursor's row, clamped to the rows there are
 	evOff     int // the first Recent Events row shown, kept so the window holds the cursor
-	filter    string
-	narrow    bool // stack the panels whatever the width
+	// off is the first entry shown per body panel. free is set when the operator
+	// scrolled the focused panel past the selection, so the layout stops pulling
+	// the selection back into view there.
+	off    [numOvPanels]int
+	free   bool
+	filter string
+	narrow bool // stack the panels whatever the width
 }
 
 // isNarrow is whether the Overview stacks its panels: forced, or too narrow
@@ -93,6 +99,9 @@ type panelLayout struct {
 	rect  rect
 	inner rect
 	items []placed
+	// off is the first entry shown; above and below count the entries clipped
+	// on either side.
+	off, above, below int
 }
 
 type overviewRects struct {
@@ -349,30 +358,67 @@ func totalLines(es []entry) int {
 	return n
 }
 
-// place windows es into inner so the selected worker's first entry stays
-// visible: the window starts at the earliest entry that still fits it.
-func place(es []entry, inner rect, selWorker int) []placed {
-	sel := 0
+// maxStart is the earliest start whose tail still fits h lines.
+func maxStart(es []entry, h int) int {
+	s, lines := len(es), 0
+	for s > 0 && lines+es[s-1].lines <= h {
+		s--
+		lines += es[s].lines
+	}
+	return min(s, max0(len(es)-1))
+}
+
+// windowEnd is one past the last entry of es[start:] that fits h lines.
+func windowEnd(es []entry, h, start int) int {
+	y, i := 0, start
+	for ; i < len(es) && y+es[i].lines <= h; i++ {
+		y += es[i].lines
+	}
+	return i
+}
+
+// holdWorker moves start just far enough that an entry of worker lies in the
+// window, if none does, towards the nearest such entry.
+func holdWorker(es []entry, h, start, worker int) int {
+	end := windowEnd(es, h, start)
+	before, after := -1, -1
 	for i, e := range es {
-		if selWorker >= 0 && e.worker == selWorker {
-			sel = i
-			break
+		switch {
+		case e.worker != worker:
+		case i >= start && i < end:
+			return start
+		case i < start:
+			before = i
+		case after < 0:
+			after = i
 		}
 	}
-	start := 0
-	for start < sel && totalLines(es[start:sel+1]) > inner.h {
+	if before >= 0 && (after < 0 || start-before <= after-end+1) {
+		return before
+	}
+	if after < 0 {
+		return start
+	}
+	for start < after && totalLines(es[start:after+1]) > h {
 		start++
 	}
-	var out []placed
+	return start
+}
+
+// place windows es into inner from off, moving the window only to keep the
+// selected worker's nearest entry in view unless free: the scroll position,
+// and how many entries are clipped above and below.
+func place(es []entry, inner rect, selWorker, off int, free bool) (out []placed, start, above, below int) {
+	start = clamp(off, 0, maxStart(es, inner.h))
+	if !free && selWorker >= 0 {
+		start = holdWorker(es, inner.h, start, selWorker)
+	}
 	y := inner.y
-	for _, e := range es[start:] {
-		if y+e.lines > inner.y+inner.h {
-			break
-		}
+	for _, e := range es[start:windowEnd(es, inner.h, start)] {
 		out = append(out, placed{entry: e, rect: rect{inner.x, y, inner.w, e.lines}})
 		y += e.lines
 	}
-	return out
+	return out, start, start, len(es) - start - len(out)
 }
 
 func panelRect(r rect) (outer, inner rect) {
@@ -420,7 +466,8 @@ func layoutPanels(w, h int, ov vm.OverviewView, st overviewState) overviewRects 
 			}
 		}
 		outer, inner := panelRect(rect{0, 0, w, stripH})
-		pl := panelLayout{shown: true, rect: outer, inner: inner}
+		pl := panelLayout{shown: true, rect: outer, inner: inner,
+			off: r.stripOff, above: r.stripOff, below: n - r.stripOff - r.stripRows}
 		for i := range r.stripRows {
 			idx := r.stripOff + i
 			a := ov.Attention[idx]
@@ -488,7 +535,7 @@ func layoutPanels(w, h int, ov vm.OverviewView, st overviewState) overviewRects 
 		case panelMonitors:
 			es = monitorEntries(ov, ix)
 		}
-		r.panels[p] = panelLayout{shown: true, rect: outer, inner: inner, items: place(es, inner, anchor)}
+		r.panels[p] = r.placePanel(p, es, outer, inner, anchor, st)
 		x += widths[p]
 	}
 	if eventsH > 0 {
@@ -496,6 +543,11 @@ func layoutPanels(w, h int, ov vm.OverviewView, st overviewState) overviewRects 
 		r.placeEvents(ov, st, outer, inner)
 	}
 	return r
+}
+
+func (r overviewRects) placePanel(p ovPanel, es []entry, outer, inner rect, anchor int, st overviewState) panelLayout {
+	items, off, above, below := place(es, inner, anchor, st.off[p], st.free && p == st.focus)
+	return panelLayout{shown: true, rect: outer, inner: inner, items: items, off: off, above: above, below: below}
 }
 
 // windowAnchor is the worker the body panels keep in view. With Recent Events
@@ -525,7 +577,7 @@ func (r *overviewRects) placeEvents(ov vm.OverviewView, st overviewState, outer,
 		}
 	}
 	r.evFromW = min(r.evFromW, inner.w/3)
-	pl := panelLayout{shown: true, rect: outer, inner: inner}
+	pl := panelLayout{shown: true, rect: outer, inner: inner, off: r.evOff, above: r.evOff, below: len(es) - r.evOff - rows}
 	for i := range rows {
 		pl.items = append(pl.items, placed{entry: es[r.evOff+i], rect: rect{inner.x, inner.y + i, inner.w, 1}})
 	}
@@ -629,7 +681,7 @@ func (r *overviewRects) stackBody(ov vm.OverviewView, st overviewState, ix ovInd
 		}
 		outer, inner := panelRect(rect{0, y, r.w, ph})
 		es := panelEntries(p, ov, ix, r.cardLines)
-		r.panels[p] = panelLayout{shown: true, rect: outer, inner: inner, items: place(es, inner, anchor)}
+		r.panels[p] = r.placePanel(p, es, outer, inner, anchor, st)
 		r.stack = append(r.stack, p)
 		y += ph
 		left -= ph
@@ -662,6 +714,7 @@ func renderOverview(w, h int, ov vm.OverviewView, st overviewState, mode pillMod
 		pl := r.panels[p]
 		sp := specs[p]
 		sp.focused = effectiveFocus(ov, r.focus) == p
+		sp.indicator = scrollIndicator(pl.above, pl.below)
 		var content []string
 		for _, it := range pl.items {
 			content = append(content, rowLines(ov, r, st, it, pl.inner.w)...)
@@ -705,6 +758,18 @@ func renderOverview(w, h int, ov vm.OverviewView, st overviewState, mode pillMod
 		lines[i] = truncateLine(lines[i], w)
 	}
 	return strings.Join(lines[:h], "\n")
+}
+
+// scrollIndicator names the entries clipped above and below a panel, or "".
+func scrollIndicator(above, below int) string {
+	var parts []string
+	if above > 0 {
+		parts = append(parts, "↑"+strconv.Itoa(above))
+	}
+	if below > 0 {
+		parts = append(parts, "↓"+strconv.Itoa(below))
+	}
+	return strings.Join(parts, " ")
 }
 
 // emptyReason says why a panel has no rows. It speaks only when the input has

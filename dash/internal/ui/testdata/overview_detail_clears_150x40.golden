@@ -1,4 +1,4 @@
-╭ ATTENTION ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── 12 need action ─╮
+╭ ATTENTION ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────── 12 need action · ↓3 ─╮
 │▌1 ✗ feat/h exit 1 after test failure — reaped once its PR merges/closes or its issue closes (crew reap), or re-dispatch              20m → peek    │
 │ 2 ✗ feat/g dead: quiet: no output 20m — reaped once its PR merges/closes or its issue closes (crew reap), or re-dispatch             15m → peek    │
 │ 3 ✗ otter  reviewer: role reviewer engine exited (pane %9) — restart the role pane or `crew nudge` the worker                         6m → peek    │
