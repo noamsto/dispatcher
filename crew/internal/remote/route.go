@@ -81,8 +81,9 @@ func HostLayouts(rows []bus.Event, crew string) map[string]int {
 // local ts of such a status, and SeenKey(host, branch) likewise. A dispatch row
 // naming a worker_id is retired by a retiring status of that worker, or of a
 // later session of the branch on the host (a remote resume posts no dispatch
-// row here; session ids are s<epoch>-<pid>, so a later one has a later epoch),
-// whatever the ts. A late status of an earlier session leaves it be. A row
+// row here; session ids are s<epoch>-<pid>, so a later one has a later epoch,
+// when the clocks agree) observed after the row. A late status of an earlier
+// session leaves it be. A row
 // naming none is retired by the branch key when that is newer than the row. A
 // reap row that only records a migration to the session's own host, and a local
 // status row of another session, leave a session be.
@@ -124,7 +125,7 @@ func ActiveHosts(rows []bus.Event, crew string, seen map[string]int64) map[strin
 		switch {
 		case s.retired:
 		case s.workerID != "":
-			if !retiredByWorker(seen, s.host, branch, s.workerID) {
+			if !retiredByWorker(seen, s.host, branch, s.workerID, s.ts) {
 				active[s.host] = true
 			}
 		case seen[SeenKey(s.host, branch)] <= s.ts:
@@ -141,8 +142,8 @@ func ActiveHosts(rows []bus.Event, crew string, seen map[string]int64) map[strin
 }
 
 // retiredByWorker is whether seen holds a retiring status on host of workerID
-// itself or of a later session of branch.
-func retiredByWorker(seen map[string]int64, host, branch, workerID string) bool {
+// itself or of a later session of branch, observed after the dispatch row.
+func retiredByWorker(seen map[string]int64, host, branch, workerID string, dispatchTS int64) bool {
 	if _, ok := seen[SeenKey(host, workerID)]; ok {
 		return true
 	}
@@ -152,7 +153,7 @@ func retiredByWorker(seen map[string]int64, host, branch, workerID string) bool 
 	}
 	prefix := host + "\x00worker:" + branch + "#"
 	for key := range seen {
-		if strings.HasPrefix(key, prefix) && SessionEpoch(key) >= epoch {
+		if strings.HasPrefix(key, prefix) && SessionEpoch(key) >= epoch && seen[key] > dispatchTS {
 			return true
 		}
 	}
