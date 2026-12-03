@@ -41,11 +41,11 @@
 #     not call cursor_usage; failure is exit 6.
 #   agy    — `agy usage --json` (timeout 15). engines.agy is null, or
 #     {source: agy_usage, plan_type: null, pools} with no top-level windows
-#     and no top-level limit_reached. Groups "Gemini Models" and "Claude and
-#     GPT models" become pools gemini and claude_gpt; any other group name,
-#     a status other than SUCCESS, missing groups, or a non-object is a null
-#     entry (no TSV fallback). Each pool has windows 5h and/or 7d (weekly
-#     maps to 7d). used_pct is ((1 - remaining_fraction) * 1000 | round) / 10.
+#     and no top-level limit_reached. Group names (case-insensitive) starting
+#     gemini, claude or gpt become pools gemini and claude_gpt; any other
+#     name, two groups for one pool, two buckets for one window, a status
+#     other than SUCCESS, missing groups, or a non-object is a null entry.
+#     Each pool has windows 5h and/or 7d (weekly maps to 7d). used_pct is ((1 - remaining_fraction) * 1000 | round) / 10.
 #     A reset whose parsed epoch is 0, or whose string starts with
 #     1970-01-01, is idle: true with resets_at null (0 is not stored).
 #     limit_reached is {reason: "<window> remaining 0%", resets_at} when any
@@ -628,8 +628,8 @@ header = \"Cookie: WorkosCursorSessionToken=$account::$token\"") || return 4
 
 # probe_agy — print the agy engine object from `agy usage --json`; return 2
 # when agy is not on PATH, 1 when the command or the envelope parse fails.
-# There is no TSV fallback. A bad envelope is a null entry (main keeps the
-# initial null), not a partial object.
+# A bad envelope is a null entry (main keeps the initial null), not a partial
+# object.
 probe_agy() {
   command -v agy >/dev/null 2>&1 || return 2
   local resp
