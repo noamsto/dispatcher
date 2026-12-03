@@ -719,6 +719,7 @@ func TestLoadBudgetAgyInBudgetUntilEveryPoolIsExhausted(t *testing.T) {
 		{"one hot pool leaves room", `{"gemini": {"windows": {"7d": {"used_pct": 97}}}, "claude_gpt": {"windows": {"7d": {"used_pct": 10}}}}`, true, []string{"gemini:7d"}},
 		{"every pool hot", `{"gemini": {"windows": {"7d": {"used_pct": 97}}}, "claude_gpt": {"windows": {"7d": {"used_pct": 98}}}}`, false, []string{"claude_gpt:7d", "gemini:7d"}},
 		{"hot pool beside a limited one", `{"gemini": {"windows": {"7d": {"used_pct": 97}}}, "claude_gpt": {"windows": {"7d": {"used_pct": 10}}, "limit_reached": {"reason": "cap"}}}`, false, []string{"gemini:7d"}},
+		{"idle window at 100% still exhausts like dispatch.sh", `{"gemini": {"windows": {"5h": {"used_pct": 100, "idle": true}}}, "claude_gpt": {"windows": {"7d": {"used_pct": 98}}}}`, false, []string{"claude_gpt:7d"}},
 		{"no pools", `{}`, true, []string{}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

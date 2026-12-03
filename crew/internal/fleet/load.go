@@ -449,7 +449,14 @@ func poolExhausted(poolKey string, pool map[string]any, now int64) bool {
 	if limitReached("agy", map[string]any{"pools": map[string]any{poolKey: pool}}, now) {
 		return true
 	}
-	return len(hotWindows(map[string]any{"pools": map[string]any{poolKey: pool}}, now)) > 0
+	wins, _ := pool["windows"].(map[string]any)
+	for _, w := range wins {
+		win, _ := w.(map[string]any)
+		if windowHot(win, now) {
+			return true
+		}
+	}
+	return false
 }
 
 // windowHot is a window at or above hotPct whose reset is absent or still ahead.

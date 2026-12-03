@@ -2985,3 +2985,13 @@ schema_json() {
   cache="$XDG_DATA_HOME/crew/engine-budget.json"
   jq -e '.engines.agy.pools.gemini.windows["7d"].used_pct == 28 and (.engines.agy.pools.claude_gpt.windows | has("5h"))' "$cache"
 }
+
+@test "agy usage cache: two groups mapping to one pool are unknown, not last-wins" {
+  install_agy_stub
+  agy_usage_json
+  jq '.command.data.groups[1].name = "Gemini Flash"' "$FIXTURE_DIR/agy_usage.json" >"$STUB_DIR/agy-dup.json"
+  mv "$STUB_DIR/agy-dup.json" "$FIXTURE_DIR/agy_usage.json"
+  run --separate-stderr bash "$SCRIPT"
+  cache="$XDG_DATA_HOME/crew/engine-budget.json"
+  jq -e '.engines.agy == null' "$cache"
+}

@@ -661,11 +661,13 @@ probe_agy() {
     | (reduce $groups[] as $g ({};
         ($g.name | poolkey) as $pk
         | if ($g.buckets | type) != "array" then error("bad buckets") else . end
+        | if has($pk) then error("duplicate pool") else . end
         | .[$pk] = (
             reduce $g.buckets[] as $b ({windows: {}};
               if ($b.remaining_fraction | type) != "number" then error("bad fraction") else . end
               | ($b | idle_reset) as $idle
               | ($b.reset_time | toepoch) as $ep
+              | if (.windows | has($b.window | winkey)) then error("duplicate window") else . end
               | .windows[($b.window | winkey)] = {
                   used_pct: (((1 - $b.remaining_fraction) * 1000 | round) / 10),
                   resets_at: (if $idle or $ep == null then null else $ep end),
