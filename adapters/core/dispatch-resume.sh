@@ -1548,6 +1548,7 @@ _hdr_set() { # $1=field  $2=value
 _hdr_set worker_id "$worker_id"
 _hdr_set resume true
 _hdr_set protocol_dir "$PROTOCOL_DIR"
+_hdr_set artifacts_dir "$crew_dir/artifacts/$branch"
 _hdr_set chrome "$([ -n "$chrome" ] && echo true || echo false)"
 if [ -n "$code_mode" ]; then
   _hdr_set code_mode true

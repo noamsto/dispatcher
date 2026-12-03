@@ -6460,8 +6460,8 @@ task_dispatcher_host="${DISPATCH_ORIGIN_HOST:-}"
     printf 'Closes %s\n' "$(_also_closes_label "$also_tok")"
   done
   [ -n "$tracker_stamp" ] && printf 'tracker: %s\n' "$tracker_stamp"
-  printf 'dispatcher_pane: %s\ncrew_dir: %s\ncrew_id: %s\nagent_name: %s\nworker_id: %s\nprotocol_dir: %s\n' \
-    "$task_dispatcher_pane" "$crew_dir" "$crew_id" "$agent_name" "$worker_id" "$PROTOCOL_DIR"
+  printf 'dispatcher_pane: %s\ncrew_dir: %s\nartifacts_dir: %s\ncrew_id: %s\nagent_name: %s\nworker_id: %s\nprotocol_dir: %s\n' \
+    "$task_dispatcher_pane" "$crew_dir" "$crew_dir/artifacts/$branch" "$crew_id" "$agent_name" "$worker_id" "$PROTOCOL_DIR"
   [ -z "$task_dispatcher_host" ] || printf 'dispatcher_host: %s\n' "$task_dispatcher_host"
   if [ -n "$base_ref" ]; then
     printf 'base: %s\n' "$base_ref"

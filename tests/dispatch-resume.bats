@@ -1831,6 +1831,17 @@ _ro_rule() { printf -v r ' %q' "Edit(/$1/**)"; }
   grep -q -- "live in $DISPATCHER_PROTOCOL_DIR" <(launch_log)
 }
 
+@test "resume stamps an absolute artifacts_dir into an older task doc (#2046)" {
+  setup_worker_wt
+  stub_tmux_with_pane_at_wt '@4' '%8' iris
+  cd "$WT"
+  run grep -q '^artifacts_dir: ' "$WT/WORKER_TASK.md"
+  [ "$status" -ne 0 ]
+  run run_resume
+  [ "$status" -eq 0 ]
+  grep -qx "artifacts_dir: $TEST_REPO/.git/crew/artifacts/feat/7-a-thing" "$WT/WORKER_TASK.md"
+}
+
 @test "--fresh drops the continue flag" {
   setup_worker_wt
   stub_tmux_with_pane_at_wt '@4' '%8' iris
