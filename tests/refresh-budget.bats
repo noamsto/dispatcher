@@ -300,6 +300,9 @@ if [[ "$1" == "--version" ]]; then
   exit 0
 fi
 printf '%s\n' "$*" >>"$STUB_LOG"
+if [[ "$*" == "usage --json" && -f "$FIXTURE_DIR/grok_usage.json" ]]; then
+  cat "$FIXTURE_DIR/grok_usage.json"
+fi
 exit 0
 EOF
   chmod +x "$STUB_DIR/cursor-agent"
@@ -2888,6 +2891,16 @@ schema_json() {
   jq -e '.engines.agy.pools.claude_gpt.limit_reached == null' "$cache"
 }
 
+@test "agy usage cache: numeric zero reset is idle" {
+  install_agy_stub
+  agy_usage_json
+  jq '.command.data.groups[1].buckets[1].reset_time = 0' "$FIXTURE_DIR/agy_usage.json" >"$STUB_DIR/agy-zero.json"
+  mv "$STUB_DIR/agy-zero.json" "$FIXTURE_DIR/agy_usage.json"
+  run --separate-stderr bash "$SCRIPT"
+  cache="$XDG_DATA_HOME/crew/engine-budget.json"
+  jq -e '.engines.agy.pools.claude_gpt.windows["5h"].idle == true and .engines.agy.pools.claude_gpt.windows["5h"].resets_at == null' "$cache"
+}
+
 @test "agy usage cache: CLI missing" {
   run --separate-stderr bash "$SCRIPT"
   cache="$XDG_DATA_HOME/crew/engine-budget.json"
@@ -2938,4 +2951,37 @@ schema_json() {
   jq -e '.engines.cursor.source == "usage_summary"' "$cache"
   jq -e '.engines.cursor.windows | has("month")' "$cache"
   ! grep -q '^usage --json' "$STUB_LOG"
+}
+
+@test "grok usage cache: non-weekly period is a null entry" {
+  install_grok_stub
+  grok_usage_json
+  sed -i 's/"weekly"/"monthly"/' "$FIXTURE_DIR/grok_usage.json"
+  run --separate-stderr bash "$SCRIPT"
+  cache="$XDG_DATA_HOME/crew/engine-budget.json"
+  jq -e '.engines.cursor == null' "$cache"
+  [[ "$stderr" == *"cursor quota unknown — grok usage failed"* ]]
+}
+
+@test "grok usage cache: grok version without grok binary uses cursor-agent" {
+  grok_usage_json
+  SHIM_CURSOR_AGENT_VERSION='grok 2.0.9' run --separate-stderr bash "$SCRIPT"
+  cache="$XDG_DATA_HOME/crew/engine-budget.json"
+  jq -e '.engines.cursor.source == "grok_usage" and .engines.cursor.windows["7d"].used_pct == 14' "$cache"
+  grep -qx 'usage --json' "$STUB_LOG"
+}
+
+@test "agy usage cache: loosely cased labels map to pools" {
+  install_agy_stub
+  agy_usage_json
+  jq '
+    .command.data.groups[0].name = "GEMINI 3 models"
+    | .command.data.groups[1].name = "gpt and claude"
+    | .command.data.groups[0].buckets[1].window = "5H"
+    | .command.data.groups[0].buckets[0].window = "Weekly"
+  ' "$FIXTURE_DIR/agy_usage.json" >"$STUB_DIR/agy-cased.json"
+  mv "$STUB_DIR/agy-cased.json" "$FIXTURE_DIR/agy_usage.json"
+  run --separate-stderr bash "$SCRIPT"
+  cache="$XDG_DATA_HOME/crew/engine-budget.json"
+  jq -e '.engines.agy.pools.gemini.windows["7d"].used_pct == 28 and (.engines.agy.pools.claude_gpt.windows | has("5h"))' "$cache"
 }

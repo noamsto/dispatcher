@@ -102,11 +102,8 @@ func bestWindow(en map[string]any, now int64) (string, *float64) {
 	return name, best
 }
 
-// poolWindowName is the pool key as the strip prints it, plus the window.
-// claude_gpt displays as claude/gpt; gemini stays gemini.
+// poolWindowName joins pool and window with ":", a form the federated far
+// wire's identifier check accepts.
 func poolWindowName(pool, window string) string {
-	if pool == "claude_gpt" {
-		pool = "claude/gpt"
-	}
-	return pool + " " + window
+	return pool + ":" + window
 }

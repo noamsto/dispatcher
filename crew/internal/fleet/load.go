@@ -382,6 +382,9 @@ func budgetSummary(path string, now int64) (map[string]Engine, *int) {
 			e.HotWindows = hotWindows(en, now)
 			e.LimitReached = limitReached(name, en, now)
 			e.InBudget = len(e.HotWindows) == 0 && !e.LimitReached
+			if name == "agy" {
+				e.InBudget = !allPoolsExhausted(en, now)
+			}
 		}
 		engines[name] = e
 	}
@@ -426,6 +429,29 @@ func hotWindows(en map[string]any, now int64) []string {
 	return hot
 }
 
+// allPoolsExhausted is dispatch.sh's agy gate: agy stays usable while any
+// pool has room, so only every present pool hot or limited takes it out.
+func allPoolsExhausted(en map[string]any, now int64) bool {
+	pools, _ := en["pools"].(map[string]any)
+	if len(pools) == 0 {
+		return false
+	}
+	for poolKey, raw := range pools {
+		pool, _ := raw.(map[string]any)
+		if !poolExhausted(poolKey, pool, now) {
+			return false
+		}
+	}
+	return true
+}
+
+func poolExhausted(poolKey string, pool map[string]any, now int64) bool {
+	if limitReached("agy", map[string]any{"pools": map[string]any{poolKey: pool}}, now) {
+		return true
+	}
+	return len(hotWindows(map[string]any{"pools": map[string]any{poolKey: pool}}, now)) > 0
+}
+
 // windowHot is a window at or above hotPct whose reset is absent or still ahead.
 func windowHot(win map[string]any, now int64) bool {
 	pct, ok := win["used_pct"].(float64)
@@ -436,13 +462,10 @@ func windowHot(win map[string]any, now int64) bool {
 	return !ok || resets > float64(now)
 }
 
-// poolWindowName is the pool key as the roster prints it, plus the window.
-// claude_gpt displays as claude/gpt; gemini stays gemini.
+// poolWindowName joins pool and window with ":", a form the federated far
+// wire's identifier check accepts.
 func poolWindowName(pool, window string) string {
-	if pool == "claude_gpt" {
-		pool = "claude/gpt"
-	}
-	return pool + " " + window
+	return pool + ":" + window
 }
 
 // limitReached is `_budget_limit`: the engine's own limit with every window

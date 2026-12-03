@@ -21279,6 +21279,43 @@ ROWS
   [ "$status" -eq 0 ]
 }
 
+@test "agy pool: unprefixed model uses the union of pools" {
+  source "$BUDGET_GATE_LIB"
+  load_dispatch_fns _settings_load _pace_downgrade _pace_burn_weight pace_rule_target budget_stop absolute_limit_stop
+  _settings_load
+  # shellcheck disable=SC2034
+  budget_file="${XDG_DATA_HOME:-$HOME/.local/share}/crew/engine-budget.json"
+  # shellcheck disable=SC2034
+  ignore_budget=
+  # pace_rule_target's rung lookup needs a model catalog, so the union is
+  # asserted through the 95 stop and the absolute limit.
+  agy_pools_json 96 $((3 * 86400)) 10 $((6 * 86400))
+  run budget_stop agy "" mystery-model-high
+  [ "$status" -eq 1 ]
+  agy_limit_json gemini "7d remaining 0%" null
+  run absolute_limit_stop agy "" mystery-model-high
+  [ "$status" -eq 1 ]
+}
+
+@test "agy pool: selected pool missing from the cache fails open" {
+  source "$BUDGET_GATE_LIB"
+  load_dispatch_fns _settings_load _pace_downgrade _pace_burn_weight pace_rule_target budget_stop absolute_limit_stop
+  _settings_load
+  # shellcheck disable=SC2034
+  budget_file="${XDG_DATA_HOME:-$HOME/.local/share}/crew/engine-budget.json"
+  # shellcheck disable=SC2034
+  ignore_budget=
+  agy_pools_json 99 $((6 * 86400)) 99 $((6 * 86400))
+  jq 'del(.engines.agy.pools.gemini)' "$budget_file" >"$budget_file.new"
+  mv "$budget_file.new" "$budget_file"
+  run pace_rule_target agy gemini-4-neon-high high
+  [ "$status" -eq 0 ]
+  run budget_stop agy "" gemini-4-neon-high
+  [ "$status" -eq 0 ]
+  run absolute_limit_stop agy "" gemini-4-neon-high
+  [ "$status" -eq 0 ]
+}
+
 @test "grok weekly: 7d paces and stops" {
   source "$BUDGET_GATE_LIB"
   load_dispatch_fns _settings_load _pace_downgrade _pace_burn_weight pace_rule_target budget_stop absolute_limit_stop

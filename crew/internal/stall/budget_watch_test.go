@@ -149,6 +149,13 @@ func TestBudgetWatchRows(t *testing.T) {
 			model: "local-x", local: `{"id":"local-x"}`,
 			want: nil,
 		},
+		{
+			name: "an agy watcher asks every predicate with its pane model",
+			req:  Request{Engine: ptr("agy")},
+			wrc:  1, lrc: 1,
+			model: "gemini-3-pro",
+			want:  nil,
+		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -204,6 +211,12 @@ func TestBudgetWatchRows(t *testing.T) {
 			engine := "claude"
 			if tc.req.Engine != nil {
 				engine = *tc.req.Engine
+			}
+			if engine == "agy" && !slices.ContainsFunc(f.shCalls, func(c string) bool {
+				p := strings.Split(c, " ")
+				return len(p) == 6 && p[0] == "budget" && p[1] == "windows" && p[3] == "agy" && p[5] == "gemini-3-pro"
+			}) {
+				t.Errorf("calls %q, want budget windows <file> agy <now> gemini-3-pro", f.shCalls)
 			}
 			for _, c := range f.shCalls {
 				p := strings.Split(c, " ")

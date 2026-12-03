@@ -210,7 +210,7 @@ refuse_claude_sonnet_cap() {
 }
 
 # pace_rule_target <agent> <model> <effort> [lead] [<@class>] — refuse one premium launch target
-# when its fresh pace window (7d, or pi's/cursor's month) is materially ahead of pace.
+# when its fresh pace window (7d, or pi's/legacy cursor's month; Grok cursor 7d) is materially ahead of pace.
 # agy paces the model's pool 7d only (`^gemini-` → gemini, `^(claude-|gpt-)` → claude_gpt;
 # any other model, the first pool whose 7d fires) and never reads windows.month.
 # The DISPATCH_IGNORE_RUNG escape is omitted on either side of --host, which

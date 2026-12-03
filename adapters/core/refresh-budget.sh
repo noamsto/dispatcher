@@ -644,12 +644,14 @@ probe_agy() {
       (.reset_time | toepoch) as $ep
       | ($ep == 0) or ((.reset_time | type) == "string" and (.reset_time | startswith("1970-01-01")));
     def winkey:
-      if . == "weekly" then "7d"
-      elif . == "5h" then "5h"
+      (ascii_downcase | gsub("[^a-z0-9]"; "")) as $w
+      | if $w == "weekly" or $w == "7d" then "7d"
+      elif $w == "5h" or $w == "fivehour" or $w == "5hour" then "5h"
       else error("unknown window") end;
     def poolkey:
-      if . == "Gemini Models" then "gemini"
-      elif . == "Claude and GPT models" then "claude_gpt"
+      ascii_downcase as $n
+      | if ($n | startswith("gemini")) then "gemini"
+      elif ($n | test("^(claude|gpt)")) then "claude_gpt"
       else error("unknown group") end;
     if type != "object"
        or .status != "SUCCESS"
@@ -705,7 +707,10 @@ probe_cursor() {
     ver=${ver%%$'\n'*}
   fi
   if [[ $ver == grok* ]] || command -v grok >/dev/null 2>&1; then
-    resp=$(timeout 15 grok usage --json 2>/dev/null) || return 6
+    # Grok Build's cursor-agent is the grok CLI; use it when grok is not on PATH.
+    local usage_cmd=grok
+    if ! command -v grok >/dev/null 2>&1; then usage_cmd="cursor-agent"; fi
+    resp=$(timeout 15 "$usage_cmd" usage --json 2>/dev/null) || return 6
     # shellcheck disable=SC2016 # jq program text, not shell
     jq -e '
       def toepoch:
@@ -713,6 +718,7 @@ probe_cursor() {
         elif type == "string" then (try (sub("\\.[0-9]+"; "") | sub("\\+00:00$"; "Z") | fromdateiso8601) catch null)
         else null end;
       if type != "object" or .partialFailure != null then error("partial") else . end
+      | if .period != "weekly" then error("not weekly") else . end
       | if (.usedPercent | type) != "number" then error("no pct") else . end
       | (.usedPercent) as $pct
       | (.resetsAt | toepoch) as $resets

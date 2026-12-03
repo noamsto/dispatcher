@@ -46,8 +46,10 @@ now)) / 604800, 0, 100)`) — burning faster than the window refills, not
   `7d`: its length is the calendar month (`starts_at`→`resets_at`), not a
   fixed 604800s, but the same ≥70%-and->15-points math runs against
   `pi.windows.month`, and pi has no premium model to downgrade — only `xhigh`/
-  `max` effort is refused. Cursor's pace window is `month` too: its billing
-  cycle (`starts_at`→`resets_at`), same math against `cursor.windows.month`.
+  `max` effort is refused. Legacy cursor's pace window is `month` too: its
+  billing cycle (`starts_at`→`resets_at`), same math against
+  `cursor.windows.month`; a Grok Build reading paces on `windows.7d` with the
+  same math.
   Cursor has a premium model rung to shed (`grok-4.7-high` →
   `grok-4.7-medium`) but no effort knob — `--effort` is accepted-and-ignored
   and its roles inherit the lead's effort — so only the model rung is refused;
