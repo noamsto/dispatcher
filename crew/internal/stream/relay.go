@@ -36,8 +36,8 @@ import (
 const (
 	// defaultRelayHeartbeat is the remote `crew relay`'s own default --heartbeat.
 	defaultRelayHeartbeat = 30 * time.Second
-	// retiredFile is the relays' record of retiring statuses, in cdir/relay.
-	retiredFile = "retired.json"
+	// retiredExt names a host's record of retiring statuses, in cdir/relay.
+	retiredExt = ".retired"
 	// watchdogBeats missed heartbeats read as a lost link.
 	watchdogBeats = 3
 	// relayDrain bounds the wait for a killed relay's pipes: a descendant that
@@ -76,11 +76,7 @@ type relays struct {
 	stop  chan struct{}
 	wg    sync.WaitGroup
 
-	// mu serializes the writes of retiredFile, the record (host and branch to
-	// the local ts of the newest retiring status a relay observed there) a
-	// restart and the other loops over this crew dir read back. resync asks the
-	// next sync to re-read the log whatever it did.
-	mu     sync.Mutex
+	// resync asks the next sync to re-read the log whatever it did.
 	resync atomic.Bool
 
 	size   int64
@@ -161,7 +157,7 @@ func (rs *relays) sync() {
 	}
 	rs.size, rs.mtime, rs.missed = st.Size(), st.ModTime(), false
 	events, _ := bus.ReadEventsTolerant(rs.log)
-	layouts := remote.ActiveHosts(events, rs.crew, readSeen(rs.retiredPath()))
+	layouts := remote.ActiveHosts(events, rs.crew, rs.readSeen())
 	for h, r := range rs.hosts {
 		switch {
 		case r.finished.Load():
@@ -561,12 +557,29 @@ func (r *relay) readCursor() string {
 // writeCursor replaces the cursor file whole, so a crash never leaves a torn one.
 func (r *relay) writeCursor(cursor string) { writeAtomic(r.cursor, cursor+"\n") }
 
-func (rs *relays) retiredPath() string { return filepath.Join(rs.cdir, "relay", retiredFile) }
+// readSeen is every host's retiring statuses, as remote.ActiveHosts reads them:
+// SeenKey(host, worker id or branch) to the local ts. A host's file has the one
+// writer its host lock allows, so loops sharing the crew dir never overwrite
+// each other's entries.
+func (rs *relays) readSeen() map[string]int64 {
+	seen := map[string]int64{}
+	files, _ := filepath.Glob(filepath.Join(rs.cdir, "relay", "*"+retiredExt))
+	for _, f := range files {
+		host := strings.TrimSuffix(filepath.Base(f), retiredExt)
+		var rec map[string]int64
+		_ = json.Unmarshal([]byte(readFile(f)), &rec)
+		for k, ts := range rec {
+			seen[remote.SeenKey(host, k)] = ts
+		}
+	}
+	return seen
+}
 
 // observe records the retiring statuses in one relayed batch from host, at the
-// local time, and drops a branch's record when a later status of it is not one.
-// The record is read fresh and stored before the batch's cursor, so a crash
-// replays the batch rather than losing it, and another loop's entries survive.
+// local time, under both the worker id and its branch (a dispatch row may name
+// no worker id), and drops the worker's when a later status of it is not one.
+// The record is stored before the batch's cursor, so a crash replays the batch
+// rather than losing it.
 func (rs *relays) observe(host, text string) {
 	var b struct {
 		Events []struct {
@@ -578,9 +591,12 @@ func (rs *relays) observe(host, text string) {
 	if json.Unmarshal([]byte(text), &b) != nil {
 		return
 	}
-	rs.mu.Lock()
-	defer rs.mu.Unlock()
-	seen := readSeen(rs.retiredPath())
+	path := filepath.Join(rs.cdir, "relay", host+retiredExt)
+	rec := map[string]int64{}
+	_ = json.Unmarshal([]byte(readFile(path)), &rec)
+	if rec == nil {
+		rec = map[string]int64{}
+	}
 	changed := false
 	for _, e := range b.Events {
 		if e.Kind != string(bus.KindStatus) || !strings.HasPrefix(e.From, "worker:") {
@@ -592,32 +608,22 @@ func (rs *relays) observe(host, text string) {
 		if json.Unmarshal(e.Body, &body) != nil {
 			continue
 		}
-		key := remote.SeenKey(host, remote.WorkerBranch(e.From))
 		if remote.Retiring(body.State) {
 			// The local clock, the one a dispatch row's ts is on: the remote's may run ahead.
-			seen[key], changed = rs.now(), true
-		} else if _, ok := seen[key]; ok {
-			delete(seen, key)
+			rec[e.From], rec[remote.WorkerBranch(e.From)], changed = rs.now(), rs.now(), true
+		} else if _, ok := rec[e.From]; ok {
+			delete(rec, e.From)
+			delete(rec, remote.WorkerBranch(e.From))
 			changed = true
 		}
 	}
 	if !changed {
 		return
 	}
-	data, err := json.Marshal(seen)
-	if err == nil {
-		writeAtomic(rs.retiredPath(), string(data)+"\n")
+	if data, err := json.Marshal(rec); err == nil {
+		writeAtomic(path, string(data)+"\n")
 	}
 	rs.resync.Store(true)
-}
-
-func readSeen(path string) map[string]int64 {
-	seen := map[string]int64{}
-	_ = json.Unmarshal([]byte(readFile(path)), &seen)
-	if seen == nil {
-		seen = map[string]int64{}
-	}
-	return seen
 }
 
 // writeAtomic replaces path whole, so a crash never leaves a torn file.

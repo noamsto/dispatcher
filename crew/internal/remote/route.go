@@ -116,7 +116,14 @@ func ActiveHosts(rows []bus.Event, crew string, seen map[string]int64) map[strin
 	}
 	active := map[string]bool{}
 	for branch, s := range sessions {
-		if !s.retired && seen[SeenKey(s.host, branch)] <= s.ts {
+		switch {
+		case s.retired:
+		case s.workerID != "":
+			// An old session's retiring status says nothing of this one.
+			if _, gone := seen[SeenKey(s.host, s.workerID)]; !gone {
+				active[s.host] = true
+			}
+		case seen[SeenKey(s.host, branch)] <= s.ts:
 			active[s.host] = true
 		}
 	}

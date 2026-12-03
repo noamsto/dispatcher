@@ -178,6 +178,8 @@ func TestActiveHosts(t *testing.T) {
 		{"observed on another host", []string{d("feat/a", "mini", 10)}, map[string]int64{"big\x00feat/a": 15}, []string{"mini"}},
 		{"migration reap row to the same host", []string{d("feat/a", "mini", 10), `{"kind":"reap","branch":"feat/a","migrated_to":"mini"}`}, nil, []string{"mini"}},
 		{"old session's reaped after a migration", []string{`{"kind":"dispatch","crew_id":"c","ts":10,"branch":"feat/a","host":"mini","remote":true,"worker_id":"worker:feat/a#s2"}`, st("feat/a", "reaped")}, nil, []string{"mini"}},
+		{"observed old session's reaped", []string{`{"kind":"dispatch","crew_id":"c","ts":10,"branch":"feat/a","host":"mini","remote":true,"worker_id":"worker:feat/a#s2"}`}, map[string]int64{"mini\x00worker:feat/a#s1": 15, "mini\x00feat/a": 15}, []string{"mini"}},
+		{"observed the session's own reaped", []string{`{"kind":"dispatch","crew_id":"c","ts":10,"branch":"feat/a","host":"mini","remote":true,"worker_id":"worker:feat/a#s2"}`}, map[string]int64{"mini\x00worker:feat/a#s2": 5}, nil},
 		{"observed retiring", []string{d("feat/a", "mini", 10)}, map[string]int64{"mini\x00feat/a": 15}, nil},
 		{"observed before a newer dispatch", []string{d("feat/a", "mini", 20)}, map[string]int64{"mini\x00feat/a": 15}, []string{"mini"}},
 	}

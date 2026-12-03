@@ -689,7 +689,7 @@ func TestRelayRetiredStatusSurvivesARestart(t *testing.T) {
 	}
 	defer rs.shutdown()
 	rs.observe("mini", `{"cursor":10,"events":[{"ts":10,"kind":"status","from":"worker:feat/r#s1","body":{"state":"migrated"}}]}`)
-	if got := readSeen(filepath.Join(rs.cdir, "relay", retiredFile)); got["mini\x00feat/r"] != 100 {
+	if got := rs.readSeen(); got["mini\x00feat/r"] != 100 || got["mini\x00worker:feat/r#s1"] != 100 {
 		t.Fatalf("stored retired = %v, want feat/r at 10", got)
 	}
 	rs.sync()
@@ -727,5 +727,19 @@ func TestRelayObservesReapedInABatchWithAMsgAndPrintsOnlyAskedStates(t *testing.
 	}
 	if got := readFile(filepath.Join(p.CrewDir("c1"), "relay", "mini.cursor")); strings.TrimSpace(got) != "10" {
 		t.Errorf("cursor = %q, want 10", got)
+	}
+}
+
+func TestRelayRetiredRecordsOfTwoHostsDoNotOverwriteEachOther(t *testing.T) {
+	p := relayBus(t)
+	rs := &relays{cdir: p.CrewDir("c1"), now: func() int64 { return 7 }}
+	ev := `{"cursor":1,"events":[{"kind":"status","from":"worker:feat/r#s1","body":{"state":"reaped"}}]}`
+	rs.observe("mini", ev)
+	rs.observe("big", ev)
+	// A later status of the worker clears its own record only.
+	rs.observe("mini", `{"cursor":2,"events":[{"kind":"status","from":"worker:feat/r#s1","body":{"state":"working"}}]}`)
+	got := rs.readSeen()
+	if _, ok := got["mini\x00feat/r"]; ok || got["big\x00feat/r"] != 7 || got["big\x00worker:feat/r#s1"] != 7 {
+		t.Errorf("seen = %v, want only big's entries", got)
 	}
 }
