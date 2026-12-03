@@ -2,6 +2,7 @@ package stream
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -203,7 +204,7 @@ func TestRelayForwardsBatchAndStoresCursor(t *testing.T) {
 	if got := line(s.lines(), func(l map[string]any) bool { return l["relay"] != nil }); got != nil {
 		t.Errorf("a relay heartbeat reached stdout: %v", got)
 	}
-	want := "remote-run --host mini --env CREW_ID=c1 -- crew relay --crew c1 --since 0 --states " + defaultStates
+	want := "remote-run --host mini --env CREW_ID=c1 -- crew relay --crew c1 --since 0 --states " + defaultStates + ",reaped,migrated"
 	if a := argvLog(dir); len(a) == 0 || a[0] != want {
 		t.Errorf("argv = %q, want %q", a, want)
 	}
@@ -601,7 +602,7 @@ func TestRelayCrewScopeArgvAndRepoScopedReap(t *testing.T) {
 	s := startStream(t, p, self, Request{ReapEvery: "3600"}, fastRelay())
 
 	waitFor(t, "the remote reap line", func() bool { return line(s.lines(), isStream("reap")) != nil })
-	wantRelay := "remote-run --host mini --crew-scope --env CREW_ID=c1 --env DISPATCH_ORIGIN_HOST=halo -- crew relay --crew c1 --since 0 --states " + defaultStates
+	wantRelay := "remote-run --host mini --crew-scope --env CREW_ID=c1 --env DISPATCH_ORIGIN_HOST=halo -- crew relay --crew c1 --since 0 --states " + defaultStates + ",reaped,migrated"
 	wantReap := "remote-run --host mini --env CREW_ID=c1 -- crew reap --quiet"
 	got := argvLog(dir)
 	if len(got) == 0 || got[0] != wantRelay {
@@ -632,5 +633,125 @@ func TestRelayCrewScopeUnusableMetaStartsNoChild(t *testing.T) {
 				t.Errorf("a child started: %q", a)
 			}
 		})
+	}
+}
+
+func TestRelayStopsAfterTheLastSessionIsReapedAndRestartsOnANewDispatch(t *testing.T) {
+	p := relayBus(t)
+	self, dir := relayStub(t)
+	reaped := `{"cursor":10,"events":[{"ts":10,"crew_id":"c1","from":"worker:feat/r#s1","to":"dispatcher:c1","kind":"status","body":{"state":"reaped"}}]}`
+	writeFile(t, filepath.Join(dir, "relay.1"), printThenSleep(reaped))
+	startStream(t, p, self, Request{}, fastRelay())
+
+	waitFor(t, "the relay to start", func() bool { return readFile(filepath.Join(dir, "relay.1.pid")) != "" })
+	pgid := relayPgid(t, dir, 1)
+	waitFor(t, "the relay to stop", func() bool { return groupGone(pgid) })
+	waitFor(t, "the relay's lock to be released", func() bool {
+		_, err := os.Stat(filepath.Join(p.CrewDir("c1"), "relay", "mini.lock.d"))
+		return os.IsNotExist(err)
+	})
+	if got := relayStarts(dir); got != 1 {
+		t.Errorf("relay starts = %d after the last session was reaped, want 1", got)
+	}
+
+	redispatch := strings.Replace(remoteDispatchRow("c1", "mini"), `"ts":1`, fmt.Sprintf(`"ts":%d`, time.Now().UnixMilli()+1000), 1)
+	if err := bus.Append(p.Log, redispatch); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "the relay to restart", func() bool {
+		return relayStarts(dir) == 2 && readFile(filepath.Join(dir, "relay.2.pid")) != ""
+	})
+	if err := syscall.Kill(-relayPgid(t, dir, 2), 0); err != nil {
+		t.Errorf("the restarted relay is not running: %v", err)
+	}
+}
+
+func TestRelayKeepsAHostWhoseSessionIsDoneButUnreaped(t *testing.T) {
+	p := relayBus(t)
+	self, dir := relayStub(t)
+	writeFile(t, filepath.Join(dir, "relay.1"), printThenSleep(doneBatch))
+	s := startStream(t, p, self, Request{}, fastRelay())
+
+	waitFor(t, "the done row", func() bool { return line(s.lines(), isRelayed) != nil })
+	waitFor(t, "several syncs", func() bool { return strings.Count(readFile(filepath.Join(dir, "watch.log")), "\n") >= 4 })
+	if groupGone(relayPgid(t, dir, 1)) {
+		t.Error("the relay stopped with its session done but not reaped")
+	}
+}
+
+func TestRelayRetiredStatusSurvivesARestart(t *testing.T) {
+	p := relayBus(t)
+	self, _ := relayStub(t)
+	rs := &relays{
+		out: &lockedWriter{}, procs: children{self: self}, log: p.Log, cdir: p.CrewDir("c1"),
+		crew: "c1", states: defaultStates, owner: "test", retry: time.Second, heartbeat: 10 * time.Second,
+		now: func() int64 { return 100 }, hosts: map[string]*relay{}, stop: make(chan struct{}),
+	}
+	defer rs.shutdown()
+	rs.observe("mini", `{"cursor":10,"events":[{"ts":10,"kind":"status","from":"worker:feat/r#s1","body":{"state":"migrated"}}]}`)
+	if got := rs.readSeen(); got["mini\x00feat/r"] != 100 || got["mini\x00worker:feat/r#s1"] != 100 {
+		t.Fatalf("stored retired = %v, want feat/r at 10", got)
+	}
+	rs.sync()
+	if len(rs.hosts) != 0 {
+		t.Errorf("hosts = %v, want none for a retired session", rs.hosts)
+	}
+}
+
+func TestRelayStatesCarryTheRetiringOnes(t *testing.T) {
+	for in, want := range map[string]string{
+		defaultStates:          defaultStates + ",reaped,migrated",
+		"done,reaped":          "done,reaped,migrated",
+		"done,reaped,migrated": "done,reaped,migrated",
+		"":                     "reaped,migrated",
+	} {
+		if got := relayStates(in); got != want {
+			t.Errorf("relayStates(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestRelayObservesReapedInABatchWithAMsgAndPrintsOnlyAskedStates(t *testing.T) {
+	p := relayBus(t)
+	self, dir := relayStub(t)
+	batch := `{"cursor":10,"events":[{"ts":9,"crew_id":"c1","from":"worker:feat/x","to":"dispatcher:c1","kind":"msg","body":"hi"},{"ts":10,"crew_id":"c1","from":"worker:feat/r#s1","kind":"status","body":{"state":"reaped"}}]}`
+	writeFile(t, filepath.Join(dir, "relay.1"), printThenSleep(batch))
+	s := startStream(t, p, self, Request{}, fastRelay())
+
+	waitFor(t, "the relay to stop", func() bool {
+		return readFile(filepath.Join(dir, "relay.1.pid")) != "" && groupGone(relayPgid(t, dir, 1))
+	})
+	out := s.out.str()
+	if !strings.Contains(out, `"kind":"msg"`) || strings.Contains(out, `"reaped"`) {
+		t.Errorf("stdout = %q, want the msg and not the unasked reaped row", out)
+	}
+	if got := readFile(filepath.Join(p.CrewDir("c1"), "relay", "mini.cursor")); strings.TrimSpace(got) != "10" {
+		t.Errorf("cursor = %q, want 10", got)
+	}
+}
+
+func TestRelayRetiredRecordsOfTwoHostsDoNotOverwriteEachOther(t *testing.T) {
+	p := relayBus(t)
+	rs := &relays{cdir: p.CrewDir("c1"), now: func() int64 { return 7 }}
+	ev := `{"cursor":1,"events":[{"kind":"status","from":"worker:feat/r#s1","body":{"state":"reaped"}}]}`
+	rs.observe("mini", ev)
+	rs.observe("big", ev)
+	// A later status of the worker clears its own record only.
+	rs.observe("mini", `{"cursor":2,"events":[{"kind":"status","from":"worker:feat/r#s1","body":{"state":"working"}}]}`)
+	got := rs.readSeen()
+	if _, ok := got["mini\x00feat/r"]; ok || got["big\x00feat/r"] != 7 || got["big\x00worker:feat/r#s1"] != 7 {
+		t.Errorf("seen = %v, want only big's entries", got)
+	}
+}
+
+func TestRelayPrunesAnOlderSessionsRetiredEntry(t *testing.T) {
+	p := relayBus(t)
+	rs := &relays{cdir: p.CrewDir("c1"), now: func() int64 { return 7 }}
+	for _, id := range []string{"s2000-2", "s1000-1"} {
+		rs.observe("mini", `{"cursor":1,"events":[{"kind":"status","from":"worker:feat/r#`+id+`","body":{"state":"reaped"}}]}`)
+	}
+	got := rs.readSeen()
+	if _, ok := got["mini\x00worker:feat/r#s1000-1"]; ok || got["mini\x00worker:feat/r#s2000-2"] != 7 || got["mini\x00feat/r"] != 7 {
+		t.Errorf("seen = %v, want the s2000-2 and branch entries only", got)
 	}
 }

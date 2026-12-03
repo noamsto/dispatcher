@@ -1,6 +1,8 @@
 // Relay sources: for each host a remote:true dispatch row on the loop's bus
 // names, one `crew relay` on that host, reached through `crew remote-run`, whose
-// batches the loop forwards tagged with the host.
+// batches the loop forwards tagged with the host. A host is followed only while
+// it has a session not retired (remote.ActiveHosts): the relay stops once the
+// last one posts reaped or migrated, and starts again on a new dispatch row.
 //
 // Relayed events exist only as stream lines. Nothing here appends to the local
 // bus, so a remote row satisfies no local gate (waiver, sender, claim): the relay
@@ -13,6 +15,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -34,6 +37,8 @@ import (
 const (
 	// defaultRelayHeartbeat is the remote `crew relay`'s own default --heartbeat.
 	defaultRelayHeartbeat = 30 * time.Second
+	// retiredExt names a host's record of retiring statuses, in cdir/relay.
+	retiredExt = ".retired"
 	// watchdogBeats missed heartbeats read as a lost link.
 	watchdogBeats = 3
 	// relayDrain bounds the wait for a killed relay's pipes: a descendant that
@@ -71,6 +76,9 @@ type relays struct {
 	hosts map[string]*relay
 	stop  chan struct{}
 	wg    sync.WaitGroup
+
+	// resync asks the next sync to re-read the log whatever it did.
+	resync atomic.Bool
 
 	size   int64
 	mtime  time.Time
@@ -137,17 +145,31 @@ func (rs *relays) start(interval time.Duration) {
 	}()
 }
 
-// sync starts a relay for each remote host on the bus that has none yet. The
-// bus is append-only, so a log whose size and mtime have not moved is not
-// read again, unless a host whose lock another loop held is waiting for a retry.
+// sync starts a relay for each active remote host on the bus that has none yet,
+// and stops the relay of a host that has gone inactive. The bus is append-only,
+// so a log whose size and mtime have not moved is not read again, unless a host
+// whose lock another loop held is waiting for a retry, or a relay has just
+// observed a retiring status or ended.
 func (rs *relays) sync() {
 	st, err := os.Stat(rs.log)
-	if err != nil || !rs.missed && st.Size() == rs.size && st.ModTime().Equal(rs.mtime) {
+	resync := rs.resync.Swap(false)
+	if err != nil || !resync && !rs.missed && st.Size() == rs.size && st.ModTime().Equal(rs.mtime) {
 		return
 	}
 	rs.size, rs.mtime, rs.missed = st.Size(), st.ModTime(), false
 	events, _ := bus.ReadEventsTolerant(rs.log)
-	layouts := remote.HostLayouts(events, rs.crew)
+	layouts := remote.ActiveHosts(events, rs.crew, rs.readSeen())
+	for h, r := range rs.hosts {
+		switch {
+		case r.finished.Load():
+			delete(rs.hosts, h)
+		case layouts[h] == 0 && !r.quitting:
+			// Kept in hosts until it ends: its lock is still held, and a new relay
+			// for the host would otherwise share it.
+			r.quitting = true
+			close(r.quit)
+		}
+	}
 	hosts := make([]string, 0, len(layouts))
 	for h := range layouts {
 		hosts = append(hosts, h)
@@ -171,6 +193,7 @@ func (rs *relays) sync() {
 			rs:        rs,
 			host:      h,
 			crewScope: layouts[h] == 2,
+			quit:      make(chan struct{}),
 			lockd:     lockd,
 			cursor:    filepath.Join(dir, h+".cursor"),
 			sup:       &suppress{key: map[string]string{}, ts: map[string]int64{}},
@@ -213,18 +236,23 @@ type relay struct {
 	host string
 	// crewScope is a layout-2 host: its relay runs under the crew-scope request.
 	crewScope bool
-	lockd     string
-	cursor    string
-	sup       *suppress
-	reapSup   *suppress
-	reaping   atomic.Bool
+	// quit is closed by sync once the host has no session left to follow.
+	// quitting is sync's own; finished is the relay's last word.
+	quit     chan struct{}
+	quitting bool
+	finished atomic.Bool
+	lockd    string
+	cursor   string
+	sup      *suppress
+	reapSup  *suppress
+	reaping  atomic.Bool
 }
 
 // relayArgs is the remote-run argv for the relay child. A crew-scope relay
 // carries the origin host, read from the crew's meta at each start.
 func (r *relay) relayArgs() ([]string, error) {
 	rs := r.rs
-	tail := []string{"relay", "--crew", rs.crew, "--since", r.readCursor(), "--states", rs.states}
+	tail := []string{"relay", "--crew", rs.crew, "--since", r.readCursor(), "--states", relayStates(rs.states)}
 	if !r.crewScope {
 		return rs.remoteArgs(r.host, tail...), nil
 	}
@@ -241,6 +269,10 @@ func (r *relay) relayArgs() ([]string, error) {
 
 func (r *relay) run() {
 	defer r.rs.wg.Done()
+	defer func() {
+		r.finished.Store(true)
+		r.rs.resync.Store(true)
+	}()
 	defer lock.Release(r.lockd)
 	var reapTick <-chan time.Time
 	if r.rs.reapEvery > 0 {
@@ -257,6 +289,9 @@ func (r *relay) run() {
 		retry := time.NewTimer(r.rs.retry)
 		select {
 		case <-r.rs.stop:
+			retry.Stop()
+			return
+		case <-r.quit:
 			retry.Stop()
 			return
 		case <-retry.C:
@@ -306,7 +341,7 @@ func (r *relay) connect(reapTick <-chan time.Time) (rc int, reason string, stopp
 	silence := watchdogBeats * r.rs.heartbeat
 	watchdog := time.NewTimer(silence)
 	defer watchdog.Stop()
-	dog, stop := watchdog.C, r.rs.stop
+	dog, stop, quit := watchdog.C, r.rs.stop, r.quit
 	var drain <-chan time.Time
 	killed := false
 	kill := func() {
@@ -335,6 +370,9 @@ func (r *relay) connect(reapTick <-chan time.Time) (rc int, reason string, stopp
 			kill()
 		case <-stop:
 			stop, stopped = nil, true
+			kill()
+		case <-quit:
+			quit, stopped = nil, true
 			kill()
 		case <-reapTick:
 			r.reap()
@@ -395,9 +433,12 @@ func (r *relay) forward(text string) {
 		r.report("line", 1, "relay from "+r.host+": undecodable line")
 		return
 	}
-	if _, err := fmt.Fprintf(r.rs.out, "%s\n", line); err != nil {
-		return
+	if line != "" {
+		if _, err := fmt.Fprintf(r.rs.out, "%s\n", line); err != nil {
+			return
+		}
 	}
+	r.rs.observe(r.host, text)
 	r.writeCursor(cursor)
 	if wantsReap(text) {
 		r.reap()
@@ -424,16 +465,25 @@ func (r *relay) label(text string, obj map[string]json.RawMessage, err error) (l
 	if dec.Decode(&b) != nil || !ascii.IsDigits(b.Cursor.String()) || b.Events == nil {
 		return "", "", false
 	}
+	kept := b.Events[:0]
 	for _, e := range b.Events {
 		if e == nil {
 			return "", "", false
 		}
+		if r.unasked(e) {
+			continue
+		}
+		kept = append(kept, e)
 		e["host"] = r.host
 		delete(e, "id")
 		if off, ok := e["offset"].(json.Number); ok && ascii.IsDigits(off.String()) {
 			e["id"] = map[string]any{"host": r.host, "crew": r.rs.crew, "offset": off}
 		}
 	}
+	if len(kept) == 0 && len(b.Events) > 0 {
+		return "", b.Cursor.String(), true
+	}
+	b.Events = kept
 	// An older remote crew prints its events unescaped.
 	obj["events"] = json.RawMessage(encode(invisible.Value(b.Events)))
 	obj["host"] = jsonString(r.host)
@@ -506,13 +556,131 @@ func (r *relay) readCursor() string {
 }
 
 // writeCursor replaces the cursor file whole, so a crash never leaves a torn one.
-func (r *relay) writeCursor(cursor string) {
-	f, err := os.CreateTemp(filepath.Dir(r.cursor), filepath.Base(r.cursor)+".")
+func (r *relay) writeCursor(cursor string) { writeAtomic(r.cursor, cursor+"\n") }
+
+// readSeen is every host's retiring statuses, as remote.ActiveHosts reads them:
+// SeenKey(host, worker id or branch) to the local ts. A host's file has the one
+// writer its host lock allows, so loops sharing the crew dir never overwrite
+// each other's entries.
+func (rs *relays) readSeen() map[string]int64 {
+	seen := map[string]int64{}
+	files, _ := filepath.Glob(filepath.Join(rs.cdir, "relay", "*"+retiredExt))
+	for _, f := range files {
+		host := strings.TrimSuffix(filepath.Base(f), retiredExt)
+		var rec map[string]int64
+		_ = json.Unmarshal([]byte(readFile(f)), &rec)
+		for k, ts := range rec {
+			seen[remote.SeenKey(host, k)] = ts
+		}
+	}
+	return seen
+}
+
+// observe records the retiring statuses in one relayed batch from host, at the
+// local time, under both the worker id and its branch (a dispatch row may name
+// no worker id), and drops the worker's when a later status of it is not one.
+// The record is stored before the batch's cursor, so a crash replays the batch
+// rather than losing it.
+func (rs *relays) observe(host, text string) {
+	var b struct {
+		Events []struct {
+			From string          `json:"from"`
+			Kind string          `json:"kind"`
+			Body json.RawMessage `json:"body"`
+		} `json:"events"`
+	}
+	if json.Unmarshal([]byte(text), &b) != nil {
+		return
+	}
+	path := filepath.Join(rs.cdir, "relay", host+retiredExt)
+	rec := map[string]int64{}
+	_ = json.Unmarshal([]byte(readFile(path)), &rec)
+	if rec == nil {
+		rec = map[string]int64{}
+	}
+	changed := false
+	for _, e := range b.Events {
+		if e.Kind != string(bus.KindStatus) || !strings.HasPrefix(e.From, "worker:") {
+			continue
+		}
+		var body struct {
+			State string `json:"state"`
+		}
+		if json.Unmarshal(e.Body, &body) != nil {
+			continue
+		}
+		if remote.Retiring(body.State) {
+			// The local clock, the one a dispatch row's ts is on: the remote's may run ahead.
+			rec[e.From], rec[remote.WorkerBranch(e.From)], changed = rs.now(), rs.now(), true
+		} else if _, ok := rec[e.From]; ok {
+			delete(rec, e.From)
+			branch := remote.WorkerBranch(e.From)
+			if !slices.ContainsFunc(slices.Collect(maps.Keys(rec)), func(k string) bool { return remote.SessionEpoch(k) >= 0 && remote.WorkerBranch(k) == branch }) {
+				delete(rec, branch)
+			}
+			changed = true
+		}
+	}
+	if !changed {
+		return
+	}
+	pruneRetired(rec)
+	if data, err := json.Marshal(rec); err == nil {
+		writeAtomic(path, string(data)+"\n")
+	}
+	rs.resync.Store(true)
+}
+
+// writeAtomic replaces path whole, so a crash never leaves a torn file.
+func writeAtomic(path, text string) {
+	if os.MkdirAll(filepath.Dir(path), 0o755) != nil {
+		return
+	}
+	f, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".")
 	if err != nil {
 		return
 	}
-	_, werr := f.WriteString(cursor + "\n")
-	if cerr := f.Close(); werr != nil || cerr != nil || os.Rename(f.Name(), r.cursor) != nil {
+	_, werr := f.WriteString(text)
+	if cerr := f.Close(); werr != nil || cerr != nil || os.Rename(f.Name(), path) != nil {
 		_ = os.Remove(f.Name())
+	}
+}
+
+// relayStates is states plus the two a relay must carry for its stop: the
+// retiring statuses, which a default states list leaves out.
+func relayStates(states string) string {
+	have := strings.Split(states, ",")
+	for _, st := range []string{"reaped", "migrated"} {
+		if !slices.Contains(have, st) {
+			states += "," + st
+		}
+	}
+	return strings.TrimPrefix(states, ",")
+}
+
+// unasked is a retiring status the relay asked its remote for only to stop on
+// it, when the stream's own states leave it out: it is observed, not printed.
+func (r *relay) unasked(e map[string]any) bool {
+	if e["kind"] != string(bus.KindStatus) {
+		return false
+	}
+	state := remote.StatusState(e)
+	return remote.Retiring(state) && !slices.Contains(strings.Split(r.rs.states, ","), state)
+}
+
+// pruneRetired keeps, of each branch's worker entries, the newest session's: an
+// older one can only be about a session a later one superseded. The branch
+// entries stay, and so does a worker entry whose session id has no epoch.
+func pruneRetired(rec map[string]int64) {
+	newest := map[string]int64{}
+	for key := range rec {
+		if e := remote.SessionEpoch(key); e >= 0 {
+			newest[remote.WorkerBranch(key)] = max(newest[remote.WorkerBranch(key)], e)
+		}
+	}
+	for key := range rec {
+		if e := remote.SessionEpoch(key); e >= 0 && e < newest[remote.WorkerBranch(key)] {
+			delete(rec, key)
+		}
 	}
 }
