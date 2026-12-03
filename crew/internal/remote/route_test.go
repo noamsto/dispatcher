@@ -2,9 +2,11 @@ package remote
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -146,5 +148,46 @@ func TestHostLayouts(t *testing.T) {
 	want := map[string]int{"mini": 2, "big": 1, "str": 1, "flip": 1, "up": 2}
 	if got := HostLayouts(rows, "c"); !reflect.DeepEqual(got, want) {
 		t.Fatalf("HostLayouts = %v, want %v", got, want)
+	}
+}
+
+func TestActiveHosts(t *testing.T) {
+	d := func(branch, host string, ts int) string {
+		return fmt.Sprintf(`{"kind":"dispatch","crew_id":"c","ts":%d,"branch":%q,"host":%q,"remote":true,"crew_layout":2}`, ts, branch, host)
+	}
+	st := func(branch, state string) string {
+		return fmt.Sprintf(`{"kind":"status","crew_id":"c","from":"worker:%s#s1","body":{"state":%q}}`, branch, state)
+	}
+	tests := []struct {
+		name  string
+		lines []string
+		seen  map[string]int64
+		want  []string
+	}{
+		{"never started", []string{d("feat/a", "mini", 10)}, nil, []string{"mini"}},
+		{"done is unreaped", []string{d("feat/a", "mini", 10), st("feat/a", "done")}, nil, []string{"mini"}},
+		{"reaped", []string{d("feat/a", "mini", 10), st("feat/a", "reaped")}, nil, nil},
+		{"migrated", []string{d("feat/a", "mini", 10), st("feat/a", "migrated")}, nil, nil},
+		{"newest status wins", []string{d("feat/a", "mini", 10), st("feat/a", "reaped"), st("feat/a", "working")}, nil, []string{"mini"}},
+		{"another session keeps the host", []string{d("feat/a", "mini", 10), d("feat/b", "mini", 11), st("feat/a", "reaped")}, nil, []string{"mini"}},
+		{"moved to another host", []string{d("feat/a", "mini", 10), d("feat/a", "big", 20)}, nil, []string{"big"}},
+		{"moved local", []string{d("feat/a", "mini", 10), `{"kind":"dispatch","crew_id":"c","ts":20,"branch":"feat/a","host":"local"}`}, nil, nil},
+		{"local reap row", []string{d("feat/a", "mini", 10), `{"kind":"reap","branch":"feat/a"}`}, nil, nil},
+		{"redispatch after reaped", []string{d("feat/a", "mini", 10), st("feat/a", "reaped"), d("feat/a", "mini", 20)}, nil, []string{"mini"}},
+		{"other crew status", []string{d("feat/a", "mini", 10), `{"kind":"status","crew_id":"x","from":"worker:feat/a#s1","body":{"state":"reaped"}}`}, nil, []string{"mini"}},
+		{"observed retiring", []string{d("feat/a", "mini", 10)}, map[string]int64{"feat/a": 15}, nil},
+		{"observed before a newer dispatch", []string{d("feat/a", "mini", 20)}, map[string]int64{"feat/a": 15}, []string{"mini"}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			var got []string
+			for h := range ActiveHosts(busRows(t, tc.lines...), "c", tc.seen) {
+				got = append(got, h)
+			}
+			slices.Sort(got)
+			if !slices.Equal(got, tc.want) {
+				t.Fatalf("ActiveHosts = %v, want %v", got, tc.want)
+			}
+		})
 	}
 }

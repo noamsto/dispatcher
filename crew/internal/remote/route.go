@@ -70,6 +70,89 @@ func HostLayouts(rows []bus.Event, crew string) map[string]int {
 	return layouts
 }
 
+// ActiveHosts is HostLayouts limited to the hosts that still have a remote
+// session worth following: one not retired. A session is retired once its
+// newest status is reaped or migrated, or a newer dispatch row (or a reap row)
+// moved its branch off the host; a session with no status at all is not.
+//
+// A remote worker's status lands on its host's bus, not on rows, so seen is
+// the retiring statuses a relay observed there: branch to the ts of the newest
+// such status, retiring a branch whose dispatch row is older than it.
+func ActiveHosts(rows []bus.Event, crew string, seen map[string]int64) map[string]int {
+	type session struct {
+		host    string
+		ts      int64
+		retired bool
+	}
+	sessions := map[string]*session{}
+	for _, e := range rows {
+		switch {
+		case e.Kind == bus.KindReap:
+			delete(sessions, e.Branch)
+		case e.Kind == bus.KindDispatch:
+			doc, ok := dispatchRow(e, crew)
+			if !ok {
+				continue
+			}
+			if host, remote := isRemote(doc); remote && host != "" {
+				sessions[e.Branch] = &session{host: host, ts: Millis(doc["ts"])}
+			} else {
+				delete(sessions, e.Branch)
+			}
+		case e.Kind == bus.KindStatus && e.CrewID == crew:
+			if s := sessions[WorkerBranch(e.From)]; s != nil && strings.HasPrefix(e.From, "worker:") {
+				s.retired = Retiring(StatusState(e.Doc))
+			}
+		}
+	}
+	active := map[string]bool{}
+	for branch, s := range sessions {
+		if !s.retired && seen[branch] <= s.ts {
+			active[s.host] = true
+		}
+	}
+	layouts := HostLayouts(rows, crew)
+	for host := range layouts {
+		if !active[host] {
+			delete(layouts, host)
+		}
+	}
+	return layouts
+}
+
+// Retiring is a status state after which its session needs no following.
+func Retiring(state string) bool { return state == "reaped" || state == "migrated" }
+
+// StatusState is the body.state of a status row's doc, "" for any other shape.
+func StatusState(doc any) string {
+	obj, _ := doc.(map[string]any)
+	body, _ := obj["body"].(map[string]any)
+	state, _ := body["state"].(string)
+	return state
+}
+
+// WorkerBranch is the branch in a worker's from, `worker:<branch>#<session>`.
+func WorkerBranch(from string) string {
+	b := strings.TrimPrefix(from, "worker:")
+	if i := strings.LastIndex(b, "#"); i >= 0 {
+		b = b[:i]
+	}
+	return b
+}
+
+// Millis is a row's ts as milliseconds, 0 when it is missing or not a number.
+func Millis(v any) int64 {
+	n, ok := v.(json.Number)
+	if !ok {
+		return 0
+	}
+	if i, err := n.Int64(); err == nil {
+		return i
+	}
+	f, _ := n.Float64()
+	return int64(f)
+}
+
 // ResolveTarget is the remote half of the two-sided target resolution nudge and
 // where share: rows are the local bus (resolve.Rows), and the target is looked
 // up as `crew resolve-target` would, keeping only the workers whose newest
