@@ -2995,3 +2995,13 @@ schema_json() {
   cache="$XDG_DATA_HOME/crew/engine-budget.json"
   jq -e '.engines.agy == null' "$cache"
 }
+
+@test "agy usage cache: two buckets mapping to one window are unknown, not last-wins" {
+  install_agy_stub
+  agy_usage_json
+  jq '.command.data.groups[0].buckets[1].window = "7d"' "$FIXTURE_DIR/agy_usage.json" >"$STUB_DIR/agy-dupw.json"
+  mv "$STUB_DIR/agy-dupw.json" "$FIXTURE_DIR/agy_usage.json"
+  run --separate-stderr bash "$SCRIPT"
+  cache="$XDG_DATA_HOME/crew/engine-budget.json"
+  jq -e '.engines.agy == null' "$cache"
+}
