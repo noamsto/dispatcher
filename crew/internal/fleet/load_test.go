@@ -498,6 +498,47 @@ func TestLoadBudgetCacheSummary(t *testing.T) {
 	}
 }
 
+func TestHotWindowsWalksAgyPools(t *testing.T) {
+	const now = int64(1_800_000_000)
+	var en map[string]any
+	// gemini is the cold pool and the only one with a limit object. claude_gpt
+	// is the hot pool. A past 5h and an idle 5h are both at 99 and must not
+	// join the hot name: the walk is the composite of the live 96 window.
+	raw := `{
+		"pools": {
+			"gemini": {
+				"windows": {
+					"7d": {"used_pct": 10},
+					"5h": {"used_pct": 99, "resets_at": 1799999999}
+				},
+				"limit_reached": {"reason": "7d remaining 0%"}
+			},
+			"claude_gpt": {
+				"windows": {
+					"7d": {"used_pct": 96},
+					"5h": {"used_pct": 99, "idle": true}
+				},
+				"limit_reached": null
+			}
+		}
+	}`
+	if err := json.Unmarshal([]byte(raw), &en); err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(hotWindows(en, now), ","); got != "claude/gpt 7d" {
+		t.Fatalf("hot %q, want the 96 pool's composite claude/gpt 7d", got)
+	}
+	if !limitReached("agy", en, now) {
+		t.Fatal("limitReached want true for the pool whose limit_reached is an object")
+	}
+	pools := en["pools"].(map[string]any)
+	gemini := pools["gemini"].(map[string]any)
+	gemini["limit_reached"] = nil
+	if limitReached("agy", en, now) {
+		t.Fatal("limitReached want false when no pool has a limit object")
+	}
+}
+
 func TestLoadBudgetCacheCursorLimitPastItsResetIsClear(t *testing.T) {
 	f := newLoadFixture(t)
 	f.budgetCache(budgetJSON(0, fmt.Sprintf(`{"cursor": {"limit_reached": {"reason": "cap", "resets_at": %d}}, "pi": {"limit_reached": {"reason": "credit"}}}`, loadNow-1)))

@@ -135,9 +135,11 @@ func TestBudgetDetail(t *testing.T) {
 			}
 			now := strconv.FormatInt(h.seed, 10)
 			file := h.options().BudgetFile
+			// These watches set no pane model, so the extra argv is empty.
+			const model = ""
 			want := []string{
-				"budget windows " + file + " " + tc.engine + " " + now,
-				"budget limit " + file + " " + tc.engine + " " + now,
+				"budget windows " + file + " " + tc.engine + " " + now + " " + model,
+				"budget limit " + file + " " + tc.engine + " " + now + " " + model,
 			}
 			if len(f.shCalls) != 2 || f.shCalls[0] != want[0] || f.shCalls[1] != want[1] {
 				t.Errorf("sh calls %q, want %q", f.shCalls, want)

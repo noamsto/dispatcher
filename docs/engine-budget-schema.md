@@ -45,7 +45,7 @@ Units: times are epoch seconds, percentages are 0-100 (may exceed 100), money is
 
 ## Windows
 
-`windows` maps a name to `{used_pct, resets_at, starts_at?, reset_source?}`.
+`windows` maps a name to `{used_pct, resets_at, starts_at?, reset_source?, idle?}`.
 
 | Field          | Type              | Description                                                                                                                                                                      |
 | -------------- | ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -53,6 +53,7 @@ Units: times are epoch seconds, percentages are 0-100 (may exceed 100), money is
 | `resets_at`    | `integer \| null` | Epoch of the next reset; null when unknown.                                                                                                                                      |
 | `starts_at`    | `integer \| null` | Window start; only cursor and pi `month` windows.                                                                                                                                |
 | `reset_source` | `"month"`         | Present when a weekly `resets_at` was capped at the engine's monthly reset (`windows.month.resets_at`, or codex's `limit_reached.individual_resets_at`); in practice only codex. |
+| `idle`         | `boolean`         | Optional. A 1970 reset is `idle: true` / `resets_at: null` (parsed epoch `0`, or the reset string starts with `1970-01-01`). `0` is not stored.                                  |
 
 Window names: `5h`, `1d`, `7d`, `7d_opus`, `7d_sonnet`, `other`, `unknown`, `month`. Codex names windows from their duration (`unknown` when the duration is missing); `7d_opus` and `7d_sonnet` are claude only; `month` is cursor and pi only.
 
@@ -81,15 +82,16 @@ Window names: `5h`, `1d`, `7d`, `7d_opus`, `7d_sonnet`, `other`, `unknown`, `mon
 
 ### `cursor`
 
-| Field           | Type                          | Description                                               |
-| --------------- | ----------------------------- | --------------------------------------------------------- |
-| `source`        | `"usage_summary"`             | Probe.                                                    |
-| `plan_type`     | `string \| null`              | Plan name.                                                |
-| `credits_cover` | `boolean`                     | On-demand room remains.                                   |
-| `unlimited`     | `boolean`                     | Unlimited plan; `windows` is then `{}`.                   |
-| `windows`       | `windows`                     | `month` only.                                             |
-| `limit_reached` | `{reason, resets_at} \| null` | Set at 100% plan usage or an exhausted on-demand block.   |
-| `spend`         | `{used_usd, limit_usd}`       | Optional; only when both plan dollar figures are numbers. |
+| Field           | Type                          | Description                                                                                                                                             |
+| --------------- | ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `source`        | `usage_summary \| grok_usage` | Probe. `usage_summary` is cursor.com; `grok_usage` is `grok usage --json`.                                                                              |
+| `plan_type`     | `string \| null`              | Plan name (`membershipType`, or Grok `plan`).                                                                                                           |
+| `credits_cover` | `boolean`                     | On-demand room remains. Always false for `grok_usage`.                                                                                                  |
+| `unlimited`     | `boolean`                     | Unlimited plan; for `usage_summary`, `windows` is then `{}`. Always false for `grok_usage`. Grok `unlimited` pay-as-you-go does not clear `windows.7d`. |
+| `windows`       | `windows`                     | `month` for `usage_summary`; `7d` for `grok_usage`.                                                                                                     |
+| `limit_reached` | `{reason, resets_at} \| null` | Set at 100% plan usage or an exhausted on-demand block. Grok's reason is `plan usage at 100%` when `usedPercent >= 100`.                                |
+| `spend`         | `{used_usd, limit_usd}`       | Optional; only when both plan dollar figures are numbers.                                                                                               |
+| `pay_as_you_go` | `{mode, used_cents}`          | Optional, and not in the required list. Recorded only when Grok `payAsYouGo.mode` is a string and `usedCents` is a number.                              |
 
 ### `pi`
 
@@ -115,3 +117,17 @@ OpenRouter fields appear only when the key probe succeeded. Otherwise `pi` is an
 `pi.anthropic`: `balance_usd`, `spent_usd`, `remaining_usd` (numbers), `spend_source` (`cost_report` or `sessions`), `used_pct`, `starts_at`, `resets_at`, `expired` (boolean).
 
 `pi.gemini`: `target_usd`, `spent_usd`, `remaining_usd`, `used_pct` (numbers), `starts_at`, `resets_at` (integers).
+
+### `agy`
+
+`null`, or an object with no top-level `windows` and no top-level `limit_reached`. Any other group name, a status other than `SUCCESS`, missing `groups`, or non-object JSON makes the whole entry `null`.
+
+| Field       | Type          | Description                                                               |
+| ----------- | ------------- | ------------------------------------------------------------------------- |
+| `source`    | `"agy_usage"` | `agy usage --json`.                                                       |
+| `plan_type` | `null`        | Always null.                                                              |
+| `pools`     | `object`      | Optional keys `gemini` and `claude_gpt` only. A missing group is omitted. |
+
+`Gemini Models` → `gemini`. `Claude and GPT models` → `claude_gpt`.
+
+Each pool requires `windows` and `limit_reached`. `windows` allows only `5h` and `7d` (both optional): `window: "weekly"` → `7d`, `window: "5h"` → `5h`. `used_pct` is `((1 - remaining_fraction) * 1000 | round) / 10`. A 1970 reset is `idle: true` / `resets_at: null`. `limit_reached` is `{reason: "<window> remaining 0%", resets_at}` when any non-idle bucket has `remaining_fraction <= 0`, else `null`. `resets_at` on that object is the bucket epoch, or `null` when the timestamp did not parse.

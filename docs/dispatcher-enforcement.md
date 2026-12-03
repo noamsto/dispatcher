@@ -21,11 +21,7 @@ the source of truth, and text here can go stale as they change.
 
 Protocol rule now:
 
-> - **≥70% on the `7d` window, pace-aware** (pi and cursor: their `month`
->   window): `dispatch` refuses a premium model rung or effort and names the
->   lower alternative. Relay the refusal and take the named lower rung; bypass
->   it only through the overrides in the next bullet. `xhigh` and `max` are premium effort, `high` is not. See
->   `dispatch-orchestration.md` → "Tier map".
+> - **≥70% on the `7d` window, pace-aware** (pi: its `month` window; agy's pace window is the dispatched model's pool `7d`; cursor's Grok reading uses `7d`, legacy cursor still uses `month`; pi's direct `anthropic/*`: its credit, opus shedding to direct sonnet): at ≥70% used and >15 points ahead of elapsed, `dispatch` refuses a premium model rung or effort and names the lower alternative; a new premium-class id is refused too. Relay the refusal and take the named lower rung; bypass it only through the `dispatcher:budget-holds` overrides. `xhigh` and `max` are premium effort, `high` is not. See `dispatch-orchestration.md` → "Tier map".
 
 Removed text (lines 261–287):
 

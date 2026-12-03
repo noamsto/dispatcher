@@ -35,7 +35,22 @@
 #     a config on stdin and jq only on stdin. Exit codes 2/3/4/5 (no token / no
 #     account / fetch failed / unrecognised) map to the warnings in main. The
 #     entry carries spend {used_usd, limit_usd} when the plan reports dollars;
-#     credits_cover and limit_reached derive from the on-demand pools.
+#     credits_cover and limit_reached derive from the on-demand pools. Grok
+#     Build (cursor-agent --version's first line starts with grok, or `grok`
+#     is on PATH) reads `grok usage --json` into source grok_usage and does
+#     not call cursor_usage; failure is exit 6.
+#   agy    — `agy usage --json` (timeout 15). engines.agy is null, or
+#     {source: agy_usage, plan_type: null, pools} with no top-level windows
+#     and no top-level limit_reached. Groups "Gemini Models" and "Claude and
+#     GPT models" become pools gemini and claude_gpt; any other group name,
+#     a status other than SUCCESS, missing groups, or a non-object is a null
+#     entry (no TSV fallback). Each pool has windows 5h and/or 7d (weekly
+#     maps to 7d). used_pct is ((1 - remaining_fraction) * 1000 | round) / 10.
+#     A reset whose parsed epoch is 0, or whose string starts with
+#     1970-01-01, is idle: true with resets_at null (0 is not stored).
+#     limit_reached is {reason: "<window> remaining 0%", resets_at} when any
+#     non-idle bucket has remaining_fraction <= 0, else null. Exit 2 (no agy
+#     CLI) and any other failure map to the warnings in main.
 #   pi     — GET /api/v1/key on OpenRouter (usage-priced, so there is no
 #     quota to probe — only a spend-vs-target check). Key resolution:
 #     DISPATCH_OPENROUTER_KEY_FILE's first line, exclusively when set (an
@@ -193,17 +208,34 @@ JQ_DEFS='
       else ($cands | sort_by([-.value.resets_at, .key]))[0] as $g | {key: $g.key, rule: 3}
       end
     end;
-  # window_rows — every non-null engine crossed with every one of its
-  # windows, with the figures both the text lever and --report --json need:
-  # fam/L/rem/ahead per window, and advice (the lever verdict text) only once
-  # a window is at or above the 85% floor — a lower window still carries
-  # ahead (json wants it unconditionally) but never advice.
-  def window_rows:
-    .engines | to_entries[] | select(.value | bare | not) | .key as $e |
-    .value.windows as $windows |
-    (gating($windows)) as $gate |
-    $windows | to_entries[] |
-    .key as $k | .value as $w |
+  # pool_label — the stored agy pool key as the lever and summary print it.
+  def pool_label:
+    if . == "claude_gpt" then "claude/gpt" else . end;
+  # agy_lines — non-idle pool windows, then idle ones, comma-separated.
+  # An idle window (a 1970 reset) is a label only, never a countdown.
+  def agy_lines:
+    [ to_entries[]
+      | .key as $pk
+      | (.value.windows // {}) | to_entries[]
+      | .key as $k | .value as $w
+      | ($pk | pool_label) as $label
+      | (if $w.idle == true then {idle: true, text: "\($label) \($k) idle"}
+         else {idle: false, text:
+           "\($label) \($k) \($w.used_pct)% used"
+           + (if $w.resets_at != null then
+                " (resets \($w.resets_at | todateiso8601)"
+                + (if $w.resets_at > $now then ", in \(($w.resets_at - $now) | reltime)" else "" end)
+                + ")"
+              else "" end)}
+         end)
+    ] as $parts
+    | ([$parts[] | select(.idle | not) | .text] + [$parts[] | select(.idle) | .text] | join(", "));
+  # window_row — fam/L/rem/ahead for one window, plus advice (the lever
+  # verdict) only at or above the 85% floor. A lower window still carries
+  # ahead (json wants it unconditionally) but never advice. k stays the
+  # window key (7d/5h/…) so wsecs and fam stay correct. pool is null when
+  # the engine has no pools.
+  def window_row($e; $k; $w; $gate; $pool):
     (if $k == "5h" then "5h" elif ($k == "7d" or $k == "7d_opus" or $k == "7d_sonnet") then "7d"
      elif $k == "month" then "month" else "other" end) as $fam |
     (wsecs($k; $w)) as $L |
@@ -224,7 +256,25 @@ JQ_DEFS='
      elif elapsed_pct($w.resets_at; $L) >= 85 then "binding window; holdable: inside the window'"'"'s last 15%, wait past the reset"
      else "binding window; not holdable: \($rem | reltime) is outside the window'"'"'s last 15%, hand the task back"
      end) as $advice |
-    {e: $e, k: $k, w: $w, fam: $fam, L: $L, rem: $rem, ahead: $ahead, advice: $advice};
+    {e: $e, k: $k, pool: $pool, w: $w, fam: $fam, L: $L, rem: $rem, ahead: $ahead, advice: $advice};
+  # window_rows — every non-null engine crossed with every one of its
+  # windows. An engine with pools (agy) emits one row per non-idle pool
+  # window, gated within that pool; idle windows are not rows. That branch
+  # is taken before a top-level windows walk: agy has no top-level windows,
+  # and to_entries on null would kill report under set -e.
+  def window_rows:
+    .engines | to_entries[] | select(.value | bare | not) | .key as $e | .value as $v |
+    if $v.source == "agy_usage" or ($v.pools | type) == "object" then
+      ($v.pools // {}) | to_entries[] | .key as $pk | (.value.windows // {}) as $windows |
+      (gating($windows | with_entries(select(.value.idle != true)))) as $gate |
+      $windows | to_entries[] | select(.value.idle != true) |
+      window_row($e; .key; .value; $gate; ($pk | pool_label))
+    else
+      $v.windows as $windows |
+      (gating($windows)) as $gate |
+      $windows | to_entries[] |
+      window_row($e; .key; .value; $gate; null)
+    end;
   # projection_line — the pi/openrouter over-target lever line, or null; the
   # one string text and json both print, so they cannot disagree.
   def projection_line($e; $v):
@@ -576,12 +626,111 @@ header = \"Cookie: WorkosCursorSessionToken=$account::$token\"") || return 4
     }' <<<"$resp" 2>/dev/null || return 5
 }
 
-# probe_cursor — print the cursor engine object derived from cursor_usage;
-# return 2/3/4 as cursor_usage does (no token / no account / failed fetch), 5
-# for its unrecognised-response code or any other failure. Its output is
-# re-validated here, so every field is type-checked.
+# probe_agy — print the agy engine object from `agy usage --json`; return 2
+# when agy is not on PATH, 1 when the command or the envelope parse fails.
+# There is no TSV fallback. A bad envelope is a null entry (main keeps the
+# initial null), not a partial object.
+probe_agy() {
+  command -v agy >/dev/null 2>&1 || return 2
+  local resp
+  resp=$(timeout 15 agy usage --json 2>/dev/null) || return 1
+  # shellcheck disable=SC2016 # jq program text, not shell
+  jq -e '
+    def toepoch:
+      if type == "number" then (if . > 1e12 then . / 1000 else . end) | floor
+      elif type == "string" then (try (sub("\\.[0-9]+"; "") | sub("\\+00:00$"; "Z") | fromdateiso8601) catch null)
+      else null end;
+    def idle_reset:
+      (.reset_time | toepoch) as $ep
+      | ($ep == 0) or ((.reset_time | type) == "string" and (.reset_time | startswith("1970-01-01")));
+    def winkey:
+      if . == "weekly" then "7d"
+      elif . == "5h" then "5h"
+      else error("unknown window") end;
+    def poolkey:
+      if . == "Gemini Models" then "gemini"
+      elif . == "Claude and GPT models" then "claude_gpt"
+      else error("unknown group") end;
+    if type != "object"
+       or .status != "SUCCESS"
+       or (.command.data.groups | type) != "array"
+    then error("bad envelope") else . end
+    | .command.data.groups as $groups
+    | (reduce $groups[] as $g ({};
+        ($g.name | poolkey) as $pk
+        | if ($g.buckets | type) != "array" then error("bad buckets") else . end
+        | .[$pk] = (
+            reduce $g.buckets[] as $b ({windows: {}};
+              if ($b.remaining_fraction | type) != "number" then error("bad fraction") else . end
+              | ($b | idle_reset) as $idle
+              | ($b.reset_time | toepoch) as $ep
+              | .windows[($b.window | winkey)] = {
+                  used_pct: (((1 - $b.remaining_fraction) * 1000 | round) / 10),
+                  resets_at: (if $idle or $ep == null then null else $ep end),
+                  idle: $idle
+                }
+            )
+            | . as $built
+            | ([$g.buckets[] | select((idle_reset | not) and (.remaining_fraction <= 0))] | first) as $hit
+            | $built
+            | .limit_reached = (
+                if $hit == null then null
+                else {
+                  reason: "\($hit.window | winkey) remaining 0%",
+                  resets_at: (
+                    ($hit.reset_time | toepoch) as $ep
+                    | if $ep == null or $ep == 0 then null else $ep end
+                  )
+                }
+                end
+              )
+            | {windows, limit_reached}
+          )
+      )) as $pools
+    | {source: "agy_usage", plan_type: null, pools: $pools}
+  ' <<<"$resp" 2>/dev/null || return 1
+}
+
+# probe_cursor — print the cursor engine object. Grok Build (cursor-agent
+# --version's first line starts with grok, or `grok` is on PATH) reads
+# `grok usage --json` and returns 6 on failure, without calling cursor_usage.
+# Otherwise derive the object from cursor_usage: return 2/3/4 as cursor_usage
+# does (no token / no account / failed fetch), 5 for its unrecognised-response
+# code or any other failure. Its output is re-validated here, so every field
+# is type-checked.
 probe_cursor() {
-  local out rc=0
+  local ver="" resp out rc=0
+  if command -v cursor-agent >/dev/null 2>&1; then
+    ver=$(timeout 10 cursor-agent --version 2>/dev/null || true)
+    ver=${ver%%$'\n'*}
+  fi
+  if [[ $ver == grok* ]] || command -v grok >/dev/null 2>&1; then
+    resp=$(timeout 15 grok usage --json 2>/dev/null) || return 6
+    # shellcheck disable=SC2016 # jq program text, not shell
+    jq -e '
+      def toepoch:
+        if type == "number" then (if . > 1e12 then . / 1000 else . end) | floor
+        elif type == "string" then (try (sub("\\.[0-9]+"; "") | sub("\\+00:00$"; "Z") | fromdateiso8601) catch null)
+        else null end;
+      if type != "object" or .partialFailure != null then error("partial") else . end
+      | if (.usedPercent | type) != "number" then error("no pct") else . end
+      | (.usedPercent) as $pct
+      | (.resetsAt | toepoch) as $resets
+      | {
+          source: "grok_usage",
+          plan_type: (if (.plan | type) == "string" then .plan else null end),
+          credits_cover: false,
+          unlimited: false,
+          windows: {"7d": {used_pct: (($pct * 10 | round) / 10), resets_at: $resets}},
+          limit_reached: (if $pct >= 100 then {reason: "plan usage at 100%", resets_at: $resets} else null end)
+        }
+        + (if (.payAsYouGo.mode | type) == "string" and (.payAsYouGo.usedCents | type) == "number"
+           then {pay_as_you_go: {mode: .payAsYouGo.mode, used_cents: .payAsYouGo.usedCents}}
+           else {} end)
+    ' <<<"$resp" 2>/dev/null || return 6
+    return 0
+  fi
+
   out=$(cursor_usage </dev/null) || rc=$?
   case $rc in
   0) ;;
@@ -709,7 +858,7 @@ report() {
       (if .rem == null then ""
        else " (resets in \(.rem | reltime)" + (if .w.reset_source == "month" then ", capped at monthly reset" else "" end) + (if .ahead != null then ", \(.ahead) points ahead of pace" else "" end) + ")"
        end) as $paren |
-      "\(.e) \(.k) at \(.w.used_pct)%\($paren) — \(.advice)"
+      "\(.e)\(if .pool == null then "" else " \(.pool)" end) \(.k) at \(.w.used_pct)%\($paren) — \(.advice)"
     ),
     (
       .engines | to_entries[] | select(.value != null and .value.source == "openrouter_key") |
@@ -737,6 +886,8 @@ report() {
        else
          "\($e): openrouter $\($v.spend_usd | usd) month-to-date (no monthly target; \($proj))"
        end) + $reset + (if $v.limit_reset != null then " [key limit resets: \($v.limit_reset)]" else "" end) + (if $v.limit_reached != null then " — LIMIT REACHED: \($v.limit_reached.reason)" else "" end)
+    elif .value.source == "agy_usage" then
+      "\($e): " + ((.value.pools // {}) | agy_lines)
     else (.value.spend // null) as $sp | "\($e): " + (if .value.plan_type then "[\(.value.plan_type)] " else "" end) +
       (if .value.unlimited == true then "unlimited" else ([.value.windows | to_entries[] |
         "\(.key) \(.value.used_pct)% used" +
@@ -784,7 +935,7 @@ report_json() {
               elapsed_pct: ($v.elapsed_pct // null),
               projected_month_end_usd: ($v.projected_month_end_usd // null),
               windows: [$rows[] | select(.e == $e) | {
-                key: .k, used_pct: .w.used_pct, resets_at: .w.resets_at,
+                key: .k, pool: .pool, used_pct: .w.used_pct, resets_at: .w.resets_at,
                 resets_in_s: .rem, ahead_pts: .ahead, verdict: .advice,
                 reset_source: (.w.reset_source // null)
               }],
@@ -1043,7 +1194,15 @@ main() {
   2) warn "cursor quota unknown — no Cursor access token (no Cursor CLI login on this host)" ;;
   3) warn "cursor quota unknown — no Cursor account id" ;;
   4) warn "cursor quota unknown — usage-summary call failed (HTTP error, expired login, or timeout)" ;;
+  6) warn "cursor quota unknown — grok usage failed" ;;
   *) warn "cursor quota unknown — usage-summary response not recognised" ;;
+  esac
+  local agy_probe
+  agy_probe=$(probe_agy) && rc=0 || rc=$?
+  case $rc in
+  0) agy=$agy_probe ;;
+  2) warn "agy quota unknown — no agy CLI" ;;
+  *) warn "agy quota unknown — usage output not recognised" ;;
   esac
   local pi_probe
   pi_probe=$(probe_pi) && rc=0 || rc=$?

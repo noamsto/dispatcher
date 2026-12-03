@@ -198,16 +198,20 @@ func TestBudgetWatchRows(t *testing.T) {
 			if tc.stamp != "" && refreshes != 0 {
 				t.Errorf("refreshes %d, want the recent stamp to hold the refresh back", refreshes)
 			}
-			// Every predicate — "budget windows <file> <engine> <now>" — is asked
-			// about the watch's own engine.
+			// Every predicate — "budget windows <file> <engine> <now> <model>" —
+			// is asked about the watch's own engine and the pane model this
+			// case set (empty when it set none). Split keeps that empty field.
 			engine := "claude"
 			if tc.req.Engine != nil {
 				engine = *tc.req.Engine
 			}
 			for _, c := range f.shCalls {
-				p := strings.Fields(c)
-				if len(p) == 5 && p[0] == "budget" && p[3] != engine {
-					t.Errorf("%q asks about %s, want the watch's own engine %s", c, p[3], engine)
+				p := strings.Split(c, " ")
+				if p[0] != "budget" {
+					continue
+				}
+				if len(p) != 6 || p[3] != engine || p[5] != tc.model {
+					t.Errorf("%q, want budget <op> <file> %s <now> %q", c, engine, tc.model)
 				}
 			}
 		})

@@ -403,16 +403,46 @@ func hotWindows(en map[string]any, now int64) []string {
 	windows, _ := en["windows"].(map[string]any)
 	for key, w := range windows {
 		win, _ := w.(map[string]any)
-		pct, ok := win["used_pct"].(float64)
-		if !ok || pct < hotPct {
-			continue
-		}
-		if resets, ok := win["resets_at"].(float64); !ok || resets > float64(now) {
+		if windowHot(win, now) {
 			hot = append(hot, key)
+		}
+	}
+	if pools, ok := en["pools"].(map[string]any); ok {
+		for poolKey, raw := range pools {
+			pool, _ := raw.(map[string]any)
+			wins, _ := pool["windows"].(map[string]any)
+			for key, w := range wins {
+				win, _ := w.(map[string]any)
+				if idle, ok := win["idle"].(bool); ok && idle {
+					continue
+				}
+				if windowHot(win, now) {
+					hot = append(hot, poolWindowName(poolKey, key))
+				}
+			}
 		}
 	}
 	sort.Strings(hot)
 	return hot
+}
+
+// windowHot is a window at or above hotPct whose reset is absent or still ahead.
+func windowHot(win map[string]any, now int64) bool {
+	pct, ok := win["used_pct"].(float64)
+	if !ok || pct < hotPct {
+		return false
+	}
+	resets, ok := win["resets_at"].(float64)
+	return !ok || resets > float64(now)
+}
+
+// poolWindowName is the pool key as the roster prints it, plus the window.
+// claude_gpt displays as claude/gpt; gemini stays gemini.
+func poolWindowName(pool, window string) string {
+	if pool == "claude_gpt" {
+		pool = "claude/gpt"
+	}
+	return pool + " " + window
 }
 
 // limitReached is `_budget_limit`: the engine's own limit with every window
@@ -434,6 +464,20 @@ func limitReached(engine string, en map[string]any, now int64) bool {
 			l["individual_remaining_percent"] == float64(0) ||
 			l["spend_control_reached"] == true ||
 			l["ordinary_usage_allowed"] == false
+	case "agy":
+		pools, _ := en["pools"].(map[string]any)
+		for _, raw := range pools {
+			pool, _ := raw.(map[string]any)
+			lim, ok := pool["limit_reached"].(map[string]any)
+			if !ok {
+				continue
+			}
+			resets, ok := lim["resets_at"].(float64)
+			if !ok || resets > float64(now) {
+				return true
+			}
+		}
+		return false
 	}
 	return false
 }

@@ -25,8 +25,16 @@ setup() {
   write_tmux_shim
   write_date_shim
   write_cursor_shims
+  write_cursor_agent_stub
   write_pi_shim
   export PATH="$STUB_DIR:$PATH"
+  # Drop real grok, agy, and cursor-agent. The cursor-agent stub lives in
+  # $STUB_DIR, which path_without_real keeps. grok and agy stubs are installed
+  # per test; a grok stub here would make command -v grok succeed for every
+  # existing cursor case.
+  export PATH="$(path_without_real grok)"
+  export PATH="$(path_without_real agy)"
+  export PATH="$(path_without_real cursor-agent)"
 }
 
 # or_key_fixture <usage_monthly> — a stubbed /api/v1/key response shaped like
@@ -279,6 +287,99 @@ fi
 exit 44
 EOS
   chmod +x "$STUB_DIR/uname" "$STUB_DIR/security"
+}
+
+# write_cursor_agent_stub — answers --version from $SHIM_CURSOR_AGENT_VERSION
+# (default a legacy Cursor build, not Grok). Anything else is logged and
+# succeeds. grok and agy are not installed here.
+write_cursor_agent_stub() {
+  cat >"$STUB_DIR/cursor-agent" <<'EOF'
+#!/usr/bin/env bash
+if [[ "$1" == "--version" ]]; then
+  printf '%s\n' "${SHIM_CURSOR_AGENT_VERSION:-cursor-agent 2026.09.01}"
+  exit 0
+fi
+printf '%s\n' "$*" >>"$STUB_LOG"
+exit 0
+EOF
+  chmod +x "$STUB_DIR/cursor-agent"
+}
+
+# install_grok_stub — a `grok` that logs argv. `usage --json` prints the
+# fixture when it exists and $SHIM_GROK_FAIL is empty; every other case exits 1.
+install_grok_stub() {
+  cat >"$STUB_DIR/grok" <<'EOF'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >>"$STUB_LOG"
+if [[ "$*" == "usage --json" && -z "${SHIM_GROK_FAIL:-}" && -f "$FIXTURE_DIR/grok_usage.json" ]]; then
+  cat "$FIXTURE_DIR/grok_usage.json"
+  exit 0
+fi
+exit 1
+EOF
+  chmod +x "$STUB_DIR/grok"
+}
+
+# install_agy_stub — a `agy` that logs argv. `usage --json` prints the
+# fixture when it exists and $SHIM_AGY_FAIL is empty; every other case exits 1.
+# Call only from tests that write $FIXTURE_DIR/agy_usage.json.
+install_agy_stub() {
+  cat >"$STUB_DIR/agy" <<'EOF'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >>"$STUB_LOG"
+if [[ "$*" == "usage --json" && -z "${SHIM_AGY_FAIL:-}" && -f "$FIXTURE_DIR/agy_usage.json" ]]; then
+  cat "$FIXTURE_DIR/agy_usage.json"
+  exit 0
+fi
+exit 1
+EOF
+  chmod +x "$STUB_DIR/agy"
+}
+
+# agy_usage_json — the normal two-group envelope. Fractions 0.72 / 0.73 /
+# 0.50 / 1 map to gemini 7d 28%, gemini 5h 27%, claude_gpt 7d 50%, and an
+# idle claude_gpt 5h (1970 reset).
+agy_usage_json() {
+  cat >"$FIXTURE_DIR/agy_usage.json" <<'EOF'
+{
+  "status": "SUCCESS",
+  "command": {
+    "data": {
+      "groups": [
+        {
+          "name": "Gemini Models",
+          "buckets": [
+            {"id": "gemini-weekly", "window": "weekly", "remaining_fraction": 0.72, "reset_time": "2026-12-09T19:54:38Z"},
+            {"id": "gemini-5h", "window": "5h", "remaining_fraction": 0.73, "reset_time": "2026-12-03T22:39:37Z"}
+          ]
+        },
+        {
+          "name": "Claude and GPT models",
+          "buckets": [
+            {"id": "claude-weekly", "window": "weekly", "remaining_fraction": 0.50, "reset_time": "2026-12-09T20:47:14Z"},
+            {"id": "claude-5h", "window": "5h", "remaining_fraction": 1, "reset_time": "1970-01-01T00:00:00Z"}
+          ]
+        }
+      ]
+    }
+  }
+}
+EOF
+}
+
+# grok_usage_json — weekly Premium usage. 13.97 rounds to 14.0. partialFailure
+# null so a later probe can trust the document.
+grok_usage_json() {
+  cat >"$FIXTURE_DIR/grok_usage.json" <<'EOF'
+{
+  "plan": "Premium",
+  "period": "weekly",
+  "usedPercent": 13.97,
+  "resetsAt": "2026-12-10T08:25:15Z",
+  "payAsYouGo": {"mode": "unlimited", "usedCents": 0},
+  "partialFailure": null
+}
+EOF
 }
 
 # cursor_auth <field> [token] — a synthetic Linux auth.json holding <token>
@@ -2743,4 +2844,98 @@ schema_json() {
     [ "$status" -eq 0 ]
     [ "$output" = "$with" ]
   done
+}
+
+# agy usage --json and grok usage --json.
+@test "agy usage cache: normal envelope writes both pools" {
+  install_agy_stub
+  agy_usage_json
+  run --separate-stderr bash "$SCRIPT"
+  cache="$XDG_DATA_HOME/crew/engine-budget.json"
+  jq -e '.engines.agy.pools.gemini.windows["7d"].used_pct == 28' "$cache"
+  jq -e '.engines.agy.pools.claude_gpt.windows["5h"].idle == true' "$cache"
+  jq -e '.engines.agy.pools.claude_gpt.windows["5h"].resets_at == null' "$cache"
+  jq -e '.engines.agy.pools.gemini.limit_reached == null and .engines.agy.pools.claude_gpt.limit_reached == null' "$cache"
+  run schema_json "$cache"
+  [ "$status" -eq 0 ]
+}
+
+@test "agy usage summary: pool lines" {
+  install_agy_stub
+  agy_usage_json
+  run --separate-stderr bash "$SCRIPT"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"agy: gemini 7d 28% used"* ]]
+  [[ "$output" == *"claude/gpt 7d 50% used"* ]]
+  [[ "$output" == *"claude/gpt 5h idle"* ]]
+  [[ "$output" != *"1970"* ]]
+}
+
+@test "agy usage cache: one pool exhausted" {
+  install_agy_stub
+  agy_usage_json
+  jq '
+    .command.data.groups |= map(
+      if .name == "Gemini Models" then
+        .buckets |= map(if .window == "weekly" then .remaining_fraction = 0 else . end)
+      else . end
+    )
+  ' "$FIXTURE_DIR/agy_usage.json" >"$STUB_DIR/agy-exhausted.json"
+  mv "$STUB_DIR/agy-exhausted.json" "$FIXTURE_DIR/agy_usage.json"
+  run --separate-stderr bash "$SCRIPT"
+  cache="$XDG_DATA_HOME/crew/engine-budget.json"
+  jq -e '.engines.agy.pools.gemini.limit_reached.reason == "7d remaining 0%"' "$cache"
+  jq -e '.engines.agy.pools.claude_gpt.limit_reached == null' "$cache"
+}
+
+@test "agy usage cache: CLI missing" {
+  run --separate-stderr bash "$SCRIPT"
+  cache="$XDG_DATA_HOME/crew/engine-budget.json"
+  jq -e '.engines.agy == null and (.engines.agy | type) == "null"' "$cache"
+  [[ "$stderr" == *"agy quota unknown — no agy CLI"* ]]
+}
+
+@test "agy usage cache: malformed envelope" {
+  install_agy_stub
+  printf '%s\n' '{"status":"SUCCESS"}' >"$FIXTURE_DIR/agy_usage.json"
+  run --separate-stderr bash "$SCRIPT"
+  cache="$XDG_DATA_HOME/crew/engine-budget.json"
+  jq -e '.engines.agy == null' "$cache"
+  [[ "$stderr" == *"agy quota unknown — usage output not recognised"* ]]
+}
+
+@test "grok usage cache: weekly window and pay as you go" {
+  install_grok_stub
+  grok_usage_json
+  # SHIM_CURSOR_AGENT_VERSION stays unset: the stub reports a legacy
+  # cursor-agent version, so this case is the command -v grok arm.
+  run --separate-stderr bash "$SCRIPT"
+  cache="$XDG_DATA_HOME/crew/engine-budget.json"
+  jq -e '.engines.cursor.source == "grok_usage"' "$cache"
+  jq -e '.engines.cursor.windows["7d"].used_pct == 14' "$cache"
+  jq -e '.engines.cursor.plan_type == "Premium"' "$cache"
+  jq -e '.engines.cursor.unlimited == false' "$cache"
+  jq -e '.engines.cursor.pay_as_you_go.mode == "unlimited"' "$cache"
+  [[ "$output" == *"cursor: [Premium] 7d 14% used"* ]]
+  ! grep -q 'usage-summary' "$STUB_LOG"
+}
+
+@test "grok usage cache: failure does not call usage-summary" {
+  install_grok_stub
+  SHIM_GROK_FAIL=1 SHIM_CURSOR_AGENT_VERSION='grok 2.0.9' run --separate-stderr bash "$SCRIPT"
+  cache="$XDG_DATA_HOME/crew/engine-budget.json"
+  jq -e '.engines.cursor == null' "$cache"
+  [[ "$stderr" == *"cursor quota unknown — grok usage failed"* ]]
+  ! grep -q 'usage-summary' "$STUB_LOG"
+}
+
+@test "legacy cursor: non-grok version keeps usage-summary" {
+  cursor_auth accessToken
+  cursor_config
+  cursor_individual_usage
+  run --separate-stderr bash "$SCRIPT"
+  cache="$XDG_DATA_HOME/crew/engine-budget.json"
+  jq -e '.engines.cursor.source == "usage_summary"' "$cache"
+  jq -e '.engines.cursor.windows | has("month")' "$cache"
+  ! grep -q '^usage --json' "$STUB_LOG"
 }

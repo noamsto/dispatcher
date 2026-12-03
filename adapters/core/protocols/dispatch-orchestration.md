@@ -552,7 +552,9 @@ billing cycle) — is **both** ≥70% used **and** more than 15 points ahead of
 pace — `used_pct` minus the
 window's elapsed fraction, `elapsed = clamp(100 * (L - (resets_at - now)) /
 L, 0, 100)` where `L` is `604800` for `7d`, or `resets_at - starts_at` (the
-month's own length) for either `month`. Because `used_pct` tops out
+month's own length) for either `month`. agy's pace window is the model's pool
+`7d`, and a Grok Build cursor reading uses `7d` rather than `month`. Because
+`used_pct` tops out
 at 100 the inequality can't fire once elapsed reaches 85%, so a window
 inside its own last 15% (~25h on `7d`) stops refusing on its own — that's the
 near-reset exemption, not a second rule to keep in sync. A weekly window's

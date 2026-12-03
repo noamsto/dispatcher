@@ -55,6 +55,11 @@ func TestReadEngineWindows(t *testing.T) {
 			[]engineReading{{name: "claude", window: "7d", pct: pctOf(0)}, {name: "codex"}, {name: "cursor"}, {name: "pi"}, {name: "agy"}}},
 		{"pi with only an anthropic estimate", cacheFile(t, `{`+fresh+`"engines":{"pi":{"anthropic":{"used_pct":80}}}}`), unknownEngines()},
 		{"window without used_pct", cacheFile(t, `{`+fresh+`"engines":{"claude":{"windows":{"7d":{}}}}}`), unknownEngines()},
+		{"agy pools, highest used_pct wins", cacheFile(t, `{`+fresh+`"engines":{"agy":{"pools":{
+			"gemini":{"windows":{"7d":{"used_pct":10}}},
+			"claude_gpt":{"windows":{"7d":{"used_pct":40}}}}}}}`),
+			[]engineReading{{name: "claude"}, {name: "codex"}, {name: "cursor"}, {name: "pi"},
+				{name: "agy", window: "claude/gpt 7d", pct: pctOf(40)}}},
 		{"extra engines sort after", cacheFile(t, `{`+fresh+`"engines":{
 			"zed":{"windows":{"1d":{"used_pct":5}}},"amp":{"windows":{"1d":{"used_pct":6}}}}}`),
 			append(unknownEngines(), engineReading{name: "amp", window: "1d", pct: pctOf(6)}, engineReading{name: "zed", window: "1d", pct: pctOf(5)})},
