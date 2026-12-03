@@ -84,7 +84,7 @@ while [ $# -gt 0 ]; do
   --agent)
     agent="${2:-}"
     [ -n "$agent" ] || {
-      echo "dispatcher: --agent needs a value (claude, codex, cursor, or pi)" >&2
+      echo "dispatcher: --agent needs a value (claude, codex, cursor, pi, or agy)" >&2
       exit 1
     }
     agent_set=1
@@ -194,7 +194,7 @@ fi
 
 if [ "$super" = 1 ] && [ "$agent_set" = 1 ]; then
   case "$agent" in
-  codex | cursor)
+  codex | cursor | agy)
     echo "dispatcher: --super is claude and pi only" >&2
     exit 2
     ;;
@@ -254,7 +254,7 @@ if [ "$overseer" = 1 ]; then
     exit 2
   fi
   case "$agent" in
-  codex | cursor)
+  codex | cursor | agy)
     echo "dispatcher: --overseer is claude and pi only" >&2
     exit 2
     ;;
@@ -276,9 +276,9 @@ if [ "$new_crew" = 1 ] && [ -n "${CREW_ID:-}" ]; then
 fi
 
 case "$agent" in
-claude | codex | cursor | pi) ;;
+claude | codex | cursor | pi | agy) ;;
 *)
-  echo "dispatcher: --agent must be claude, codex, cursor, or pi" >&2
+  echo "dispatcher: --agent must be claude, codex, cursor, pi, or agy" >&2
   exit 1
   ;;
 esac
@@ -307,8 +307,8 @@ if [ "$fresh" = 1 ]; then
     exit 2
   fi
   case "$agent" in
-  codex | cursor)
-    # Both carry the protocol as their first prompt, so a relaunch would have
+  codex | cursor | agy)
+    # These carry the protocol as their first prompt, so a relaunch would have
     # to rebuild it.
     echo "dispatcher: --fresh is claude and pi only" >&2
     exit 2
@@ -513,9 +513,9 @@ _relaunch_argv() {
   [ -z "$3" ] || relaunch_cmd+=(--effort "$3")
   relaunch_cmd+=(--autocompact "$4")
   [ "$5" = 0 ] || relaunch_cmd+=(--super)
-  # codex and cursor have no --fresh, so the recovery steps ride as the task.
+  # codex, cursor, and agy have no --fresh, so the recovery steps ride as the task.
   case "$1" in
-  codex | cursor)
+  codex | cursor | agy)
     relaunch_cmd+=("This dispatcher session for crew $CREW_ID was relaunched after a crash, without a handoff note. Run crew roster, answer every blocked worker, reconcile the other rows, and confirm the queue and standing instructions with the human before dispatching anything new — unless crew policy list shows a standing policy in force: then load the standing-policy skill and take the queue from it.")
     ;;
   esac
@@ -725,7 +725,7 @@ if [ -n "$relaunch_id" ]; then
     exit 1
   }
   case "$rec_agent" in
-  claude | codex | cursor | pi) ;;
+  claude | codex | cursor | pi | agy) ;;
   *) _bad_record agent "$rec_agent" ;;
   esac
   engines=$(dispatch --engines 2>/dev/null) || {
@@ -892,15 +892,15 @@ settings="$("${DISPATCH_CONFIG_BIN:-$dispatch_config_default}")"
 if [ "$agent_set" = 0 ]; then
   agent="$(jq -r '.dispatcherAgent // "claude"' <<<"$settings")"
   case "$agent" in
-  claude | codex | cursor | pi) ;;
+  claude | codex | cursor | pi | agy) ;;
   *)
-    echo "dispatcher: dispatcherAgent must be claude, codex, cursor, or pi" >&2
+    echo "dispatcher: dispatcherAgent must be claude, codex, cursor, pi, or agy" >&2
     exit 1
     ;;
   esac
   if [ "$overseer" = 1 ]; then
     case "$agent" in
-    codex | cursor)
+    codex | cursor | agy)
       echo "dispatcher: --overseer is claude and pi only" >&2
       exit 2
       ;;
@@ -908,7 +908,7 @@ if [ "$agent_set" = 0 ]; then
   fi
   if [ "$super" = 1 ]; then
     case "$agent" in
-    codex | cursor)
+    codex | cursor | agy)
       echo "dispatcher: --super is claude and pi only" >&2
       exit 2
       ;;
@@ -916,7 +916,7 @@ if [ "$agent_set" = 0 ]; then
   fi
   if [ "$fresh" = 1 ]; then
     case "$agent" in
-    codex | cursor)
+    codex | cursor | agy)
       echo "dispatcher: --fresh is claude and pi only" >&2
       exit 2
       ;;
@@ -1005,7 +1005,7 @@ orch_default() { jq -r --arg a "$agent" --arg k "$1" '.orchestratorDefaults[$a][
 # Engine gate. Enabled (this machine's roster) and available (CLI installed).
 # Unset $DISPATCH_ENGINES means every engine. engine_enabled and engine_cli are
 # in launcher-common.sh; this script supplies the roster they read.
-ENGINES_ALL="claude codex cursor pi"
+ENGINES_ALL="claude codex cursor pi agy"
 
 engine_enabled "$agent" || {
   echo "dispatcher: --agent $agent is not enabled here (enabled: ${DISPATCH_ENGINES:-$ENGINES_ALL})" >&2
@@ -1741,9 +1741,9 @@ while :; do
     fi
     env "${launch_env[@]}" claude "$@" ${first_prompt:+"$first_prompt"} || rc=$?
     ;;
-  codex | cursor)
+  codex | cursor | agy)
     # Neither CLI has --append-system-prompt-file — inject the protocol as the
-    # first prompt (the same pattern dispatch.sh uses for codex/cursor workers).
+    # first prompt (the same pattern dispatch.sh uses for codex/cursor/agy workers).
     prompt="Read $protocol and adopt the dispatcher role for the rest of this session: judge each task into tier + engine + model + effort per the rubric, scaffold one worker per task via dispatch, and run the crew-watch loop per YOUR engine's section of the protocol (you are a $agent dispatcher). CREW_ID is already exported in this environment, so dispatch and crew calls inherit it."
     [ -n "$task" ] && prompt="$prompt First task: $task"
     if [ "$agent" = codex ]; then
@@ -1765,6 +1765,13 @@ while :; do
         -c 'service_tier="default"' \
         "${ac_flag[@]}" "${mcp_flags[@]}" \
         --dangerously-bypass-approvals-and-sandbox "$prompt" || rc=$?
+    elif [ "$agent" = agy ]; then
+      [ -n "$effort" ] && echo "dispatcher: --effort is ignored for agy (effort lives in the model id)" >&2
+      [ -n "$ac" ] && [ "$ac" != auto ] && echo "dispatcher: --autocompact is ignored for agy (no compaction knob)" >&2
+      [ -z "$catalog" ] || echo "dispatcher: agy has no verified per-launch MCP config; dispatcherMcp servers for $slug (${catalog_names[*]}) are not loaded" >&2
+      env PATH="$engine_env_path" agy --dangerously-skip-permissions \
+        --model "${model:-$(orch_default model)}" \
+        -i "$prompt" || rc=$?
     else
       # kimi-k3-high: third-family model, strong agentic tool use. --effort is
       # accepted-and-ignored (cursor encodes effort in the model id).

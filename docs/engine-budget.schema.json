@@ -23,7 +23,8 @@
         "cursor": {
           "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/cursor" }]
         },
-        "pi": { "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/pi" }] }
+        "pi": { "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/pi" }] },
+        "agy": { "type": "null" }
       }
     }
   },

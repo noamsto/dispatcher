@@ -1025,7 +1025,7 @@ main() {
   [[ -n ${DISPATCH_GEMINI_MONTHLY_USD:-} ]] || DISPATCH_GEMINI_MONTHLY_USD="$(jq -r '.gemini.monthlyUsd // "" | tostring' <<<"$settings")"
   [[ -n ${DISPATCH_ANTHROPIC_ADMIN_KEY_FILE:-} ]] || DISPATCH_ANTHROPIC_ADMIN_KEY_FILE="$(jq -r '.anthropic.adminKeyFile // ""' <<<"$settings")"
 
-  local claude='null' codex='null' cursor='null' pi='null' probe
+  local claude='null' codex='null' cursor='null' pi='null' agy='null' probe
   if probe=$(probe_claude); then
     claude=$probe
   else
@@ -1075,6 +1075,7 @@ main() {
     --argjson codex "$codex" \
     --argjson cursor "$cursor" \
     --argjson pi "$pi" \
+    --argjson agy "$agy" \
     '# A billing-month rollover also clears the weekly windows, so a weekly
      # resets_at later than the engine'"'"'s own monthly reset is capped at it.
      # starts_at is left alone: the pace length stays 604800.
@@ -1092,7 +1093,7 @@ main() {
        schema_version: 1,
        fetched_at: $fetched_at,
        fetched_epoch: $fetched_epoch,
-       engines: ({claude: $claude, codex: $codex, cursor: $cursor, pi: $pi} | map_values(capped($fetched_epoch)))
+       engines: ({claude: $claude, codex: $codex, cursor: $cursor, pi: $pi, agy: $agy} | map_values(capped($fetched_epoch)))
      }' >"$tmp"
   mv "$tmp" "$OUT"
 

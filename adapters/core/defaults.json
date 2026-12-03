@@ -147,6 +147,43 @@
         ],
         "expected": "openrouter/deepseek/deepseek-v4.1-flash, openrouter/deepseek/deepseek-v4.1-flash-1017, or openrouter/deepseek/deepseek-v4-flash"
       }
+    },
+    "agy": {
+      "deep": {
+        "default": "gemini-4-neon-high",
+        "models": [
+          "gemini-4-neon-high",
+          "gemini-4-neon-xhigh",
+          "gemini-4-neon-medium",
+          "gemini-pro-orchestrator-neon",
+          "gemini-pro-orchestrator",
+          "gemini-pro-orchestrator-argon"
+        ],
+        "regex": [
+          "^claude-(opus|sonnet)-[a-z0-9.-]*-(low|medium|high|xhigh|max)$"
+        ],
+        "expected": "gemini-4-neon-high, gemini-4-neon-xhigh, gemini-4-neon-medium, gemini-pro-orchestrator*, or an effort-suffixed claude-* id"
+      },
+      "standard": {
+        "default": "gemini-4-neon-medium",
+        "models": [
+          "gemini-4-neon-medium",
+          "gemini-4-neon-low",
+          "gemini-4-hydrogen-high",
+          "gemini-4-hydrogen-medium",
+          "gemini-4-hydrogen-low"
+        ],
+        "expected": "gemini-4-neon-medium, gemini-4-neon-low, or gemini-4-hydrogen-*"
+      },
+      "trivial": {
+        "default": "gemini-4-hydrogen-low",
+        "models": [
+          "gemini-4-hydrogen-low",
+          "gemini-4-hydrogen-medium",
+          "gemini-4-neon-low"
+        ],
+        "expected": "gemini-4-hydrogen-low, gemini-4-hydrogen-medium, or gemini-4-neon-low"
+      }
     }
   },
   "classes": {
@@ -225,6 +262,32 @@
         "deep": { "class": "standard", "admits": ["standard", "premium"] },
         "standard": { "class": "standard", "admits": ["standard"] },
         "trivial": { "class": "standard", "admits": ["standard"] }
+      }
+    },
+    "agy": {
+      "cheap": [
+        "gemini-*-hydrogen-low",
+        "gemini-*-hydrogen-medium"
+      ],
+      "standard": [
+        "gemini-*-neon-medium",
+        "gemini-*-neon-low",
+        "gemini-*-hydrogen-high",
+        "gemini-*-hydrogen-xhigh"
+      ],
+      "premium": [
+        "gemini-*-neon-high",
+        "gemini-*-neon-xhigh",
+        "gemini-pro-orchestrator",
+        "gemini-pro-orchestrator-neon",
+        "gemini-pro-orchestrator-argon",
+        "gemini-pro-orchestrator-hydrogen",
+        "gemini-pro-orchestrator-carbon"
+      ],
+      "tiers": {
+        "deep": { "class": "premium", "admits": ["standard", "premium"] },
+        "standard": { "class": "standard", "admits": ["cheap", "standard"] },
+        "trivial": { "class": "cheap", "admits": ["cheap"] }
       }
     }
   },
@@ -317,6 +380,39 @@
           "inRow": ["openrouter/deepseek/deepseek-v4.1-flash"]
         }
       ]
+    },
+    "agy": {
+      "deep": [
+        {
+          "failed": ["gemini-4-neon-medium"],
+          "baseline": "neon-medium",
+          "inRow": ["gemini-4-neon-high"]
+        },
+        {
+          "failed": ["gemini-4-neon-high"],
+          "baseline": "neon-high",
+          "inRow": ["gemini-4-neon-xhigh"]
+        }
+      ],
+      "standard": [
+        {
+          "failed": ["gemini-4-hydrogen-low", "gemini-4-hydrogen-medium"],
+          "baseline": "hydrogen",
+          "inRow": ["gemini-4-neon-medium"]
+        },
+        {
+          "failed": ["gemini-4-neon-medium"],
+          "baseline": "neon-medium",
+          "outOfRow": ["gemini-4-neon-high"]
+        }
+      ],
+      "trivial": [
+        {
+          "failed": ["gemini-4-hydrogen-low"],
+          "baseline": "hydrogen-low",
+          "inRow": ["gemini-4-hydrogen-medium", "gemini-4-neon-low"]
+        }
+      ]
     }
   },
   "paceDowngrades": {
@@ -380,6 +476,20 @@
         "models": ["google/gemini-4-argon"],
         "to": "google/gemini-4-hydrogen"
       }
+    ],
+    "agy": [
+      {
+        "models": [
+          "gemini-4-neon-high",
+          "gemini-4-neon-xhigh",
+          "gemini-pro-orchestrator*"
+        ],
+        "to": "gemini-4-neon-medium"
+      },
+      {
+        "models": ["@premium"],
+        "to": "@standard"
+      }
     ]
   },
   "burnClasses": [
@@ -407,7 +517,16 @@
     { "match": "*grok-4.[0-9]-xhigh", "class": "premium", "weight": 6 },
     { "match": "*grok-4.[0-9]-high-fast", "class": "premium", "weight": 8 },
     { "match": "*grok-4.[0-9]-xhigh-fast", "class": "premium", "weight": 12 },
-    { "match": "*fable*", "class": "fable", "weight": 8 }
+    { "match": "*fable*", "class": "fable", "weight": 8 },
+    { "match": "gemini-4-hydrogen-low", "class": "cheap", "weight": 1 },
+    { "match": "gemini-4-hydrogen-medium", "class": "cheap", "weight": 1 },
+    { "match": "gemini-4-hydrogen-high", "class": "standard", "weight": 2 },
+    { "match": "gemini-4-hydrogen-xhigh", "class": "standard", "weight": 2 },
+    { "match": "gemini-4-neon-low", "class": "standard", "weight": 2 },
+    { "match": "gemini-4-neon-medium", "class": "standard", "weight": 2 },
+    { "match": "gemini-4-neon-high", "class": "premium", "weight": 4 },
+    { "match": "gemini-4-neon-xhigh", "class": "premium", "weight": 6 },
+    { "match": "gemini-pro-orchestrator*", "class": "premium", "weight": 4 }
   ],
   "orchestratorDefaults": {
     "claude": { "model": "opus", "effort": "high", "autoCompact": 300000 },
@@ -420,7 +539,8 @@
     "pi": {
       "model": "openrouter/deepseek/deepseek-v4.1-flash",
       "effort": "high"
-    }
+    },
+    "agy": { "model": "gemini-4-neon-high" }
   },
   "rosterDiagram": { "autoOpen": true },
   "workerDeniedMcpServers": [
@@ -432,7 +552,8 @@
     "claude": true,
     "codex": true,
     "cursor": true,
-    "pi": true
+    "pi": true,
+    "agy": true
   },
   "dispatcherChrome": false,
   "freshSeams": false,

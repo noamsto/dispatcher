@@ -41,7 +41,7 @@ Task shape
   --plan provided|required   Task doc is the plan of record (default: required)
 
 Engine and roles
-  --agent E               claude (default) | codex | cursor | pi
+  --agent E               claude (default) | codex | cursor | pi | agy
   --mcp LIST              MCP for the lead: analytics (claude) or mcpServers names,
                           comma-separated or repeated (none: no catalog server)
   --chrome                Claude in Chrome for the claude lead (owner's browser; one per
@@ -175,6 +175,7 @@ valid_role_model() {
   codex) [[ $role_model =~ ^gpt-[0-9]+(\.[0-9]+)*(-[a-z0-9][a-z0-9.-]*)?$ ]] ;;
   cursor) [[ $role_model =~ ^([a-z0-9][a-z0-9.-]*)(\[[a-z]+=[a-z0-9.-]+(,[a-z]+=[a-z0-9.-]+)*\])?$ ]] ;;
   pi) [[ $role_model =~ ^[a-z0-9][a-z0-9._-]*/[a-z0-9][a-z0-9._/-]*$ ]] || _local_id "$role_model" ;;
+  agy) [[ $role_model =~ ^[a-z0-9][a-z0-9.-]*$ ]] && [[ ! $role_model =~ ^(opus|sonnet|haiku|fable)$ ]] ;;
   *) return 1 ;;
   esac
 }
@@ -274,9 +275,9 @@ pace_rule_target() {
       model_rung=""
     fi
   fi
-  # cursor's --effort is accepted and ignored, so there is no effort to shed.
+  # cursor's and agy's --effort is accepted and ignored, so there is no effort to shed.
   case "$target_effort" in
-  max | xhigh) [ "$target_agent" = cursor ] || [[ $target_agent == pi && ($target_model == anthropic/* || $target_model == google/*) ]] || effort_downgrade="high" ;;
+  max | xhigh) [ "$target_agent" = cursor ] || [ "$target_agent" = agy ] || [[ $target_agent == pi && ($target_model == anthropic/* || $target_model == google/*) ]] || effort_downgrade="high" ;;
   esac
   [ -n "$model_rung$effort_downgrade" ] || return 0
   win="${rung_pct%%|*}" rung_pct="${rung_pct#*|}"
@@ -1845,7 +1846,7 @@ _resolve_dir PI_DIR DISPATCHER_PI_DIR "@piDir@" dispatch
 _launcher_runtime_path='@launcherRuntimePath@'
 # Engine roster helpers must precede every early command, including lazy role
 # spawning, so every launch path rejects a disabled engine before scaffolding.
-ENGINES_ALL="claude codex cursor pi"
+ENGINES_ALL="claude codex cursor pi agy"
 
 check_engine() {
   local cli
@@ -2478,7 +2479,7 @@ _record_worktree_anchor() {
 # role_delivery <agent> — how a role's assignments reach its pane. Cursor has no
 # idle frame verified across its models, so its roles pull assignments with
 # `crew await` instead of being typed into.
-role_delivery() { case "$1" in cursor) echo pull ;; *) echo typed ;; esac }
+role_delivery() { case "$1" in cursor | agy) echo pull ;; *) echo typed ;; esac }
 
 # launch_role <pane> <worktree> <role> <agent> <model> <effort> — launch the role's engine
 # with GRID_PROTOCOL as its system prompt (appended where supported, first prompt
@@ -2512,6 +2513,7 @@ launch_role() {
   claude) cmd="${git_env}$(worker_browser_env "$branch" "$wt" "$agent_browser_worker_config")${tmux_env}$(claude_lean_env)claude --name $quoted_name --model $quoted_model --effort $r_effort --settings $(claude_worker_plugin_settings "$settings")$(launch_dir_args claude "$branch") --append-system-prompt-file $PROTOCOL_DIR/GRID_PROTOCOL.md --permission-mode auto$(claude_chrome_flag "") $quoted_prompt" ;;
   codex) cmd="${git_env}$(worker_browser_env "$branch" "$wt" "$agent_browser_worker_config")${tmux_env}codex --profile worker -m $quoted_model -c model_reasoning_effort=$r_effort -c service_tier=default --dangerously-bypass-approvals-and-sandbox $quoted_first" ;;
   cursor) cmd="${git_env}$(worker_browser_env "$branch" "$wt" "$agent_browser_worker_config")${tmux_env}CURSOR_CLI_INDEXED_GREP=0 cursor-agent --force --trust --approve-mcps --disable-indexing --disable-codebase-ref --model $quoted_model $quoted_first" ;;
+  agy) cmd="${git_env}$(worker_browser_env "$branch" "$wt" "$agent_browser_worker_config")${tmux_env}agy --dangerously-skip-permissions --model $quoted_model -i $quoted_first" ;;
   esac
   write_launch_script launch_line "$cmd"
   write_launch_script exit_line "$exit_cmd" exit
@@ -2696,7 +2698,7 @@ if [ "${1:-}" = "--spawn-role" ]; then
   spawn_agent="${spawn_agent:-$saved_agent}"
   spawn_model="${spawn_model:-$saved_model}"
   case "$spawn_agent" in
-  claude | codex | cursor | pi) ;;
+  claude | codex | cursor | pi | agy) ;;
   *)
     echo "dispatch: --spawn-role '$role' has invalid agent '$spawn_agent'" >&2
     exit 1
@@ -2712,6 +2714,10 @@ if [ "${1:-}" = "--spawn-role" ]; then
   }
   if [ "$spawn_agent" = cursor ] && [ -n "$spawn_effort_explicit" ]; then
     echo "dispatch: role '$role' uses --agent cursor, which has no --effort; encode intensity in the bracketed model (for example cursor-model[effort=high])" >&2
+    exit 1
+  fi
+  if [ "$spawn_agent" = agy ] && [ -n "$spawn_effort_explicit" ]; then
+    echo "dispatch: role '$role' uses --agent agy, which encodes effort in the model id (for example gemini-4-neon-high)" >&2
     exit 1
   fi
   if { [ "$spawn_agent" = claude ] || [ "$spawn_agent" = pi ]; } && [ "$effort" = ultra ]; then
@@ -3469,7 +3475,7 @@ _dispatch_remote() {
     [[ $spec != *=* ]] || rest="${spec#*=}"
     role_agent="$agent" role_model="${rest:-$model}"
     case "$rest" in
-    claude:* | codex:* | cursor:* | pi:*)
+    claude:* | codex:* | cursor:* | pi:* | agy:*)
       role_agent="${rest%%:*}"
       role_model="${rest#*:}"
       ;;
@@ -3702,9 +3708,9 @@ while [ $# -gt 0 ]; do
   --agent)
     agent="${2:-}"
     case "$agent" in
-    claude | codex | cursor | pi) ;;
+    claude | codex | cursor | pi | agy) ;;
     *)
-      echo "dispatch: --agent must be claude, codex, cursor, or pi" >&2
+      echo "dispatch: --agent must be claude, codex, cursor, pi, or agy" >&2
       exit 1
       ;;
     esac
@@ -4151,8 +4157,8 @@ fi
 # The lane is for claude and pi leads only; the other engines, a migrated
 # worker, and the TUI-reading or unverified flags stay off it.
 if [ -n "$headless" ]; then
-  if [ "$agent" = codex ] || [ "$agent" = cursor ]; then
-    echo "dispatch: --headless supports claude and pi only; codex and cursor stay on the pane lane" >&2
+  if [ "$agent" = codex ] || [ "$agent" = cursor ] || [ "$agent" = agy ]; then
+    echo "dispatch: --headless supports claude and pi only; $agent stays on the pane lane" >&2
     exit 1
   fi
   if [ -n "${DISPATCH_MIGRATE_DIR:-}" ]; then
@@ -4382,6 +4388,23 @@ model_gate() {
       # Local ids may be mixed case; dispatch-config already checked their shape.
       if [ -z "$local_entry" ] && [[ ! $model =~ ^[a-z0-9][a-z0-9._-]*/[a-z0-9][a-z0-9._/-]*$ ]]; then
         echo "dispatch: model '$model' does not match --agent pi — pi takes a provider-qualified model id (e.g. openrouter/deepseek/deepseek-v4.1-flash). See dispatch-orchestration.md \"Model gate\"." >&2
+        exit 1
+      fi
+      ;;
+    agy)
+      if [[ ! $model =~ ^[a-z0-9][a-z0-9.-]*$ ]] || [[ $model =~ ^(opus|sonnet|haiku|fable)$ ]]; then
+        echo "dispatch: model '$model' does not match --agent agy — agy needs a full model id (e.g. gemini-4-neon-high, gemini-4-hydrogen-low, gemini-pro-orchestrator-neon). Live list: agy models. See dispatch-orchestration.md \"Model gate\"." >&2
+        exit 1
+      fi
+      if [[ $model =~ ^(gemini|claude)- ]] && [[ ! $model =~ ^gemini-pro-orchestrator ]] && [[ ! $model =~ -(low|medium|high|xhigh|max)$ ]]; then
+        echo "dispatch: model '$model' is not an agy id — agy encodes effort in the model id (e.g. gemini-4-neon-high, gemini-4-hydrogen-low). Live list: agy models. See dispatch-orchestration.md \"Model gate\"." >&2
+        exit 1
+      fi
+      agy_cache="${XDG_DATA_HOME:-$HOME/.local/share}/crew/agy-models-cache.json"
+      if jq -e --argjson now "$(date +%s)" '($now - .fetched_epoch) < 86400 and ([.models[]?|.slug?|strings]|length > 0)' "$agy_cache" >/dev/null 2>&1 &&
+        ! jq -e --arg m "$model" '[.models[]?|.slug?|strings]|index($m)' "$agy_cache" >/dev/null; then
+        known="$(jq -r '[.models[]?|.slug?|strings|gsub("[[:cntrl:]]";"")]|join(", ")' "$agy_cache")"
+        echo "dispatch: model '$model' is not in this account's agy model list ($agy_cache: $known). If it is genuinely new, run refresh-models to update the cache, or set DISPATCH_SKIP_MODEL_CHECK=$model. See dispatch-orchestration.md \"Model gate\"." >&2
         exit 1
       fi
       ;;
@@ -4835,7 +4858,7 @@ if [ -n "$grid_roles" ]; then
     fi
     if [ -n "$rest" ]; then
       case "${rest%%:*}" in
-      claude | codex | cursor | pi)
+      claude | codex | cursor | pi | agy)
         role_agent="${rest%%:*}"
         role_model="${rest#*:}"
         [ -n "$role_model" ] || {
@@ -4857,6 +4880,10 @@ if [ -n "$grid_roles" ]; then
     fi
     if [ "$role_agent" = cursor ] && [ -n "$role_effort_explicit" ]; then
       echo "dispatch: role '$role' uses --agent cursor, which has no --effort; encode intensity in the bracketed model (for example cursor-model[effort=high])" >&2
+      exit 1
+    fi
+    if [ "$role_agent" = agy ] && [ -n "$role_effort_explicit" ]; then
+      echo "dispatch: role '$role' uses --agent agy, which encodes effort in the model id (for example gemini-4-neon-high)" >&2
       exit 1
     fi
     if { [ "$role_agent" = claude ] || [ "$role_agent" = pi ]; } && [ "$role_effort" = ultra ]; then
@@ -6976,6 +7003,15 @@ elif [ "$agent" = cursor ]; then
   shell_quote quoted_prompt "$prompt"
   _record_lead_session "$agent" -
   launch_cmd="${git_env}$(worker_browser_env "$branch" "$wt_path" "$agent_browser_worker_config")${tmux_env}CURSOR_CLI_INDEXED_GREP=0 cursor-agent --force --trust --approve-mcps --disable-indexing --disable-codebase-ref --model '$model' $quoted_prompt"
+elif [ "$agent" = agy ]; then
+  # agy encodes reasoning effort in the model id ($model, e.g. gemini-4-neon-high).
+  # -i runs an initial prompt interactively and continues the TUI so pane output
+  # stays live for the stall watchdog; --dangerously-skip-permissions avoids
+  # interactive permission prompts.
+  prompt="Read $PROTOCOL_DIR/WORKER_PROTOCOL.md and WORKER_TASK.md, then run the task end-to-end.${first_action_note}${push_mandate}${plan_note}${resume_note}${process_authority}${grid_note}${protocol_note}${owner_note}${migrate_note}"
+  shell_quote quoted_prompt "$prompt"
+  _record_lead_session "$agent" -
+  launch_cmd="${git_env}$(worker_browser_env "$branch" "$wt_path" "$agent_browser_worker_config")${tmux_env}agy --dangerously-skip-permissions --model '$model' -i $quoted_prompt"
 elif [ "$agent" = pi ]; then
   # pi's interactive TUI keeps pane output live. It accepts a file path as a
   # real appended system prompt; --no-approve ignores project-local resources,

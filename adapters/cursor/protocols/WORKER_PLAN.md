@@ -68,6 +68,7 @@ Any lead reaches other engines' models as stateless, read-only shell one-shots, 
   | codex | `env -u CREW_WORKER_ID -u CREW_ID timeout 540 codex exec -m <codex-premium-id> -s read-only --ephemeral '<prompt>'`; stdin is appended as a `<stdin>` block |
   | cursor | `env -u CREW_WORKER_ID -u CREW_ID timeout 540 cursor-agent -p --mode ask --trust --model <cursor-grok-high-id> '<prompt>'`; `--mode ask` keeps it read-only; never add `--force` (not read-only) |
   | pi | `env -u CREW_WORKER_ID -u CREW_ID timeout 540 pi -p --model openrouter/deepseek/deepseek-v4.1-flash --tools read,grep,find,ls --no-session --no-mcp --no-approve '<prompt>'`; non-Anthropic model, so a genuinely different family from a claude lead; `--tools read,grep,find,ls` is read-only (no write/edit/bash), `--no-session` keeps it stateless, `--no-approve` ignores project-local `.pi` settings and extensions, and `--no-mcp` drops the MCP tools `--tools` alone would keep |
+  | agy | `env -u CREW_WORKER_ID -u CREW_ID timeout 540 agy -p --model <agy-premium-id> --mode plan '<prompt>'`; `--mode plan` keeps it read-only; never add `--dangerously-skip-permissions` |
 
   The codex and cursor `-m`/`--model` ids are each engine's premium class (cursor: its Grok `-high`, not its premium default). A one-shot takes no `@class`, so resolve both first: `dispatch --models --json | jq -r '.engines.codex.tiers.deep.default'`, and for cursor the newest catalogued non-fast Grok `-high`: `dispatch --models --json | jq -r '[.engines.cursor.tiers.deep.models[] | select(test("^grok-[0-9.]+-high$"))] | max_by(ltrimstr("grok-") | rtrimstr("-high") | split(".") | map(tonumber)) // empty'`. The pi row pins a literal model id rather than resolving one, so it can never resolve to an Anthropic model: it is the pi tier map's non-Anthropic deep default, `openrouter/deepseek/deepseek-v4.1-flash`, and the row must never substitute an id starting `anthropic` or `openrouter/anthropic`.
 
@@ -83,5 +84,8 @@ Any lead reaches other engines' models as stateless, read-only shell one-shots, 
 <!-- /only -->
 <!-- only:pi -->
   - pi lead → claude (`--model opus`) when its own model is non-Anthropic; then codex (premium), else cursor (Grok premium). On an Anthropic model claude is the same family, so it starts at codex (premium), else cursor (Grok premium).
+<!-- /only -->
+<!-- only:agy -->
+  - agy lead → claude (`--model opus`), else codex (premium), else cursor (Grok premium).
 <!-- /only -->
 - A `--roles reviewer=<other-engine>` pane is explicit opt-in, never a default on non-claude deep leads: one-shots are stateless, bounded, need no extra tmux pane per deep worker, and work for `kind: review` workers (no grid).

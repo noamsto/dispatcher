@@ -5,7 +5,7 @@
 [![ci](https://github.com/noamsto/dispatcher/actions/workflows/ci.yml/badge.svg)](https://github.com/noamsto/dispatcher/actions/workflows/ci.yml)
 &nbsp;![shell](https://img.shields.io/badge/shell-bash-4EAA25)
 &nbsp;![nix](https://img.shields.io/badge/nix-flake-5277C3)
-&nbsp;![engines](https://img.shields.io/badge/engines-claude%20%7C%20codex%20%7C%20cursor%20%7C%20pi-8A63D2)
+&nbsp;![engines](https://img.shields.io/badge/engines-claude%20%7C%20codex%20%7C%20cursor%20%7C%20pi%20%7C%20agy-8A63D2)
 
 `dispatcher` turns one agent session into an orchestrator. It judges each task
 into a tier, an engine and a model, scaffolds one worker per task in its own git
@@ -13,7 +13,7 @@ worktree and tmux window, and coordinates the whole crew over a git-backed
 message bus. Workers survive the session that spawned them. The orchestrator
 never writes code.
 
-It runs on **Claude Code**, **OpenAI Codex**, **Cursor** and **pi** — and can mix
+It runs on **Claude Code**, **OpenAI Codex**, **Cursor**, **pi** and **Antigravity CLI (`agy`)** — and can mix
 them in a single crew. pi adds DeepSeek and other model families through
 OpenRouter.
 
@@ -37,15 +37,18 @@ flowchart LR
     D -->|dispatch| W2["worker<br/>codex"]
     D -->|dispatch| W3["worker<br/>cursor"]
     D -->|dispatch| W4["worker<br/>pi"]
+    D -->|dispatch| W5["worker<br/>agy"]
     W1 --> B[("crew bus<br/><code>.git/crew/</code>")]
     W2 --> B
     W3 --> B
     W4 --> B
+    W5 --> B
     B -->|watch| D
     W1 --> PR1([PR])
     W2 --> PR2([PR])
     W3 --> PR3([PR])
     W4 --> PR4([PR])
+    W5 --> PR5([PR])
 ```
 
 Each worker gets its own worktree, its own tmux window, and a colour-coded
@@ -197,15 +200,15 @@ while nothing was watching.
 The harness is engine-neutral; the adapters are not. Each engine gets what it can
 actually express:
 
-|                           | Claude Code |        Codex        |    Cursor    |      pi      |
-| ------------------------- | :---------: | :-----------------: | :----------: | :----------: |
-| Packaging                 |   plugin    |       plugin        | loose files¹ | loose files⁴ |
-| Slash commands            |     ✅      | ❌ ships as skills² |      ✅      |      ❌      |
-| Skills                    |     ✅      |         ✅          |      ✅      |     ✅⁵      |
-| Native subagents          |     ✅      |         ✅³         |     ✅³      |     ✅⁴      |
-| Hooks                     |     ✅      |         ✅          |      ✅      |     ✅⁶      |
-| Worker: spec/plan critics |     ✅      |         ✅          |      ✅      |      ✅      |
-| Worker: code-review gate  |     ✅      |         ✅          |      ✅      |      ✅      |
+|                           | Claude Code |        Codex        |    Cursor    |      pi      |         agy         |
+| ------------------------- | :---------: | :-----------------: | :----------: | :----------: | :-----------------: |
+| Packaging                 |   plugin    |       plugin        | loose files¹ | loose files⁴ |       plugin⁷       |
+| Slash commands            |     ✅      | ❌ ships as skills² |      ✅      |      ❌      | ❌ ships as skills² |
+| Skills                    |     ✅      |         ✅          |      ✅      |     ✅⁵      |         ✅          |
+| Native subagents          |     ✅      |         ✅³         |     ✅³      |     ✅⁴      |         ✅          |
+| Hooks                     |     ✅      |         ✅          |      ✅      |     ✅⁶      | ⏳ (hookyard#325)⁸  |
+| Worker: spec/plan critics |     ✅      |         ✅          |      ✅      |      ✅      |         ✅          |
+| Worker: code-review gate  |     ✅      |         ✅          |      ✅      |      ✅      |         ✅          |
 
 ¹ Cursor has no plugin format yet, so rules and commands are written directly
 into `~/.cursor/`. A `.mdc` rule without `alwaysApply: true` is silently ignored.
@@ -232,6 +235,14 @@ generated `bin/hookyard-bridge.ts` registered in the pi `settings.json`
 dispatched worker gets the same `session_shutdown` backstop (and guards) as the
 operator's own pi. Without hookyard there is no bridge to seed and pi has no
 hooks — see the prerequisites below.
+⁷ `agy` loads its dispatcher plugin from `~/.gemini/config/plugins/dispatcher`
+(`plugin.json`, `rules/AGENTS.md`, `skills/`, plus bundled `scripts/`,
+`protocols/`, `reviewers/`, `critics/`). Like Codex, `agy` ships commands as
+skills and encodes effort in the model ID (`gemini-4-neon-high`, etc.).
+⁸ Hookyard support for `agy` is tracked in
+[`noamsto/hookyard#325`](https://github.com/noamsto/hookyard/issues/325); until
+hookyard renders hooks for `agy`, dispatched `agy` workers rely on `crew`'s
+process-name watchdog for crash/exit detection.
 
 **Every tier gate runs on every engine.** A worker's pipeline depth is set by
 its tier, not by which engine drew the task: `standard` and `deep` run the

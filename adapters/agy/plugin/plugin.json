@@ -1,0 +1,12 @@
+{
+  "name": "dispatcher",
+  "version": "0.1.0",
+  "description": "Judge tasks into tier + engine + model, fan out one worker per task, coordinate over a git-backed crew bus.",
+  "author": {
+    "name": "Noam Stolero"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/noamsto/dispatcher"
+  }
+}

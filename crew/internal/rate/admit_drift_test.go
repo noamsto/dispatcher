@@ -182,10 +182,18 @@ var admitDriftFixtures = map[string][]string{
 		"openrouter/anthropic/claude-opus-5.5",
 		"zzz/unknown-model-1",
 	},
+	"agy": {
+		"gemini-4-neon-high",
+		"gemini-4-neon-medium",
+		"gemini-4-hydrogen-low",
+		"gemini-pro-orchestrator-neon",
+		"claude-opus-5-5-high",
+		"agy-unknown-9",
+	},
 }
 
 var (
-	admitDriftEngines = []string{"claude", "codex", "cursor", "pi"}
+	admitDriftEngines = []string{"claude", "codex", "cursor", "pi", "agy"}
 	admitDriftTiers   = []string{"trivial", "standard", "deep"}
 )
 

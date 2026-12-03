@@ -34,7 +34,7 @@ engine session, and re-run only the gates this command names.
   <target>            Where the work is: the current directory (the default),
                       '#N' or N, a Linear id, a branch, a codename, or
                       worker:<branch>#<session>
-  --agent E           Engine to relaunch on: claude | codex | cursor | pi
+  --agent E           Engine to relaunch on: claude | codex | cursor | pi | agy
   --model M           Model for that engine (default: the task doc's); @cheap, @standard
                       or @premium resolves to that class's default, as in dispatch
   --effort E          low | medium | high | xhigh | max | ultra (default: the task doc's)
@@ -627,9 +627,9 @@ missing=""
 }
 
 case "$agent" in
-claude | codex | cursor | pi) ;;
+claude | codex | cursor | pi | agy) ;;
 *)
-  echo "dispatch resume: unknown engine '$agent' in the task header — pass --agent claude|codex|cursor|pi" >&2
+  echo "dispatch resume: unknown engine '$agent' in the task header — pass --agent claude|codex|cursor|pi|agy" >&2
   exit 1
   ;;
 esac
@@ -1025,7 +1025,7 @@ _rearm_role_panes() {
     r_agent=""
     [[ $role =~ $role_re ]] && r_agent="$(jq -r --arg r "$role" '.[$r].agent // empty' "$rj" 2>/dev/null || true)"
     case "$r_agent" in
-    claude | codex | cursor | pi) ;;
+    claude | codex | cursor | pi | agy) ;;
     *)
       echo "dispatch resume: role pane $p ($role) has no usable engine in roles.json — not re-armed" >&2
       continue
@@ -1039,7 +1039,7 @@ _rearm_role_panes() {
       continue
     fi
     delivery=typed
-    [ "$r_agent" != cursor ] || delivery=pull
+    [ "$r_agent" != cursor ] && [ "$r_agent" != agy ] || delivery=pull
     tmux set-option -p -t "$p" @crew_delivery "$delivery" 2>/dev/null || true
     if [ -z "$have_ps" ]; then
       # -ww: procps truncates args to $COLUMNS otherwise
@@ -1287,7 +1287,7 @@ elif [ -f "$lead_rec" ]; then
       # `-` is "launched, id never learned": a valid record, nothing attributable.
       [[ $rec_id =~ $_uuid_re || $rec_id == - ]] && rec_state=ok
       ;;
-    cursor) [ "$rec_id" = - ] && rec_state=ok ;;
+    cursor | agy) [ "$rec_id" = - ] && rec_state=ok ;;
     esac
   fi
 fi
@@ -1354,6 +1354,8 @@ elif [ -n "$has_roles" ]; then
   fresh_why="the lead shares this worktree with role panes and has no recorded session"
 elif [ "$agent" = codex ]; then
   fresh_why="codex has no session id recorded for this lead, and its --last is the latest session globally, not this worktree's"
+elif [ "$agent" = agy ]; then
+  fresh_why="agy has no session id recorded for this lead, and its --continue is the latest session globally, not this worktree's"
 elif [ "$lane" = headless ]; then
   fresh_why="a headless lead resumes only a recorded session id, and this lead has none"
 else
@@ -1734,6 +1736,9 @@ if [ "$agent" = codex ]; then
 elif [ "$agent" = cursor ]; then
   cont="$lead_cont"
   launch_cmd="GIT_EDITOR=true GIT_SEQUENCE_EDITOR=: $(worker_browser_env "$branch" "$wt_path" "$agent_browser_worker_config")${tmux_env}CREW_WORKER_ID=$q_worker_id CREW_ID=$q_crew_id CURSOR_CLI_INDEXED_GREP=0 cursor-agent $cont --force --trust --approve-mcps --disable-indexing --disable-codebase-ref --model $q_model 'Read $PROTOCOL_DIR/WORKER_PROTOCOL.md and WORKER_TASK.md.${push_mandate}${plan_note}${reorient}${process_authority}${grid_note}${protocol_note}'"
+elif [ "$agent" = agy ]; then
+  cont="$lead_cont"
+  launch_cmd="GIT_EDITOR=true GIT_SEQUENCE_EDITOR=: $(worker_browser_env "$branch" "$wt_path" "$agent_browser_worker_config")${tmux_env}CREW_WORKER_ID=$q_worker_id CREW_ID=$q_crew_id agy ${cont:+$cont }--dangerously-skip-permissions --model $q_model -i 'Read $PROTOCOL_DIR/WORKER_PROTOCOL.md and WORKER_TASK.md.${push_mandate}${plan_note}${reorient}${process_authority}${grid_note}${protocol_note}'"
 elif [ "$lane" = headless ]; then
   # crew sup run owns the session id and sends the prompt as the first user
   # message, so the engine argv after its `--` carries neither.

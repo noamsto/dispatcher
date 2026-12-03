@@ -651,7 +651,7 @@ func TestSettingsEffortRowsFollowEngines(t *testing.T) {
 	v := newKnobHarness(t, "", nil).v
 	var got []string
 	for _, r := range v.rows {
-		if r.knob.kind == knobEnum && len(r.knob.choices) == len(efforts) {
+		if r.knob.kind == knobEnum && reflect.DeepEqual(r.knob.choices, efforts) {
 			got = append(got, dotPath(r.row.Path))
 		}
 	}

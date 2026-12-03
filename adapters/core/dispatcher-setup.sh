@@ -53,7 +53,7 @@ fi
 . "$openrouter_key_lib"
 
 cfg_bin="${DISPATCH_CONFIG_BIN:-@dispatchConfig@}"
-ENGINES_ALL="claude codex cursor pi"
+ENGINES_ALL="claude codex cursor pi agy"
 
 interactive=0
 # DISPATCHER_SETUP_INTERACTIVE=1 overrides only the [ -t 0 ] check (test seam for piped stdin).

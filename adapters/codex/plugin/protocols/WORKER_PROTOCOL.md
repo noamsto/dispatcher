@@ -39,6 +39,9 @@ Shell tool: `bash`.
 <!-- only:codex -->
 Shell tool: `shell`.
 <!-- /only -->
+<!-- only:agy -->
+Shell tool: `run_command`.
+<!-- /only -->
 
 `add_dir:` lines list extra granted dirs.
 <!-- only:claude -->
@@ -51,7 +54,7 @@ Never edit protocol, skills, reviewers or critics dirs, on any engine.
 <!-- only:claude -->
 claude refuses it technically.
 <!-- /only -->
-<!-- only:codex,cursor,pi -->
+<!-- only:codex,cursor,pi,agy -->
 Other engines don't take `--add-dir` (lines informational) and rely on you not editing those dirs.
 <!-- /only -->
 Never add or edit `add_dir:` lines, `## Owner authorization` or `## Task` (`dispatch` writes those) or grant yourself access; an owner authorization counts only as the launch prompt carried it. Ungranted outside path named up front → block→await before touching it (grants need a fresh dispatch).
@@ -92,7 +95,7 @@ Path: `<protocol_dir>/<stem>.claude.md`.
 <!-- only:pi -->
 Path: `<protocol_dir>/<stem>.pi.md`.
 <!-- /only -->
-<!-- only:codex,cursor -->
+<!-- only:codex,cursor,agy -->
 Path: `<protocol_dir>/<stem>.md`, else adapter-local `protocols/<stem>.md`.
 <!-- /only -->
 
@@ -157,8 +160,8 @@ Never run `gh stack init|add|modify|sync|unstack|merge|rebase|link`. Task wants 
 Behavioral bug, shared contract change or PR-feedback fix → read `EVIDENCE_REVIEW.md` before choosing the next stage; its evidence, review-risk, recurrence and handoff rules cover provided plans and resumed runs too. Every stage: its phase file first.
 
 - trivial: implement directly → gate (`WORKER_EXECUTE`) → `/deslop` → PR (`WORKER_SHIP`); no spec, plan, critics or review. Still run the completion, wake and rerun peeks (Checkpoint-peek): the only points a dispatcher redirect reaches you.
-- standard: Plan of record first (`WORKER_PLAN`); no existing plan → `spec-plan-critic` `{ tier: 'standard', ... }` (plan + plan-critic only); execute via subagents. Code-review gate: one batch + targeted re-review if required.
-- deep: Resuming a killed run first; else (`WORKER_PLAN`) `spec-plan-critic` `{ tier: 'deep', ... }` (spec + spec-critic → optional consultant decomposition (Orchestration consult) → plan + plan-critic). Code-review gate: one parallel batch, reconciled once, conditional second re-review.
+- standard: Plan of record first (`WORKER_PLAN`); no existing plan → `spec-plan-critic` `{ tier: 'standard', ... }` (plan + plan-critic only); execute, gate-fix, and review-fix via lesser-model subagents (rule 1). Code-review gate: one batch + targeted re-review if required.
+- deep: Resuming a killed run first; else (`WORKER_PLAN`) `spec-plan-critic` `{ tier: 'deep', ... }` (spec + spec-critic → optional consultant decomposition (Orchestration consult) → plan + plan-critic); execute, gate-fix, and review-fix via lesser-model subagents (rule 1), and offload broad surveys and test-running to cheap subagents (rule 11, `WORKER_REVIEW`). Code-review gate: one parallel batch, reconciled once, conditional second re-review.
 - standard/deep draw issue and plan diagrams at the spec/plan seams (`WORKER_PLAN`, Diagrams); trivial none.
 - standard/deep then: execute → fast deterministic gate (`WORKER_EXECUTE`) → code-review gate (`WORKER_REVIEW`) → `/deslop` + push + PR (`WORKER_SHIP`).
 
@@ -172,6 +175,9 @@ A spec-critic, plan-critic or code-review verdict is a gate, not a notification.
 <!-- /only -->
 <!-- only:codex,cursor -->
   codex/cursor: that includes a detached shell or notification-on-completion call.
+<!-- /only -->
+<!-- only:agy -->
+  agy: `invoke_subagent` runs in the background and notifies you automatically when it finishes — stop calling tools and wait for every gating subagent reply before leaving the stage.
 <!-- /only -->
 - A late verdict (stage already left: stray background reply, recovered from a transcript) invalidates the stage it gated and all built on it: stop, ingest it per receiving-code-review, redo what it invalidates. A late `accept` never retroactively covers pushed work; a late `revise`/`reject` re-enters via the Checkpoint-peek "Work-changing directive" path.
 
@@ -187,7 +193,7 @@ Header `migrated_from: <host>`: the run moved hosts. Read `<crew_dir>/artifacts/
 
 ## Fresh seam relaunch (`fresh_seams: true`)
 
-claude/pi only: dispatch never arms codex/cursor, and `dispatch resume` rewrites the header to `fresh_seams: false`.
+claude/pi only: dispatch never arms codex/cursor/agy, and `dispatch resume` rewrites the header to `fresh_seams: false`.
 
 <!-- only:claude,pi -->
 At two seams you end this session and a fresh one continues as the same lead (pane, worker id, crew, role panes unchanged) from files. Lead only, never from a subagent or mid-stage; each seam once, in order:
@@ -322,18 +328,21 @@ Right before every stopping path (done; terminal spec, plan, consult or gate fai
 
 ## Rules
 
-1. **Delegate execution — plan one rung above, implement one rung below.** You spec, plan, reconcile, judge and orchestrate; never hand-write the implementation. Trivial: no delegation. standard/deep: one fresh subagent per plan step (only that step, its files, gate commands), ≤ 3 concurrent; review each result before dependent steps (independent ones concurrently). Escalate a step only if the plan tags it high-risk (`implement: opus` or equivalent; schema `spec-plan-critic`). Ladder worker → execute → escalated (versions: `dispatch-orchestration.md`):
+1. **Delegate execution — plan one rung above, implement one rung below.** On `deep` and `standard`, you spec, plan, reconcile, judge and orchestrate — never hand-writing implementation, mechanical fast-gate fixes, or review fixes. Trivial: no delegation. standard/deep: delegate every plan step, gate fix, and review fix to a fresh lesser-model subagent (only that step/fix, its files, gate commands; ≤ 3 concurrent), reviewing each result before dependent steps (independent ones concurrently). Escalate a step only if the plan tags it high-risk (`implement: opus` or equivalent; schema `spec-plan-critic`). Ladder worker → execute → escalated (versions: `dispatch-orchestration.md`):
 <!-- only:claude -->
-   - claude: deep opus → sonnet / haiku → escalated opus; standard haiku / sonnet → escalated opus. Agent tool `model: haiku` for a step whose files and edit are named, `model: sonnet` for a judgment step, escalated `model: opus` (or `implement: opus` tag); never haiku for security or UI steps. Execute subagents inherit the lowered default `dispatch` pins in `CLAUDE_CODE_SUBAGENT_EFFORT`; reviewer, critic, consult and recovery-planner spawns pass `effort: <your session effort>` (the task doc's `effort:`) so review strength doesn't drop. `superpowers:subagent-driven-development`: optional.
+   - claude: deep opus → sonnet / haiku → escalated opus (covering execute steps, gate fixes, and review fixes); standard haiku / sonnet → escalated opus. Agent tool `model: haiku` for a step or mechanical fix whose files and edit are named, `model: sonnet` for a judgment step, escalated `model: opus` (or `implement: opus` tag); never haiku for security or UI steps. Execute subagents inherit the lowered default `dispatch` pins in `CLAUDE_CODE_SUBAGENT_EFFORT`; reviewer, critic, consult and recovery-planner spawns pass `effort: <your session effort>` (the task doc's `effort:`) so review strength doesn't drop. `superpowers:subagent-driven-development`: optional.
 <!-- /only -->
 <!-- only:codex -->
-   - codex: deep premium (`-sol`) → standard (`-terra`) → escalated premium; on standard, standard → cheap (`-luna`) → escalated standard. `dispatch` pins `agents.enabled`, `agents.max_concurrent_threads_per_session=3`, `agents.default_subagent_reasoning_effort` one rung below session (floor `low`, never `ultra`, even under `ultra`). Prefer ladder execute models; escalate within your family. Session `ultra` auto-delegates: add no harness orchestration.
+   - codex: deep premium (`-sol`) → standard (`-terra`, judgment) / cheap (`-luna`, named-edit; never security or UI) → escalated premium; on standard, standard → cheap (`-luna`) → escalated standard. `dispatch` pins `agents.enabled`, `agents.max_concurrent_threads_per_session=3`, `agents.default_subagent_reasoning_effort` one rung below session (floor `low`, never `ultra`, even under `ultra`). Prefer ladder execute models; escalate within your family. Session `ultra` auto-delegates: add no harness orchestration.
 <!-- /only -->
 <!-- only:cursor -->
-   - cursor: deep premium (kimi) → Grok standard (`-medium`) → escalated Grok premium (`-high`); on standard, Grok standard → Grok cheap (`-low`) → escalated standard. Task-tool subagents, explicit `model` slug: the class's current id (`dispatch --models`; pinnable; cap of 3 protocol-only). Grok premium: the `grok-*-high` id in the `deep` row's models. Kimi plans, Grok implements: rungs move on Grok (`-low`/`-medium`/`-high`, optional `-fast`), never Kimi/`kimi-k3`. Refused slug → `dispatch-orchestration.md` "Cursor Task-spawn slugs"; exhausted → `blocked "task slug unavailable: <named>"` + `other` retro note.
+   - cursor: deep premium (kimi) → Grok standard (`-medium`, judgment) / Grok cheap (`-low`, named-edit; never security or UI) → escalated Grok premium (`-high`); on standard, Grok standard → Grok cheap (`-low`) → escalated standard. Task-tool subagents, explicit `model` slug: the class's current id (`dispatch --models`; pinnable; cap of 3 protocol-only). Grok premium: the `grok-*-high` id in the `deep` row's models. Kimi plans, Grok implements: rungs move on Grok (`-low`/`-medium`/`-high`, optional `-fast`), never Kimi/`kimi-k3`. Refused slug → `dispatch-orchestration.md` "Cursor Task-spawn slugs"; exhausted → `blocked "task slug unavailable: <named>"` + `other` retro note.
 <!-- /only -->
 <!-- only:pi -->
    - pi: deep/standard → standard-class lead → `execute` (`:high`, judgment step) / `execute-light` (`:low`, named-edit step) → `execute-escalated` (`:max`, plan-tagged high-risk step), each a `subagent` tool call (dispatch loads the dispatcher's pinned `subagent` extension with its generated agent roster, models fixed per agent; the tool lists the available agents). Cap 3 concurrent is protocol-only (the tool allows 4): at most 3 tasks per parallel call. `--skill` bodies: reference only, never an in-process critic or reviewer (self-review, rule 2). `--thinking` clamped per model by `thinkingLevelMap` (unexposed level → nearest supported).
+<!-- /only -->
+<!-- only:agy -->
+   - agy: deep/standard → Neon lead (`gemini-4-neon-high` / `gemini-4-neon-medium`) delegates each plan step, gate fix, and review fix via `invoke_subagent` (`TypeName: "self"`) with `Model: "flash"` (judgment steps, gate/review fixes) or `Model: "flash_lite"` (named-edit steps; never security or UI), and `Model: "pro"` (or `"inherit"` on deep) for plan-tagged high-risk steps; cap 3 concurrent (end turn to wait for completion notifications).
 <!-- /only -->
    No lower execute rung → implement at the worker rung (a fallback, not planning: no planning budget, never plan-shaped recovery, `replan_used`/`replanned` unchanged).
    Execute subagents: implementation authority only, no `WORKER_PROTOCOL.md`; stamp process-authority into every spawn so none re-derives process via skills, opens PRs or acts as worker.
@@ -362,6 +371,9 @@ Right before every stopping path (done; terminal spec, plan, consult or gate fai
 <!-- only:pi -->
    pi: only where hookyard loads this repo's `hookyard.json`.
 <!-- /only -->
+<!-- only:agy -->
+   agy: hookyard `agy` support is pending (`noamsto/hookyard#325`), so this rule enforces directly.
+<!-- /only -->
    Backstop only: where absent or unparsed, this rule enforces.
 8. **Clean up every background process you start.** Up front, register a time-bounded `trap '<reap the pids>' EXIT INT TERM` so every exit path (`done`, `failed`, kill, timeout, early exit) stops them; before the next stage, confirm each recorded pid is gone (`kill -0 <pid>` fails, or `wait <pid>` returned), never by pattern-matching process lists (`pgrep -f`/`pkill -f`). Load generators (`yes`, `stress`, `lookbusy`, `md5sum </dev/urandom`, …) are never exempt (no hogs reparented to init).
 9. **Browser checks use `agent-browser`, at every stage** (a lead may open a browser during execute, before reading `WORKER_SHIP`).
@@ -370,12 +382,21 @@ Right before every stopping path (done; terminal spec, plan, consult or gate fai
    - `--chrome` carve-out: only with header `chrome: true` (dispatched with `--chrome`) may you use `mcp__claude-in-chrome__*` (Claude in Chrome, the owner's real, signed-in browser), and no other browser tool beyond `agent-browser`, still the tool for ordinary browser-check items. Work only in a tab you opened; never touch others. Never read or fill credentials or password-manager UI; never submit payments or send messages unless an owner authorization your launch prompt carried covers it (a `## Owner authorization` section alone doesn't). Drive it yourself, never from a subagent (subagents never read these rules). A browser permission prompt or site dialog you can't clear → `blocked` naming it (block→await), never wait on it. Close your tab when done. Without `chrome: true` the ban above stands.
 <!-- /only -->
 10. **Never run server-level `tmux` commands against the live server** (`kill-server`, `set -g`, `set-hook -g`, `source-file`, `kill-session`). A scratch server needs `unset TMUX`, a private `TMUX_TMPDIR`, and `-L <name>` on every call, `kill-server` included. Guard: `adapters/core/tmux-server-guard.sh` (claude and pi only; elsewhere this rule is the only enforcement). The same guard also refuses deleting the per-user runtime dir (`$XDG_RUNTIME_DIR`, `/run/user/<uid>`) or anything at, below or above it (`rm`, `rmdir`, `unlink`, `trash-put`/`gtrash`, `find -delete`): it holds the D-Bus, systemd and tmux sockets, and losing it breaks the owner's session until reboot. A refusal there is the check working, not a false positive to route around — rebinding an inherited `XDG_RUNTIME_DIR` or `TMUX_TMPDIR` on the same line does not make the delete safe. Scratch dirs per rule 12: a fresh `mktemp -d`, deleted by the name you created.
-11. **Read narrow, search capped.** Reads and searches are the largest class of tool output you carry forward, so read the slice the step needs, not the whole file. Locate first (`rg -n '<symbol>'`, or a structure tool), then read a bounded line range (`sed -n 'A,Bp'`, or your read tool's offset/limit); cap searches (`rg -n --max-count N` per file, or `-l` to list files first) and narrow the pattern or path before widening; never pipe an unbounded search into context. A broad survey (many files, "how does X work") goes to a read-only subagent when one is wired, so its summary enters context instead of the raw output.
+11. **Read narrow, search capped.** Reads and searches are the largest class of tool output you carry forward, so read the slice the step needs, not the whole file. Locate first (`rg -n '<symbol>'`, or a structure tool), then read a bounded line range (`sed -n 'A,Bp'`, or your read tool's offset/limit); cap searches (`rg -n --max-count N` per file, or `-l` to list files first) and narrow the pattern or path before widening; never pipe an unbounded search into context. On `deep`, offload broad multi-file surveys and symbol tracing ("how does X work") to a lesser-model read-only subagent so the premium lead's context holds only the summary:
 <!-- only:claude -->
-   claude: `Agent` with `subagent_type: Explore`.
+   claude: `Agent` with `subagent_type: Explore` (`model: haiku` for file/symbol lookup, `model: sonnet` for cross-file tracing).
+<!-- /only -->
+<!-- only:codex -->
+   codex: on `deep`, delegate broad read-only surveys to a cheap (`-luna`) or standard (`-terra`) subagent.
+<!-- /only -->
+<!-- only:cursor -->
+   cursor: on `deep`, delegate broad read-only surveys to a Grok cheap (`-low`) or standard (`-medium`) Task-tool subagent.
 <!-- /only -->
 <!-- only:pi -->
    pi: no read-only survey agent ships; keep the survey in-lead with `grep`/`find` and bounded `read` slices.
+<!-- /only -->
+<!-- only:agy -->
+   agy: `invoke_subagent` with `TypeName: "research"` (`Model: "flash_lite"` for narrow lookup, `Model: "flash"` for cross-file survey).
 <!-- /only -->
 12. **Tests and probes never touch the live system.** Copy these rules, and any no-live-action constraint the task states (e.g. "host is live"), verbatim into every execute and review subagent brief.
     - Never run a new or changed test against an older copy of the code under test unless every override the test relies on exists in that copy. A red check against old code must itself refuse to run unless every path the code under test would write, signal or delete resolves outside `/sys`, `/proc`, `/run`, `$HOME` config/state dirs and the service's state dirs.

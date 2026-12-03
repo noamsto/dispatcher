@@ -26,7 +26,7 @@ func cacheFile(t *testing.T, text string) string {
 func pctOf(v float64) *float64 { return &v }
 
 func unknownEngines() []engineReading {
-	return []engineReading{{name: "claude"}, {name: "codex"}, {name: "cursor"}, {name: "pi"}}
+	return []engineReading{{name: "claude"}, {name: "codex"}, {name: "cursor"}, {name: "pi"}, {name: "agy"}}
 }
 
 func TestReadEngineWindows(t *testing.T) {
@@ -45,14 +45,14 @@ func TestReadEngineWindows(t *testing.T) {
 		{"best window of several", cacheFile(t, `{`+fresh+`"engines":{"claude":{"windows":{
 			"5h":{"used_pct":40,"resets_at":1800001000},
 			"7d":{"used_pct":23.5,"resets_at":1800005000}}}}}`),
-			[]engineReading{{name: "claude", window: "5h", pct: pctOf(40)}, {name: "codex"}, {name: "cursor"}, {name: "pi"}}},
+			[]engineReading{{name: "claude", window: "5h", pct: pctOf(40)}, {name: "codex"}, {name: "cursor"}, {name: "pi"}, {name: "agy"}}},
 		{"reset window ignored, absent reset kept", cacheFile(t, `{`+fresh+`"engines":{
 			"claude":{"windows":{"5h":{"used_pct":99,"resets_at":1799999999},"7d":{"used_pct":10}}},
 			"codex":{"windows":{"5h":{"used_pct":99,"resets_at":1800000000}}}}}`),
-			[]engineReading{{name: "claude", window: "7d", pct: pctOf(10)}, {name: "codex"}, {name: "cursor"}, {name: "pi"}}},
+			[]engineReading{{name: "claude", window: "7d", pct: pctOf(10)}, {name: "codex"}, {name: "cursor"}, {name: "pi"}, {name: "agy"}}},
 		{"zero is a reading, null engine is not", cacheFile(t, `{`+fresh+`"engines":{
 			"claude":{"windows":{"7d":{"used_pct":0,"resets_at":1800005000}}},"codex":null}}`),
-			[]engineReading{{name: "claude", window: "7d", pct: pctOf(0)}, {name: "codex"}, {name: "cursor"}, {name: "pi"}}},
+			[]engineReading{{name: "claude", window: "7d", pct: pctOf(0)}, {name: "codex"}, {name: "cursor"}, {name: "pi"}, {name: "agy"}}},
 		{"pi with only an anthropic estimate", cacheFile(t, `{`+fresh+`"engines":{"pi":{"anthropic":{"used_pct":80}}}}`), unknownEngines()},
 		{"window without used_pct", cacheFile(t, `{`+fresh+`"engines":{"claude":{"windows":{"7d":{}}}}}`), unknownEngines()},
 		{"extra engines sort after", cacheFile(t, `{`+fresh+`"engines":{

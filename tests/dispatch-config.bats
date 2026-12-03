@@ -1473,7 +1473,7 @@ ROWS
     [[ "$stderr" == *"ignoring taskProfiles.$name from $USER_FILE (user layer): $why"* ]] || { echo "$name $v: $stderr"; false; }
   done <<'ROWS'
 docs|{"tier":"huge"}|tier must be trivial, standard or deep
-docs|{"engine":"gemini"}|engine must be claude, codex, cursor or pi
+docs|{"engine":"gemini"}|engine must be claude, codex, cursor, pi or agy
 docs|{"class":"fable"}|class must be cheap, standard or premium
 docs|{"effort":"none"}|effort must be low, medium, high, xhigh, max or ultra
 docs|{"model":"opus"}|unknown key "model" (allowed: tier, engine, class, effort)
@@ -1591,22 +1591,22 @@ ROWS
   user_settings '{"enabledEngines":{"claude":false}}'
   run --separate-stderr "$CONFIG"
   [ "$status" -eq 0 ]
-  jq -e '.engines == ["codex","cursor","pi"] and (has("disabledEngines") | not)' <<<"$output"
+  jq -e '.engines == ["codex","cursor","pi","agy"] and (has("disabledEngines") | not)' <<<"$output"
 
   # Explicit enabledEngines wins over legacy disabledEngines in the same layer.
   user_settings '{"disabledEngines":{"claude":true,"pi":true},"enabledEngines":{"claude":true}}'
   run --separate-stderr "$CONFIG"
   [ "$status" -eq 0 ]
-  jq -e '.engines == ["claude","codex","cursor"]' <<<"$output"
+  jq -e '.engines == ["claude","codex","cursor","agy"]' <<<"$output"
 
   # Legacy false (enabled) does not re-enable a locked-off engine.
   locked_settings '{"enabledEngines":{"cursor":false}}'
   user_settings '{"disabledEngines":{"cursor":false}}'
   run --separate-stderr "$CONFIG"
   [ "$status" -eq 0 ]
-  jq -e '.engines == ["claude","codex","pi"]' <<<"$output"
+  jq -e '.engines == ["claude","codex","pi","agy"]' <<<"$output"
 
-  user_settings '{"enabledEngines":{"claude":false,"codex":false,"cursor":false,"pi":false}}'
+  user_settings '{"enabledEngines":{"claude":false,"codex":false,"cursor":false,"pi":false,"agy":false}}'
   run --separate-stderr "$CONFIG"
   [ "$status" -eq 1 ]
   [[ "$stderr" == *"enabledEngines leaves no enabled engines"* ]]
@@ -1623,11 +1623,11 @@ ROWS
   [[ "$stderr" == *"enabledEngines must be"* ]]
 }
 
-@test "disabledEngines narrows default all-four roster when engines is unset" {
+@test "disabledEngines narrows default all-five roster when engines is unset" {
   user_settings '{"disabledEngines":{"claude":true}}'
   run --separate-stderr "$CONFIG"
   [ "$status" -eq 0 ]
-  jq -e '.engines == ["codex","cursor","pi"]' <<<"$output"
+  jq -e '.engines == ["codex","cursor","pi","agy"]' <<<"$output"
 }
 
 @test "set and unset mutate user settings atomically and validate before writing" {

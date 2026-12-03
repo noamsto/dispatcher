@@ -172,7 +172,7 @@ let
   fullCfg = {
     enable = true;
     profile = "work";
-    engines = ["claude" "codex" "cursor" "pi"];
+    engines = ["claude" "codex" "cursor" "pi" "agy"];
     grantRoots = ["/a/git" "/b/src"];
     fleetBudget = 0;
     fleetBackfillAfter = 600;
@@ -1191,7 +1191,7 @@ worktree_git_lib_crew_go_row() { # bin
   [ "$status" -eq 0 ]
   run jq -e '.full.locked.superAgent == {"remoteControl": true, "homeHost": "houston", "sessionName": "super phone", "root": "/a/super"}' "$EVAL"
   [ "$status" -eq 0 ]
-  run jq -e '.full.locked.engines == ["claude", "codex", "cursor", "pi"]' "$EVAL"
+  run jq -e '.full.locked.engines == ["claude", "codex", "cursor", "pi", "agy"]' "$EVAL"
   [ "$status" -eq 0 ]
   run jq -e '.full.locked.repoTrackers == {"factify-inc/mono": "linear:ENG"}' "$EVAL"
   [ "$status" -eq 0 ]
@@ -1357,8 +1357,10 @@ worktree_git_lib_crew_go_row() { # bin
   [ "$status" -eq 0 ]
 }
 
-@test "engines left unset installs the codex and cursor artifacts" {
+@test "engines left unset installs the codex, cursor, and agy artifacts" {
   run jq -e '(.minimal.activationNames | index("dispatcherCodexPlugin")) != null' "$EVAL"
+  [ "$status" -eq 0 ]
+  run jq -e '(.minimal.activationNames | index("dispatcherAgyPlugin")) != null' "$EVAL"
   [ "$status" -eq 0 ]
   run jq -e '(.minimal.activationNames | index("dispatcherCursorSkills")) != null' "$EVAL"
   [ "$status" -eq 0 ]
@@ -1375,6 +1377,8 @@ worktree_git_lib_crew_go_row() { # bin
 
 @test "a roster without codex installs no codex plugin activation" {
   run jq -e '(.cursorless.activationNames | index("dispatcherCodexPlugin")) == null' "$EVAL"
+  [ "$status" -eq 0 ]
+  run jq -e '(.cursorless.activationNames | index("dispatcherAgyPlugin")) == null' "$EVAL"
   [ "$status" -eq 0 ]
 }
 

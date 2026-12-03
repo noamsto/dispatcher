@@ -48,7 +48,7 @@ func TestSettingsDefaults(t *testing.T) {
 	if !s.AutoPromote("codex") {
 		t.Error("AutoPromote(codex) = false, want true when absent")
 	}
-	if got, want := s.Engines(), []string{"claude", "codex", "cursor", "pi"}; !reflect.DeepEqual(got, want) {
+	if got, want := s.Engines(), []string{"agy", "claude", "codex", "cursor", "pi"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("Engines() = %v, want %v", got, want)
 	}
 	if len(s.Raw) == 0 {

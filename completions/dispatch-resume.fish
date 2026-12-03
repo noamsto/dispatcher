@@ -8,7 +8,7 @@ end
 
 complete -c dispatch-resume -f
 
-complete -c dispatch-resume -l agent -r -f -a 'claude codex cursor pi' -d 'Engine to relaunch on'
+complete -c dispatch-resume -l agent -r -f -a 'claude codex cursor pi agy' -d 'Engine to relaunch on'
 complete -c dispatch-resume -l model -r -f -a '(__dispatch_models)' -d 'Model for that engine'
 complete -c dispatch-resume -l effort -r -f -a 'low medium high xhigh max ultra' -d 'Reasoning effort'
 complete -c dispatch-resume -l mcp -r -f -d 'MCP for the lead'

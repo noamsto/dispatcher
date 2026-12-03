@@ -10,7 +10,7 @@ is gone, marked exited, or no longer stamped with this role, branch and crew
   <role>            Role the pane serves (never lead)
   --pane            tmux pane id to type into, %N (required)
   --branch          Branch the role works on (default: the current branch)
-  --engine          Engine family (claude|codex|cursor|pi) whose composer is read
+  --engine          Engine family (claude|codex|cursor|pi|agy) whose composer is read
                     (default claude)
   --interval        Poll interval (default 2)
   --defer-notice    Seconds a held assignment waits before the lead is told (default 60)
