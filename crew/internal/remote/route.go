@@ -83,10 +83,10 @@ func HostLayouts(rows []bus.Event, crew string) map[string]int {
 // later session of the branch on the host (a remote resume posts no dispatch
 // row here; session ids are s<epoch>-<pid>, so a later one has a later epoch,
 // when the clocks agree) observed after the row. A late status of an earlier
-// session leaves it be. A row
-// naming none is retired by the branch key when that is newer than the row. A
-// reap row that only records a migration to the session's own host, and a local
-// status row of another session, leave a session be.
+// session leaves it be. A row naming none is retired by the branch key when
+// that is newer than the row. A reap row that only records a migration to the
+// session's own host, and a local status row of another session, leave a
+// session be.
 func ActiveHosts(rows []bus.Event, crew string, seen map[string]int64) map[string]int {
 	type session struct {
 		host     string
