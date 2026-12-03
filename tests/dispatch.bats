@@ -2081,6 +2081,16 @@ EOF
   [[ "${argv[last]}" == *"do not re-plan"* ]]
 }
 
+@test "the task doc stamps an absolute artifacts_dir equal to the crew dir's branch artifacts dir (#2046)" {
+  stub_launch_bins
+  DISPATCH_PROFILE=personal run run_dispatch standard sonnet --agent claude --effort medium --crew-id c1 42 "artifacts dir stamp"
+  [ "$status" -eq 0 ]
+  task="$TEST_REPO/.dispatch-wt/feat-42-artifacts-dir-stamp/WORKER_TASK.md"
+  crew_dir="$(sed -n 's/^crew_dir: //p' "$task")"
+  [[ "$crew_dir" == /* ]]
+  grep -qx "artifacts_dir: $crew_dir/artifacts/feat/42-artifacts-dir-stamp" "$task"
+}
+
 @test "claude lead: protocol_dir is stamped in the task doc and named in the prompt" {
   stub_launch_bins
   DISPATCH_PROFILE=personal run run_dispatch standard sonnet --agent claude --effort medium --crew-id c1 42 "claude protocol dir"

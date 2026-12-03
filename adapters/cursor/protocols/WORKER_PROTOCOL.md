@@ -29,7 +29,7 @@ claude: `superpowers:receiving-code-review` optionally wraps it.
 
 ## First action
 
-Read `WORKER_TASK.md`. Header: `tier:`, `kind:`, `draft:`, `resume:`, `engine:`, `model:`, `effort:`, `mcp:` (last four authoritative), `dispatcher_pane:`, `crew_dir:`, `crew_id:`, `agent_name:` (FleetView codename, human-facing pings), `worker_id:` (bus identity), `protocol_dir:` (absolute dir of this file, its phase files and siblings `EVIDENCE_REVIEW.md`, `GRID_PROTOCOL.md`, `REVIEW_TASK.md`: read them there, never search). Recovery decisions use engine/model/effort verbatim, never inferred from prose, aliases or process inspection. `crew` (PATH CLI, not a shell function) reads `crew_id` from `WORKER_TASK.md`: call it from your shell tool, no env setup.
+Read `WORKER_TASK.md`. Header: `tier:`, `kind:`, `draft:`, `resume:`, `engine:`, `model:`, `effort:`, `mcp:` (last four authoritative), `dispatcher_pane:`, `crew_dir:`, `artifacts_dir:`, `crew_id:`, `agent_name:` (FleetView codename, human-facing pings), `worker_id:` (bus identity), `protocol_dir:` (absolute dir of this file, its phase files and siblings `EVIDENCE_REVIEW.md`, `GRID_PROTOCOL.md`, `REVIEW_TASK.md`: read them there, never search). Recovery decisions use engine/model/effort verbatim, never inferred from prose, aliases or process inspection. `artifacts_dir:` is your absolute artifacts dir (`<crew_dir>/artifacts/<branch>` below, in sibling docs and in the phase files): copy it verbatim into every path, never compose it from `crew_dir:` or the cwd. A hand-built path once made a stray `~/.git`. `crew` (PATH CLI, not a shell function) reads `crew_id` from `WORKER_TASK.md`: call it from your shell tool, no env setup.
 <!-- only:claude -->
 Shell tool: `Bash`.
 <!-- /only -->
