@@ -743,3 +743,15 @@ func TestRelayRetiredRecordsOfTwoHostsDoNotOverwriteEachOther(t *testing.T) {
 		t.Errorf("seen = %v, want only big's entries", got)
 	}
 }
+
+func TestRelayPrunesAnOlderSessionsRetiredEntry(t *testing.T) {
+	p := relayBus(t)
+	rs := &relays{cdir: p.CrewDir("c1"), now: func() int64 { return 7 }}
+	for _, id := range []string{"s2000-2", "s1000-1"} {
+		rs.observe("mini", `{"cursor":1,"events":[{"kind":"status","from":"worker:feat/r#`+id+`","body":{"state":"reaped"}}]}`)
+	}
+	got := rs.readSeen()
+	if _, ok := got["mini\x00worker:feat/r#s1000-1"]; ok || got["mini\x00worker:feat/r#s2000-2"] != 7 || got["mini\x00feat/r"] != 7 {
+		t.Errorf("seen = %v, want the s2000-2 and branch entries only", got)
+	}
+}

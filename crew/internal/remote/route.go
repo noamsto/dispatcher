@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/noamsto/dispatcher/crew/internal/bus"
@@ -76,11 +77,15 @@ func HostLayouts(rows []bus.Event, crew string) map[string]int {
 // moved its branch off the host; a session with no status at all is not.
 //
 // A remote worker's status lands on its host's bus, not on rows, so seen is
-// the retiring statuses a relay observed there: SeenKey(host, branch) to the
-// local ts of the newest such status, retiring a session whose dispatch row is
-// older than it. A reap row that only records a migration to the session's own
-// host leaves it be, and a status row counts only for the session its dispatch
-// row names (when it names one).
+// the retiring statuses a relay observed there: SeenKey(host, worker id) to the
+// local ts of such a status, and SeenKey(host, branch) likewise. A dispatch row
+// naming a worker_id is retired by a retiring status of that worker, or of a
+// later session of the branch on the host (a remote resume posts no dispatch
+// row here; session ids are s<epoch>-<pid>, so a later one has a later epoch),
+// whatever the ts. A late status of an earlier session leaves it be. A row
+// naming none is retired by the branch key when that is newer than the row. A
+// reap row that only records a migration to the session's own host, and a local
+// status row of another session, leave a session be.
 func ActiveHosts(rows []bus.Event, crew string, seen map[string]int64) map[string]int {
 	type session struct {
 		host     string
@@ -119,8 +124,7 @@ func ActiveHosts(rows []bus.Event, crew string, seen map[string]int64) map[strin
 		switch {
 		case s.retired:
 		case s.workerID != "":
-			// An old session's retiring status says nothing of this one.
-			if _, gone := seen[SeenKey(s.host, s.workerID)]; !gone {
+			if !retiredByWorker(seen, s.host, branch, s.workerID) {
 				active[s.host] = true
 			}
 		case seen[SeenKey(s.host, branch)] <= s.ts:
@@ -134,6 +138,43 @@ func ActiveHosts(rows []bus.Event, crew string, seen map[string]int64) map[strin
 		}
 	}
 	return layouts
+}
+
+// retiredByWorker is whether seen holds a retiring status on host of workerID
+// itself or of a later session of branch.
+func retiredByWorker(seen map[string]int64, host, branch, workerID string) bool {
+	if _, ok := seen[SeenKey(host, workerID)]; ok {
+		return true
+	}
+	epoch := SessionEpoch(workerID)
+	if epoch < 0 {
+		return false
+	}
+	prefix := host + "\x00worker:" + branch + "#"
+	for key := range seen {
+		if strings.HasPrefix(key, prefix) && SessionEpoch(key) >= epoch {
+			return true
+		}
+	}
+	return false
+}
+
+// SessionEpoch is the start time in a session id, the `s<epoch>-<pid>` after
+// the last # of a worker id (or a key ending in one); -1 for any other shape.
+func SessionEpoch(id string) int64 {
+	i := strings.LastIndex(id, "#s")
+	if i < 0 {
+		return -1
+	}
+	epoch, _, ok := strings.Cut(id[i+2:], "-")
+	if !ok {
+		return -1
+	}
+	n, err := strconv.ParseInt(epoch, 10, 64)
+	if err != nil {
+		return -1
+	}
+	return n
 }
 
 // SeenKey is the key of a retiring status a relay observed on host for branch.

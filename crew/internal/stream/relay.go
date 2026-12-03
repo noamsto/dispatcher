@@ -15,6 +15,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -613,13 +614,17 @@ func (rs *relays) observe(host, text string) {
 			rec[e.From], rec[remote.WorkerBranch(e.From)], changed = rs.now(), rs.now(), true
 		} else if _, ok := rec[e.From]; ok {
 			delete(rec, e.From)
-			delete(rec, remote.WorkerBranch(e.From))
+			branch := remote.WorkerBranch(e.From)
+			if !slices.ContainsFunc(slices.Collect(maps.Keys(rec)), func(k string) bool { return remote.SessionEpoch(k) >= 0 && remote.WorkerBranch(k) == branch }) {
+				delete(rec, branch)
+			}
 			changed = true
 		}
 	}
 	if !changed {
 		return
 	}
+	pruneRetired(rec)
 	if data, err := json.Marshal(rec); err == nil {
 		writeAtomic(path, string(data)+"\n")
 	}
@@ -661,4 +666,21 @@ func (r *relay) unasked(e map[string]any) bool {
 	}
 	state := remote.StatusState(e)
 	return remote.Retiring(state) && !slices.Contains(strings.Split(r.rs.states, ","), state)
+}
+
+// pruneRetired keeps, of each branch's worker entries, the newest session's: an
+// older one can only be about a session a later one superseded. The branch
+// entries stay, and so does a worker entry whose session id has no epoch.
+func pruneRetired(rec map[string]int64) {
+	newest := map[string]int64{}
+	for key := range rec {
+		if e := remote.SessionEpoch(key); e >= 0 {
+			newest[remote.WorkerBranch(key)] = max(newest[remote.WorkerBranch(key)], e)
+		}
+	}
+	for key := range rec {
+		if e := remote.SessionEpoch(key); e >= 0 && e < newest[remote.WorkerBranch(key)] {
+			delete(rec, key)
+		}
+	}
 }
