@@ -641,9 +641,9 @@ func TestRelayStopsAfterTheLastSessionIsReapedAndRestartsOnANewDispatch(t *testi
 	self, dir := relayStub(t)
 	reaped := `{"cursor":10,"events":[{"ts":10,"crew_id":"c1","from":"worker:feat/r#s1","to":"dispatcher:c1","kind":"status","body":{"state":"reaped"}}]}`
 	writeFile(t, filepath.Join(dir, "relay.1"), printThenSleep(reaped))
-	s := startStream(t, p, self, Request{}, fastRelay())
+	startStream(t, p, self, Request{}, fastRelay())
 
-	waitFor(t, "the reaped row", func() bool { return line(s.lines(), isRelayed) != nil })
+	waitFor(t, "the relay to start", func() bool { return readFile(filepath.Join(dir, "relay.1.pid")) != "" })
 	pgid := relayPgid(t, dir, 1)
 	waitFor(t, "the relay to stop", func() bool { return groupGone(pgid) })
 	waitFor(t, "the relay's lock to be released", func() bool {
@@ -688,8 +688,8 @@ func TestRelayRetiredStatusSurvivesARestart(t *testing.T) {
 		now: func() int64 { return 100 }, hosts: map[string]*relay{}, stop: make(chan struct{}),
 	}
 	defer rs.shutdown()
-	rs.observe(`{"cursor":10,"events":[{"ts":10,"kind":"status","from":"worker:feat/r#s1","body":{"state":"migrated"}}]}`)
-	if got := readSeen(filepath.Join(rs.cdir, "relay", retiredFile)); got["feat/r"] != 100 {
+	rs.observe("mini", `{"cursor":10,"events":[{"ts":10,"kind":"status","from":"worker:feat/r#s1","body":{"state":"migrated"}}]}`)
+	if got := readSeen(filepath.Join(rs.cdir, "relay", retiredFile)); got["mini\x00feat/r"] != 100 {
 		t.Fatalf("stored retired = %v, want feat/r at 10", got)
 	}
 	rs.sync()
@@ -708,5 +708,24 @@ func TestRelayStatesCarryTheRetiringOnes(t *testing.T) {
 		if got := relayStates(in); got != want {
 			t.Errorf("relayStates(%q) = %q, want %q", in, got, want)
 		}
+	}
+}
+
+func TestRelayObservesReapedInABatchWithAMsgAndPrintsOnlyAskedStates(t *testing.T) {
+	p := relayBus(t)
+	self, dir := relayStub(t)
+	batch := `{"cursor":10,"events":[{"ts":9,"crew_id":"c1","from":"worker:feat/x","to":"dispatcher:c1","kind":"msg","body":"hi"},{"ts":10,"crew_id":"c1","from":"worker:feat/r#s1","kind":"status","body":{"state":"reaped"}}]}`
+	writeFile(t, filepath.Join(dir, "relay.1"), printThenSleep(batch))
+	s := startStream(t, p, self, Request{}, fastRelay())
+
+	waitFor(t, "the relay to stop", func() bool {
+		return readFile(filepath.Join(dir, "relay.1.pid")) != "" && groupGone(relayPgid(t, dir, 1))
+	})
+	out := s.out.str()
+	if !strings.Contains(out, `"kind":"msg"`) || strings.Contains(out, `"reaped"`) {
+		t.Errorf("stdout = %q, want the msg and not the unasked reaped row", out)
+	}
+	if got := readFile(filepath.Join(p.CrewDir("c1"), "relay", "mini.cursor")); strings.TrimSpace(got) != "10" {
+		t.Errorf("cursor = %q, want 10", got)
 	}
 }

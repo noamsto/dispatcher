@@ -76,18 +76,26 @@ func HostLayouts(rows []bus.Event, crew string) map[string]int {
 // moved its branch off the host; a session with no status at all is not.
 //
 // A remote worker's status lands on its host's bus, not on rows, so seen is
-// the retiring statuses a relay observed there: branch to the ts of the newest
-// such status, retiring a branch whose dispatch row is older than it.
+// the retiring statuses a relay observed there: SeenKey(host, branch) to the
+// local ts of the newest such status, retiring a session whose dispatch row is
+// older than it. A reap row that only records a migration to the session's own
+// host leaves it be, and a status row counts only for the session its dispatch
+// row names (when it names one).
 func ActiveHosts(rows []bus.Event, crew string, seen map[string]int64) map[string]int {
 	type session struct {
-		host    string
-		ts      int64
-		retired bool
+		host     string
+		workerID string
+		ts       int64
+		retired  bool
 	}
 	sessions := map[string]*session{}
 	for _, e := range rows {
 		switch {
 		case e.Kind == bus.KindReap:
+			doc, _ := e.Doc.(map[string]any)
+			if s := sessions[e.Branch]; s != nil && doc["migrated_to"] == s.host {
+				continue
+			}
 			delete(sessions, e.Branch)
 		case e.Kind == bus.KindDispatch:
 			doc, ok := dispatchRow(e, crew)
@@ -95,19 +103,20 @@ func ActiveHosts(rows []bus.Event, crew string, seen map[string]int64) map[strin
 				continue
 			}
 			if host, remote := isRemote(doc); remote && host != "" {
-				sessions[e.Branch] = &session{host: host, ts: Millis(doc["ts"])}
+				id, _ := doc["worker_id"].(string)
+				sessions[e.Branch] = &session{host: host, workerID: id, ts: Millis(doc["ts"])}
 			} else {
 				delete(sessions, e.Branch)
 			}
 		case e.Kind == bus.KindStatus && e.CrewID == crew:
-			if s := sessions[WorkerBranch(e.From)]; s != nil && strings.HasPrefix(e.From, "worker:") {
+			if s := sessions[WorkerBranch(e.From)]; s != nil && strings.HasPrefix(e.From, "worker:") && (s.workerID == "" || s.workerID == e.From) {
 				s.retired = Retiring(StatusState(e.Doc))
 			}
 		}
 	}
 	active := map[string]bool{}
 	for branch, s := range sessions {
-		if !s.retired && seen[branch] <= s.ts {
+		if !s.retired && seen[SeenKey(s.host, branch)] <= s.ts {
 			active[s.host] = true
 		}
 	}
@@ -119,6 +128,9 @@ func ActiveHosts(rows []bus.Event, crew string, seen map[string]int64) map[strin
 	}
 	return layouts
 }
+
+// SeenKey is the key of a retiring status a relay observed on host for branch.
+func SeenKey(host, branch string) string { return host + "\x00" + branch }
 
 // Retiring is a status state after which its session needs no following.
 func Retiring(state string) bool { return state == "reaped" || state == "migrated" }

@@ -175,8 +175,11 @@ func TestActiveHosts(t *testing.T) {
 		{"local reap row", []string{d("feat/a", "mini", 10), `{"kind":"reap","branch":"feat/a"}`}, nil, nil},
 		{"redispatch after reaped", []string{d("feat/a", "mini", 10), st("feat/a", "reaped"), d("feat/a", "mini", 20)}, nil, []string{"mini"}},
 		{"other crew status", []string{d("feat/a", "mini", 10), `{"kind":"status","crew_id":"x","from":"worker:feat/a#s1","body":{"state":"reaped"}}`}, nil, []string{"mini"}},
-		{"observed retiring", []string{d("feat/a", "mini", 10)}, map[string]int64{"feat/a": 15}, nil},
-		{"observed before a newer dispatch", []string{d("feat/a", "mini", 20)}, map[string]int64{"feat/a": 15}, []string{"mini"}},
+		{"observed on another host", []string{d("feat/a", "mini", 10)}, map[string]int64{"big\x00feat/a": 15}, []string{"mini"}},
+		{"migration reap row to the same host", []string{d("feat/a", "mini", 10), `{"kind":"reap","branch":"feat/a","migrated_to":"mini"}`}, nil, []string{"mini"}},
+		{"old session's reaped after a migration", []string{`{"kind":"dispatch","crew_id":"c","ts":10,"branch":"feat/a","host":"mini","remote":true,"worker_id":"worker:feat/a#s2"}`, st("feat/a", "reaped")}, nil, []string{"mini"}},
+		{"observed retiring", []string{d("feat/a", "mini", 10)}, map[string]int64{"mini\x00feat/a": 15}, nil},
+		{"observed before a newer dispatch", []string{d("feat/a", "mini", 20)}, map[string]int64{"mini\x00feat/a": 15}, []string{"mini"}},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
