@@ -149,6 +149,13 @@ func TestBudgetWatchRows(t *testing.T) {
 			model: "local-x", local: `{"id":"local-x"}`,
 			want: nil,
 		},
+		{
+			name: "an agy watcher asks every predicate with its pane model",
+			req:  Request{Engine: ptr("agy")},
+			wrc:  1, lrc: 1,
+			model: "gemini-3-pro",
+			want:  nil,
+		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -198,16 +205,26 @@ func TestBudgetWatchRows(t *testing.T) {
 			if tc.stamp != "" && refreshes != 0 {
 				t.Errorf("refreshes %d, want the recent stamp to hold the refresh back", refreshes)
 			}
-			// Every predicate — "budget windows <file> <engine> <now>" — is asked
-			// about the watch's own engine.
+			// Every predicate — "budget windows <file> <engine> <now> <model>" —
+			// is asked about the watch's own engine and the pane model this
+			// case set (empty when it set none). Split keeps that empty field.
 			engine := "claude"
 			if tc.req.Engine != nil {
 				engine = *tc.req.Engine
 			}
+			if engine == "agy" && !slices.ContainsFunc(f.shCalls, func(c string) bool {
+				p := strings.Split(c, " ")
+				return len(p) == 6 && p[0] == "budget" && p[1] == "windows" && p[3] == "agy" && p[5] == "gemini-3-pro"
+			}) {
+				t.Errorf("calls %q, want budget windows <file> agy <now> gemini-3-pro", f.shCalls)
+			}
 			for _, c := range f.shCalls {
-				p := strings.Fields(c)
-				if len(p) == 5 && p[0] == "budget" && p[3] != engine {
-					t.Errorf("%q asks about %s, want the watch's own engine %s", c, p[3], engine)
+				p := strings.Split(c, " ")
+				if p[0] != "budget" {
+					continue
+				}
+				if len(p) != 6 || p[3] != engine || p[5] != tc.model {
+					t.Errorf("%q, want budget <op> <file> %s <now> %q", c, engine, tc.model)
 				}
 			}
 		})

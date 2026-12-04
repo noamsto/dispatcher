@@ -1,0 +1,18 @@
+direction: down
+
+agy_cli: "agy usage --json\ngroups and buckets" {class: info}
+grok_cli: "grok usage --json\nweekly usedPercent" {class: info}
+probe_agy: "probe_agy()\npools gemini, claude_gpt" {class: good}
+probe_cursor: "probe_cursor()\nGrok 7d or legacy month" {class: good}
+cache: "engine-budget.json\npools and windows.7d" {shape: cylinder; class: good}
+pace: "pace_rule_target()\npool 7d, else month" {class: good}
+stop: "budget_stop(model)\nthat pool only" {class: good}
+report: "report()\nagy pool lines" {class: good}
+
+agy_cli -> probe_agy: remaining fraction {style.animated: true}
+grok_cli -> probe_cursor: usedPercent {style.animated: true}
+probe_agy -> cache
+probe_cursor -> cache
+cache -> pace: model picks pool
+cache -> stop: model picks pool
+cache -> report

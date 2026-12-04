@@ -1,0 +1,18 @@
+direction: down
+
+agy_cli: "agy usage --json\ncommand.data.groups" {class: info}
+grok_cli: "grok usage --json\nusedPercent weekly" {class: info}
+main: "refresh-budget main()\nagy hardcoded null" {class: warn}
+probe_cursor: "probe_cursor()\ncursor_usage month" {class: warn}
+cache: "engine-budget.json\nagy null, cursor month" {shape: cylinder; class: warn}
+pace: "pace_rule_target()\nwindows 7d else month"
+stop: "budget_stop()\n_budget_windows every key"
+digest: "report()\nagy: unknown"
+
+agy_cli -> main: not read {style.animated: true}
+grok_cli -> probe_cursor: not read {style.animated: true}
+main -> cache
+probe_cursor -> cache
+cache -> pace
+cache -> stop
+cache -> digest

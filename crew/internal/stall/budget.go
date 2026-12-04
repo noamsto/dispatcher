@@ -152,11 +152,17 @@ func readTab(line string, n int) []string {
 // window, else the limit. rc 0 exhausted, 1 clear, 2 can't tell.
 func (w *watch) budgetDetail() (string, int, error) {
 	now := strconv.FormatInt(w.now, 10)
-	win, wrc, wran, err := w.shCall("budget", "windows", w.o.BudgetFile, w.cfg.engine, now)
+	// The pane model selects an agy pool. Empty is the unclassified union.
+	// A watch with no context has no pane to read, so the model stays empty.
+	model := ""
+	if w.ctx != nil {
+		model = w.p.PaneModel(w.ctx)
+	}
+	win, wrc, wran, err := w.shCall("budget", "windows", w.o.BudgetFile, w.cfg.engine, now, model)
 	if err != nil {
 		return "", 0, err
 	}
-	lim, lrc, lran, err := w.shCall("budget", "limit", w.o.BudgetFile, w.cfg.engine, now)
+	lim, lrc, lran, err := w.shCall("budget", "limit", w.o.BudgetFile, w.cfg.engine, now, model)
 	if err != nil {
 		return "", 0, err
 	}

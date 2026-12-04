@@ -8,9 +8,9 @@ U1.6	one-liner	the refusal names the lower model or effort alternative; take it,
 U1.7	kept	xhigh and max are premium effort (both to high); high is not	`xhigh` and `max` are premium effort
 U1.8	design-doc	the check covers every lead, eager role and final lazy-role override	every lead, eager role, and final lazy-role override
 U1.9	kept	see dispatch-orchestration.md Tier map	→ "Tier map"
-U1.10	kept	pi and cursor pace windows are their month window	pi and cursor: their `month`
+U1.10	kept	Grok Build cursor paces on 7d; legacy cursor and pi pace on month; agy paces the model's pool 7d	cursor's Grok reading uses `7d`, legacy cursor still uses `month`
 U1.11	design-doc	pi: calendar month length, no premium model, only xhigh/max effort refused	pi's pace window is `month`
-U1.12	design-doc	cursor: billing-cycle month; only the model rung is refused, never effort	Cursor's pace window is `month` too	adapters/core/dispatch.sh:pace_rule_target	tests/dispatch.bats::cursor pace gate never refuses premium effort on a cursor lead
+U1.12	design-doc	legacy cursor: billing-cycle month, Grok cursor 7d; only the model rung is refused, never effort	Legacy cursor's pace window is `month` too	adapters/core/dispatch.sh:pace_rule_target	tests/dispatch.bats::cursor pace gate never refuses premium effort on a cursor lead
 U2.1	one-liner	limit_reached is a window-independent exhaustion signal; dispatch refuses the engine	whose budget cache carries `limit_reached`	adapters/core/dispatch.sh:absolute_limit_stop	tests/dispatch.bats::codex absolute limit refuses each absolute-limit signal
 U2.2	design-doc	codex signals: ordinary_usage_allowed false, rate_limit_reached_type, spend_control_reached, individual_remaining_percent 0	ordinary usage outright (`ordinary_usage_allowed: false`)
 U2.3	design-doc	cursor's limit: any plan percentage at 100% or a spent on-demand budget	`refresh-budget` sets cursor's when any

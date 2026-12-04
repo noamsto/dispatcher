@@ -382,6 +382,9 @@ func budgetSummary(path string, now int64) (map[string]Engine, *int) {
 			e.HotWindows = hotWindows(en, now)
 			e.LimitReached = limitReached(name, en, now)
 			e.InBudget = len(e.HotWindows) == 0 && !e.LimitReached
+			if name == "agy" {
+				e.InBudget = !allPoolsExhausted(en, now)
+			}
 		}
 		engines[name] = e
 	}
@@ -403,16 +406,73 @@ func hotWindows(en map[string]any, now int64) []string {
 	windows, _ := en["windows"].(map[string]any)
 	for key, w := range windows {
 		win, _ := w.(map[string]any)
-		pct, ok := win["used_pct"].(float64)
-		if !ok || pct < hotPct {
-			continue
-		}
-		if resets, ok := win["resets_at"].(float64); !ok || resets > float64(now) {
+		if windowHot(win, now) {
 			hot = append(hot, key)
+		}
+	}
+	if pools, ok := en["pools"].(map[string]any); ok {
+		for poolKey, raw := range pools {
+			pool, _ := raw.(map[string]any)
+			wins, _ := pool["windows"].(map[string]any)
+			for key, w := range wins {
+				win, _ := w.(map[string]any)
+				if idle, ok := win["idle"].(bool); ok && idle {
+					continue
+				}
+				if windowHot(win, now) {
+					hot = append(hot, poolWindowName(poolKey, key))
+				}
+			}
 		}
 	}
 	sort.Strings(hot)
 	return hot
+}
+
+// allPoolsExhausted is dispatch.sh's agy gate: agy stays usable while any
+// pool has room, so only every present pool hot or limited takes it out.
+func allPoolsExhausted(en map[string]any, now int64) bool {
+	pools, _ := en["pools"].(map[string]any)
+	if len(pools) == 0 {
+		return false
+	}
+	for poolKey, raw := range pools {
+		pool, _ := raw.(map[string]any)
+		if !poolExhausted(poolKey, pool, now) {
+			return false
+		}
+	}
+	return true
+}
+
+func poolExhausted(poolKey string, pool map[string]any, now int64) bool {
+	if limitReached("agy", map[string]any{"pools": map[string]any{poolKey: pool}}, now) {
+		return true
+	}
+	wins, _ := pool["windows"].(map[string]any)
+	for _, w := range wins {
+		win, _ := w.(map[string]any)
+		if windowHot(win, now) {
+			return true
+		}
+	}
+	return false
+}
+
+// windowHot is a window at or above hotPct whose reset is absent or still ahead.
+func windowHot(win map[string]any, now int64) bool {
+	pct, ok := win["used_pct"].(float64)
+	if !ok || pct < hotPct {
+		return false
+	}
+	resets, ok := win["resets_at"].(float64)
+	return !ok || resets > float64(now)
+}
+
+// poolWindowName joins pool and window with ":", a form the federated far
+// wire's identifier check accepts.
+func poolWindowName(pool, window string) string {
+	return pool + ":" + window
 }
 
 // limitReached is `_budget_limit`: the engine's own limit with every window
@@ -434,6 +494,20 @@ func limitReached(engine string, en map[string]any, now int64) bool {
 			l["individual_remaining_percent"] == float64(0) ||
 			l["spend_control_reached"] == true ||
 			l["ordinary_usage_allowed"] == false
+	case "agy":
+		pools, _ := en["pools"].(map[string]any)
+		for _, raw := range pools {
+			pool, _ := raw.(map[string]any)
+			lim, ok := pool["limit_reached"].(map[string]any)
+			if !ok {
+				continue
+			}
+			resets, ok := lim["resets_at"].(float64)
+			if !ok || resets > float64(now) {
+				return true
+			}
+		}
+		return false
 	}
 	return false
 }

@@ -210,7 +210,9 @@ refuse_claude_sonnet_cap() {
 }
 
 # pace_rule_target <agent> <model> <effort> [lead] [<@class>] — refuse one premium launch target
-# when its fresh pace window (7d, or pi's/cursor's month) is materially ahead of pace.
+# when its fresh pace window (7d, or pi's/legacy cursor's month; Grok cursor 7d) is materially ahead of pace.
+# agy paces the model's pool 7d only (`^gemini-` → gemini, `^(claude-|gpt-)` → claude_gpt;
+# any other model, the first pool whose 7d fires) and never reads windows.month.
 # The DISPATCH_IGNORE_RUNG escape is omitted on either side of --host, which
 # refuses that variable (wire_side is controller or remote).
 # A `lead` target with pace_escalation set skips only the model-rung refusal;
@@ -248,6 +250,19 @@ pace_rule_target() {
     elif $e == "pi" and ($m | startswith("google/")) then
       (.engines.pi.gemini | objects | rule(.; "gemini month"))
     elif .engines[$e] == null then empty
+    elif $e == "agy" then
+      (.engines[$e].pools // {}) as $pools
+      | if ($m | test("^gemini-")) then
+          if $pools.gemini.windows["7d"] == null then empty
+          else rule($pools.gemini.windows["7d"]; "7d") end
+        elif ($m | test("^(claude-|gpt-)")) then
+          if $pools.claude_gpt.windows["7d"] == null then empty
+          else rule($pools.claude_gpt.windows["7d"]; "7d") end
+        else first(
+          $pools | to_entries[]
+          | .value.windows["7d"] | select(. != null)
+          | rule(.; "7d"))
+        end
     elif .engines[$e].windows["7d"] != null then rule(.engines[$e].windows["7d"]; "7d")
     elif .engines[$e].windows.month != null then rule(.engines[$e].windows.month; "month")
     else empty
@@ -333,16 +348,17 @@ pace_rule_target() {
   fi
 }
 
-# budget_stop <engine> [<role-label>] — refuse an engine whose quota is
+# budget_stop <engine> [<role-label> [<model>]] — refuse an engine whose quota is
 # ~exhausted (>=95% of a window that has not reset), naming the first such
-# window. With a role-label, the refusal names the role. The cache is advisory
+# window. With a role-label, the refusal names the role. <model> selects an agy
+# pool; other engines ignore it. The cache is advisory
 # data from refresh-budget — fail open when _budget_windows can't tell (missing,
 # stale >2h, or silent on this engine: "unknown" is never "exhausted").
 # --ignore-budget is the manual escape hatch.
 budget_stop() {
-  local engine="$1" role_label="${2:-}" gate key pct resets_iso exhausted
+  local engine="$1" role_label="${2:-}" model="${3:-}" gate key pct resets_iso exhausted
   [ -z "${ignore_budget:-}" ] && [ -f "$budget_file" ] || return 0
-  gate=$(_budget_windows "$budget_file" "$engine" "$(date +%s)") || return 0
+  gate=$(_budget_windows "$budget_file" "$engine" "$(date +%s)" "$model") || return 0
   IFS=$'\t' read -r key pct _ resets_iso <<<"${gate%%$'\n'*}"
   exhausted="$key at $pct%${resets_iso:+, resets $resets_iso}"
   if [ -n "$role_label" ]; then
@@ -353,16 +369,17 @@ budget_stop() {
   exit 1
 }
 
-# absolute_limit_stop <engine> [<role-label>] — refuse an engine whose
+# absolute_limit_stop <engine> [<role-label> [<model>]] — refuse an engine whose
 # authoritative limit_reached is set even when every percent window is below
 # 95% (or no window exists); _budget_limit holds the per-engine rules (codex
-# #201, cursor #629, pi #639). With a role-label the refusal names the role,
-# like budget_stop. Fails open on the same unknown cache. --ignore-budget is
+# #201, cursor #629, pi #639, agy pools). With a role-label the refusal names the role,
+# like budget_stop. <model> selects an agy pool; other engines ignore it.
+# Fails open on the same unknown cache. --ignore-budget is
 # the manual escape hatch.
 absolute_limit_stop() {
-  local engine="$1" role_label="${2:-}" gate abs_limit
+  local engine="$1" role_label="${2:-}" model="${3:-}" gate abs_limit
   [ -z "${ignore_budget:-}" ] && [ -f "$budget_file" ] || return 0
-  gate=$(_budget_limit "$budget_file" "$engine" "$(date +%s)") || return 0
+  gate=$(_budget_limit "$budget_file" "$engine" "$(date +%s)" "$model") || return 0
   IFS=$'\t' read -r abs_limit _ <<<"$gate"
   if [ -n "$role_label" ]; then
     echo "dispatch: role '$role_label' ($engine) quota exhausted (absolute limit: $abs_limit) — pick another engine, wait for the reset, or pass --ignore-budget -> skill dispatcher:budget-holds" >&2
@@ -2745,8 +2762,8 @@ if [ "${1:-}" = "--spawn-role" ]; then
   else
     pace_rule_target "$spawn_agent" "$spawn_model" "$effort"
     if ! { [ "$spawn_agent" = pi ] && _pi_direct_id "$spawn_model"; }; then
-      budget_stop "$spawn_agent" "$role"
-      absolute_limit_stop "$spawn_agent" "$role"
+      budget_stop "$spawn_agent" "$role" "$spawn_model"
+      absolute_limit_stop "$spawn_agent" "$role" "$spawn_model"
     fi
   fi
   [ "$spawn_agent" = pi ] && seed_pi_agent_dir
@@ -2887,15 +2904,66 @@ if [ "${1:-}" = "--engines" ]; then
     engine_enabled "$e" || continue
     command -v "$(engine_cli "$e")" >/dev/null 2>&1 || continue
     if [ -n "$in_budget" ]; then
-      if gate=$(_budget_windows "$budget_file" "$e" "$now_ts"); then
-        IFS=$'\t' read -r key pct _ resets_iso <<<"${gate%%$'\n'*}"
-        echo "dispatch: --engines --in-budget: dropping $e ($key at $pct%${resets_iso:+, resets $resets_iso})" >&2
-        continue
-      fi
-      if gate=$(_budget_limit "$budget_file" "$e" "$now_ts"); then
-        IFS=$'\t' read -r abs_limit _ <<<"$gate"
-        echo "dispatch: --engines --in-budget: dropping $e (absolute limit: $abs_limit)" >&2
-        continue
+      if [ "$e" = agy ]; then
+        # The no-model union drops agy when any pool is hot. Keep agy unless
+        # every present pool is exhausted; a null entry or no pools fails open.
+        agy_drop=""
+        if [ -f "$budget_file" ]; then
+          # shellcheck disable=SC2016 # jq program text, not shell
+          agy_drop="$(jq -r --argjson now "$now_ts" '
+            def pool_hot($p):
+              (($p.windows // {}) | to_entries | any(
+                  .value.used_pct >= 95
+                  and (.value.resets_at == null or .value.resets_at > $now)))
+              or ($p.limit_reached != null
+                  and ($p.limit_reached.resets_at == null or $p.limit_reached.resets_at > $now));
+            if (.fetched_epoch | type) != "number"
+               or .fetched_epoch < $now - 7200
+               or .fetched_epoch > $now + 300
+               or .engines.agy == null
+               or ((.engines.agy.pools // {}) | type != "object")
+               or ((.engines.agy.pools // {}) | length) == 0 then empty
+            else (.engines.agy.pools | to_entries) as $ps
+              | if all($ps[]; pool_hot(.value)) then
+                  (first(
+                     $ps[] | (.value.windows // {}) | to_entries[]
+                     | select(.value.used_pct >= 95
+                              and (.value.resets_at == null or .value.resets_at > $now))
+                     | [.key, (.value.used_pct | tostring),
+                        (if .value.resets_at then (.value.resets_at | todateiso8601) else "" end)]
+                     | join("\t")
+                   ) // "") as $win
+                  | if $win != "" then "window\t" + $win
+                    else
+                      "limit\t" + (first(
+                        $ps[] | .value.limit_reached
+                        | select(. != null and (.resets_at == null or .resets_at > $now))
+                        | (.reason // "limit reached")) // "limit reached")
+                    end
+                else empty end
+            end
+          ' "$budget_file" 2>/dev/null || true)"
+        fi
+        if [ -n "$agy_drop" ]; then
+          IFS=$'\t' read -r agy_kind agy_key agy_pct agy_resets <<<"$agy_drop"
+          if [ "$agy_kind" = window ]; then
+            echo "dispatch: --engines --in-budget: dropping $e ($agy_key at $agy_pct%${agy_resets:+, resets $agy_resets})" >&2
+          else
+            echo "dispatch: --engines --in-budget: dropping $e (absolute limit: $agy_key)" >&2
+          fi
+          continue
+        fi
+      else
+        if gate=$(_budget_windows "$budget_file" "$e" "$now_ts"); then
+          IFS=$'\t' read -r key pct _ resets_iso <<<"${gate%%$'\n'*}"
+          echo "dispatch: --engines --in-budget: dropping $e ($key at $pct%${resets_iso:+, resets $resets_iso})" >&2
+          continue
+        fi
+        if gate=$(_budget_limit "$budget_file" "$e" "$now_ts"); then
+          IFS=$'\t' read -r abs_limit _ <<<"$gate"
+          echo "dispatch: --engines --in-budget: dropping $e (absolute limit: $abs_limit)" >&2
+          continue
+        fi
       fi
     fi
     echo "$e"
@@ -4755,7 +4823,7 @@ fi
 # the claude-blind warning and absolute_limit_stop below add the rest.
 # --ignore-budget is the manual escape hatch (e.g. credits cover it).
 budget_file="${XDG_DATA_HOME:-$HOME/.local/share}/crew/engine-budget.json"
-if [ -z "$local_entry" ] && ! { [ "$agent" = pi ] && _pi_direct_id "$model"; }; then budget_stop "$agent"; fi
+if [ -z "$local_entry" ] && ! { [ "$agent" = pi ] && _pi_direct_id "$model"; }; then budget_stop "$agent" "" "$model"; fi
 if [ -z "$ignore_budget" ] && [ -f "$budget_file" ]; then
   now_ts="$(date +%s)"
   stale_before=$((now_ts - 7200))
@@ -4766,7 +4834,7 @@ if [ -z "$ignore_budget" ] && [ -f "$budget_file" ]; then
 fi
 
 # Codex/cursor/pi absolute-limit gate, lead and (#636) role targets.
-if [ -z "$local_entry" ] && ! { [ "$agent" = pi ] && _pi_direct_id "$model"; }; then absolute_limit_stop "$agent"; fi
+if [ -z "$local_entry" ] && ! { [ "$agent" = pi ] && _pi_direct_id "$model"; }; then absolute_limit_stop "$agent" "" "$model"; fi
 
 # Role grid. Resolve the topology before scaffolding so a bad spec can't leave a
 # half-built grid. `--roles` is explicit and wins; `--grid` derives the topology
@@ -4919,8 +4987,8 @@ if [ -z "$grid_lazy" ]; then
     if [ "${role_agents[$i]}" = pi ] && _local_id "${role_models[$i]}"; then continue; fi
     pace_rule_target "${role_agents[$i]}" "${role_models[$i]}" "${role_efforts[$i]}" "" "${role_sigils[$i]}"
     if [ "${role_agents[$i]}" = pi ] && _pi_direct_id "${role_models[$i]}"; then continue; fi
-    budget_stop "${role_agents[$i]}" "${role_names[$i]}"
-    absolute_limit_stop "${role_agents[$i]}" "${role_names[$i]}"
+    budget_stop "${role_agents[$i]}" "${role_names[$i]}" "${role_models[$i]}"
+    absolute_limit_stop "${role_agents[$i]}" "${role_names[$i]}" "${role_models[$i]}"
   done
 fi
 

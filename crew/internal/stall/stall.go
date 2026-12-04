@@ -144,7 +144,7 @@ func (w *watch) decideBudget(ctx context.Context) bool {
 		return false
 	}
 	switch w.cfg.engine {
-	case "claude", "codex", "cursor":
+	case "claude", "codex", "cursor", "agy":
 		return true
 	case "pi":
 		model := w.p.PaneModel(ctx)

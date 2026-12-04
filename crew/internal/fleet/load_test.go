@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -498,6 +499,47 @@ func TestLoadBudgetCacheSummary(t *testing.T) {
 	}
 }
 
+func TestHotWindowsWalksAgyPools(t *testing.T) {
+	const now = int64(1_800_000_000)
+	var en map[string]any
+	// gemini is the cold pool and the only one with a limit object. claude_gpt
+	// is the hot pool. A past 5h and an idle 5h are both at 99 and must not
+	// join the hot name: the walk is the composite of the live 96 window.
+	raw := `{
+		"pools": {
+			"gemini": {
+				"windows": {
+					"7d": {"used_pct": 10},
+					"5h": {"used_pct": 99, "resets_at": 1799999999}
+				},
+				"limit_reached": {"reason": "7d remaining 0%"}
+			},
+			"claude_gpt": {
+				"windows": {
+					"7d": {"used_pct": 96},
+					"5h": {"used_pct": 99, "idle": true}
+				},
+				"limit_reached": null
+			}
+		}
+	}`
+	if err := json.Unmarshal([]byte(raw), &en); err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(hotWindows(en, now), ","); got != "claude_gpt:7d" {
+		t.Fatalf("hot %q, want the 96 pool's composite claude_gpt:7d", got)
+	}
+	if !limitReached("agy", en, now) {
+		t.Fatal("limitReached want true for the pool whose limit_reached is an object")
+	}
+	pools := en["pools"].(map[string]any)
+	gemini := pools["gemini"].(map[string]any)
+	gemini["limit_reached"] = nil
+	if limitReached("agy", en, now) {
+		t.Fatal("limitReached want false when no pool has a limit object")
+	}
+}
+
 func TestLoadBudgetCacheCursorLimitPastItsResetIsClear(t *testing.T) {
 	f := newLoadFixture(t)
 	f.budgetCache(budgetJSON(0, fmt.Sprintf(`{"cursor": {"limit_reached": {"reason": "cap", "resets_at": %d}}, "pi": {"limit_reached": {"reason": "credit"}}}`, loadNow-1)))
@@ -665,5 +707,41 @@ func TestLoadLeadPaneOldShapeRow(t *testing.T) {
 		if len(doc.Leads) != want {
 			t.Errorf("%s: leads %d, want %d", cmd, len(doc.Leads), want)
 		}
+	}
+}
+
+func TestLoadBudgetAgyInBudgetUntilEveryPoolIsExhausted(t *testing.T) {
+	for _, tc := range []struct {
+		name, pools string
+		inBudget    bool
+		hot         []string
+	}{
+		{"one hot pool leaves room", `{"gemini": {"windows": {"7d": {"used_pct": 97}}}, "claude_gpt": {"windows": {"7d": {"used_pct": 10}}}}`, true, []string{"gemini:7d"}},
+		{"every pool hot", `{"gemini": {"windows": {"7d": {"used_pct": 97}}}, "claude_gpt": {"windows": {"7d": {"used_pct": 98}}}}`, false, []string{"claude_gpt:7d", "gemini:7d"}},
+		{"hot pool beside a limited one", `{"gemini": {"windows": {"7d": {"used_pct": 97}}}, "claude_gpt": {"windows": {"7d": {"used_pct": 10}}, "limit_reached": {"reason": "cap"}}}`, false, []string{"gemini:7d"}},
+		{"idle window at 100% still exhausts like dispatch.sh", `{"gemini": {"windows": {"5h": {"used_pct": 100, "idle": true}}}, "claude_gpt": {"windows": {"7d": {"used_pct": 98}}}}`, false, []string{"claude_gpt:7d"}},
+		{"no pools", `{}`, true, []string{}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newLoadFixture(t)
+			f.budgetCache(budgetJSON(0, `{"agy": {"pools": `+tc.pools+`}}`))
+			doc, _, _, _ := f.load(LoadRequest{Budget: new(8)})
+			a := doc.Engines["agy"]
+			if a.InBudget != tc.inBudget || !slices.Equal(a.HotWindows, tc.hot) {
+				t.Errorf("agy %+v, want in_budget %v hot %v", a, tc.inBudget, tc.hot)
+			}
+		})
+	}
+}
+
+func TestFarLoadKeepsAgyHotWindows(t *testing.T) {
+	var l farLoad
+	raw := `{"engines":{"agy":{"in_budget":true,"hot_windows":["gemini:7d","claude_gpt:7d"],"limit_reached":false}}}`
+	if err := json.Unmarshal([]byte(raw), &l); err != nil {
+		t.Fatal(err)
+	}
+	got := l.project().Engines["agy"].HotWindows
+	if !slices.Equal(got, []string{"gemini:7d", "claude_gpt:7d"}) {
+		t.Errorf("hot windows %q, want both kept across the far wire", got)
 	}
 }

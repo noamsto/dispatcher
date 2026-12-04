@@ -187,6 +187,7 @@ func TestBudgetOn(t *testing.T) {
 		{"claude", Request{Engine: ptr("claude")}, "", "", true, ""},
 		{"codex", Request{Engine: ptr("codex")}, "", "", true, ""},
 		{"cursor", Request{Engine: ptr("cursor")}, "", "", true, ""},
+		{"agy", Request{Engine: ptr("agy")}, "", "", true, ""},
 		{"unknown engine", Request{}, "", "", false, ""},
 		{"no-budget", Request{Engine: ptr("claude"), NoBudget: true}, "", "", false, ""},
 		{"pi no model", Request{Engine: ptr("pi")}, "", "x", true, ""},

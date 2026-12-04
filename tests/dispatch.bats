@@ -3026,6 +3026,61 @@ cursor_month_json() { # <pct> <elapsed_s> <remaining_s>
     >"$XDG_DATA_HOME/crew/engine-budget.json"
 }
 
+# Fresh agy cache: both pools have a 7d window (used_pct, resets_at = now+offset
+# or null, idle false). 5h is omitted. limit_reached is null. Other engines null.
+agy_pools_json() { # <gemini_7d_pct> <gemini_resets_in|null> <claude_7d_pct> <claude_resets_in|null>
+  local g_pct="$1" g_in="$2" c_pct="$3" c_in="$4" now g_resets c_resets
+  now="$(date +%s)"
+  if [ "$g_in" = null ]; then g_resets=null; else g_resets=$((now + g_in)); fi
+  if [ "$c_in" = null ]; then c_resets=null; else c_resets=$((now + c_in)); fi
+  mkdir -p "$XDG_DATA_HOME/crew"
+  jq -n --argjson epoch "$now" \
+    --argjson gpct "$g_pct" --argjson gresets "$g_resets" \
+    --argjson cpct "$c_pct" --argjson cresets "$c_resets" \
+    '{fetched_epoch: $epoch, engines: {
+        claude: null, codex: null, cursor: null, pi: null,
+        agy: {source: "agy_usage", plan_type: null, pools: {
+          gemini: {windows: {"7d": {used_pct: $gpct, resets_at: $gresets, idle: false}}, limit_reached: null},
+          claude_gpt: {windows: {"7d": {used_pct: $cpct, resets_at: $cresets, idle: false}}, limit_reached: null}
+        }}
+      }}' >"$XDG_DATA_HOME/crew/engine-budget.json"
+}
+
+# Both agy pools at 7d 10% (the >=95% stop stays quiet). One pool's
+# limit_reached is {reason, resets_at}; resets_at is null or now+offset.
+agy_limit_json() { # <pool> <reason> <resets_in|null>
+  local pool="$1" reason="$2" resets_in="$3" now resets
+  now="$(date +%s)"
+  if [ "$resets_in" = null ]; then resets=null; else resets=$((now + resets_in)); fi
+  mkdir -p "$XDG_DATA_HOME/crew"
+  jq -n --argjson epoch "$now" --arg pool "$pool" --arg reason "$reason" --argjson resets "$resets" \
+    '{fetched_epoch: $epoch, engines: {
+        claude: null, codex: null, cursor: null, pi: null,
+        agy: {source: "agy_usage", plan_type: null, pools: {
+          gemini: {windows: {"7d": {used_pct: 10, resets_at: null, idle: false}}, limit_reached: null},
+          claude_gpt: {windows: {"7d": {used_pct: 10, resets_at: null, idle: false}}, limit_reached: null}
+        }}
+      }}
+      | .engines.agy.pools[$pool].limit_reached = {reason: $reason, resets_at: $resets}' \
+    >"$XDG_DATA_HOME/crew/engine-budget.json"
+}
+
+# Cursor as the Grok Build shape: top-level windows.7d only, unlimited pay-as-you-go.
+cursor_grok_json() { # <pct> <resets_in|null>
+  local pct="$1" resets_in="$2" now resets
+  now="$(date +%s)"
+  if [ "$resets_in" = null ]; then resets=null; else resets=$((now + resets_in)); fi
+  mkdir -p "$XDG_DATA_HOME/crew"
+  jq -n --argjson epoch "$now" --argjson pct "$pct" --argjson resets "$resets" \
+    '{fetched_epoch: $epoch, engines: {
+        claude: null, codex: null,
+        cursor: {source: "grok_usage", plan_type: null, unlimited: false, credits_cover: false,
+          pay_as_you_go: {mode: "unlimited", used_cents: 0},
+          windows: {"7d": {used_pct: $pct, resets_at: $resets}}, limit_reached: null},
+        pi: null, agy: null
+      }}' >"$XDG_DATA_HOME/crew/engine-budget.json"
+}
+
 @test "refuses to dispatch on an engine at >=95% with a fresh budget cache" {
   budget_json 97 "$(date +%s)"
   run run_dispatch standard sonnet --effort medium --crew-id c1 "title"
@@ -21154,4 +21209,142 @@ ROWS
 
   DISPATCH_PROFILE=personal DISPATCH_ENGINES="agy" \
     headless_refusal "--headless supports claude and pi only" standard gemini-4-neon-medium --agent agy --effort medium --no-grid --crew-id c1 --headless 42 "t"
+}
+
+# Direct gate calls. budget_stop fail-opens when _budget_windows is undefined,
+# and pace_rule_target returns 0 without _settings_load. A refusal exits the
+# bats process unless it is under run.
+@test "agy pool: gemini model is paced only by the gemini window" {
+  source "$BUDGET_GATE_LIB"
+  load_dispatch_fns _settings_load _pace_downgrade _pace_burn_weight pace_rule_target budget_stop absolute_limit_stop
+  _settings_load
+  # shellcheck disable=SC2034
+  budget_file="${XDG_DATA_HOME:-$HOME/.local/share}/crew/engine-budget.json"
+  # shellcheck disable=SC2034
+  ignore_budget=
+  # Gemini 7d 80, resets in 6d (elapsed ~14%, ahead ~66). Claude pool stays cool.
+  agy_pools_json 80 $((6 * 86400)) 10 $((6 * 86400))
+  run pace_rule_target agy gemini-4-neon-high high
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"agy 7d"* ]]
+  run pace_rule_target agy claude-opus-5-5-high high
+  [ "$status" -eq 0 ]
+}
+
+@test "agy pool: gemini model ignores a hot claude_gpt window" {
+  source "$BUDGET_GATE_LIB"
+  load_dispatch_fns _settings_load _pace_downgrade _pace_burn_weight pace_rule_target budget_stop absolute_limit_stop
+  _settings_load
+  # shellcheck disable=SC2034
+  budget_file="${XDG_DATA_HOME:-$HOME/.local/share}/crew/engine-budget.json"
+  # shellcheck disable=SC2034
+  ignore_budget=
+  agy_pools_json 10 $((6 * 86400)) 80 $((6 * 86400))
+  run pace_rule_target agy gemini-4-neon-high high
+  [ "$status" -eq 0 ]
+  run pace_rule_target agy claude-opus-5-5-high high
+  [ "$status" -eq 0 ]
+}
+
+@test "agy pool: 95 stop follows the model" {
+  source "$BUDGET_GATE_LIB"
+  load_dispatch_fns _settings_load _pace_downgrade _pace_burn_weight pace_rule_target budget_stop absolute_limit_stop
+  _settings_load
+  # shellcheck disable=SC2034
+  budget_file="${XDG_DATA_HOME:-$HOME/.local/share}/crew/engine-budget.json"
+  # shellcheck disable=SC2034
+  ignore_budget=
+  agy_pools_json 96 $((3 * 86400)) 10 $((6 * 86400))
+  run budget_stop agy "" gemini-4-neon-high
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"7d"* ]]
+  run budget_stop agy "" claude-opus-5-5-high
+  [ "$status" -eq 0 ]
+}
+
+@test "agy pool: limit_reached follows the model" {
+  source "$BUDGET_GATE_LIB"
+  load_dispatch_fns _settings_load _pace_downgrade _pace_burn_weight pace_rule_target budget_stop absolute_limit_stop
+  _settings_load
+  # shellcheck disable=SC2034
+  budget_file="${XDG_DATA_HOME:-$HOME/.local/share}/crew/engine-budget.json"
+  # shellcheck disable=SC2034
+  ignore_budget=
+  agy_limit_json gemini "7d remaining 0%" null
+  run absolute_limit_stop agy "" gemini-4-neon-high
+  [ "$status" -eq 1 ]
+  run absolute_limit_stop agy "" claude-opus-5-5-high
+  [ "$status" -eq 0 ]
+  run absolute_limit_stop agy "" gpt-5.4-medium
+  [ "$status" -eq 0 ]
+}
+
+@test "agy pool: unprefixed model uses the union of pools" {
+  source "$BUDGET_GATE_LIB"
+  load_dispatch_fns _settings_load _pace_downgrade _pace_burn_weight pace_rule_target budget_stop absolute_limit_stop
+  _settings_load
+  # shellcheck disable=SC2034
+  budget_file="${XDG_DATA_HOME:-$HOME/.local/share}/crew/engine-budget.json"
+  # shellcheck disable=SC2034
+  ignore_budget=
+  # pace_rule_target's rung lookup needs a model catalog, so the union is
+  # asserted through the 95 stop and the absolute limit.
+  agy_pools_json 96 $((3 * 86400)) 10 $((6 * 86400))
+  run budget_stop agy "" mystery-model-high
+  [ "$status" -eq 1 ]
+  agy_limit_json gemini "7d remaining 0%" null
+  run absolute_limit_stop agy "" mystery-model-high
+  [ "$status" -eq 1 ]
+}
+
+@test "agy pool: selected pool missing from the cache fails open" {
+  source "$BUDGET_GATE_LIB"
+  load_dispatch_fns _settings_load _pace_downgrade _pace_burn_weight pace_rule_target budget_stop absolute_limit_stop
+  _settings_load
+  # shellcheck disable=SC2034
+  budget_file="${XDG_DATA_HOME:-$HOME/.local/share}/crew/engine-budget.json"
+  # shellcheck disable=SC2034
+  ignore_budget=
+  agy_pools_json 99 $((6 * 86400)) 99 $((6 * 86400))
+  jq 'del(.engines.agy.pools.gemini)' "$budget_file" >"$budget_file.new"
+  mv "$budget_file.new" "$budget_file"
+  run pace_rule_target agy gemini-4-neon-high high
+  [ "$status" -eq 0 ]
+  run budget_stop agy "" gemini-4-neon-high
+  [ "$status" -eq 0 ]
+  run absolute_limit_stop agy "" gemini-4-neon-high
+  [ "$status" -eq 0 ]
+}
+
+@test "grok weekly: 7d paces and stops" {
+  source "$BUDGET_GATE_LIB"
+  load_dispatch_fns _settings_load _pace_downgrade _pace_burn_weight pace_rule_target budget_stop absolute_limit_stop
+  _settings_load
+  # shellcheck disable=SC2034
+  budget_file="${XDG_DATA_HOME:-$HOME/.local/share}/crew/engine-budget.json"
+  # shellcheck disable=SC2034
+  ignore_budget=
+  cursor_grok_json 80 $((6 * 86400))
+  run pace_rule_target cursor grok-4.7-high high
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"7d"* ]]
+  [[ "$output" != *"month"* ]]
+  cursor_grok_json 96 $((3 * 86400))
+  run budget_stop cursor
+  [ "$status" -eq 1 ]
+  jq -e '.engines.cursor.pay_as_you_go.mode == "unlimited" and .engines.cursor.windows["7d"] != null' "$budget_file"
+}
+
+@test "agy pool: in-budget keeps one live pool" {
+  agy_pools_json 96 $((3 * 86400)) 10 $((6 * 86400))
+  DISPATCH_ENGINES=agy run --separate-stderr run_dispatch --engines --in-budget
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"agy"* ]]
+  [[ "$stderr" != *"dropping agy"* ]]
+
+  agy_pools_json 96 $((3 * 86400)) 96 $((3 * 86400))
+  DISPATCH_ENGINES=agy run --separate-stderr run_dispatch --engines --in-budget
+  [ "$status" -eq 0 ]
+  [[ "$output" != *"agy"* ]]
+  [[ "$stderr" == *"dropping agy"* ]]
 }

@@ -59,6 +59,24 @@ func bestWindow(en map[string]any, now int64) (string, *float64) {
 		return "", nil
 	}
 	windows, _ := en["windows"].(map[string]any)
+	if pools, ok := en["pools"].(map[string]any); ok {
+		merged := make(map[string]any, len(windows)+len(pools))
+		for k, v := range windows {
+			merged[k] = v
+		}
+		for poolKey, raw := range pools {
+			pool, _ := raw.(map[string]any)
+			wins, _ := pool["windows"].(map[string]any)
+			for key, w := range wins {
+				win, _ := w.(map[string]any)
+				if idle, ok := win["idle"].(bool); ok && idle {
+					continue
+				}
+				merged[poolWindowName(poolKey, key)] = w
+			}
+		}
+		windows = merged
+	}
 	keys := make([]string, 0, len(windows))
 	for k := range windows {
 		keys = append(keys, k)
@@ -82,4 +100,10 @@ func bestWindow(en map[string]any, now int64) (string, *float64) {
 		}
 	}
 	return name, best
+}
+
+// poolWindowName joins pool and window with ":", a form the federated far
+// wire's identifier check accepts.
+func poolWindowName(pool, window string) string {
+	return pool + ":" + window
 }

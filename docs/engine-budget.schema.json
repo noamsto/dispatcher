@@ -24,7 +24,7 @@
           "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/cursor" }]
         },
         "pi": { "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/pi" }] },
-        "agy": { "type": "null" }
+        "agy": { "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/agy" }] }
       }
     }
   },
@@ -41,7 +41,8 @@
         "used_pct": { "type": "number" },
         "resets_at": { "$ref": "#/$defs/epochOrNull" },
         "starts_at": { "$ref": "#/$defs/epochOrNull" },
-        "reset_source": { "const": "month" }
+        "reset_source": { "const": "month" },
+        "idle": { "type": "boolean" }
       }
     },
     "windows": {
@@ -122,7 +123,7 @@
         "limit_reached"
       ],
       "properties": {
-        "source": { "const": "usage_summary" },
+        "source": { "enum": ["usage_summary", "grok_usage"] },
         "plan_type": { "type": ["string", "null"] },
         "credits_cover": { "type": "boolean" },
         "unlimited": { "type": "boolean" },
@@ -149,6 +150,61 @@
             "used_usd": { "$ref": "#/$defs/usd" },
             "limit_usd": { "$ref": "#/$defs/usd" }
           }
+        },
+        "pay_as_you_go": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["mode", "used_cents"],
+          "properties": {
+            "mode": { "type": "string" },
+            "used_cents": { "type": "number" }
+          }
+        }
+      }
+    },
+    "agy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["source", "plan_type", "pools"],
+      "properties": {
+        "source": { "const": "agy_usage" },
+        "plan_type": { "type": "null" },
+        "pools": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "gemini": { "$ref": "#/$defs/agy_pool" },
+            "claude_gpt": { "$ref": "#/$defs/agy_pool" }
+          }
+        }
+      }
+    },
+    "agy_pool": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["windows", "limit_reached"],
+      "properties": {
+        "windows": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "5h": { "$ref": "#/$defs/window" },
+            "7d": { "$ref": "#/$defs/window" }
+          }
+        },
+        "limit_reached": {
+          "oneOf": [
+            { "type": "null" },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["reason", "resets_at"],
+              "properties": {
+                "reason": { "type": "string" },
+                "resets_at": { "$ref": "#/$defs/epochOrNull" }
+              }
+            }
+          ]
         }
       }
     },
