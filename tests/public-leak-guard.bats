@@ -133,6 +133,24 @@ assert_silent() {
   assert_verdict deny owner/secret
 }
 
+@test "public-leak-guard: a command-substituted body naming a flagged path is denied as on main" {
+  dir=$(mktemp -d /tmp/claude-guard-sub.XXXXXX)
+  clean=$dir/body.md
+  printf 'clean body\n' >"$clean"
+  run run_guard <<<"$(claude_bash "gh pr create -R someone/public --body \"\$(cat $clean)\"")"
+  assert_verdict deny "$clean"
+  run run_guard <<<"$(claude_bash "gh pr create -R someone/public --body \"\$(<$clean)\"")"
+  assert_verdict deny "$clean"
+  run run_guard <<<"$(claude_bash "gh pr create -R someone/public --body \"\$(sed -n '1p' $clean)\"")"
+  assert_verdict deny "$clean"
+  rm -rf "$dir"
+}
+
+@test "public-leak-guard: the deny reason names --body-file" {
+  run run_guard <<<"$(claude_bash "$LEAK")"
+  assert_verdict deny "--body-file"
+}
+
 @test "public-leak-guard: reads gh api fields, inline and from a file" {
   run run_guard <<<"$(claude_bash "gh api repos/someone/public/issues -F title=x -F body='see owner/secret'")"
   assert_verdict deny owner/secret
