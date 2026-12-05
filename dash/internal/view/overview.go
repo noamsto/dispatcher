@@ -235,6 +235,9 @@ func stageOfRole(role string) string {
 }
 
 func stageOfSubagentName(name string) string {
+	if i := strings.LastIndex(name, ":"); i >= 0 {
+		name = name[i+1:]
+	}
 	if st := stageOfRole(name); st != "" {
 		return st
 	}
@@ -281,38 +284,46 @@ func phaseOf(w WorkerRow, d *data.WorkerDigest, roles map[data.RoleKey]*data.Rol
 				last = st
 			}
 		}
-		if last == "" {
-			for i := len(subs) - 1; i >= 0; i-- {
-				if st := stageOfSubagent(subs[i]); st != "" {
-					last = st
-					if subs[i].StartTS > 0 {
-						marks[st] = subs[i].StartTS
-					}
-					break
+		var subStage, roleStage, bestRole string
+		var subTS, roleTS int64
+		for _, sub := range subs {
+			st := stageOfSubagent(sub)
+			if st == "" {
+				continue
+			}
+			if sub.StartTS > 0 {
+				if prev, seen := marks[st]; !seen || sub.StartTS < prev {
+					marks[st] = sub.StartTS
 				}
+			}
+			if ts := max(sub.StartTS, sub.EndTS); subStage == "" || ts >= subTS {
+				subStage, subTS = st, ts
+			}
+		}
+		for k, r := range roles {
+			if k.Crew != w.Crew || k.Branch != w.Branch || r == nil {
+				continue
+			}
+			st := stageOfRole(k.Role)
+			if st == "" {
+				continue
+			}
+			ts := max(r.TS, r.VerdictTS)
+			if ts > 0 {
+				if prev, seen := marks[st]; !seen || ts < prev {
+					marks[st] = ts
+				}
+			}
+			if roleStage == "" || ts > roleTS || (ts == roleTS && k.Role > bestRole) {
+				bestRole, roleStage, roleTS = k.Role, st, ts
 			}
 		}
 		if last == "" {
-			var bestRole, bestStage string
-			var bestTS int64
-			for k, r := range roles {
-				if k.Crew != w.Crew || k.Branch != w.Branch || r == nil {
-					continue
-				}
-				st := stageOfRole(k.Role)
-				if st == "" {
-					continue
-				}
-				ts := max(r.TS, r.VerdictTS)
-				if bestStage == "" || ts > bestTS || (ts == bestTS && k.Role > bestRole) {
-					bestRole, bestStage, bestTS = k.Role, st, ts
-				}
-			}
-			if bestStage != "" {
-				last = bestStage
-				if bestTS > 0 {
-					marks[bestStage] = bestTS
-				}
+			switch {
+			case subStage != "" && (roleStage == "" || subTS >= roleTS):
+				last = subStage
+			case roleStage != "":
+				last = roleStage
 			}
 		}
 	}
