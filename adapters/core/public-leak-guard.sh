@@ -165,7 +165,8 @@ hits=$(sed '/^$/d' <<<"$hits")
 reason="This posts to $target, which is not in your private repos, and the text carries private context:
 $hits
 Rewrite it for an outside reader: drop private repo names and links, session URLs and local paths, and describe the finding so someone without that access can act on it and reproduce it.
-Then run the command again; the guard re-checks it. If the flagged text must stay as written, such as a name the user wants public, ask the user in chat instead of retrying."
+Then run the command again; the guard re-checks it. If the flagged text must stay as written, such as a name the user wants public, ask the user in chat instead of retrying.
+To post a file's contents, pass it with --body-file <path> for a gh issue or pr, or with --input <path> / -F key=@<path> for gh api; the guard scans those files and does not count their paths."
 
 case $shape in
 cursor) jq -cn --arg r "$reason" '{permission: "deny", user_message: $r, agent_message: $r}' ;;
