@@ -377,3 +377,184 @@ func TestBudgetFieldsInjectionAreCleaned(t *testing.T) {
 		t.Errorf("missing warning: boom:\n%q", out)
 	}
 }
+
+func TestBudgetTrueColorRenderingAndWidths(t *testing.T) {
+	orig := lipgloss.ColorProfile()
+	lipgloss.SetColorProfile(termenv.TrueColor)
+	defer lipgloss.SetColorProfile(orig)
+
+	snap := loadSnapshot(t)
+	snap.Budget.Report.Engines["claude"].Windows = []data.Window{
+		{Key: "5h", UsedPct: 10, ResetsInS: ptrI64(7200)},
+		{Key: "7d", UsedPct: 96, AheadPts: ptrI64(3), ResetsInS: ptrI64(3600)},
+	}
+	snap.Budget.Report.Engines["codex"].Windows = []data.Window{
+		{Key: "5h", UsedPct: 50, AheadPts: ptrI64(15), ResetsInS: ptrI64(3600)},
+	}
+	snap.Budget.Report.Engines["cursor"].LimitReached = []byte(`{"reason":"hit"}`)
+	snap.Budget.Report.Engines["pi"] = &data.EngineBudget{
+		Source:               "openrouter_key",
+		SpendUSD:             ptrF64(19.02),
+		TargetUSD:            ptrF64(30.00),
+		TargetSource:         ptrStr("config"),
+		ElapsedPct:           ptrF64(15.7),
+		ProjectedMonthEndUSD: ptrF64(121.28),
+		Projection:           ptrStr("pi projected $121.28 at month end — size pi fan-out down"),
+		Windows:              []data.Window{{Key: "month", UsedPct: 63.4, AheadPts: ptrI64(48)}},
+	}
+
+	var sgrs []string
+	seen := map[string]bool{}
+	for _, st := range []budgetState{stateOK, stateAhead, stateDanger} {
+		sgr, _, ok := strings.Cut(fg(budgetStateColor(st)).Render("X"), "X")
+		if !ok || !strings.HasPrefix(sgr, "\x1b[38;") {
+			t.Fatalf("unexpected TrueColor SGR for state %v: %q", st, sgr)
+		}
+		if seen[sgr] {
+			t.Fatalf("duplicate SGR %q across budget states", sgr)
+		}
+		seen[sgr] = true
+		sgrs = append(sgrs, sgr)
+	}
+
+	v := testBudgetView(snap, allLoaded)
+	for _, w := range []int{80, 120, 48} {
+		out := v.View(w, 30)
+		assertWidth(t, out, w, 30)
+		for _, sgr := range sgrs {
+			if !strings.Contains(out, sgr) {
+				t.Errorf("width=%d: missing SGR %q in:\n%s", w, sgr, out)
+			}
+		}
+	}
+}
+
+func TestBudgetAnthropicCreditVisibility(t *testing.T) {
+	asciiProfile(t)
+	cases := []struct {
+		name   string
+		credit *data.AnthropicCredit
+		want   bool
+	}{
+		{"positive active", &data.AnthropicCredit{BalanceUSD: 50, SpentUSD: 30, RemainingUSD: 20, UsedPct: 60}, true},
+		{"zero remaining", &data.AnthropicCredit{BalanceUSD: 50, SpentUSD: 50, RemainingUSD: 0, UsedPct: 100}, false},
+		{"negative remaining", &data.AnthropicCredit{BalanceUSD: 50, SpentUSD: 60, RemainingUSD: -10, UsedPct: 120}, false},
+		{"expired with balance", &data.AnthropicCredit{BalanceUSD: 50, SpentUSD: 30, RemainingUSD: 20, UsedPct: 60, Expired: true}, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			snap := loadSnapshot(t)
+			snap.Budget.Report.AnthropicCredit = tc.credit
+			out := testBudgetView(snap, allLoaded).View(100, 30)
+			got := strings.Contains(out, data.LabelAnthropicKey)
+			if got != tc.want {
+				t.Errorf("contains %q = %v, want %v:\n%s", data.LabelAnthropicKey, got, tc.want, out)
+			}
+			if tc.want && !strings.Contains(out, "$20.00 left") {
+				t.Errorf("expected remaining balance in:\n%s", out)
+			}
+		})
+	}
+}
+
+func TestBudgetGeminiAndOver100Rendering(t *testing.T) {
+	asciiProfile(t)
+	snap := loadSnapshot(t)
+	snap.Budget.Report.GeminiBudget = &data.GeminiBudget{
+		TargetUSD:    40,
+		SpentUSD:     10,
+		RemainingUSD: 30,
+		UsedPct:      25,
+	}
+	out := testBudgetView(snap, allLoaded).View(100, 30)
+	if !strings.Contains(out, data.LabelGemini) || !strings.Contains(out, "25%") || !strings.Contains(out, "$30.00 left") {
+		t.Fatalf("active gemini budget missing expected fields:\n%s", out)
+	}
+	if strings.Contains(out, "EXHAUSTED") {
+		t.Fatalf("active gemini budget should not be marked EXHAUSTED:\n%s", out)
+	}
+
+	snap.Budget.Report.GeminiBudget = &data.GeminiBudget{
+		TargetUSD:    40,
+		SpentUSD:     46,
+		RemainingUSD: 0,
+		UsedPct:      115,
+	}
+	snap.Budget.Report.Engines["claude"].Windows[0].UsedPct = 115
+	out = testBudgetView(snap, allLoaded).View(100, 30)
+	if strings.Contains(out, "115%") {
+		t.Fatalf("percentage above 100%% should render as over, never 115%%:\n%s", out)
+	}
+	if !strings.Contains(out, "EXHAUSTED") {
+		t.Fatalf("exhausted gemini budget missing EXHAUSTED badge:\n%s", out)
+	}
+	if n := strings.Count(out, "over"); n < 2 {
+		t.Fatalf("expected both claude window and gemini budget to render 'over' (count=%d):\n%s", n, out)
+	}
+}
+
+func collapseWrappedLines(lines []string, firstPrefix, contPrefix string) string {
+	var b strings.Builder
+	for i, line := range lines {
+		s := line
+		if i == 0 {
+			s = strings.TrimPrefix(s, firstPrefix)
+		} else {
+			s = strings.TrimPrefix(s, contPrefix)
+			if prev := b.String(); len(prev) > 0 && !strings.HasSuffix(prev, "-") {
+				b.WriteByte(' ')
+			}
+		}
+		b.WriteString(s)
+	}
+	return b.String()
+}
+
+func TestBudgetOpenRouterOverTargetNarrowWrapping(t *testing.T) {
+	asciiProfile(t)
+	note := "size pi fan-out down and consider routing overflow to cheaper models"
+	rawProj := "pi projected $121.28 at month end — " + note
+	keyPfx, contPfx, prefixW := orPrefixes("projected")
+
+	t.Run("note wraps onto continuation prefix at w=52", func(t *testing.T) {
+		lines := openRouterOverTargetLines(121.28, 30.00, &rawProj, 52)
+		if len(lines) < 3 {
+			t.Fatalf("expected >= 3 lines at w=52, got %d: %q", len(lines), lines)
+		}
+		for i, line := range lines {
+			if lw := ansi.StringWidth(line); lw > 52 {
+				t.Errorf("line %d width %d > 52: %q", i, lw, line)
+			}
+			if i > 0 && !strings.HasPrefix(line, contPfx) {
+				t.Errorf("continuation line %d lacks contPfx indent (width %d): %q", i, prefixW, line)
+			}
+		}
+		joined := collapseWrappedLines(lines, keyPfx, contPfx)
+		for _, want := range []string{"$121.28 / $30.00  OVER TARGET", note} {
+			if !strings.Contains(joined, want) {
+				t.Errorf("missing %q in collapsed %q\nraw:\n%s", want, joined, strings.Join(lines, "\n"))
+			}
+		}
+	})
+
+	t.Run("headline wraps when headW > avail at w=36", func(t *testing.T) {
+		lines := openRouterOverTargetLines(121.28, 30.00, &rawProj, 36)
+		if len(lines) < 4 {
+			t.Fatalf("expected >= 4 lines at w=36, got %d: %q", len(lines), lines)
+		}
+		for i, line := range lines {
+			if lw := ansi.StringWidth(line); lw > 36 {
+				t.Errorf("line %d width %d > 36: %q", i, lw, line)
+			}
+			if i > 0 && !strings.HasPrefix(line, contPfx) {
+				t.Errorf("continuation line %d lacks contPfx indent (width %d): %q", i, prefixW, line)
+			}
+		}
+		joined := collapseWrappedLines(lines, keyPfx, contPfx)
+		for _, want := range []string{"$121.28 / $30.00  OVER TARGET", note} {
+			if !strings.Contains(joined, want) {
+				t.Errorf("missing %q in collapsed %q\nraw:\n%s", want, joined, strings.Join(lines, "\n"))
+			}
+		}
+	})
+}

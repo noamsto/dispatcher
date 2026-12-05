@@ -758,8 +758,16 @@ func TestBudgetRowsLabelPiBudgets(t *testing.T) {
 
 	credit.Expired = true
 	for _, b := range view.BuildOverview(in).Monitors.Budgets {
-		if b.Label == "claude api-key" && (!b.Critical || b.Text != "$30.00/$50.00 · $20.00 left expired") {
-			t.Errorf("expired row = %+v, want critical with expired text", b)
+		if b.Label == "claude api-key" {
+			t.Errorf("expired credit should be hidden: %+v", b)
+		}
+	}
+
+	credit.Expired = false
+	credit.RemainingUSD = 0
+	for _, b := range view.BuildOverview(in).Monitors.Budgets {
+		if b.Label == "claude api-key" {
+			t.Errorf("zero-remaining credit should be hidden: %+v", b)
 		}
 	}
 

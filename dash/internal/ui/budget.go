@@ -171,7 +171,8 @@ func budgetLayout(w int) budgetCols {
 		cols.barW = clamp(w-fixedWithBar, 10, 32)
 		return cols
 	}
-	if w < 44 {
+	fixedNoBar := prefixW + cols.nameW + usedW + paceW + resetsW + 3*cols.gap
+	if w < fixedNoBar {
 		cols.gap = 1
 		fixedNoName := prefixW + usedW + paceW + resetsW + 3*cols.gap
 		cols.nameW = max(6, w-fixedNoName)
@@ -364,7 +365,7 @@ func (v budgetView) tableView(w, h int) string {
 		}
 		body = append(body, lines...)
 	}
-	if c := v.report.AnthropicCredit; c != nil {
+	if c := v.report.AnthropicCredit; c != nil && !c.Exhausted() {
 		body = append(body, anthropicCreditLines(c, cols, w)...)
 	}
 	if g := v.report.GeminiBudget; g != nil {
@@ -443,10 +444,18 @@ func (v budgetView) engineLines(e string, eb *data.EngineBudget, cols budgetCols
 	return out, cursorLine
 }
 
+const orKeyW = 10
+
+func orPrefixes(key string) (first, cont string, width int) {
+	first = "    " + fg(colDim).Render(padRight(key, orKeyW))
+	width = ansi.StringWidth(first)
+	cont = strings.Repeat(" ", width)
+	return first, cont, width
+}
+
 func openRouterLines(eb *data.EngineBudget, w int) []string {
 	kv := func(key, val string, valStyle lipgloss.Style) []string {
-		keyPfx := "    " + fg(colDim).Render(padRight(key, 10))
-		contPfx := strings.Repeat(" ", 14)
+		keyPfx, contPfx, _ := orPrefixes(key)
 		return wrapStyledLines(keyPfx, contPfx, val, w, valStyle)
 	}
 	var out []string
@@ -481,8 +490,7 @@ func openRouterLines(eb *data.EngineBudget, w int) []string {
 }
 
 func openRouterOverTargetLines(projected, target float64, rawProj *string, w int) []string {
-	keyPfx := "    " + fg(colDim).Render(padRight("projected", 10))
-	contPfx := strings.Repeat(" ", 14)
+	keyPfx, contPfx, prefixW := orPrefixes("projected")
 	headPlain := "$" + usd(projected) + " / $" + usd(target) + "  OVER TARGET"
 	headStyled := "$" + usd(projected) + " / $" + usd(target) + "  " + fg(budgetStateColor(stateAhead)).Bold(true).Render("OVER TARGET")
 
@@ -494,7 +502,7 @@ func openRouterOverTargetLines(projected, target float64, rawProj *string, w int
 		}
 	}
 
-	avail := max(1, w-14)
+	avail := max(1, w-prefixW)
 	headW := ansi.StringWidth(headStyled)
 	if headW > avail {
 		full := headPlain
@@ -513,6 +521,13 @@ func openRouterOverTargetLines(projected, target float64, rawProj *string, w int
 	return append(out, wrapStyledLines(contPfx, contPfx, note, w, fg(colDim))...)
 }
 
+func formatUsedPct(pct float64) string {
+	if pct > 100 {
+		return "over"
+	}
+	return formatNumber(pct) + "%"
+}
+
 func (v budgetView) windowLine(engine string, win data.Window, selected, limited bool, cols budgetCols, w int) string {
 	st := windowState(win, limited)
 	prefix := "  "
@@ -529,7 +544,7 @@ func (v budgetView) windowLine(engine string, win data.Window, selected, limited
 	if st == stateDanger {
 		usedStyle = usedStyle.Bold(true)
 	}
-	usedCell := usedStyle.Render(rightAlignCell(formatNumber(win.UsedPct)+"%", cols.usedW))
+	usedCell := usedStyle.Render(rightAlignCell(formatUsedPct(win.UsedPct), cols.usedW))
 
 	paceStyle := fg(colDim)
 	if win.AheadPts != nil && *win.AheadPts > 0 {
@@ -561,7 +576,7 @@ func directBudgetLines(label, subtitle, rowName string, badge string, usedPct, s
 	if st == stateDanger {
 		usedStyle = usedStyle.Bold(true)
 	}
-	usedCell := usedStyle.Render(rightAlignCell(formatNumber(usedPct)+"%", cols.usedW))
+	usedCell := usedStyle.Render(rightAlignCell(formatUsedPct(usedPct), cols.usedW))
 	paceCell := fg(colDim).Render(rightAlignCell("—", cols.paceW))
 	resetsCell := fg(colDim).Render(rightAlignCell(resetsTxt, cols.resetsW))
 

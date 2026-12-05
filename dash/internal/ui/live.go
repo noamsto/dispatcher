@@ -611,7 +611,11 @@ func engineSegment(name string, e *data.EngineBudget) budgetSeg {
 			top = win
 		}
 	}
-	text := fmt.Sprintf("%s %.0f%%", cleanText(data.WindowDisplayLabel(name, top)), top.UsedPct)
+	pctTxt := fmt.Sprintf("%.0f%%", top.UsedPct)
+	if top.UsedPct > 100 {
+		pctTxt = "over"
+	}
+	text := fmt.Sprintf("%s %s", cleanText(data.WindowDisplayLabel(name, top)), pctTxt)
 	pct := top.UsedPct
 	if _, limited := e.LimitReachedReason(); limited {
 		text += " LIMIT"

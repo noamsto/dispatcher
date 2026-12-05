@@ -518,7 +518,7 @@ func budgetRows(r *data.BudgetReport) []BudgetRow {
 			rows = append(rows, row)
 		}
 	}
-	if c := r.AnthropicCredit; c != nil {
+	if c := r.AnthropicCredit; c != nil && !c.Exhausted() {
 		rows = append(rows, BudgetRow{
 			Engine: "pi", Label: data.LabelAnthropicKey, UsedPct: c.UsedPct, Pace: "n/a",
 			Text: c.LeftText(), Critical: c.Exhausted(),

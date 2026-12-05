@@ -29,7 +29,7 @@
 │   ○─○─○─○─○─○ blocked: runaway: 900 tool calls in 10m                        ││ ● feat/r@halo gpt-5 deep                                 ││ claude subscription 7d ████████████░░░░░░░░  62%         │
 │   Task feat/f                                                                ││   roles ?                                                ││ claude 7d_opus         ████████░░░░░░░░░░░░  40%         │
 │ ✗ feat/g standard                                                        AC —││ ● feat/j sonnet standard                                 ││ claude 7d_sonnet       █████░░░░░░░░░░░░░░░  25%         │
-│   ○─○─○─○─○─○ failed                                                         ││   roles —                                                ││ openrouter             ████████████████████ 115% $34.59/…│
+│   ○─○─○─○─○─○ failed                                                         ││   roles —                                                ││ openrouter             ████████████████████ over $34.59/…│
 │   Task feat/g                                                                ││ ● feat/p@mbp ? ?                                         ││ claude api-key         ████████████░░░░░░░░  60% $30.00/…│
 │▌✗ feat/h standard                                                        AC —││   roles ?                                                ││ google (gemini)        █████░░░░░░░░░░░░░░░  25% $10.00/…│
 │▌  ○─○─○─○─○─○ failed                                                         ││ ○ feat/q@nuc ? ?                                         ││                                                          │

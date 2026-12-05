@@ -171,6 +171,24 @@ func TestGoldenBudgetRich(t *testing.T) {
 	goldenSizesAt(t, "budget_rich", func() Model { return testModel(snap) }, goldenTabBudget, [][2]int{{80, 40}, {160, 40}})
 }
 
+func TestGoldenBudgetPositiveCredit(t *testing.T) {
+	snap := loadSnapshot(t)
+	snap.Budget.Report.AnthropicCredit = &data.AnthropicCredit{
+		BalanceUSD:   50,
+		SpentUSD:     30,
+		RemainingUSD: 20,
+		UsedPct:      60,
+		Expired:      false,
+	}
+	snap.Budget.Report.GeminiBudget = &data.GeminiBudget{
+		TargetUSD:    40,
+		SpentUSD:     46,
+		RemainingUSD: 0,
+		UsedPct:      115,
+	}
+	goldenSizesAt(t, "budget_credit", func() Model { return testModel(snap) }, goldenTabBudget, [][2]int{{80, 40}, {160, 40}})
+}
+
 func TestGoldenRuns(t *testing.T) {
 	snap := loadFullSnapshot(t)
 	goldenSizes(t, "runs", func() Model { return testModel(snap) }, goldenTabRuns)

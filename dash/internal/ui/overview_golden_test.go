@@ -169,6 +169,12 @@ func agyPoolsInputs() vm.Inputs {
 				},
 			},
 		},
+		AnthropicCredit: &data.AnthropicCredit{
+			BalanceUSD:   162.95,
+			SpentUSD:     188.18,
+			RemainingUSD: 0,
+			UsedPct:      115.5,
+		},
 	}
 	return in
 }
