@@ -558,3 +558,29 @@ func TestBudgetOpenRouterOverTargetNarrowWrapping(t *testing.T) {
 		}
 	})
 }
+
+func TestBudgetScrollRevealsTrailingCreditAtBottom(t *testing.T) {
+	asciiProfile(t)
+	snap := loadSnapshot(t)
+	snap.Budget.Report.AnthropicCredit = &data.AnthropicCredit{
+		BalanceUSD:   50,
+		SpentUSD:     20,
+		RemainingUSD: 30,
+		UsedPct:      40,
+	}
+	snap.Budget.Report.GeminiBudget = &data.GeminiBudget{
+		TargetUSD:    40,
+		SpentUSD:     10,
+		RemainingUSD: 30,
+		UsedPct:      25,
+	}
+	v := testBudgetView(snap, allLoaded)
+	nv, _ := v.Update(keyRune('G'))
+	v = nv.(budgetView)
+
+	out := v.View(80, 12)
+	assertWidth(t, out, 80, 12)
+	if !strings.Contains(out, data.LabelGemini) {
+		t.Fatalf("trailing %q section not visible after G at h=12:\n%s", data.LabelGemini, out)
+	}
+}

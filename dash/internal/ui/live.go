@@ -587,13 +587,20 @@ func (v liveView) budgetLines(w int) []string {
 	for _, name := range names {
 		segs = append(segs, engineSegment(name, b.Report.Engines[name]))
 	}
-	if c := b.Report.AnthropicCredit; c != nil {
-		segs = append(segs, budgetSeg{text: fmt.Sprintf("%s %.0f%%", data.LabelAnthropicKey, c.UsedPct), color: gaugeColor(creditPct(c))})
+	if c := b.Report.AnthropicCredit; c != nil && !c.Exhausted() {
+		segs = append(segs, budgetSeg{text: fmt.Sprintf("%s %s", data.LabelAnthropicKey, livePctText(c.UsedPct)), color: gaugeColor(creditPct(c))})
 	}
 	if g := b.Report.GeminiBudget; g != nil {
-		segs = append(segs, budgetSeg{text: fmt.Sprintf("%s %.0f%%", data.LabelGemini, g.UsedPct), color: gaugeColor(geminiPct(g))})
+		segs = append(segs, budgetSeg{text: fmt.Sprintf("%s %s", data.LabelGemini, livePctText(g.UsedPct)), color: gaugeColor(geminiPct(g))})
 	}
 	return flowSegments(segs, w, 2)
+}
+
+func livePctText(pct float64) string {
+	if pct > 100 {
+		return "over"
+	}
+	return fmt.Sprintf("%.0f%%", pct)
 }
 
 // budgetSeg is one engine's strip segment; color is "" for the unstyled
@@ -611,11 +618,7 @@ func engineSegment(name string, e *data.EngineBudget) budgetSeg {
 			top = win
 		}
 	}
-	pctTxt := fmt.Sprintf("%.0f%%", top.UsedPct)
-	if top.UsedPct > 100 {
-		pctTxt = "over"
-	}
-	text := fmt.Sprintf("%s %s", cleanText(data.WindowDisplayLabel(name, top)), pctTxt)
+	text := fmt.Sprintf("%s %s", cleanText(data.WindowDisplayLabel(name, top)), livePctText(top.UsedPct))
 	pct := top.UsedPct
 	if _, limited := e.LimitReachedReason(); limited {
 		text += " LIMIT"

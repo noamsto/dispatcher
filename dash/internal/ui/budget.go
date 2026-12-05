@@ -377,7 +377,12 @@ func (v budgetView) tableView(w, h int) string {
 		if cursorLine < 0 {
 			cursorLine = 0
 		}
-		off := windowOffset(cursorLine, len(body), bodyH)
+		var off int
+		if len(v.sel) > 0 && v.cursor == len(v.sel)-1 {
+			off = max0(len(body) - bodyH)
+		} else {
+			off = windowOffset(cursorLine, len(body), bodyH)
+		}
 		body = body[off:min(len(body), off+bodyH)]
 	}
 	return strings.Join(append(pinned, body...), "\n")
