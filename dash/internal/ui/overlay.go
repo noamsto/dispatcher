@@ -155,6 +155,9 @@ func detailLines(ov vm.OverviewView, wi, iw int) []string {
 			b.WriteString(" " + trackStyle(s.Status).Render(phaseGlyph(s.Status)+" "+cleanText(s.Name)) + fg(colDim).Render(since))
 		}
 		out = append(out, b.String())
+		if w.State == "working" && w.Phase.Current == nil {
+			out = append(out, "   "+fg(colDim).Render("phase unknown"))
+		}
 	}
 
 	ac := "—"

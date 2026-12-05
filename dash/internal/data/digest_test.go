@@ -66,6 +66,101 @@ func TestScanStages(t *testing.T) {
 	}
 }
 
+func TestStageOfDetail(t *testing.T) {
+	tests := []struct {
+		detail string
+		want   string
+	}{
+		// canonical stages
+		{"spec", "spec"},
+		{"plan", "plan"},
+		{"execute", "execute"},
+		{"gate", "gate"},
+		{"review", "review"},
+		{"ship", "ship"},
+		// (auto) hook outputs
+		{"plan (auto)", "plan"},
+		{"implement (auto)", "execute"},
+		{"commit (auto)", "execute"},
+		{"test (auto)", "gate"},
+		{"ci (auto)", "gate"},
+		{"pr (auto)", "ship"},
+		{"awaiting spec-critic (auto)", "spec"},
+		{"awaiting plan-critic (auto)", "plan"},
+		{"awaiting reviewer (auto)", "review"},
+		{"awaiting shell-reviewer (auto)", "review"},
+		{"awaiting refuter (auto)", "review"},
+		// annotated / aliased lead details
+		{"execute: tests", "execute"},
+		{"fast gate: nix flake check", "gate"},
+		{"review (directive add-on)", "review"},
+		{"review fixes", "review"},
+		{"deslop", "ship"},
+		{"planning", "plan"},
+		{"executing", "execute"},
+		{"reviewing", "review"},
+		{"specifying", "spec"},
+		{"shipping", "ship"},
+		{"verify", "gate"},
+		{"push", "ship"},
+		// unrecognized / empty
+		{"", ""},
+		{"   ", ""},
+		{"waiting for db", ""},
+		{"awaiting unknown", ""},
+	}
+	for _, tc := range tests {
+		if got := StageOfDetail(tc.detail); got != tc.want {
+			t.Errorf("StageOfDetail(%q) = %q, want %q", tc.detail, got, tc.want)
+		}
+	}
+}
+
+func TestScanAutoStages(t *testing.T) {
+	const w = "worker:feat/auto#s1"
+	key := WorkerKey{"c1", "feat/auto"}
+	path := filepath.Join(t.TempDir(), "events.jsonl")
+	appendRows := func(rows ...string) {
+		t.Helper()
+		f, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = f.Close() }()
+		if _, err := f.WriteString(strings.Join(rows, "\n") + "\n"); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	s := NewBusScanner(path)
+	appendRows(
+		statusRow(digestBase+100, w, "working", ""),
+		statusRow(digestBase+200, w, "working", "implement (auto)"),
+		statusRow(digestBase+300, w, "working", "test (auto)"),
+		statusRow(digestBase+400, w, "working", "commit (auto)"),
+		statusRow(digestBase+500, w, "working", "pr (auto)"),
+	)
+	d, err := s.Scan(digestBase + 10000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := stageNames(d.Workers[key]), []string{"execute", "gate", "execute", "ship"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("stages before done = %v, want %v", got, want)
+	}
+
+	appendRows(
+		statusRow(digestBase+600, w, "done", ""),
+		statusRow(digestBase+700, "worker:feat/auto#s2", "working", "plan (auto)"),
+	)
+	d, err = s.Scan(digestBase + 10000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := stageNames(d.Workers[key]), []string{"plan"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("stages after new-run reset = %v, want %v", got, want)
+	}
+}
+
 func TestScanLedger(t *testing.T) {
 	d := scanFixture(t)
 	e := d.Workers[WorkerKey{"c1", "feat/e"}]

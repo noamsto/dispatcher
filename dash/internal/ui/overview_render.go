@@ -943,16 +943,26 @@ func cardLines(ov vm.OverviewView, lines int, it placed, line func() *spans, iw 
 
 	l2 := line().add("  ", lipgloss.NewStyle())
 	cells := phaseCells(w.Phase)
-	if cells == nil {
+	unknownWorking := w.State == "working" && w.Phase != nil && w.Phase.Current == nil
+	if cells == nil || unknownWorking {
 		l2.add("?", fg(colDim))
-	}
-	for i, c := range cells {
-		if i > 0 {
-			l2.add("─", fg(colDim))
+	} else {
+		for i, c := range cells {
+			if i > 0 {
+				l2.add("─", fg(colDim))
+			}
+			l2.add(c.glyph, trackStyle(c.status))
 		}
-		l2.add(c.glyph, trackStyle(c.status))
 	}
-	l2.add(" "+phaseLabel(w), fg(colDim))
+	if label := phaseLabel(w); label != "" {
+		l2.add(" "+label, fg(colDim))
+	}
+	if dur := phaseDuration(w); dur != "" {
+		suffix := " · " + dur
+		if l2.w+ansi.StringWidth(suffix) <= l2.limit {
+			l2.add(suffix, fg(colDim))
+		}
+	}
 	if d := w.Dispatcher; d != nil && d.Where == "elsewhere" && d.Repo != nil {
 		l2.add(" · dispatcher in "+*d.Repo, fg(colDim))
 	}
@@ -964,6 +974,25 @@ func cardLines(ov vm.OverviewView, lines int, it placed, line func() *spans, iw 
 	return out
 }
 
+func plainStageName(stage string) string {
+	switch stage {
+	case "spec":
+		return "spec"
+	case "plan":
+		return "planning"
+	case "execute":
+		return "executing"
+	case "gate":
+		return "gate"
+	case "review":
+		return "reviewing"
+	case "ship":
+		return "shipping"
+	default:
+		return stage
+	}
+}
+
 func phaseLabel(w vm.OverviewWorker) string {
 	if w.NeedsCleanup {
 		return "stale"
@@ -971,10 +1000,40 @@ func phaseLabel(w vm.OverviewWorker) string {
 	if w.Phase == nil {
 		return ""
 	}
-	if w.Phase.Current != nil {
-		return *w.Phase.Current
+	switch w.State {
+	case "pr_open":
+		return "PR open"
+	case "blocked":
+		if d := strings.TrimSpace(ovStr(w.Detail, "")); d != "" {
+			return "blocked: " + d
+		}
+		return "blocked"
+	case "working":
+		if w.Phase.Current != nil {
+			return plainStageName(*w.Phase.Current)
+		}
+		if d := strings.TrimSpace(ovStr(w.Detail, "")); d != "" {
+			return "working · " + d
+		}
+		return "working · phase unknown"
+	default:
+		return w.State
 	}
-	return w.State
+}
+
+func phaseDuration(w vm.OverviewWorker) string {
+	if w.NeedsCleanup || w.State != "working" || w.Phase == nil || w.Phase.Current == nil {
+		return ""
+	}
+	for _, s := range w.Phase.Steps {
+		if s.Name == *w.Phase.Current {
+			if s.SinceSec != nil && *s.SinceSec >= 0 {
+				return ovAge(*s.SinceSec)
+			}
+			break
+		}
+	}
+	return ""
 }
 
 func agentLines(ov vm.OverviewView, it placed, line func() *spans, narrow bool) []string {

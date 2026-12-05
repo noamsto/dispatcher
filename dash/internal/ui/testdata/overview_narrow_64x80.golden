@@ -34,17 +34,17 @@
 ╰──────────────────────────────────────────────────────────────╯
 ╭ CHECKLISTS ────────────────────────────── 0 of 13 done · ↓3 ─╮
 │ ● otter standard                                         AC —│
-│   ●─●─◉─○─○─○ execute                                        │
+│   ●─●─◉─○─○─○ executing · 18m                                │
 │ ● heron standard                                       AC 5/5│
-│   ●─●─●─●─●─● pr_open                                        │
+│   ●─●─●─●─●─● PR open                                        │
 │ ● feat/c standard                                        AC —│
-│   ○─○─○─○─○─○ blocked                                        │
+│   ◉─○─○─○─○─○ blocked: which schema should the migration tar…│
 │ ● feat/d standard                                        AC —│
-│   ○─○─○─○─○─○ blocked                                        │
+│   ○─○─○─○─○─○ blocked: prompt: permission dialog             │
 │ ● feat/e standard                                        AC —│
-│   ○─○─○─○─○─○ blocked                                        │
+│   ○─○─○─○─○─○ blocked: quiet: no output 4m                   │
 │ ● feat/f standard                                        AC —│
-│   ○─○─○─○─○─○ blocked                                        │
+│   ○─○─○─○─○─○ blocked: runaway: 900 tool calls in 10m        │
 │ ✗ feat/g standard                                        AC —│
 │   ○─○─○─○─○─○ failed                                         │
 │▌✗ feat/h standard                                        AC —│
@@ -52,7 +52,7 @@
 │ ● feat/r@halo deep                                       AC —│
 │   ?                                                          │
 │ ● feat/j standard                                        AC —│
-│   ●─-─◉─○─○─○ execute                                        │
+│   ●─-─◉─○─○─○ executing · 4m                                 │
 │                                                              │
 ╰──────────────────────────────────────────────────────────────╯
 ╭ MONITORS ─────────────────────────────────────── 11 watched ─╮
