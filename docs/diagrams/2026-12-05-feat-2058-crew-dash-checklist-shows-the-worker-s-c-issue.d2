@@ -1,0 +1,35 @@
+direction: down
+
+hook: "adapters/core/phase-status.sh\nposts working '<phase> (auto)'\n(implement, test, commit, plan, pr)" {
+  shape: rectangle
+}
+
+bus: "crew events.jsonl\nstatus + subagent + role rows" {
+  shape: cylinder
+}
+
+digest: "dash/internal/data/digest.go\nBusScanner.applyWorker\nEXACT match on phaseNames only" {
+  shape: rectangle
+  style.stroke: "#cc0000"
+  style.stroke-width: 2
+}
+
+view: "dash/internal/view/overview.go\nphaseOf\nd.Stages empty -> cur = -1\nPhase.Current = nil, all pending" {
+  shape: rectangle
+  style.stroke: "#cc0000"
+}
+
+ui: "dash/internal/ui/overview_render.go\ncardLines + phaseLabel\nfalls back to w.State" {
+  shape: rectangle
+}
+
+screen: "Checklist row\n○─○─○─○─○─○ working" {
+  shape: rectangle
+  style.stroke: "#cc0000"
+}
+
+hook -> bus: "detail: 'implement (auto)'"
+bus -> digest: "Scan()"
+digest -> view: "Stages: [] (dropped!)"
+view -> ui: "Current: nil, 6 pending"
+ui -> screen: "renders empty track + 'working'"

@@ -1,0 +1,38 @@
+direction: down
+
+hook: "adapters/core/phase-status.sh\nworking '<phase> (auto)'" {
+  shape: rectangle
+}
+
+bus: "crew events.jsonl\nstatus + subagent + role rows" {
+  shape: cylinder
+}
+
+digest: "dash/internal/data/digest.go\nStageOfDetail() + applyWorker\nnormalizes (auto) & annotated details" {
+  shape: rectangle
+  style.stroke: "#008844"
+  style.stroke-width: 2
+}
+
+view: "dash/internal/view/overview.go\nphaseOf()\nStages -> Detail -> Subagents -> Roles" {
+  shape: rectangle
+  style.stroke: "#008844"
+  style.stroke-width: 2
+}
+
+ui: "dash/internal/ui/overview_render.go\ncardLines + phaseLabel + phaseDuration\n+ overlay.go detailLines" {
+  shape: rectangle
+  style.stroke: "#008844"
+  style.stroke-width: 2
+}
+
+screen: "Checklist row\n●─●─◉─○─○─○ executing · 12m\n? working · phase unknown\n●─●─●─●─●─● PR open" {
+  shape: rectangle
+  style.stroke: "#008844"
+}
+
+hook -> bus: "detail: 'implement (auto)'"
+bus -> digest: "Scan()"
+digest -> view: "Stages: [execute, gate, ...]"
+view -> ui: "Current + Steps + SinceSec"
+ui -> screen: "plain label + track + optional age"
