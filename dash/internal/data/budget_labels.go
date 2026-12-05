@@ -84,6 +84,49 @@ func WindowLabel(engine, key string) string {
 	return engine + " " + key
 }
 
+func poolLabel(pool string) string {
+	if pool == "claude_gpt" {
+		return "claude/gpt"
+	}
+	return pool
+}
+
+// WindowDisplayName names a window inside its engine's own section (e.g., the
+// Budget tab), stripping the redundant engine prefix while keeping pool or
+// billing-source qualifiers.
+func WindowDisplayName(engine string, w Window) string {
+	if w.Pool != nil && *w.Pool != "" {
+		return poolLabel(*w.Pool) + " " + w.Key
+	}
+	switch {
+	case engine == "claude" && strings.HasPrefix(w.Key, "7d_"):
+		return w.Key
+	case engine == "claude":
+		return "subscription " + w.Key
+	case engine == "pi" && w.Key == "month":
+		return "openrouter"
+	}
+	return w.Key
+}
+
+// WindowDisplayLabel names a window where no engine heading precedes it
+// (Overview BUDGET panel, Live bar), including pool qualifiers when present.
+func WindowDisplayLabel(engine string, w Window) string {
+	if w.Pool != nil && *w.Pool != "" {
+		return engine + " " + poolLabel(*w.Pool) + " " + w.Key
+	}
+	return WindowLabel(engine, w.Key)
+}
+
+// WindowPoolName formats a pool-qualified window name when Pool is set and
+// falls back to WindowName otherwise.
+func WindowPoolName(engine string, w Window) string {
+	if w.Pool != nil && *w.Pool != "" {
+		return poolLabel(*w.Pool) + " " + w.Key
+	}
+	return WindowName(engine, w.Key)
+}
+
 // Detail is the credit's full-text line for the Budget views.
 func (c *AnthropicCredit) Detail() string {
 	text := LabelAnthropicKey + ": " + detail(c.BalanceUSD, c.SpentUSD, c.RemainingUSD, c.UsedPct)

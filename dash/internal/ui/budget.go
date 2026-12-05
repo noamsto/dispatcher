@@ -1,10 +1,10 @@
 package ui
 
 import (
+	"math"
 	"strings"
 
 	"github.com/charmbracelet/bubbles/key"
-	"github.com/charmbracelet/bubbles/progress"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
@@ -136,51 +136,277 @@ func (v budgetView) View(w, h int) string {
 	if v.detail {
 		return strings.Join(normalizeFrame(v.detailView(w), h, w), "\n")
 	}
-	return strings.Join(normalizeFrame(v.tableView(w), h, w), "\n")
+	return strings.Join(normalizeFrame(v.tableView(w, h), h, w), "\n")
 }
 
-func (v budgetView) tableView(w int) string {
-	var lines []string
+// budgetCols holds the single shared column widths for the budget table header
+// and every window/credit row so columns never shear across widths.
+type budgetCols struct {
+	showBar bool
+	nameW   int
+	barW    int
+	usedW   int
+	paceW   int
+	resetsW int
+	gap     int
+}
+
+func budgetLayout(w int) budgetCols {
+	const (
+		prefixW = 2
+		usedW   = 6
+		paceW   = 5
+		resetsW = 7
+	)
+	cols := budgetCols{
+		nameW:   18,
+		usedW:   usedW,
+		paceW:   paceW,
+		resetsW: resetsW,
+		gap:     2,
+	}
+	fixedWithBar := prefixW + cols.nameW + usedW + paceW + resetsW + 4*cols.gap
+	if w-fixedWithBar >= 10 {
+		cols.showBar = true
+		cols.barW = clamp(w-fixedWithBar, 10, 32)
+		return cols
+	}
+	if w < 44 {
+		cols.gap = 1
+		fixedNoName := prefixW + usedW + paceW + resetsW + 3*cols.gap
+		cols.nameW = max(6, w-fixedNoName)
+	}
+	return cols
+}
+
+type budgetState int
+
+const (
+	stateOK budgetState = iota
+	stateAhead
+	stateDanger
+)
+
+func windowState(win data.Window, limitReached bool) budgetState {
+	if limitReached || win.UsedPct >= 95 {
+		return stateDanger
+	}
+	if win.UsedPct >= 85 || (win.AheadPts != nil && *win.AheadPts > 0) {
+		return stateAhead
+	}
+	return stateOK
+}
+
+func budgetStateColor(s budgetState) lipgloss.Color {
+	switch s {
+	case stateDanger:
+		return lipgloss.Color(gaugeDangerColor)
+	case stateAhead:
+		return lipgloss.Color(gaugeWarningColor)
+	default:
+		return lipgloss.Color(gaugeNormalColor)
+	}
+}
+
+func clampFloat(v, lo, hi float64) float64 {
+	if v < lo {
+		return lo
+	}
+	if v > hi {
+		return hi
+	}
+	return v
+}
+
+// renderBudgetBar draws a horizontal usage gauge with an optional elapsed-time
+// pace tick (│). Contiguous runs of identical glyph/style are batched into one
+// Render call to keep ANSI output compact.
+func renderBudgetBar(usedPct float64, aheadPts *int64, width int, state budgetState) string {
+	if width <= 0 {
+		return ""
+	}
+	pct := clampFloat(usedPct, 0, 100)
+	filled := int(math.Round(pct / 100 * float64(width)))
+	if usedPct > 0 && filled == 0 {
+		filled = 1
+	}
+	filled = clamp(filled, 0, width)
+
+	hasTick := aheadPts != nil && width >= 3
+	tick := -1
+	if hasTick {
+		// Compute elapsed from raw usedPct before 100-cap so >100% spend windows
+		// (e.g. 115% used, +90 ahead) still place the elapsed marker at 25%.
+		elapsed := clampFloat(usedPct-float64(*aheadPts), 0, 100)
+		tick = clamp(int(math.Round(elapsed/100*float64(width-1))), 0, width-1)
+	}
+
+	type segKind uint8
+	const (
+		segNone segKind = 255
+		segTick segKind = iota
+		segFill
+		segEmpty
+	)
+
+	var out strings.Builder
+	var run strings.Builder
+	curKind := segNone
+	flush := func() {
+		if run.Len() == 0 {
+			return
+		}
+		var st lipgloss.Style
+		switch curKind {
+		case segTick:
+			st = fg(colText)
+		case segFill:
+			st = fg(budgetStateColor(state))
+		case segEmpty:
+			st = fg(colBorderOff)
+		}
+		out.WriteString(st.Render(run.String()))
+		run.Reset()
+	}
+
+	for i := 0; i < width; i++ {
+		var k segKind
+		var g rune
+		switch {
+		case hasTick && i == tick:
+			k, g = segTick, '│'
+		case i < filled:
+			k, g = segFill, '━'
+		default:
+			k, g = segEmpty, '─'
+		}
+		if k != curKind {
+			flush()
+			curKind = k
+		}
+		run.WriteRune(g)
+	}
+	flush()
+	return out.String()
+}
+
+func joinBudgetRow(prefix, nameCell, barCell, usedCell, paceCell, resetsCell string, cols budgetCols) string {
+	sep := strings.Repeat(" ", cols.gap)
+	parts := make([]string, 0, 5)
+	parts = append(parts, nameCell)
+	if cols.showBar {
+		parts = append(parts, barCell)
+	}
+	parts = append(parts, usedCell, paceCell, resetsCell)
+	return prefix + strings.Join(parts, sep)
+}
+
+func budgetColHeader(cols budgetCols, w int) string {
+	nameCell := padRight(truncateLine("WINDOW", cols.nameW), cols.nameW)
+	barCell := ""
+	if cols.showBar {
+		barCell = padRight(truncateLine("USAGE", cols.barW), cols.barW)
+	}
+	usedCell := rightAlignCell("USED", cols.usedW)
+	paceCell := rightAlignCell("PACE", cols.paceW)
+	resetsCell := rightAlignCell("RESETS", cols.resetsW)
+	return truncateLine(fg(colDim).Render(joinBudgetRow("  ", nameCell, barCell, usedCell, paceCell, resetsCell, cols)), w)
+}
+
+func wrapStyledLines(firstPrefix, contPrefix, text string, w int, textStyle lipgloss.Style) []string {
+	prefixW := max(ansi.StringWidth(firstPrefix), ansi.StringWidth(contPrefix))
+	wrapW := max(1, w-prefixW)
+	wrapped := strings.Split(ansi.Wrap(text, wrapW, ""), "\n")
+	out := make([]string, 0, len(wrapped))
+	for i, line := range wrapped {
+		pfx := contPrefix
+		if i == 0 {
+			pfx = firstPrefix
+		}
+		out = append(out, truncateLine(pfx+textStyle.Render(line), w))
+	}
+	return out
+}
+
+func (v budgetView) tableView(w, h int) string {
+	var pinned []string
 	if v.report != nil {
 		age := v.now - v.report.FetchedEpoch
 		fetched := "fetched " + reltime(age) + " ago"
+		var fetchedSpan string
 		if age > 7200 {
-			fetched = staleStyle.Render(fetched + " (stale)")
+			fetchedSpan = staleStyle.Render(fetched + " (stale)")
+		} else {
+			fetchedSpan = fg(colDim).Render(fetched)
 		}
-		lines = append(lines, truncateLine(fetched, w))
+		legend := " · │ = elapsed"
+		if w >= 60 {
+			legend = " · pace = pts vs elapsed (│ on bar)"
+		}
+		pinned = append(pinned, truncateLine(fetchedSpan+fg(colDim).Render(legend), w))
 	}
 	for _, warn := range v.warnings {
-		lines = append(lines, truncateLine(warnStyle.Render("warning: "+cleanText(warn)), w))
+		pinned = append(pinned, wrapStyledLines("", "", "warning: "+cleanText(warn), w, warnStyle)...)
+	}
+	if v.report == nil {
+		return strings.Join(pinned, "\n")
 	}
 
-	if v.report == nil {
-		return strings.Join(lines, "\n")
-	}
+	cols := budgetLayout(w)
+	pinned = append(pinned, budgetColHeader(cols, w))
+
+	var body []string
+	cursorLine := -1
 	for _, e := range budgetEngineOrder {
-		lines = append(lines, v.engineLines(e, v.report.Engines[e], w)...)
+		lines, cur := v.engineLines(e, v.report.Engines[e], cols, w)
+		if cur >= 0 && cursorLine < 0 {
+			cursorLine = len(body) + cur
+		}
+		body = append(body, lines...)
 	}
 	if c := v.report.AnthropicCredit; c != nil {
-		lines = append(lines, truncateLine(headerStyle.Render(data.LabelAnthropicKey+" (prepaid credit)"), w),
-			truncateLine(creditStyle(c).Render("  "+c.Detail()), w))
+		body = append(body, anthropicCreditLines(c, cols, w)...)
 	}
 	if g := v.report.GeminiBudget; g != nil {
-		lines = append(lines, truncateLine(headerStyle.Render(data.LabelGemini+" (monthly budget)"), w),
-			truncateLine(exhaustedStyle(g.Exhausted()).Render("  "+g.Detail()), w))
+		body = append(body, geminiBudgetLines(g, cols, w)...)
 	}
-	return strings.Join(lines, "\n")
+
+	bodyH := max0(h - len(pinned))
+	if len(body) > bodyH {
+		if cursorLine < 0 {
+			cursorLine = 0
+		}
+		off := windowOffset(cursorLine, len(body), bodyH)
+		body = body[off:min(len(body), off+bodyH)]
+	}
+	return strings.Join(append(pinned, body...), "\n")
 }
 
-func (v budgetView) engineLines(e string, eb *data.EngineBudget, w int) []string {
+func (v budgetView) engineLines(e string, eb *data.EngineBudget, cols budgetCols, w int) ([]string, int) {
 	if eb == nil {
-		return []string{truncateLine(e+": unknown", w)}
+		return []string{truncateLine(fg(colDim).Render(e+"  unknown"), w)}, -1
 	}
-	heading := e + " (" + cleanText(eb.Source) + ")"
+	heading := headerStyle.Render(e)
+	if eb.Source == "openrouter_key" {
+		heading += "  " + fg(colDim).Render("openrouter")
+	}
 	if eb.PlanType != nil {
-		heading += " [" + cleanText(*eb.PlanType) + "]"
+		if pt := cleanText(*eb.PlanType); pt != "" {
+			heading += "  " + fg(colPurple).Render("["+pt+"]")
+		}
 	}
-	out := []string{truncateLine(headerStyle.Render(heading), w)}
+	if eb.CreditsCover != nil && *eb.CreditsCover {
+		heading += "  " + fg(colDim).Render("[credits cover]")
+	}
+	reason, limited := eb.LimitReachedReason()
+	if limited {
+		heading += "  " + fg(budgetStateColor(stateDanger)).Bold(true).Render("LIMIT REACHED")
+	}
+	out := []string{truncateLine(heading, w)}
+
+	cursorLine := -1
 	if eb.Unlimited {
-		out = append(out, truncateLine("  unlimited", w))
+		out = append(out, truncateLine(fg(colDim).Render("  unlimited"), w))
 	} else {
 		var curRef winRef
 		hasCur := v.cursor >= 0 && v.cursor < len(v.sel)
@@ -189,77 +415,187 @@ func (v budgetView) engineLines(e string, eb *data.EngineBudget, w int) []string
 		}
 		for i, win := range eb.Windows {
 			selected := hasCur && curRef.engine == e && curRef.idx == i
-			out = append(out, v.windowLine(e, win, selected, w))
-		}
-	}
-	if eb.Source == "openrouter_key" {
-		if target := eb.LocalTarget(); target != nil {
-			out = append(out, truncateLine(
-				"  spend $"+usd(f64(eb.SpendUSD))+" of $"+usd(*target)+" local target, "+
-					formatNumber(f64(eb.ElapsedPct))+"% of month elapsed", w))
-		} else {
-			out = append(out, truncateLine("  spend $"+usd(f64(eb.SpendUSD))+" month-to-date (no local target)", w))
-		}
-		if keyText := eb.KeyLimitText(); keyText != "" {
-			out = append(out, truncateLine("  "+keyText, w))
-		}
-		if eb.Projection != nil {
-			out = append(out, truncateLine("  "+cleanText(*eb.Projection), w))
+			if selected {
+				cursorLine = len(out)
+			}
+			out = append(out, v.windowLine(e, win, selected, limited, cols, w))
+			if win.Verdict != nil {
+				if verdict := cleanText(*win.Verdict); verdict != "" {
+					st := windowState(win, limited)
+					advStyle := fg(colDim)
+					if st == stateDanger || st == stateAhead {
+						advStyle = fg(budgetStateColor(st))
+					}
+					out = append(out, wrapStyledLines("    ↳ ", "      ", verdict, w, advStyle)...)
+				}
+			}
 		}
 	}
 
-	if reason, ok := eb.LimitReachedReason(); ok {
-		out = append(out, truncateLine("  limit reached: "+cleanText(reason), w))
+	if eb.Source == "openrouter_key" {
+		out = append(out, openRouterLines(eb, w)...)
+	}
+	if limited {
+		if r := cleanText(reason); r != "" {
+			out = append(out, wrapStyledLines("    ", "    ", "limit reached: "+r, w, fg(budgetStateColor(stateDanger)))...)
+		}
+	}
+	return out, cursorLine
+}
+
+func openRouterLines(eb *data.EngineBudget, w int) []string {
+	kv := func(key, val string, valStyle lipgloss.Style) []string {
+		keyPfx := "    " + fg(colDim).Render(padRight(key, 10))
+		contPfx := strings.Repeat(" ", 14)
+		return wrapStyledLines(keyPfx, contPfx, val, w, valStyle)
+	}
+	var out []string
+	if target := eb.LocalTarget(); target != nil {
+		spend := "$" + usd(f64(eb.SpendUSD)) + " / $" + usd(*target) + " target (" + formatNumber(f64(eb.ElapsedPct)) + "% elapsed)"
+		out = append(out, kv("spend", spend, lipgloss.NewStyle())...)
+	} else {
+		spend := "$" + usd(f64(eb.SpendUSD)) + " MTD (no local target)"
+		out = append(out, kv("spend", spend, lipgloss.NewStyle())...)
+	}
+	if eb.KeyLimitUSD != nil {
+		var kl string
+		if eb.KeyLimitRemainingUSD != nil {
+			kl = "$" + usd(max(*eb.KeyLimitRemainingUSD, 0)) + " left of $" + formatNumber(*eb.KeyLimitUSD)
+		} else {
+			kl = "$" + formatNumber(*eb.KeyLimitUSD)
+		}
+		out = append(out, kv("key limit", kl, lipgloss.NewStyle())...)
+	}
+	if eb.ProjectedMonthEndUSD != nil {
+		if target := eb.LocalTarget(); target != nil && *eb.ProjectedMonthEndUSD > *target {
+			out = append(out, openRouterOverTargetLines(*eb.ProjectedMonthEndUSD, *target, eb.Projection, w)...)
+		} else {
+			out = append(out, kv("projected", "$"+usd(*eb.ProjectedMonthEndUSD)+" at month end", lipgloss.NewStyle())...)
+		}
+	} else if eb.Projection != nil {
+		if proj := cleanText(*eb.Projection); proj != "" {
+			out = append(out, kv("projected", proj, lipgloss.NewStyle())...)
+		}
 	}
 	return out
 }
 
-// windowLine lays out one window row: name, gauge, used%, pace, resets-in,
-// verdict (truncated); the gauge takes what's left after the fixed columns,
-// floored at 10.
-func (v budgetView) windowLine(engine string, win data.Window, selected bool, w int) string {
-	const nameW, usedW, paceW, resetsW = 22, 5, 4, 8
+func openRouterOverTargetLines(projected, target float64, rawProj *string, w int) []string {
+	keyPfx := "    " + fg(colDim).Render(padRight("projected", 10))
+	contPfx := strings.Repeat(" ", 14)
+	headPlain := "$" + usd(projected) + " / $" + usd(target) + "  OVER TARGET"
+	headStyled := "$" + usd(projected) + " / $" + usd(target) + "  " + fg(budgetStateColor(stateAhead)).Bold(true).Render("OVER TARGET")
+
+	var note string
+	if rawProj != nil {
+		proj := cleanText(*rawProj)
+		if _, after, ok := strings.Cut(proj, "— "); ok {
+			note = strings.TrimSpace(after)
+		}
+	}
+
+	avail := max(1, w-14)
+	headW := ansi.StringWidth(headStyled)
+	if headW > avail {
+		full := headPlain
+		if note != "" {
+			full += " · " + note
+		}
+		return wrapStyledLines(keyPfx, contPfx, full, w, fg(budgetStateColor(stateAhead)))
+	}
+	if note == "" {
+		return []string{truncateLine(keyPfx+headStyled, w)}
+	}
+	if headW+3+ansi.StringWidth(note) <= avail {
+		return []string{truncateLine(keyPfx+headStyled+fg(colDim).Render(" · "+note), w)}
+	}
+	out := []string{truncateLine(keyPfx+headStyled, w)}
+	return append(out, wrapStyledLines(contPfx, contPfx, note, w, fg(colDim))...)
+}
+
+func (v budgetView) windowLine(engine string, win data.Window, selected, limited bool, cols budgetCols, w int) string {
+	st := windowState(win, limited)
 	prefix := "  "
 	if selected {
 		prefix = cursorStyle.Render("›") + " "
 	}
-	fixed := nameW + usedW + paceW + resetsW + 5 // 5 single-space gaps
-	remaining := max0(w - fixed - 2)             // 2 = prefix width
-	gaugeW := clamp(remaining/3, 10, max0(remaining))
-	verdictW := max0(remaining - gaugeW)
-
-	name := padRight(truncateLine(cleanText(data.WindowName(engine, win.Key)), nameW), nameW)
-	pct := win.UsedPct
-	if pct < 0 {
-		pct = 0
+	name := padRight(truncateLine(cleanText(data.WindowDisplayName(engine, win)), cols.nameW), cols.nameW)
+	var bar string
+	if cols.showBar {
+		bar = renderBudgetBar(win.UsedPct, win.AheadPts, cols.barW, st)
 	}
-	pm := progress.New(progress.WithSolidFill(gaugeColor(pct)), progress.WithWidth(gaugeW), progress.WithoutPercentage())
-	frac := pct / 100
-	if frac > 1 {
-		frac = 1
+
+	usedStyle := fg(budgetStateColor(st))
+	if st == stateDanger {
+		usedStyle = usedStyle.Bold(true)
 	}
-	gauge := pm.ViewAs(frac)
+	usedCell := usedStyle.Render(rightAlignCell(formatNumber(win.UsedPct)+"%", cols.usedW))
 
-	usedTxt := formatNumber(win.UsedPct) + "%"
-	usedCell := rightAlignCell(usedTxt, usedW)
-
-	paceTxt := pace(win.AheadPts)
-	paceCell := rightAlignCell(paceTxt, paceW)
+	paceStyle := fg(colDim)
+	if win.AheadPts != nil && *win.AheadPts > 0 {
+		paceStyle = fg(budgetStateColor(st))
+	}
+	paceCell := paceStyle.Render(rightAlignCell(pace(win.AheadPts), cols.paceW))
 
 	resetsTxt := "—"
 	if win.ResetsInS != nil {
 		resetsTxt = reltime(*win.ResetsInS)
 	}
-	resetsCell := rightAlignCell(resetsTxt, resetsW)
+	resetsCell := fg(colDim).Render(rightAlignCell(resetsTxt, cols.resetsW))
 
-	verdictTxt := "—"
-	if win.Verdict != nil {
-		verdictTxt = cleanText(*win.Verdict)
+	return truncateLine(joinBudgetRow(prefix, name, bar, usedCell, paceCell, resetsCell, cols), w)
+}
+
+func directBudgetLines(label, subtitle, rowName string, badge string, usedPct, spent, budget, remaining float64, exhausted bool, resetsTxt string, cols budgetCols, w int) []string {
+	heading := headerStyle.Render(label) + "  " + fg(colDim).Render(subtitle)
+	if badge != "" {
+		heading += "  " + fg(budgetStateColor(stateDanger)).Bold(true).Render(badge)
 	}
-	verdictCell := truncateLine(verdictTxt, verdictW)
+	st := windowState(data.Window{UsedPct: usedPct}, exhausted)
+	name := padRight(truncateLine(rowName, cols.nameW), cols.nameW)
+	var bar string
+	if cols.showBar {
+		bar = renderBudgetBar(usedPct, nil, cols.barW, st)
+	}
+	usedStyle := fg(budgetStateColor(st))
+	if st == stateDanger {
+		usedStyle = usedStyle.Bold(true)
+	}
+	usedCell := usedStyle.Render(rightAlignCell(formatNumber(usedPct)+"%", cols.usedW))
+	paceCell := fg(colDim).Render(rightAlignCell("—", cols.paceW))
+	resetsCell := fg(colDim).Render(rightAlignCell(resetsTxt, cols.resetsW))
 
-	line := prefix + name + " " + gauge + " " + usedCell + " " + paceCell + " " + resetsCell + " " + verdictCell
-	return truncateLine(line, w)
+	row := truncateLine(joinBudgetRow("  ", name, bar, usedCell, paceCell, resetsCell, cols), w)
+	detail := "spent $" + usd(spent) + " / $" + usd(budget) + " budget · $" + usd(max(remaining, 0)) + " left"
+	detailStyle := fg(colDim)
+	if exhausted {
+		detailStyle = fg(budgetStateColor(stateDanger))
+	}
+	out := []string{truncateLine(heading, w), row}
+	return append(out, wrapStyledLines("    ", "    ", detail, w, detailStyle)...)
+}
+
+func anthropicCreditLines(c *data.AnthropicCredit, cols budgetCols, w int) []string {
+	var badge string
+	resetsTxt := "—"
+	switch {
+	case c.Expired:
+		badge = "EXPIRED"
+		resetsTxt = "expired"
+	case c.Exhausted():
+		badge = "EXHAUSTED"
+	}
+	return directBudgetLines(data.LabelAnthropicKey, "prepaid credit", "credit", badge,
+		c.UsedPct, c.SpentUSD, c.BalanceUSD, c.RemainingUSD, c.Exhausted(), resetsTxt, cols, w)
+}
+
+func geminiBudgetLines(g *data.GeminiBudget, cols budgetCols, w int) []string {
+	var badge string
+	if g.Exhausted() {
+		badge = "EXHAUSTED"
+	}
+	return directBudgetLines(data.LabelGemini, "monthly budget", "budget", badge,
+		g.UsedPct, g.SpentUSD, g.TargetUSD, g.RemainingUSD, g.Exhausted(), "—", cols, w)
 }
 
 // rightAlignCell pads s with leading spaces to width w (truncating first if
@@ -278,11 +614,12 @@ func (v budgetView) detailView(w int) string {
 	if !ok {
 		return ""
 	}
+	ref := v.sel[v.cursor]
 	verdict := "—"
 	if win.Verdict != nil {
 		verdict = cleanText(*win.Verdict)
 	}
-	header := headerStyle.Render(cleanText(win.Key) + " — full verdict")
+	header := headerStyle.Render(cleanText(data.WindowDisplayName(ref.engine, win)) + " — full verdict")
 	// This is the one place the dashboard deliberately wraps instead of
 	// clipping, since it is the verdict's own full-text detail; ansi.Wrap is
 	// display-width-aware and hard-breaks a word longer than w — len()
@@ -291,16 +628,4 @@ func (v budgetView) detailView(w int) string {
 	lines := append([]string{truncateLine(header, w), ""}, wrapped...)
 	lines = append(lines, "", "esc back")
 	return strings.Join(lines, "\n")
-}
-
-// creditStyle paints an expired or spent credit in the danger colour.
-func creditStyle(c *data.AnthropicCredit) lipgloss.Style {
-	return exhaustedStyle(c.Exhausted())
-}
-
-func exhaustedStyle(exhausted bool) lipgloss.Style {
-	if exhausted {
-		return lipgloss.NewStyle().Foreground(lipgloss.Color(gaugeDangerColor))
-	}
-	return lipgloss.NewStyle()
 }

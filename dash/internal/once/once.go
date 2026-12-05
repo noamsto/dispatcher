@@ -280,7 +280,7 @@ func windowRowCells(engine string, w data.Window) []string {
 	if w.Verdict != nil {
 		verdict = cleanText(*w.Verdict)
 	}
-	return []string{cleanText(data.WindowName(engine, w.Key)), formatNumber(w.UsedPct) + "%", ahead, resets, verdict}
+	return []string{cleanText(data.WindowPoolName(engine, w)), formatNumber(w.UsedPct) + "%", ahead, resets, verdict}
 }
 
 func f64(p *float64) float64 {

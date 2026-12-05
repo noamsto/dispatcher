@@ -509,7 +509,7 @@ func budgetRows(r *data.BudgetReport) []BudgetRow {
 		}
 		for _, win := range r.Engines[name].Windows {
 			row := BudgetRow{
-				Engine: name, Label: data.WindowLabel(name, win.Key), UsedPct: win.UsedPct,
+				Engine: name, Label: data.WindowDisplayLabel(name, win), UsedPct: win.UsedPct,
 				AheadPts: win.AheadPts, Pace: paceOf(win.AheadPts), Verdict: win.Verdict,
 			}
 			if name == "pi" && win.Key == "month" {

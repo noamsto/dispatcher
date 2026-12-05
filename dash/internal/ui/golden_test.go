@@ -9,6 +9,8 @@ import (
 	"testing"
 
 	tea "github.com/charmbracelet/bubbletea"
+
+	"github.com/noamsto/dispatcher/dash/internal/data"
 )
 
 var update = flag.Bool("update", false, "update golden files")
@@ -98,6 +100,75 @@ func TestGoldenLiveCrewErr(t *testing.T) {
 
 func TestGoldenBudget(t *testing.T) {
 	goldenSizes(t, "budget", func() Model { return newTestModel(t) }, goldenTabBudget)
+}
+
+func TestGoldenBudgetRich(t *testing.T) {
+	snap := loadSnapshot(t)
+	snap.Budget.Report = &data.BudgetReport{
+		FetchedEpoch: snap.Now - 600,
+		Engines: map[string]*data.EngineBudget{
+			"claude": {
+				Source: "oauth_usage",
+				Windows: []data.Window{
+					{
+						Key:       "7d",
+						UsedPct:   96,
+						AheadPts:  ptrI64(3),
+						ResetsInS: ptrI64(12*3600 + 18*60),
+						Verdict:   ptrStr("binding window; holdable: inside the window's last 15%, wait past the reset"),
+					},
+				},
+			},
+			"codex": nil,
+			"cursor": {
+				Source:   "usage_summary",
+				PlanType: ptrStr("Premium"),
+				Windows: []data.Window{
+					{
+						Key:       "7d",
+						UsedPct:   71.2,
+						AheadPts:  ptrI64(35),
+						ResetsInS: ptrI64(4*86400 + 11*3600),
+					},
+				},
+			},
+			"pi": {
+				Source:               "openrouter_key",
+				SpendUSD:             ptrF64(19.02),
+				TargetUSD:            ptrF64(30.00),
+				TargetSource:         ptrStr("config"),
+				ElapsedPct:           ptrF64(15.7),
+				KeyLimitUSD:          ptrF64(40),
+				KeyLimitRemainingUSD: ptrF64(20.98),
+				ProjectedMonthEndUSD: ptrF64(121.28),
+				Projection:           ptrStr("pi projected $121.28 at month end, over the $30.00 monthly target — size pi fan-out down"),
+				Windows: []data.Window{
+					{
+						Key:       "month",
+						UsedPct:   63.4,
+						AheadPts:  ptrI64(48),
+						ResetsInS: ptrI64(26*86400 + 3*3600),
+					},
+				},
+			},
+			"agy": {
+				Source: "agy_usage",
+				Windows: []data.Window{
+					{Key: "7d", Pool: ptrStr("gemini"), UsedPct: 36.3, AheadPts: ptrI64(-7), ResetsInS: ptrI64(3*86400 + 23*3600)},
+					{Key: "5h", Pool: ptrStr("gemini"), UsedPct: 8.5, ResetsInS: ptrI64(3*3600 + 11*60)},
+					{Key: "7d", Pool: ptrStr("claude_gpt"), UsedPct: 50, AheadPts: ptrI64(7), ResetsInS: ptrI64(4 * 86400)},
+				},
+			},
+		},
+		AnthropicCredit: &data.AnthropicCredit{
+			BalanceUSD:   162.95,
+			SpentUSD:     188.18,
+			RemainingUSD: 0,
+			UsedPct:      115.5,
+			Expired:      false,
+		},
+	}
+	goldenSizesAt(t, "budget_rich", func() Model { return testModel(snap) }, goldenTabBudget, [][2]int{{80, 40}, {160, 40}})
 }
 
 func TestGoldenRuns(t *testing.T) {

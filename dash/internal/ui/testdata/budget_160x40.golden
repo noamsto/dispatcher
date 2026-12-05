@@ -1,17 +1,17 @@
   Overview │   Live │   Board │ ▸ Budget │   Runs │   Settings │   Map │   Fleet
-fetched 10m ago
-claude (oauth_usage)
-› claude subscription 5h ████░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░   10%    —    2h 0m —
-  claude subscription 7d ██████████████████████████████████░░░░   90%  +40   3d 12h real budget: prefer a cheaper burn class or rotate engines
-codex (app_server) [pro]
-  5h                     ███████████░░░░░░░░░░░░░░░░░░░░░░░░░░░   30%    —    1h 0m —
-cursor (usage_summary) [pro]
-  month                  ███████████████████████░░░░░░░░░░░░░░░   60%    —   15d 0h —
-  limit reached: on-demand limit reached
-pi: unknown
-agy: unknown
-
-
+fetched 10m ago · pace = pts vs elapsed (│ on bar)
+  WINDOW              USAGE                               USED   PACE   RESETS
+claude
+› subscription 5h     ━━━─────────────────────────────     10%      —    2h 0m
+  subscription 7d     ━━━━━━━━━━━━━━━━│━━━━━━━━━━━━───     90%    +40   3d 12h
+    ↳ real budget: prefer a cheaper burn class or rotate engines
+codex  [pro]
+  5h                  ━━━━━━━━━━──────────────────────     30%      —    1h 0m
+cursor  [pro]  LIMIT REACHED
+  month               ━━━━━━━━━━━━━━━━━━━─────────────     60%      —   15d 0h
+    limit reached: on-demand limit reached
+pi  unknown
+agy  unknown
 
 
 
