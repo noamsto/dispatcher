@@ -217,7 +217,53 @@ func sinceSec(now, tsMS int64) *int64 {
 	return &n
 }
 
-func phaseOf(w WorkerRow, d *data.WorkerDigest, now int64) *Phase {
+func stageOfRole(role string) string {
+	r := strings.ToLower(strings.TrimSpace(role))
+	switch r {
+	case "spec-critic":
+		return "spec"
+	case "plan-critic":
+		return "plan"
+	case "reviewer", "refuter":
+		return "review"
+	default:
+		if strings.HasSuffix(r, "-reviewer") {
+			return "review"
+		}
+		return ""
+	}
+}
+
+func stageOfSubagentName(name string) string {
+	if i := strings.LastIndex(name, ":"); i >= 0 {
+		name = name[i+1:]
+	}
+	if st := stageOfRole(name); st != "" {
+		return st
+	}
+	switch name {
+	case "execute", "execute-light", "execute-escalated":
+		return "execute"
+	case "test-runner":
+		return "gate"
+	default:
+		return ""
+	}
+}
+
+func stageOfSubagent(r data.SubagentRun) string {
+	if agent := strings.ToLower(strings.TrimSpace(r.Agent)); agent != "" {
+		if st := stageOfSubagentName(agent); st != "" {
+			return st
+		}
+	}
+	if fields := strings.Fields(strings.ToLower(r.Label)); len(fields) > 0 {
+		return stageOfSubagentName(strings.Trim(fields[0], ":;,.-"))
+	}
+	return ""
+}
+
+func phaseOf(w WorkerRow, d *data.WorkerDigest, roles map[data.RoleKey]*data.RoleDigest, subs []data.SubagentRun, now int64) *Phase {
 	if w.Origin != OriginLocal {
 		return nil
 	}
@@ -232,6 +278,55 @@ func phaseOf(w WorkerRow, d *data.WorkerDigest, now int64) *Phase {
 		}
 	}
 	allDone := w.State == "pr_open" || w.State == "done"
+	if len(marks) == 0 && !allDone {
+		if w.State == "working" && w.Detail != nil {
+			if st := data.StageOfDetail(*w.Detail); st != "" {
+				last = st
+			}
+		}
+		var subStage, roleStage, bestRole string
+		var subTS, roleTS int64
+		for _, sub := range subs {
+			st := stageOfSubagent(sub)
+			if st == "" {
+				continue
+			}
+			if sub.StartTS > 0 {
+				if prev, seen := marks[st]; !seen || sub.StartTS < prev {
+					marks[st] = sub.StartTS
+				}
+			}
+			if ts := max(sub.StartTS, sub.EndTS); subStage == "" || ts >= subTS {
+				subStage, subTS = st, ts
+			}
+		}
+		for k, r := range roles {
+			if k.Crew != w.Crew || k.Branch != w.Branch || r == nil {
+				continue
+			}
+			st := stageOfRole(k.Role)
+			if st == "" {
+				continue
+			}
+			ts := max(r.TS, r.VerdictTS)
+			if ts > 0 {
+				if prev, seen := marks[st]; !seen || ts < prev {
+					marks[st] = ts
+				}
+			}
+			if roleStage == "" || ts > roleTS || (ts == roleTS && k.Role > bestRole) {
+				bestRole, roleStage, roleTS = k.Role, st, ts
+			}
+		}
+		if last == "" {
+			switch {
+			case subStage != "" && (roleStage == "" || subTS >= roleTS):
+				last = subStage
+			case roleStage != "":
+				last = roleStage
+			}
+		}
+	}
 	cur := slices.Index(phaseNames, last)
 	p := &Phase{Steps: make([]PhaseStep, len(phaseNames))}
 	if !allDone && cur >= 0 {
@@ -539,7 +634,8 @@ func BuildOverview(in Inputs) OverviewView {
 		dispatchers[c.ID] = dispatcherOf(c.Dispatcher)
 	}
 	for _, w := range rows {
-		d := in.Bus.Workers[data.WorkerKey{Crew: w.Crew, Branch: w.Branch}]
+		key := data.WorkerKey{Crew: w.Crew, Branch: w.Branch}
+		d := in.Bus.Workers[key]
 		var dispatcher *WorkerDispatcher
 		if w.Origin != OriginPeer {
 			dispatcher = dispatchers[w.Crew]
@@ -549,7 +645,7 @@ func BuildOverview(in Inputs) OverviewView {
 			State: w.State, Detail: w.Detail, Tier: w.Tier, Engine: w.Engine, Model: w.Model,
 			Title: w.Title, PRURL: w.PRURL, PR: w.PR, AgeSec: w.AgeS,
 			BlockedSince: w.BlockedSince, AnsweredAt: w.AnsweredAt,
-			Phase: phaseOf(w, d, now), Acceptance: acceptanceOf(w, d), Actions: w.Actions,
+			Phase: phaseOf(w, d, in.Bus.Roles, in.Bus.Subagents[key], now), Acceptance: acceptanceOf(w, d), Actions: w.Actions,
 			NeedsCleanup: w.NeedsCleanup, Dispatcher: dispatcher,
 		})
 		if !w.NeedsCleanup {

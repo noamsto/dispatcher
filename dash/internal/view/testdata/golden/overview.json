@@ -637,12 +637,12 @@
       "blocked_since": null,
       "answered_at": null,
       "phase": {
-        "current": null,
+        "current": "spec",
         "steps": [
           {
             "name": "spec",
-            "status": "pending",
-            "since_sec": null
+            "status": "current",
+            "since_sec": 680
           },
           {
             "name": "plan",

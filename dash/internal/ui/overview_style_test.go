@@ -228,3 +228,155 @@ func TestCreditPctRedWhenExhausted(t *testing.T) {
 		t.Errorf("expired credit pct = %v", got)
 	}
 }
+
+func TestPhaseLabel(t *testing.T) {
+	mkPhase := func(cur *string) *vm.Phase {
+		return &vm.Phase{
+			Current: cur,
+			Steps: []vm.PhaseStep{
+				{Name: "spec", Status: "pending"},
+				{Name: "plan", Status: "pending"},
+				{Name: "execute", Status: "pending"},
+				{Name: "gate", Status: "pending"},
+				{Name: "review", Status: "pending"},
+				{Name: "ship", Status: "pending"},
+			},
+		}
+	}
+
+	tests := []struct {
+		name string
+		w    vm.OverviewWorker
+		want string
+	}{
+		{"working spec", vm.OverviewWorker{State: "working", Phase: mkPhase(ptr("spec"))}, "spec"},
+		{"working plan", vm.OverviewWorker{State: "working", Phase: mkPhase(ptr("plan"))}, "planning"},
+		{"working execute", vm.OverviewWorker{State: "working", Phase: mkPhase(ptr("execute"))}, "executing"},
+		{"working gate", vm.OverviewWorker{State: "working", Phase: mkPhase(ptr("gate"))}, "gate"},
+		{"working review", vm.OverviewWorker{State: "working", Phase: mkPhase(ptr("review"))}, "reviewing"},
+		{"working ship", vm.OverviewWorker{State: "working", Phase: mkPhase(ptr("ship"))}, "shipping"},
+		{
+			"working no current with detail",
+			vm.OverviewWorker{State: "working", Detail: ptr("waiting for db"), Phase: mkPhase(nil)},
+			"working · waiting for db",
+		},
+		{
+			"working no current empty detail",
+			vm.OverviewWorker{State: "working", Detail: ptr(""), Phase: mkPhase(nil)},
+			"working · phase unknown",
+		},
+		{
+			"working no current nil detail",
+			vm.OverviewWorker{State: "working", Detail: nil, Phase: mkPhase(nil)},
+			"working · phase unknown",
+		},
+		{
+			"blocked with detail",
+			vm.OverviewWorker{State: "blocked", Detail: ptr("need approval"), Phase: mkPhase(ptr("execute"))},
+			"blocked: need approval",
+		},
+		{
+			"blocked empty detail",
+			vm.OverviewWorker{State: "blocked", Detail: ptr(""), Phase: mkPhase(ptr("execute"))},
+			"blocked",
+		},
+		{
+			"blocked nil detail",
+			vm.OverviewWorker{State: "blocked", Detail: nil, Phase: mkPhase(ptr("execute"))},
+			"blocked",
+		},
+		{"pr_open", vm.OverviewWorker{State: "pr_open", Phase: mkPhase(ptr("ship"))}, "PR open"},
+		{"done", vm.OverviewWorker{State: "done", Phase: mkPhase(ptr("ship"))}, "done"},
+		{"failed", vm.OverviewWorker{State: "failed", Phase: mkPhase(ptr("execute"))}, "failed"},
+		{
+			"stale working",
+			vm.OverviewWorker{State: "working", NeedsCleanup: true, Phase: mkPhase(ptr("execute"))},
+			"stale",
+		},
+		{
+			"stale nil phase",
+			vm.OverviewWorker{State: "done", NeedsCleanup: true, Phase: nil},
+			"stale",
+		},
+		{
+			"remote worker nil phase",
+			vm.OverviewWorker{State: "working", NeedsCleanup: false, Phase: nil},
+			"",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := phaseLabel(tc.w); got != tc.want {
+				t.Errorf("phaseLabel() = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestCardLinesPhaseRendering(t *testing.T) {
+	asciiProfile(t)
+
+	renderLine2 := func(w vm.OverviewWorker, iw int) string {
+		ov := vm.OverviewView{Workers: []vm.OverviewWorker{w}}
+		line := func() *spans {
+			return newSpans(iw, nil).add(" ", lipgloss.NewStyle())
+		}
+		lines := cardLines(ov, 2, placed{entry: entry{idx: 0}}, line, iw)
+		return ansi.Strip(lines[1])
+	}
+
+	execSteps := []vm.PhaseStep{
+		{Name: "spec", Status: "done"},
+		{Name: "plan", Status: "done"},
+		{Name: "execute", Status: "current", SinceSec: ptr(int64(720))},
+		{Name: "gate", Status: "pending"},
+		{Name: "review", Status: "pending"},
+		{Name: "ship", Status: "pending"},
+	}
+	execWorker := vm.OverviewWorker{
+		Branch: "feat-exec",
+		State:  "working",
+		Phase:  &vm.Phase{Current: ptr("execute"), Steps: execSteps},
+	}
+
+	wide := renderLine2(execWorker, 40)
+	if !strings.Contains(wide, "executing · 12m") || !strings.Contains(wide, "●─●─◉─○─○─○") {
+		t.Errorf("wide line2 = %q, want track and executing · 12m", wide)
+	}
+
+	narrow := renderLine2(execWorker, 24)
+	if !strings.Contains(narrow, "executing") || strings.Contains(narrow, "12m") || strings.Contains(narrow, "·") || strings.Contains(narrow, "…") {
+		t.Errorf("narrow line2 = %q, want executing without truncated duration", narrow)
+	}
+
+	pendingSteps := []vm.PhaseStep{
+		{Name: "spec", Status: "pending"},
+		{Name: "plan", Status: "pending"},
+		{Name: "execute", Status: "pending"},
+		{Name: "gate", Status: "pending"},
+		{Name: "review", Status: "pending"},
+		{Name: "ship", Status: "pending"},
+	}
+
+	unknownNoDetail := vm.OverviewWorker{
+		Branch: "feat-unknown",
+		State:  "working",
+		Phase:  &vm.Phase{Current: nil, Steps: pendingSteps},
+	}
+	gotUnknown := renderLine2(unknownNoDetail, 40)
+	if !strings.Contains(gotUnknown, "? working · phase unknown") || strings.Contains(gotUnknown, "○─○─○─○─○─○") {
+		t.Errorf("unknown no-detail line2 = %q, want '? working · phase unknown' and no empty track", gotUnknown)
+	}
+
+	unknownDetail := vm.OverviewWorker{
+		Branch: "feat-migrating",
+		State:  "working",
+		Detail: ptr("migrating"),
+		Phase:  &vm.Phase{Current: nil, Steps: pendingSteps},
+	}
+	gotDetail := renderLine2(unknownDetail, 40)
+	if !strings.Contains(gotDetail, "? working · migrating") || strings.Contains(gotDetail, "○─○─○─○─○─○") {
+		t.Errorf("unknown with-detail line2 = %q, want '? working · migrating' and no empty track", gotDetail)
+	}
+}

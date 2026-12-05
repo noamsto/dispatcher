@@ -22,10 +22,7 @@ const (
 	fieldMax         = 64
 )
 
-var (
-	phaseNames    = []string{"spec", "plan", "execute", "gate", "review", "ship"}
-	terminalState = []string{"done", "failed", "exited", "reaped", "migrated"}
-)
+var terminalState = []string{"done", "failed", "exited", "reaped", "migrated"}
 
 type WorkerKey struct{ Crew, Branch string }
 
@@ -301,8 +298,8 @@ func (s *BusScanner) applyWorker(key WorkerKey, session string, ts int64, kind, 
 	if state == "pr_open" {
 		w.Ledger, w.LedgerTS = detail, ts
 	}
-	if state == "working" && slices.Contains(phaseNames, detail) {
-		if (detail == "spec" || detail == "plan") && slices.Contains(terminalState, s.lastState[key]) {
+	if stage := StageOfDetail(detail); state == "working" && stage != "" {
+		if (stage == "spec" || stage == "plan") && slices.Contains(terminalState, s.lastState[key]) {
 			w.Stages, w.Ledger, w.LedgerTS = nil, "", 0
 			for k := range s.d.Roles {
 				if k.Crew == key.Crew && k.Branch == key.Branch {
@@ -311,11 +308,61 @@ func (s *BusScanner) applyWorker(key WorkerKey, session string, ts int64, kind, 
 			}
 			delete(s.d.Subagents, key)
 		}
-		if n := len(w.Stages); n == 0 || w.Stages[n-1].Name != detail {
-			w.Stages = append(w.Stages, StageMark{Name: detail, TS: ts})
+		if n := len(w.Stages); n == 0 || w.Stages[n-1].Name != stage {
+			w.Stages = append(w.Stages, StageMark{Name: stage, TS: ts})
 		}
 	}
 	s.lastState[key] = state
+}
+
+// StageOfDetail maps a worker status detail string to a canonical stage name
+// ("spec", "plan", "execute", "gate", "review", "ship"), or "" if unrecognized.
+func StageOfDetail(detail string) string {
+	s := strings.TrimSpace(strings.ToLower(detail))
+	s = strings.TrimSpace(strings.TrimSuffix(s, " (auto)"))
+	if s == "" {
+		return ""
+	}
+	if rest, ok := strings.CutPrefix(s, "awaiting "); ok {
+		fields := strings.Fields(strings.TrimSpace(rest))
+		if len(fields) == 0 {
+			return ""
+		}
+		role := strings.Trim(fields[0], ":;,.-")
+		switch {
+		case role == "spec-critic":
+			return "spec"
+		case role == "plan-critic":
+			return "plan"
+		case role == "reviewer" || role == "refuter" || strings.HasSuffix(role, "-reviewer"):
+			return "review"
+		default:
+			return ""
+		}
+	}
+	if strings.HasPrefix(s, "fast gate") {
+		return "gate"
+	}
+	fields := strings.Fields(s)
+	if len(fields) == 0 {
+		return ""
+	}
+	switch strings.TrimRight(fields[0], ":;,.-") {
+	case "spec", "specifying":
+		return "spec"
+	case "plan", "planning":
+		return "plan"
+	case "execute", "executing", "implement", "implementing", "commit":
+		return "execute"
+	case "gate", "test", "testing", "tests", "verify", "verifying", "ci":
+		return "gate"
+	case "review", "reviewing":
+		return "review"
+	case "ship", "shipping", "deslop", "pr", "push":
+		return "ship"
+	default:
+		return ""
+	}
 }
 
 func (s *BusScanner) applySubagent(key WorkerKey, session string, ts int64, body map[string]any) {

@@ -102,3 +102,35 @@ func TestDetailEventTextColumnIsStable(t *testing.T) {
 		}
 	}
 }
+
+func TestDetailPhaseUnknownLine(t *testing.T) {
+	hasPhaseUnknown := func(w vm.OverviewWorker) bool {
+		ov := vm.OverviewView{Workers: []vm.OverviewWorker{w}}
+		for _, l := range detailLines(ov, 0, 80) {
+			if strings.Contains(ansi.Strip(l), "phase unknown") {
+				return true
+			}
+		}
+		return false
+	}
+
+	if !hasPhaseUnknown(vm.OverviewWorker{
+		Branch: "feat/x",
+		State:  "working",
+		Phase:  &vm.Phase{Steps: []vm.PhaseStep{{Name: "spec", Status: "pending"}}},
+	}) {
+		t.Error("expected \"phase unknown\" when working and Phase.Current == nil")
+	}
+
+	cur := "execute"
+	if hasPhaseUnknown(vm.OverviewWorker{
+		Branch: "feat/x",
+		State:  "working",
+		Phase: &vm.Phase{
+			Current: &cur,
+			Steps:   []vm.PhaseStep{{Name: "execute", Status: "current"}},
+		},
+	}) {
+		t.Error("unexpected \"phase unknown\" when Phase.Current != nil")
+	}
+}

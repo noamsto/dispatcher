@@ -14,7 +14,7 @@
 ╰──────────────────────────────────────────────────────────────╯
 ╭ CHECKLISTS ─────────────────────────── 0 of 13 done · ↑5 ↓5 ─╮
 │ ● feat/f standard                                        AC —│
-│   ○─○─○─○─○─○ blocked                                        │
+│   ○─○─○─○─○─○ blocked: runaway: 900 tool calls in 10m        │
 │ ✗ feat/g standard                                        AC —│
 │   ○─○─○─○─○─○ failed                                         │
 │▌✗ feat/h standard                                        AC —│

@@ -6,17 +6,17 @@
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────╯
 ╭ CHECKLISTS ────── 0 of 13 done · ↓2 ─╮╭ AGENTS ─── 17 agents · ↓2 ─╮╭ MONITORS ───── 11 watched ─╮
 │ ● otter standard                 AC —││ ● otter sonnet standard    ││ WATCHDOG ──────────────────│
-│   ●─●─◉─○─○─○ execute                ││   roles ● pla ✗ rev   sub ●││ otter      ▁▁▁█▄ ok now    │
+│   ●─●─◉─○─○─○ executing · 18m        ││   roles ● pla ✗ rev   sub ●││ otter      ▁▁▁█▄ ok now    │
 │ ● heron standard               AC 5/5││ ● heron sonnet standard    ││ heron      ▁▁▁▁▁ ok 10m    │
-│   ●─●─●─●─●─● pr_open                ││   roles —                  ││ feat/c     ▁▁▁▁▁ ok 5m     │
+│   ●─●─●─●─●─● PR open                ││   roles —                  ││ feat/c     ▁▁▁▁▁ ok 5m     │
 │ ● feat/c standard                AC —││ ● feat/c sonnet standard   ││ feat/d     ▁▁▁▁▁ prompt 3m │
-│   ○─○─○─○─○─○ blocked                ││   roles ✗ spe              ││ feat/e     ▁▁▁▁▁ stall 4m  │
+│   ◉─○─○─○─○─○ blocked: which schema …││   roles ✗ spe              ││ feat/e     ▁▁▁▁▁ stall 4m  │
 │ ● feat/d standard                AC —││ ● feat/d sonnet standard   ││ feat/f     ▁▁▁▁▁ runaway 2m│
-│   ○─○─○─○─○─○ blocked                ││   roles —                  ││ feat/r@ha… ····· ok 7m     │
+│   ○─○─○─○─○─○ blocked: prompt: permi…││   roles —                  ││ feat/r@ha… ····· ok 7m     │
 │ ● feat/e standard                AC —││ ● feat/e sonnet standard   ││ feat/j     █▁▁▁▁ ok now    │
-│   ○─○─○─○─○─○ blocked                ││   roles —                  ││ feat/p@mbp ····· ok        │
+│   ○─○─○─○─○─○ blocked: quiet: no out…││   roles —                  ││ feat/p@mbp ····· ok        │
 │ ● feat/f standard                AC —││ ● feat/f sonnet standard   ││ feat/q@nuc ····· ?         │
-│   ○─○─○─○─○─○ blocked                ││   roles —                  ││ @halo      ····· ?         │
+│   ○─○─○─○─○─○ blocked: runaway: 900 …││   roles —                  ││ @halo      ····· ?         │
 │ ✗ feat/g standard                AC —││ ✗ feat/g sonnet standard   ││ PR CHECKS ─────────────────│
 │   ○─○─○─○─○─○ failed                 ││   roles —                  ││ #12 ● checks ● merge 10m   │
 │▌✗ feat/h standard                AC —││▌✗ feat/h sonnet standard   ││ BUDGET ────────────────────│
@@ -24,7 +24,7 @@
 │ ● feat/r@halo deep               AC —││ ● feat/r@halo gpt-5 deep   ││ claude sub 7d   ██░░  62%  │
 │   ?                                  ││   roles ?                  ││ claude 7d_opus  ██░░  40%  │
 │ ● feat/j standard                AC —││ ● feat/j sonnet standard   ││ clau… 7d_sonnet █░░░  25%  │
-│   ●─-─◉─○─○─○ execute                ││   roles —                  ││ openrouter      ████ 115% …│
+│   ●─-─◉─○─○─○ executing · 4m         ││   roles —                  ││ openrouter      ████ 115% …│
 │ ● feat/p@mbp ?                   AC —││ ● feat/p@mbp ? ?           ││ claude api-key  ██░░  60% …│
 │   ?                                  ││   roles ?                  ││ google (gemini) █░░░  25% …│
 ╰──────────────────────────────────────╯╰────────────────────────────╯╰────────────────────────────╯

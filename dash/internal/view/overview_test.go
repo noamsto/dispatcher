@@ -114,6 +114,222 @@ func TestPhase(t *testing.T) {
 	}
 }
 
+func TestPhaseFallback(t *testing.T) {
+	const nowMS = int64(1794800600000)
+
+	newInputs := func(row map[string]any) view.Inputs {
+		return view.Inputs{
+			Snap: data.Snapshot{
+				Now: nowMS / 1000,
+				Roster: data.RosterSection{
+					Crews: []data.RosterCrew{{
+						ID:      "c1",
+						Workers: []map[string]any{row},
+					}},
+				},
+			},
+			Bus: data.BusDigest{
+				Workers:   map[data.WorkerKey]*data.WorkerDigest{},
+				Roles:     map[data.RoleKey]*data.RoleDigest{},
+				Subagents: map[data.WorkerKey][]data.SubagentRun{},
+			},
+			NowMS: nowMS,
+			Crew:  []string{"crew"},
+		}
+	}
+	stepByName := func(p *view.Phase, name string) view.PhaseStep {
+		t.Helper()
+		for _, s := range p.Steps {
+			if s.Name == name {
+				return s
+			}
+		}
+		t.Fatalf("missing step %q", name)
+		return view.PhaseStep{}
+	}
+
+	t.Run("stage marks authoritative over detail subagents and roles", func(t *testing.T) {
+		in := newInputs(map[string]any{"branch": "feat/x", "state": "working", "detail": "implement (auto)"})
+		k := data.WorkerKey{Crew: "c1", Branch: "feat/x"}
+		in.Bus.Workers[k] = &data.WorkerDigest{Stages: []data.StageMark{{Name: "plan", TS: nowMS - 10_000}}}
+		in.Bus.Subagents[k] = []data.SubagentRun{{Agent: "execute", StartTS: nowMS - 5_000}}
+		in.Bus.Roles[data.RoleKey{Crew: "c1", Branch: "feat/x", Role: "reviewer"}] = &data.RoleDigest{TS: nowMS - 2_000}
+
+		p := worker(t, view.BuildOverview(in), "feat/x").Phase
+		if p == nil || p.Current == nil || *p.Current != "plan" {
+			t.Fatalf("Phase.Current = %v, want \"plan\"", p)
+		}
+		if st := stepByName(p, "plan"); st.Status != "current" || st.SinceSec == nil || *st.SinceSec != 10 {
+			t.Errorf("plan step = %+v, want current with SinceSec=10", st)
+		}
+	})
+
+	t.Run("working detail implement (auto)", func(t *testing.T) {
+		in := newInputs(map[string]any{"branch": "feat/x", "state": "working", "detail": "implement (auto)"})
+		p := worker(t, view.BuildOverview(in), "feat/x").Phase
+		if p == nil || p.Current == nil || *p.Current != "execute" {
+			t.Fatalf("Phase.Current = %+v, want \"execute\"", p)
+		}
+		if st := stepByName(p, "execute"); st.Status != "current" {
+			t.Errorf("execute step = %+v, want current", st)
+		}
+	})
+
+	t.Run("working no detail subagent shell-reviewer with StartTS", func(t *testing.T) {
+		in := newInputs(map[string]any{"branch": "feat/x", "state": "working"})
+		k := data.WorkerKey{Crew: "c1", Branch: "feat/x"}
+		in.Bus.Subagents[k] = []data.SubagentRun{{Agent: "shell-reviewer", StartTS: nowMS - 25_000}}
+		p := worker(t, view.BuildOverview(in), "feat/x").Phase
+		if p == nil || p.Current == nil || *p.Current != "review" {
+			t.Fatalf("Phase.Current = %+v, want \"review\"", p)
+		}
+		if st := stepByName(p, "review"); st.Status != "current" || st.SinceSec == nil || *st.SinceSec != 25 {
+			t.Errorf("review step = %+v, want current with SinceSec=25", st)
+		}
+	})
+
+	t.Run("working no detail subagent execute", func(t *testing.T) {
+		in := newInputs(map[string]any{"branch": "feat/x", "state": "working"})
+		k := data.WorkerKey{Crew: "c1", Branch: "feat/x"}
+		in.Bus.Subagents[k] = []data.SubagentRun{{Agent: "execute"}}
+		p := worker(t, view.BuildOverview(in), "feat/x").Phase
+		if p == nil || p.Current == nil || *p.Current != "execute" {
+			t.Fatalf("Phase.Current = %+v, want \"execute\"", p)
+		}
+	})
+
+	t.Run("working no detail role plan-critic with VerdictTS", func(t *testing.T) {
+		in := newInputs(map[string]any{"branch": "feat/x", "state": "working"})
+		in.Bus.Roles[data.RoleKey{Crew: "c1", Branch: "feat/x", Role: "plan-critic"}] = &data.RoleDigest{VerdictTS: nowMS - 40_000}
+		p := worker(t, view.BuildOverview(in), "feat/x").Phase
+		if p == nil || p.Current == nil || *p.Current != "plan" {
+			t.Fatalf("Phase.Current = %+v, want \"plan\"", p)
+		}
+		if st := stepByName(p, "plan"); st.Status != "current" || st.SinceSec == nil || *st.SinceSec != 40 {
+			t.Errorf("plan step = %+v, want current with SinceSec=40", st)
+		}
+	})
+
+	t.Run("working no detail multiple roles identical timestamps deterministic tie-break", func(t *testing.T) {
+		in := newInputs(map[string]any{"branch": "feat/x", "state": "working"})
+		ts := nowMS - 15_000
+		in.Bus.Roles[data.RoleKey{Crew: "c1", Branch: "feat/x", Role: "plan-critic"}] = &data.RoleDigest{TS: ts}
+		in.Bus.Roles[data.RoleKey{Crew: "c1", Branch: "feat/x", Role: "spec-critic"}] = &data.RoleDigest{TS: ts}
+
+		first := worker(t, view.BuildOverview(in), "feat/x").Phase
+		if first == nil || first.Current == nil || *first.Current != "spec" {
+			t.Fatalf("Phase.Current = %+v, want \"spec\" (deterministic tie-break)", first)
+		}
+		for range 10 {
+			again := worker(t, view.BuildOverview(in), "feat/x").Phase
+			if again.Current == nil || *again.Current != *first.Current {
+				t.Fatalf("tie-break drifted: got %v, want %v", again.Current, *first.Current)
+			}
+		}
+	})
+
+	t.Run("working unknown detail", func(t *testing.T) {
+		in := newInputs(map[string]any{"branch": "feat/x", "state": "working", "detail": "waiting for db"})
+		p := worker(t, view.BuildOverview(in), "feat/x").Phase
+		if p == nil || p.Current != nil {
+			t.Fatalf("Phase = %+v, want Current == nil", p)
+		}
+		for _, s := range p.Steps {
+			if s.Status != "pending" {
+				t.Errorf("step %s = %s, want pending", s.Name, s.Status)
+			}
+		}
+	})
+
+	t.Run("pr_open no stage marks", func(t *testing.T) {
+		in := newInputs(map[string]any{"branch": "feat/x", "state": "pr_open"})
+		p := worker(t, view.BuildOverview(in), "feat/x").Phase
+		if p == nil || p.Current != nil {
+			t.Fatalf("Phase = %+v, want Current == nil", p)
+		}
+		for _, s := range p.Steps {
+			if s.Status != "done" {
+				t.Errorf("step %s = %s, want done", s.Name, s.Status)
+			}
+		}
+	})
+
+	t.Run("blocked with role spec-critic", func(t *testing.T) {
+		in := newInputs(map[string]any{"branch": "feat/x", "state": "blocked", "detail": "which schema?"})
+		in.Bus.Roles[data.RoleKey{Crew: "c1", Branch: "feat/x", Role: "spec-critic"}] = &data.RoleDigest{State: "failed", TS: nowMS - 12_000}
+		p := worker(t, view.BuildOverview(in), "feat/x").Phase
+		if p == nil || p.Current == nil || *p.Current != "spec" {
+			t.Fatalf("Phase.Current = %+v, want \"spec\"", p)
+		}
+	})
+
+	t.Run("remote worker has nil phase", func(t *testing.T) {
+		in := newInputs(map[string]any{"branch": "feat/x", "state": "working", "detail": "implement (auto)", "host": "halo"})
+		if p := worker(t, view.BuildOverview(in), "feat/x").Phase; p != nil {
+			t.Fatalf("remote worker Phase = %+v, want nil", p)
+		}
+	})
+
+	t.Run("namespaced subagents strip plugin prefix", func(t *testing.T) {
+		for _, tc := range []struct {
+			agent string
+			want  string
+		}{
+			{agent: "dispatcher:plan-critic", want: "plan"},
+			{agent: "dispatcher:spec-critic", want: "spec"},
+		} {
+			t.Run(tc.agent, func(t *testing.T) {
+				in := newInputs(map[string]any{"branch": "feat/x", "state": "working"})
+				k := data.WorkerKey{Crew: "c1", Branch: "feat/x"}
+				in.Bus.Subagents[k] = []data.SubagentRun{{Agent: tc.agent, StartTS: nowMS - 10_000}}
+				p := worker(t, view.BuildOverview(in), "feat/x").Phase
+				if p == nil || p.Current == nil || *p.Current != tc.want {
+					t.Fatalf("Phase.Current = %+v, want %q", p, tc.want)
+				}
+				if st := stepByName(p, tc.want); st.Status != "current" {
+					t.Errorf("%s step = %+v, want current", tc.want, st)
+				}
+			})
+		}
+	})
+
+	t.Run("execute subagent at t1 and reviewer role at t2 > t1", func(t *testing.T) {
+		in := newInputs(map[string]any{"branch": "feat/x", "state": "working"})
+		k := data.WorkerKey{Crew: "c1", Branch: "feat/x"}
+		in.Bus.Subagents[k] = []data.SubagentRun{{Agent: "execute", StartTS: nowMS - 30_000, EndTS: nowMS - 20_000}}
+		in.Bus.Roles[data.RoleKey{Crew: "c1", Branch: "feat/x", Role: "reviewer"}] = &data.RoleDigest{TS: nowMS - 10_000}
+
+		p := worker(t, view.BuildOverview(in), "feat/x").Phase
+		if p == nil || p.Current == nil || *p.Current != "review" {
+			t.Fatalf("Phase.Current = %+v, want \"review\"", p)
+		}
+		if st := stepByName(p, "execute"); st.Status != "done" || st.SinceSec == nil || *st.SinceSec != 30 {
+			t.Errorf("execute step = %+v, want done with SinceSec=30", st)
+		}
+		if st := stepByName(p, "review"); st.Status != "current" || st.SinceSec == nil || *st.SinceSec != 10 {
+			t.Errorf("review step = %+v, want current with SinceSec=10", st)
+		}
+	})
+
+	t.Run("plan-critic role at t1 and execute subagent at t2 > t1", func(t *testing.T) {
+		in := newInputs(map[string]any{"branch": "feat/x", "state": "working"})
+		k := data.WorkerKey{Crew: "c1", Branch: "feat/x"}
+		in.Bus.Roles[data.RoleKey{Crew: "c1", Branch: "feat/x", Role: "plan-critic"}] = &data.RoleDigest{TS: nowMS - 50_000}
+		in.Bus.Subagents[k] = []data.SubagentRun{{Agent: "execute", StartTS: nowMS - 15_000}}
+
+		p := worker(t, view.BuildOverview(in), "feat/x").Phase
+		if p == nil || p.Current == nil || *p.Current != "execute" {
+			t.Fatalf("Phase.Current = %+v, want \"execute\"", p)
+		}
+		if st := stepByName(p, "plan"); st.Status != "done" || st.SinceSec == nil || *st.SinceSec != 50 {
+			t.Errorf("plan step = %+v, want done with SinceSec=50", st)
+		}
+		if st := stepByName(p, "execute"); st.Status != "current" || st.SinceSec == nil || *st.SinceSec != 15 {
+			t.Errorf("execute step = %+v, want current with SinceSec=15", st)
+		}
+	})
+}
+
 func TestAcceptance(t *testing.T) {
 	v := view.BuildOverview(viewtest.Inputs())
 	if a := worker(t, v, "feat/b").Acceptance; a == nil || a.Done != 5 || a.Total != 5 {
