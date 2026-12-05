@@ -580,7 +580,16 @@ func TestBudgetScrollRevealsTrailingCreditAtBottom(t *testing.T) {
 
 	out := v.View(80, 12)
 	assertWidth(t, out, 80, 12)
+	if !strings.Contains(out, "›") {
+		t.Fatalf("cursor › not visible after G at h=12:\n%s", out)
+	}
 	if !strings.Contains(out, data.LabelGemini) {
 		t.Fatalf("trailing %q section not visible after G at h=12:\n%s", data.LabelGemini, out)
+	}
+
+	out = v.View(80, 10)
+	assertWidth(t, out, 80, 10)
+	if !strings.Contains(out, "›") {
+		t.Fatalf("cursor › not visible after G at h=10:\n%s", out)
 	}
 }

@@ -379,7 +379,7 @@ func (v budgetView) tableView(w, h int) string {
 		}
 		var off int
 		if len(v.sel) > 0 && v.cursor == len(v.sel)-1 {
-			off = max0(len(body) - bodyH)
+			off = min(cursorLine, max0(len(body)-bodyH))
 		} else {
 			off = windowOffset(cursorLine, len(body), bodyH)
 		}

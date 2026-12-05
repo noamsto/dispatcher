@@ -91,9 +91,8 @@ func poolLabel(pool string) string {
 	return pool
 }
 
-// WindowDisplayName names a window inside its engine's own section (e.g., the
-// Budget tab), stripping the redundant engine prefix while keeping pool or
-// billing-source qualifiers.
+// WindowDisplayName names a window inside its engine's own section, dropping
+// the redundant engine prefix while keeping pool or billing-source qualifiers.
 func WindowDisplayName(engine string, w Window) string {
 	if w.Pool != nil && *w.Pool != "" {
 		return poolLabel(*w.Pool) + " " + w.Key
@@ -109,8 +108,8 @@ func WindowDisplayName(engine string, w Window) string {
 	return w.Key
 }
 
-// WindowDisplayLabel names a window where no engine heading precedes it
-// (Overview BUDGET panel, Live bar), including pool qualifiers when present.
+// WindowDisplayLabel names a window where no engine heading precedes it,
+// including pool qualifiers when present.
 func WindowDisplayLabel(engine string, w Window) string {
 	if w.Pool != nil && *w.Pool != "" {
 		return engine + " " + poolLabel(*w.Pool) + " " + w.Key

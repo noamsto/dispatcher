@@ -1,0 +1,34 @@
+direction: down
+
+report: "refresh-budget --report --json\n(unchanged)"
+
+types: "dash/internal/data/types.go\nWindow.Pool *string (new)" {
+  style.stroke: "#2a7d1c"
+}
+
+labels: "dash/internal/data/budget_labels.go\nWindowDisplayName / WindowDisplayLabel\ngemini 7d · gemini 5h · claude/gpt 7d" {
+  style.stroke: "#2a7d1c"
+}
+
+overview: "dash/internal/view/overview.go\n& live.go / once.go\nuse pool-aware labels" {
+  style.stroke: "#2a7d1c"
+}
+
+layout: "dash/internal/ui/budget.go\nbudgetLayout(w) shared column grid\nheader + rows + narrow bar-drop" {
+  style.stroke: "#2a7d1c"
+}
+
+bar: "renderBudgetBar + windowState\n━ filled · ─ track · │ elapsed tick\nok / ahead / >=95% / limit colors" {
+  style.stroke: "#2a7d1c"
+}
+
+sections: "Aligned sections & sub-lines\n• wrapped advisories (no truncation)\n• compact pi spend / OVER TARGET\n• aligned credit & dim unknown rows" {
+  style.stroke: "#2a7d1c"
+}
+
+report -> types: "decodes pool"
+types -> labels: "Window{Key, Pool}"
+labels -> overview: "Overview & Live"
+labels -> layout: "Budget tab"
+layout -> bar: "barW + state"
+bar -> sections: "pinned header + scroll"
