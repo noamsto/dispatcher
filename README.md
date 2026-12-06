@@ -965,6 +965,26 @@ control characters) and `superAgent.root` (absolute path, default unset). With
 ancestor of it are still refused, the folder is the one pre-trusted, and
 `--fresh` and `--relaunch` use it too; unset, the launch folder is used.
 
+### Super agent as a service
+
+With `superAgent.service.enable` (default false; needs `superAgent.root`), the
+super agent's tmux session stays running in the background. On Linux a systemd
+user service runs `ensure` at login, and a five-minute timer runs `watch`: it
+re-creates the session if it vanished and posts one desktop notice when workers
+are waiting with no engine attached. It never kills or types into a live
+session. Options: `superAgent.service.tmuxSession` (default `super`; letters,
+digits, `_` and `-`) and `superAgent.service.engine` (`claude` or `pi`, default
+`claude`). Attach with `tmux attach -t super`.
+
+- `loginctl enable-linger <user>` keeps the service running across logout and
+  reboot.
+- A tmux server first started by the unit inherits the unit's environment (PATH
+  only), not your login shell's.
+- On a host other than `superAgent.homeHost`, `dispatcher --super` refuses to
+  start, so the watch keeps re-creating the session; set `homeHost` consistently.
+- macOS runs the same script through a launchd agent every 300 seconds, with no
+  desktop notification.
+
 The `overseer` command resolves the repos root as the `overseer.root` setting,
 else the first entry of `$CREW_SWEEP_ROOTS`, else `$HOME`; it errors with exit 2
 if that root is missing or not a directory, or is inside a git repo; then it cds
