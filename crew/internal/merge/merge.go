@@ -293,7 +293,7 @@ func Run(ctx context.Context, req Request, paths bus.Paths, stdout, stderr io.Wr
 	if len(used) > 0 {
 		// Resolved on --dry-run too, so a passing dry run cannot hit the no-crew
 		// refusal for real.
-		if audit, code = prepareWaiverRows(ctx, req, p, lines, used, paths, stderr, o, refuse); code != 0 {
+		if audit, code = prepareWaiverRows(req, p, lines, used, paths, o, refuse); code != 0 {
 			return code
 		}
 	}
@@ -305,13 +305,15 @@ func Run(ctx context.Context, req Request, paths bus.Paths, stdout, stderr io.Wr
 		}
 		return 0
 	}
-	if len(audit.rows) > 0 {
+	if len(audit.lines) > 0 {
 		if err := os.MkdirAll(filepath.Dir(audit.log), 0o755); err != nil {
 			return refuse("could not record the waiver of %s on the bus: %v; not merging", plain(used[0].label), err)
 		}
-		for i, line := range audit.rows {
+		for i, line := range audit.lines {
 			if err := bus.Append(audit.log, line); err != nil {
-				return refuse("could not record the waiver of %s on the bus: %v; not merging", plain(used[i].label), err)
+				code := refuse("could not record the waiver of %s on the bus: %v; not merging", plain(used[i].label), err)
+				voidWaivers(audit, i, stderr, o)
+				return code
 			}
 		}
 	}
@@ -320,13 +322,15 @@ func Run(ctx context.Context, req Request, paths bus.Paths, stdout, stderr io.Wr
 		say(stdout, "%s\n", merged)
 	}
 	if err != nil {
-		return refuse("gh pr merge failed: %v", err)
+		code := refuse("gh pr merge failed: %v", err)
+		voidWaivers(audit, len(audit.lines), stderr, o)
+		return code
 	}
 	if provenance != "" {
 		say(stdout, "merged under standing policy %s\n", provenance)
 	}
 	for _, w := range used {
-		say(stdout, "waived check: %s (%s)\n", plain(w.label), plain(w.evidence))
+		say(stdout, "waived check: %s (%s)%s\n", plain(w.label), plain(w.evidence), w.suffix())
 	}
 	if opened != nil {
 		release(ctx, n, req.Policy, used, *opened, paths, stdout, stderr, o)
@@ -334,7 +338,17 @@ func Run(ctx context.Context, req Request, paths bus.Paths, stdout, stderr io.Wr
 	return 0
 }
 
-type waiver struct{ label, evidence string }
+// waiver is one --waive-check; state is set once it waived an entry: "pending"
+// or "never_started".
+type waiver struct{ label, evidence, state string }
+
+// suffix marks a waived runner-less failure in the report and stdout lines.
+func (w waiver) suffix() string {
+	if w.state == "never_started" {
+		return " — failed without ever getting a runner"
+	}
+	return ""
+}
 
 // waiverMax caps a label or evidence so a check_waiver row stays far under
 // bus.LineMax.
@@ -381,7 +395,7 @@ func parseWaivers(raw []string) ([]waiver, string) {
 		case slices.ContainsFunc(out, func(w waiver) bool { return w.label == label }):
 			return nil, fmt.Sprintf("check '%s' given twice", plain(label))
 		}
-		out = append(out, waiver{label, evidence})
+		out = append(out, waiver{label: label, evidence: evidence})
 	}
 	return out, ""
 }
@@ -407,10 +421,22 @@ func headChecks(ctx context.Context, p pr, waivers []waiver, o Options, refuse f
 		}
 		byLabel[w.label] = w
 	}
-	waived := map[string]bool{}
+	isGreen := func(outcome string) bool { return outcome == "SUCCESS" || outcome == "NEUTRAL" || outcome == "SKIPPED" }
+	unfinished := map[string]int{}
+	for _, c := range p.Rollup {
+		if outcome, _ := c.result(); !isGreen(outcome) {
+			unfinished[c.label()]++
+		}
+	}
+	for _, w := range waivers {
+		if n := unfinished[w.label]; n > 1 {
+			return nil, refuse("check '%s' matches %d unfinished entries on head %s; a waiver names exactly one check", plain(w.label), n, p.HeadRefOid)
+		}
+	}
+	waived := map[string]string{}
 	for _, c := range p.Rollup {
 		outcome, pending := c.result()
-		green := outcome == "SUCCESS" || outcome == "NEUTRAL" || outcome == "SKIPPED"
+		green := isGreen(outcome)
 		w, ok := byLabel[c.label()]
 		if !ok {
 			switch {
@@ -427,6 +453,7 @@ func headChecks(ctx context.Context, p pr, waivers []waiver, o Options, refuse f
 			pass("head check %s: %s (waiver not needed)", label, strings.ToLower(outcome))
 			continue
 		}
+		w.state = "pending"
 		if !pending {
 			never := false
 			if outcome == "FAILURE" && c.Typename != "StatusContext" && c.Context == "" {
@@ -442,13 +469,15 @@ func headChecks(ctx context.Context, p pr, waivers []waiver, o Options, refuse f
 			if !never {
 				return nil, refuse("head check %s finished %s; a finished check is never waivable — fix it or wait for a green re-run", label, strings.ToLower(outcome))
 			}
+			w.state = "never_started"
 		}
-		waived[w.label] = true
-		pass("would waive check: %s (%s)", label, evidence)
+		waived[w.label] = w.state
+		pass("would waive check: %s (%s)%s", label, evidence, w.suffix())
 	}
 	var used []waiver
 	for _, w := range waivers {
-		if waived[w.label] {
+		if state := waived[w.label]; state != "" {
+			w.state = state
 			used = append(used, w)
 		}
 	}
@@ -468,18 +497,30 @@ type waiverRow struct {
 	Head     string `json:"head"`
 	Check    string `json:"check"`
 	Evidence string `json:"evidence"`
+	State    string `json:"state"`
+	Void     bool   `json:"void,omitempty"`
 }
 
-// waiverAudit is the encoded check_waiver rows of the used waivers, in their
-// order, and the log they go to.
+func (r waiverRow) encode() string {
+	var b bytes.Buffer
+	enc := json.NewEncoder(&b)
+	enc.SetEscapeHTML(false)
+	// A struct of strings, ints and bools into a buffer cannot fail to encode.
+	_ = enc.Encode(r)
+	return strings.TrimSuffix(b.String(), "\n")
+}
+
+// waiverAudit is the check_waiver rows of the used waivers, in their order,
+// encoded in lines, and the log they go to.
 type waiverAudit struct {
-	log  string
-	rows []string
+	log   string
+	rows  []waiverRow
+	lines []string
 }
 
 // prepareWaiverRows resolves the crew the waivers are recorded under (--crew,
 // else the caller's crew, else the PR's pr_open crew) and encodes their rows.
-func prepareWaiverRows(ctx context.Context, req Request, p pr, lines []string, used []waiver, paths bus.Paths, stderr io.Writer, o Options, refuse func(string, ...any) int) (waiverAudit, int) {
+func prepareWaiverRows(req Request, p pr, lines []string, used []waiver, paths bus.Paths, o Options, refuse func(string, ...any) int) (waiverAudit, int) {
 	crew := req.Crew
 	if crew == "" && o.CrewID != nil {
 		crew = o.CrewID()
@@ -499,32 +540,33 @@ func prepareWaiverRows(ctx context.Context, req Request, p pr, lines []string, u
 	if err != nil {
 		return waiverAudit{}, refuse("invalid crew id %s", plain(crew))
 	}
-	// req.Crew already passed the sender check at the top of Run.
-	if crew != req.Crew {
-		if reason := sender.Check(ctx, "dispatcher:"+crew, crew, o.Reply.Sender); reason != "" {
-			say(stderr, "crew: merge: refusing sender 'dispatcher:%s' for the waiver row — %s\n", crew, reason)
-			return waiverAudit{}, exitFailure
-		}
-	}
 	n, _ := strconv.Atoi(req.PR)
 	audit := waiverAudit{log: c.Log}
 	for _, w := range used {
-		var b bytes.Buffer
-		enc := json.NewEncoder(&b)
-		enc.SetEscapeHTML(false)
 		row := waiverRow{
 			TS: o.Reply.Clock.RealMS(), CrewID: crew, From: "dispatcher:" + crew, Kind: "check_waiver",
-			GHRepo: ghRepo(p.URL), PR: n, PRURL: p.URL, Head: p.HeadRefOid, Check: w.label, Evidence: w.evidence,
+			GHRepo: ghRepo(p.URL), PR: n, PRURL: p.URL, Head: p.HeadRefOid, Check: w.label, Evidence: w.evidence, State: w.state,
 		}
-		// A struct of strings and ints into a buffer cannot fail to encode.
-		_ = enc.Encode(row)
-		line := strings.TrimSuffix(b.String(), "\n")
+		line := row.encode()
 		if len(line) > bus.LineMax {
 			return waiverAudit{}, refuse("the waiver row of %s is over %d bytes", plain(w.label), bus.LineMax)
 		}
-		audit.rows = append(audit.rows, line)
+		audit.rows = append(audit.rows, row)
+		audit.lines = append(audit.lines, line)
 	}
 	return audit, 0
+}
+
+// voidWaivers appends a void copy of the first n rows of audit, already on the
+// bus, after the merge they vouched for did not happen. The refusal stands
+// either way, so a failed append only warns.
+func voidWaivers(audit waiverAudit, n int, stderr io.Writer, o Options) {
+	for _, row := range audit.rows[:n] {
+		row.TS, row.Void = o.Reply.Clock.RealMS(), true
+		if err := bus.Append(audit.log, row.encode()); err != nil {
+			say(stderr, "crew: merge: could not void the check_waiver row of %s: %v\n", plain(row.Check), err)
+		}
+	}
 }
 
 // ghRepo is the owner/repo of a PR URL's path, on any host; "" when the URL
@@ -663,10 +705,10 @@ func loadPolicy(name string, o Options) (policy.Record, error) {
 	return rec, err
 }
 
-// neverStarted reports whether the Actions job behind a failed base check run
-// never reached a runner, which makes its failure no evidence about the base.
-// A check run that is not an Actions job, and any lookup that is not a clean
-// answer, counts as started: the base is cleared only on a real answer. The
+// neverStarted reports whether the Actions job behind a failed check run never
+// reached a runner, which makes its failure no evidence about the code it ran
+// on. A check run that is not an Actions job, and any lookup that is not a
+// clean answer, counts as started: a check is cleared only on a real answer. The
 // lookup's error is returned so a rate limit can be told from the rest.
 func neverStarted(ctx context.Context, c gh.Client, detailsURL string) (bool, error) {
 	id := actionsJobID(detailsURL)
@@ -728,14 +770,15 @@ func release(ctx context.Context, n int, policyName string, waived []waiver, ope
 	if policyName != "" {
 		body += fmt.Sprintf(" under standing policy '%s'", policyName)
 	}
+	// The instruction leads: reply elides an oversized body from its tail.
+	body += "; post done"
 	if len(waived) > 0 {
 		list := make([]string, len(waived))
 		for i, w := range waived {
 			list[i] = fmt.Sprintf("waived check: %s (%s)", plain(w.label), plain(w.evidence))
 		}
-		body += " (" + strings.Join(list, "; ") + ")"
+		body += " — " + strings.Join(list, "; ")
 	}
-	body += "; post done"
 	var rerr bytes.Buffer
 	if reply.Run(ctx, reply.Request{Crew: opened.CrewID, To: opened.From, Body: body}, paths, &rerr, o.Reply) != 0 {
 		say(stderr, "crew: merge: PR merged, but could not release %s: %s\n", opened.From, strings.TrimSpace(rerr.String()))

@@ -776,8 +776,21 @@ func TestWaiveCheck(t *testing.T) {
 	roll := func(entries ...string) string { return "[" + strings.Join(entries, ",") + "]" }
 	pendingRoll := roll(okCheck, darwinPending)
 	nightRec := policy.Record{Name: "night", Text: "merge when green", By: "owner", Host: "h1", At: "2026-11-19T01:02:03Z"}
+	never := " — failed without ever getting a runner"
 
-	type row struct{ crew, from, check, evidence string }
+	type row struct {
+		crew, from, check, evidence, state string
+		void                               bool
+	}
+	// Four waivers of 1000-byte evidence push the release body past bus.LineMax.
+	bigEvidence := strings.Repeat("x", 1000)
+	var bigRoll, bigWaivers []string
+	var bigRows []row
+	for _, l := range []string{"a", "b", "c", "d"} {
+		bigRoll = append(bigRoll, `{"__typename":"CheckRun","name":"`+l+`","status":"QUEUED","conclusion":""}`)
+		bigWaivers = append(bigWaivers, l+"="+bigEvidence)
+		bigRows = append(bigRows, row{"c1", "dispatcher:c1", l, bigEvidence, "pending", false})
+	}
 	tests := []struct {
 		name       string
 		roll       string
@@ -796,19 +809,20 @@ func TestWaiveCheck(t *testing.T) {
 		noGH       bool
 		noJobCall  bool
 		noPolicy   bool
+		noMergeOut bool
 		release    string
 		rows       []row
 	}{
 		{name: "1 waived pending merges", roll: pendingRoll, log: okRow, req: merge.Request{WaiveChecks: w}, merged: true,
 			stdout:  []string{waivedLine, "released worker:feat/x#s1-1"},
-			release: "approved — PR #7 is merged (" + waivedLine + "); post done",
-			rows:    []row{{"c1", "dispatcher:c1", "darwin", waiveMsg}}},
+			release: "approved — PR #7 is merged; post done — " + waivedLine,
+			rows:    []row{{"c1", "dispatcher:c1", "darwin", waiveMsg, "pending", false}}},
 		{name: "2 dry run", roll: pendingRoll, log: okRow, req: merge.Request{WaiveChecks: w, DryRun: true},
 			stdout: []string{"would waive check: darwin (" + waiveMsg + ")"}},
 		{name: "3 waived started failure", roll: roll(okCheck, darwinFailed), jobs: map[string]string{jobIn("8"): startedJob}, log: okRow, req: merge.Request{WaiveChecks: w},
 			code: 1, stderr: "head check darwin finished failure; a finished check is never waivable"},
 		{name: "4 waived never-started failure", roll: roll(okCheck, darwinFailed), jobs: map[string]string{jobIn("8"): neverJob}, log: okRow, req: merge.Request{WaiveChecks: w},
-			merged: true, stdout: []string{"waived check: darwin"}, rows: []row{{"c1", "dispatcher:c1", "darwin", waiveMsg}}},
+			merged: true, stdout: []string{waivedLine + never}, rows: []row{{"c1", "dispatcher:c1", "darwin", waiveMsg, "never_started", false}}},
 		{name: "5 failure lookup has no answer", roll: roll(okCheck, darwinFailed), log: okRow, req: merge.Request{WaiveChecks: w},
 			code: 1, stderr: "could not tell whether head check darwin ever started"},
 		{name: "6 waived cancelled", roll: roll(okCheck, darwinCancelled), log: okRow, req: merge.Request{WaiveChecks: w},
@@ -844,13 +858,13 @@ func TestWaiveCheck(t *testing.T) {
 		{name: "18b no crew, dry run", roll: pendingRoll, req: merge.Request{WaiveChecks: w, NoLedger: true, DryRun: true},
 			code: 1, stderr: "no crew to attribute the --waive-check waiver to; pass --crew"},
 		{name: "19 caller crew wins over pr_open crew", roll: pendingRoll, log: okRow, req: merge.Request{WaiveChecks: w}, callerCrew: "c9",
-			merged: true, rows: []row{{"c9", "dispatcher:c9", "darwin", waiveMsg}}},
+			merged: true, rows: []row{{"c9", "dispatcher:c9", "darwin", waiveMsg, "pending", false}}},
 		{name: "20 --crew wins over caller crew", roll: pendingRoll, log: okRow, req: merge.Request{WaiveChecks: w, Crew: "c1"}, callerCrew: "c9",
-			merged: true, rows: []row{{"c1", "dispatcher:c1", "darwin", waiveMsg}}},
+			merged: true, rows: []row{{"c1", "dispatcher:c1", "darwin", waiveMsg, "pending", false}}},
 		{name: "21 evidence with equals and spaces", roll: pendingRoll, log: okRow, req: merge.Request{WaiveChecks: []string{"darwin=  host=mac1 cmd=a=b  "}},
-			merged: true, rows: []row{{"c1", "dispatcher:c1", "darwin", "host=mac1 cmd=a=b"}}},
+			merged: true, rows: []row{{"c1", "dispatcher:c1", "darwin", "host=mac1 cmd=a=b", "pending", false}}},
 		{name: "22 invisible code point in evidence", roll: pendingRoll, log: okRow, req: merge.Request{WaiveChecks: []string{"darwin=ok\u202e"}},
-			merged: true, stdout: []string{`\u{202E}`}, rows: []row{{"c1", "dispatcher:c1", "darwin", "ok\u202e"}}},
+			merged: true, stdout: []string{`\u{202E}`}, rows: []row{{"c1", "dispatcher:c1", "darwin", "ok\u202e", "pending", false}}},
 		{name: "23 append failure refuses without merging", roll: pendingRoll, req: merge.Request{WaiveChecks: w, NoLedger: true, Crew: "c1"}, chmod: true,
 			code: 1, stderr: "could not record the waiver"},
 		{name: "24 empty label", roll: pendingRoll, log: okRow, req: merge.Request{WaiveChecks: []string{"=x"}},
@@ -860,7 +874,16 @@ func TestWaiveCheck(t *testing.T) {
 		{name: "26 waived non-Actions failure", roll: roll(okCheck, darwinExternal), log: okRow, req: merge.Request{WaiveChecks: w},
 			code: 1, stderr: "finished failure", noJobCall: true},
 		{name: "27 no-ledger falls back to pr_open crew", roll: pendingRoll, log: okRow, req: merge.Request{WaiveChecks: w, NoLedger: true},
-			merged: true, rows: []row{{"c1", "dispatcher:c1", "darwin", waiveMsg}}},
+			merged: true, rows: []row{{"c1", "dispatcher:c1", "darwin", waiveMsg, "pending", false}}},
+		{name: "28 failed gh pr merge voids the row", roll: pendingRoll, log: okRow, req: merge.Request{WaiveChecks: w}, noMergeOut: true,
+			code: 1, stderr: "gh pr merge failed", merged: true,
+			rows: []row{{"c1", "dispatcher:c1", "darwin", waiveMsg, "pending", false}, {"c1", "dispatcher:c1", "darwin", waiveMsg, "pending", true}}},
+		{name: "29 release keeps its instruction past a long waiver list", roll: roll(bigRoll...), log: okRow, req: merge.Request{WaiveChecks: bigWaivers},
+			merged: true, release: "merged; post done", rows: bigRows},
+		{name: "30 label on two unfinished entries", roll: roll(okCheck, darwinPending, darwinPending), log: okRow, req: merge.Request{WaiveChecks: w},
+			code: 1, stderr: "check 'darwin' matches 2 unfinished entries on head abc123; a waiver names exactly one check"},
+		{name: "31 never-started dry run", roll: roll(okCheck, darwinFailed), jobs: map[string]string{jobIn("8"): neverJob}, log: okRow, req: merge.Request{WaiveChecks: w, DryRun: true},
+			stdout: []string{"would waive check: darwin (" + waiveMsg + ")" + never}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -882,6 +905,9 @@ func TestWaiveCheck(t *testing.T) {
 			g := &ghtest.Fake{Out: map[string]string{viewIn: view("OPEN", "false", "MERGEABLE", tt.roll), runsIn: okRuns, mergeG: "merged"}}
 			for k, v := range tt.jobs {
 				g.Out[k] = v
+			}
+			if tt.noMergeOut {
+				delete(g.Out, mergeG)
 			}
 			gt := &gittest.Fake{Func: func(string, []string) (string, error) { return "", nil }}
 			policyCalled := false
@@ -957,7 +983,12 @@ func TestWaiveCheck(t *testing.T) {
 				m := got[i]
 				exp := map[string]any{
 					"crew_id": want.crew, "from": want.from, "gh_repo": "o/r", "pr": float64(7),
-					"pr_url": prURL, "head": "abc123", "check": want.check, "evidence": want.evidence,
+					"pr_url": prURL, "head": "abc123", "check": want.check, "evidence": want.evidence, "state": want.state,
+				}
+				if want.void {
+					exp["void"] = true
+				} else if _, has := m["void"]; has {
+					t.Errorf("row %d has a void field: %v", i, m)
 				}
 				for k, v := range exp {
 					if m[k] != v {
