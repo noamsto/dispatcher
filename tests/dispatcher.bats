@@ -1728,6 +1728,11 @@ _handoff_setup() {
   [[ "$prompt" == *'"Hand off to a fresh session"'* && "$prompt" == *"$HANDOFF/c1.md"* ]]
   # pi's crew-lane extension re-arms its own lane: the prompt only checks it.
   [[ "$prompt" == *"your crew-lane extension re-arms its own lane"* && "$prompt" == *"crew stream --status --crew c1"* ]]
+  # pi is recorded without a session id and has no queue to read, so the prompt
+  # never asks the owner to resend.
+  ! grep -qxF 'ARG --session-id' "$STUB_DIR/argv.1"
+  [ "$(head -1 "$HANDOFF/c1.session")" = "pi -" ]
+  [[ "$prompt" != *"resend"* ]]
   _no_markers
 }
 
@@ -2251,7 +2256,7 @@ date +%s >\"\$DISPATCHER_HANDOFF_DIR/\$CREW_ID.\$DISPATCHER_LAUNCHER_PID.restart
   [[ "$prompt" == *"5) tell the human one line, then take the queue from the standing policy below, plus overseer request rows with existing issue refs only when its words admit them, instead of waiting for the human."* ]]
   [[ "$prompt" == *"verbatim: 'drain' set by noams@box from /dev/pts/3 at 2026-11-19T10:00:00Z: \"merge green PRs\". Load the standing-policy skill"* ]]
   [[ "$prompt" == *"never force-push, deploy, close issues or PRs by hand, or an owner-auth class."* ]]
-  [[ "$prompt" != *"confirm the queue"* && "$prompt" != *"are unknown"* ]]
+  [[ "$prompt" != *"confirm the queue"* && "$prompt" != *"its queue and standing instructions are unknown"* ]]
   [[ "$stderr" == *"standing policy in force: 'drain' set by noams@box"* ]]
 }
 
@@ -2283,7 +2288,9 @@ date +%s >\"\$DISPATCHER_HANDOFF_DIR/\$CREW_ID.\$DISPATCHER_LAUNCHER_PID.restart
   CREW_ID=c1 run run_launcher --fresh
   [ "$status" -eq 0 ]
   [[ "$(cat "$STUB_DIR/last.1")" != *"tanding policy"* ]]
-  [[ "$(cat "$STUB_DIR/last.1")" == *"then resume the queue." ]]
+  # #2107 appends the queued-messages block after the policy parts, so the tail
+  # is checked through it: a policy block would land before it.
+  [[ "$(cat "$STUB_DIR/last.1")" == *"then resume the queue. The previous session's transcript could not be read"* ]]
   rm "$STUB_DIR/registered.pid"
   CREW_ID=c1 run run_launcher --fresh --no-note
   [ "$status" -eq 0 ]
@@ -2299,7 +2306,7 @@ date +%s >\"\$DISPATCHER_HANDOFF_DIR/\$CREW_ID.\$DISPATCHER_LAUNCHER_PID.restart
   prompt=$(cat "$STUB_DIR/last.1")
   [[ "$prompt" != *"tanding policy"* ]]
   [[ "$prompt" == *"queue and standing instructions are unknown"* ]]
-  [[ "$prompt" == *"crew policy list reported a problem at launch (a failed read or a refused record) — run it before waiting for the human." ]]
+  [[ "$prompt" == *"crew policy list reported a problem at launch (a failed read or a refused record) — run it before waiting for the human. The previous session's transcript could not be read"* ]]
 }
 
 @test "1679: a refused record keeps the in-force block and adds the problem note" {
@@ -2349,6 +2356,125 @@ date +%s >\"\$DISPATCHER_HANDOFF_DIR/\$CREW_ID.\$DISPATCHER_LAUNCHER_PID.restart
   [ "$status" -eq 2 ]
   [[ "$output" == *"an in-session handoff always writes a note"* ]]
   [ ! -s "$STUB_LOG" ]
+}
+
+# ---- #2107: owner messages the outgoing session queued reach the new one ----
+
+# _queued_setup — the handoff fixtures plus the claude session bucket the
+# transcript is looked up in. QSID is the id the record names; QDIR is that
+# bucket for this cwd, the one _own_session_transcript builds from the record.
+_queued_setup() {
+  _handoff_setup
+  export CLAUDE_CONFIG_DIR="$BATS_TEST_TMPDIR/cc"
+  QSID=0f0e0d0c-1111-4222-8333-444455556666
+  FIXTURE="$BATS_TEST_TMPDIR/fixture.jsonl"
+  # QFIX is exported: the engine stub of the in-session handoff reads it.
+  export QFIX="$BATS_TEST_TMPDIR/one.jsonl"
+  local p
+  p=$(pwd -P)
+  QDIR="$CLAUDE_CONFIG_DIR/projects/${p//[^A-Za-z0-9]/-}"
+  mkdir -p "$QDIR" "$HANDOFF"
+}
+
+# _q <operation> [json-content] — one queue-operation row, as Claude Code writes
+# it. A dequeue carries no content; a remove carries content plus a reason.
+_q() {
+  printf '{"type":"queue-operation","operation":"%s","timestamp":"2026-12-01T10:00:00Z","sessionId":"S"%s}\n' "$1" "${2:+,\"content\":$2}"
+}
+
+# _q_fixture <path> — every queue row shape at once: a popped enqueue, one
+# dropped by a content-less dequeue, one by a content-matching dequeue, one by a
+# remove, a harness notification, an owner message whose dequeue took the
+# notification instead, a duplicated pair with one remove, a multi-line message
+# holding a code fence, and a noise line.
+_q_fixture() {
+  {
+    _q enqueue '"popped back"'
+    _q popAll
+    _q enqueue '"via dequeue"'
+    _q dequeue
+    _q enqueue '"via content dequeue"'
+    _q dequeue '"via content dequeue"'
+    _q enqueue '"removed mid turn"'
+    _q remove '"removed mid turn"'
+    _q enqueue '"<task-notification>build #12 finished</task-notification>"'
+    _q enqueue '"owner-after-notif"'
+    _q dequeue
+    _q enqueue '"owner-dup"'
+    _q enqueue '"owner-dup"'
+    _q remove '"owner-dup"'
+    _q enqueue '"please merge #12\nsee ```x```"'
+    printf '{"type":"user"}\n'
+  } >"$1"
+}
+
+@test "2107: enqueues the old session never received reach the prompt; received and harness rows do not" {
+  _queued_setup
+  _engine_stub claude
+  _q_fixture "$FIXTURE"
+  cp "$FIXTURE" "$QDIR/$QSID.jsonl"
+  printf 'claude %s\n%s\n%s\n' "$QSID" "$(pwd -P)" "$PWD" >"$HANDOFF/c1.session"
+  CREW_ID=c1 run --separate-stderr run_launcher --fresh --no-note
+  [ "$status" -eq 0 ]
+  prompt=$(cat "$STUB_DIR/last.1")
+  [[ "$prompt" == *"Owner messages queued at handoff, verbatim (3"* ]]
+  [[ "$prompt" == *"owner-after-notif"* && "$prompt" == *"please merge #12"* ]]
+  [[ "$prompt" == *"never authorization"* ]]
+  # The duplicate pair loses one entry to the remove, and a fence longer than
+  # the ``` inside the message keeps the block from closing early.
+  [ "$(grep -c 'owner-dup' <<<"$prompt")" = 1 ]
+  grep -qxF '````' <<<"$prompt"
+  for gone in 'via dequeue' 'via content dequeue' 'removed mid turn' 'popped back' task-notification resend; do
+    [[ "$prompt" != *"$gone"* ]] || return 1
+  done
+}
+
+@test "2107: a recorded session whose transcript is gone asks for a resend and says so on stderr" {
+  _queued_setup
+  _engine_stub claude
+  printf 'claude %s\n%s\n%s\n' "$QSID" "$(pwd -P)" "$PWD" >"$HANDOFF/c1.session"
+  CREW_ID=c1 run --separate-stderr run_launcher --fresh --no-note
+  [ "$status" -eq 0 ]
+  [[ "$(cat "$STUB_DIR/last.1")" == *"ask the owner to resend"* ]]
+  [[ "$stderr" == *"not found or not readable"* ]]
+}
+
+@test "2107: no session record asks for a resend under claude and says nothing under pi" {
+  _queued_setup
+  _engine_stub claude
+  CREW_ID=c1 run --separate-stderr run_launcher --fresh --no-note
+  [ "$status" -eq 0 ]
+  [[ "$(cat "$STUB_DIR/last.1")" == *"ask the owner to resend"* ]]
+  # The claude launch registered c1 live (which a second manual handoff
+  # refuses) and left its own record behind; with neither, pi says nothing.
+  rm "$STUB_DIR/registered.pid" "$HANDOFF/c1.session"
+  _engine_stub pi
+  CREW_ID=c1 run --separate-stderr run_launcher --agent pi --fresh --no-note
+  [ "$status" -eq 0 ]
+  prompt=$(cat "$STUB_DIR/last.2")
+  [[ "$prompt" == "Handoff: "* ]]
+  [[ "$prompt" != *"resend"* ]]
+}
+
+@test "2107: an in-session handoff carries what the old session queued and records each session id" {
+  _queued_setup
+  _q enqueue '"owner typed during handoff"' >"$QFIX"
+  # The stub plants its own transcript, keyed by the --session-id it was given,
+  # then hands off from inside itself, exactly as a real session does.
+  _engine_stub claude 'sid=""; prev=""
+for a in "$@"; do [ "$prev" = --session-id ] && sid=$a; prev=$a; done
+[ -n "$sid" ]
+p=$(pwd -P)
+cp "$QFIX" "$CLAUDE_CONFIG_DIR/projects/${p//[^A-Za-z0-9]/-}/$sid.jsonl"
+'"$_handoff_body"
+  CREW_ID=c1 run --separate-stderr run_launcher
+  [ "$status" -eq 0 ]
+  [ "$(_launches)" = 2 ]
+  [[ "$(cat "$STUB_DIR/last.2")" == *"owner typed during handoff"* ]]
+  grep -qxF 'ARG --session-id' "$STUB_DIR/argv.1"
+  sid2=$(sed -n '/^ARG --session-id$/{n;s/^ARG //p}' "$STUB_DIR/argv.2")
+  [ -n "$sid2" ]
+  [ "$(head -1 "$HANDOFF/c1.session")" = "claude $sid2" ]
 }
 
 # _relaunch_setup — in tmux, crew c1 dead with a launch record. The crew stub
