@@ -207,13 +207,11 @@ func TestWriterRetriesAFailedUnsetAndDropsAGoneWindow(t *testing.T) {
 		t.Fatalf("retry calls = %q, want %q", f.calls, want)
 	}
 
-	// A window that is gone has nothing to unset, so no write is attempted.
-	f.calls = nil
+	// A window that is gone has nothing to unset: no write, and its cache is dropped.
 	w.Sync(ctx, f, map[string]map[string]string{"@5": {"@crew_phase": "review"}}, map[string]bool{"@5": true})
-	w.Sync(ctx, f, map[string]map[string]string{}, map[string]bool{})
 	f.calls = nil
 	w.Sync(ctx, f, map[string]map[string]string{}, map[string]bool{})
-	if len(f.calls) != 0 {
-		t.Fatalf("a gone window was written: %q", f.calls)
+	if len(f.calls) != 0 || len(w.cache) != 0 {
+		t.Fatalf("a gone window was written %q or left cached %v", f.calls, w.cache)
 	}
 }
