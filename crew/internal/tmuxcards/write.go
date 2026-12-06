@@ -78,7 +78,6 @@ func (w *Writer) syncWindow(ctx context.Context, c tmux.Client, win string, valu
 	}
 }
 
-// writeArgs is the tmux call that sets opt on win, or unsets it when value is "".
 func writeArgs(win, opt, value string) []string {
 	if value == "" {
 		return []string{"set-option", "-wu", "-t", win, opt}

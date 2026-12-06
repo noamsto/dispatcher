@@ -28,10 +28,7 @@ type key struct{ crew, branch string }
 
 type roleKey struct{ crew, branch, role string }
 
-type stageMark struct {
-	name string
-	ts   int64
-}
+type stageMark struct{ name string }
 
 type subRun struct {
 	id, agentID, state, label, agent string
@@ -49,7 +46,6 @@ type StatusRow struct {
 	State, Detail, Source string
 }
 
-// Digest is the bus folded into what a card needs, per worker and per role.
 type Digest struct {
 	stages    map[key][]stageMark
 	ledger    map[key]string
@@ -95,7 +91,7 @@ func (d *Digest) apply(ev map[string]any) {
 			source, _ := body["source"].(string)
 			d.status[k] = StatusRow{State: state, Detail: detail, Source: source}
 		}
-		d.applyWorker(k, ts, kind, state, detail, body["source"] == "watchdog")
+		d.applyWorker(k, kind, state, detail, body["source"] == "watchdog")
 		if kind == "msg" && crew != "" && to == "subagent:"+crew {
 			d.applySubagent(k, ts, body)
 		}
@@ -125,7 +121,7 @@ func (d *Digest) applyRole(k roleKey, kind, state, detail string, ts int64, body
 	}
 }
 
-func (d *Digest) applyWorker(k key, ts int64, kind, state, detail string, watchdog bool) {
+func (d *Digest) applyWorker(k key, kind, state, detail string, watchdog bool) {
 	if watchdog || kind != "status" {
 		return
 	}
@@ -145,7 +141,7 @@ func (d *Digest) applyWorker(k key, ts int64, kind, state, detail string, watchd
 		}
 		marks := d.stages[k]
 		if n := len(marks); n == 0 || marks[n-1].name != stage {
-			d.stages[k] = append(marks, stageMark{name: stage, ts: ts})
+			d.stages[k] = append(marks, stageMark{name: stage})
 		}
 	}
 	d.lastState[k] = state

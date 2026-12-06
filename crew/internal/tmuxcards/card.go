@@ -16,10 +16,8 @@ var Options = []string{
 	"@crew_tier", "@crew_alert",
 }
 
-// SummaryOption is the one option the dispatcher's own window carries.
 const SummaryOption = "@crew_summary"
 
-// Row is the part of one worker's roster row a card reads.
 type Row struct {
 	Crew, Branch, State, Detail, Model, Tier string
 	// Local is false for a worker on another host, which has no window here.
@@ -31,7 +29,6 @@ type Card struct {
 	Phase, PhaseStep, AC, ModelShort, Tier, Alert string
 }
 
-// Values maps each option of a card to its value, "" for unset.
 func (c Card) Values() map[string]string {
 	return map[string]string{
 		"@crew_phase": c.Phase, "@crew_phase_step": c.PhaseStep, "@crew_ac": c.AC,
@@ -39,7 +36,6 @@ func (c Card) Values() map[string]string {
 	}
 }
 
-// CardOf derives the card of one local worker from the digest.
 func (d *Digest) CardOf(r Row) Card {
 	k := key{r.Crew, r.Branch}
 	var c Card
@@ -190,7 +186,6 @@ func TierShort(tier string) string {
 	}
 }
 
-// Hot is one budget window's engine and used percentage.
 type Hot struct {
 	Engine string
 	Pct    float64
@@ -199,10 +194,8 @@ type Hot struct {
 // hotPct is the used share from which a budget window reaches the summary.
 const hotPct = 85
 
-// maxHot is how many hot budget windows the summary names.
 const maxHot = 2
 
-// liveStates are the states a worker counts as an agent in.
 var liveStates = []string{"working", "blocked", "answered", "dispatched"}
 
 // Summary is the dispatcher window's line: the live agents, the blocked ones and

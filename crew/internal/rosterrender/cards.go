@@ -122,7 +122,6 @@ func (o Options) dispatcherWindow(ctx context.Context, cdir string) (string, boo
 	return "", false
 }
 
-// hotWindows is the budget readings that carry a used percentage.
 func (o Options) hotWindows(nowSec float64) []tmuxcards.Hot {
 	var hot []tmuxcards.Hot
 	for _, r := range o.engineReadings(nowSec) {

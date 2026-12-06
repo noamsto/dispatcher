@@ -97,7 +97,6 @@ func TestStampCardsWritesLeadWindowAndDispatcherSummary(t *testing.T) {
 	}
 }
 
-// setOptionCalls is the set-option calls among the recorded tmux calls.
 func setOptionCalls(calls []string) []string {
 	var out []string
 	for _, c := range calls {
