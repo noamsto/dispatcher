@@ -3507,6 +3507,15 @@ _dispatch_remote() {
 
   remote_session="$(_remote_target_session "$crew_id")" || exit 1
 
+  # Advisory only: a stale or unreadable map prints nothing.
+  hm_down="$(jq -r --arg h "$remote_host" --argjson now "$(date +%s)" '
+    select($now - .refreshed_epoch <= 3600)
+    | (.hosts[] | select(.name == $h and .reachable == false)) as $r
+    | ($now - .refreshed_epoch) as $a
+    | "\(if $a < 3600 then "\($a / 60 | floor)m" else "\($a / 3600 | floor)h" end)\t\($r.error // "no error recorded" | gsub("[[:cntrl:]]"; ""))"' \
+    "${XDG_DATA_HOME:-$HOME/.local/share}/crew/host-map.json" 2>/dev/null)" || hm_down=""
+  [ -z "$hm_down" ] || echo "dispatch: --host $remote_host: warning: the host map marked it unreachable ${hm_down%%$'\t'*} ago (${hm_down#*$'\t'}) — trying anyway" >&2
+
   # The engine roster is the remote's; this call is also the preflight that
   # surfaces an unknown host, a missing clone mapping or a dead link.
   engines="$(crew remote-run --host "$remote_host" --env "CREW_ID=$crew_id" ${layout_env[@]+"${layout_env[@]}"} -- dispatch --engines)" || exit $?

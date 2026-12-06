@@ -22,6 +22,7 @@ setup() {
   export CREW_BUS_MONITOR_MIN_DELAY=0 CREW_BUS_MONITOR_MAX_DELAY=0 CREW_BUS_MONITOR_POLL=0.2
   export STATE=dead
   make_stubs
+  fresh_hosts
 }
 
 teardown() {
@@ -65,6 +66,7 @@ crews)
 roster) printf '[{"branch":"feat/a","state":"blocked","detail":"needs an ok"},{"branch":"feat/b","state":"working","detail":""}]\n' ;;
 inbox) [[ -n ${INBOX_NONE:-} ]] || printf '{"body":"one"}\n{"body":"two"}\n' ;;
 hold) printf '%s\n' "${HOLDS:-[]}" ;;
+hosts) touch "$MARK/hosts" ;;
 decisions) printf '[{"peer":true,"origin":"peer:h"},{"peer":false,"origin":"local"}]\n' ;;
 esac
 STUB
@@ -91,6 +93,20 @@ STUB
 
 fresh_scores() {
   jq -n --arg t "${1:-$(date -u +%Y-%m-%dT%H:%M:%SZ)}" '{fetched_at: $t}' >"$XDG_DATA_HOME/crew/model-scores.json"
+}
+
+# fresh_hosts — a host map with two rows: halo up (claude,pi, 2 workers), mbp down 3 h.
+fresh_hosts() {
+  local now
+  now=$(date +%s)
+  jq -n --argjson now "$now" '{
+    schema_version: 1, refreshed_at: "x", refreshed_epoch: $now, home: "halo",
+    hosts: [
+      {name: "halo", reachable: true, error: null, last_seen_epoch: $now,
+       engines: [{name: "claude", in_budget: true}, {name: "pi", in_budget: true}],
+       workers: [{name: "a"}, {name: "b"}]},
+      {name: "mbp", reachable: false, error: "ssh: timeout", last_seen_epoch: ($now - 10800),
+       engines: [], workers: []}]}' >"$XDG_DATA_HOME/crew/host-map.json"
 }
 
 # waitfor <file> — a detached refresh has no pid to wait on.
@@ -321,6 +337,62 @@ monitor_for() {
   [ "$status" -eq 0 ]
   [ $((SECONDS - t0)) -lt 10 ]
   [[ $output != *"Enabled engines"* ]]
+}
+
+@test "session-start: digest prints the Hosts line from a fresh host map" {
+  touch "$XDG_DATA_HOME/crew/engine-budget.json"
+  fresh_scores
+  run bash "$HOOK" session-start
+  [ "$status" -eq 0 ]
+  [[ $output == *"Hosts: halo up claude,pi 2w, mbp down 3h (ssh: timeout)"* ]]
+  [ ! -e "$MARK/hosts" ]
+}
+
+@test "session-start: a stale Hosts cache notes and spawns a refresh" {
+  touch "$XDG_DATA_HOME/crew/engine-budget.json"
+  fresh_scores
+  touch -d '2 hours ago' "$XDG_DATA_HOME/crew/host-map.json"
+  run bash "$HOOK" session-start
+  [ "$status" -eq 0 ]
+  [[ $output == *"Hosts (cache 2h old, refreshing): halo up"* ]]
+  waitfor "$MARK/hosts"
+  grep -qx 'hosts --refresh --quiet' "$STUB_LOG"
+  rm "$MARK/hosts"
+  touch -d '45 minutes ago' "$XDG_DATA_HOME/crew/host-map.json"
+  run bash "$HOOK" session-start
+  [[ $output == *"Hosts (cache 45m old, refreshing):"* ]]
+  waitfor "$MARK/hosts"
+}
+
+@test "session-start: no Hosts cache prints only the no-cache note and spawns a refresh" {
+  touch "$XDG_DATA_HOME/crew/engine-budget.json"
+  fresh_scores
+  rm "$XDG_DATA_HOME/crew/host-map.json"
+  run bash "$HOOK" session-start
+  [ "$status" -eq 0 ]
+  [[ $output == *"Hosts (no cache, refreshing)"* ]]
+  [[ $output != *"Hosts (no cache, refreshing):"* ]]
+  waitfor "$MARK/hosts"
+}
+
+@test "session-start: Hosts line strips control characters from the error" {
+  touch "$XDG_DATA_HOME/crew/engine-budget.json"
+  fresh_scores
+  jq '.hosts[1].error = "bad\u001b[31mred"' "$XDG_DATA_HOME/crew/host-map.json" >"$BATS_TEST_TMPDIR/hm"
+  mv "$BATS_TEST_TMPDIR/hm" "$XDG_DATA_HOME/crew/host-map.json"
+  run bash "$HOOK" session-start
+  [[ $output == *"(bad[31mred)"* ]]
+  [[ $output != *$'\x1b'* ]]
+}
+
+@test "session-start: a down Hosts row with no error says so instead of null" {
+  touch "$XDG_DATA_HOME/crew/engine-budget.json"
+  fresh_scores
+  jq '.hosts[1].error = null' "$XDG_DATA_HOME/crew/host-map.json" >"$BATS_TEST_TMPDIR/hm"
+  mv "$BATS_TEST_TMPDIR/hm" "$XDG_DATA_HOME/crew/host-map.json"
+  run bash "$HOOK" session-start
+  [[ $output == *"(no error recorded)"* ]]
+  [[ $output != *"(null)"* ]]
 }
 
 # --- prompt-submit ---

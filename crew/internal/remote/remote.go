@@ -77,8 +77,11 @@ var CrewSubcommands = []string{"reply", "nudge", "where", "roster", "relay", "re
 
 // HostArgv are the argv prefixes a host-scope request may run. Host scope
 // reaches nothing beyond HostArgv and HostExactArgv, and neither is in
-// CrewSubcommands, so a repo-scope request never reaches them.
-var HostArgv = [][]string{{"crew", "overseer", "status"}, {"crew", "overseer", "deliver"}}
+// CrewSubcommands, so a repo-scope request never reaches them. hostProbeArgv
+// only reads, and takes nothing after it but `--repo <path>` pairs.
+var HostArgv = [][]string{{"crew", "overseer", "status"}, {"crew", "overseer", "deliver"}, hostProbeArgv}
+
+var hostProbeArgv = []string{"crew", "hosts", "--probe"}
 
 // HostExactArgv are argvs a host-scope request may run only verbatim. The
 // query lists and never writes crew state (discovery may prune the repo
@@ -113,7 +116,22 @@ func hasArgvPrefix(prefixes [][]string, argv []string) bool {
 }
 
 func allowedHostArgv(argv []string) bool {
+	if hasArgvPrefix([][]string{hostProbeArgv}, argv) {
+		return probeReposOnly(argv[len(hostProbeArgv):])
+	}
 	return hasArgvPrefix(HostArgv, argv) || slices.ContainsFunc(HostExactArgv, func(p []string) bool { return slices.Equal(p, argv) })
+}
+
+func probeReposOnly(rest []string) bool {
+	if len(rest)%2 != 0 {
+		return false
+	}
+	for i := 0; i < len(rest); i += 2 {
+		if rest[i] != "--repo" || !RepoPathRe.MatchString(rest[i+1]) {
+			return false
+		}
+	}
+	return true
 }
 
 // checkCrewEnv refuses crew-scope env that is not exactly crewEnvKeys, each
@@ -230,9 +248,10 @@ const exitUsage = 2
 
 // Host is one `hosts.<name>` settings entry.
 type Host struct {
-	SSH   string            `json:"ssh"`
-	Repos map[string]string `json:"repos"`
-	Peer  bool              `json:"peer"`
+	SSH    string            `json:"ssh"`
+	Repos  map[string]string `json:"repos"`
+	Peer   bool              `json:"peer"`
+	Chrome *bool             `json:"chrome"`
 }
 
 // Target is where a call lands: the ssh destination and the remote clone.

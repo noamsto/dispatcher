@@ -262,6 +262,16 @@ let
     reap.enable = false;
   };
 
+  hostMapOffCfg = {
+    enable = true;
+    hostMap.enable = false;
+  };
+
+  hostMapSockCfg = {
+    enable = true;
+    hostMap.sshAuthSock = "%t/ssh-agent";
+  };
+
   # #1304: the mcpServers catalog, and dispatcherMcp naming its entries.
   mcpCfg = {
     enable = true;
@@ -342,6 +352,7 @@ let
     };
     refresh.enable = false;
     reap.enable = false;
+    hostMap.enable = false;
     refreshHarness.enable = false;
   };
   svcNullTmpCfg = {
@@ -371,6 +382,8 @@ in {
   float = mkResult floatCfg;
   refreshOff = mkResult refreshOffCfg;
   reapOff = mkResult reapOffCfg;
+  hostMapOff = mkResult hostMapOffCfg;
+  hostMapSock = mkResult hostMapSockCfg;
   harnessOff = mkResult harnessOffCfg;
   # The launchd agent is picked by hostPlatform, so the Darwin eval takes its
   # package set rather than the host's.
@@ -383,6 +396,8 @@ in {
   cleanupOff = mkResult {enable = true; cleanup.auto = false;};
   darwinCleanupOff = (evalOn darwinPkgs {enable = true; cleanup.auto = false;}).launchd.agents;
   darwinReapOff = (evalOn darwinPkgs {enable = true; reap.enable = false;}).launchd.agents;
+  darwinHostMapOff = (evalOn darwinPkgs hostMapOffCfg).launchd.agents;
+  darwinHostMapSock = (evalOn darwinPkgs hostMapSockCfg).launchd.agents;
   darwinHarnessOff = (evalOn darwinPkgs {enable = true; refreshHarness.enable = false;}).launchd.agents;
   darwinRefreshOff = (evalOn darwinPkgs {enable = true; refresh.enable = false;}).launchd.agents;
   codexOnly = mkResult codexOnlyCfg // mkDrvs codexOnlyCfg;
@@ -1308,6 +1323,52 @@ worktree_git_lib_crew_go_row() { # bin
   run jq -e '(.svcOff.systemdUser.services["dispatcher-super"] == null) and (.svcOff.systemdUser.services["dispatcher-super-watch"] == null) and (.svcOff.systemdUser.timers["dispatcher-super-watch"] == null)' "$EVAL"
   [ "$status" -eq 0 ]
   run jq -e '.darwinSvcOff["dispatcher-super"] == null' "$EVAL"
+  [ "$status" -eq 0 ]
+}
+
+@test "the host-map timer refreshes the host map on Linux, and nothing on Darwin" {
+  run jq -e '.full.systemdUser.timers["dispatcher-host-map"].Timer == {"OnCalendar": "*:0/10", "Persistent": true, "RandomizedDelaySec": "1min"}' "$EVAL"
+  [ "$status" -eq 0 ]
+  run jq -e '.full.systemdUser.timers["dispatcher-host-map"].Install.WantedBy == ["timers.target"]' "$EVAL"
+  [ "$status" -eq 0 ]
+  run jq -e '.full.systemdUser.services["dispatcher-host-map"].Service.Type == "oneshot"' "$EVAL"
+  [ "$status" -eq 0 ]
+  run jq -e '.full.systemdUser.services["dispatcher-host-map"].Unit["X-SwitchMethod"] == "keep-old"' "$EVAL"
+  [ "$status" -eq 0 ]
+  run jq -e '.full.systemdUser.services["dispatcher-host-map"].Service.TimeoutStartSec == "5min"' "$EVAL"
+  [ "$status" -eq 0 ]
+  run jq -e '.full.systemdUser.services["dispatcher-host-map"].Service.ExecStart | length == 1 and (.[0] | test("^-/nix/store/[^/]+-crew/bin/crew hosts --refresh --quiet$"))' "$EVAL"
+  [ "$status" -eq 0 ]
+  run jq -e '.full.launchdAgents["dispatcher-host-map"] == null' "$EVAL"
+  [ "$status" -eq 0 ]
+}
+
+@test "the host-map service sets SSH_AUTH_SOCK on Linux only when hostMap.sshAuthSock is set" {
+  run jq -e '.full.systemdUser.services["dispatcher-host-map"].Service.Environment | map(select(startswith("SSH_AUTH_SOCK="))) == []' "$EVAL"
+  [ "$status" -eq 0 ]
+  run jq -e '.hostMapSock.systemdUser.services["dispatcher-host-map"].Service.Environment | index("SSH_AUTH_SOCK=%t/ssh-agent") != null' "$EVAL"
+  [ "$status" -eq 0 ]
+}
+
+@test "the host-map agent is a launchd job on Darwin, every ten minutes, without SSH_AUTH_SOCK" {
+  run jq -e '.darwin.launchdAgents["dispatcher-host-map"] | .enable == true and .config.RunAtLoad == false and .config.StartInterval == 600' "$EVAL"
+  [ "$status" -eq 0 ]
+  run jq -e '.darwin.launchdAgents["dispatcher-host-map"].config | .StandardErrorPath == "/home/test/Library/Logs/dispatcher-host-map.log" and .StandardOutPath == .StandardErrorPath' "$EVAL"
+  [ "$status" -eq 0 ]
+  run jq -e '.darwin.launchdAgents["dispatcher-host-map"].config.ProgramArguments | length == 4 and (.[0] | test("^/nix/store/[^/]+-crew/bin/crew$")) and .[1:] == ["hosts", "--refresh", "--quiet"]' "$EVAL"
+  [ "$status" -eq 0 ]
+  run jq -e '.darwin.launchdAgents["dispatcher-host-map"].config.EnvironmentVariables | has("SSH_AUTH_SOCK") | not' "$EVAL"
+  [ "$status" -eq 0 ]
+  run jq -e '.darwinHostMapSock["dispatcher-host-map"].config.EnvironmentVariables | has("SSH_AUTH_SOCK") | not' "$EVAL"
+  [ "$status" -eq 0 ]
+  run jq -e '.darwin.systemdUser["services"]["dispatcher-host-map"] == null and .darwin.systemdUser["timers"]["dispatcher-host-map"] == null' "$EVAL"
+  [ "$status" -eq 0 ]
+}
+
+@test "hostMap.enable = false schedules neither unit, nor the Darwin agent" {
+  run jq -e '(.hostMapOff.systemdUser.services["dispatcher-host-map"] == null) and (.hostMapOff.systemdUser.timers["dispatcher-host-map"] == null) and (.hostMapOff.systemdUser.services["dispatcher-reap"] != null) and (.hostMapOff.systemdUser.timers["dispatcher-reap"] != null)' "$EVAL"
+  [ "$status" -eq 0 ]
+  run jq -e '(.darwinHostMapOff["dispatcher-host-map"] == null) and (.darwinHostMapOff["dispatcher-reap"] != null)' "$EVAL"
   [ "$status" -eq 0 ]
 }
 

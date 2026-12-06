@@ -57,7 +57,7 @@ detached() {
 mtime() { stat -c %Y "$1" 2>/dev/null || stat -f %m "$1" 2>/dev/null; }
 
 session_start() {
-  local engines budget_file age mt note="" lines roster inbox decisions since
+  local engines budget_file age mt note="" lines roster inbox decisions since hosts_file hosts_note
 
   engines=$(step dispatch --engines | tr '\n' ',' | sed 's/,$//')
   printf 'Dispatcher session %s.\n' "$id"
@@ -76,6 +76,27 @@ session_start() {
   fi
   lines=$(step refresh-budget --report | head -n 6 | cut -c1-200)
   [[ -z $lines ]] || printf 'Budget%s:\n%s\n' "$note" "$lines"
+
+  hosts_file=$data_dir/host-map.json hosts_note=""
+  mt=$(mtime "$hosts_file")
+  if [[ -z $mt ]] || (($(date +%s) - mt > 1800)); then
+    detached crew hosts --refresh --quiet
+    if [[ -z $mt ]]; then
+      hosts_note=" (no cache, refreshing)"
+    elif ((($(date +%s) - mt) < 3600)); then
+      hosts_note=" (cache $((($(date +%s) - mt) / 60))m old, refreshing)"
+    else
+      hosts_note=" (cache $((($(date +%s) - mt) / 3600))h old, refreshing)"
+    fi
+  fi
+  # shellcheck disable=SC2016 # $now and $e are jq variables
+  lines=$(step jq -r --argjson now "$(date +%s)" '
+    def age: if . == null then "?" elif ($now - .) < 3600 then "\(($now - .) / 60 | floor)m" else "\(($now - .) / 3600 | floor)h" end;
+    [.hosts[] | if .reachable then
+        "\(.name) up" + (([(.engines // [])[].name] | join(",")) as $e | if $e == "" then "" else " " + $e end) + " \(.workers | length)w"
+      else "\(.name) down \(.last_seen_epoch | age) (\(.error // "no error recorded"))" end]
+    | join(", ") | gsub("[[:cntrl:]]"; "")' "$hosts_file" | cut -c1-300)
+  [[ -z $hosts_note$lines ]] || printf 'Hosts%s%s\n' "$hosts_note" "${lines:+: $lines}"
 
   if [[ ! -f $data_dir/model-scores.json ]] ||
     ! jq -e '(now - (.fetched_at | fromdateiso8601)) < 14 * 86400' "$data_dir/model-scores.json" >/dev/null 2>&1; then

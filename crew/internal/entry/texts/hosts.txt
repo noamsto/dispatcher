@@ -1,0 +1,30 @@
+usage: crew hosts [--json] [--refresh [--quiet]]
+
+One row per host: this machine first, then every host in dispatch-config's
+`hosts`. Each row says whether the host is reachable, its engines, its load and
+core count, free memory, the workers it runs and whether each repo clone
+exists. The table reads the cache, probing once when there is none.
+
+  --json      The cached map as JSON
+  --refresh   Probe every host now (over ssh, in parallel) and rewrite the cache
+  --quiet     With --refresh, print nothing
+
+The cache is ${XDG_DATA_HOME:-~/.local/share}/crew/host-map.json. A user timer
+refreshes it every 10 minutes (programs.dispatcher.hostMap), and the session
+start line `Hosts` reads it. When a host's reachability or engines change
+since the last refresh, a refresh posts one crew:hosts msg to the super crew.
+
+  crew hosts --probe [--repo <abs-path>]...
+
+--probe is internal: the per-host run `--refresh` starts over ssh. It prints
+one JSON doc and takes only absolute --repo paths, with no other flag.
+
+Limits:
+  - Workers are tmux lead panes only; headless sup workers are not counted.
+  - The far probe runs under sshd's environment: dispatch, refresh-budget and
+    tmux must be on its PATH, and a custom TMUX_TMPDIR hides its workers.
+  - A local refusal before ssh runs (settings changed mid-refresh) reads as
+    reachable, with that error on the row; so does a far crew too old to know
+    --probe.
+
+  crew hosts --json | jq -r '.hosts[] | [.name, .reachable] | @tsv'

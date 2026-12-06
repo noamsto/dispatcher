@@ -352,6 +352,40 @@ func setting(v *float64, def, ceiling int) int {
 
 func ConfigBin() string { return remote.ConfigBin() }
 
+// budgetFresh is the quota cache's trust window, shared by budgetSummary and
+// BudgetEntries so the window lives in one place.
+func budgetFresh(fetched float64, now int64) bool {
+	return fetched >= float64(now-maxBudgetAge) && fetched <= float64(now+maxBudgetSkew)
+}
+
+// BudgetEntries reports whether the quota cache at path is trusted, and which
+// engines it has an entry for. Callers that must tell "unknown" from "in
+// budget" need this because budgetSummary fails open.
+func BudgetEntries(path string, now int64) (bool, map[string]bool) {
+	var cache struct {
+		Fetched any            `json:"fetched_epoch"`
+		Engines map[string]any `json:"engines"`
+	}
+	entries := map[string]bool{}
+	data, err := os.ReadFile(path)
+	if err != nil || json.Unmarshal(data, &cache) != nil {
+		return false, entries
+	}
+	for name, en := range cache.Engines {
+		if _, ok := en.(map[string]any); ok {
+			entries[name] = true
+		}
+	}
+	fetched, haveEpoch := cache.Fetched.(float64)
+	return haveEpoch && budgetFresh(fetched, now), entries
+}
+
+// Measure is the machine's load doc without a fleet scan or budget check.
+func Measure(ctx context.Context, o LoadOptions) LoadDoc {
+	d, _ := measure(ctx, 0, o, nil)
+	return d
+}
+
 // budgetSummary is the quota cache per engine, with the predicates of
 // budget-gate.sh: a window at 95% or more whose reset is null or still ahead,
 // and the engine's own limit_reached. A cache that cannot tell (missing,
@@ -367,7 +401,7 @@ func budgetSummary(path string, now int64) (map[string]Engine, *int) {
 		_ = json.Unmarshal(data, &cache)
 	}
 	fetched, haveEpoch := cache.Fetched.(float64)
-	trusted := haveEpoch && fetched >= float64(now-maxBudgetAge) && fetched <= float64(now+maxBudgetSkew)
+	trusted := haveEpoch && budgetFresh(fetched, now)
 	names := append([]string(nil), budgetEngines...)
 	for e := range cache.Engines {
 		if !slices.Contains(names, e) {
