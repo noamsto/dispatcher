@@ -1720,6 +1720,32 @@ pi_skill_args() {
   return 0
 }
 
+# agy_trust_settings <path>... — session-only {"trustedWorkspaces":[...]} JSON
+# for `agy --settings` (never mutates settings.json). Includes both logical and
+# realpath entries because agy matches the logical cwd on symlinked dirs.
+agy_trust_settings() {
+  [ "$#" -gt 0 ] || return 1
+  local p real
+  local -a paths=()
+  for p in "$@"; do
+    [ -n "$p" ] || continue
+    while [[ $p == */ && $p != / ]]; do p="${p%/}"; done
+    paths+=("$p")
+    if real="$(realpath -e -- "$p" 2>/dev/null)"; then
+      paths+=("$real")
+    fi
+  done
+  [ "${#paths[@]}" -gt 0 ] || return 1
+  jq -nc --args '{trustedWorkspaces: ($ARGS.positional | unique)}' "${paths[@]}"
+}
+
+# agy_trust_args <path>... — shell-quoted ` --settings <json>` for agy launches.
+agy_trust_args() {
+  local json
+  json="$(agy_trust_settings "$@")" || return 1
+  printf ' --settings %q' "$json"
+}
+
 # Escalation helpers — query the bus for prior failed workers. The
 # one-rung-up hops themselves live in defaults.json (_escalation_hop). The
 # rules there encode three limits: a trivial row never escalates above itself

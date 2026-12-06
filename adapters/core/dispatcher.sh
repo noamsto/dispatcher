@@ -1769,8 +1769,10 @@ while :; do
       [ -n "$effort" ] && echo "dispatcher: --effort is ignored for agy (effort lives in the model id)" >&2
       [ -n "$ac" ] && [ "$ac" != auto ] && echo "dispatcher: --autocompact is ignored for agy (no compaction knob)" >&2
       [ -z "$catalog" ] || echo "dispatcher: agy has no verified per-launch MCP config; dispatcherMcp servers for $slug (${catalog_names[*]}) are not loaded" >&2
+      agy_settings="$(agy_trust_settings "$PWD")" || exit 1
       env PATH="$engine_env_path" agy --dangerously-skip-permissions \
         --model "${model:-$(orch_default model)}" \
+        --settings "$agy_settings" \
         -i "$prompt" || rc=$?
     else
       # kimi-k3-high: third-family model, strong agentic tool use. --effort is
