@@ -186,7 +186,7 @@ func (m *monitor) scan(ctx context.Context, first bool) {
 	var fresh []Target
 	for _, t := range sortedTargets(found) {
 		// A number retired as not found may later belong to another worker's PR.
-		if rec, ok := m.st.PRs[t.ID]; ok && (!rec.Terminal || rec.Seen || rec.NotFound < notFoundReads || rec.Worker == t.Worker) {
+		if rec, ok := m.st.PRs[t.ID]; ok && rec != nil && (!rec.Terminal || rec.Seen || rec.NotFound < notFoundReads || rec.Worker == t.Worker) {
 			continue
 		}
 		m.st.PRs[t.ID] = &Record{Worker: t.Worker, Common: t.Common}
@@ -341,7 +341,7 @@ func (m *monitor) readFailed(ctx context.Context, t Target, err error) {
 	}
 	delete(m.targets, t.ID)
 	delete(m.open, t.ID)
-	m.o.Report("target", fmt.Sprintf("pr monitor: %s not found; no longer watched", t.ID))
+	m.o.Report("target", fmt.Sprintf("pr monitor: %s (%s) not found; no longer watched", t.ID, t.Worker))
 	m.update()
 }
 

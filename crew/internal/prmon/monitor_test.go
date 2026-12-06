@@ -754,8 +754,22 @@ func TestMonitorDropsTargetAfterThreeNotFoundReads(t *testing.T) {
 	}
 	wantIDs(t, h.sub.last())
 	reps := h.targetReports()
-	if len(reps) != 1 || reps[0].detail != "pr monitor: o/n#1 not found; no longer watched" {
+	if len(reps) != 1 || reps[0].detail != "pr monitor: o/n#1 ("+workerA+") not found; no longer watched" {
 		t.Fatalf("target reports = %v", reps)
+	}
+}
+
+func TestMonitorNullStateRecordIsAbsent(t *testing.T) {
+	h := newHarness(t)
+	if err := os.WriteFile(h.state, []byte(`{"v":1,"prs":{"o/n#1":null}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	h.append(dispatchLine("feat/a", workerA), prOpenLine(workerA, 1))
+	h.reads.set(1, prView("OPEN", "MERGEABLE", "h1"))
+	h.start()
+	wantIDs(t, h.sub.last(), "o/n#1")
+	if count(h.gh.Calls(), viewArgs(1)) == 0 {
+		t.Fatalf("PR 1 was not read: %v", h.gh.Calls())
 	}
 }
 
@@ -823,6 +837,23 @@ func TestMonitorReadmitsRetiredNumberFromAnotherWorker(t *testing.T) {
 	}
 	if r := h.record("o/n#5"); r == nil || r.Worker != workerB || r.Terminal || r.NotFound != 0 {
 		t.Fatalf("record = %+v, want a fresh record for %s", r, workerB)
+	}
+
+	h.reads.set(5, notFoundErr)
+	for range 3 {
+		h.poll()
+	}
+	wantIDs(t, h.sub.last())
+	want := []string{
+		"pr monitor: o/n#5 (" + workerA + ") not found; no longer watched",
+		"pr monitor: o/n#5 (" + workerB + ") not found; no longer watched",
+	}
+	var got []string
+	for _, r := range h.targetReports() {
+		got = append(got, r.detail)
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("target reports = %q, want %q", got, want)
 	}
 }
 
