@@ -1,0 +1,27 @@
+direction: down
+or: OpenRouter API {
+  models: "/api/v1/models\n(pricing incl. input_cache_read)"
+  key: "/api/v1/key"
+  gen: "/api/v1/generation (unused)" {style.stroke-dash: 3}
+}
+scripts: adapters/core {
+  rm: "refresh-models.sh\nprice {in,out} only"
+  rb: "refresh-budget.sh probe_pi\nspend + key limit"
+}
+files: local data {
+  cat: "model-catalog.json"
+  eb: "engine-budget.json\nengines.pi (no workers)"
+  pi: "pi session .jsonl\nusage.cost.total, responseId"
+}
+dash: dash {
+  data: "data.CollectBudget"
+  ui: "Budget tab: no price table\nLive/Runs: no provider or cost" {style.stroke: red}
+}
+or.models -> scripts.rm
+or.key -> scripts.rb
+scripts.rm -> files.cat
+scripts.rb -> files.eb
+files.eb -> dash.data: "refresh-budget --report --json"
+dash.data -> dash.ui
+files.pi -> dash.ui: "never read" {style.stroke-dash: 3}
+files.cat -> dash.ui: "never read" {style.stroke-dash: 3}

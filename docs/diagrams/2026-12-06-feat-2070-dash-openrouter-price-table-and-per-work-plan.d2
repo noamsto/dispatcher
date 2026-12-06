@@ -1,0 +1,31 @@
+direction: down
+or: OpenRouter API {
+  models: "/api/v1/models"
+  key: "/api/v1/key"
+  gen: "/api/v1/generation?id=gen-…" {style.stroke: green}
+}
+scripts: adapters/core {
+  rm: "refresh-models.sh\nprice {in,out,cacheRead}" {style.stroke: green}
+  rb: "refresh-budget.sh\nprobe_pi + pi_upstream_workers\n(≤8 live pi leads, -K - key)" {style.stroke: green}
+}
+files: local data {
+  cat: "model-catalog.json"
+  eb: "engine-budget.json\nengines.pi.workers.<branch>" {style.stroke: green}
+  pi: "pi session .jsonl"
+}
+dash: dash {
+  data: "data.EnrichPi\nprices + per-worker cost" {style.stroke: green}
+  hook: "ui.Loaders.Pi\n(after each source apply)" {style.stroke: green}
+  ui: "Budget: price table\nLive/Runs: provider · cost" {style.stroke: green}
+}
+or.models -> scripts.rm
+or.key -> scripts.rb
+or.gen -> scripts.rb
+files.pi -> scripts.rb: "newest responseId"
+scripts.rm -> files.cat
+scripts.rb -> files.eb
+files.eb -> dash.data
+files.cat -> dash.data
+files.pi -> dash.data: "sum usage.cost.total"
+dash.data -> dash.hook
+dash.hook -> dash.ui

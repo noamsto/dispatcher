@@ -68,6 +68,19 @@
 #     whose limit_reset is "monthly" (target_source key_limit). No key -> engines.pi is
 #     null (informational, never blocking).
 #
+#     engines.pi.workers maps a branch to {provider, model, pane_model,
+#     response_id, crew, at}: the upstream provider OpenRouter routed a live pi
+#     lead to. Leads are tmux panes whose @crew_role is empty or "lead", whose
+#     @crew_model starts openrouter/ and which still run an engine (at most 8
+#     branches); `crew roster --live` (this host only) gives the lead's
+#     engine_session, the newest responseId in its worker session file is
+#     looked up at GET /api/v1/generation (one request per new responseId;
+#     the key goes through -K - on stdin only, like the key probe). Session
+#     ids and response ids are shape-checked before reaching the URL; provider
+#     and model are stripped of control bytes and capped. A failed lookup keeps
+#     the branch's previous entry; the map keeps the 64 newest by at. A failed
+#     key probe makes engines.pi null or OpenRouter-less, and drops the map.
+#
 # anthropicCredits ({balance_usd, expires, as_of} in the settings) adds
 # engines.pi.anthropic = {balance_usd, spent_usd, spend_source, remaining_usd,
 # used_pct, starts_at, resets_at, expired}: the prepaid Anthropic credit pi's
@@ -951,7 +964,7 @@ report_json() {
               limit_reset: ($v.limit_reset // null),
               limit_reached: ($v.limit_reached // null),
               projection: projection_line($e; $v)
-            }
+            } + (if $e == "pi" and ($v.workers | type) == "object" then {workers: $v.workers} else {} end)
           end
         )
       ) | from_entries)
@@ -977,6 +990,70 @@ _pi_agent_dirs() {
   ambient="${ambient%/}"
   [[ $ambient == /* && $ambient != "$worker" ]] || ambient="$HOME/.pi/agent"
   printf '%s\n%s\n' "$worker" "$ambient"
+}
+
+# pi_upstream_workers <prev-workers-json> — print the merged engines.pi.workers
+# map: for each live pi lead pane on an openrouter/ model, the upstream
+# provider of its newest OpenRouter generation (see the header).
+pi_upstream_workers() {
+  local prev="$1" or_key=""
+  _or_key
+  local -A branches=() rosters=() failed=()
+  local -a rows=()
+  local id branch role model cmd pid sup path
+  while IFS=$'\x1f' read -r id branch role model cmd pid sup path; do
+    [[ -n $id && -n $branch ]] || continue
+    [[ -z $role || $role == lead ]] || continue
+    [[ $model == openrouter/* ]] || continue
+    [[ -z ${branches[$branch]+x} ]] || continue
+    ((${#rows[@]} < 8)) || break
+    _pane_runs_engine "$cmd" "$pid" "$sup" || continue
+    branches[$branch]=1
+    rows+=("$id"$'\x1f'"$branch"$'\x1f'"$model"$'\x1f'"$path")
+  done < <(tmux list-panes -a -F '#{@crew_id}'$'\x1f''#{@crew_branch}'$'\x1f''#{@crew_role}'$'\x1f''#{@crew_model}'$'\x1f''#{pane_current_command}'$'\x1f''#{pane_pid}'$'\x1f''#{@crew_sup}'$'\x1f''#{pane_current_path}' 2>/dev/null || true)
+
+  local new='{}' row sid dir file f rid resp entry now
+  ((${#rows[@]})) && command -v crew >/dev/null 2>&1 || rows=()
+  dir=$(_pi_agent_dirs | head -n1)
+  now=$(date +%s)
+  for row in ${rows[@]+"${rows[@]}"}; do
+    IFS=$'\x1f' read -r id branch model path <<<"$row"
+    [[ -z ${failed[$id]+x} ]] || continue
+    if [[ -z ${rosters[$id]+x} ]]; then
+      if ! rosters[$id]=$(cd "$path" && crew roster --live "$id" 2>/dev/null); then
+        failed[$id]=1
+        warn "pi upstream: crew roster $id failed; skipping its workers"
+        continue
+      fi
+    fi
+    sid=$(jq -r --arg b "$branch" '[.[]? | objects | select(.branch == $b) | .engine_session | strings][0] // ""' <<<"${rosters[$id]}" 2>/dev/null) || sid=""
+    [[ $sid =~ ^[A-Za-z0-9-]{1,64}$ ]] || continue
+    file=""
+    for f in "$dir"/sessions/*/*_"$sid".jsonl; do
+      [[ -f $f ]] || continue
+      [[ -n $file && ! $f -nt $file ]] || file=$f
+    done
+    [[ -n $file ]] || continue
+    rid=$(grep -oE '"responseId"[[:space:]]*:[[:space:]]*"[^"]*"' "$file" 2>/dev/null | tail -n1 | sed -E 's/.*:[[:space:]]*"([^"]*)"$/\1/') || rid=""
+    [[ -n $rid ]] || continue
+    if [[ ! $rid =~ ^gen-[A-Za-z0-9-]{1,80}$ ]]; then
+      warn "pi upstream: malformed responseId for $branch; skipping"
+      continue
+    fi
+    [[ $(jq -r --arg b "$branch" '.[$b].response_id // ""' <<<"$prev") != "$rid" ]] || continue
+    if ! resp=$(curl -sf --max-time 15 -K - "https://openrouter.ai/api/v1/generation?id=$rid" <<<"header = \"Authorization: Bearer $or_key\"") ||
+      ! entry=$(jq -ce --arg pm "$model" --arg rid "$rid" --arg crew "$id" --argjson now "$now" '
+        def clean($n): gsub("[[:cntrl:]]"; "") | .[0:$n];
+        .data | objects
+        | select((.provider_name | type) == "string" and .provider_name != "" and (.model | type) == "string" and .model != "")
+        | {provider: (.provider_name | clean(64)), model: (.model | clean(128)), pane_model: $pm, response_id: $rid, crew: $crew, at: $now}
+      ' <<<"$resp" 2>/dev/null); then
+      warn "pi upstream lookup failed for $branch"
+      continue
+    fi
+    new=$(jq -c --arg b "$branch" --argjson e "$entry" '.[$b] = $e' <<<"$new")
+  done
+  jq -c --argjson n "$new" '. + $n | to_entries | sort_by(-.value.at) | .[:64] | from_entries' <<<"$prev"
 }
 
 # _pi_provider_spend <provider> <since_epoch> — sum pi session cost.total for
@@ -1184,6 +1261,9 @@ main() {
   [[ -n ${DISPATCH_GEMINI_MONTHLY_USD:-} ]] || DISPATCH_GEMINI_MONTHLY_USD="$(jq -r '.gemini.monthlyUsd // "" | tostring' <<<"$settings")"
   [[ -n ${DISPATCH_ANTHROPIC_ADMIN_KEY_FILE:-} ]] || DISPATCH_ANTHROPIC_ADMIN_KEY_FILE="$(jq -r '.anthropic.adminKeyFile // ""' <<<"$settings")"
 
+  # shellcheck source=/dev/null
+  . "${LOCAL_MODELS_LIB:-@localModelsLib@}"
+
   local claude='null' codex='null' cursor='null' pi='null' agy='null' probe
   if probe=$(probe_claude); then
     claude=$probe
@@ -1216,6 +1296,10 @@ main() {
   pi_probe=$(probe_pi) && rc=0 || rc=$?
   if [[ $rc -eq 0 ]]; then
     pi=$pi_probe
+    local prev_workers workers
+    prev_workers=$(jq -c '[.engines.pi.workers | objects | to_entries[] | select((.value | type) == "object" and (.value.at | type) == "number")] | from_entries' "$OUT" 2>/dev/null) || prev_workers='{}'
+    workers=$(pi_upstream_workers "$prev_workers")
+    [[ $workers == '{}' ]] || pi=$(jq -c --argjson w "$workers" '. + {workers: $w}' <<<"$pi")
   elif [[ $rc -eq 2 ]]; then
     warn "pi spend unknown — set OPENROUTER_API_KEY or programs.dispatcher.openrouter.keyFile (DISPATCH_OPENROUTER_KEY_FILE), or log pi in to OpenRouter"
   elif [[ $rc -eq 3 ]]; then
@@ -1268,8 +1352,6 @@ main() {
 
   report
 
-  # shellcheck source=/dev/null
-  . "${LOCAL_MODELS_LIB:-@localModelsLib@}"
   local id max joined
   local -a holders
   while IFS= read -r id; do

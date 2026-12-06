@@ -2,6 +2,9 @@ package ui
 
 import (
 	"context"
+	"encoding/json"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -261,4 +264,59 @@ func TestSettingsCursorSurvivesOtherSourceLanding(t *testing.T) {
 	if got := nm.(Model).views[settingsTab].(settingsView).cursor; got != 2 {
 		t.Fatalf("an unrelated source landing moved the settings cursor: %d, want 2", got)
 	}
+}
+
+func TestLoadersPiEnrichment(t *testing.T) {
+	dir := t.TempDir()
+	sess := filepath.Join(dir, "sessions", "--w--", "2026_sid-1.jsonl")
+	if err := os.MkdirAll(filepath.Dir(sess), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	line := `{"type":"message","message":{"usage":{"cost":{"total":0.25}}}}` + "\n"
+	if err := os.WriteFile(sess, []byte(line), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	paths := data.PiPaths{AgentDir: dir, Catalog: filepath.Join(dir, "none.json")}
+	report := func() *data.BudgetReport {
+		return &data.BudgetReport{Engines: map[string]*data.EngineBudget{
+			"pi": {Workers: map[string]data.PiUpstream{"feat/a": {Provider: "Novita", Crew: "c1", At: 1}}},
+		}}
+	}
+	var warmed []string
+	l := Loaders{
+		Pi:            func(s *data.Snapshot) { data.EnrichPi(s, paths) },
+		PiWarmRoster:  func(r data.RosterSection) { warmed = append(warmed, "roster:"+r.Crews[0].ID) },
+		PiWarmCatalog: func() { warmed = append(warmed, "catalog") },
+		Settings: func(context.Context) data.SettingsSection {
+			return data.SettingsSection{Rows: []data.SettingRow{{
+				Path:  []string{"modelMap", "pi", "standard", "default"},
+				Value: json.RawMessage(`"openrouter/x/y"`),
+			}}}
+		},
+		Budget: func(context.Context) data.BudgetSection { return data.BudgetSection{Report: report()} },
+		Roster: func(context.Context) data.RosterSection {
+			return data.RosterSection{Crews: []data.RosterCrew{{ID: "c1", Workers: []map[string]any{
+				{"branch": "feat/a", "engine": "pi", "engine_session": "sid-1"},
+			}}}}
+		},
+	}
+	var snap data.Snapshot
+	ctx := context.Background()
+	for _, s := range []source{srcSettings, srcBudget, srcRoster} {
+		l.collect(ctx, s)(&snap)
+	}
+	check := func(when string) {
+		t.Helper()
+		rep := snap.Budget.Report
+		w := rep.PiWorkers[data.PiWorkerKey{Crew: "c1", Branch: "feat/a"}]
+		if len(rep.PiPrices) != 1 || w.CostUSD == nil || *w.CostUSD != 0.25 || w.Provider != "Novita" {
+			t.Fatalf("%s: prices %+v workers %+v", when, rep.PiPrices, rep.PiWorkers)
+		}
+	}
+	check("after roster")
+	if got := strings.Join(warmed, ","); got != "catalog,catalog,roster:c1" {
+		t.Fatalf("warm hooks ran %q", got)
+	}
+	l.collect(ctx, srcBudget)(&snap)
+	check("after second budget")
 }

@@ -140,8 +140,9 @@ pi_models() {
   MODELS=$(sed -nE '/^provider[[:space:]]/d; s|^([^[:space:]]+)[[:space:]]+([^[:space:]]+).*|\1/\2|p' <<<"$raw" | ids_to_models)
   SOURCE="pi --list-models"
 
-  # OpenRouter's public endpoint adds `created` and per-token price to the
-  # openrouter/* IDs; unreachable, the IDs stand without them.
+  # OpenRouter's public endpoint adds `created`, per-token price and the
+  # cache-read price (price.cacheRead) to the openrouter/* IDs; unreachable, the
+  # IDs stand without them.
   command -v curl >/dev/null 2>&1 || return 0
   local orouter joined
   orouter=$(curl -fsS --max-time 20 "$OPENROUTER_URL" 2>/dev/null) || {
@@ -160,7 +161,7 @@ pi_models() {
             + (if ($o.created | type) == "number" then {created: $o.created} else {} end)
             + (
                 ([$o.pricing.prompt, $o.pricing.completion] | map(tonumber? // null)) as $p
-                | if $p[0] != null and $p[1] != null and $p[0] >= 0 and $p[1] >= 0 then {price: {in: $p[0], out: $p[1]}} else {} end
+                | if $p[0] != null and $p[1] != null and $p[0] >= 0 and $p[1] >= 0 then {price: ({in: $p[0], out: $p[1]} + (($o.pricing.input_cache_read | tonumber? // null) as $c | if ($c | type) == "number" and $c >= 0 then {cacheRead: $c} else {} end))} else {} end
               )
           else $m end
       )' <<<"$MODELS" 2>/dev/null) || {

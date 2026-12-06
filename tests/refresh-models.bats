@@ -205,3 +205,17 @@ EOF
   [[ "$output" == *"cursor-agent --list-models failed"* ]]
   [ "$(jq -r 'has("cursor")' "$XDG_DATA_HOME/crew/$CATALOG")" = "false" ]
 }
+
+@test "the openrouter cacheRead price is kept only when it is a non-negative number" {
+  write_other_engine_shims
+  cat >"$STUB_DIR/curl" <<'EOF2'
+#!/usr/bin/env bash
+echo '{"data":[{"id":"vendor/cached","pricing":{"prompt":"0.000001","completion":"0.000002","input_cache_read":"0.0000001"}},{"id":"vendor/negative","pricing":{"prompt":"0.000001","completion":"0.000002","input_cache_read":"-1"}},{"id":"vendor/garbage","pricing":{"prompt":"0.000001","completion":"0.000002","input_cache_read":"abc"}}]}'
+EOF2
+  SHIM_PI_EXTRA='openrouter  vendor/cached  1M  64K\nopenrouter  vendor/negative  1M  64K\nopenrouter  vendor/garbage  1M  64K' run bash "$SCRIPT"
+  [ "$status" -eq 0 ]
+  cat="$XDG_DATA_HOME/crew/$CATALOG"
+  [ "$(jq -r '.pi.models[] | select(.id == "openrouter/vendor/cached") | .price.cacheRead == 1e-7' "$cat")" = "true" ]
+  [ "$(jq -r '.pi.models[] | select(.id == "openrouter/vendor/negative") | (.price | has("cacheRead") | not) and .price.in == 0.000001' "$cat")" = "true" ]
+  [ "$(jq -r '.pi.models[] | select(.id == "openrouter/vendor/garbage") | (.price | has("cacheRead") | not) and .price.out == 0.000002' "$cat")" = "true" ]
+}

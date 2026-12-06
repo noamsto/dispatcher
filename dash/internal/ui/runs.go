@@ -381,7 +381,13 @@ func rowLine(r data.RetroRow) string {
 		return "crew " + cleanText(crew) + "  " + cleanText(summary) + "  " + tagCounts(r.Notes, "session_summary")
 	}
 	tem := cleanText(r.Tier + "/" + r.Engine + "/" + r.Model)
-	return cleanText(r.Branch) + "  " + tem + "  " + cleanText(r.Outcome) + "  " + tagCounts(r.Notes, "")
+	line := cleanText(r.Branch) + "  " + tem + "  " + cleanText(r.Outcome) + "  " + tagCounts(r.Notes, "")
+	if r.Pi != nil {
+		if spend := piSpendText(*r.Pi); spend != "" {
+			line += "  " + fg(colDim).Render(spend)
+		}
+	}
+	return line
 }
 
 // tagCounts ports once.go's tagstrDash: "tag x2" for a repeated tag, in

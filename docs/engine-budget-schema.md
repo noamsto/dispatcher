@@ -113,10 +113,13 @@ OpenRouter fields appear only when the key probe succeeded. Otherwise `pi` is an
 | `windows`                 | `windows`                     | `month` only, and only when a target exists.  |
 | `anthropic`               | `object`                      | Optional credit grant estimate, below.        |
 | `gemini`                  | `object`                      | Optional Gemini month estimate, below.        |
+| `workers`                 | `object`                      | Optional upstream provider per branch, below. |
 
 `pi.anthropic`: `balance_usd`, `spent_usd`, `remaining_usd` (numbers), `spend_source` (`cost_report` or `sessions`), `used_pct`, `starts_at`, `resets_at`, `expired` (boolean).
 
 `pi.gemini`: `target_usd`, `spent_usd`, `remaining_usd`, `used_pct` (numbers), `starts_at`, `resets_at` (integers).
+
+`pi.workers`: keyed by branch; each entry has `provider`, `model` (the OpenRouter generation's upstream provider and model slug), `pane_model` (the dispatched `openrouter/` model id), `response_id`, `crew` (the pane's `@crew_id`, for scoping the provider to its crew) (strings) and `at` (integer, lookup time). Present only when the key probe succeeded and at least one lookup has landed; at most 64 entries.
 
 ### `agy`
 

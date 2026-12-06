@@ -34,6 +34,8 @@ type Config struct {
 	Pane string
 	// Dirs caches crew where --dir lookups; nil disables caching.
 	Dirs *CrewDirs
+	// Pi locates pi session files and the model catalog; empty uses defaults.
+	Pi PiPaths
 }
 
 // Collect runs every read-only source through r concurrently and folds the
@@ -64,6 +66,7 @@ func Collect(ctx context.Context, r Runner, cfg Config) Snapshot {
 		RatingsGroups: ratings.RatingsGroups,
 		RatingsError:  ratings.RatingsError,
 	}
+	EnrichPi(&snap, cfg.Pi)
 	return snap
 }
 

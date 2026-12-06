@@ -835,8 +835,18 @@ func prCell(url string) string {
 func (v liveView) workerLines(w int) (header string, lines []string, cursorLine int) {
 	now := v.now()
 	cells := make([][numCols]string, len(v.rows))
+	base := make([]string, len(v.rows))   // tier cell before its pi spend suffix
+	suffix := make([]string, len(v.rows)) // pi spend suffix; "" = none
 	for i, r := range v.rows {
 		cells[i] = liveCells(r, now)
+		if v.budget.Report == nil {
+			continue
+		}
+		spend, ok := v.budget.Report.PiWorkers[data.PiWorkerKey{Crew: r.Crew, Branch: r.Branch}]
+		if txt := piSpendText(spend); ok && txt != "" {
+			base[i], suffix[i] = cells[i][colTier], txt
+			cells[i][colTier] += " · " + txt
+		}
 	}
 	cols, widths := layoutColumns(liveColumns(w, len(v.roster.Crews) > 1), cells, w)
 
@@ -863,7 +873,16 @@ func (v liveView) workerLines(w int) (header string, lines []string, cursorLine 
 			cursorLine = i
 		}
 		lines = append(lines, compose(prefix, func(c col) string {
-			cell := truncateLine(cells[i][c.id], widthOf(cols, widths, c.id))
+			wd := widthOf(cols, widths, c.id)
+			if c.id == colTier && suffix[i] != "" {
+				// The suffix gives way before the base is clipped.
+				bw := ansi.StringWidth(base[i])
+				if wd < bw+ansi.StringWidth(" · ")+1 {
+					return truncateLine(base[i], wd)
+				}
+				return base[i] + fg(colDim).Render(truncateLine(" · "+suffix[i], wd-bw))
+			}
+			cell := truncateLine(cells[i][c.id], wd)
 			if c.id == colName {
 				return tmuxColorStyle(r).Render(cell)
 			}
@@ -871,6 +890,23 @@ func (v liveView) workerLines(w int) (header string, lines []string, cursorLine 
 		}))
 	}
 	return header, lines, cursorLine
+}
+
+// piSpendText is a pi worker's "<provider> · $<cost>" cell suffix, either part
+// alone when the other is missing.
+func piSpendText(s data.PiWorkerSpend) string {
+	var parts []string
+	if p := cleanText(s.Provider); p != "" {
+		parts = append(parts, p)
+	}
+	if s.CostUSD != nil {
+		if *s.CostUSD < 1 {
+			parts = append(parts, fmt.Sprintf("$%.3f", *s.CostUSD))
+		} else {
+			parts = append(parts, fmt.Sprintf("$%.2f", *s.CostUSD))
+		}
+	}
+	return strings.Join(parts, " · ")
 }
 
 func widthOf(cols []col, widths []int, id colID) int {

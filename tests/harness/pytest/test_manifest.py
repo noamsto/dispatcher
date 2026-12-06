@@ -83,11 +83,11 @@ echo '{"data":[{"id":"deepseek/deepseek-v4.1-flash","created":1789000000,"pricin
 """
 
 
-def refresh_catalog(h, env, before=None):
+def refresh_catalog(h, env, before=None, curl=CURL_STUB):
     h.stub("claude", 'echo "Usage: claude [options]"\n')
     h.stub("codex", "exit 0\n")
     h.stub("pi", PI_STUB)
-    h.stub("curl", CURL_STUB)
+    h.stub("curl", curl)
     codex = Path(h.env["HOME"]) / ".codex"
     codex.mkdir()
     (codex / "models_cache.json").write_text('{"models":[{"slug":"gpt-5.6-sol"},{"slug":"gpt-5.5"}]}\n')
@@ -170,6 +170,17 @@ def refresh_models(h, case_id):
         expect("rm-cache-compat-1", result.returncode == 0)
         expect("rm-cache-compat-2", data["models"] == [{"slug": slug} for slug in slugs] and set(data) == {"fetched_at", "fetched_epoch", "models"})
         assert "openrouter.ai/api/v1/models" in (h.stubs / "calls.log").read_text(), "openrouter fetch did not reach the curl stub"
+        return
+
+    if "cacheread-price" in case_id:
+        extra = r"openrouter  vendor/cached  1M  64K\nopenrouter  vendor/negative  1M  64K\nopenrouter  vendor/garbage  1M  64K"
+        curl = """echo '{"data":[{"id":"vendor/cached","pricing":{"prompt":"0.000001","completion":"0.000002","input_cache_read":"0.0000001"}},{"id":"vendor/negative","pricing":{"prompt":"0.000001","completion":"0.000002","input_cache_read":"-1"}},{"id":"vendor/garbage","pricing":{"prompt":"0.000001","completion":"0.000002","input_cache_read":"abc"}}]}'\n"""
+        result, _, cat = refresh_catalog(h, {"SHIM_PI_EXTRA": extra}, curl=curl)
+        pi = {m["id"]: m.get("price", {}) for m in cat["pi"]["models"]}
+        expect("rm-cacheread-status", result.returncode == 0)
+        expect("rm-cacheread-cached", pi["openrouter/vendor/cached"]["cacheRead"] == 1e-7)
+        expect("rm-cacheread-negative", "cacheRead" not in pi["openrouter/vendor/negative"] and pi["openrouter/vendor/negative"]["in"] == 0.000001)
+        expect("rm-cacheread-garbage", "cacheRead" not in pi["openrouter/vendor/garbage"] and pi["openrouter/vendor/garbage"]["out"] == 0.000002)
         return
 
     if "cursor-failing-while-another-engine" in case_id:

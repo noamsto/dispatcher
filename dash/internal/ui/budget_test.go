@@ -593,3 +593,20 @@ func TestBudgetScrollRevealsTrailingCreditAtBottom(t *testing.T) {
 		t.Fatalf("cursor › not visible after G at h=10:\n%s", out)
 	}
 }
+
+func TestPiPriceLinesKeepsDefaultMarkerWhenTruncated(t *testing.T) {
+	prices := []data.PiPrice{{ID: "openrouter/deepseek/a-very-long-model-name-v4.1-flash", DefaultFor: []string{"standard"}}}
+	lines := piPriceLines(prices, 60)
+	var found bool
+	for _, l := range lines {
+		if ansi.StringWidth(l) > 60 {
+			t.Fatalf("line wider than 60: %q", l)
+		}
+		if strings.Contains(l, "… *") {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("default row lost its marker: %q", lines)
+	}
+}
