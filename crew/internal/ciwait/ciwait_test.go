@@ -396,6 +396,14 @@ func TestConflictWithPendingChecksExits4(t *testing.T) {
 	}
 }
 
+func TestConflictOnSupersededHeadIsPending(t *testing.T) {
+	q := req()
+	q.Head = "new"
+	if code, out := run(newRig(script(withMergeable(oldHead, "CONFLICTING"), newDone)), q); code != 0 {
+		t.Fatalf("code = %d: %s", code, out)
+	}
+}
+
 func TestMergeableStatesKeepGoingToGreen(t *testing.T) {
 	for _, m := range []string{"MERGEABLE", "UNKNOWN"} {
 		if code, out := run(newRig(script(withMergeable(green, m))), req()); code != 0 {

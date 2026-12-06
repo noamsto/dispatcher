@@ -180,11 +180,11 @@ func judge(out, want string, ignore []string) (verdict, string, error) {
 	if r.State != "OPEN" {
 		return failed, "is " + strings.ToLower(r.State), nil
 	}
-	if r.Mergeable == "CONFLICTING" {
-		return conflicting, "conflicts with its base", nil
-	}
 	if want != "" && r.HeadRefOid != want {
 		return waiting, "", nil
+	}
+	if r.Mergeable == "CONFLICTING" {
+		return conflicting, "conflicts with its base", nil
 	}
 	v := passed
 	considered := 0

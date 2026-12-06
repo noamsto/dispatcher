@@ -228,7 +228,7 @@ Wait for CI, then read PR comments once; repeat after each push until everything
 crew ci wait <PR-NUMBER> --head "$(git rev-parse HEAD)" --ignore "Apps Sanity Gate"
 ```
 
-It blocks until checks finish (exit 0 green; 1 a check failed, the PR is closed/merged, or the call errored (read the stderr line); 3 timed out or the PR has no checks). On exit 3 run `crew ci wait` once more; a second exit 3, or a PR with no checks, goes in the report as blocked.
+It blocks until checks finish (exit 0 green; 1 a check failed, the PR is closed/merged, or the call errored (read the stderr line); 3 timed out or the PR has no checks; 4 the PR conflicts with its base, so merge the base, push, and wait again). On exit 3 run `crew ci wait` once more; a second exit 3, or a PR with no checks, goes in the report as blocked.
 
 - **Ignore "Apps Sanity Gate"** — it's flaky, don't act on it (`--ignore` already skips it)
 - For any other failing check: read the detail once (`forged pr view <PR-NUMBER> --json checkRuns,statusCheckRollup`, `gh run view <run-id> --log-failed`), diagnose, fix, and run affected checks. Behavioral fixes also pass the evidence and targeted review gates before push.
