@@ -594,7 +594,7 @@ printf '%s\n' "$base" "$user" "$locked" "$env_layer" | jq -n --argjson show_orig
                       | $p + [$i] as $pp
                       | if ($x | type) == "string" or (($x | type) == "object" and ($x | keys) == ["glob", "requires"] and ($x.glob | type) == "string" and ($x.requires | IN("pi_month_target", "anthropic_credits", "gemini_budget")))
                         then ($x | pat) as $g
-                          | if ($g | test("\\A[A-Za-z0-9._/*?-]+\\z") | not) then [$pp, "a glob of letters, digits, \".\", \"_\", \"/\", \"-\", \"*\" and \"?\""]
+                          | if ($g | test("\\A[A-Za-z0-9._/*?@-]+\\z") | not) then [$pp, "a glob of letters, digits, \".\", \"_\", \"/\", \"-\", \"*\", \"?\" and \"@\""]
                             elif $e == "pi" and ($g | test("\\A[a-z0-9][a-z0-9._-]*/") | not) then [$pp, "a pi pattern with a literal provider (e.g. openrouter/...)"]
                             else empty
                             end

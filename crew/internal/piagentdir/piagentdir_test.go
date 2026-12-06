@@ -23,11 +23,22 @@ const sampleSettings = `{"localModels":{
   "qwen/alpha":{"baseUrl":"http://h:1/v1","contextWindow":2000},
   "other/m":{"baseUrl":"http://o/v1","contextWindow":3,"reasoning":false}}}`
 
+// openRouterModels is the always-present built-in openrouter block: catalog
+// metadata only, so pi inherits baseUrl/api/apiKey and the stored credential
+// from the built-in provider (#2056).
+const openRouterModels = `"openrouter":{"models":[
+    {"id":"@preset/ds-flash","name":"DeepSeek V4.1 Flash (preset)","reasoning":true,
+     "input":["text","image"],"cost":{"input":0.051,"output":0.48,"cacheRead":0.018,"cacheWrite":0},
+     "contextWindow":1048576,"maxTokens":943718},
+    {"id":"@preset/ds-flash-1017","name":"DeepSeek V4.1 Flash 1017 (preset)","reasoning":true,
+     "input":["text","image"],"cost":{"input":0.02,"output":0.2,"cacheRead":0.001,"cacheWrite":0},
+     "contextWindow":1048576,"maxTokens":384000}]}`
+
 const sampleModels = `{"providers":{
   "other":{"baseUrl":"http://o/v1","api":"openai-completions","apiKey":"other","models":[{"id":"m","contextWindow":3,"reasoning":false}]},
   "qwen":{"baseUrl":"http://h:1/v1","api":"openai-completions","apiKey":"qwen","models":[
     {"id":"alpha","contextWindow":2000},
-    {"id":"big","contextWindow":1000,"reasoning":true,"maxTokens":50,"compat":{"thinkingFormat":"qwen"}}]}}}`
+    {"id":"big","contextWindow":1000,"reasoning":true,"maxTokens":50,"compat":{"thinkingFormat":"qwen"}}]},` + openRouterModels + `}}`
 
 type fixture struct {
 	home, dir, ambient, bin string
@@ -653,6 +664,91 @@ func TestSettingsClash(t *testing.T) {
 	})
 }
 
+// #2056: the generated models.json always carries the two built-in openrouter
+// presets so `--model openrouter/@preset/ds-flash-1017` resolves. The block is
+// catalog metadata only, and it must not disturb the localModels clash check.
+func TestOpenRouterPresets(t *testing.T) {
+	f := newFixture(t)
+	f.ok(t)
+	doc := testjson.MustParse(t, read(t, f.dir+"/models.json")).(map[string]any)
+	provs := doc["providers"].(map[string]any)
+	or, ok := provs["openrouter"].(map[string]any)
+	if !ok {
+		t.Fatalf("no openrouter provider in %s", read(t, f.dir+"/models.json"))
+	}
+	// pi inherits the built-in provider's baseUrl/api/apiKey and credential.
+	for _, k := range []string{"apiKey", "baseUrl", "api"} {
+		if _, present := or[k]; present {
+			t.Errorf("openrouter provider carries %q; pi must inherit it", k)
+		}
+	}
+	models, _ := or["models"].([]any)
+	byID := map[string]map[string]any{}
+	for _, m := range models {
+		if mm, ok := m.(map[string]any); ok {
+			byID[mm["id"].(string)] = mm
+		}
+	}
+	for id, want := range map[string]map[string]any{
+		"@preset/ds-flash":      {"input": 0.051, "output": 0.48, "cacheRead": 0.018, "cacheWrite": 0},
+		"@preset/ds-flash-1017": {"input": 0.02, "output": 0.2, "cacheRead": 0.001, "cacheWrite": 0},
+	} {
+		m, ok := byID[id]
+		if !ok {
+			t.Errorf("openrouter preset %q missing", id)
+			continue
+		}
+		cost, _ := m["cost"].(map[string]any)
+		for k, w := range want {
+			if got := fmt.Sprintf("%v", cost[k]); got != fmt.Sprintf("%v", w) {
+				t.Errorf("%s cost.%s = %s, want %v", id, k, got, w)
+			}
+		}
+	}
+
+	// A localModels provider name colliding case-insensitively with a stored
+	// credential still refuses, proving the built-in openrouter block does not
+	// change that path (clash.jq reads .localModels only).
+	const clash = " has a stored pi credential in auth.json — rename the provider so the credential is never sent to a local endpoint\n"
+	write(t, f.ambient+"/auth.json", `{"openRouter":{"type":"api_key","key":"sk-test-fixture"}}`, 0o600)
+	f.setConfig(t, `{"localModels":{"OPENROUTER/m":{"baseUrl":"http://h","contextWindow":1}}}`)
+	code, out, errOut := f.run(t, "")
+	if code != 1 || out != "" || errOut != "crew: localModels provider 'OPENROUTER'"+clash {
+		t.Fatalf("%d %q %q", code, out, errOut)
+	}
+}
+
+// #2056: pi's models.json schema silently drops a model whose cost object is
+// missing any of its four fields, so every generated model that carries a cost
+// has to carry all four. This guards the built-in presets and any localModels
+// entry the jq ever learns to emit a cost for.
+func TestCostObjectsCarryAllFourFields(t *testing.T) {
+	f := newFixture(t)
+	f.ok(t)
+	doc := testjson.MustParse(t, read(t, f.dir+"/models.json")).(map[string]any)
+	provs := doc["providers"].(map[string]any)
+	withCost := 0
+	for prov, p := range provs {
+		models, _ := p.(map[string]any)["models"].([]any)
+		for _, m := range models {
+			mm, _ := m.(map[string]any)
+			cost, ok := mm["cost"].(map[string]any)
+			if !ok {
+				continue
+			}
+			withCost++
+			for _, k := range []string{"input", "output", "cacheRead", "cacheWrite"} {
+				if _, present := cost[k]; !present {
+					t.Errorf("%s/%v cost.%s missing", prov, mm["id"], k)
+				}
+			}
+		}
+	}
+	if withCost == 0 {
+		t.Fatal("no generated model carries a cost, so the guard checked nothing")
+	}
+}
+
 func TestDispatchConfigFailures(t *testing.T) {
 	const refusal = "crew: could not resolve the dispatcher settings for the pi worker models.json — refusing to seed pi worker dir\n"
 	f := newFixture(t)
@@ -703,7 +799,7 @@ func TestInputFieldPassthrough(t *testing.T) {
 	sameJSON(t, read(t, f.dir+"/models.json"), `{"providers":{"p":{
   "baseUrl":"http://h:1/v1","api":"openai-completions","apiKey":"p","models":[
     {"id":"plain","contextWindow":2000},
-    {"id":"vision","contextWindow":1000,"input":["text","image"]}]}}}`)
+    {"id":"vision","contextWindow":1000,"input":["text","image"]}]},`+openRouterModels+`}}`)
 }
 
 func TestModelsJSONFromLocalModels(t *testing.T) {
@@ -715,12 +811,12 @@ func TestModelsJSONFromLocalModels(t *testing.T) {
 	sameJSON(t, read(t, f.dir+"/models.json"), `{"providers":{"lemonade":{
       "baseUrl":"http://halo.test:13305/v1","api":"openai-completions","apiKey":"lemonade","models":[
         {"id":"Alpha","contextWindow":4096},
-        {"id":"Qwen3.8-Flash-Next-MTP","contextWindow":131072}]}}}`)
+        {"id":"Qwen3.8-Flash-Next-MTP","contextWindow":131072}]},`+openRouterModels+`}}`)
 	// localModels is dispatcher-owned: dropping the entry has to stop the model
 	// being reachable, or a retired endpoint keeps a worker pointed at it.
 	f.setConfig(t, `{}`)
 	f.ok(t)
-	sameJSON(t, read(t, f.dir+"/models.json"), `{"providers":{}}`)
+	sameJSON(t, read(t, f.dir+"/models.json"), `{"providers":{`+openRouterModels+`}}`)
 }
 
 func TestMaxTokensOnlyWhenSet(t *testing.T) {
@@ -732,9 +828,10 @@ func TestMaxTokensOnlyWhenSet(t *testing.T) {
 	sameJSON(t, read(t, f.dir+"/models.json"), `{"providers":{"lemonade":{
       "baseUrl":"http://halo.test:13305/v1","api":"openai-completions","apiKey":"lemonade","models":[
         {"id":"Big","contextWindow":131072,"maxTokens":65536},
-        {"id":"Default","contextWindow":4096}]}}}`)
-	// An entry without the field comes out without the key, not as JSON null.
-	if n := strings.Count(read(t, f.dir+"/models.json"), "maxTokens"); n != 1 {
+        {"id":"Default","contextWindow":4096}]},`+openRouterModels+`}}`)
+	// An entry without the field comes out without the key, not as JSON null:
+	// only Big and the two always-present openrouter presets carry maxTokens.
+	if n := strings.Count(read(t, f.dir+"/models.json"), "maxTokens"); n != 3 {
 		t.Errorf("maxTokens appears %d times in %s", n, read(t, f.dir+"/models.json"))
 	}
 }
@@ -757,7 +854,7 @@ func TestReasoningFieldsPassthrough(t *testing.T) {
          "compat":{"thinkingFormat":"qwen-chat-template"},
          "thinkingLevelMap":{"minimal":null},
          "samplingParams":{"temperature":0.6},
-         "samplingParamsByThinkingLevel":{"off":{"temperature":0.7}}}]}}}`)
+         "samplingParamsByThinkingLevel":{"off":{"temperature":0.7}}}]},`+openRouterModels+`}}`)
 }
 
 // The api_key-only filter used to drop everything else, leaving an oauth-only
@@ -798,6 +895,32 @@ func TestAuthRefreshWritesThrough(t *testing.T) {
 	}
 	if got := read(t, f.ambient+"/auth.json"); got != refreshed {
 		t.Errorf("ambient auth.json is %q, want the refresh", got)
+	}
+}
+
+// #2056: re-seeding has to keep auth.json the absolute link the seed makes —
+// including repairing a stale worker-local regular file (the incident) back
+// into the link, so a worker can never diverge from the owner's credential.
+func TestAuthLinkKeptAcrossReseeds(t *testing.T) {
+	f := newFixture(t)
+	f.ok(t)
+	f.authKept(t)
+	// A second seed sees the link already in place and leaves it alone.
+	f.ok(t)
+	f.authKept(t)
+
+	// The incident: a worker-local regular auth.json replaced the link.
+	if err := os.Remove(f.dir + "/auth.json"); err != nil {
+		t.Fatal(err)
+	}
+	write(t, f.dir+"/auth.json", `{"anthropic":{"type":"oauth","access":"stale"}}`, 0o600)
+	if fi, err := os.Lstat(f.dir + "/auth.json"); err != nil || !fi.Mode().IsRegular() {
+		t.Fatalf("stale auth.json is not a regular file: %v %v", fi, err)
+	}
+	f.ok(t)
+	f.authKept(t)
+	if got := read(t, f.dir+"/auth.json"); got != `{"anthropic":{"type":"oauth"}}` {
+		t.Errorf("stale worker-local auth.json survived: %q", got)
 	}
 }
 

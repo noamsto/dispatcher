@@ -436,6 +436,28 @@ field() { jq -c "$1" <<<"$output"; }
   [ "$(field .class_of)" = '"standard"' ]
 }
 
+@test "model-resolve: pi's preset and dated DeepSeek flash ids match the standard class, an unadmitted preset and a :batch variant do not" {
+  settings="$("$DISPATCH_CONFIG_BIN")"
+  printf '%s\n' "$settings" >"$SETTINGS"
+  # Catalog every id classified below, so a null is attributable to no class
+  # match rather than to an id the catalog never listed.
+  catalog pi openrouter/@preset/ds-flash-1017 openrouter/@preset/ds-flash \
+    openrouter/deepseek/deepseek-v4.1-flash-1017 openrouter/@preset/other-flash \
+    openrouter/deepseek/deepseek-v4.1-flash-1017:batch
+  local id
+  for id in openrouter/@preset/ds-flash-1017 openrouter/@preset/ds-flash \
+    openrouter/deepseek/deepseek-v4.1-flash-1017; do
+    run --separate-stderr "$RESOLVE" pi standard "$CATALOG" "$NONE" "$id" <"$SETTINGS"
+    [ "$status" -eq 0 ]
+    [ "$(field .class_of)" = '"standard"' ]
+  done
+  for id in openrouter/@preset/other-flash openrouter/deepseek/deepseek-v4.1-flash-1017:batch; do
+    run --separate-stderr "$RESOLVE" pi standard "$CATALOG" "$NONE" "$id" <"$SETTINGS"
+    [ "$status" -eq 0 ]
+    [ "$(field .class_of)" = null ]
+  done
+}
+
 @test "model-resolve: class_of is null for an id the catalog does not list, lists shape-invalid, or a garbled catalog" {
   catalog claude claude-opus-9-high claude-opus-5-0
   local id

@@ -73,7 +73,7 @@ finish_rows() {
     [ -n "$row" ] || continue
     keep_row "$row" doc_fail_row "$row" "$expr"
   done <<'ROWS'
-stale-row|s/openrouter\/deepseek\/deepseek-v4\.1-flash/openrouter\/deepseek\/deepseek-v9-flash/
+stale-row|s/openrouter\/@preset\/ds-flash-1017/openrouter\/@preset\/ds-flash-v9/
 worker-cell|0,/\*\*@premium\*\* → @standard/s//\*\*@standard\*\* → @standard/
 missing-markers|/BEGIN generated:model-classes\|END generated:model-classes/d
 stale-profile|s/^| mechanical-refactor | `standard` | `codex`/| mechanical-refactor | `standard` | `pi`/

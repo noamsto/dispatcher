@@ -208,7 +208,7 @@ Pi trivial and standard never admit premium. Legacy IDs outside the patterns (`g
     "source": "pi --list-models; openrouter /api/v1/models",
     "models": [
       {
-        "id": "openrouter/deepseek/deepseek-v4.1-flash",
+        "id": "openrouter/@preset/ds-flash-1017",
         "created": 1789000000,
         "price": { "in": 0.1, "out": 0.4 }
       }

@@ -147,6 +147,23 @@ func TestCanonIDs(t *testing.T) {
 			},
 		},
 		{
+			name:   "a preset id folds onto its base id",
+			engine: "pi",
+			tier:   "standard",
+			ids:    []string{"openrouter/@preset/ds-flash-1017", "openrouter/deepseek/deepseek-v4.1-flash-1017"},
+			want: map[string]string{
+				"openrouter/@preset/ds-flash-1017":             "openrouter/deepseek/deepseek-v4.1-flash-1017",
+				"openrouter/deepseek/deepseek-v4.1-flash-1017": "openrouter/deepseek/deepseek-v4.1-flash-1017",
+			},
+		},
+		{
+			name:   "a preset id whose base is absent still canonicals to the base id",
+			engine: "pi",
+			tier:   "standard",
+			ids:    []string{"openrouter/@preset/ds-flash"},
+			want:   map[string]string{"openrouter/@preset/ds-flash": "openrouter/deepseek/deepseek-v4.1-flash"},
+		},
+		{
 			name:   "codex and cursor ids all map to themselves",
 			engine: "codex",
 			tier:   "deep",

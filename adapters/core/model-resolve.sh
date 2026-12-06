@@ -111,7 +111,7 @@ jq -nR --arg e "$engine" --arg t "$tier" \
       elif $e == "cursor" then
         test("\\A[a-z0-9][a-z0-9.-]*\\z") and (test("\\A(opus|sonnet|haiku|fable)\\z") | not)
         and (if test("\\A(claude|gpt)-") then test(effort_tail) else true end)
-      elif $e == "pi" then test("\\A[a-z0-9][a-z0-9._-]*/[a-z0-9][a-z0-9._/-]*\\z")
+      elif $e == "pi" then test("\\A[a-z0-9][a-z0-9._-]*/[a-z0-9@][a-z0-9._/@-]*\\z")
       elif $e == "agy" then
         test("\\A[a-z0-9][a-z0-9.-]*\\z") and (test("\\A(opus|sonnet|haiku|fable)\\z") | not)
         and (if test("\\Agemini-pro-orchestrator") then true

@@ -3834,8 +3834,8 @@ EOF
   run run_dispatch standard "$LOCAL_ID" --agent pi --effort medium --grid --crew-id c1 42 "local launch"
   [ "$status" -eq 0 ]
   grep -F -- "pi --name iris --model $LOCAL_ID " <(launch_log)
-  grep -F -- 'pi --name iris-plan-critic --model openrouter/deepseek/deepseek-v4.1-flash ' <(launch_log)
-  grep -F -- 'pi --name iris-reviewer --model openrouter/deepseek/deepseek-v4.1-flash ' <(launch_log)
+  grep -F -- 'pi --name iris-plan-critic --model openrouter/@preset/ds-flash-1017 ' <(launch_log)
+  grep -F -- 'pi --name iris-reviewer --model openrouter/@preset/ds-flash-1017 ' <(launch_log)
   grep -qxF -- "set-option -p -t %1 @crew_model $LOCAL_ID" "$STUB_LOG"
 }
 
@@ -5461,13 +5461,19 @@ TABLE
     while IFS='|' read -r tier model; do
       _model_in_row pi "$tier" "$model" || failures+=("pi $p $tier $model: not in row")
     done <<'TABLE'
+deep|openrouter/@preset/ds-flash-1017
+deep|openrouter/@preset/ds-flash
 deep|openrouter/deepseek/deepseek-v4.1-flash
 deep|openrouter/deepseek/deepseek-v4.1-flash-1017
+standard|openrouter/@preset/ds-flash-1017
+standard|openrouter/@preset/ds-flash
 standard|openrouter/deepseek/deepseek-v4.1-flash
 standard|openrouter/deepseek/deepseek-v4.1-flash-1017
 standard|openrouter/deepseek/deepseek-v4-flash
 standard|openrouter/z-ai/glm-5.3-flash
 standard|openrouter/qwen/qwen3.8-flash
+trivial|openrouter/@preset/ds-flash-1017
+trivial|openrouter/@preset/ds-flash
 trivial|openrouter/deepseek/deepseek-v4-flash
 trivial|openrouter/deepseek/deepseek-v4.1-flash
 trivial|openrouter/deepseek/deepseek-v4.1-flash-1017
@@ -18098,7 +18104,7 @@ pi_target_budget() {
     [[ "$stderr" == *"is not trivial's row"* ]]
     DISPATCH_ENGINES="pi" run --separate-stderr run_dispatch --models --json
     [ "$status" -eq 0 ]
-    jq -e '.engines.pi.tiers.trivial.default == "openrouter/deepseek/deepseek-v4.1-flash"
+    jq -e '.engines.pi.tiers.trivial.default == "openrouter/@preset/ds-flash-1017"
       and (.engines.pi.warnings | index("model-resolve failed for pi trivial; showing the seed row") != null)' <<<"$output"
   done
 }
@@ -18323,8 +18329,8 @@ ROWS
   DISPATCH_ENGINES="pi" run --separate-stderr run_dispatch --models --json
   [ "$status" -eq 0 ]
   jq -e '.engines.pi.tiers.trivial | .class == "standard" and .trial == null and .conditional == []
-    and .default == "openrouter/deepseek/deepseek-v4.1-flash"
-    and .models == ["openrouter/deepseek/deepseek-v4.1-flash", "openrouter/deepseek/deepseek-v4.1-flash-1017", "openrouter/deepseek/deepseek-v4-flash"]' <<<"$output"
+    and .default == "openrouter/@preset/ds-flash-1017"
+    and .models == ["openrouter/@preset/ds-flash-1017", "openrouter/@preset/ds-flash", "openrouter/deepseek/deepseek-v4.1-flash", "openrouter/deepseek/deepseek-v4.1-flash-1017", "openrouter/deepseek/deepseek-v4-flash"]' <<<"$output"
   jq -e '.engines.pi.warnings == []' <<<"$output"
   [ -z "$stderr" ]
 }
@@ -18421,7 +18427,7 @@ STUB
   pi_budget_json 80 777600 1814400
   DISPATCH_PRECHECK=1 run --separate-stderr run_dispatch deep "$opus" --agent pi --effort high --ignore-map --crew-id c1 "t"
   [ "$status" -eq 1 ]
-  [[ "$stderr" == *"pi month is at 80% and 50 points ahead of pace — the premium rung ($opus) is refused; use the standard rung (openrouter/deepseek/deepseek-v4.1-flash) instead, set DISPATCH_IGNORE_RUNG=$opus"* ]]
+  [[ "$stderr" == *"pi month is at 80% and 50 points ahead of pace — the premium rung ($opus) is refused; use the standard rung (openrouter/@preset/ds-flash-1017) instead, set DISPATCH_IGNORE_RUNG=$opus"* ]]
   # Even at low effort: the standard default carries no burn weight to compare.
   DISPATCH_PRECHECK=1 run --separate-stderr run_dispatch deep "$opus" --agent pi --effort low --ignore-map --crew-id c1 "t"
   [ "$status" -eq 1 ]
