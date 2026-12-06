@@ -371,7 +371,6 @@ run_refresh_models_cases() {
 #!/usr/bin/env bash
 echo '{"data":[{"id":"vendor/cached","pricing":{"prompt":"0.000001","completion":"0.000002","input_cache_read":"0.0000001"}},{"id":"vendor/negative","pricing":{"prompt":"0.000001","completion":"0.000002","input_cache_read":"-1"}},{"id":"vendor/garbage","pricing":{"prompt":"0.000001","completion":"0.000002","input_cache_read":"abc"}}]}'
 EOF
-    # shellcheck disable=SC2016 # the stub's printf %b expands the escapes, not this shell
     capture env PATH="$RM_PATH" SHIM_PI_EXTRA='openrouter  vendor/cached  1M  64K\nopenrouter  vendor/negative  1M  64K\nopenrouter  vendor/garbage  1M  64K' bash "$REFRESH_MODELS"
     check_eq rm-cacheread-status "$CAPTURE_STATUS" 0
     check_eq rm-cacheread-cached "$(jq -r '.pi.models[] | select(.id == "openrouter/vendor/cached") | .price.cacheRead == 1e-7' "$catalog")" true
