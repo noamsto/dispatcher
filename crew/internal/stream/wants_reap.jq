@@ -14,5 +14,8 @@ any(.[]; .events[]? as $e |
     ($e.body | fromjson? // {}) as $b |
     ((($b.changed // []) | index("state")) != null)
       and ((["MERGED","CLOSED"] | index($b.state.state)) != null)
+  elif $e.kind == "pr_event" then
+    ($e.body | type) == "object"
+      and ((["merged","closed"] | index($e.body.event)) != null)
   else false end
 )

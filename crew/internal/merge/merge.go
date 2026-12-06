@@ -14,6 +14,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -27,6 +28,7 @@ import (
 	"github.com/noamsto/dispatcher/crew/internal/ledger"
 	"github.com/noamsto/dispatcher/crew/internal/marks"
 	"github.com/noamsto/dispatcher/crew/internal/policy"
+	"github.com/noamsto/dispatcher/crew/internal/prmon"
 	"github.com/noamsto/dispatcher/crew/internal/reply"
 	"github.com/noamsto/dispatcher/crew/internal/rereview"
 	"github.com/noamsto/dispatcher/crew/internal/sender"
@@ -287,11 +289,21 @@ func Run(ctx context.Context, req Request, paths bus.Paths, stdout, stderr io.Wr
 		}
 		return 0
 	}
+	repo, marked := prRepo(p.URL)
+	marked = marked && paths.State != ""
+	if marked {
+		if err := prmon.MarkCrewMerge(paths.State, repo, n); err != nil {
+			say(stderr, "crew: merge: warning: could not record crew merge: %v\n", err)
+		}
+	}
 	merged, err := o.GH.Combined(ctx, "pr", "merge", req.PR, "--squash", "--match-head-commit", p.HeadRefOid)
 	if merged != "" {
 		say(stdout, "%s\n", merged)
 	}
 	if err != nil {
+		if marked {
+			prmon.UnmarkCrewMerge(paths.State, repo, n)
+		}
 		return refuse("gh pr merge failed: %v", err)
 	}
 	if provenance != "" {
@@ -301,6 +313,17 @@ func Run(ctx context.Context, req Request, paths bus.Paths, stdout, stderr io.Wr
 		release(ctx, n, req.Policy, *opened, paths, stdout, stderr, o)
 	}
 	return 0
+}
+
+var prURLRe = regexp.MustCompile(`^https://github\.com/([^/]+)/([^/]+)/pull/[0-9]+$`)
+
+// prRepo is the owner/name a PR URL belongs to; ok is false for any other URL.
+func prRepo(url string) (repo string, ok bool) {
+	m := prURLRe.FindStringSubmatch(url)
+	if m == nil {
+		return "", false
+	}
+	return m[1] + "/" + m[2], true
 }
 
 // viewPR reads the PR. An open PR whose mergeable state is still UNKNOWN is

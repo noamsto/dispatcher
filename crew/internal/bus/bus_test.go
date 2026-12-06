@@ -355,7 +355,7 @@ func TestConstValues(t *testing.T) {
 	for k, want := range map[Kind]string{
 		KindStatus: "status", KindMsg: "msg", KindDispatch: "dispatch", KindResume: "resume", KindWindow: "window",
 		KindNudge: "nudge", KindNudgeWait: "nudge_wait", KindReap: "reap", KindRelease: "release",
-		KindClaim: "claim", KindReclaim: "reclaim",
+		KindClaim: "claim", KindReclaim: "reclaim", KindPREvent: "pr_event",
 	} {
 		if string(k) != want {
 			t.Errorf("Kind %q != %q", k, want)

@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	neturl "net/url"
 	"regexp"
 	"strings"
 	"sync"
@@ -125,29 +124,6 @@ func fetchPRView(ctx context.Context, c gh.Client, url, repo string, timeout tim
 		return prView{}, fmt.Errorf("gh output is not a PR: %s", firstLine(out))
 	}
 	return v, nil
-}
-
-// onGitHub is whether origin names a github.com remote, in its https, ssh or
-// scp-like form. An empty origin is not known to be elsewhere.
-func onGitHub(origin string) bool {
-	origin = firstLine(origin)
-	if origin == "" {
-		return true
-	}
-	var host string
-	if u, err := neturl.Parse(origin); err == nil && u.Host != "" {
-		host = u.Hostname()
-	} else if h, _, ok := strings.Cut(origin, ":"); ok {
-		host = h
-		if _, after, found := strings.Cut(h, "@"); found {
-			host = after
-		}
-	} else {
-		return false
-	}
-	host = strings.ToLower(host)
-	// A dotless host is an ssh config alias, which may well be GitHub.
-	return host == "github.com" || strings.HasSuffix(host, ".github.com") || !strings.Contains(host, ".")
 }
 
 // checks is checkState for the status row: no checks at all is `pass`, as no

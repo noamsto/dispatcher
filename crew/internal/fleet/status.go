@@ -542,7 +542,7 @@ func (b *repoBuild) build() (RepoStatus, error) {
 		switch {
 		case oerr != nil:
 			b.ghErr = fmt.Errorf("origin could not be read: %s", firstLine(oerr.Error()))
-		case !onGitHub(origin):
+		case !git.OnGitHub(origin):
 			b.ghErr = errors.New("pr_url is not a PR of this repo: origin is not on github.com")
 		}
 		b.ghRepo = repos.Name(b.common, origin)

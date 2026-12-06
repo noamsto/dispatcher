@@ -418,3 +418,46 @@ func TestClosedConflictingPRStillFails(t *testing.T) {
 		t.Fatalf("code = %d: %s", code, out)
 	}
 }
+
+func TestFailedCheck(t *testing.T) {
+	tests := []struct {
+		name   string
+		rollup Rollup
+		ignore []string
+		detail string
+		failed bool
+	}{
+		{"check run failure", Rollup{{Typename: "CheckRun", Name: "build", Status: "COMPLETED", Conclusion: "FAILURE"}}, nil, "check build: failure", true},
+		{"status context error", Rollup{{Typename: "StatusContext", Context: "ci/x", State: "ERROR"}}, nil, "check ci/x: error", true},
+		{"success", Rollup{{Typename: "CheckRun", Name: "build", Status: "COMPLETED", Conclusion: "SUCCESS"}}, nil, "", false},
+		{"pending", Rollup{{Typename: "CheckRun", Name: "build", Status: "IN_PROGRESS"}}, nil, "", false},
+		{"pending status context", Rollup{{Typename: "StatusContext", Context: "ci/x", State: "PENDING"}}, nil, "", false},
+		{"ignored failure", Rollup{{Typename: "CheckRun", Name: "build", Status: "COMPLETED", Conclusion: "FAILURE"}}, []string{"build"}, "", false},
+		{"failure after pending", Rollup{
+			{Typename: "CheckRun", Name: "slow", Status: "IN_PROGRESS"},
+			{Typename: "CheckRun", Name: "lint", Status: "COMPLETED", Conclusion: "TIMED_OUT"},
+		}, nil, "check lint: timed_out", true},
+		{"empty", nil, nil, "", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			detail, failed := FailedCheck(tt.rollup, tt.ignore)
+			if detail != tt.detail || failed != tt.failed {
+				t.Errorf("FailedCheck = (%q, %v), want (%q, %v)", detail, failed, tt.detail, tt.failed)
+			}
+		})
+	}
+}
+
+func TestConflicting(t *testing.T) {
+	for mergeable, want := range map[string]bool{
+		"CONFLICTING": true,
+		"MERGEABLE":   false,
+		"UNKNOWN":     false,
+		"":            false,
+	} {
+		if got := Conflicting(mergeable); got != want {
+			t.Errorf("Conflicting(%q) = %v, want %v", mergeable, got, want)
+		}
+	}
+}
