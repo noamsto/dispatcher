@@ -4405,13 +4405,20 @@ EOF
 }
 
 @test "agy: dispatcher launches with defaults, warns on ignored flags/MCP, and refuses exclusive modes" {
+  _argv_stub agy
   DISPATCH_PROFILE=personal CREW_ID=c1 run --separate-stderr \
     run_launcher --agent agy --effort high --autocompact 250000
   [ "$status" -eq 0 ] || { echo "status=$status stderr=$stderr" >&2; false; }
   [[ "$stderr" == *"--effort is ignored for agy"* ]]
   [[ "$stderr" == *"--autocompact is ignored for agy"* ]]
-  run grep -F -- '--dangerously-skip-permissions --model gemini-4-neon-high -i' "$STUB_LOG"
-  [ "$status" -eq 0 ]
+  grep -qx 'ARG --dangerously-skip-permissions' "$STUB_LOG"
+  [ "$(_arg_after --model)" = "gemini-4-neon-high" ]
+  local cwd_real settings_json
+  cwd_real="$(cd "$TEST_REPO" && pwd -P)"
+  settings_json="$(_settings_word)"
+  jq -e --arg cwd "$TEST_REPO" --arg real "$cwd_real" \
+    '.trustedWorkspaces | index($cwd) != null and index($real) != null' <<<"$settings_json"
+  grep -qx 'ARG -i' "$STUB_LOG"
 
   : >"$STUB_LOG"
   _catalog_launch agy

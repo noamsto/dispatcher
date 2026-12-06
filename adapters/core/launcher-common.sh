@@ -1720,6 +1720,37 @@ pi_skill_args() {
   return 0
 }
 
+# agy_trust_settings <path>... — build compact JSON {"trustedWorkspaces":[...]}
+# for `agy --settings`, trusting the target workspace(s) for this session only
+# without modifying ~/.gemini/antigravity-cli/settings.json. Both the logical
+# path and resolved realpath are included because agy checks the logical cwd
+# path, so symlinked dirs need both.
+agy_trust_settings() {
+  [ "$#" -gt 0 ] || return 1
+  local p real
+  local -a paths=()
+  for p in "$@"; do
+    [ -n "$p" ] || continue
+    while [[ $p == */ && $p != / ]]; do p="${p%/}"; done
+    paths+=("$p")
+    if real="$(realpath -e -- "$p" 2>/dev/null)"; then
+      paths+=("$real")
+    fi
+  done
+  [ "${#paths[@]}" -gt 0 ] || return 1
+  jq -nc --args '{trustedWorkspaces: ($ARGS.positional | unique)}' "${paths[@]}"
+}
+
+# agy_trust_args <path>... — emit ` --settings <quoted-json>` for agy launches.
+# Includes both logical and real paths (via agy_trust_settings) because agy
+# checks the logical cwd path; --settings is session-only and never writes to
+# ~/.gemini/antigravity-cli/settings.json.
+agy_trust_args() {
+  local json
+  json="$(agy_trust_settings "$@")" || return 1
+  printf ' --settings %q' "$json"
+}
+
 # Escalation helpers — query the bus for prior failed workers. The
 # one-rung-up hops themselves live in defaults.json (_escalation_hop). The
 # rules there encode three limits: a trivial row never escalates above itself

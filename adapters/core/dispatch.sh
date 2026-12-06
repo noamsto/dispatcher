@@ -2530,7 +2530,7 @@ launch_role() {
   claude) cmd="${git_env}$(worker_browser_env "$branch" "$wt" "$agent_browser_worker_config")${tmux_env}$(claude_lean_env)claude --name $quoted_name --model $quoted_model --effort $r_effort --settings $(claude_worker_plugin_settings "$settings")$(launch_dir_args claude "$branch") --append-system-prompt-file $PROTOCOL_DIR/GRID_PROTOCOL.md --permission-mode auto$(claude_chrome_flag "") $quoted_prompt" ;;
   codex) cmd="${git_env}$(worker_browser_env "$branch" "$wt" "$agent_browser_worker_config")${tmux_env}codex --profile worker -m $quoted_model -c model_reasoning_effort=$r_effort -c service_tier=default --dangerously-bypass-approvals-and-sandbox $quoted_first" ;;
   cursor) cmd="${git_env}$(worker_browser_env "$branch" "$wt" "$agent_browser_worker_config")${tmux_env}CURSOR_CLI_INDEXED_GREP=0 cursor-agent --force --trust --approve-mcps --disable-indexing --disable-codebase-ref --model $quoted_model $quoted_first" ;;
-  agy) cmd="${git_env}$(worker_browser_env "$branch" "$wt" "$agent_browser_worker_config")${tmux_env}agy --dangerously-skip-permissions --model $quoted_model -i $quoted_first" ;;
+  agy) cmd="${git_env}$(worker_browser_env "$branch" "$wt" "$agent_browser_worker_config")${tmux_env}agy --dangerously-skip-permissions --model $quoted_model$(agy_trust_args "$wt") -i $quoted_first" ;;
   esac
   write_launch_script launch_line "$cmd"
   write_launch_script exit_line "$exit_cmd" exit
@@ -7075,11 +7075,12 @@ elif [ "$agent" = agy ]; then
   # agy encodes reasoning effort in the model id ($model, e.g. gemini-4-neon-high).
   # -i runs an initial prompt interactively and continues the TUI so pane output
   # stays live for the stall watchdog; --dangerously-skip-permissions avoids
-  # interactive permission prompts.
+  # interactive permission prompts, and --settings trusts the worktree per
+  # session without modifying settings.json.
   prompt="Read $PROTOCOL_DIR/WORKER_PROTOCOL.md and WORKER_TASK.md, then run the task end-to-end.${first_action_note}${push_mandate}${plan_note}${resume_note}${process_authority}${grid_note}${protocol_note}${owner_note}${migrate_note}"
   shell_quote quoted_prompt "$prompt"
   _record_lead_session "$agent" -
-  launch_cmd="${git_env}$(worker_browser_env "$branch" "$wt_path" "$agent_browser_worker_config")${tmux_env}agy --dangerously-skip-permissions --model '$model' -i $quoted_prompt"
+  launch_cmd="${git_env}$(worker_browser_env "$branch" "$wt_path" "$agent_browser_worker_config")${tmux_env}agy --dangerously-skip-permissions --model '$model'$(agy_trust_args "$wt_path") -i $quoted_prompt"
 elif [ "$agent" = pi ]; then
   # pi's interactive TUI keeps pane output live. It accepts a file path as a
   # real appended system prompt; --no-approve ignores project-local resources,

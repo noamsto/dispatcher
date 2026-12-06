@@ -5709,8 +5709,35 @@ EOF
   cd "$WT"
   DISPATCH_PROFILE=personal DISPATCH_ENGINES="agy" run --separate-stderr run_resume
   [ "$status" -eq 0 ] || { echo "status=$status stderr=$stderr" >&2; false; }
-  grep -qE "agy --dangerously-skip-permissions --model '?gemini-4-neon-medium'? -i " <(launch_log)
-  grep -q 'Read SPEC.md and PLAN.md' <(launch_log)
+
+  cat >"$STUB_DIR/agy" <<'EOF'
+#!/usr/bin/env bash
+printf '%s\0' "$@" >"$STUB_DIR/engine_argv"
+exit 0
+EOF
+  chmod +x "$STUB_DIR/agy"
+  local hit lineno launch cmd arg wt_real
+  local -a argv=()
+  hit="$(grep -n 'send-keys' <(launch_log) | grep -F 'agy --dangerously-skip-permissions')"
+  [ -n "$hit" ]
+  [ "$(printf '%s\n' "$hit" | wc -l)" -eq 1 ]
+  lineno="${hit%%:*}"
+  launch="$(sed -n "${lineno}p" "$STUB_LOG")"
+  cmd="${launch#send-keys -t %8 }"
+  cmd="${cmd% Enter}"
+  bash -c "$cmd"
+  while IFS= read -r -d '' arg; do
+    argv+=("$arg")
+  done <"$STUB_DIR/engine_argv"
+  wt_real="$(realpath -e -- "$WT")"
+  [ "${argv[0]}" = "--dangerously-skip-permissions" ]
+  [ "${argv[1]}" = "--model" ]
+  [ "${argv[2]}" = "gemini-4-neon-medium" ]
+  [ "${argv[3]}" = "--settings" ]
+  jq -e --arg wt "$WT" --arg real "$wt_real" \
+    '.trustedWorkspaces | index($wt) != null and index($real) != null' <<<"${argv[4]}"
+  [ "${argv[5]}" = "-i" ]
+  [[ "${argv[6]}" == *"Read SPEC.md and PLAN.md"* ]]
   [ "$(jq -r 'select(.kind == "resume") | .continued' "$(bus_log)" | tail -1)" = false ]
   [ "$(cat "$(lead_rec)")" = "agy -" ]
 }

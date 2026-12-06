@@ -2001,7 +2001,7 @@ EOF
 # its line number comes from launch_log; the replay runs the short line
 # actually typed (same line of $STUB_LOG).
 _replay_lead_launch() {
-  local bin="$1" marker="$2" hit lineno launch cmd arg
+  local bin="$1" marker="$2" pane="${3:-%1}" hit lineno launch cmd arg
   cat >"$STUB_DIR/$bin" <<'EOF'
 #!/usr/bin/env bash
 printf '%s\0' "$@" >"$STUB_DIR/engine_argv"
@@ -2013,8 +2013,9 @@ EOF
   [ "$(printf '%s\n' "$hit" | wc -l)" -eq 1 ]
   lineno="${hit%%:*}"
   launch="$(sed -n "${lineno}p" "$STUB_LOG")"
-  cmd="${launch#send-keys -t %1 }"
+  cmd="${launch#send-keys -t "$pane" }"
   cmd="${cmd% Enter}"
+  cmd="${cmd%% ; *}"
   bash -c "$cmd"
   argv=()
   while IFS= read -r -d '' arg; do
@@ -21156,7 +21157,17 @@ or_exhausted() {
   DISPATCH_PROFILE=personal DISPATCH_ENGINES="agy" run --separate-stderr \
     run_dispatch standard gemini-4-neon-medium --agent agy --effort medium --no-grid --crew-id c1 42 "agy lead"
   [ "$status" -eq 0 ] || { echo "status=$status stderr=$stderr" >&2; false; }
-  grep -qE "agy --dangerously-skip-permissions --model '?gemini-4-neon-medium'? -i " <(launch_log)
+  local wt="$TEST_REPO/.dispatch-wt/feat-42-agy-lead"
+  local wt_real
+  wt_real="$(realpath -e -- "$wt")"
+  _replay_lead_launch agy "agy --dangerously-skip-permissions"
+  [ "${argv[0]}" = "--dangerously-skip-permissions" ]
+  [ "${argv[1]}" = "--model" ]
+  [ "${argv[2]}" = "gemini-4-neon-medium" ]
+  [ "${argv[3]}" = "--settings" ]
+  jq -e --arg wt "$wt" --arg real "$wt_real" \
+    '.trustedWorkspaces | index($wt) != null and index($real) != null' <<<"${argv[4]}"
+  [ "${argv[5]}" = "-i" ]
   [ "$(cat "$TEST_REPO/.git/crew/leads/feat/42-agy-lead")" = "agy -" ]
 }
 
@@ -21192,6 +21203,17 @@ ROWS
     run_dispatch standard sonnet --agent claude --effort high --roles 'reviewer=agy:gemini-4-neon-medium' --crew-id c1 42 "agy role"
   [ "$status" -eq 0 ] || { echo "status=$status stderr=$stderr" >&2; false; }
   grep -qx 'set-option -p -t %6 @crew_delivery pull' "$STUB_LOG"
+  local wt="$TEST_REPO/.dispatch-wt/feat-42-agy-role"
+  local wt_real
+  wt_real="$(realpath -e -- "$wt")"
+  _replay_lead_launch agy "agy --dangerously-skip-permissions" %6
+  [ "${argv[0]}" = "--dangerously-skip-permissions" ]
+  [ "${argv[1]}" = "--model" ]
+  [ "${argv[2]}" = "gemini-4-neon-medium" ]
+  [ "${argv[3]}" = "--settings" ]
+  jq -e --arg wt "$wt" --arg real "$wt_real" \
+    '.trustedWorkspaces | index($wt) != null and index($real) != null' <<<"${argv[4]}"
+  [ "${argv[5]}" = "-i" ]
 
   DISPATCH_PROFILE=personal DISPATCH_ENGINES="claude agy" run --separate-stderr \
     run_dispatch standard sonnet --agent claude --effort high --roles 'reviewer=agy:gemini-4-neon-high@high' --crew-id c1 "agy role effort"
@@ -21209,6 +21231,57 @@ ROWS
 
   DISPATCH_PROFILE=personal DISPATCH_ENGINES="agy" \
     headless_refusal "--headless supports claude and pi only" standard gemini-4-neon-medium --agent agy --effort medium --no-grid --crew-id c1 --headless 42 "t"
+}
+
+@test "agy: agy_trust_settings and agy_trust_args normalize, deduplicate symlinks, and reject empty input" {
+  load_dispatch_fns agy_trust_settings agy_trust_args
+  local real_dir="$BATS_TEST_TMPDIR/agy-real"
+  local link_dir="$BATS_TEST_TMPDIR/agy-link"
+  mkdir -p "$real_dir"
+  ln -s "$real_dir" "$link_dir"
+  local real_canon
+  real_canon="$(realpath -e -- "$real_dir")"
+
+  run agy_trust_settings "$link_dir/"
+  [ "$status" -eq 0 ]
+  jq -e --arg link "$link_dir" --arg real "$real_canon" \
+    '.trustedWorkspaces == ([$link, $real] | unique)' <<<"$output"
+
+  # Duplicate logical/real paths with trailing slashes stay deduplicated.
+  run agy_trust_settings "$link_dir///" "$real_dir/" "$real_canon"
+  [ "$status" -eq 0 ]
+  jq -e --arg link "$link_dir" --arg real "$real_canon" \
+    '.trustedWorkspaces == ([$link, $real] | unique)' <<<"$output"
+
+  # Root "/" is not stripped to empty.
+  run agy_trust_settings "/"
+  [ "$status" -eq 0 ]
+  jq -e '.trustedWorkspaces == ["/"]' <<<"$output"
+
+  # agy_trust_args emits shell-quoted ` --settings <json>` that round-trips via bash.
+  local args
+  args="$(agy_trust_args "$link_dir/")"
+  local -a parsed=()
+  local tok
+  while IFS= read -r -d '' tok; do
+    parsed+=("$tok")
+  done < <(bash -c "set -- $args; printf '%s\0' \"\$@\"")
+  [ "${#parsed[@]}" -eq 2 ]
+  [ "${parsed[0]}" = "--settings" ]
+  jq -e --arg link "$link_dir" --arg real "$real_canon" \
+    '.trustedWorkspaces == ([$link, $real] | unique)' <<<"${parsed[1]}"
+
+  # No-arg and empty-arg calls fail closed.
+  run agy_trust_settings
+  [ "$status" -eq 1 ]
+  run agy_trust_settings ""
+  [ "$status" -eq 1 ]
+  run agy_trust_settings "" ""
+  [ "$status" -eq 1 ]
+  run agy_trust_args
+  [ "$status" -eq 1 ]
+  run agy_trust_args ""
+  [ "$status" -eq 1 ]
 }
 
 # Direct gate calls. budget_stop fail-opens when _budget_windows is undefined,
