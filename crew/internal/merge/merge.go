@@ -558,7 +558,7 @@ func prepareWaiverRows(req Request, p pr, lines []string, used []waiver, paths b
 }
 
 // voidWaivers appends a void copy of the first n rows of audit, already on the
-// bus, after the merge they vouched for did not happen. The refusal stands
+// bus, once a later append or `gh pr merge` has failed. The refusal stands
 // either way, so a failed append only warns.
 func voidWaivers(audit waiverAudit, n int, stderr io.Writer, o Options) {
 	for _, row := range audit.rows[:n] {
