@@ -31,7 +31,7 @@ with exit 1 and one line naming it:
                  a log path; split at the first '=', so a label containing
                  '=' cannot be waived). Repeatable. A check that ran and
                  finished never waives; an unknown label, a label matching
-                 more than one unfinished entry, empty evidence, a worker or
+                 more than one non-green entry, empty evidence, a worker or
                  role session or --policy refuses. A check GitHub requires
                  (branch protection, ruleset) still blocks the merge. The real
                  merge records a check_waiver row on the crew bus before

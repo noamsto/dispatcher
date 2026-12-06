@@ -880,8 +880,8 @@ func TestWaiveCheck(t *testing.T) {
 			rows: []row{{"c1", "dispatcher:c1", "darwin", waiveMsg, "pending", false}, {"c1", "dispatcher:c1", "darwin", waiveMsg, "pending", true}}},
 		{name: "29 release keeps its instruction past a long waiver list", roll: roll(bigRoll...), log: okRow, req: merge.Request{WaiveChecks: bigWaivers},
 			merged: true, release: "merged; post done", rows: bigRows},
-		{name: "30 label on two unfinished entries", roll: roll(okCheck, darwinPending, darwinPending), log: okRow, req: merge.Request{WaiveChecks: w},
-			code: 1, stderr: "check 'darwin' matches 2 unfinished entries on head abc123; a waiver names exactly one check"},
+		{name: "30 label on two non-green entries", roll: roll(okCheck, darwinPending, darwinPending), log: okRow, req: merge.Request{WaiveChecks: w},
+			code: 1, stderr: "check 'darwin' matches 2 non-green entries on head abc123; a waiver names exactly one check"},
 		{name: "31 never-started dry run", roll: roll(okCheck, darwinFailed), jobs: map[string]string{jobIn("8"): neverJob}, log: okRow, req: merge.Request{WaiveChecks: w, DryRun: true},
 			stdout: []string{"would waive check: darwin (" + waiveMsg + ")" + never}},
 	}

@@ -422,15 +422,15 @@ func headChecks(ctx context.Context, p pr, waivers []waiver, o Options, refuse f
 		byLabel[w.label] = w
 	}
 	isGreen := func(outcome string) bool { return outcome == "SUCCESS" || outcome == "NEUTRAL" || outcome == "SKIPPED" }
-	unfinished := map[string]int{}
+	nonGreen := map[string]int{}
 	for _, c := range p.Rollup {
 		if outcome, _ := c.result(); !isGreen(outcome) {
-			unfinished[c.label()]++
+			nonGreen[c.label()]++
 		}
 	}
 	for _, w := range waivers {
-		if n := unfinished[w.label]; n > 1 {
-			return nil, refuse("check '%s' matches %d unfinished entries on head %s; a waiver names exactly one check", plain(w.label), n, p.HeadRefOid)
+		if n := nonGreen[w.label]; n > 1 {
+			return nil, refuse("check '%s' matches %d non-green entries on head %s; a waiver names exactly one check", plain(w.label), n, p.HeadRefOid)
 		}
 	}
 	waived := map[string]string{}
