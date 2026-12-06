@@ -39,8 +39,12 @@ type Loaders struct {
 	Roster   func(context.Context) data.RosterSection
 	// Pi re-derives the pi spend fields after a source that feeds them
 	// applies; nil skips it.
-	Pi  func(*data.Snapshot)
-	Bus func(context.Context) data.BusDigest
+	Pi func(*data.Snapshot)
+	// PiWarmRoster and PiWarmCatalog run in the load Cmd goroutine to fill
+	// the caches Pi reads, keeping disk I/O off the UI goroutine; nil skips.
+	PiWarmRoster  func(data.RosterSection)
+	PiWarmCatalog func()
+	Bus           func(context.Context) data.BusDigest
 	// ReapKeeps reads the cached crew reap keep reasons without blocking;
 	// nil when unknown.
 	ReapKeeps func() map[data.WorkerKey]string
@@ -153,11 +157,13 @@ func (l Loaders) collectSource(ctx context.Context, s source) func(*data.Snapsho
 	case srcSettings:
 		if l.Settings != nil {
 			sec := l.Settings(ctx)
+			l.warmCatalog()
 			return func(snap *data.Snapshot) { snap.Settings = sec }
 		}
 	case srcBudget:
 		if l.Budget != nil {
 			sec := l.Budget(ctx)
+			l.warmCatalog()
 			return func(snap *data.Snapshot) { snap.Budget = sec }
 		}
 	case srcRetro:
@@ -180,10 +186,19 @@ func (l Loaders) collectSource(ctx context.Context, s source) func(*data.Snapsho
 	case srcRoster:
 		if l.Roster != nil {
 			sec := l.Roster(ctx)
+			if l.PiWarmRoster != nil {
+				l.PiWarmRoster(sec)
+			}
 			return func(snap *data.Snapshot) { snap.Roster = sec }
 		}
 	}
 	return func(*data.Snapshot) {}
+}
+
+func (l Loaders) warmCatalog() {
+	if l.PiWarmCatalog != nil {
+		l.PiWarmCatalog()
+	}
 }
 
 // loadingLine is the per-pane placeholder shown until a source has loaded.

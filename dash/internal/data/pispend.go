@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"time"
 )
 
 // PiPaths locates pi's worker agent dir and crew's model catalog; an empty
@@ -43,21 +44,32 @@ type costEntry struct {
 	sum    float64
 }
 
+// sidEntry caches a session lookup; path "" is a remembered miss.
+type sidEntry struct {
+	path string
+	at   time.Time
+}
+
+// sidMissTTL bounds how often a still-missing session is re-globbed.
+const sidMissTTL = 30 * time.Second
+
+type catalogEntry struct {
+	size   int64
+	mtime  time.Time
+	prices map[string]PiPrice
+}
+
 var piCache = struct {
 	sync.Mutex
-	cost map[string]*costEntry
-	sids map[string]string
-}{cost: map[string]*costEntry{}, sids: map[string]string{}}
+	cost    map[string]*costEntry
+	sids    map[string]sidEntry
+	catalog map[string]catalogEntry
+}{cost: map[string]*costEntry{}, sids: map[string]sidEntry{}, catalog: map[string]catalogEntry{}}
 
 // piSessionCost sums message.usage.cost.total over a pi session's message
 // lines, reading only the bytes appended since the previous call.
 func piSessionCost(path string) (float64, bool) {
-	f, err := os.Open(path)
-	if err != nil {
-		return 0, false
-	}
-	defer f.Close()
-	info, err := f.Stat()
+	info, err := os.Stat(path)
 	if err != nil {
 		return 0, false
 	}
@@ -65,6 +77,14 @@ func piSessionCost(path string) (float64, bool) {
 	piCache.Lock()
 	defer piCache.Unlock()
 	e := piCache.cost[path]
+	if e != nil && info.Size() == e.offset && os.SameFile(e.info, info) {
+		return e.sum, true
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return 0, false
+	}
+	defer f.Close()
 	if e == nil || info.Size() < e.offset || !os.SameFile(e.info, info) {
 		e = &costEntry{}
 		piCache.cost[path] = e
@@ -73,7 +93,7 @@ func piSessionCost(path string) (float64, bool) {
 	if _, err := f.Seek(e.offset, io.SeekStart); err != nil {
 		return 0, false
 	}
-	r := bufio.NewReaderSize(f, 1<<20)
+	r := bufio.NewReaderSize(f, 64<<10)
 	for {
 		line, err := r.ReadBytes('\n')
 		if err != nil {
@@ -110,11 +130,14 @@ func findPiSession(agentDir, sid string) string {
 	}
 	key := agentDir + "\x00" + sid
 	piCache.Lock()
-	cached := piCache.sids[key]
+	cached, ok := piCache.sids[key]
 	piCache.Unlock()
-	if cached != "" {
-		if fi, err := os.Stat(cached); err == nil && fi.Mode().IsRegular() {
-			return cached
+	if ok && cached.path == "" && time.Since(cached.at) < sidMissTTL {
+		return ""
+	}
+	if cached.path != "" {
+		if fi, err := os.Stat(cached.path); err == nil && fi.Mode().IsRegular() {
+			return cached.path
 		}
 	}
 	matches, _ := filepath.Glob(filepath.Join(agentDir, "sessions", "*", "*_"+sid+".jsonl"))
@@ -130,7 +153,7 @@ func findPiSession(agentDir, sid string) string {
 		}
 	}
 	piCache.Lock()
-	piCache.sids[key] = best
+	piCache.sids[key] = sidEntry{path: best, at: time.Now()}
 	piCache.Unlock()
 	return best
 }
@@ -206,7 +229,27 @@ func piPrices(rows []SettingRow, catalogPath string, workers map[string]PiUpstre
 	return out
 }
 
+// catalogPrices parses the catalog, reusing the last parse while the file's
+// size and mtime are unchanged.
 func catalogPrices(path string) map[string]PiPrice {
+	fi, err := os.Stat(path)
+	if err != nil {
+		return nil
+	}
+	piCache.Lock()
+	c, ok := piCache.catalog[path]
+	piCache.Unlock()
+	if ok && c.size == fi.Size() && c.mtime.Equal(fi.ModTime()) {
+		return c.prices
+	}
+	prices := parseCatalog(path)
+	piCache.Lock()
+	piCache.catalog[path] = catalogEntry{size: fi.Size(), mtime: fi.ModTime(), prices: prices}
+	piCache.Unlock()
+	return prices
+}
+
+func parseCatalog(path string) map[string]PiPrice {
 	b, err := os.ReadFile(path)
 	if err != nil {
 		return nil
@@ -242,6 +285,26 @@ func catalogPrices(path string) map[string]PiPrice {
 	return out
 }
 
+// WarmPiRoster resolves the session files and reads the costs of the roster's
+// pi workers, so a later EnrichPi on the UI goroutine only stats.
+func WarmPiRoster(roster RosterSection, p PiPaths) {
+	p = p.resolve()
+	for _, crew := range roster.Crews {
+		for _, w := range crew.Workers {
+			if eng, _ := w["engine"].(string); eng != "pi" {
+				continue
+			}
+			sid, _ := w["engine_session"].(string)
+			if path := findPiSession(p.AgentDir, sid); path != "" {
+				piSessionCost(path)
+			}
+		}
+	}
+}
+
+// WarmPiCatalog parses the model catalog into the cache.
+func WarmPiCatalog(p PiPaths) { catalogPrices(p.resolve().Catalog) }
+
 // EnrichPi recomputes the pi-derived fields from the snapshot's current
 // settings, budget, roster and retro. It is idempotent and does nothing
 // without a budget report, which holds the derived fields.
@@ -268,7 +331,10 @@ func EnrichPi(snap *Snapshot, p PiPaths) {
 				continue
 			}
 			branch, _ := w["branch"].(string)
-			spend := PiWorkerSpend{Provider: upstream[branch].Provider}
+			var spend PiWorkerSpend
+			if u := upstream[branch]; u.Crew == crew.ID {
+				spend.Provider = u.Provider
+			}
 			if path := findPiSession(p.AgentDir, sid); path != "" {
 				if c, ok := piSessionCost(path); ok {
 					spend.CostUSD = &c

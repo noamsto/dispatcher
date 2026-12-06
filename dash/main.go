@@ -86,12 +86,14 @@ func run() int {
 		deps := ui.Deps{
 			Ctx: ctx,
 			Load: ui.Loaders{
-				Settings: func(ctx context.Context) data.SettingsSection { return data.CollectSettings(ctx, runner, cfg) },
-				Budget:   func(ctx context.Context) data.BudgetSection { return data.CollectBudget(ctx, runner, cfg) },
-				Retro:    func(ctx context.Context) data.RunsSection { return data.CollectRetro(ctx, runner, cfg) },
-				Ratings:  func(ctx context.Context) data.RunsSection { return data.CollectRatings(ctx, runner, cfg) },
-				Roster:   func(ctx context.Context) data.RosterSection { return data.CollectRoster(ctx, runner, cfg) },
-				Pi:       func(s *data.Snapshot) { data.EnrichPi(s, data.PiPaths{}) },
+				Settings:      func(ctx context.Context) data.SettingsSection { return data.CollectSettings(ctx, runner, cfg) },
+				Budget:        func(ctx context.Context) data.BudgetSection { return data.CollectBudget(ctx, runner, cfg) },
+				Retro:         func(ctx context.Context) data.RunsSection { return data.CollectRetro(ctx, runner, cfg) },
+				Ratings:       func(ctx context.Context) data.RunsSection { return data.CollectRatings(ctx, runner, cfg) },
+				Roster:        func(ctx context.Context) data.RosterSection { return data.CollectRoster(ctx, runner, cfg) },
+				Pi:            func(s *data.Snapshot) { data.EnrichPi(s, data.PiPaths{}) },
+				PiWarmRoster:  func(r data.RosterSection) { data.WarmPiRoster(r, data.PiPaths{}) },
+				PiWarmCatalog: func() { data.WarmPiCatalog(data.PiPaths{}) },
 				Bus: func(context.Context) data.BusDigest {
 					return busDigest(scanner, eventsErr, time.Now().UnixMilli())
 				},

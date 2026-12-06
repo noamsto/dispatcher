@@ -78,11 +78,13 @@ type PiUpstream struct {
 	Provider  string `json:"provider"`
 	Model     string `json:"model"`
 	PaneModel string `json:"pane_model"`
+	Crew      string `json:"crew"`
 	At        int64  `json:"at"`
 }
 
 // PiWorkerKey identifies a pi worker by crew and branch, so a branch name
-// reused in two crews never cross-attributes.
+// reused in two crews never cross-attributes; the upstream provider map is
+// keyed by branch alone, so EnrichPi also matches PiUpstream.Crew.
 type PiWorkerKey struct{ Crew, Branch string }
 
 type PiWorkerSpend struct {

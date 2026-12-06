@@ -69,10 +69,10 @@
 #     null (informational, never blocking).
 #
 #     engines.pi.workers maps a branch to {provider, model, pane_model,
-#     response_id, at}: the upstream provider OpenRouter routed a live pi lead
+#     response_id, crew, at}: the upstream provider OpenRouter routed a live pi lead
 #     to. Leads are tmux panes whose @crew_role is empty or "lead", whose
 #     @crew_model starts openrouter/ and which still run an engine (at most 8
-#     branches); `crew roster` gives the lead's engine_session, the newest
+#     branches); `crew roster --live` (this host only) gives the lead's engine_session, the newest
 #     responseId in its worker session file is looked up at GET
 #     /api/v1/generation (one request per new responseId; the key goes through
 #     -K - on stdin only, like the key probe). Session ids and response ids are
@@ -1020,7 +1020,7 @@ pi_upstream_workers() {
     IFS=$'\x1f' read -r id branch model path <<<"$row"
     [[ -z ${failed[$id]+x} ]] || continue
     if [[ -z ${rosters[$id]+x} ]]; then
-      if ! rosters[$id]=$(cd "$path" && crew roster "$id" 2>/dev/null); then
+      if ! rosters[$id]=$(cd "$path" && crew roster --live "$id" 2>/dev/null); then
         failed[$id]=1
         warn "pi upstream: crew roster $id failed; skipping its workers"
         continue
@@ -1042,11 +1042,11 @@ pi_upstream_workers() {
     fi
     [[ $(jq -r --arg b "$branch" '.[$b].response_id // ""' <<<"$prev") != "$rid" ]] || continue
     if ! resp=$(curl -sf --max-time 15 -K - "https://openrouter.ai/api/v1/generation?id=$rid" <<<"header = \"Authorization: Bearer $or_key\"") ||
-      ! entry=$(jq -ce --arg pm "$model" --arg rid "$rid" --argjson now "$now" '
+      ! entry=$(jq -ce --arg pm "$model" --arg rid "$rid" --arg crew "$id" --argjson now "$now" '
         def clean($n): gsub("[[:cntrl:]]"; "") | .[0:$n];
         .data | objects
         | select((.provider_name | type) == "string" and .provider_name != "" and (.model | type) == "string" and .model != "")
-        | {provider: (.provider_name | clean(64)), model: (.model | clean(128)), pane_model: $pm, response_id: $rid, at: $now}
+        | {provider: (.provider_name | clean(64)), model: (.model | clean(128)), pane_model: $pm, response_id: $rid, crew: $crew, at: $now}
       ' <<<"$resp" 2>/dev/null); then
       warn "pi upstream lookup failed for $branch"
       continue

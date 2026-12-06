@@ -292,6 +292,7 @@
               "model",
               "pane_model",
               "response_id",
+              "crew",
               "at"
             ],
             "properties": {
@@ -299,6 +300,7 @@
               "model": { "type": "string" },
               "pane_model": { "type": "string" },
               "response_id": { "type": "string" },
+              "crew": { "type": "string" },
               "at": { "$ref": "#/$defs/epoch" }
             }
           }

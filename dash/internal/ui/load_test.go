@@ -279,11 +279,14 @@ func TestLoadersPiEnrichment(t *testing.T) {
 	paths := data.PiPaths{AgentDir: dir, Catalog: filepath.Join(dir, "none.json")}
 	report := func() *data.BudgetReport {
 		return &data.BudgetReport{Engines: map[string]*data.EngineBudget{
-			"pi": {Workers: map[string]data.PiUpstream{"feat/a": {Provider: "Novita", At: 1}}},
+			"pi": {Workers: map[string]data.PiUpstream{"feat/a": {Provider: "Novita", Crew: "c1", At: 1}}},
 		}}
 	}
+	var warmed []string
 	l := Loaders{
-		Pi: func(s *data.Snapshot) { data.EnrichPi(s, paths) },
+		Pi:            func(s *data.Snapshot) { data.EnrichPi(s, paths) },
+		PiWarmRoster:  func(r data.RosterSection) { warmed = append(warmed, "roster:"+r.Crews[0].ID) },
+		PiWarmCatalog: func() { warmed = append(warmed, "catalog") },
 		Settings: func(context.Context) data.SettingsSection {
 			return data.SettingsSection{Rows: []data.SettingRow{{
 				Path:  []string{"modelMap", "pi", "standard", "default"},
@@ -311,6 +314,9 @@ func TestLoadersPiEnrichment(t *testing.T) {
 		}
 	}
 	check("after roster")
+	if got := strings.Join(warmed, ","); got != "catalog,catalog,roster:c1" {
+		t.Fatalf("warm hooks ran %q", got)
+	}
 	l.collect(ctx, srcBudget)(&snap)
 	check("after second budget")
 }

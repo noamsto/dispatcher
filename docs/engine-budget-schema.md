@@ -119,7 +119,7 @@ OpenRouter fields appear only when the key probe succeeded. Otherwise `pi` is an
 
 `pi.gemini`: `target_usd`, `spent_usd`, `remaining_usd`, `used_pct` (numbers), `starts_at`, `resets_at` (integers).
 
-`pi.workers`: keyed by branch; each entry has `provider`, `model` (the OpenRouter generation's upstream provider and model slug), `pane_model` (the dispatched `openrouter/` model id), `response_id` (strings) and `at` (integer, lookup time). Present only when the key probe succeeded and at least one lookup has landed; at most 64 entries.
+`pi.workers`: keyed by branch; each entry has `provider`, `model` (the OpenRouter generation's upstream provider and model slug), `pane_model` (the dispatched `openrouter/` model id), `response_id`, `crew` (the pane's `@crew_id`, for scoping the provider to its crew) (strings) and `at` (integer, lookup time). Present only when the key probe succeeded and at least one lookup has landed; at most 64 entries.
 
 ### `agy`
 

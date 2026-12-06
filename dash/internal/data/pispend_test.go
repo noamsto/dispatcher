@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 const fixtureTotal = 0.079
@@ -94,6 +95,52 @@ func TestFindPiSession(t *testing.T) {
 	}
 }
 
+func TestPiSessionCostUnchangedSkipsRead(t *testing.T) {
+	p := copyFixture(t, t.TempDir(), "s.jsonl")
+	if got, _ := piSessionCost(p); !near(got, fixtureTotal) {
+		t.Fatalf("base %v", got)
+	}
+	if err := os.Chmod(p, 0); err != nil {
+		t.Fatal(err)
+	}
+	if got, ok := piSessionCost(p); !ok || !near(got, fixtureTotal) {
+		t.Fatalf("unchanged file must return the cached sum without opening: %v %v", got, ok)
+	}
+}
+
+func TestFindPiSessionCachesMiss(t *testing.T) {
+	dir := t.TempDir()
+	if findPiSession(dir, "sid-m") != "" {
+		t.Fatal("expected miss")
+	}
+	p := copyFixture(t, dir, "sessions/--w--/2026_sid-m.jsonl")
+	if findPiSession(dir, "sid-m") != "" {
+		t.Fatal("miss should be cached within the TTL")
+	}
+	key := dir + "\x00sid-m"
+	piCache.Lock()
+	piCache.sids[key] = sidEntry{at: time.Now().Add(-2 * sidMissTTL)}
+	piCache.Unlock()
+	if got := findPiSession(dir, "sid-m"); got != p {
+		t.Fatalf("expired miss should re-glob: %q", got)
+	}
+}
+
+func TestCatalogPricesCached(t *testing.T) {
+	p := writeCatalog(t, t.TempDir())
+	if got := catalogPrices(p); len(got) != 1 {
+		t.Fatalf("first %+v", got)
+	}
+	piCache.Lock()
+	e := piCache.catalog[p]
+	e.prices = map[string]PiPrice{"sentinel": {}}
+	piCache.catalog[p] = e
+	piCache.Unlock()
+	if _, ok := catalogPrices(p)["sentinel"]; !ok {
+		t.Fatal("unchanged file should reuse the cached parse")
+	}
+}
+
 func TestPiPrices(t *testing.T) {
 	cat := writeCatalog(t, t.TempDir())
 	workers := map[string]PiUpstream{
@@ -126,7 +173,7 @@ func TestPiPrices(t *testing.T) {
 }
 
 func piSnap() *Snapshot {
-	pi := &EngineBudget{Workers: map[string]PiUpstream{"feat/a": {Provider: "Novita", At: 3}}}
+	pi := &EngineBudget{Workers: map[string]PiUpstream{"feat/a": {Provider: "Novita", Crew: "c1", At: 3}}}
 	worker := func(branch, engine, sid string) map[string]any {
 		w := map[string]any{"branch": branch, "engine": engine}
 		if sid != "" {
@@ -165,8 +212,8 @@ func TestEnrichPi(t *testing.T) {
 	if a.Provider != "Novita" || a.CostUSD == nil || !near(*a.CostUSD, fixtureTotal) {
 		t.Fatalf("c1 a %+v", a)
 	}
-	if b := w[PiWorkerKey{"c2", "feat/a"}]; b.CostUSD != nil {
-		t.Fatalf("c2 a should have no cost: %+v", b)
+	if b := w[PiWorkerKey{"c2", "feat/a"}]; b.CostUSD != nil || b.Provider != "" {
+		t.Fatalf("c2 a should have no cost or c1's provider: %+v", b)
 	}
 	if _, ok := w[PiWorkerKey{"c1", "feat/c"}]; ok {
 		t.Fatal("claude worker leaked in")

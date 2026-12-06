@@ -686,6 +686,11 @@ func piPriceLines(prices []data.PiPrice, w int) []string {
 		contentW = max(contentW, ansi.StringWidth(labels[i]))
 	}
 	modelW := max(priceModelMn, min(contentW, w-priceIndent-priceProvW-3*priceNumW-4*colGap))
+	for i, p := range prices {
+		if len(p.DefaultFor) > 0 {
+			labels[i] = truncateLine(strings.TrimSuffix(labels[i], " *"), modelW-2) + " *"
+		}
+	}
 	row := func(model, prov, in, out, cache string) string {
 		return strings.Repeat(" ", priceIndent) +
 			padCell(truncateLine(model, modelW), modelW, true) + strings.Repeat(" ", colGap) +

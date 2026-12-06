@@ -3032,7 +3032,8 @@ install_crew_stub() {
   cat >"$STUB_DIR/crew" <<'SH'
 #!/usr/bin/env bash
 if [[ "$1" == roster ]]; then
-  printf 'crew_roster %s\n' "$2" >>"$STUB_LOG"
+  printf 'crew_argv %s\n' "$*" >>"$STUB_LOG"
+  printf 'crew_roster %s\n' "${@: -1}" >>"$STUB_LOG"
   [[ -z "${SHIM_CREW_ROSTER_FAIL:-}" ]] || exit 1
   printf '%s\n' "$SHIM_CREW_ROSTER"
   exit 0
@@ -3087,6 +3088,8 @@ upstream_setup() {
   cache="$XDG_DATA_HOME/crew/engine-budget.json"
   run jq -r '.engines.pi.workers["feat/x"] | "\(.provider) \(.model) \(.pane_model) \(.response_id)"' "$cache"
   [ "$output" = "DeepInfra deepseek/deepseek-v4.1-flash-20261101 openrouter/deepseek/deepseek-v4.1-flash gen-x2" ]
+  run jq -r '.engines.pi.workers["feat/x"].crew' "$cache"
+  [ "$output" = "c1" ]
   run jq -r '.engines.pi.workers["feat/y"].provider' "$cache"
   [ "$output" = "Alibaba" ]
   run jq '.engines.pi.workers | has("feat/z")' "$cache"
@@ -3167,4 +3170,40 @@ upstream_setup() {
   run ! grep -q "gen_url=.*gen-x2" "$STUB_LOG"
   run jq -c '.engines.pi.workers["feat/x"]' "$XDG_DATA_HOME/crew/engine-budget.json"
   [ "$output" = '{"provider":"Old","model":"m","pane_model":"p","response_id":"gen-x2","at":5}' ]
+}
+
+@test "upstream: roster is read with --live, scoped to this host" {
+  upstream_setup
+  run bash "$SCRIPT"
+  [ "$status" -eq 0 ]
+  grep -qx 'crew_argv roster --live c1' "$STUB_LOG"
+}
+
+@test "upstream: 9 leads make 8 requests and the map keeps the 64 newest" {
+  or_key_fixture 10
+  install_crew_stub
+  wt="$BATS_TEST_TMPDIR/wt"
+  mkdir -p "$wt" "$XDG_DATA_HOME/crew"
+  local s=$'\x1f' i panes="" roster="" sep=""
+  for i in 1 2 3 4 5 6 7 8 9; do
+    panes+="${sep}c1${s}feat/n$i${s}lead${s}openrouter/qwen/qwen3${s}pi${s}$((200 + i))${s}${s}$wt"
+    roster+="${sep}{\"branch\":\"feat/n$i\",\"engine_session\":\"sid-n$i\"}"
+    sep=$'\n'
+    pi_session "sid-n$i" "gen-n$i"
+    gen_fixture "gen-n$i" Alibaba qwen/qwen3
+  done
+  SHIM_TMUX_CREW_PANES="$panes"
+  SHIM_CREW_ROSTER="[${roster//$'\n'/,}]"
+  export SHIM_TMUX_CREW_PANES SHIM_CREW_ROSTER
+  export OPENROUTER_API_KEY=sk-or-v1-SENTINELKEY123
+  jq -n '{engines: {pi: {source: "openrouter_key", workers: ([range(70)] | map({key: "old/\(.)", value: {provider: "P", model: "m", pane_model: "p", response_id: "gen-old\(.)", crew: "c0", at: (. + 1)}}) | from_entries)}}}' \
+    >"$XDG_DATA_HOME/crew/engine-budget.json"
+  run --separate-stderr bash "$SCRIPT"
+  [ "$status" -eq 0 ]
+  [ "$(grep -c gen_url= "$STUB_LOG")" -eq 8 ]
+  cache="$XDG_DATA_HOME/crew/engine-budget.json"
+  run jq '.engines.pi.workers | length' "$cache"
+  [ "$output" = "64" ]
+  run jq '[.engines.pi.workers | keys[] | select(startswith("feat/n"))] | length' "$cache"
+  [ "$output" = "8" ]
 }

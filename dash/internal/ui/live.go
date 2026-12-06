@@ -835,7 +835,8 @@ func prCell(url string) string {
 func (v liveView) workerLines(w int) (header string, lines []string, cursorLine int) {
 	now := v.now()
 	cells := make([][numCols]string, len(v.rows))
-	baseW := make([]int, len(v.rows)) // width of the tier cell before its pi spend suffix; 0 = no suffix
+	base := make([]string, len(v.rows))   // tier cell before its pi spend suffix
+	suffix := make([]string, len(v.rows)) // pi spend suffix; "" = none
 	for i, r := range v.rows {
 		cells[i] = liveCells(r, now)
 		if v.budget.Report == nil {
@@ -843,7 +844,7 @@ func (v liveView) workerLines(w int) (header string, lines []string, cursorLine 
 		}
 		spend, ok := v.budget.Report.PiWorkers[data.PiWorkerKey{Crew: r.Crew, Branch: r.Branch}]
 		if txt := piSpendText(spend); ok && txt != "" {
-			baseW[i] = ansi.StringWidth(cells[i][colTier])
+			base[i], suffix[i] = cells[i][colTier], txt
 			cells[i][colTier] += " · " + txt
 		}
 	}
@@ -872,12 +873,18 @@ func (v liveView) workerLines(w int) (header string, lines []string, cursorLine 
 			cursorLine = i
 		}
 		lines = append(lines, compose(prefix, func(c col) string {
-			cell := truncateLine(cells[i][c.id], widthOf(cols, widths, c.id))
-			switch {
-			case c.id == colName:
+			wd := widthOf(cols, widths, c.id)
+			if c.id == colTier && suffix[i] != "" {
+				// The suffix gives way before the base is clipped.
+				bw := ansi.StringWidth(base[i])
+				if wd < bw+ansi.StringWidth(" · ")+1 {
+					return truncateLine(base[i], wd)
+				}
+				return base[i] + fg(colDim).Render(truncateLine(" · "+suffix[i], wd-bw))
+			}
+			cell := truncateLine(cells[i][c.id], wd)
+			if c.id == colName {
 				return tmuxColorStyle(r).Render(cell)
-			case c.id == colTier && baseW[i] > 0 && ansi.StringWidth(cell) > baseW[i]:
-				return ansi.Cut(cell, 0, baseW[i]) + fg(colDim).Render(ansi.Cut(cell, baseW[i], ansi.StringWidth(cell)))
 			}
 			return cell
 		}))
