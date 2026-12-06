@@ -1,11 +1,12 @@
-usage: crew merge <N> [--dry-run] [--allow-no-ci] [--no-ledger] [--no-wait] [--crew ID] [--policy NAME] [--repo PATH]
+usage: crew merge <N> [--dry-run] [--allow-no-ci] [--no-ledger] [--no-wait] [--waive-check LABEL=EVIDENCE]... [--crew ID] [--policy NAME] [--repo PATH]
 
 Squash-merge PR <N> only when it is safe to. The first failed check refuses
 with exit 1 and one line naming it:
 
   1. the PR is open, not a draft, and mergeable (GitHub still computing it:
      re-read for up to 60 s, unless --no-wait)
-  2. every check on the head commit finished green (none: needs --allow-no-ci)
+  2. every check on the head commit finished green (none: needs --allow-no-ci),
+     except a pending one --waive-check names
   3. the base branch's tip has no failing check run
   4. the worker's newest pr_open ledger for this PR still validates
   5. no dispatcher:<crew> message to the PR's worker session is undelivered
@@ -24,16 +25,28 @@ with exit 1 and one line naming it:
   --no-ledger    Skip the ledger check (a PR no worker opened)
   --no-wait      Refuse at once while GitHub is computing mergeability, instead
                  of re-reading it every 5 s for up to 60 s
-  --crew         Use this crew's rows only (ledger and check 5's pr_open row)
+  --waive-check <label>=<evidence>
+                 Accept one pending, queued or never-started head check as
+                 replaced by <evidence> (free text: host, command, result, or
+                 a log path; split at the first '=', so a label containing
+                 '=' cannot be waived). Repeatable. A finished check never
+                 waives; an unknown label, empty evidence, a worker session
+                 or --policy refuses. A check GitHub requires (branch
+                 protection, ruleset) still blocks the merge. The real merge
+                 records a check_waiver row on the crew bus and prints
+                 `waived check: <label> (<evidence>)`
+  --crew         Use this crew's rows only (ledger and check 5's pr_open
+                 row); also the crew a waiver is recorded under
   --policy       Merge under this standing policy (crew policy): it must be in
                  force, else merge refuses before any GitHub call. The report
-                 and the worker's release msg name it
+                 and the worker's release msg name it. It refuses --waive-check
   --repo <path>  Run as if the caller stood in <path>: the bus, its standing
                  policy and the git it resolves all come from that repo's work
                  tree, so a cross-repo dispatcher need not cd. Refuses a path
                  that is not a git work tree.
 
 The merge is pinned to the head that was checked (--match-head-commit), so a
-late push is refused rather than merged unreviewed. Nothing is posted.
+late push is refused rather than merged unreviewed. Nothing is posted, except
+the check_waiver row of a --waive-check merge.
 
   crew merge 123 --dry-run

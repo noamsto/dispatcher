@@ -836,14 +836,15 @@ type ciWaitCmd struct {
 }
 
 type mergeCmd struct {
-	DryRun    bool    `name:"dry-run"`
-	AllowNoCI bool    `name:"allow-no-ci"`
-	NoLedger  bool    `name:"no-ledger"`
-	NoWait    bool    `name:"no-wait"`
-	Crew      *string `name:"crew"`
-	Policy    *string `name:"policy"`
-	Repo      *string `name:"repo"`
-	PR        string  `arg:"" optional:"" name:"pr"`
+	DryRun     bool     `name:"dry-run"`
+	AllowNoCI  bool     `name:"allow-no-ci"`
+	NoLedger   bool     `name:"no-ledger"`
+	NoWait     bool     `name:"no-wait"`
+	WaiveCheck []string `name:"waive-check" sep:"none"`
+	Crew       *string  `name:"crew"`
+	Policy     *string  `name:"policy"`
+	Repo       *string  `name:"repo"`
+	PR         string   `arg:"" optional:"" name:"pr"`
 }
 
 type followupsCmd struct {

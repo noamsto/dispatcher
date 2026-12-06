@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -750,6 +751,222 @@ func TestRateLimitRefusal(t *testing.T) {
 			}
 			if slices.Contains(g.Calls(), mergeG) {
 				t.Error("merged despite the refusal")
+			}
+		})
+	}
+}
+
+const (
+	darwinPending   = `{"__typename":"CheckRun","name":"darwin","status":"QUEUED","conclusion":""}`
+	okCheck         = `{"__typename":"CheckRun","name":"check","status":"COMPLETED","conclusion":"SUCCESS"}`
+	darwinFailed    = `{"__typename":"CheckRun","name":"darwin","status":"COMPLETED","conclusion":"FAILURE","detailsUrl":"` + jobURL + `8"}`
+	darwinCancelled = `{"__typename":"CheckRun","name":"darwin","status":"COMPLETED","conclusion":"CANCELLED"}`
+	darwinGreen     = `{"__typename":"CheckRun","name":"darwin","status":"COMPLETED","conclusion":"SUCCESS"}`
+	ctxPending      = `{"__typename":"StatusContext","context":"ci/mac","state":"PENDING"}`
+	darwinCtxFailed = `{"__typename":"StatusContext","context":"darwin","state":"FAILURE"}`
+	darwinExternal  = `{"__typename":"CheckRun","name":"darwin","status":"COMPLETED","conclusion":"FAILURE","detailsUrl":"https://app.example.com/checks/12"}`
+
+	waiveMsg    = "built on mac1: nix-fast-build ok"
+	waivedLine  = "waived check: darwin (" + waiveMsg + ")"
+	waiveRefuse = "crew: merge: refusing --waive-check — "
+)
+
+func TestWaiveCheck(t *testing.T) {
+	w := []string{"darwin=" + waiveMsg}
+	roll := func(entries ...string) string { return "[" + strings.Join(entries, ",") + "]" }
+	pendingRoll := roll(okCheck, darwinPending)
+	nightRec := policy.Record{Name: "night", Text: "merge when green", By: "owner", Host: "h1", At: "2026-11-19T01:02:03Z"}
+
+	type row struct{ crew, from, check, evidence string }
+	tests := []struct {
+		name       string
+		roll       string
+		jobs       map[string]string
+		log        string
+		req        merge.Request
+		env        map[string]string
+		callerCrew string
+		chmod      bool
+		code       int
+		stderr     string
+		notStderr  string
+		stdout     []string
+		notStdout  []string
+		merged     bool
+		noGH       bool
+		noJobCall  bool
+		noPolicy   bool
+		release    string
+		rows       []row
+	}{
+		{name: "1 waived pending merges", roll: pendingRoll, log: okRow, req: merge.Request{WaiveChecks: w}, merged: true,
+			stdout:  []string{waivedLine, "released worker:feat/x#s1-1"},
+			release: "approved — PR #7 is merged (" + waivedLine + "); post done",
+			rows:    []row{{"c1", "dispatcher:c1", "darwin", waiveMsg}}},
+		{name: "2 dry run", roll: pendingRoll, log: okRow, req: merge.Request{WaiveChecks: w, DryRun: true},
+			stdout: []string{"would waive check: darwin (" + waiveMsg + ")"}},
+		{name: "3 waived started failure", roll: roll(okCheck, darwinFailed), jobs: map[string]string{jobIn("8"): startedJob}, log: okRow, req: merge.Request{WaiveChecks: w},
+			code: 1, stderr: "head check darwin finished failure; a finished check is never waivable"},
+		{name: "4 waived never-started failure", roll: roll(okCheck, darwinFailed), jobs: map[string]string{jobIn("8"): neverJob}, log: okRow, req: merge.Request{WaiveChecks: w},
+			merged: true, stdout: []string{"waived check: darwin"}, rows: []row{{"c1", "dispatcher:c1", "darwin", waiveMsg}}},
+		{name: "5 failure lookup has no answer", roll: roll(okCheck, darwinFailed), log: okRow, req: merge.Request{WaiveChecks: w},
+			code: 1, stderr: "could not tell whether head check darwin ever started"},
+		{name: "6 waived cancelled", roll: roll(okCheck, darwinCancelled), log: okRow, req: merge.Request{WaiveChecks: w},
+			code: 1, stderr: "finished cancelled", noJobCall: true},
+		{name: "7 unknown label", roll: pendingRoll, log: okRow, req: merge.Request{WaiveChecks: []string{"darwn=x"}},
+			code: 1, stderr: "no check 'darwn' on head abc123 to waive; head checks: check, darwin"},
+		{name: "8a empty evidence", roll: pendingRoll, log: okRow, req: merge.Request{WaiveChecks: []string{"darwin="}},
+			code: 1, stderr: "empty evidence", noGH: true},
+		{name: "8b blank evidence", roll: pendingRoll, log: okRow, req: merge.Request{WaiveChecks: []string{"darwin=   "}},
+			code: 1, stderr: "empty evidence", noGH: true},
+		{name: "9 no equals", roll: pendingRoll, log: okRow, req: merge.Request{WaiveChecks: []string{"darwin"}},
+			code: 1, stderr: "LABEL=EVIDENCE", noGH: true},
+		{name: "10 duplicate label", roll: pendingRoll, log: okRow, req: merge.Request{WaiveChecks: []string{"darwin=a", "darwin=b"}},
+			code: 1, stderr: "given twice", noGH: true},
+		{name: "11 evidence over 1024 bytes", roll: pendingRoll, log: okRow, req: merge.Request{WaiveChecks: []string{"darwin=" + strings.Repeat("x", 1025)}},
+			code: 1, stderr: "1024", noGH: true},
+		{name: "12 control char in evidence", roll: pendingRoll, log: okRow, req: merge.Request{WaiveChecks: []string{"darwin=a\tb"}},
+			code: 1, stderr: "control character", noGH: true},
+		{name: "13 non-waived pending still refuses", roll: roll(darwinPending, ctxPending), log: okRow, req: merge.Request{WaiveChecks: w},
+			code: 1, stderr: "checks still running (ci/mac)"},
+		{name: "14 worker env", roll: pendingRoll, log: okRow, req: merge.Request{WaiveChecks: w}, env: map[string]string{"CREW_WORKER_ID": "worker:feat/x#s1-1"},
+			code: 1, stderr: waiveRefuse + "CREW_WORKER_ID or CREW_ROLE_ID is set", notStderr: "worker or role session", noGH: true},
+		{name: "15 role env", roll: pendingRoll, log: okRow, req: merge.Request{WaiveChecks: w}, env: map[string]string{"CREW_ROLE_ID": "role:feat/x:reviewer"},
+			code: 1, stderr: waiveRefuse + "CREW_WORKER_ID or CREW_ROLE_ID is set", notStderr: "worker or role session", noGH: true},
+		{name: "16 policy combo", roll: pendingRoll, log: okRow, req: merge.Request{WaiveChecks: w, Policy: "night"},
+			code: 1, stderr: waiveRefuse + "--policy never waives a gate", noGH: true, noPolicy: true},
+		{name: "17a waiver of a green check, dry run", roll: roll(okCheck, darwinGreen), log: okRow, req: merge.Request{WaiveChecks: w, DryRun: true},
+			stdout: []string{"head check darwin: success (waiver not needed)"}, notStdout: []string{"would waive"}},
+		{name: "17b waiver of a green check, merge", roll: roll(okCheck, darwinGreen), log: okRow, req: merge.Request{WaiveChecks: w},
+			merged: true, notStdout: []string{"waived check:"}},
+		{name: "18a no crew", roll: pendingRoll, req: merge.Request{WaiveChecks: w, NoLedger: true},
+			code: 1, stderr: "no crew to attribute the --waive-check waiver to; pass --crew"},
+		{name: "18b no crew, dry run", roll: pendingRoll, req: merge.Request{WaiveChecks: w, NoLedger: true, DryRun: true},
+			code: 1, stderr: "no crew to attribute the --waive-check waiver to; pass --crew"},
+		{name: "19 caller crew wins over pr_open crew", roll: pendingRoll, log: okRow, req: merge.Request{WaiveChecks: w}, callerCrew: "c9",
+			merged: true, rows: []row{{"c9", "dispatcher:c9", "darwin", waiveMsg}}},
+		{name: "20 --crew wins over caller crew", roll: pendingRoll, log: okRow, req: merge.Request{WaiveChecks: w, Crew: "c1"}, callerCrew: "c9",
+			merged: true, rows: []row{{"c1", "dispatcher:c1", "darwin", waiveMsg}}},
+		{name: "21 evidence with equals and spaces", roll: pendingRoll, log: okRow, req: merge.Request{WaiveChecks: []string{"darwin=  host=mac1 cmd=a=b  "}},
+			merged: true, rows: []row{{"c1", "dispatcher:c1", "darwin", "host=mac1 cmd=a=b"}}},
+		{name: "22 invisible code point in evidence", roll: pendingRoll, log: okRow, req: merge.Request{WaiveChecks: []string{"darwin=ok\u202e"}},
+			merged: true, stdout: []string{`\u{202E}`}, rows: []row{{"c1", "dispatcher:c1", "darwin", "ok\u202e"}}},
+		{name: "23 append failure refuses without merging", roll: pendingRoll, req: merge.Request{WaiveChecks: w, NoLedger: true, Crew: "c1"}, chmod: true,
+			code: 1, stderr: "could not record the waiver"},
+		{name: "24 empty label", roll: pendingRoll, log: okRow, req: merge.Request{WaiveChecks: []string{"=x"}},
+			code: 1, stderr: "empty label", noGH: true},
+		{name: "25 waived status context failure", roll: roll(okCheck, darwinCtxFailed), log: okRow, req: merge.Request{WaiveChecks: w},
+			code: 1, stderr: "finished failure", noJobCall: true},
+		{name: "26 waived non-Actions failure", roll: roll(okCheck, darwinExternal), log: okRow, req: merge.Request{WaiveChecks: w},
+			code: 1, stderr: "finished failure", noJobCall: true},
+		{name: "27 no-ledger falls back to pr_open crew", roll: pendingRoll, log: okRow, req: merge.Request{WaiveChecks: w, NoLedger: true},
+			merged: true, rows: []row{{"c1", "dispatcher:c1", "darwin", waiveMsg}}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			paths := bus.Paths{Common: dir, Dir: dir, Log: filepath.Join(dir, "events.jsonl")}
+			if tt.log != "" || tt.chmod {
+				if err := os.WriteFile(paths.Log, []byte(tt.log+"\n"), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if tt.chmod {
+				if os.Geteuid() == 0 {
+					t.Skip("root ignores file modes")
+				}
+				if err := os.Chmod(paths.Log, 0o444); err != nil {
+					t.Fatal(err)
+				}
+			}
+			g := &ghtest.Fake{Out: map[string]string{viewIn: view("OPEN", "false", "MERGEABLE", tt.roll), runsIn: okRuns, mergeG: "merged"}}
+			for k, v := range tt.jobs {
+				g.Out[k] = v
+			}
+			gt := &gittest.Fake{Func: func(string, []string) (string, error) { return "", nil }}
+			policyCalled := false
+			req := tt.req
+			req.PR = "7"
+			opts := merge.Options{
+				GH: g, Git: gt, Dir: dir,
+				Reply:  reply.Options{Clock: clock.FromEnv(), Sender: sender.Probes{Getenv: func(k string) string { return tt.env[k] }}},
+				CrewID: func() string { return tt.callerCrew },
+				Policy: func(string) (policy.Record, error) {
+					policyCalled = true
+					return nightRec, nil
+				},
+			}
+			var stdout, stderr bytes.Buffer
+			code := merge.Run(context.Background(), req, paths, &stdout, &stderr, opts)
+			if code != tt.code {
+				t.Errorf("code = %d, want %d (stderr %q)", code, tt.code, stderr.String())
+			}
+			if !strings.Contains(stderr.String(), tt.stderr) || (tt.stderr == "" && stderr.Len() != 0) {
+				t.Errorf("stderr = %q, want it to contain %q", stderr.String(), tt.stderr)
+			}
+			if tt.notStderr != "" && strings.Contains(stderr.String(), tt.notStderr) {
+				t.Errorf("stderr = %q, must not contain %q", stderr.String(), tt.notStderr)
+			}
+			for _, s := range tt.stdout {
+				if !strings.Contains(stdout.String(), s) {
+					t.Errorf("stdout = %q, want it to contain %q", stdout.String(), s)
+				}
+			}
+			for _, s := range tt.notStdout {
+				if strings.Contains(stdout.String(), s) {
+					t.Errorf("stdout = %q, must not contain %q", stdout.String(), s)
+				}
+			}
+			var merged bool
+			for _, c := range g.Calls() {
+				if strings.HasPrefix(c, "pr merge") {
+					merged = true
+				}
+				if tt.noJobCall && strings.Contains(c, "actions/jobs/") {
+					t.Errorf("unexpected jobs lookup %q", c)
+				}
+			}
+			if merged != tt.merged {
+				t.Errorf("merged = %v, want %v (calls %v)", merged, tt.merged, g.Calls())
+			}
+			if tt.noGH && len(g.Calls()) != 0 {
+				t.Errorf("gh calls = %v, want none", g.Calls())
+			}
+			if tt.noPolicy && policyCalled {
+				t.Error("policy loader was called, want it untouched")
+			}
+			data, err := os.ReadFile(paths.Log)
+			if err != nil && !errors.Is(err, os.ErrNotExist) {
+				t.Fatal(err)
+			}
+			if tt.release != "" && !strings.Contains(string(data), tt.release) {
+				t.Errorf("bus lacks the release %q:\n%s", tt.release, data)
+			}
+			var got []map[string]any
+			for _, line := range strings.Split(string(data), "\n") {
+				var m map[string]any
+				if line == "" || json.Unmarshal([]byte(line), &m) != nil || m["kind"] != "check_waiver" {
+					continue
+				}
+				got = append(got, m)
+			}
+			if len(got) != len(tt.rows) {
+				t.Fatalf("check_waiver rows = %d, want %d:\n%s", len(got), len(tt.rows), data)
+			}
+			for i, want := range tt.rows {
+				m := got[i]
+				exp := map[string]any{
+					"crew_id": want.crew, "from": want.from, "gh_repo": "o/r", "pr": float64(7),
+					"pr_url": prURL, "head": "abc123", "check": want.check, "evidence": want.evidence,
+				}
+				for k, v := range exp {
+					if m[k] != v {
+						t.Errorf("row %d %s = %#v, want %#v", i, k, m[k], v)
+					}
+				}
+				if _, has := m["to"]; has {
+					t.Errorf("row %d has a to field: %v", i, m)
+				}
 			}
 		})
 	}
