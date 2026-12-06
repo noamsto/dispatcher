@@ -1,7 +1,8 @@
 usage: crew ci wait <N> [--repo owner/name] [--timeout D] [--interval D]
                     [--head SHA] [--ignore NAME]...
 
-Block until PR <N>'s checks are all green, one fails, or the timeout passes.
+Block until PR <N>'s checks are all green, one fails, the PR conflicts with
+its base, or the timeout passes.
 A forged watch stream (when forged is on PATH) wakes it early; every wake
 re-reads the PR, and the slow poll is the backstop when forged is absent.
 
@@ -24,5 +25,7 @@ Exit codes:
      usage, the first read of the PR failed, or the wait timed out with the
      latest read failed (checks unknown; each failed read is on stderr)
   3  timed out with checks still pending (or none)
+  4  the PR conflicts with its base (returned at once, even with checks
+     pending; the conflict is named on stderr)
 
   crew ci wait 123 --head "$(git rev-parse HEAD)"

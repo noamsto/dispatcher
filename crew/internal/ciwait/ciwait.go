@@ -21,8 +21,9 @@ import (
 )
 
 const (
-	exitFailure = 1
-	exitTimeout = 3
+	exitFailure  = 1
+	exitTimeout  = 3
+	exitConflict = 4
 
 	DefaultTimeout  = 30 * time.Minute
 	DefaultInterval = 5 * time.Minute
@@ -52,6 +53,7 @@ type Request struct {
 
 type rollup struct {
 	State             string `json:"state"`
+	Mergeable         string `json:"mergeable"`
 	HeadRefOid        string `json:"headRefOid"`
 	StatusCheckRollup []struct {
 		Typename   string `json:"__typename"`
@@ -69,11 +71,13 @@ const (
 	waiting verdict = iota
 	passed
 	failed
+	conflicting
 )
 
 // Run waits for PR checks. Exit 0: all checks green. 1: a check failed, the PR
 // is closed, bad usage, an unreadable PR on the first read, or timed out with
-// the latest read failed. 3: timed out with checks pending.
+// the latest read failed. 3: timed out with checks pending. 4: the PR conflicts
+// with its base, so no green could merge.
 func Run(ctx context.Context, req Request, stdout, stderr io.Writer, o Options) int {
 	if n, err := strconv.Atoi(req.PR); err != nil || n <= 0 {
 		say(stderr, "crew: ci wait: PR number needed\n")
@@ -112,7 +116,7 @@ func Run(ctx context.Context, req Request, stdout, stderr io.Writer, o Options) 
 		if first {
 			readCtx = dctx
 		}
-		out, err := o.GH.Run(readCtx, "pr", "view", req.PR, "--repo", repo, "--json", "state,headRefOid,statusCheckRollup")
+		out, err := o.GH.Run(readCtx, "pr", "view", req.PR, "--repo", repo, "--json", "state,mergeable,headRefOid,statusCheckRollup")
 		switch {
 		case err != nil && dctx.Err() != nil && ctx.Err() == nil:
 			// Cut at the deadline: the timeout path below reports it. Only a
@@ -141,6 +145,9 @@ func Run(ctx context.Context, req Request, stdout, stderr io.Writer, o Options) 
 			case failed:
 				say(stdout, "PR %s: %s\n", req.PR, detail)
 				return exitFailure
+			case conflicting:
+				say(stderr, "crew: ci wait: PR %s %s in %s\n", req.PR, detail, repo)
+				return exitConflict
 			case waiting:
 			}
 		}
@@ -175,6 +182,9 @@ func judge(out, want string, ignore []string) (verdict, string, error) {
 	}
 	if want != "" && r.HeadRefOid != want {
 		return waiting, "", nil
+	}
+	if r.Mergeable == "CONFLICTING" {
+		return conflicting, "conflicts with its base", nil
 	}
 	v := passed
 	considered := 0

@@ -195,7 +195,7 @@ For each comment, decide:
 
 ### C. Push & re-check
 
-After commits, push and wait for CI on the new head (blocks until checks finish; exit 0 green; 1 a check failed, the PR is closed/merged, or the call errored (read the stderr line); 3 timed out or the PR has no checks). On exit 3 run `crew ci wait` once more; a second exit 3, or a PR with no checks, goes in the report as blocked. For a check this command says to ignore (below), add `--ignore "<check name>"`:
+After commits, push and wait for CI on the new head (blocks until checks finish; exit 0 green; 1 a check failed, the PR is closed/merged, or the call errored (read the stderr line); 3 timed out or the PR has no checks; 4 the PR conflicts with its base, so merge the base, push, and wait again). On exit 3 run `crew ci wait` once more; a second exit 3, or a PR with no checks, goes in the report as blocked. For a check this command says to ignore (below), add `--ignore "<check name>"`:
 
 ```bash
 git push
