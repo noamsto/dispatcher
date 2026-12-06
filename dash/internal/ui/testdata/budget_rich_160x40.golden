@@ -1,0 +1,40 @@
+  Overview │   Live │   Board │ ▸ Budget │   Runs │   Settings │   Map │   Fleet
+fetched 10m ago · pace = pts vs elapsed (│ on bar)
+  WINDOW              USAGE                               USED   PACE   RESETS
+claude
+› subscription 7d     ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━│━─     96%     +3  12h 18m
+    ↳ binding window; holdable: inside the window's last 15%, wait past the reset
+codex  unknown
+cursor  [Premium]
+  7d                  ━━━━━━━━━━━│━━━━━━━━━━━─────────   71.2%    +35   4d 11h
+pi  openrouter
+  openrouter          ━━━━━│━━━━━━━━━━━━━━────────────   63.4%    +48   26d 3h
+    spend     $19.02 / $30.00 target (15.7% elapsed)
+    key limit $20.98 left of $40
+    projected $121.28 / $30.00  OVER TARGET · size pi fan-out down
+agy
+  gemini 7d           ━━━━━━━━━━━━─│──────────────────   36.3%     -7   3d 23h
+  gemini 5h           ━━━─────────────────────────────    8.5%      —   3h 11m
+  claude/gpt 7d       ━━━━━━━━━━━━━│━━────────────────     50%     +7    4d 0h
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+j/k move • enter verdict • 1-8 views • tab next view • [/] prev/next • R refresh • ? help • q quit  refreshed 14:13:20

@@ -103,6 +103,7 @@ func (b *EngineBudget) LimitReachedReason() (string, bool) {
 
 type Window struct {
 	Key       string  `json:"key"`
+	Pool      *string `json:"pool,omitempty"`
 	UsedPct   float64 `json:"used_pct"`
 	ResetsAt  *int64  `json:"resets_at"`
 	ResetsInS *int64  `json:"resets_in_s"`

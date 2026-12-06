@@ -62,6 +62,91 @@ func TestBudgetLabels(t *testing.T) {
 	}
 }
 
+func TestWindowPoolJSON(t *testing.T) {
+	str := func(v string) *string { return &v }
+	cases := map[string]struct {
+		raw      string
+		wantPool *string
+	}{
+		"present": {`{"key":"7d","pool":"gemini","used_pct":12.5}`, str("gemini")},
+		"absent":  {`{"key":"7d","used_pct":12.5}`, nil},
+		"null":    {`{"key":"7d","pool":null,"used_pct":12.5}`, nil},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			var w Window
+			if err := json.Unmarshal([]byte(tc.raw), &w); err != nil {
+				t.Fatal(err)
+			}
+			switch {
+			case tc.wantPool == nil && w.Pool != nil:
+				t.Fatalf("Pool = %q, want nil", *w.Pool)
+			case tc.wantPool != nil && (w.Pool == nil || *w.Pool != *tc.wantPool):
+				t.Fatalf("Pool = %v, want %q", w.Pool, *tc.wantPool)
+			}
+
+			b, err := json.Marshal(w)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var rawMap map[string]any
+			if err := json.Unmarshal(b, &rawMap); err != nil {
+				t.Fatal(err)
+			}
+			_, hasPool := rawMap["pool"]
+			if tc.wantPool == nil && hasPool {
+				t.Fatalf("marshaled JSON unexpectedly contains pool key: %s", b)
+			}
+			if tc.wantPool != nil {
+				if !hasPool || rawMap["pool"] != *tc.wantPool {
+					t.Fatalf("marshaled pool = %v, want %q (%s)", rawMap["pool"], *tc.wantPool, b)
+				}
+			}
+
+			var rt Window
+			if err := json.Unmarshal(b, &rt); err != nil {
+				t.Fatal(err)
+			}
+			if (rt.Pool == nil) != (w.Pool == nil) || (rt.Pool != nil && *rt.Pool != *w.Pool) {
+				t.Fatalf("round-trip Pool = %v, want %v", rt.Pool, w.Pool)
+			}
+		})
+	}
+}
+
+func TestWindowDisplayAndPoolLabels(t *testing.T) {
+	str := func(v string) *string { return &v }
+	for _, tc := range []struct {
+		engine   string
+		win      Window
+		dispName string
+		dispLbl  string
+		poolName string
+	}{
+		{"agy", Window{Key: "7d", Pool: str("gemini")}, "gemini 7d", "agy gemini 7d", "gemini 7d"},
+		{"agy", Window{Key: "5h", Pool: str("gemini")}, "gemini 5h", "agy gemini 5h", "gemini 5h"},
+		{"agy", Window{Key: "7d", Pool: str("claude/gpt")}, "claude/gpt 7d", "agy claude/gpt 7d", "claude/gpt 7d"},
+		{"agy", Window{Key: "7d", Pool: str("claude_gpt")}, "claude/gpt 7d", "agy claude/gpt 7d", "claude/gpt 7d"},
+		{"claude", Window{Key: "5h"}, "subscription 5h", "claude subscription 5h", "claude subscription 5h"},
+		{"claude", Window{Key: "7d"}, "subscription 7d", "claude subscription 7d", "claude subscription 7d"},
+		{"claude", Window{Key: "7d_sonnet"}, "7d_sonnet", "claude 7d_sonnet", "claude 7d_sonnet"},
+		{"claude", Window{Key: "7d_opus"}, "7d_opus", "claude 7d_opus", "claude 7d_opus"},
+		{"pi", Window{Key: "month"}, "openrouter", "openrouter", "openrouter"},
+		{"cursor", Window{Key: "7d"}, "7d", "cursor 7d", "7d"},
+		{"codex", Window{Key: "5h"}, "5h", "codex 5h", "5h"},
+	} {
+		if got := WindowDisplayName(tc.engine, tc.win); got != tc.dispName {
+			t.Errorf("WindowDisplayName(%s, %+v) = %q, want %q", tc.engine, tc.win, got, tc.dispName)
+		}
+		if got := WindowDisplayLabel(tc.engine, tc.win); got != tc.dispLbl {
+			t.Errorf("WindowDisplayLabel(%s, %+v) = %q, want %q", tc.engine, tc.win, got, tc.dispLbl)
+		}
+		if got := WindowPoolName(tc.engine, tc.win); got != tc.poolName {
+			t.Errorf("WindowPoolName(%s, %+v) = %q, want %q", tc.engine, tc.win, got, tc.poolName)
+		}
+	}
+}
+
 func TestSpendText(t *testing.T) {
 	f := func(v float64) *float64 { return &v }
 	str := func(v string) *string { return &v }

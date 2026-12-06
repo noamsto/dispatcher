@@ -1173,11 +1173,15 @@ func budgetBar(b vm.BudgetRow, s *spans, iw int) string {
 		pct = 100
 	}
 	c := lipgloss.Color(gaugeColor(pct))
+	pctTxt := fmt.Sprintf("%.0f%%", b.UsedPct)
+	if b.UsedPct > 100 {
+		pctTxt = "over"
+	}
 	row := s.col(fitLabel(b.Label, labelW), labelW, fg(colText), false).
 		add(" ", lipgloss.NewStyle()).
 		add(strings.Repeat("█", filled), fg(c)).
 		add(strings.Repeat("░", barW-filled), fg(colBorderOff)).
-		col(fmt.Sprintf("%.0f%%", b.UsedPct), pctW, fg(c), true).
+		col(pctTxt, pctW, fg(c), true).
 		add(pace, fg(colDim))
 	// The row's width limit truncates the dollar text before the percentage.
 	if b.Text != "" {

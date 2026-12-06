@@ -155,3 +155,35 @@ func TestOverviewGoldenProviderBudgets(t *testing.T) {
 		checkGolden(t, fmt.Sprintf("overview_budgets_%dx%d.golden", w, h), v.View(w, h), w, h)
 	}
 }
+
+func agyPoolsInputs() vm.Inputs {
+	in := viewtest.Inputs()
+	in.Snap.Budget.Report = &data.BudgetReport{
+		Engines: map[string]*data.EngineBudget{
+			"agy": {
+				Source: "agy_usage",
+				Windows: []data.Window{
+					{Key: "7d", Pool: ptrStr("gemini"), UsedPct: 36.3, AheadPts: ptrI64(-7)},
+					{Key: "5h", Pool: ptrStr("gemini"), UsedPct: 8.5},
+					{Key: "7d", Pool: ptrStr("claude_gpt"), UsedPct: 50, AheadPts: ptrI64(7)},
+				},
+			},
+		},
+		AnthropicCredit: &data.AnthropicCredit{
+			BalanceUSD:   162.95,
+			SpentUSD:     188.18,
+			RemainingUSD: 0,
+			UsedPct:      115.5,
+		},
+	}
+	return in
+}
+
+func TestOverviewGoldenAgyPools(t *testing.T) {
+	asciiProfile(t)
+	for _, sz := range [][2]int{{100, 30}, {200, 60}} {
+		w, h := sz[0], sz[1]
+		v := newOverviewView(agyPoolsInputs(), overviewNow)
+		checkGolden(t, fmt.Sprintf("overview_agy_pools_%dx%d.golden", w, h), v.View(w, h), w, h)
+	}
+}

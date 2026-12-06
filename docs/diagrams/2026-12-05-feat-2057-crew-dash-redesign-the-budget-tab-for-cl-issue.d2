@@ -1,0 +1,24 @@
+direction: down
+
+report: "refresh-budget --report --json\n(agy pools, verdicts, pi spend)"
+
+types: "dash/internal/data/types.go\nWindow drops pool field" {
+  style.stroke: "#c0203f"
+}
+
+labels: "dash/internal/data/budget_labels.go\nWindowName(engine, key)\nno pool -> duplicate 7d rows" {
+  style.stroke: "#c0203f"
+}
+
+budget: "dash/internal/ui/budget.go\nbudgetView.tableView / windowLine" {
+  style.stroke: "#c0203f"
+}
+
+bugs: "Current UI defects\n• bubbles/progress █ blocks merge at low %\n• pace (+3/+35/-7) has no header or bar tick\n• inline verdict truncates mid-word at pane edge\n• (source) noise & inconsistent unknown/pi/credit lines" {
+  style.stroke: "#c0203f"
+}
+
+report -> types: "JSON decode"
+types -> labels: "Window.Key only"
+labels -> budget: "ambiguous labels"
+budget -> bugs: "renders Budget tab"

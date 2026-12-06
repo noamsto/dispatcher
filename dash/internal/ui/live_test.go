@@ -753,6 +753,56 @@ func TestLiveBudgetSegmentColour(t *testing.T) {
 	}
 }
 
+func TestLiveBudgetStripOver100AndExhaustedCredit(t *testing.T) {
+	asciiProfile(t)
+	t.Run("over 100 renders over for engine, gemini, and active credit", func(t *testing.T) {
+		snap := loadSnapshot(t)
+		snap.Budget.Report.Engines["claude"].Windows[0].UsedPct = 115.3
+		snap.Budget.Report.AnthropicCredit = &data.AnthropicCredit{
+			BalanceUSD:   10,
+			SpentUSD:     11.55,
+			RemainingUSD: 1,
+			UsedPct:      115.5,
+		}
+		snap.Budget.Report.GeminiBudget = &data.GeminiBudget{
+			TargetUSD:    40,
+			SpentUSD:     46,
+			RemainingUSD: 0,
+			UsedPct:      115,
+		}
+		v := testLiveView(snap, allLoaded, liveDeps{}, fixedNow(snap))
+		strip := strings.Join(v.budgetLines(160), "\n")
+		for _, want := range []string{"claude subscription 5h over", data.LabelAnthropicKey + " over", data.LabelGemini + " over"} {
+			if !strings.Contains(strip, want) {
+				t.Errorf("budget strip missing %q:\n%s", want, strip)
+			}
+		}
+		for _, bad := range []string{"115%", "116%"} {
+			if strings.Contains(strip, bad) {
+				t.Errorf("budget strip should not render %q:\n%s", bad, strip)
+			}
+		}
+	})
+
+	for _, tc := range []struct {
+		name   string
+		credit *data.AnthropicCredit
+	}{
+		{"exhausted credit", &data.AnthropicCredit{BalanceUSD: 50, SpentUSD: 50, RemainingUSD: 0, UsedPct: 100}},
+		{"expired credit", &data.AnthropicCredit{BalanceUSD: 50, SpentUSD: 20, RemainingUSD: 30, UsedPct: 40, Expired: true}},
+	} {
+		t.Run(tc.name+" is hidden", func(t *testing.T) {
+			snap := loadSnapshot(t)
+			snap.Budget.Report.AnthropicCredit = tc.credit
+			v := testLiveView(snap, allLoaded, liveDeps{}, fixedNow(snap))
+			strip := strings.Join(v.budgetLines(160), "\n")
+			if strings.Contains(strip, data.LabelAnthropicKey) {
+				t.Errorf("exhausted/expired credit should be hidden from budget strip:\n%s", strip)
+			}
+		})
+	}
+}
+
 func TestLiveCrewColumnOnlyWithManyCrews(t *testing.T) {
 	asciiProfile(t)
 	many := loadManySnapshot(t)
