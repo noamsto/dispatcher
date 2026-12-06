@@ -99,3 +99,20 @@ func TestPRMonitorNotStartedWithoutStateRoot(t *testing.T) {
 	default:
 	}
 }
+
+func TestPRMonitorTargetReportsKeyOnDetail(t *testing.T) {
+	reported := make(chan struct{})
+	l := prmonLane(t, t.TempDir(), func(ctx context.Context, o prmon.Options) {
+		o.Report("target", "skipped w1")
+		o.Report("target", "skipped w1")
+		o.Report("target", "skipped w2")
+		close(reported)
+		<-ctx.Done()
+	})
+	<-reported
+	l.waitKind("error", 2)
+	l.stop()
+	if errs := l.ofKind("error"); len(errs) != 2 {
+		t.Fatalf("error lines = %v, want 2", errs)
+	}
+}

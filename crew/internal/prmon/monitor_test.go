@@ -13,9 +13,11 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/noamsto/dispatcher/crew/internal/bus"
 	"github.com/noamsto/dispatcher/crew/internal/gh"
 	"github.com/noamsto/dispatcher/crew/internal/gh/ghtest"
 	"github.com/noamsto/dispatcher/crew/internal/prmon"
@@ -498,6 +500,22 @@ func TestMonitorFailedFirstReadKeepsFirstSight(t *testing.T) {
 	wantIDs(t, h.sub.last(), "o/n#1")
 }
 
+func TestMonitorRestartWhileReadsFailKeepsWatching(t *testing.T) {
+	h := newHarness(t)
+	h.append(dispatchLine("feat/a", workerA), prOpenLine(workerA, 1))
+	h.reads.set(1, "err:boom")
+	h.start()
+	if r := h.record("o/n#1"); r == nil || r.LastState != "" {
+		t.Fatalf("record = %+v, want no last state", r)
+	}
+	h.stop()
+
+	h.start()
+	wantIDs(t, h.sub.last(), "o/n#1")
+	h.poll()
+	wantIDs(t, h.sub.last(), "o/n#1")
+}
+
 func TestMonitorRestartResolvesEarlierDispatch(t *testing.T) {
 	h := newHarness(t)
 	h.append(dispatchLine("feat/a", workerA))
@@ -774,5 +792,113 @@ func TestMonitorNetworkErrorsNeverDrop(t *testing.T) {
 	}
 	if got := h.targetReports(); got != nil {
 		t.Fatalf("target reports = %v, want none", got)
+	}
+}
+
+func (h *harness) retireNotFound(n int) {
+	h.t.Helper()
+	h.reads.set(n, notFoundErr)
+	h.start()
+	h.poll()
+	h.poll()
+	id := prmon.ID("o/n#" + strconv.Itoa(n))
+	if r := h.record(id); r == nil || !r.Terminal || r.Seen {
+		h.t.Fatalf("record = %+v, want retired as not found", r)
+	}
+}
+
+func TestMonitorReadmitsRetiredNumberFromAnotherWorker(t *testing.T) {
+	h := newHarness(t)
+	h.append(dispatchLine("feat/a", workerA), prOpenLine(workerA, 5))
+	h.retireNotFound(5)
+	wantIDs(t, h.sub.last())
+
+	h.reads.set(5, prView("OPEN", "MERGEABLE", "h5"))
+	before := count(h.gh.Calls(), viewArgs(5))
+	h.append(dispatchLine("feat/b", workerB), prOpenLine(workerB, 5))
+	h.sync()
+	wantIDs(t, h.sub.last(), "o/n#5")
+	if count(h.gh.Calls(), viewArgs(5)) <= before {
+		t.Fatalf("PR 5 was not read after the new worker's pr_open: %v", h.gh.Calls())
+	}
+	if r := h.record("o/n#5"); r == nil || r.Worker != workerB || r.Terminal || r.NotFound != 0 {
+		t.Fatalf("record = %+v, want a fresh record for %s", r, workerB)
+	}
+}
+
+func TestMonitorRetiredNumberStaysRetiredForSameWorker(t *testing.T) {
+	h := newHarness(t)
+	h.append(dispatchLine("feat/a", workerA), prOpenLine(workerA, 5))
+	h.retireNotFound(5)
+
+	h.reads.set(5, prView("OPEN", "MERGEABLE", "h5"))
+	before := count(h.gh.Calls(), viewArgs(5))
+	h.append(prOpenLine(workerA, 5))
+	h.sync()
+	wantIDs(t, h.sub.last())
+	if count(h.gh.Calls(), viewArgs(5)) != before {
+		t.Fatalf("retired PR 5 was read again: %v", h.gh.Calls())
+	}
+	if r := h.record("o/n#5"); r == nil || r.Worker != workerA || !r.Terminal {
+		t.Fatalf("record = %+v, want still retired", r)
+	}
+}
+
+func TestMonitorReplacedLogBetweenResumeAndReadRescansOnce(t *testing.T) {
+	h := newHarness(t)
+	h.append(dispatchLine("feat/a", workerA), prOpenLine(workerA, 1))
+	h.reads.set(1, prView("OPEN", "MERGEABLE", "h1"))
+	h.reads.set(2, prView("OPEN", "MERGEABLE", "h2"))
+	h.reads.set(3, prView("OPEN", "MERGEABLE", "h3"))
+
+	body := `{"ts":0,"crew_id":"c1","kind":"note"}` + "\n" + dispatchLine("feat/b", workerB) + "\n" + prOpenLine(workerB, 2) + "\n"
+	var armed atomic.Bool
+	var reads atomic.Int32
+	var once sync.Once
+	t.Cleanup(prmon.BeforeReadRows(func(string) {
+		if !armed.Load() {
+			return
+		}
+		reads.Add(1)
+		once.Do(func() {
+			// Only the old log has PR 3.
+			h.append(dispatchLine("feat/c", workerB), prOpenLine(workerB, 3))
+			next := h.log + ".new"
+			if err := os.WriteFile(next, []byte(body), 0o644); err != nil {
+				t.Error(err)
+			}
+			if err := os.Rename(next, h.log); err != nil {
+				t.Error(err)
+			}
+		})
+	}))
+	h.start()
+	armed.Store(true)
+	h.sync()
+	if n := reads.Load(); n < 2 {
+		t.Fatalf("log reads = %d, want the stale read and its rescan", n)
+	}
+	wantIDs(t, h.sub.last(), "o/n#1", "o/n#2")
+	if count(h.gh.CachedCalls(), viewArgs(2)) != 1 {
+		t.Fatalf("PR 2 wants one cached backlog read: %v", h.gh.CachedCalls())
+	}
+	if n := count(h.gh.Calls(), viewArgs(3)); n != 0 {
+		t.Fatalf("PR 3 from the old log was read %d times", n)
+	}
+	st, err := prmon.Load(h.state)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, err := os.Open(h.log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = f.Close() }()
+	gen, err := bus.Epoch(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.Cursor.Gen != gen || st.Cursor.Off != int64(len(body)) {
+		t.Fatalf("cursor = %+v, want gen %s at offset %d of the new log", st.Cursor, gen, len(body))
 	}
 }

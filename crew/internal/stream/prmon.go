@@ -46,8 +46,12 @@ func newPRMonLink(l *loop, bc bus.Crew, paths bus.Paths) *prmonLink {
 		Now:            l.o.Clock.RealMS,
 		Report: func(cause, detail string) {
 			ts := l.nowMS()
+			key := cause
+			if cause == "target" {
+				key = detail
+			}
 			pl.supMu.Lock()
-			fresh := pl.sup.repeat("prmon "+cause, cause, ts, l.heartbeatMS())
+			fresh := pl.sup.repeat("prmon "+cause, key, ts, l.heartbeatMS())
 			pl.supMu.Unlock()
 			if !fresh {
 				return

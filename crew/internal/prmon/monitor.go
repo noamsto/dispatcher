@@ -155,9 +155,15 @@ func (m *monitor) scan(ctx context.Context, first bool) {
 	if backlog {
 		start = 0
 	}
-	rows, cur, err := readRows(m.o.Log, start)
+	rows, cur, err := readLog(m.o.Log, start)
 	if err != nil {
 		m.report("scan", err)
+		return
+	}
+	// The log was replaced between Resume and the read: rows were read from
+	// the old log's offset, so start over and let Resume see the new epoch.
+	if !backlog && cur.Gen != "" && m.st.Cursor.Gen != "" && cur.Gen != m.st.Cursor.Gen {
+		m.scan(ctx, first)
 		return
 	}
 	add := make([]map[string]any, len(rows))
@@ -165,12 +171,6 @@ func (m *monitor) scan(ctx context.Context, first bool) {
 		add[i] = r.row
 	}
 	m.idx.Add(add, m.o.Crew)
-	// The log was replaced between Resume and the read: rows were read from
-	// the old log's offset, so start over and let Resume see the new epoch.
-	if !backlog && cur.Gen != "" && m.st.Cursor.Gen != "" && cur.Gen != m.st.Cursor.Gen {
-		m.scan(ctx, first)
-		return
-	}
 	if (cur.Gen != "" || cur.Off > from) && cur != m.st.Cursor {
 		m.st.Cursor = cur
 		m.dirty = true
@@ -185,7 +185,8 @@ func (m *monitor) scan(ctx context.Context, first bool) {
 	}
 	var fresh []Target
 	for _, t := range sortedTargets(found) {
-		if _, ok := m.st.PRs[t.ID]; ok {
+		// A number retired as not found may later belong to another worker's PR.
+		if rec, ok := m.st.PRs[t.ID]; ok && (!rec.Terminal || rec.Seen || rec.NotFound < notFoundReads || rec.Worker == t.Worker) {
 			continue
 		}
 		m.st.PRs[t.ID] = &Record{Worker: t.Worker, Common: t.Common}
@@ -472,9 +473,12 @@ func sortedTargets(ts map[ID]Target) []Target {
 	return out
 }
 
+// readLog is readRows; export_test.go wraps it to act between Resume and the
+// read.
+var readLog = readRows
+
 type logRow struct {
 	row map[string]any
-	end int64 // offset just past the row's newline
 }
 
 // readRows decodes the complete lines of the log from offset from, skipping
@@ -511,7 +515,7 @@ func readRows(path string, from int64) ([]logRow, bus.OffsetCursor, error) {
 		off += int64(len(line))
 		var row map[string]any
 		if json.Unmarshal(line, &row) == nil {
-			rows = append(rows, logRow{row: row, end: off})
+			rows = append(rows, logRow{row: row})
 		}
 	}
 	return rows, bus.OffsetCursor{Gen: gen, Off: off}, nil
