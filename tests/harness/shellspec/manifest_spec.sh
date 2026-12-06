@@ -65,6 +65,13 @@ The output should be blank
 The stderr should be blank
 End
 
+It 'refresh-models-the-openrouter-cacheread-price-is-kept-only-when-it-is-a-non-negative-number'
+When run script "$SHELLSPEC_PROJECT_ROOT/case-runner.sh" "refresh-models-the-openrouter-cacheread-price-is-kept-only-when-it-is-a-non-negative-number"
+The status should be success
+The output should be blank
+The stderr should be blank
+End
+
 It 'refresh-models-cursor-failing-while-another-engine-refreshes-still-exits-zero-and-warns'
 When run script "$SHELLSPEC_PROJECT_ROOT/case-runner.sh" "refresh-models-cursor-failing-while-another-engine-refreshes-still-exits-zero-and-warns"
 The status should be success

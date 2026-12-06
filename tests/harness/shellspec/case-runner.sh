@@ -365,6 +365,19 @@ run_refresh_models_cases() {
       '{"models":[{"slug":"gpt-5.3-codex-low"},{"slug":"cursor-grok-4.6-high"},{"slug":"cursor-grok-4.6-medium-fast"},{"slug":"cursor-grok-4.6-low-fast"},{"slug":"claude-opus-5-high"}]}'
     expect_present 'openrouter fetch did not reach the curl stub' grep -q 'openrouter.ai/api/v1/models' "$STUB_LOG"
     ;;
+  refresh-models-the-openrouter-cacheread-price-is-kept-only-when-it-is-a-non-negative-number)
+    write_other_engine_shims
+    cat >"$STUB_DIR/curl" <<'EOF'
+#!/usr/bin/env bash
+echo '{"data":[{"id":"vendor/cached","pricing":{"prompt":"0.000001","completion":"0.000002","input_cache_read":"0.0000001"}},{"id":"vendor/negative","pricing":{"prompt":"0.000001","completion":"0.000002","input_cache_read":"-1"}},{"id":"vendor/garbage","pricing":{"prompt":"0.000001","completion":"0.000002","input_cache_read":"abc"}}]}'
+EOF
+    # shellcheck disable=SC2016 # the stub's printf %b expands the escapes, not this shell
+    capture env PATH="$RM_PATH" SHIM_PI_EXTRA='openrouter  vendor/cached  1M  64K\nopenrouter  vendor/negative  1M  64K\nopenrouter  vendor/garbage  1M  64K' bash "$REFRESH_MODELS"
+    check_eq rm-cacheread-status "$CAPTURE_STATUS" 0
+    check_eq rm-cacheread-cached "$(jq -r '.pi.models[] | select(.id == "openrouter/vendor/cached") | .price.cacheRead == 1e-7' "$catalog")" true
+    check_eq rm-cacheread-negative "$(jq -r '.pi.models[] | select(.id == "openrouter/vendor/negative") | (.price | has("cacheRead") | not) and .price.in == 0.000001' "$catalog")" true
+    check_eq rm-cacheread-garbage "$(jq -r '.pi.models[] | select(.id == "openrouter/vendor/garbage") | (.price | has("cacheRead") | not) and .price.out == 0.000002' "$catalog")" true
+    ;;
   refresh-models-cursor-failing-while-another-engine-refreshes-still-exits-zero-and-warns)
     write_other_engine_shims
     capture env PATH="$RM_PATH" SHIM_CURSOR_FAIL=1 bash "$REFRESH_MODELS"
