@@ -178,3 +178,22 @@ func TestMergeRepoEmptyRefused(t *testing.T) {
 		t.Fatalf("code = %d, stderr = %q, want the merge usage", code, stderr)
 	}
 }
+
+// TestMergeWaiveCheckFlagWired pins that --waive-check reaches merge: a worker
+// session is refused, and a repeated key is refused as given twice.
+func TestMergeWaiveCheckFlagWired(t *testing.T) {
+	repo, _ := repoWithLog(t, nil, 0)
+	clearMergeRepoEnv(t)
+
+	t.Setenv("CREW_WORKER_ID", "worker:feat/x#s1-1")
+	code, _, stderr := mergeRepoRun(t, repo, "merge", "7", "--waive-check", "darwin=built on mac1, ok")
+	if code != 1 || !strings.Contains(stderr, "refusing --waive-check") {
+		t.Fatalf("worker session: code = %d, stderr = %q, want refusing --waive-check", code, stderr)
+	}
+
+	t.Setenv("CREW_WORKER_ID", "")
+	code, _, stderr = mergeRepoRun(t, repo, "merge", "7", "--waive-check", "darwin=a,b", "--waive-check", "darwin=c")
+	if code != 1 || !strings.Contains(stderr, "given twice") {
+		t.Fatalf("repeated key: code = %d, stderr = %q, want given twice", code, stderr)
+	}
+}

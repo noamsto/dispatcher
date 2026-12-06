@@ -12,8 +12,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/url"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -35,7 +37,7 @@ import (
 )
 
 // Usage is the one-line signature.
-const Usage = "usage: crew merge <N> [--dry-run] [--allow-no-ci] [--no-ledger] [--no-wait] [--crew ID] [--policy NAME] [--repo PATH]"
+const Usage = "usage: crew merge <N> [--dry-run] [--allow-no-ci] [--no-ledger] [--no-wait] [--waive-check LABEL=EVIDENCE]... [--crew ID] [--policy NAME] [--repo PATH]"
 
 const exitFailure = 1
 
@@ -52,6 +54,9 @@ type Options struct {
 	// Mergeable paces the re-reads of a mergeable state GitHub is still computing;
 	// the zero value refuses on the first UNKNOWN.
 	Mergeable MergeableWait
+	// CrewID is the caller's own crew, which a waiver is recorded under when
+	// --crew is absent; nil means none.
+	CrewID func() string
 }
 
 // MergeableWait re-reads an UNKNOWN mergeable state every Every, up to Bound.
@@ -76,6 +81,8 @@ type Request struct {
 	DryRun, AllowNoCI, NoLedger, NoWait bool
 	Crew                                string
 	Policy                              string
+	// WaiveChecks are the raw `label=evidence` arguments of --waive-check.
+	WaiveChecks []string
 }
 
 type pr struct {
@@ -97,6 +104,7 @@ type check struct {
 	Status     string `json:"status"`
 	Conclusion string `json:"conclusion"`
 	State      string `json:"state"`
+	DetailsURL string `json:"detailsUrl"`
 }
 
 func (c check) label() string {
@@ -138,6 +146,13 @@ func Run(ctx context.Context, req Request, paths bus.Paths, stdout, stderr io.Wr
 	n, err := strconv.Atoi(req.PR)
 	if err != nil || n <= 0 {
 		say(stderr, "crew: merge: %s\n", Usage)
+		return exitFailure
+	}
+	// Before the sender check, so a worker or role is told it never waives
+	// rather than getting the generic sender refusal.
+	waivers, reason := checkWaivers(req, o)
+	if reason != "" {
+		say(stderr, "crew: merge: refusing --waive-check — %s\n", reason)
 		return exitFailure
 	}
 	// First, so a refused session never reaches GitHub, --dry-run included.
@@ -199,15 +214,9 @@ func Run(ctx context.Context, req Request, paths bus.Paths, stdout, stderr io.Wr
 	if len(p.Rollup) == 0 && !req.AllowNoCI {
 		return refuse("head has no checks; pass --allow-no-ci if this repo has no CI")
 	}
-	for _, c := range p.Rollup {
-		outcome, pending := c.result()
-		switch {
-		case pending:
-			return refuse("checks still running (%s); retry when they finish", c.label())
-		case outcome != "SUCCESS" && outcome != "NEUTRAL" && outcome != "SKIPPED":
-			return refuse("head check %s is %s; fix it or wait for a green re-run", c.label(), strings.ToLower(outcome))
-		}
-		pass("head check %s: %s", c.label(), strings.ToLower(outcome))
+	used, code := headChecks(ctx, p, waivers, o, refuse, pass)
+	if code != 0 {
+		return code
 	}
 	if len(p.Rollup) == 0 {
 		pass("head checks: none (--allow-no-ci)")
@@ -280,6 +289,15 @@ func Run(ctx context.Context, req Request, paths bus.Paths, stdout, stderr io.Wr
 		return code
 	}
 
+	var audit waiverAudit
+	if len(used) > 0 {
+		// Resolved on --dry-run too, so a passing dry run cannot hit the no-crew
+		// refusal for real.
+		if audit, code = prepareWaiverRows(req, p, lines, used, paths, o, refuse); code != 0 {
+			return code
+		}
+	}
+
 	if req.DryRun {
 		say(stdout, "ok: all checks passed\n")
 		for _, l := range report {
@@ -287,20 +305,282 @@ func Run(ctx context.Context, req Request, paths bus.Paths, stdout, stderr io.Wr
 		}
 		return 0
 	}
+	if len(audit.lines) > 0 {
+		if err := os.MkdirAll(filepath.Dir(audit.log), 0o755); err != nil {
+			return refuse("could not record the waiver of %s on the bus: %v; not merging", plain(used[0].label), err)
+		}
+		for i, line := range audit.lines {
+			if err := bus.Append(audit.log, line); err != nil {
+				code := refuse("could not record the waiver of %s on the bus: %v; not merging", plain(used[i].label), err)
+				voidWaivers(audit, i, stderr, o)
+				return code
+			}
+		}
+	}
 	merged, err := o.GH.Combined(ctx, "pr", "merge", req.PR, "--squash", "--match-head-commit", p.HeadRefOid)
 	if merged != "" {
 		say(stdout, "%s\n", merged)
 	}
 	if err != nil {
-		return refuse("gh pr merge failed: %v", err)
+		code := refuse("gh pr merge failed: %v", err)
+		voidWaivers(audit, len(audit.lines), stderr, o)
+		return code
 	}
 	if provenance != "" {
 		say(stdout, "merged under standing policy %s\n", provenance)
 	}
+	for _, w := range used {
+		say(stdout, "waived check: %s (%s)%s\n", plain(w.label), plain(w.evidence), w.suffix())
+	}
 	if opened != nil {
-		release(ctx, n, req.Policy, *opened, paths, stdout, stderr, o)
+		release(ctx, n, req.Policy, used, *opened, paths, stdout, stderr, o)
 	}
 	return 0
+}
+
+// waiver is one --waive-check; state is set once it waived an entry: "pending"
+// or "never_started".
+type waiver struct{ label, evidence, state string }
+
+// suffix marks a waived runner-less failure in the report and stdout lines.
+func (w waiver) suffix() string {
+	if w.state == "never_started" {
+		return " — failed without ever getting a runner"
+	}
+	return ""
+}
+
+// waiverMax caps a label or evidence so a check_waiver row stays far under
+// bus.LineMax.
+const waiverMax = 1024
+
+// checkWaivers parses --waive-check and applies the refusals that need no
+// GitHub call; reason is "" when the waivers (possibly none) may proceed.
+func checkWaivers(req Request, o Options) ([]waiver, string) {
+	if len(req.WaiveChecks) == 0 {
+		return nil, ""
+	}
+	if getenv := o.Reply.Sender.Getenv; getenv != nil && (getenv("CREW_WORKER_ID") != "" || getenv("CREW_ROLE_ID") != "") {
+		return nil, "CREW_WORKER_ID or CREW_ROLE_ID is set; workers and roles never waive a check"
+	}
+	waivers, reason := parseWaivers(req.WaiveChecks)
+	if reason != "" {
+		return nil, reason
+	}
+	if req.Policy != "" {
+		return nil, "--policy never waives a gate: drop --waive-check, or merge without --policy on the human's own approval"
+	}
+	return waivers, ""
+}
+
+// parseWaivers splits each `label=evidence` at its first '=', so evidence may
+// hold '=' and a label never can.
+func parseWaivers(raw []string) ([]waiver, string) {
+	var out []waiver
+	for _, s := range raw {
+		label, evidence, ok := strings.Cut(s, "=")
+		if !ok {
+			return nil, fmt.Sprintf("'%s' is not LABEL=EVIDENCE", plain(s))
+		}
+		evidence = strings.TrimSpace(evidence)
+		switch {
+		case label == "":
+			return nil, fmt.Sprintf("empty label in '%s'", plain(s))
+		case evidence == "":
+			return nil, fmt.Sprintf("empty evidence for '%s'", plain(label))
+		case len(label) > waiverMax || len(evidence) > waiverMax:
+			return nil, fmt.Sprintf("the waiver of '%s' is over %d bytes; point the evidence at a log path instead", plain(label), waiverMax)
+		case strings.ContainsFunc(label+evidence, unicode.IsControl):
+			return nil, fmt.Sprintf("the waiver of '%s' contains a control character", plain(label))
+		case slices.ContainsFunc(out, func(w waiver) bool { return w.label == label }):
+			return nil, fmt.Sprintf("check '%s' given twice", plain(label))
+		}
+		out = append(out, waiver{label: label, evidence: evidence})
+	}
+	return out, ""
+}
+
+// headChecks is the head-checks gate: every rollup entry finished green, except
+// a pending or never-started one a waiver names. used is the waivers that
+// waived at least one entry, in the order given.
+func headChecks(ctx context.Context, p pr, waivers []waiver, o Options, refuse func(string, ...any) int, pass func(string, ...any)) ([]waiver, int) {
+	var labels []string
+	for _, c := range p.Rollup {
+		if !slices.Contains(labels, c.label()) {
+			labels = append(labels, c.label())
+		}
+	}
+	byLabel := map[string]waiver{}
+	for _, w := range waivers {
+		if !slices.Contains(labels, w.label) {
+			shown := make([]string, len(labels))
+			for i, l := range labels {
+				shown[i] = plain(l)
+			}
+			return nil, refuse("no check '%s' on head %s to waive; head checks: %s", plain(w.label), p.HeadRefOid, strings.Join(shown, ", "))
+		}
+		byLabel[w.label] = w
+	}
+	isGreen := func(outcome string) bool { return outcome == "SUCCESS" || outcome == "NEUTRAL" || outcome == "SKIPPED" }
+	nonGreen := map[string]int{}
+	for _, c := range p.Rollup {
+		if outcome, _ := c.result(); !isGreen(outcome) {
+			nonGreen[c.label()]++
+		}
+	}
+	for _, w := range waivers {
+		if n := nonGreen[w.label]; n > 1 {
+			return nil, refuse("check '%s' matches %d non-green entries on head %s; a waiver names exactly one check", plain(w.label), n, p.HeadRefOid)
+		}
+	}
+	waived := map[string]string{}
+	for _, c := range p.Rollup {
+		outcome, pending := c.result()
+		green := isGreen(outcome)
+		w, ok := byLabel[c.label()]
+		if !ok {
+			switch {
+			case pending:
+				return nil, refuse("checks still running (%s); retry when they finish", c.label())
+			case !green:
+				return nil, refuse("head check %s is %s; fix it or wait for a green re-run", c.label(), strings.ToLower(outcome))
+			}
+			pass("head check %s: %s", c.label(), strings.ToLower(outcome))
+			continue
+		}
+		label, evidence := plain(w.label), plain(w.evidence)
+		if green {
+			pass("head check %s: %s (waiver not needed)", label, strings.ToLower(outcome))
+			continue
+		}
+		w.state = "pending"
+		if !pending {
+			never := false
+			if outcome == "FAILURE" && c.Typename != "StatusContext" && c.Context == "" {
+				var err error
+				never, err = neverStarted(ctx, o.GH, c.DetailsURL)
+				if code, limited := refuseRateLimit(ctx, err, o, refuse); limited {
+					return nil, code
+				}
+				if err != nil {
+					return nil, refuse("could not tell whether head check %s ever started: %v", label, err)
+				}
+			}
+			if !never {
+				return nil, refuse("head check %s finished %s; a finished check is never waivable — fix it or wait for a green re-run", label, strings.ToLower(outcome))
+			}
+			w.state = "never_started"
+		}
+		waived[w.label] = w.state
+		pass("would waive check: %s (%s)%s", label, evidence, w.suffix())
+	}
+	var used []waiver
+	for _, w := range waivers {
+		if state := waived[w.label]; state != "" {
+			w.state = state
+			used = append(used, w)
+		}
+	}
+	return used, 0
+}
+
+// waiverRow is a check_waiver bus row; the field order is the JSON order. It
+// has no `to`, so it never wakes a dispatcher.
+type waiverRow struct {
+	TS       int64  `json:"ts"`
+	CrewID   string `json:"crew_id"`
+	From     string `json:"from"`
+	Kind     string `json:"kind"`
+	GHRepo   string `json:"gh_repo"`
+	PR       int    `json:"pr"`
+	PRURL    string `json:"pr_url"`
+	Head     string `json:"head"`
+	Check    string `json:"check"`
+	Evidence string `json:"evidence"`
+	State    string `json:"state"`
+	Void     bool   `json:"void,omitempty"`
+}
+
+func (r waiverRow) encode() string {
+	var b bytes.Buffer
+	enc := json.NewEncoder(&b)
+	enc.SetEscapeHTML(false)
+	// A struct of strings, ints and bools into a buffer cannot fail to encode.
+	_ = enc.Encode(r)
+	return strings.TrimSuffix(b.String(), "\n")
+}
+
+// waiverAudit is the check_waiver rows of the used waivers, in their order,
+// encoded in lines, and the log they go to.
+type waiverAudit struct {
+	log   string
+	rows  []waiverRow
+	lines []string
+}
+
+// prepareWaiverRows resolves the crew the waivers are recorded under (--crew,
+// else the caller's crew, else the PR's pr_open crew) and encodes their rows.
+func prepareWaiverRows(req Request, p pr, lines []string, used []waiver, paths bus.Paths, o Options, refuse func(string, ...any) int) (waiverAudit, int) {
+	crew := req.Crew
+	if crew == "" && o.CrewID != nil {
+		crew = o.CrewID()
+	}
+	if crew == "" {
+		if row := newestPROpen(lines, p.URL, req.Crew); row != nil {
+			crew = row.CrewID
+		}
+	}
+	if crew == "" {
+		return waiverAudit{}, refuse("no crew to attribute the --waive-check waiver to; pass --crew")
+	}
+	c, err := paths.Crew(crew)
+	if bus.IsRefusal(err) {
+		return waiverAudit{}, refuse("%v", err)
+	}
+	if err != nil {
+		return waiverAudit{}, refuse("invalid crew id %s", plain(crew))
+	}
+	n, _ := strconv.Atoi(req.PR)
+	audit := waiverAudit{log: c.Log}
+	for _, w := range used {
+		row := waiverRow{
+			TS: o.Reply.Clock.RealMS(), CrewID: crew, From: "dispatcher:" + crew, Kind: "check_waiver",
+			GHRepo: ghRepo(p.URL), PR: n, PRURL: p.URL, Head: p.HeadRefOid, Check: w.label, Evidence: w.evidence, State: w.state,
+		}
+		line := row.encode()
+		if len(line) > bus.LineMax {
+			return waiverAudit{}, refuse("the waiver row of %s is over %d bytes", plain(w.label), bus.LineMax)
+		}
+		audit.rows = append(audit.rows, row)
+		audit.lines = append(audit.lines, line)
+	}
+	return audit, 0
+}
+
+// voidWaivers appends a void copy of the first n rows of audit, already on the
+// bus, once a later append or `gh pr merge` has failed. The refusal stands
+// either way, so a failed append only warns.
+func voidWaivers(audit waiverAudit, n int, stderr io.Writer, o Options) {
+	for _, row := range audit.rows[:n] {
+		row.TS, row.Void = o.Reply.Clock.RealMS(), true
+		if err := bus.Append(audit.log, row.encode()); err != nil {
+			say(stderr, "crew: merge: could not void the check_waiver row of %s: %v\n", plain(row.Check), err)
+		}
+	}
+}
+
+// ghRepo is the owner/repo of a PR URL's path, on any host; "" when the URL
+// does not parse.
+func ghRepo(prURL string) string {
+	u, err := url.Parse(prURL)
+	if err != nil {
+		return ""
+	}
+	seg := strings.Split(strings.Trim(u.Path, "/"), "/")
+	if len(seg) < 2 {
+		return ""
+	}
+	return seg[0] + "/" + seg[1]
 }
 
 // viewPR reads the PR. An open PR whose mergeable state is still UNKNOWN is
@@ -425,10 +705,10 @@ func loadPolicy(name string, o Options) (policy.Record, error) {
 	return rec, err
 }
 
-// neverStarted reports whether the Actions job behind a failed base check run
-// never reached a runner, which makes its failure no evidence about the base.
-// A check run that is not an Actions job, and any lookup that is not a clean
-// answer, counts as started: the base is cleared only on a real answer. The
+// neverStarted reports whether the Actions job behind a failed check run never
+// reached a runner, which makes its failure no evidence about the code it ran
+// on. A check run that is not an Actions job, and any lookup that is not a
+// clean answer, counts as started: a check is cleared only on a real answer. The
 // lookup's error is returned so a rate limit can be told from the rest.
 func neverStarted(ctx context.Context, c gh.Client, detailsURL string) (bool, error) {
 	id := actionsJobID(detailsURL)
@@ -466,7 +746,7 @@ func actionsJobID(detailsURL string) string {
 // release tells a worker still holding at pr_open that its PR merged, so it
 // posts done instead of holding its slot for the dispatcher. The merge already
 // happened, so a failed reply only warns.
-func release(ctx context.Context, n int, policyName string, opened statusRow, paths bus.Paths, stdout, stderr io.Writer, o Options) {
+func release(ctx context.Context, n int, policyName string, waived []waiver, opened statusRow, paths bus.Paths, stdout, stderr io.Writer, o Options) {
 	log := paths.Log
 	if c, err := paths.Crew(opened.CrewID); err == nil {
 		log = c.Log
@@ -486,9 +766,18 @@ func release(ctx context.Context, n int, policyName string, opened statusRow, pa
 	if newest != "pr_open" {
 		return
 	}
-	body := fmt.Sprintf("approved — PR #%d is merged; post done", n)
+	body := fmt.Sprintf("approved — PR #%d is merged", n)
 	if policyName != "" {
-		body = fmt.Sprintf("approved — PR #%d is merged under standing policy '%s'; post done", n, policyName)
+		body += fmt.Sprintf(" under standing policy '%s'", policyName)
+	}
+	// The instruction leads: reply elides an oversized body from its tail.
+	body += "; post done"
+	if len(waived) > 0 {
+		list := make([]string, len(waived))
+		for i, w := range waived {
+			list[i] = fmt.Sprintf("waived check: %s (%s)", plain(w.label), plain(w.evidence))
+		}
+		body += " — " + strings.Join(list, "; ")
 	}
 	var rerr bytes.Buffer
 	if reply.Run(ctx, reply.Request{Crew: opened.CrewID, To: opened.From, Body: body}, paths, &rerr, o.Reply) != 0 {
