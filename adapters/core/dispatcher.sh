@@ -1438,7 +1438,20 @@ if [ "$registers" = 1 ]; then
     export DISPATCHER_HANDOFF_DIR="$handoff_dir"
     export DISPATCHER_HANDOFF_CREW="$CREW_ID"
     if [ "$agent" = claude ]; then
-      DISPATCHER_HANDOFF_WARN_TOKENS=$(jq -r '.handoffWarnTokens' <<<"$settings")
+      # The reminder must fire before compaction: keep it at most 75% of the
+      # window. `auto` is Claude Code's 400K default window.
+      # jq prints 3e5 as 3E+5 and huge integers overflow bash arithmetic; an
+      # unparseable value takes the clamp, so the reminder never fires late.
+      warn_tokens=$(jq -r '.handoffWarnTokens' <<<"$settings")
+      win=$ac
+      [[ $win =~ ^[1-9][0-9]{0,17}$ ]] || win=400000
+      clamp=$((win * 3 / 4))
+      [[ $warn_tokens =~ ^[1-9][0-9]{0,17}$ ]] || warn_tokens=$clamp
+      if ((warn_tokens > clamp)); then
+        echo "dispatcher: handoffWarnTokens $warn_tokens is above 75% of the $win-token auto-compact window; warning at $clamp instead" >&2
+        warn_tokens=$clamp
+      fi
+      DISPATCHER_HANDOFF_WARN_TOKENS=$warn_tokens
       export DISPATCHER_HANDOFF_WARN_TOKENS
     else
       unset DISPATCHER_HANDOFF_WARN_TOKENS

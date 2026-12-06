@@ -62,9 +62,10 @@
 # freshSeams (boolean, default false) arms dispatch's fresh lead relaunch at
 # the execute and review seams for eligible claude/pi standard/deep implement
 # workers; dispatch --fresh-seams/--no-fresh-seams override it per dispatch.
-# handoffWarnTokens (positive integer, default 350000) is the context size at which a
+# handoffWarnTokens (positive integer, default 300000) is the context size at which a
 # claude dispatcher's prompt-submit hook reminds it to hand off with `dispatcher
-# --fresh --note`, once per crossing; dispatcher.sh exports it for claude only.
+# --fresh --note`, once per crossing; dispatcher.sh exports it for claude only, clamped
+# to 75% of the auto-compact window so the reminder fires before compaction.
 # crewLayout (1 or 2, default 2) picks where a new crew keeps its state; CREW_LAYOUT
 # in the env wins for one launch.
 # dashTailscale (boolean, default false) lets crew dash read `tailscale status

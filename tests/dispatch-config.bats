@@ -304,10 +304,10 @@ ROWS
   done
 }
 
-@test "handoffWarnTokens defaults to 350000 and takes a positive integer from the user layer" {
+@test "handoffWarnTokens defaults to 300000 and takes a positive integer from the user layer" {
   run --separate-stderr "$CONFIG"
   [ "$status" -eq 0 ]
-  jq -e '.handoffWarnTokens == 350000' <<<"$output"
+  jq -e '.handoffWarnTokens == 300000' <<<"$output"
   user_settings '{"handoffWarnTokens":500000}'
   run --separate-stderr "$CONFIG"
   [ "$status" -eq 0 ]

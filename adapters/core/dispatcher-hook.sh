@@ -98,13 +98,13 @@ session_start() {
 pending_dir=$crew_dir/dispatcher-hook
 
 # handoff_warn <hook-input-json> — once per crossing of DISPATCHER_HANDOFF_WARN_TOKENS (default
-# 350000): the marker holds the warned session_id and is dropped when the context shrinks
+# 300000): the marker holds the warned session_id and is dropped when the context shrinks
 # (a handoff or compaction), which re-arms the warning. Context size is the latest
 # main-chain assistant usage in the transcript's last 4 MB (a cut first line is skipped
 # by fromjson?); sidechain and <synthetic> lines are not the live context.
 handoff_warn() {
   local threshold=${DISPATCHER_HANDOFF_WARN_TOKENS:-} sid path tokens marker=$pending_dir/handoff-warned
-  [[ $threshold =~ ^[0-9]+$ ]] && ((threshold > 0)) || threshold=350000
+  [[ $threshold =~ ^[0-9]+$ ]] && ((threshold > 0)) || threshold=300000
   sid=$(jq -r '.session_id // empty' <<<"$1" 2>/dev/null)
   path=$(jq -r '.transcript_path // empty' <<<"$1" 2>/dev/null)
   [[ $sid =~ ^[A-Za-z0-9._-]+$ && -f $path ]] || return 0

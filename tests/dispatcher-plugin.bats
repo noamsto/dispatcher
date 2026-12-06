@@ -432,7 +432,7 @@ TRANSCRIPT_FIXTURE="$BATS_TEST_DIRNAME/fixtures/claude-transcript.jsonl"
   [[ $output == *"dispatcher --fresh --note"* ]]
 }
 
-@test "prompt-submit handoff: the default threshold is 350000" {
+@test "prompt-submit handoff: the default threshold is 300000" {
   run submit s1 "$TRANSCRIPT_FIXTURE"
   [[ $output == *"dispatcher --fresh --note"* ]]
   rm -f "$CREW_DIR/dispatcher-hook/handoff-warned"

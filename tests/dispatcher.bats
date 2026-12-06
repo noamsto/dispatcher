@@ -387,10 +387,43 @@ second line"
   [[ "$output" == *"--effort is ignored for cursor"* ]]
 }
 
-@test "the claude launch carries the default 300k auto-compact window" {
+@test "the claude launch carries the default 400k auto-compact window" {
   CREW_ID=c1 run_launcher
-  run grep -F -- '--autocompact 300000' "$STUB_LOG"
+  run grep -F -- '--autocompact 400000' "$STUB_LOG"
   [ "$status" -eq 0 ]
+}
+
+_warn_stub() {
+  cat >"$STUB_DIR/claude" <<'EOF'
+#!/usr/bin/env bash
+printf 'claude WARN=%s\n' "${DISPATCHER_HANDOFF_WARN_TOKENS-UNSET}" >>"$STUB_LOG"
+EOF
+  chmod +x "$STUB_DIR/claude"
+}
+
+@test "the handoff warn clamps below 75% of the auto-compact window" {
+  _handoff_setup
+  _warn_stub
+  printf '{"handoffWarnTokens":500000}\n' >"$XDG_CONFIG_HOME/dispatcher/settings.json"
+  CREW_ID=c1 run run_launcher
+  [[ "$output" == *"warning at 300000 instead"* ]]
+  grep -qx 'claude WARN=300000' "$STUB_LOG"
+  : >"$STUB_LOG"
+  CREW_ID=c1 run run_launcher --autocompact 200000
+  [[ "$output" == *"warning at 150000 instead"* ]]
+  grep -qx 'claude WARN=150000' "$STUB_LOG"
+  : >"$STUB_LOG"
+  CREW_ID=c1 run run_launcher --autocompact auto
+  grep -qx 'claude WARN=300000' "$STUB_LOG"
+}
+
+@test "a handoff warn under the clamp is kept without a note" {
+  _handoff_setup
+  _warn_stub
+  printf '{"handoffWarnTokens":250000}\n' >"$XDG_CONFIG_HOME/dispatcher/settings.json"
+  CREW_ID=c1 run run_launcher
+  [[ "$output" != *"instead"* ]]
+  grep -qx 'claude WARN=250000' "$STUB_LOG"
 }
 
 @test "1687: a claude crew launch pre-trusts the cwd" {
@@ -744,7 +777,7 @@ _ext_servers() { sed -n 's/^const servers = \(.*\);$/\1/p' "$1"; }
 
 @test "codex gets the auto-compact window through -c" {
   DISPATCH_PROFILE=work CREW_ID=c1 run_launcher --agent codex
-  run grep -F -- 'model_auto_compact_token_limit=300000' "$STUB_LOG"
+  run grep -F -- 'model_auto_compact_token_limit=400000' "$STUB_LOG"
   [ "$status" -eq 0 ]
   DISPATCH_PROFILE=work CREW_ID=c1 run_launcher --agent codex --autocompact 250000
   run grep -F -- 'model_auto_compact_token_limit=250000' "$STUB_LOG"
@@ -1976,13 +2009,13 @@ EOF
   CREW_ID=c1 run_launcher
   CREW_ID=c1 run_launcher --agent pi
   CREW_ID=c1 run_launcher --agent codex
-  grep -qx 'claude WARN=350000' "$STUB_LOG"
+  grep -qx 'claude WARN=300000' "$STUB_LOG"
   grep -qx 'pi WARN=UNSET' "$STUB_LOG"
   grep -qx 'codex WARN=UNSET' "$STUB_LOG"
-  printf '{"handoffWarnTokens":420000}\n' >"$XDG_CONFIG_HOME/dispatcher/settings.json"
+  printf '{"handoffWarnTokens":250000}\n' >"$XDG_CONFIG_HOME/dispatcher/settings.json"
   : >"$STUB_LOG"
   CREW_ID=c1 run_launcher
-  grep -qx 'claude WARN=420000' "$STUB_LOG"
+  grep -qx 'claude WARN=250000' "$STUB_LOG"
 }
 
 @test "701: the section the handoff prompt cites exists in the protocol and both renders" {
@@ -2060,7 +2093,7 @@ _launch_record_row() { # want-json launcher-args...
   begin_rows
   keep_row flags _launch_record_row '{"agent":"claude","model":"sonnet","effort":"max","autocompact":"200000"}' \
     --agent claude --model sonnet --effort max --autocompact 200000
-  keep_row defaults _launch_record_row '{"agent":"claude","model":"opus","effort":"high","autocompact":"300000"}'
+  keep_row defaults _launch_record_row '{"agent":"claude","model":"opus","effort":"high","autocompact":"400000"}'
   keep_row cursor _launch_record_row '{"agent":"cursor","model":"kimi-k3-high","effort":"","autocompact":"auto"}' --agent cursor
   finish_rows 3
 }
@@ -3222,7 +3255,7 @@ _remux_launch() { # engine [launcher args...]
 @test "1588: launcher stamps the pinned relaunch before the engine starts" {
   _remux_launch claude
   [ "$status" -eq 0 ]
-  want="set-option -p -t %1 @remux_relaunch cd '$PWD' && exec env CREW_ID='c1' 'env' '-u' 'CREW_OVERSEER' 'dispatcher' '--fresh' '--no-note' '--agent' 'claude' '--model' 'opus' '--effort' 'high' '--autocompact' '300000'"
+  want="set-option -p -t %1 @remux_relaunch cd '$PWD' && exec env CREW_ID='c1' 'env' '-u' 'CREW_OVERSEER' 'dispatcher' '--fresh' '--no-note' '--agent' 'claude' '--model' 'opus' '--effort' 'high' '--autocompact' '400000'"
   [ "$(_remux_set_lines)" = "$want" ]
   stamp=$(grep -nxF "$want" "$STUB_LOG" | cut -d: -f1)
   pin=$(grep -nx 'set-option -p -t %1 @remux_relaunch_pinned 1' "$STUB_LOG" | head -1 | cut -d: -f1)
@@ -4152,7 +4185,7 @@ ln -s "$BATS_TEST_TMPDIR/real-file" "$DISPATCHER_RC_MARKER"
   _super_setup
   _remux_launch claude --super
   [ "$status" -eq 0 ]
-  [[ "$(_remux_set_lines)" == *"'--autocompact' '300000' '--super'" ]]
+  [[ "$(_remux_set_lines)" == *"'--autocompact' '400000' '--super'" ]]
 }
 
 @test "super: --relaunch from another folder than the recorded one refuses, naming it" {
