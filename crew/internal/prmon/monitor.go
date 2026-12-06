@@ -166,11 +166,7 @@ func (m *monitor) scan(ctx context.Context, first bool) {
 		m.scan(ctx, first)
 		return
 	}
-	add := make([]map[string]any, len(rows))
-	for i, r := range rows {
-		add[i] = r.row
-	}
-	m.idx.Add(add, m.o.Crew)
+	m.idx.Add(rows, m.o.Crew)
 	if (cur.Gen != "" || cur.Off > from) && cur != m.st.Cursor {
 		m.st.Cursor = cur
 		m.dirty = true
@@ -473,19 +469,14 @@ func sortedTargets(ts map[ID]Target) []Target {
 	return out
 }
 
-// readLog is readRows; export_test.go wraps it to act between Resume and the
-// read.
+// readLog is readRows, swappable so a test can act between Resume and the read.
 var readLog = readRows
-
-type logRow struct {
-	row map[string]any
-}
 
 // readRows decodes the complete lines of the log from offset from, skipping
 // lines that are not JSON objects. The cursor ends at the last complete line,
 // so a torn tail is read again next time. A missing log has no rows and keeps
 // from.
-func readRows(path string, from int64) ([]logRow, bus.OffsetCursor, error) {
+func readRows(path string, from int64) ([]map[string]any, bus.OffsetCursor, error) {
 	f, err := os.Open(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, bus.OffsetCursor{Off: from}, nil
@@ -501,7 +492,7 @@ func readRows(path string, from int64) ([]logRow, bus.OffsetCursor, error) {
 	if _, err := f.Seek(from, io.SeekStart); err != nil {
 		return nil, bus.OffsetCursor{}, err
 	}
-	var rows []logRow
+	var rows []map[string]any
 	off := from
 	br := bufio.NewReader(f)
 	for {
@@ -515,7 +506,7 @@ func readRows(path string, from int64) ([]logRow, bus.OffsetCursor, error) {
 		off += int64(len(line))
 		var row map[string]any
 		if json.Unmarshal(line, &row) == nil {
-			rows = append(rows, logRow{row: row})
+			rows = append(rows, row)
 		}
 	}
 	return rows, bus.OffsetCursor{Gen: gen, Off: off}, nil
