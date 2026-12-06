@@ -317,7 +317,7 @@ func TestAcceptHappy(t *testing.T) {
 	e := setup(t)
 	text := `merge "green" PRs — ünïcode; don't ask`
 	p := e.propose(t, "night", text)
-	code, stdout, stderr := e.run(t, Request{Action: "accept", ID: p.ID})
+	code, stdout, stderr := e.run(t, Request{Action: "accept", IDs: []string{p.ID}})
 	want := "proposal " + p.ID + " for standing policy night, proposed from a terminal (self-reported) at " + atStr + ", expires at " + expStr + ", verbatim:\n" +
 		"  " + text + "\n" +
 		"Activate standing policy night? Type yes to confirm: " +
@@ -348,7 +348,7 @@ func TestAcceptReplaces(t *testing.T) {
 	e := setup(t)
 	e.set(t, "night", "first words")
 	p := e.propose(t, "night", "second words")
-	code, stdout, stderr := e.run(t, Request{Action: "accept", ID: p.ID})
+	code, stdout, stderr := e.run(t, Request{Action: "accept", IDs: []string{p.ID}})
 	if code != 0 || !strings.Contains(stdout, "\nit replaces the policy in force, verbatim:\n  first words\nActivate standing policy night?") {
 		t.Fatalf("accept = %d %q %q", code, stdout, stderr)
 	}
@@ -363,7 +363,7 @@ func TestAcceptDeclined(t *testing.T) {
 			e := setup(t)
 			p := e.propose(t, "night", "go")
 			e.o.Stdin = strings.NewReader(in)
-			code, _, stderr := e.run(t, Request{Action: "accept", ID: p.ID})
+			code, _, stderr := e.run(t, Request{Action: "accept", IDs: []string{p.ID}})
 			want := "crew: policy: not activated — proposal " + p.ID + " stays pending until " + expStr + "\n"
 			if code != 1 || stderr != want {
 				t.Fatalf("accept = %d %q, want %q", code, stderr, want)
@@ -400,7 +400,7 @@ func TestAcceptSwapDuringPrompt(t *testing.T) {
 		q.Text = swapped
 		e.writeProposal(t, p.ID, mustJSON(t, seal(q)))
 	}}
-	if code, _, stderr := e.run(t, Request{Action: "accept", ID: p.ID}); code != 0 {
+	if code, _, stderr := e.run(t, Request{Action: "accept", IDs: []string{p.ID}}); code != 0 {
 		t.Fatalf("accept = %d %q", code, stderr)
 	}
 	r, err := Load(e.common, "night", e.o)
@@ -414,7 +414,7 @@ func TestAcceptExpiredDuringPrompt(t *testing.T) {
 	now := e.clock()
 	p := e.propose(t, "night", "go")
 	e.o.Stdin = &hookReader{r: strings.NewReader("yes\n"), hook: func() { *now = now.Add(ProposalTTL) }}
-	code, _, stderr := e.run(t, Request{Action: "accept", ID: p.ID})
+	code, _, stderr := e.run(t, Request{Action: "accept", IDs: []string{p.ID}})
 	want := "crew: policy: cannot accept proposal " + p.ID + " — the proposal has expired at " + expStr + "\n"
 	if code != 1 || stderr != want {
 		t.Fatalf("accept = %d %q, want %q", code, stderr, want)
@@ -454,7 +454,7 @@ func TestAcceptRefusesTamperedAndExpired(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			e := setup(t)
 			id := tc.mutate(t, e, e.propose(t, "night", "go"))
-			code, stdout, stderr := e.run(t, Request{Action: "accept", ID: id})
+			code, stdout, stderr := e.run(t, Request{Action: "accept", IDs: []string{id}})
 			want := "crew: policy: " + tc.want(id) + "\n"
 			if code != 1 || stdout != "" || stderr != want {
 				t.Fatalf("accept = %d %q %q, want %q", code, stdout, stderr, want)

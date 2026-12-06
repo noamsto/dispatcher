@@ -261,8 +261,9 @@ func refuse(t *testing.T, e *env, action, want string) {
 	req := Request{Action: action, Name: "night", Text: "go"}
 	var file string
 	if action == "accept" {
-		req.ID = e.propose(t, "night", "go").ID
-		file = e.pfile(t, req.ID)
+		id := e.propose(t, "night", "go").ID
+		req.IDs = []string{id}
+		file = e.pfile(t, id)
 	}
 	code, stdout, stderr := e.run(t, req)
 	if code != 1 || stdout != "" || stderr != want {

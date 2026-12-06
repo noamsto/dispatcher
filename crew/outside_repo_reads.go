@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 
@@ -166,7 +165,7 @@ func policyListAll(ctx context.Context, req policy.Request, commons []string, o 
 			continue
 		}
 		printed = printed || out.Len() > 0
-		label := repoLabel(common)
+		label := policy.RepoLabel(common)
 		for line := range strings.Lines(out.String()) {
 			if req.Brief && strings.TrimSpace(line) == "" {
 				continue
@@ -181,13 +180,4 @@ func policyListAll(ctx context.Context, req policy.Request, commons []string, o 
 		say(stdout, "no standing policy in this repo\n")
 	}
 	return code
-}
-
-// repoLabel names a repo by the full path of its checkout, given its git
-// common dir, so same-named repos stay distinct.
-func repoLabel(common string) string {
-	if filepath.Base(common) == ".git" {
-		return filepath.Dir(common)
-	}
-	return common
 }

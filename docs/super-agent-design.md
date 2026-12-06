@@ -616,7 +616,8 @@ Verification gates:
    isolates a noisy repo.
 9. **Policy scope across repos.** Options: per repo, as today, merging from the PR's repo; a crew-wide policy record.
    Recommendation: per repo. Why: a policy is an approval for one repo's merges; crew-wide would let one approval reach
-   repos the owner did not name (2.3).
+   repos the owner did not name (2.3). Records stay per repo, but one owner action activates proposals in several
+   repos: `crew policy accept --repo <a> --repo <b> <id>...` (`docs/policy-accept-across-repos.md`).
 10. **Effect on headless P4.** Options: P4 as planned; P4 reduced to the explicit opt-in grid. Recommendation: reduce P4
     to the opt-in path once deep dispatches default to no grid (the super agent's `--no-grid`, SA1, or a flip of the
     `dispatch` default, `adapters/core/dispatch.sh:4620-4635`). Why: with no grid by default, workers run critics and

@@ -1,6 +1,6 @@
 usage: crew policy set <name> <text>
        crew policy propose <name> <text>
-       crew policy accept <id>
+       crew policy accept [--repo PATH]... <id> [<id>...]
        crew policy clear <name>
        crew policy show <name> [--json]
        crew policy list [--crew ID] [--json | --brief]
@@ -18,21 +18,29 @@ proposal under .../policy/<repo-id>/proposals/, valid one hour and never in
 force, and prints its <id> and a paste-ready accept line. accept shows the
 proposal's full text (and the policy it replaces, if any), asks the owner to
 type yes, then stores it; its provenance line names the channel and the
-proposal id. list shows pending proposals in their own "not in force" section;
---json and --brief never do.
+proposal id. accept takes several ids, one per proposal; with --repo it looks
+them up in each named repo instead of the cwd's, and runs from outside any
+repo. It shows every proposal grouped by repo and asks for one yes; any
+refusal, and an expiry after the yes, activates nothing; a write that fails
+after the yes leaves the earlier ones in force and the rest pending, and says
+which. list shows pending proposals in their own "not in force" section; --json
+and --brief never do.
 A record lives in ${XDG_STATE_HOME:-$HOME/.local/state}/crew/policy/<repo-id>/,
 outside the repo and its bus, where <repo-id> is the sha256 of the repo's git
 common dir realpath. One <name>.json per policy; set of a name again replaces it.
 
   <name>   1-32 characters: a-z, 0-9 and -, starting with a letter or digit
   <text>   The policy in your words, one argument; kept verbatim
-  <id>     accept: the proposal id propose printed, 32 lowercase hex characters
+  <id>     accept: each proposal id propose printed, 32 lowercase hex characters
+  --repo   accept: a checkout of a repo to look in; repeatable (default: the
+           cwd's repo)
   --json   show: the record as one JSON object; list: an array of records
   --brief  list: one line per policy in force, for a launcher prompt
 
   crew policy set night 'merge when green and reviewed; file nothing new'
   crew policy propose night 'merge when green and reviewed; file nothing new'
   crew policy accept 0123456789abcdef0123456789abcdef
+  crew policy accept --repo ~/git/a --repo ~/git/b <id> <id>
   crew policy show night
   crew policy list --brief
   crew policy clear night

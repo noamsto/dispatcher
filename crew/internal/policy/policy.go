@@ -9,7 +9,6 @@
 package policy
 
 import (
-	"bufio"
 	"bytes"
 	"context"
 	"crypto/sha256"
@@ -109,7 +108,7 @@ const (
 	ShowUsage    = "crew: policy show <name> [--json]"
 	ListUsage    = "crew: policy list [--crew ID] [--json | --brief]"
 	ProposeUsage = "crew: policy propose <name> <text>"
-	AcceptUsage  = "crew: policy accept <id>"
+	AcceptUsage  = "crew: policy accept [--repo PATH]... <id> [<id>...]"
 )
 
 // ErrMissing is wrapped by Load and Clear when the policy does not exist.
@@ -408,7 +407,8 @@ type Request struct {
 	Action string // set, clear, show, list, propose or accept
 	Name   string
 	Text   string
-	ID     string
+	IDs    []string // accept: the proposals to activate
+	Repos  []string // accept: --repo paths; empty means the cwd repo
 	JSON   bool
 	Brief  bool
 }
@@ -508,61 +508,9 @@ func Run(ctx context.Context, req Request, common string, stdout, stderr io.Writ
 			oneLine(p.Name), oneLine(p.ID), oneLine(p.From), oneLine(p.Expires), oneLine(p.Text), oneLine(p.Repo), oneLine(p.ID))
 		return 0
 	case "accept":
-		return accept(ctx, req.ID, common, stdout, stderr, o)
+		return accept(ctx, req, common, stdout, stderr, o)
 	}
 	return fail("unknown action " + oneLine(req.Action))
-}
-
-// accept activates proposal id after the owner reads it and types yes. The
-// record carries the text read once before the prompt, so a proposal file
-// swapped while the owner reads cannot change what is stored.
-func accept(ctx context.Context, id, common string, stdout, stderr io.Writer, o Options) int {
-	fail := func(msg string) int {
-		say(stderr, "crew: policy: %s\n", msg)
-		return 1
-	}
-	if reason := OwnerRefusal(ctx, o); reason != "" {
-		return fail(reason)
-	}
-	p, err := LoadProposal(common, id, o)
-	if errors.Is(err, ErrNoProposal) {
-		return fail("no proposal " + oneLine(id) + " in this repo — run crew policy accept from a checkout of the repo it was proposed in")
-	}
-	if err != nil {
-		return fail("cannot accept proposal " + oneLine(id) + " — " + oneLine(err.Error()))
-	}
-	say(stdout, "proposal %s for standing policy %s, proposed from %s (self-reported) at %s, expires at %s, verbatim:\n  %s\n",
-		p.ID, oneLine(p.Name), oneLine(p.From), oneLine(p.At), oneLine(p.Expires), oneLine(p.Text))
-	if cur, err := Load(common, p.Name, o); err == nil {
-		say(stdout, "it replaces the policy in force, verbatim:\n  %s\n", oneLine(cur.Text))
-	}
-	say(stdout, "Activate standing policy %s? Type yes to confirm: ", oneLine(p.Name))
-	line, _ := bufio.NewReader(o.Stdin).ReadString('\n')
-	if strings.TrimSpace(line) != "yes" {
-		return fail("not activated — proposal " + p.ID + " stays pending until " + oneLine(p.Expires))
-	}
-	// LoadProposal refused any Expires that is not RFC 3339.
-	expires, _ := time.Parse(time.RFC3339, p.Expires)
-	if !o.Now().Before(expires) {
-		return fail("cannot accept proposal " + p.ID + " — " + ErrExpired.Error() + " at " + oneLine(p.Expires))
-	}
-	rec, err := stamp(common, p.Name, p.Text, o)
-	if err == nil {
-		rec.Channel, rec.Proposal = ChannelAccept, p.ID
-		err = Write(common, rec, o)
-	}
-	if err != nil {
-		return fail("cannot accept proposal " + p.ID + " — " + oneLine(err.Error()))
-	}
-	pdir, _, _, err := proposalsDir(common, o.Getenv)
-	if err == nil {
-		err = os.Remove(filepath.Join(pdir, p.ID+".json"))
-	}
-	if err != nil {
-		say(stderr, "crew: policy: activated, but could not remove proposal %s — %s\n", p.ID, oneLine(err.Error()))
-	}
-	printRecord(stdout, rec)
-	return 0
 }
 
 // stamp is the record the owner's set writes: their words with provenance.
