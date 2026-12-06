@@ -369,3 +369,44 @@ func TestOnlyIgnoredChecksNeverPass(t *testing.T) {
 		t.Fatalf("code = %d: %s", code, out)
 	}
 }
+
+func withMergeable(doc, m string) string {
+	return strings.Replace(doc, `"state":"OPEN"`, `"state":"OPEN","mergeable":"`+m+`"`, 1)
+}
+
+func TestConflictWithGreenChecksExits4(t *testing.T) {
+	r := newRig(script(withMergeable(green, "CONFLICTING")))
+	code, out := run(r, req())
+	if code != 4 || !strings.Contains(out, "PR 7 conflicts with its base in o/r") {
+		t.Fatalf("code = %d: %s", code, out)
+	}
+	if len(r.timers) != 0 {
+		t.Fatalf("waited: %v", r.timers)
+	}
+}
+
+func TestConflictWithPendingChecksExits4(t *testing.T) {
+	r := newRig(script(withMergeable(pending, "CONFLICTING")))
+	r.opts.Watch = nil
+	if code, out := run(r, req()); code != 4 {
+		t.Fatalf("code = %d: %s", code, out)
+	}
+	if len(r.timers) != 0 {
+		t.Fatalf("waited: %v", r.timers)
+	}
+}
+
+func TestMergeableStatesKeepGoingToGreen(t *testing.T) {
+	for _, m := range []string{"MERGEABLE", "UNKNOWN"} {
+		if code, out := run(newRig(script(withMergeable(green, m))), req()); code != 0 {
+			t.Fatalf("%s: code = %d: %s", m, code, out)
+		}
+	}
+}
+
+func TestClosedConflictingPRStillFails(t *testing.T) {
+	doc := strings.Replace(withMergeable(green, "CONFLICTING"), `"state":"OPEN"`, `"state":"MERGED"`, 1)
+	if code, out := run(newRig(script(doc)), req()); code != 1 {
+		t.Fatalf("code = %d: %s", code, out)
+	}
+}
