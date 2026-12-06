@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -30,8 +31,31 @@ const (
 type fakeSub struct {
 	mu      sync.Mutex
 	updates [][]prmon.ID
-	hints   chan prmon.ID
+	pending map[prmon.ID]bool
+	sig     chan struct{}
 	closed  bool
+}
+
+func newFakeSub() *fakeSub {
+	return &fakeSub{pending: map[prmon.ID]bool{}, sig: make(chan struct{}, 1)}
+}
+
+func (s *fakeSub) send(id prmon.ID) {
+	s.mu.Lock()
+	s.pending[id] = true
+	s.mu.Unlock()
+	select {
+	case s.sig <- struct{}{}:
+	default:
+	}
+}
+
+func (s *fakeSub) TakeHints() []prmon.ID {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	ids := slices.Sorted(maps.Keys(s.pending))
+	clear(s.pending)
+	return ids
 }
 
 func (s *fakeSub) Update(targets []prmon.Target) {
@@ -45,7 +69,7 @@ func (s *fakeSub) Update(targets []prmon.Target) {
 	s.updates = append(s.updates, ids)
 }
 
-func (s *fakeSub) Hints() <-chan prmon.ID { return s.hints }
+func (s *fakeSub) Hints() <-chan struct{} { return s.sig }
 
 func (s *fakeSub) Close() {
 	s.mu.Lock()
@@ -181,7 +205,7 @@ func (h *harness) append(lines ...string) {
 // harness's log and state file and waits until its startup scan is done.
 func (h *harness) start() {
 	h.t.Helper()
-	h.sub = &fakeSub{hints: make(chan prmon.ID, 32)}
+	h.sub = newFakeSub()
 	h.gh = &ghtest.Fake{Func: h.reads.answer}
 	h.scanTick, h.pollTick = make(chan time.Time), make(chan time.Time)
 	ctx, cancel := context.WithCancel(context.Background())
@@ -218,13 +242,20 @@ func (h *harness) start() {
 	h.sync()
 }
 
-// sync returns once the loop has finished everything queued before it: an
-// unbuffered tick is only taken in the loop's select, so a second scan tick
-// being taken means the first one's work and the hints before it are done.
+// sync returns once the loop has finished everything queued before it. Hints
+// race the ticks in the loop's select, so it first waits for them to be
+// taken; an unbuffered tick is only taken in the loop's select, so the third
+// tick being taken means the work of the first two is done.
 func (h *harness) sync() {
 	h.t.Helper()
-	h.scanTick <- time.Time{}
-	h.scanTick <- time.Time{}
+	waitFor(h.t, "hints taken", func() bool {
+		h.sub.mu.Lock()
+		defer h.sub.mu.Unlock()
+		return len(h.sub.pending) == 0 && len(h.sub.sig) == 0
+	})
+	for range 3 {
+		h.scanTick <- time.Time{}
+	}
 }
 
 func (h *harness) poll() {
@@ -235,7 +266,7 @@ func (h *harness) poll() {
 
 func (h *harness) hint(id prmon.ID) {
 	h.t.Helper()
-	h.sub.hints <- id
+	h.sub.send(id)
 	h.sync()
 }
 
@@ -453,7 +484,7 @@ func TestMonitorFailedFirstReadKeepsFirstSight(t *testing.T) {
 	if r := h.record("o/n#1"); r == nil || r.Seen || r.Worker != workerA || r.Common != cloneO {
 		t.Fatalf("record after failed read = %+v, want discovered and unseen", r)
 	}
-	wantIDs(t, h.sub.last())
+	wantIDs(t, h.sub.last(), "o/n#1")
 
 	h.reads.set(1, `{"state":"OPEN","mergeable":"MERGEABLE","headRefOid":"h1","statusCheckRollup":[],"reviewDecision":"APPROVED",`+
 		`"reviews":[{"id":"r1","author":{"login":"bob"},"state":"CHANGES_REQUESTED","submittedAt":"2026-01-01T00:00:00Z","body":"x"}]}`)
@@ -589,10 +620,10 @@ func TestMonitorCoalescesHints(t *testing.T) {
 		})
 	}
 	h.reads.mu.Unlock()
-	h.sub.hints <- "o/n#1"
+	h.sub.send("o/n#1")
 	<-entered
 	for range 10 {
-		h.sub.hints <- "o/n#1"
+		h.sub.send("o/n#1")
 	}
 	close(release)
 	h.sync()
@@ -636,4 +667,112 @@ func TestMonitorTornTailIsReread(t *testing.T) {
 	h.write(line[20:] + "\n")
 	h.sync()
 	wantIDs(t, h.sub.last(), "o/n#1")
+}
+
+func TestMonitorSubscribesBeforeReading(t *testing.T) {
+	h := newHarness(t)
+	h.append(dispatchLine("feat/a", workerA), prOpenLine(workerA, 1))
+	h.reads.set(1, prView("OPEN", "MERGEABLE", "h1"))
+	var once sync.Once
+	var atFirstRead []prmon.ID
+	h.reads.before = func(int) {
+		once.Do(func() { atFirstRead = h.sub.last() })
+	}
+	h.start()
+	wantIDs(t, atFirstRead, "o/n#1")
+}
+
+func TestMonitorReportsTargetSkipOnce(t *testing.T) {
+	h := newHarness(t)
+	h.append(
+		dispatchLine("feat/a", workerA),
+		strings.Replace(prOpenLine(workerA, 1), "github.com/o/n/", "github.com/x/y/", 1),
+	)
+	h.start()
+	h.sync()
+	var targets []report
+	for _, r := range h.reported() {
+		if r.cause == "target" {
+			targets = append(targets, r)
+		}
+	}
+	if len(targets) != 1 || !strings.Contains(targets[0].detail, "x/y#1") {
+		t.Fatalf("target reports = %v, want one naming x/y#1", targets)
+	}
+}
+
+const notFoundErr = "err:GraphQL: Could not resolve to a PullRequest with the number of 1. (repository.pullRequest)"
+
+func (h *harness) targetReports() []report {
+	var out []report
+	for _, r := range h.reported() {
+		if r.cause == "target" {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+func TestMonitorDropsTargetAfterThreeNotFoundReads(t *testing.T) {
+	h := newHarness(t)
+	h.append(dispatchLine("feat/a", workerA), prOpenLine(workerA, 1))
+	h.reads.set(1, notFoundErr)
+	h.start()
+	h.poll()
+	if r := h.record("o/n#1"); r == nil || r.Terminal || r.NotFound != 2 {
+		t.Fatalf("record after two reads = %+v, want NotFound 2", r)
+	}
+	h.poll()
+	if r := h.record("o/n#1"); r == nil || !r.Terminal {
+		t.Fatalf("record after three reads = %+v, want terminal", r)
+	}
+	before := count(h.gh.Calls(), viewArgs(1))
+	h.poll()
+	if count(h.gh.Calls(), viewArgs(1)) != before {
+		t.Fatal("dropped target still read")
+	}
+	if got := h.events(); got != nil {
+		t.Fatalf("events = %v, want none", got)
+	}
+	wantIDs(t, h.sub.last())
+	reps := h.targetReports()
+	if len(reps) != 1 || reps[0].detail != "pr monitor: o/n#1 not found; no longer watched" {
+		t.Fatalf("target reports = %v", reps)
+	}
+}
+
+func TestMonitorGoodReadResetsNotFound(t *testing.T) {
+	h := newHarness(t)
+	h.append(dispatchLine("feat/a", workerA), prOpenLine(workerA, 1))
+	h.reads.set(1, notFoundErr)
+	h.start()
+	h.poll()
+	h.reads.set(1, prView("OPEN", "MERGEABLE", "h1"))
+	h.poll()
+	if r := h.record("o/n#1"); r == nil || r.Terminal || r.NotFound != 0 {
+		t.Fatalf("record = %+v, want NotFound reset", r)
+	}
+	h.reads.set(1, notFoundErr)
+	h.poll()
+	h.poll()
+	if r := h.record("o/n#1"); r == nil || r.Terminal || r.NotFound != 2 {
+		t.Fatalf("record = %+v, want still watched with NotFound 2", r)
+	}
+	wantIDs(t, h.sub.last(), "o/n#1")
+}
+
+func TestMonitorNetworkErrorsNeverDrop(t *testing.T) {
+	h := newHarness(t)
+	h.append(dispatchLine("feat/a", workerA), prOpenLine(workerA, 1))
+	h.reads.set(1, "err:dial tcp: connection refused")
+	h.start()
+	for range 5 {
+		h.poll()
+	}
+	if r := h.record("o/n#1"); r == nil || r.Terminal || r.NotFound != 0 {
+		t.Fatalf("record = %+v, want still watched", r)
+	}
+	if got := h.targetReports(); got != nil {
+		t.Fatalf("target reports = %v, want none", got)
+	}
 }

@@ -54,7 +54,7 @@ func TestPRMonitorGetsCrewPathsAndStopsWithLane(t *testing.T) {
 	}
 }
 
-func TestPRMonitorReportsDedupeOnCauseAndDigits(t *testing.T) {
+func TestPRMonitorReportsDedupeOnCause(t *testing.T) {
 	reported := make(chan struct{})
 	l := prmonLane(t, t.TempDir(), func(ctx context.Context, o prmon.Options) {
 		o.Report("read", "pr monitor: HTTP 502 for PR 12")
@@ -68,6 +68,24 @@ func TestPRMonitorReportsDedupeOnCauseAndDigits(t *testing.T) {
 	errs := l.ofKind("error")
 	if len(errs) != 1 || errs[0]["rc"] != float64(1) || errs[0]["crew"] != "c1" {
 		t.Fatalf("error lines = %v", errs)
+	}
+}
+
+func TestPRMonitorReportsOneLinePerCause(t *testing.T) {
+	reported := make(chan struct{})
+	l := prmonLane(t, t.TempDir(), func(ctx context.Context, o prmon.Options) {
+		o.Report("read", "a")
+		o.Report("state", "b")
+		o.Report("read", "c")
+		o.Report("state", "d")
+		close(reported)
+		<-ctx.Done()
+	})
+	<-reported
+	l.waitKind("error", 2)
+	l.stop()
+	if errs := l.ofKind("error"); len(errs) != 2 {
+		t.Fatalf("error lines = %v, want 2", errs)
 	}
 }
 

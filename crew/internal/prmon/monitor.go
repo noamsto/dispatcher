@@ -49,17 +49,23 @@ type monitor struct {
 	st      State
 	dirty   bool
 	idx     Index
-	targets map[ID]Target // non-terminal
-	open    map[ID]bool   // the last read showed OPEN
-	pending map[ID]bool   // hinted, not yet re-read
+	targets map[ID]Target   // non-terminal
+	open    map[ID]bool     // the last read showed OPEN
+	pending map[ID]bool     // hinted, not yet re-read
+	skipped map[string]bool // target skips already reported
 }
 
 // Run watches the crew's worker PRs until ctx is done, posting a pr_event row
 // per event. It returns after the subscriber is closed.
 func Run(ctx context.Context, o Options) {
 	if o.Origin == nil {
+		unreadable := map[string]bool{}
 		o.Origin = func(common string) string {
-			out, _ := git.Origin(ctx, git.Exec{}, common)
+			out, err := git.Origin(ctx, git.Exec{}, common)
+			if err != nil && !unreadable[common] {
+				unreadable[common] = true
+				o.Report("target", "pr monitor: origin of "+common+" unreadable: "+firstLine(err.Error()))
+			}
 			return strings.TrimSpace(out)
 		}
 	}
@@ -81,7 +87,7 @@ func Run(ctx context.Context, o Options) {
 		pollTick = tk.C
 	}
 
-	m := &monitor{o: o, targets: map[ID]Target{}, open: map[ID]bool{}, pending: map[ID]bool{}}
+	m := &monitor{o: o, targets: map[ID]Target{}, open: map[ID]bool{}, pending: map[ID]bool{}, skipped: map[string]bool{}}
 	st, err := Load(o.StateFile)
 	if err != nil {
 		m.report("state", err)
@@ -93,7 +99,7 @@ func Run(ctx context.Context, o Options) {
 		}
 		if t, ok := storedTarget(id, rec); ok {
 			m.targets[id] = t
-			m.open[id] = rec.LastState == "OPEN"
+			m.open[id] = rec.LastState == "OPEN" || rec.LastState == ""
 		}
 	}
 
@@ -108,8 +114,7 @@ func Run(ctx context.Context, o Options) {
 			m.scan(ctx, false)
 		case <-pollTick:
 			m.poll(ctx)
-		case id := <-m.sub.Hints():
-			m.pending[id] = true
+		case <-m.sub.Hints():
 			m.drain(ctx)
 		}
 	}
@@ -155,20 +160,29 @@ func (m *monitor) scan(ctx context.Context, first bool) {
 		m.report("scan", err)
 		return
 	}
-	var add []map[string]any
-	for _, r := range rows {
-		if !backlog && r.end <= from && str(r.row, "kind") != "dispatch" {
-			continue
-		}
-		add = append(add, r.row)
+	add := make([]map[string]any, len(rows))
+	for i, r := range rows {
+		add[i] = r.row
 	}
 	m.idx.Add(add, m.o.Crew)
+	// The log was replaced between Resume and the read: rows were read from
+	// the old log's offset, so start over and let Resume see the new epoch.
+	if !backlog && cur.Gen != "" && m.st.Cursor.Gen != "" && cur.Gen != m.st.Cursor.Gen {
+		m.scan(ctx, first)
+		return
+	}
 	if (cur.Gen != "" || cur.Off > from) && cur != m.st.Cursor {
 		m.st.Cursor = cur
 		m.dirty = true
 	}
 
-	found, _ := m.idx.Targets(m.o.Origin, m.o.FallbackCommon)
+	found, skips := m.idx.Targets(m.o.Origin, m.o.FallbackCommon)
+	for _, skip := range skips {
+		if !m.skipped[skip] {
+			m.skipped[skip] = true
+			m.o.Report("target", "pr monitor: skipped "+skip)
+		}
+	}
 	var fresh []Target
 	for _, t := range sortedTargets(found) {
 		if _, ok := m.st.PRs[t.ID]; ok {
@@ -176,6 +190,7 @@ func (m *monitor) scan(ctx context.Context, first bool) {
 		}
 		m.st.PRs[t.ID] = &Record{Worker: t.Worker, Common: t.Common}
 		m.targets[t.ID] = t
+		m.open[t.ID] = true
 		m.dirty = true
 		fresh = append(fresh, t)
 	}
@@ -183,13 +198,13 @@ func (m *monitor) scan(ctx context.Context, first bool) {
 	if first {
 		fresh = sortedTargets(m.targets)
 	}
+	if first || len(fresh) > 0 {
+		m.update()
+	}
 	for _, t := range fresh {
 		if _, ok := m.targets[t.ID]; ok {
 			m.readAndDrain(ctx, t, backlog)
 		}
-	}
-	if first || len(fresh) > 0 {
-		m.update()
 	}
 }
 
@@ -229,14 +244,15 @@ func (m *monitor) drain(ctx context.Context) {
 	}
 }
 
+// collectHints clears the signal before taking the set, so a hint landing in
+// between leaves a signal behind.
 func (m *monitor) collectHints() {
-	for {
-		select {
-		case id := <-m.sub.Hints():
-			m.pending[id] = true
-		default:
-			return
-		}
+	select {
+	case <-m.sub.Hints():
+	default:
+	}
+	for _, id := range m.sub.TakeHints() {
+		m.pending[id] = true
 	}
 }
 
@@ -254,17 +270,18 @@ func (m *monitor) read(ctx context.Context, t Target, cached bool) {
 	rec := m.st.PRs[t.ID]
 	r, merged, err := m.fetch(rctx, t)
 	if err != nil {
-		m.readFailed(ctx, err)
+		m.readFailed(ctx, t, err)
 		return
 	}
 	next, evs := Decide(rec, r, merged)
 	if cached && len(evs) > 0 {
 		if r, merged, err = m.fetch(ctx, t); err != nil {
-			m.readFailed(ctx, err)
+			m.readFailed(ctx, t, err)
 			return
 		}
 		next, evs = Decide(rec, r, merged)
 	}
+	next.NotFound = 0
 	for _, e := range evs {
 		if err := m.o.Post(m.row(t, e)); err != nil {
 			m.report("post", err)
@@ -290,16 +307,46 @@ func (m *monitor) read(ctx context.Context, t Target, cached bool) {
 	m.update()
 }
 
-func (m *monitor) readFailed(ctx context.Context, err error) {
+// notFoundReads is how many consecutive reads must find no such PR before the
+// target is dropped: a PR that is gone or invisible would be polled forever.
+const notFoundReads = 3
+
+func (m *monitor) readFailed(ctx context.Context, t Target, err error) {
 	if ctx.Err() != nil {
 		return
 	}
+	text := err.Error()
 	var re *gh.RunError
 	if errors.As(err, &re) && strings.TrimSpace(re.Stderr) != "" {
-		m.o.Report("read", "pr monitor: "+firstLine(strings.TrimSpace(re.Stderr)))
+		text = strings.TrimSpace(re.Stderr)
+		m.o.Report("read", "pr monitor: "+firstLine(text))
+	} else {
+		m.report("read", err)
+	}
+	if !notFound(text) {
 		return
 	}
-	m.report("read", err)
+	rec := m.st.PRs[t.ID]
+	if rec == nil {
+		return
+	}
+	rec.NotFound++
+	m.dirty = true
+	if rec.NotFound >= notFoundReads {
+		rec.Terminal = true
+	}
+	if !m.flush() || !rec.Terminal {
+		return
+	}
+	delete(m.targets, t.ID)
+	delete(m.open, t.ID)
+	m.o.Report("target", fmt.Sprintf("pr monitor: %s not found; no longer watched", t.ID))
+	m.update()
+}
+
+func notFound(text string) bool {
+	text = strings.ToLower(text)
+	return strings.Contains(text, "could not resolve to a pullrequest") || strings.Contains(text, "no pull requests found")
 }
 
 type prView struct {

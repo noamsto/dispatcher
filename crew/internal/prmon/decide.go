@@ -50,7 +50,8 @@ type Record struct {
 	ChangesRequested []string `json:"changes_requested"` // review keys, newest last, capped
 	ReviewFloor      string   `json:"review_floor"`      // RFC3339 submittedAt of the newest trimmed key
 	Terminal         bool     `json:"terminal"`
-	Seen             bool     `json:"seen"` // a read has been applied; !Seen = first sight
+	Seen             bool     `json:"seen"`                // a read has been applied; !Seen = first sight
+	NotFound         int      `json:"not_found,omitempty"` // consecutive reads that found no such PR
 }
 
 // Event is one bus row to post. Kind is conflict, conflict_resolved,

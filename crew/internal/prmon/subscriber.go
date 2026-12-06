@@ -3,7 +3,9 @@ package prmon
 import (
 	"bufio"
 	"context"
+	"maps"
 	"os/exec"
+	"slices"
 	"strconv"
 	"sync"
 	"time"
@@ -12,7 +14,10 @@ import (
 // Subscriber keeps a live change subscription for a set of open PRs.
 type Subscriber interface {
 	Update(targets []Target) // reconcile to exactly these (open) targets
-	Hints() <-chan ID
+	// Hints signals that TakeHints has IDs; it never carries them, so one PR's
+	// burst cannot displace another PR's hint.
+	Hints() <-chan struct{}
+	TakeHints() []ID // the hinted IDs since the last call, sorted
 	Close()
 }
 
@@ -26,7 +31,10 @@ type forgedSub struct {
 	ctx          context.Context
 	respawnEvery time.Duration
 	now          func() time.Time
-	hints        chan ID
+	sig          chan struct{}
+
+	hmu     sync.Mutex
+	pending map[ID]bool
 
 	mu       sync.Mutex
 	closed   bool
@@ -61,12 +69,31 @@ func NewForged(ctx context.Context, respawnEvery time.Duration, now func() time.
 		ctx:          ctx,
 		respawnEvery: respawnEvery,
 		now:          now,
-		hints:        make(chan ID, 64),
+		sig:          make(chan struct{}, 1),
+		pending:      map[ID]bool{},
 		children:     map[ID]*forgedChild{},
 	}
 }
 
-func (s *forgedSub) Hints() <-chan ID { return s.hints }
+func (s *forgedSub) Hints() <-chan struct{} { return s.sig }
+
+func (s *forgedSub) TakeHints() []ID {
+	s.hmu.Lock()
+	defer s.hmu.Unlock()
+	ids := slices.Sorted(maps.Keys(s.pending))
+	clear(s.pending)
+	return ids
+}
+
+func (s *forgedSub) hint(id ID) {
+	s.hmu.Lock()
+	s.pending[id] = true
+	s.hmu.Unlock()
+	select {
+	case s.sig <- struct{}{}:
+	default:
+	}
+}
 
 func (s *forgedSub) Update(targets []Target) {
 	s.mu.Lock()
@@ -111,13 +138,12 @@ func (s *forgedSub) start(t Target, now time.Time) *forgedChild {
 		defer close(c.done)
 		sc := bufio.NewScanner(pipe)
 		for sc.Scan() {
-			select {
-			case s.hints <- t.ID:
-			default:
-			}
+			s.hint(t.ID)
 		}
 		// A broken stream is silent, like an absent forged: the poll carries on.
+		// Cancelling first kills a child the scanner gave up on, so Wait returns.
 		_ = sc.Err()
+		cancel()
 		_ = cmd.Wait()
 	}()
 	return c

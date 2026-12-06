@@ -47,7 +47,7 @@ func newPRMonLink(l *loop, bc bus.Crew, paths bus.Paths) *prmonLink {
 		Report: func(cause, detail string) {
 			ts := l.nowMS()
 			pl.supMu.Lock()
-			fresh := pl.sup.repeat("prmon", cause+":"+digitsToN(detail), ts, l.heartbeatMS())
+			fresh := pl.sup.repeat("prmon "+cause, cause, ts, l.heartbeatMS())
 			pl.supMu.Unlock()
 			if !fresh {
 				return

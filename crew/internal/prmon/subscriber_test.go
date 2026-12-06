@@ -151,9 +151,9 @@ func TestSubscriberHint(t *testing.T) {
 
 	s.Update([]prmon.Target{subA})
 	select {
-	case id := <-s.Hints():
-		if id != subA.ID {
-			t.Errorf("hint = %q, want %q", id, subA.ID)
+	case <-s.Hints():
+		if ids := s.TakeHints(); len(ids) != 1 || ids[0] != subA.ID {
+			t.Errorf("hints = %q, want [%q]", ids, subA.ID)
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("no hint")
@@ -195,10 +195,53 @@ func TestSubscriberNoForged(t *testing.T) {
 	s := prmon.NewForged(context.Background(), time.Minute, time.Now)
 	s.Update([]prmon.Target{subA, subB})
 	select {
-	case id := <-s.Hints():
-		t.Errorf("hint %q without forged", id)
+	case <-s.Hints():
+		t.Errorf("hints %q without forged", s.TakeHints())
 	case <-time.After(50 * time.Millisecond):
 	}
 	s.Update(nil)
 	s.Close()
+}
+
+func TestSubscriberBurstDoesNotDropOtherPR(t *testing.T) {
+	sleep := sleepPath(t)
+	fakeForged(t, `if [ "$5" = 1 ]; then
+i=0
+while [ $i -lt 500 ]; do echo x; i=$((i+1)); done
+else
+echo x
+fi`, "exec "+sleep+" 60")
+	s := prmon.NewForged(context.Background(), time.Minute, time.Now)
+	defer s.Close()
+
+	s.Update([]prmon.Target{subA, subB})
+	got := map[prmon.ID]bool{}
+	deadline := time.After(5 * time.Second)
+	for !got[subA.ID] || !got[subB.ID] {
+		select {
+		case <-s.Hints():
+			for _, id := range s.TakeHints() {
+				got[id] = true
+			}
+		case <-deadline:
+			t.Fatalf("hints seen = %v, want both PRs", got)
+		}
+	}
+}
+
+func TestSubscriberKillsChildWhenScannerGivesUp(t *testing.T) {
+	sleep := sleepPath(t)
+	dir := fakeForged(t, `printf '%070000d\n' 0`, "exec "+sleep+" 60")
+	c := &clock{t: time.Unix(1_000_000, 0)}
+	s := prmon.NewForged(context.Background(), time.Minute, c.now)
+	defer s.Close()
+
+	s.Update([]prmon.Target{subA})
+	pid := childPid(t, dir, 1)
+	c.add(2 * time.Minute)
+	waitFor(t, "respawn of the child that overran the scanner", func() bool {
+		s.Update([]prmon.Target{subA})
+		return len(argvLines(t, dir)) == 2
+	})
+	waitFor(t, "first child to die", func() bool { return !alive(pid) })
 }
