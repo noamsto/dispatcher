@@ -8,7 +8,6 @@ import (
 	"github.com/noamsto/dispatcher/crew/internal/classes"
 )
 
-// Path is the cache file.
 func Path(getenv func(string) string) string {
 	return filepath.Join(classes.DataDir(getenv), "host-map.json")
 }

@@ -92,10 +92,10 @@ var engineName = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,63}$`)
 // is not a plausible engine id.
 func scrubDoc(d *ProbeDoc) {
 	if d.SelfName != nil {
-		d.SelfName = ptrTo(field(*d.SelfName))
+		d.SelfName = new(field(*d.SelfName))
 	}
 	if d.Error != nil {
-		d.Error = ptrTo(sanitize(*d.Error))
+		d.Error = new(sanitize(*d.Error))
 	}
 	engines := d.Engines[:0]
 	for _, e := range d.Engines {
@@ -115,8 +115,6 @@ func scrubDoc(d *ProbeDoc) {
 		d.Workers[i] = Worker{Repo: field(w.Repo), Branch: field(w.Branch), Name: field(w.Name), Tier: field(w.Tier)}
 	}
 }
-
-func ptrTo[T any](v T) *T { return &v }
 
 // cut bounds s to errorMax runes.
 func cut(s string) string {

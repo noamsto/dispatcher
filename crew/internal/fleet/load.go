@@ -352,8 +352,7 @@ func setting(v *float64, def, ceiling int) int {
 
 func ConfigBin() string { return remote.ConfigBin() }
 
-// budgetFresh is the quota cache's trust window, shared by budgetSummary and
-// BudgetEntries so the window lives in one place.
+// budgetFresh is the quota cache's trust window.
 func budgetFresh(fetched float64, now int64) bool {
 	return fetched >= float64(now-maxBudgetAge) && fetched <= float64(now+maxBudgetSkew)
 }
