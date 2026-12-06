@@ -1,0 +1,23 @@
+direction: down
+
+settings: "settings.json\nhosts.<name>.{ssh,repos,chrome}" {shape: page}
+
+today: "What exists today" {
+  direction: down
+  fleet: "crew fleet status\n(federate.go)"
+  dispatch: "dispatch --host h\n(_dispatch_remote)"
+  hook: "SessionStart digest\n(dispatcher-hook.sh)"
+}
+
+budget: "engine-budget.json\n(refresh-budget, local only)" {shape: cylinder}
+
+super: "super agent" {shape: person}
+
+gap: "Missing: live host map\nreachability, engines, load,\nrepos, chrome, workers" {class: warn}
+
+settings -> today.fleet: "lists hosts"
+today.fleet -> super: "hosts only while\nthey carry workers" {class: warn}
+budget -> today.hook: "engines + budget lines"
+today.hook -> super: "no host line" {class: warn}
+today.dispatch -> super: "learns a host is down\nby failing" {class: warn}
+gap -> super: "nothing to read\nbefore routing" {class: warn}

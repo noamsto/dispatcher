@@ -1,0 +1,33 @@
+direction: down
+
+settings: "settings.json\nhosts.<name>.{ssh,repos,chrome}" {shape: page}
+
+refresh: "crew hosts --refresh\n(internal/hosts)" {class: good}
+
+probes: "Probes (parallel, 30 s each)" {
+  direction: down
+  home: "home: in-process probe"
+  far: "far: ssh crew remote-exec\ncrew hosts --probe --repo ..." {class: good}
+}
+
+cache: "host-map.json\n(XDG_DATA_HOME/crew)" {shape: cylinder; class: good}
+
+consumers: "Readers" {
+  direction: down
+  hook: "SessionStart digest\nHosts: line" {class: good}
+  dispatch: "dispatch --host h\nwarns if unreachable" {class: good}
+  table: "crew hosts [--json]"
+}
+
+timer: "user timer every 10 min\n(dispatcher-host-map)" {class: good}
+super: "super crew bus" {shape: queue}
+
+timer -> refresh: "runs"
+settings -> refresh: "hosts + repos"
+refresh -> probes.home
+refresh -> probes.far: "one ssh per host" {style.animated: true}
+refresh -> cache: "atomic write\n(under lock)" {style.animated: true}
+cache -> consumers.hook
+cache -> consumers.dispatch
+cache -> consumers.table
+refresh -> super: "crew:hosts msg\nonly on a change" {class: good}
