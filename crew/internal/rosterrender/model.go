@@ -70,6 +70,15 @@ func queueDocs(entries []queue.Entry) []any {
 	return out
 }
 
+// busFold is one pass's read of the crew bus, kept for the window cards: the
+// events' docs, the rows `roster.Fold` made of them and the liveness they were
+// folded under. The cards read it rather than folding the bus a second time.
+type busFold struct {
+	docs []any
+	rows []map[string]any
+	live roster.Liveness
+}
+
 // model is `_rr_model`: the renderer's whole input, {rows, holds, roles}. Every
 // fallible step returns an error before the caller writes anything, so a failed
 // model can never replace a good diagram.
@@ -83,17 +92,17 @@ func queueDocs(entries []queue.Entry) []any {
 // pending dispatch survive — a session launched and not yet posting is live by
 // definition — and so the live count, the legend and the boxes speak of the same
 // rows.
-func model(ctx context.Context, paths bus.Paths, crew string, nowSec float64, roleRows []string, rp roster.Probes, live roster.Liveness) (map[string]any, error) {
+func model(ctx context.Context, paths bus.Paths, crew string, nowSec float64, roleRows []string, rp roster.Probes, live roster.Liveness) (map[string]any, *busFold, error) {
 	bc, err := paths.Crew(crew)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	events, err := bus.ReadEvents(bc.Log)
 	if errors.Is(err, bus.ErrNoLog) {
-		return emptyModel(), nil
+		return emptyModel(), nil, nil
 	}
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	docs := make([]any, len(events))
 	for i, ev := range events {
@@ -102,8 +111,9 @@ func model(ctx context.Context, paths bus.Paths, crew string, nowSec float64, ro
 
 	rows, err := roster.Fold(ctx, docs, crew, nowSec, rp)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
+	fold := &busFold{docs: docs, rows: rows, live: live}
 	kept := make([]any, 0, len(rows))
 	for _, row := range rows {
 		if live.Drawn(row) {
@@ -112,21 +122,21 @@ func model(ctx context.Context, paths bus.Paths, crew string, nowSec float64, ro
 	}
 	pending, err := jqrun.RunAny(pendingProg, docs, nowSec, map[string]any{"crew": crew})
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	holds, err := hold.Outstanding(docs, crew)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	out, err := jqrun.RunAny(modelProg,
 		[]any{kept, pending, identityIDs(docs, pending), holds, roleList(roleRows)},
 		nowSec, nil)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	m, ok := out.(map[string]any)
 	if !ok {
-		return nil, fmt.Errorf("roster-render: model is %T, not an object", out)
+		return nil, nil, fmt.Errorf("roster-render: model is %T, not an object", out)
 	}
 	m["queued"] = queueDocs(queue.Outstanding(events, crew))
 	// A remote worker's status rows never reach this bus, so it only ever has its
@@ -148,7 +158,7 @@ func model(ctx context.Context, paths bus.Paths, crew string, nowSec float64, ro
 		rounds[branch] = n
 	}
 	m["rounds"] = rounds
-	return m, nil
+	return m, fold, nil
 }
 
 // reviewRounds counts, per branch, the reviewer's `revise` verdicts: each is one

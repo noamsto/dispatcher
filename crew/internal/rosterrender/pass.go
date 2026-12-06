@@ -34,6 +34,7 @@ type frame struct {
 	b     tree
 	slots slotState
 	live  int64
+	cards *busFold
 }
 
 // add sums the worker counts of another repo's legend.
@@ -67,15 +68,19 @@ func buildFrame(ctx context.Context, o Options, paths bus.Paths, cdir, crew stri
 		wants  []ciWant
 		holds  []queuedHold
 		queued []queuedTask
+		cards  *busFold
 	)
 	for i, src := range o.sources(ctx, paths, crew) {
 		roles := localRoles
 		if i > 0 {
 			roles = roleRows(panes(), src.paths.Dir, crew)
 		}
-		res, err := o.sourcePlanets(ctx, src, crew, now, roles, windows)
+		res, fold, err := o.sourcePlanets(ctx, src, crew, now, roles, windows)
 		if err != nil && i == 0 {
 			return frame{}, err
+		}
+		if i == 0 {
+			cards = fold
 		}
 		if err != nil {
 			last, ok := o.disc.recall(src.paths.Common)
@@ -122,7 +127,7 @@ func buildFrame(ctx context.Context, o Options, paths bus.Paths, cdir, crew stri
 		lg.budget = o.disc.fleetBudget(ctx, at, o.Budget)
 	}
 	b, slots := buildTree(ps, holds, queued, loadSlots(filepath.Join(cdir, fileSlots)), lg, now)
-	return frame{b: b, slots: slots, live: live}, nil
+	return frame{b: b, slots: slots, live: live, cards: cards}, nil
 }
 
 // engineReadings is the budget strip's quota windows: the cache's when a file is
@@ -139,16 +144,16 @@ func (o Options) engineReadings(now float64) []engineReading {
 }
 
 // sourcePlanets is one repo's planets, each carrying the repo it came from, with
-// its legend counts and live count.
-func (o Options) sourcePlanets(ctx context.Context, src source, crew string, now float64, roles []string, windows func() map[string]bool) (sourceResult, error) {
+// its legend counts and live count, and the bus fold they were built from.
+func (o Options) sourcePlanets(ctx context.Context, src source, crew string, now float64, roles []string, windows func() map[string]bool) (sourceResult, *busFold, error) {
 	rp, rule := o.passProbes(ctx, src.paths.Common, windows)
-	m, err := model(ctx, src.paths, crew, now, roles, rp, rule)
+	m, fold, err := model(ctx, src.paths, crew, now, roles, rp, rule)
 	if err != nil {
-		return sourceResult{}, err
+		return sourceResult{}, nil, err
 	}
 	live, err := liveCount(m)
 	if err != nil {
-		return sourceResult{}, err
+		return sourceResult{}, nil, err
 	}
 	ps, lg := buildPlanets(m, now)
 	for i := range ps {
@@ -158,7 +163,7 @@ func (o Options) sourcePlanets(ctx context.Context, src source, crew string, now
 	for i := range queued {
 		queued[i].repo, queued[i].repoLabel = src.paths.Common, src.lane
 	}
-	return sourceResult{planets: ps, lg: lg, live: live, holds: buildHolds(m), queued: queued}, nil
+	return sourceResult{planets: ps, lg: lg, live: live, holds: buildHolds(m), queued: queued}, fold, nil
 }
 
 // pass is `_rr_pass <crew> <cdir> <no_open> [role_rows]`: one render. Draw the
@@ -170,14 +175,17 @@ func (o Options) sourcePlanets(ctx context.Context, src source, crew string, now
 // stops the publish and still returns the count, because an error here would
 // freeze the daemon's quiet window.
 func pass(ctx context.Context, o Options, paths bus.Paths, cdir, crew string, noOpen bool, roleRows []string) (int64, error) {
-	return passOrient(ctx, o, paths, cdir, crew, noOpen, roleRows, orientAuto)
+	live, _, err := passOrient(ctx, o, paths, cdir, crew, noOpen, roleRows, orientAuto)
+	return live, err
 }
 
-func passOrient(ctx context.Context, o Options, paths bus.Paths, cdir, crew string, noOpen bool, roleRows []string, orient orientation) (int64, error) {
+// passOrient draws one pass and returns its live count with the bus fold the
+// frame was drawn from, which the window cards read after the draw.
+func passOrient(ctx context.Context, o Options, paths bus.Paths, cdir, crew string, noOpen bool, roleRows []string, orient orientation) (int64, *busFold, error) {
 	orient = resolveOrientation(ctx, o, cdir, orient)
 	fr, err := buildFrame(ctx, o, paths, cdir, crew, roleRows, true)
 	if err != nil {
-		return 0, err
+		return 0, nil, err
 	}
 	live := fr.live
 	svg := renderTreeSVG(fr.b, layoutTreeFor(fr.b, orient), headerInfo{crew: crew}, selection{})
@@ -196,21 +204,21 @@ func passOrient(ctx context.Context, o Options, paths bus.Paths, cdir, crew stri
 		if pane != "" && pane != record(cdir, filePublished) {
 			publish(ctx, o.Probes, cdir, t, pane, noOpen)
 		}
-		return live, nil
+		return live, fr.cards, nil
 	}
 	if err := os.MkdirAll(filepath.Dir(t), 0o755); err != nil {
-		return live, nil
+		return live, fr.cards, nil
 	}
 	if put(t, svg, o.Stderr) != nil ||
 		put(filepath.Join(cdir, fileDrawn), svg, o.Stderr) != nil ||
 		saveSlots(filepath.Join(cdir, fileSlots), fr.slots, o.Stderr) != nil {
-		return live, nil
+		return live, fr.cards, nil
 	}
 	dropLegacyLegend(t)
 	if pane != "" {
 		publish(ctx, o.Probes, cdir, t, pane, noOpen)
 	}
-	return live, nil
+	return live, fr.cards, nil
 }
 
 // dropLegacyLegend removes the `.legend.svg` key an earlier build left beside the

@@ -172,7 +172,7 @@ func Run(ctx context.Context, req Request, paths bus.Paths, o Options) int {
 	case c.once:
 		// `_rr_pass` with no role argument lists them itself.
 		roles := roleRows(o.rolePanes(ctx), paths.Dir, c.crew)
-		if _, err := passOrient(ctx, o, paths, cdir, c.crew, c.noOpen, roles, c.orient); err != nil {
+		if _, _, err := passOrient(ctx, o, paths, cdir, c.crew, c.noOpen, roles, c.orient); err != nil {
 			say(o.Stderr, "crew: roster-render: %v\n", err)
 			return exitFailure
 		}

@@ -11,9 +11,22 @@ import (
 	"testing"
 
 	"github.com/noamsto/dispatcher/crew/internal/bus"
+	"github.com/noamsto/dispatcher/crew/internal/roster"
 	"github.com/noamsto/dispatcher/crew/internal/tmux/tmuxtest"
 	"github.com/noamsto/dispatcher/crew/internal/tmuxcards"
 )
+
+// foldBus is the bus fold a pass hands the window cards, read at now.
+func foldBus(t *testing.T, o Options, paths bus.Paths, crew string, now float64) *busFold {
+	t.Helper()
+	ctx := t.Context()
+	rp, live := o.passProbes(ctx, paths.Common, func() map[string]bool { return roster.Windows(ctx, o.Probes.Tmux) })
+	_, fold, err := model(ctx, paths, crew, now, nil, rp, live)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return fold
+}
 
 // cardTmux answers the tmux reads a card pass makes: one lead window for feat/a
 // and the dispatcher pane in a second window, with every other read empty.
@@ -72,7 +85,7 @@ func TestStampCardsWritesLeadWindowAndDispatcherSummary(t *testing.T) {
 	w := tmuxcards.NewWriter()
 	const now = 1791360000.0
 
-	if err := o.stampCards(context.Background(), paths, crewDir, crew, now, w); err != nil {
+	if err := o.stampCards(context.Background(), crewDir, crew, foldBus(t, o, paths, crew, now), now, w); err != nil {
 		t.Fatal(err)
 	}
 	want := []string{
@@ -89,7 +102,7 @@ func TestStampCardsWritesLeadWindowAndDispatcherSummary(t *testing.T) {
 	}
 
 	before := len(tm.Calls())
-	if err := o.stampCards(context.Background(), paths, crewDir, crew, now, w); err != nil {
+	if err := o.stampCards(context.Background(), crewDir, crew, foldBus(t, o, paths, crew, now), now, w); err != nil {
 		t.Fatal(err)
 	}
 	if got := setOptionCalls(tm.Calls()[before:]); len(got) != 0 {
@@ -166,7 +179,7 @@ func TestStampCardsFiveWorkerBus(t *testing.T) {
 	paths := bus.Paths{Common: dir, Dir: crewDir, Log: logPath}
 	tm := &tmuxtest.Fake{Func: fiveWorkerTmux}
 	o := Options{Stderr: io.Discard, Probes: Probes{Tmux: tm}}
-	if err := o.stampCards(context.Background(), paths, crewDir, "c1", 1791360000.0, tmuxcards.NewWriter()); err != nil {
+	if err := o.stampCards(context.Background(), crewDir, "c1", foldBus(t, o, paths, "c1", 1791360000.0), 1791360000.0, tmuxcards.NewWriter()); err != nil {
 		t.Fatal(err)
 	}
 	want := []string{
@@ -227,7 +240,7 @@ func TestStampCardsLeavesDeadWorkersOutOfTheSummary(t *testing.T) {
 	paths := bus.Paths{Common: dir, Dir: crewDir, Log: logPath}
 	tm := &tmuxtest.Fake{Func: cardTmux}
 	o := Options{Stderr: io.Discard, Probes: Probes{Tmux: tm}}
-	if err := o.stampCards(context.Background(), paths, crewDir, "c1", 1791360000.0, tmuxcards.NewWriter()); err != nil {
+	if err := o.stampCards(context.Background(), crewDir, "c1", foldBus(t, o, paths, "c1", 1791360000.0), 1791360000.0, tmuxcards.NewWriter()); err != nil {
 		t.Fatal(err)
 	}
 	const summary = "set-option -w -t @6 @crew_summary 1 agents"
