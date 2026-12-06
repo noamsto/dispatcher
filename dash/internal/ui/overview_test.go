@@ -886,17 +886,6 @@ func TestMergePromptUsesActionPR(t *testing.T) {
 
 func TestEventSenderNames(t *testing.T) {
 	v, _ := ovFixture(t, 200, 60, false, nil)
-	for from, want := range map[string]string{
-		"worker:feat/a#s1":     "otter",
-		"worker:feat/c":        "feat/c",
-		"role:feat/a:reviewer": "otter:reviewer",
-		"worker:feat/zz#s9":    "feat/zz",
-		"pr-watch:12":          "pr-watch:12",
-	} {
-		if got := eventFrom(v.model, from); got != want {
-			t.Errorf("eventFrom(%q) = %q, want %q", from, got, want)
-		}
-	}
 	r := overviewLayout(200, 60, v.model, v.st)
 	ev := r.panels[panelEvents]
 	lines := strings.Split(stripped(v.View(200, 60)), "\n")[ev.inner.y : ev.inner.y+ev.inner.h]

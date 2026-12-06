@@ -322,3 +322,19 @@ func TestScopePaneResolvesLayout2CrewDir(t *testing.T) {
 		}
 	}
 }
+
+// CREW_SUPER makes the env crew the super agent's own; an explicit --crew id
+// is someone else's crew.
+func TestScopeSuperOnlyForEnvCrew(t *testing.T) {
+	for _, source := range []string{"flag", "env"} {
+		t.Run(source, func(t *testing.T) {
+			r := scopeRunner(t)
+			cfg := scopedConfig("%9")
+			cfg.CrewID, cfg.CrewIDSource, cfg.Super = "c2", source, true
+			sec := CollectRoster(context.Background(), r, cfg)
+			if want := (Scope{Crew: "c2", Source: source, Known: true, Crews: 1, Super: source == "env"}); sec.Scope != want {
+				t.Errorf("Scope = %+v, want %+v", sec.Scope, want)
+			}
+		})
+	}
+}

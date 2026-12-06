@@ -121,3 +121,23 @@ func TestCrewInputsOverviewEvents(t *testing.T) {
 		t.Errorf("scope = %+v", s)
 	}
 }
+
+// CREW_SUPER names one crew: only that crew's dispatcher is "super".
+func TestFleetSuperCrewMarksOnlyItsOwnCrew(t *testing.T) {
+	in := viewtest.FleetInputs()
+	in.SuperCrew = "c1"
+	own, ok := view.CrewInputs(in, keyA1)
+	if !ok {
+		t.Fatal("no crew for " + keyA1)
+	}
+	if !own.Snap.Roster.Scope.Super {
+		t.Errorf("%s: Scope.Super = false, want true", keyA1)
+	}
+	other, ok := view.CrewInputs(in, keyA3)
+	if !ok {
+		t.Fatal("no crew for " + keyA3)
+	}
+	if other.Snap.Roster.Scope.Super {
+		t.Errorf("%s: Scope.Super = true, want false", keyA3)
+	}
+}

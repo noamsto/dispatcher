@@ -84,3 +84,54 @@ func TestSummarizeEventWithoutRow(t *testing.T) {
 }
 
 func strOf(v any) string { s, _ := v.(string); return s }
+
+func TestPartyName(t *testing.T) {
+	names := map[string]string{"feat/a": "lime·420"}
+	const crew = "1796128187-2"
+	tests := []struct{ id, superCrew, want string }{
+		{"worker:feat/a#s1", crew, "lime·420"},
+		{"worker:feat/zz#s9", crew, "feat/zz"},
+		{"role:feat/a:reviewer", crew, "lime·420:reviewer"},
+		{"dispatcher:" + crew, crew, "super"},
+		{"dispatcher:" + crew, "", "dispatcher"},
+		{"dispatcher:" + crew, "other", "dispatcher"},
+		{"overseer:nuc", crew, "overseer@nuc"},
+		{"pr-watch:12", crew, "pr-watch:12"},
+		{"", crew, ""},
+	}
+	for _, tc := range tests {
+		if got := partyName(tc.id, names, tc.superCrew); got != tc.want {
+			t.Errorf("partyName(%q, superCrew %q) = %q, want %q", tc.id, tc.superCrew, got, tc.want)
+		}
+	}
+}
+
+// A msg row names both sides; every other kind keeps the single sender.
+func TestEventRowsSender(t *testing.T) {
+	names := map[string]string{"feat/a": "lime·420"}
+	ring := []data.RecentEvent{
+		{TS: 20_000_000, From: "worker:feat/a#s1", Kind: "status", State: "working", Detail: "plan", To: "dispatcher:c1"},
+		{TS: 20_000_001, From: "dispatcher:c1", Kind: "msg", Detail: "keep going", To: "worker:feat/a"},
+		{TS: 20_000_002, From: "worker:feat/a#s1", Kind: "msg", Detail: "question", To: "dispatcher:c1"},
+		{TS: 20_000_003, From: "overseer:nuc", Kind: "msg", Detail: "capacity"},
+	}
+	rows := eventRows(ring, "", names, "c1")
+	if len(rows) != 4 {
+		t.Fatalf("rows = %d, want 4", len(rows))
+	}
+	want := []struct{ sender, to, worker string }{
+		{"overseer@nuc", "", "overseer:nuc"},
+		{"lime·420 → super", "dispatcher:c1", "worker:feat/a#s1"},
+		{"super → lime·420", "worker:feat/a", "dispatcher:c1"},
+		{"lime·420", "", "worker:feat/a#s1"},
+	}
+	for i, w := range want {
+		if rows[i].Sender != w.sender || rows[i].To != w.to || rows[i].Worker != w.worker {
+			t.Errorf("row %d = sender %q to %q worker %q, want sender %q to %q worker %q",
+				i, rows[i].Sender, rows[i].To, rows[i].Worker, w.sender, w.to, w.worker)
+		}
+	}
+	if got := eventRows(ring, "", names, "")[2].Sender; got != "dispatcher → lime·420" {
+		t.Errorf("another crew's dispatcher: sender = %q, want %q", got, "dispatcher → lime·420")
+	}
+}

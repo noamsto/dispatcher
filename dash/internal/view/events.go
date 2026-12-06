@@ -197,3 +197,56 @@ func prRef(raw string) string {
 	}
 	return raw
 }
+
+// partyName names one side of a bus row the way the panels name workers:
+// worker:<branch>[#session] is that worker's codename (else its branch),
+// role:<branch>:<role> is the same name with the role after a colon, the
+// dispatcher of the super crew is "super" and any other crew's is
+// "dispatcher", an overseer is "overseer@<host>", and anything else is the
+// raw id.
+func partyName(id string, names map[string]string, superCrew string) string {
+	if rest, ok := strings.CutPrefix(id, "worker:"); ok {
+		branch, _, _ := strings.Cut(rest, "#")
+		return ovFirst(names[branch], branch)
+	}
+	if rest, ok := strings.CutPrefix(id, "role:"); ok {
+		if branch, role, ok := strings.Cut(rest, ":"); ok {
+			return ovFirst(names[branch], branch) + ":" + role
+		}
+		return id
+	}
+	if crew, ok := strings.CutPrefix(id, "dispatcher:"); ok {
+		if superCrew != "" && crew == superCrew {
+			return "super"
+		}
+		return "dispatcher"
+	}
+	if host, ok := strings.CutPrefix(id, "overseer:"); ok {
+		return "overseer@" + host
+	}
+	return id
+}
+
+// eventNames maps each branch to the codename its rows show, first name per
+// branch winning; rows without one are skipped.
+func eventNames(rows []WorkerRow) map[string]string {
+	names := make(map[string]string, len(rows))
+	for _, w := range rows {
+		if w.Name == nil || *w.Name == "" {
+			continue
+		}
+		if _, ok := names[w.Branch]; !ok {
+			names[w.Branch] = *w.Name
+		}
+	}
+	return names
+}
+
+// superCrewOf is the scoped crew when it is the super agent's own, "" when it
+// is not, so only that crew's dispatcher is named "super".
+func superCrewOf(in Inputs) string {
+	if in.Snap.Roster.Scope.Super {
+		return in.Snap.Roster.Scope.Crew
+	}
+	return ""
+}

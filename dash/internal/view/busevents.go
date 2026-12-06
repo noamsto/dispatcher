@@ -49,7 +49,7 @@ func BuildEvents(host string, page data.EventPage, nowSec int64) EventsView {
 	}
 	for _, e := range page.Events {
 		re := data.RecentEvent{
-			TS: int64Of(e.Ev["ts"]), From: evStr(e.Ev, "from"), Kind: evStr(e.Ev, "kind"), Crew: evStr(e.Ev, "crew_id"), Ev: e.Ev,
+			TS: int64Of(e.Ev["ts"]), From: evStr(e.Ev, "from"), To: evStr(e.Ev, "to"), Kind: evStr(e.Ev, "kind"), Crew: evStr(e.Ev, "crew_id"), Ev: e.Ev,
 		}
 		body := data.BodyObject(e.Ev["body"])
 		re.State, _ = body["state"].(string)

@@ -30,6 +30,8 @@ type Config struct {
 	// CrewID scopes the roster to one crew; CrewIDSource is "flag" or "env".
 	CrewID       string
 	CrewIDSource string
+	// Super is true when the dash runs under CREW_SUPER.
+	Super bool
 	// Pane is the dash's own tmux pane ($TMUX_PANE), used to infer the scope.
 	Pane string
 	// Dirs caches crew where --dir lookups; nil disables caching.

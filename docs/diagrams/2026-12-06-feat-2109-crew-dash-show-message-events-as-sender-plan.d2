@@ -1,0 +1,18 @@
+direction: down
+
+bus: "bus row\n{from, to, kind: msg}"
+dig: "data.RecentEvent.To (new)\ndigest.go + busevents.go\nkeep the recipient" {class: ok}
+cfg: "data.Config.Super + Scope.Super\nmain.go: CREW_SUPER set\nand the crew is env-scoped" {class: ok}
+fin: "view.FleetInputs.SuperCrew\nmain.go fleetCollector.stream" {class: ok}
+names: "view.partyName + eventNames\n+ superCrewOf (new)\nworker → codename, role → name:role,\nsuper / dispatcher / overseer@host" {class: ok}
+row: "view.EventRow\nTo (recipient id) + Sender\n`from → to` on a msg" {class: ok}
+ui: "ui: e.Sender\neventFrom, branchName,\neventSender deleted" {class: ok}
+panel: "RECENT EVENTS panel\n`super → lime·420`\n`lime·420 → super`\nstatus rows keep one name" {class: ok}
+
+bus -> dig: "To: to"
+dig -> row
+cfg -> names: "superCrew"
+fin -> names: "per-crew super flag"
+row -> names: "from, to + WorkerRow names"
+names -> ui: "Sender"
+ui -> panel

@@ -63,8 +63,11 @@ type PRWatch struct {
 }
 
 type RecentEvent struct {
-	TS                        int64
-	From, Kind, State, Detail string
+	TS   int64
+	From string
+	// To is the bus row's recipient id.
+	To                  string
+	Kind, State, Detail string
 	// Crew is the row's crew: its crew_id, else the dispatcher sender's, else
 	// the last crew seen on the same branch; "" when none can be inferred.
 	Crew string
@@ -207,7 +210,7 @@ func (s *BusScanner) apply(ev Event) {
 		if str, ok := ev["body"].(string); ok && kind != "status" {
 			summary = str
 		}
-		re := RecentEvent{TS: ts, From: from, Kind: kind, State: state, Detail: summary, Crew: evCrew, Ev: ev}
+		re := RecentEvent{TS: ts, From: from, To: to, Kind: kind, State: state, Detail: summary, Crew: evCrew, Ev: ev}
 		s.d.Recent = capRecent(append(s.d.Recent, re))
 		if evCrew != "" {
 			s.addCrewRecent(re)

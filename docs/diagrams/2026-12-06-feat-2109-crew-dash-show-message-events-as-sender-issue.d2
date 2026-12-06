@@ -1,0 +1,17 @@
+direction: down
+
+bus: "bus row\n{from, to, kind: msg}"
+dig: "data.RecentEvent\ndigest.go apply() reads `to`\nbut the struct has no To field" {class: warn}
+sum: "view.summarizeEvent\nreturns the raw from" {class: warn}
+row: "view.EventRow\nWorker = raw sender id\nno recipient" {class: warn}
+ov: "ui.eventFrom (overview)\nworker:/role: → codename\ndispatcher: → raw id" {class: warn}
+fl: "ui.eventSender (fleet)\nbranch only, no roster" {class: warn}
+panel: "RECENT EVENTS panel\n`dispatcher:1796128187-2…`\ncut off, no recipient:\nreply vs report unclear" {class: warn}
+
+bus -> dig: "to is dropped"
+dig -> sum: "From only"
+sum -> row: "Worker"
+row -> ov: "e.Worker"
+row -> fl: "e.Worker"
+ov -> panel
+fl -> panel
