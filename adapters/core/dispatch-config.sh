@@ -70,7 +70,7 @@
 # dashTailscale (boolean, default false) lets crew dash read `tailscale status
 # --json` for host reachability; hosts.<name>.tailscale names the host's Tailscale
 # machine name (its HostName or first MagicDNS label; default: the host name).
-# dashAutoOpen (boolean, default true) lets dispatch and dispatch resume open the
+# dashAutoOpen (boolean, default false) lets dispatch and dispatch resume open the
 # crew dash beside the dispatcher pane (tmux-crew-dash --detached).
 # dashPlacement ("side", default, or "float") picks where: side opens it as the
 # dispatcher's side panel (tmux-crew-dash --side), at dispatcher launch and after

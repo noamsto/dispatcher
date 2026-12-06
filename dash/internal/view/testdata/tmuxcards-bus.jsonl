@@ -1,0 +1,8 @@
+{"ts":1000,"crew_id":"c1","from":"worker:feat/execute#s1","kind":"status","body":{"state":"working","detail":"execute"}}
+{"ts":1000,"crew_id":"c1","from":"worker:feat/review#s1","kind":"status","body":{"state":"pr_open","detail":"AC1 pass(a); AC2 pass(b); AC3 pass(c); AC4 pass(d); AC5 pass(e); AC6 pending(f); AC7 pending(g)"}}
+{"ts":1100,"crew_id":"c1","from":"worker:feat/review#s1","kind":"status","body":{"state":"working","detail":"review"}}
+{"ts":1000,"crew_id":"c1","from":"worker:feat/prdone#s1","kind":"status","body":{"state":"pr_open","detail":"AC1 pass(a); AC2 waived(dispatcher)"}}
+{"ts":1000,"crew_id":"c1","from":"worker:feat/quota#s1","kind":"status","body":{"state":"working","detail":"execute"}}
+{"ts":1200,"crew_id":"c1","from":"worker:feat/quota#s1","kind":"status","body":{"state":"blocked","detail":"quota: 5h window at 97%","source":"watchdog"}}
+{"ts":1000,"crew_id":"c1","from":"worker:feat/ask#s1","kind":"status","body":{"state":"working","detail":"execute"}}
+{"ts":1200,"crew_id":"c1","from":"worker:feat/ask#s1","kind":"status","body":{"state":"blocked","detail":"need a decision on the schema"}}

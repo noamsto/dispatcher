@@ -1509,10 +1509,10 @@ ROWS
   jq -e '.taskProfiles | has("eval") | not' <<<"$output"
 }
 
-@test "dashAutoOpen defaults to true and must be a boolean" {
+@test "dashAutoOpen defaults to false and must be a boolean" {
   run --separate-stderr "$CONFIG"
   [ "$status" -eq 0 ]
-  jq -e '.dashAutoOpen == true' <<<"$output"
+  jq -e '.dashAutoOpen == false' <<<"$output"
   user_settings '{"dashAutoOpen":"no"}'
   run --separate-stderr "$CONFIG"
   [ "$status" -eq 1 ]

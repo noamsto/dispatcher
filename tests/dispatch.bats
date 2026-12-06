@@ -20357,6 +20357,8 @@ STUB
 }
 
 @test "crew dash: dispatch opens it once, detached, beside the dispatcher pane" {
+  mkdir -p "$XDG_CONFIG_HOME/dispatcher"
+  printf '{"dashAutoOpen":true}\n' >"$XDG_CONFIG_HOME/dispatcher/settings.json"
   stub_launch_bins
   _grid_tmux_stub
   _crew_dash_stub
@@ -20367,6 +20369,8 @@ STUB
 }
 
 @test "crew dash: dashPlacement float opens it as a float, without --side" {
+  mkdir -p "$XDG_CONFIG_HOME/dispatcher"
+  printf '{"dashAutoOpen":true}\n' >"$XDG_CONFIG_HOME/dispatcher/settings.json"
   stub_launch_bins
   _grid_tmux_stub
   _crew_dash_stub
@@ -20377,6 +20381,8 @@ STUB
 }
 
 @test "crew dash: side placement renders the roster with --no-open, float and an explicit autoOpen keep it opening" {
+  mkdir -p "$XDG_CONFIG_HOME/dispatcher"
+  printf '{"dashAutoOpen":true}\n' >"$XDG_CONFIG_HOME/dispatcher/settings.json"
   stub_launch_bins
   _grid_tmux_stub
   _crew_dash_stub
@@ -20405,7 +20411,7 @@ STUB
   [ "$status" -eq 0 ]
   run ! grep -q '^tmux-crew-dash ' "$STUB_LOG"
   [[ "$output" != *crew-dash* ]]
-  rm "$XDG_CONFIG_HOME/dispatcher/settings.json"
+  printf '{"dashAutoOpen":true}\n' >"$XDG_CONFIG_HOME/dispatcher/settings.json"
   STUB_DASH_EXIT=1 TMUX=/tmp/x,1,0 TMUX_PANE=%5 DISPATCH_PROFILE=personal run run_dispatch standard sonnet --effort medium --crew-id c2 43 "Another thing"
   [ "$status" -eq 0 ]
   grep -qx 'tmux-crew-dash --side --detached %5' "$STUB_LOG"
