@@ -1120,3 +1120,52 @@ func TestDecodeMigrateMetaLane(t *testing.T) {
 		})
 	}
 }
+
+func TestHostProbeArgvAdmission(t *testing.T) {
+	for _, tc := range []struct {
+		argv []string
+		ok   bool
+	}{
+		{[]string{"crew", "hosts", "--probe"}, true},
+		{[]string{"crew", "hosts", "--probe", "--repo", "/a"}, true},
+		{[]string{"crew", "hosts", "--probe", "--repo", "/a", "--repo", "/b"}, true},
+		{[]string{"crew", "hosts", "--probe", "--repo", "/a", "c"}, false},
+		{[]string{"crew", "hosts", "--probe", "--refresh"}, false},
+		{[]string{"crew", "hosts", "--probe", "--json"}, false},
+		{[]string{"crew", "hosts", "--probe", "--quiet"}, false},
+		{[]string{"crew", "hosts", "--probe", "--repo"}, false},
+		{[]string{"crew", "hosts", "--probe", "--repo", "rel/path"}, false},
+		{[]string{"crew", "hosts", "--probe", "--repo", "/a\n"}, false},
+		{[]string{"crew", "hosts", "--probe", "--repo=/a"}, false},
+		{[]string{"crew", "hosts", "--probe", "/a"}, false},
+		{[]string{"crew", "hosts", "--probe", "/a", "--repo"}, false},
+		{[]string{"crew", "hosts"}, false},
+		{[]string{"crew", "hosts", "--refresh"}, false},
+		{[]string{"crew", "hosts", "--repo", "/a", "--probe"}, false},
+	} {
+		if got := allowedHostArgv(tc.argv); got != tc.ok {
+			t.Errorf("allowedHostArgv(%q) = %v, want %v", tc.argv, got, tc.ok)
+		}
+		err := admitHost(Request{V: 1, Scope: scopeHost, Argv: tc.argv})
+		if (err == nil) != tc.ok {
+			t.Errorf("admitHost(%q) = %v, want ok %v", tc.argv, err, tc.ok)
+		}
+		_, err = BuildHostRequest(tc.argv)
+		if (err == nil) != tc.ok {
+			t.Errorf("BuildHostRequest(%q) = %v, want ok %v", tc.argv, err, tc.ok)
+		}
+	}
+}
+
+func TestHostChromeDecodes(t *testing.T) {
+	hosts, err := Load(context.Background(), configBin(t, `{"hosts":{"mini":{"ssh":"me@mini","chrome":true,"repos":{}},"halo":{"ssh":"me@halo","repos":{}}}}`), io.Discard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c := hosts["mini"].Chrome; c == nil || !*c {
+		t.Fatalf("mini.Chrome = %v, want true", c)
+	}
+	if c := hosts["halo"].Chrome; c != nil {
+		t.Fatalf("halo.Chrome = %v, want nil", *c)
+	}
+}

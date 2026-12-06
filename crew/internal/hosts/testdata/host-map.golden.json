@@ -1,0 +1,112 @@
+{
+  "schema_version": 1,
+  "refreshed_at": "2026-12-06T10:00:00Z",
+  "refreshed_epoch": 1796551200,
+  "home": "desk",
+  "hosts": [
+    {
+      "name": "desk",
+      "home": true,
+      "reachable": true,
+      "last_seen_at": "2026-12-06T10:00:00Z",
+      "last_seen_epoch": 1796551200,
+      "error": null,
+      "self_name": null,
+      "cores": null,
+      "load1": null,
+      "mem_free_mb": null,
+      "mem_total_mb": null,
+      "engines": [],
+      "local_models": [],
+      "repos": [],
+      "chrome": null,
+      "workers": []
+    },
+    {
+      "name": "mbp",
+      "home": false,
+      "reachable": true,
+      "last_seen_at": "2026-12-06T10:00:00Z",
+      "last_seen_epoch": 1796551200,
+      "error": null,
+      "self_name": "mbp-m4-pro",
+      "cores": 12,
+      "load1": 1.5,
+      "mem_free_mb": 8192,
+      "mem_total_mb": 16384,
+      "engines": [
+        {
+          "name": "claude",
+          "in_budget": true,
+          "budget": [
+            "claude: 7d 12% used"
+          ]
+        },
+        {
+          "name": "pi",
+          "in_budget": null,
+          "budget": []
+        }
+      ],
+      "local_models": [
+        {
+          "id": "qwen",
+          "max_concurrent": 2,
+          "in_use": 1
+        }
+      ],
+      "repos": [
+        {
+          "repo": "owner/repo",
+          "path": "/src/repo",
+          "exists": true
+        }
+      ],
+      "chrome": true,
+      "workers": [
+        {
+          "repo": "owner/repo",
+          "branch": "feat/x",
+          "name": "w1",
+          "tier": "standard"
+        }
+      ]
+    },
+    {
+      "name": "air",
+      "home": false,
+      "reachable": true,
+      "last_seen_at": "2026-12-06T10:00:00Z",
+      "last_seen_epoch": 1796551200,
+      "error": "probe exited 1",
+      "self_name": null,
+      "cores": null,
+      "load1": null,
+      "mem_free_mb": null,
+      "mem_total_mb": null,
+      "engines": [],
+      "local_models": [],
+      "repos": [],
+      "chrome": null,
+      "workers": []
+    },
+    {
+      "name": "nas",
+      "home": false,
+      "reachable": false,
+      "last_seen_at": null,
+      "last_seen_epoch": null,
+      "error": "ssh: connect to host nas port 22: Connection refused",
+      "self_name": null,
+      "cores": null,
+      "load1": null,
+      "mem_free_mb": null,
+      "mem_total_mb": null,
+      "engines": [],
+      "local_models": [],
+      "repos": [],
+      "chrome": null,
+      "workers": []
+    }
+  ]
+}

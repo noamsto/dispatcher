@@ -39,6 +39,7 @@ import (
 	"github.com/noamsto/dispatcher/crew/internal/git"
 	"github.com/noamsto/dispatcher/crew/internal/gitguard"
 	"github.com/noamsto/dispatcher/crew/internal/hold"
+	"github.com/noamsto/dispatcher/crew/internal/hosts"
 	"github.com/noamsto/dispatcher/crew/internal/identity"
 	"github.com/noamsto/dispatcher/crew/internal/inbox"
 	"github.com/noamsto/dispatcher/crew/internal/invisible"
@@ -209,7 +210,7 @@ var subcommands = []string{
 	"git-guard", "help", "hold", "msg", "nudge", "queue", "policy", "notes",
 	"pr-watch", "reap", "reap-autosweep", "cleanup",
 	"relay", "reply", "role-watch", "stall-watch", "status", "stream", "watch",
-	"remote-run", "remote-exec", "dispatch-row", "peer-sync", "peer-claims", "decide", "decisions", "spec-lint", "followups", "class", "trial", "ci", "route", "overseer", "sup", "migrate", "completion",
+	"remote-run", "remote-exec", "dispatch-row", "peer-sync", "peer-claims", "decide", "decisions", "spec-lint", "followups", "class", "trial", "ci", "route", "overseer", "sup", "migrate", "completion", "hosts",
 }
 
 // typedSubcommands are the subcommands whose argv root binds: every name but
@@ -225,7 +226,7 @@ var typedSubcommands = map[string]bool{
 	"git-guard": true, "git-baseline": true, "reap": true, "reap-autosweep": true, "cleanup": true,
 	"adopt": true, "index": true, "gc": true, "merge": true, "pr-watch": true, "role-watch": true, "stall-watch": true, "help": true,
 	"remote-run": true, "remote-exec": true, "dispatch-row": true, "peer-sync": true, "peer-claims": true, "decide": true, "decisions": true, "spec-lint": true,
-	"followups": true, "class": true, "trial": true, "ci": true, "route": true, "overseer": true, "sup": true, "migrate": true, "completion": true,
+	"followups": true, "class": true, "trial": true, "ci": true, "route": true, "overseer": true, "sup": true, "migrate": true, "completion": true, "hosts": true,
 }
 
 // passthroughCmd is dash to kong: its name, then whatever words it wants, kept
@@ -298,6 +299,7 @@ type root struct {
 	Decide      decideCmd      `cmd:"" name:"decide" help:"Announce a dispatcher decision to the peer hosts."`
 	Decisions   decisionsCmd   `cmd:"" name:"decisions" help:"List the decisions announced here and by peer hosts."`
 	Class       classCmd       `cmd:"" name:"class" help:"Revert or promote a model class default."`
+	Hosts       hostsCmd       `cmd:"" name:"hosts" help:"Live map of every host: reachable, engines, load, repos."`
 	CI          ciCmd          `cmd:"" name:"ci" help:"Wait on a PR's CI checks."`
 	Trial       trialCmd       `cmd:"" name:"trial" help:"Declare, stop or list routing trials."`
 	Route       routeCmd       `cmd:"" name:"route" help:"Promote or revert a cohort's routed class."`
@@ -586,7 +588,7 @@ func stallRequest(p crewArgs) stall.Request {
 // and policy accept given --repo, which looks in the named checkouts instead.
 func repoOptional(p crewArgs) bool {
 	switch p.sub {
-	case "register", "deregister", "init", "crews", "index", "notes":
+	case "register", "deregister", "init", "crews", "index", "notes", "hosts":
 		return true
 	case "where":
 		return p.typed.Where.Log || p.typed.Where.Dir || p.typed.Where.JSON || p.typed.Where.Home
@@ -842,6 +844,12 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, e env) in
 	// fleet and rate --sweep-all read every repo on the machine, so they run
 	// before Locate and outside any repo, and their refusals print before it too.
 	switch sub {
+	case "hosts":
+		// The far probe runs from $HOME and reads no bus.
+		if parsed.refusal != nil {
+			return refuse(stderr, parsed.refusal)
+		}
+		return runHosts(ctx, parsed, stdout, stderr)
 	case "fleet":
 		if parsed.refusal != nil {
 			return refuse(stderr, parsed.refusal)
@@ -2013,6 +2021,50 @@ func runFleetLoad(ctx context.Context, c fleetLoadCmd, stdout, stderr io.Writer)
 		}
 	}
 	return fleet.Load(ctx, fleet.LoadRequest{JSON: c.JSON, Budget: c.Budget, Add: c.Add, Own: c.Own}, stdout, stderr, o)
+}
+
+// runHosts is `crew hosts`. A probe takes its argv from the raw words, not
+// kong's binding, so `--repo=/a` and relative paths are refused as the far side
+// reads them.
+func runHosts(ctx context.Context, p crewArgs, stdout, stderr io.Writer) int {
+	c := p.typed.Hosts
+	req := hosts.Request{JSON: c.JSON, Refresh: c.Refresh, Quiet: c.Quiet, Probe: c.Probe, Repos: c.Repo}
+	if c.Probe {
+		repos, err := hosts.ParseProbeArgs(slices.DeleteFunc(slices.Clone(p.argv), func(a string) bool { return a == "--probe" }))
+		if err != nil {
+			say(stderr, "crew: hosts: %v\n%s\n", err, hostsUsage)
+			return exitRemoteUsage
+		}
+		req = hosts.Request{Probe: true, Repos: repos}
+	}
+	probeOpts := hosts.ProbeOptions{
+		Self: peer.SelfName,
+		Load: func(ctx context.Context) fleet.LoadDoc {
+			return fleet.Measure(ctx, fleet.LoadOptions{
+				Getenv:      os.Getenv,
+				Tmux:        tmux.Exec{},
+				Git:         git.Exec{},
+				Clock:       clock.FromEnv(),
+				BudgetFile:  budgetFile(),
+				Stderr:      io.Discard,
+				LocalModels: localModels(io.Discard),
+			})
+		},
+		BudgetFile: budgetFile(),
+	}
+	return hosts.Run(ctx, req, stdout, stderr, hosts.Options{
+		Getenv: os.Getenv,
+		Refresh: hosts.RefreshOptions{
+			Self: peer.SelfName,
+			Hosts: func(ctx context.Context) (map[string]remote.Host, error) {
+				return remote.Load(ctx, remote.ConfigBin(), stderr)
+			},
+			LocalProbe: func(ctx context.Context, repos []string) hosts.ProbeDoc {
+				return hosts.RunProbe(ctx, probeOpts, repos)
+			},
+		},
+		Probe: probeOpts,
+	})
 }
 
 // The Nix build sets these with -X: the pinned bash and the two libs

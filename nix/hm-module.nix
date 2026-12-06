@@ -219,6 +219,7 @@ self: {
   refreshLog = "${config.home.homeDirectory}/Library/Logs/dispatcher-refresh.log";
   harnessLog = "${config.home.homeDirectory}/Library/Logs/dispatcher-refresh-harness.log";
   reapLog = "${config.home.homeDirectory}/Library/Logs/dispatcher-reap.log";
+  hostMapLog = "${config.home.homeDirectory}/Library/Logs/dispatcher-host-map.log";
   superLog = "${config.home.homeDirectory}/Library/Logs/dispatcher-super.log";
   superSvc = cfg.superAgent.service.enable && cfg.superAgent.root != null;
   superWrapper = pkgs.writeShellScript "dispatcher-super-service" ''
@@ -889,6 +890,40 @@ in {
       };
     };
 
+    hostMap = {
+      enable = lib.mkOption {
+        type = lib.types.bool;
+        default = true;
+        description = ''
+          Keep the live host map fresh without a dispatcher session: a systemd
+          user timer on Linux, a launchd agent on Darwin, running
+          `crew hosts --refresh`. Set false to schedule nothing.
+        '';
+      };
+
+      interval = lib.mkOption {
+        type = lib.types.str;
+        default = "*:0/10";
+        example = "*-*-* 06:00:00";
+        description = ''
+          systemd `OnCalendar` value for the Linux timer. The Darwin agent
+          always runs every 10 minutes.
+        '';
+      };
+
+      sshAuthSock = lib.mkOption {
+        type = lib.types.nullOr lib.types.str;
+        default = null;
+        example = "%t/ssh-agent";
+        description = ''
+          Linux systemd unit only: sets `SSH_AUTH_SOCK` so the timer's
+          BatchMode ssh can authenticate. Darwin ignores it, since launchd
+          inherits the system agent socket and does not expand `%t`. Unset,
+          the key must be usable without an interactive agent.
+        '';
+      };
+    };
+
     cleanup.auto = lib.mkOption {
       type = lib.types.nullOr lib.types.bool;
       default = null;
@@ -1251,7 +1286,7 @@ in {
     # Each command may fail alone (cursor-agent missing must not skip scores),
     # so systemd's `-` prefix and the `;` in the launchd shell both run the
     # second one regardless.
-    systemd.user = lib.optionalAttrs ((cfg.refresh.enable || cfg.reap.enable || cfg.refreshHarness.enable || superSvc) && pkgs.stdenv.hostPlatform.isLinux) (lib.mkMerge [
+    systemd.user = lib.optionalAttrs ((cfg.refresh.enable || cfg.reap.enable || cfg.hostMap.enable || cfg.refreshHarness.enable || superSvc) && pkgs.stdenv.hostPlatform.isLinux) (lib.mkMerge [
       (lib.optionalAttrs cfg.refresh.enable {
         services.dispatcher-refresh = {
           Unit.Description = "Refresh the dispatcher model and score caches";
@@ -1292,6 +1327,28 @@ in {
           Unit.Description = "Periodic machine-wide reap of landed workers";
           Timer = {
             OnCalendar = cfg.reap.interval;
+            Persistent = true;
+            RandomizedDelaySec = "1min";
+          };
+          Install.WantedBy = ["timers.target"];
+        };
+      })
+      (lib.optionalAttrs cfg.hostMap.enable {
+        services.dispatcher-host-map = {
+          Unit.Description = "Refresh the live host map";
+          # A switch must not block on, or restart, a running refresh; the timer runs the new unit.
+          Unit."X-SwitchMethod" = "keep-old";
+          Service = {
+            Type = "oneshot";
+            Environment = ["PATH=${refreshPath}"] ++ lib.optional (cfg.hostMap.sshAuthSock != null) "SSH_AUTH_SOCK=${cfg.hostMap.sshAuthSock}";
+            TimeoutStartSec = "5min";
+            ExecStart = ["-${pkgsFor.crew}/bin/crew hosts --refresh --quiet"];
+          };
+        };
+        timers.dispatcher-host-map = {
+          Unit.Description = "Periodic refresh of the live host map";
+          Timer = {
+            OnCalendar = cfg.hostMap.interval;
             Persistent = true;
             RandomizedDelaySec = "1min";
           };
@@ -1354,7 +1411,7 @@ in {
       })
     ]);
 
-    launchd.agents = lib.optionalAttrs ((cfg.refresh.enable || cfg.reap.enable || cfg.refreshHarness.enable || superSvc) && pkgs.stdenv.hostPlatform.isDarwin) (lib.mkMerge [
+    launchd.agents = lib.optionalAttrs ((cfg.refresh.enable || cfg.reap.enable || cfg.hostMap.enable || cfg.refreshHarness.enable || superSvc) && pkgs.stdenv.hostPlatform.isDarwin) (lib.mkMerge [
       (lib.optionalAttrs cfg.refresh.enable {
         dispatcher-refresh = {
           enable = true;
@@ -1389,6 +1446,19 @@ in {
             EnvironmentVariables.CREW_RATE_AUTOSWEEP = "sync";
             StandardOutPath = reapLog;
             StandardErrorPath = reapLog;
+            StartInterval = 600;
+            RunAtLoad = false;
+          };
+        };
+      })
+      (lib.optionalAttrs cfg.hostMap.enable {
+        dispatcher-host-map = {
+          enable = true;
+          config = {
+            ProgramArguments = ["${pkgsFor.crew}/bin/crew" "hosts" "--refresh" "--quiet"];
+            EnvironmentVariables.PATH = "${refreshPath}:/usr/sbin:/sbin";
+            StandardOutPath = hostMapLog;
+            StandardErrorPath = hostMapLog;
             StartInterval = 600;
             RunAtLoad = false;
           };

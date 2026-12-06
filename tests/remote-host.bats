@@ -697,3 +697,38 @@ EOF
   [[ "$output" == *"remote-exec"* ]]
   stop_stream
 }
+
+# host_map <reachable> <seconds since refresh> — a host-map.json cache row for mini.
+host_map() {
+  mkdir -p "$XDG_DATA_HOME/crew"
+  jq -n --argjson ok "$1" --argjson age "$2" --argjson now "$(date +%s)" '{
+    schema_version: 1, refreshed_epoch: ($now - $age), home: "halo",
+    hosts: [{name: "mini", reachable: $ok, error: "ssh: refused", last_seen_epoch: ($now - $age)}]}' \
+    >"$XDG_DATA_HOME/crew/host-map.json"
+}
+
+@test "dispatch --host warns and goes on when a fresh host map marks the host unreachable" {
+  host_map false 60
+  TMUX_PANE=%0 run --separate-stderr dispatch_remote --host mini 42 "Remote title"
+  [ "$status" -eq 0 ] || {
+    echo "$stderr" >&2
+    false
+  }
+  grep -q '^worker_id: ' <<<"$output"
+  [[ $stderr == *"dispatch: --host mini: warning: the host map marked it unreachable 1m ago (ssh: refused)"* ]]
+  [[ $stderr == *"trying anyway"* ]]
+}
+
+@test "dispatch --host stays quiet when the host map is older than an hour" {
+  host_map false 7200
+  TMUX_PANE=%0 run --separate-stderr dispatch_remote --host mini 42 "Remote title"
+  [ "$status" -eq 0 ]
+  [[ $stderr != *"host map"* ]]
+}
+
+@test "dispatch --host stays quiet when the host map has the host reachable" {
+  host_map true 60
+  TMUX_PANE=%0 run --separate-stderr dispatch_remote --host mini 42 "Remote title"
+  [ "$status" -eq 0 ]
+  [[ $stderr != *"host map"* ]]
+}

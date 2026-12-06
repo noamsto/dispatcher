@@ -965,6 +965,35 @@ control characters) and `superAgent.root` (absolute path, default unset). With
 ancestor of it are still refused, the folder is the one pre-trusted, and
 `--fresh` and `--relaunch` use it too; unset, the launch folder is used.
 
+### crew hosts
+
+`crew hosts [--json]` shows one row per host: this machine, then every
+`hosts.<name>` in settings, keyed by the settings key. Each row gives
+reachability, last seen and any error; cores, load and free memory; engines with
+their budget lines and `in_budget`; local model slots; the configured repos and
+whether each clone exists; chrome; and live workers. `crew hosts --refresh
+[--quiet]` probes every host now, over ssh and in parallel, and rewrites the
+cache at `${XDG_DATA_HOME:-~/.local/share}/crew/host-map.json`. Its schema is
+pinned by `crew/internal/hosts/testdata/host-map.golden.json`.
+
+A home-manager user timer refreshes the cache every 10 minutes:
+`programs.dispatcher.hostMap.{enable,interval,sshAuthSock}`. `sshAuthSock` sets
+`SSH_AUTH_SOCK` in the Linux unit only. The timer's `BatchMode` ssh needs a key
+usable without an interactive agent, or that option; Darwin's launchd agent
+inherits the system agent.
+
+The session-start `Hosts:` line reads the cache and refreshes it in the
+background when it is over 30 minutes old.
+
+`dispatch --host <h>` warns, never refuses, when the map's last refresh (at most
+1 h old) marked `h` unreachable.
+
+A reachability or engine change since the last refresh posts one `crew:hosts`
+msg to the super crew. It is a report, not a request.
+
+Far hosts need a crew that knows `crew hosts --probe`. An older one answers with
+an `argv not allowed in host scope` error on the row.
+
 ### Super agent as a service
 
 With `superAgent.service.enable` (default false; needs `superAgent.root`), the

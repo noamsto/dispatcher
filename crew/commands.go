@@ -993,6 +993,18 @@ func plain(sub string) wording {
 	}
 }
 
+// hostsCmd is `crew hosts`: the cached host map, its refresh, or the per-host
+// probe the refresh runs over ssh.
+type hostsCmd struct {
+	JSON    bool     `name:"json" help:"Print the map as JSON."`
+	Refresh bool     `name:"refresh" help:"Probe every host and rewrite the cache."`
+	Quiet   bool     `name:"quiet" help:"With --refresh, print nothing."`
+	Probe   bool     `name:"probe" help:"Probe this host and print one JSON doc (run over ssh by --refresh)."`
+	Repo    []string `name:"repo" sep:"none" help:"With --probe, an absolute repo path to check."`
+}
+
+const hostsUsage = "usage: crew hosts [--json] [--refresh [--quiet]]"
+
 // usageWording is plain with the usage line appended to each grammar failure.
 func usageWording(sub, usage string) wording {
 	return wording{
@@ -1173,6 +1185,7 @@ var wordings = map[string]wording{
 		extra:       func(w string) string { return fmt.Sprintf("crew: fleet watch: unknown arg '%s'", w) },
 		code:        exitUsage,
 	},
+	"hosts":  usageWording("hosts", hostsUsage),
 	"roster": plain("roster"),
 	"report": plain("report"),
 	"retro":  {all: retro.Usage, code: exitFailure},
