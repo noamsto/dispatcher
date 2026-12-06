@@ -84,7 +84,7 @@ func piSessionCost(path string) (float64, bool) {
 	if err != nil {
 		return 0, false
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 	if e == nil || info.Size() < e.offset || !os.SameFile(e.info, info) {
 		e = &costEntry{}
 		piCache.cost[path] = e

@@ -68,9 +68,15 @@ func TestPiSessionCostIncremental(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f.WriteString(`{"type":"message","message":{"usage":{"cost":{"total":0.5}}}}` + "\n")
-	f.WriteString(`{"type":"message","message":{"usage":{"cost":{"total":0.25}}`) // partial
-	f.Close()
+	if _, err := f.WriteString(`{"type":"message","message":{"usage":{"cost":{"total":0.5}}}}` + "\n"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.WriteString(`{"type":"message","message":{"usage":{"cost":{"total":0.25}}`); err != nil { // partial
+		t.Fatal(err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
 	if got, _ := piSessionCost(p); !near(got, fixtureTotal+0.5) {
 		t.Fatalf("grown %v", got)
 	}
