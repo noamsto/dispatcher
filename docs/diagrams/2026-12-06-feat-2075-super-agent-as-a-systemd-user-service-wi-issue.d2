@@ -1,0 +1,10 @@
+direction: down
+owner: owner at a terminal
+cmd: "dispatcher --super\n(adapters/core/dispatcher.sh)"
+loop: "relaunch loop\n(--fresh hand-offs)"
+hm: "programs.dispatcher.superAgent\n{remoteControl, homeHost, sessionName, root}\n(nix/hm-module.nix)"
+gap: "nothing starts it\nafter logout, crash or reboot" {style.stroke: red}
+owner -> cmd: types by hand
+cmd -> loop
+hm -> cmd: root, homeHost via locked settings
+gap -> cmd: missing {style.stroke-dash: 3}
