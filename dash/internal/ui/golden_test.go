@@ -63,6 +63,13 @@ func goldenSizesAt(t *testing.T, prefix string, build func() Model, active int, 
 
 func TestGoldenLive(t *testing.T) {
 	snap := loadFullSnapshot(t)
+	snap.Roster.Crews[0].Workers = append(snap.Roster.Crews[0].Workers, map[string]any{
+		"branch": "feat/700-pi-lane", "state": "working", "name": "jade", "age_s": 60,
+		"engine": "pi", "model": "deepseek-v4.1-flash", "tier": "trivial",
+	})
+	snap.Budget.Report.PiWorkers = map[data.PiWorkerKey]data.PiWorkerSpend{
+		{Crew: "c1", Branch: "feat/700-pi-lane"}: {Provider: "DeepInfra", CostUSD: ptrF64(0.079)},
+	}
 	goldenSizes(t, "live", func() Model { return testModel(snap) }, goldenTabLive)
 }
 
@@ -167,6 +174,11 @@ func TestGoldenBudgetRich(t *testing.T) {
 			UsedPct:      115.5,
 			Expired:      false,
 		},
+	}
+	snap.Budget.Report.PiPrices = []data.PiPrice{
+		{ID: "openrouter/deepseek/deepseek-v4.1-flash", DefaultFor: []string{"trivial", "standard", "deep"}, Provider: "DeepInfra", In: ptrF64(0.28), Out: ptrF64(0.42), CacheRead: ptrF64(0.028)},
+		{ID: "openrouter/z-ai/glm-5.3-flash", In: ptrF64(0.3), Out: ptrF64(1.2)},
+		{ID: "openrouter/qwen/qwen3.8-flash"},
 	}
 	goldenSizesAt(t, "budget_rich", func() Model { return testModel(snap) }, goldenTabBudget, [][2]int{{80, 40}, {160, 40}})
 }

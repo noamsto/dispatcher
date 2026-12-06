@@ -134,6 +134,20 @@ case "${@: -1}" in
     fi
     cat "$FIXTURE_DIR/or_key.json"
     ;;
+  *openrouter.ai/api/v1/generation*)
+    stdin_content="$(cat)"
+    if [[ "$stdin_content" == *"Authorization: Bearer ${SHIM_OR_EXPECT_KEY:-sk-or-v1-SENTINELKEY123}"* ]]; then
+      printf 'gen_key_on_stdin=yes\n' >>"$STUB_LOG"
+    else
+      printf 'gen_key_on_stdin=no\n' >>"$STUB_LOG"
+    fi
+    printf 'gen_url=%s\n' "${@: -1}" >>"$STUB_LOG"
+    [[ -z "${SHIM_GEN_FAIL:-}" ]] || exit 22
+    id="${@: -1}"
+    id="${id##*id=}"
+    [[ -f "$FIXTURE_DIR/gen_$id.json" ]] || exit 22
+    cat "$FIXTURE_DIR/gen_$id.json"
+    ;;
   *organizations/cost_report*)
     # The admin key arrives on stdin (-K -) only; log whether it did, never it.
     stdin_content="$(cat)"
@@ -238,6 +252,11 @@ list-windows)
   printf '%s\n' "$SHIM_TMUX_WINDOWS"
   ;;
 list-panes)
+  if [[ "$*" == *"@crew_id"* ]]; then
+    [ -n "${SHIM_TMUX_CREW_PANES:-}" ] || exit 1
+    printf '%s\n' "$SHIM_TMUX_CREW_PANES"
+    exit 0
+  fi
   [ -n "${SHIM_TMUX_PANES:-}" ] || exit 1
   printf '%s\n' "$SHIM_TMUX_PANES"
   ;;
@@ -3004,4 +3023,148 @@ schema_json() {
   run --separate-stderr bash "$SCRIPT"
   cache="$XDG_DATA_HOME/crew/engine-budget.json"
   jq -e '.engines.agy == null' "$cache"
+}
+
+# install_crew_stub — a `crew` answering `roster` with $SHIM_CREW_ROSTER
+# (failing when $SHIM_CREW_ROSTER_FAIL is set); every other call, including
+# engine-cmd, exits 1. Each roster call is logged to $STUB_LOG.
+install_crew_stub() {
+  cat >"$STUB_DIR/crew" <<'SH'
+#!/usr/bin/env bash
+if [[ "$1" == roster ]]; then
+  printf 'crew_roster %s\n' "$2" >>"$STUB_LOG"
+  [[ -z "${SHIM_CREW_ROSTER_FAIL:-}" ]] || exit 1
+  printf '%s\n' "$SHIM_CREW_ROSTER"
+  exit 0
+fi
+exit 1
+SH
+  chmod +x "$STUB_DIR/crew"
+}
+
+# pi_session <sid> <responseId>... — a worker session file with one assistant
+# reply per responseId (newest last).
+pi_session() {
+  local sid="$1" dir="$HOME/.pi/dispatcher-worker/sessions/--wt--" r
+  shift
+  mkdir -p "$dir"
+  for r in "$@"; do
+    printf '{"type":"message","message":{"role":"assistant","responseId":"%s"}}\n' "$r"
+  done >"$dir/2026-12-01T00-00-00_$sid.jsonl"
+}
+
+# gen_fixture <id> <provider> <model> — a /api/v1/generation response.
+gen_fixture() {
+  jq -n --arg p "$2" --arg m "$3" '{data: {id: "x", provider_name: $p, model: $m}}' >"$FIXTURE_DIR/gen_$1.json"
+}
+
+# upstream_setup — panes feat/x (no role), feat/y (lead), feat/z (reviewer) in
+# crew c1, sessions and roster rows for each, and generation fixtures.
+upstream_setup() {
+  or_key_fixture 10
+  install_crew_stub
+  wt="$BATS_TEST_TMPDIR/wt"
+  mkdir -p "$wt"
+  local s=$'\x1f'
+  SHIM_TMUX_CREW_PANES="c1${s}feat/x${s}${s}openrouter/deepseek/deepseek-v4.1-flash${s}pi${s}101${s}${s}$wt"
+  SHIM_TMUX_CREW_PANES+=$'\n'"c1${s}feat/y${s}lead${s}openrouter/qwen/qwen3${s}pi${s}102${s}${s}$wt"
+  SHIM_TMUX_CREW_PANES+=$'\n'"c1${s}feat/z${s}reviewer${s}openrouter/qwen/qwen3${s}pi${s}103${s}${s}$wt"
+  SHIM_CREW_ROSTER='[{"branch":"feat/x","engine_session":"sid-x"},{"branch":"feat/y","engine_session":"sid-y"},{"branch":"feat/z","engine_session":"sid-z"}]'
+  export SHIM_TMUX_CREW_PANES SHIM_CREW_ROSTER
+  pi_session sid-x gen-x1 gen-x2
+  pi_session sid-y gen-y1
+  pi_session sid-z gen-z1
+  gen_fixture gen-x2 DeepInfra deepseek/deepseek-v4.1-flash-20261101
+  gen_fixture gen-y1 Alibaba qwen/qwen3
+  gen_fixture gen-z1 Nope qwen/qwen3
+  export OPENROUTER_API_KEY=sk-or-v1-SENTINELKEY123
+}
+
+@test "upstream: pi lead providers land under engines.pi.workers, key only on stdin" {
+  upstream_setup
+  run --separate-stderr bash "$SCRIPT"
+  [ "$status" -eq 0 ]
+  cache="$XDG_DATA_HOME/crew/engine-budget.json"
+  run jq -r '.engines.pi.workers["feat/x"] | "\(.provider) \(.model) \(.pane_model) \(.response_id)"' "$cache"
+  [ "$output" = "DeepInfra deepseek/deepseek-v4.1-flash-20261101 openrouter/deepseek/deepseek-v4.1-flash gen-x2" ]
+  run jq -r '.engines.pi.workers["feat/y"].provider' "$cache"
+  [ "$output" = "Alibaba" ]
+  run jq '.engines.pi.workers | has("feat/z")' "$cache"
+  [ "$output" = "false" ]
+  run jq '.engines.pi.workers["feat/x"].at | type' "$cache"
+  [ "$output" = '"number"' ]
+  run grep -c "gen_key_on_stdin=yes" "$STUB_LOG"
+  [ "$output" = "2" ]
+  run ! grep -q "gen_key_on_stdin=no" "$STUB_LOG"
+  run ! grep -q SENTINELKEY123 "$STUB_LOG"
+  run ! grep -q SENTINELKEY123 "$cache"
+  run schema_json "$cache"
+  [ "$status" -eq 0 ]
+}
+
+@test "upstream: a malformed responseId makes no request and warns" {
+  upstream_setup
+  pi_session sid-x 'gen-bad id/../x'
+  run --separate-stderr bash "$SCRIPT"
+  [ "$status" -eq 0 ]
+  [[ "$stderr" == *"feat/x"* ]]
+  run ! grep -q "gen_url=.*bad" "$STUB_LOG"
+  run jq '.engines.pi.workers | has("feat/x")' "$XDG_DATA_HOME/crew/engine-budget.json"
+  [ "$output" = "false" ]
+}
+
+@test "upstream: a failed lookup keeps the previous entry" {
+  upstream_setup
+  mkdir -p "$XDG_DATA_HOME/crew"
+  jq -n '{engines: {pi: {source: "openrouter_key", workers: {"feat/x": {provider: "Old", model: "m", pane_model: "p", response_id: "gen-x1", at: 5}}}}}' \
+    >"$XDG_DATA_HOME/crew/engine-budget.json"
+  SHIM_GEN_FAIL=1 run --separate-stderr bash "$SCRIPT"
+  [ "$status" -eq 0 ]
+  [[ "$stderr" == *"pi upstream lookup failed for feat/x"* ]]
+  grep -q "gen_url=https://openrouter.ai/api/v1/generation?id=gen-x2" "$STUB_LOG"
+  run jq -c '.engines.pi.workers["feat/x"]' "$XDG_DATA_HOME/crew/engine-budget.json"
+  [ "$output" = '{"provider":"Old","model":"m","pane_model":"p","response_id":"gen-x1","at":5}' ]
+}
+
+@test "upstream: --report --json carries engines.pi.workers" {
+  upstream_setup
+  run bash "$SCRIPT"
+  [ "$status" -eq 0 ]
+  run bash "$SCRIPT" --report --json
+  [ "$status" -eq 0 ]
+  run jq -r '.engines.pi.workers["feat/x"].provider' <<<"$output"
+  [ "$output" = "DeepInfra" ]
+}
+
+@test "upstream: no OpenRouter key makes no generation call and no workers" {
+  upstream_setup
+  unset OPENROUTER_API_KEY
+  run bash "$SCRIPT"
+  [ "$status" -eq 0 ]
+  run ! grep -q "gen_url=" "$STUB_LOG"
+  run jq '.engines.pi | objects | has("workers")' "$XDG_DATA_HOME/crew/engine-budget.json"
+  [ "$output" != "true" ]
+}
+
+@test "upstream: a failing crew roster warns once per crew and makes no request" {
+  upstream_setup
+  SHIM_CREW_ROSTER_FAIL=1 run --separate-stderr bash "$SCRIPT"
+  [ "$status" -eq 0 ]
+  run grep -c "c1" <<<"$stderr"
+  [ "$output" = "1" ]
+  run grep -c "crew_roster c1" "$STUB_LOG"
+  [ "$output" = "1" ]
+  run ! grep -q "gen_url=" "$STUB_LOG"
+}
+
+@test "upstream: an entry with the same newest response_id is not looked up again" {
+  upstream_setup
+  mkdir -p "$XDG_DATA_HOME/crew"
+  jq -n '{engines: {pi: {source: "openrouter_key", workers: {"feat/x": {provider: "Old", model: "m", pane_model: "p", response_id: "gen-x2", at: 5}}}}}' \
+    >"$XDG_DATA_HOME/crew/engine-budget.json"
+  run bash "$SCRIPT"
+  [ "$status" -eq 0 ]
+  run ! grep -q "gen_url=.*gen-x2" "$STUB_LOG"
+  run jq -c '.engines.pi.workers["feat/x"]' "$XDG_DATA_HOME/crew/engine-budget.json"
+  [ "$output" = '{"provider":"Old","model":"m","pane_model":"p","response_id":"gen-x2","at":5}' ]
 }

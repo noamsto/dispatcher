@@ -2,6 +2,7 @@ package ui
 
 import (
 	"math"
+	"strconv"
 	"strings"
 
 	"github.com/charmbracelet/bubbles/key"
@@ -364,6 +365,9 @@ func (v budgetView) tableView(w, h int) string {
 			cursorLine = len(body) + cur
 		}
 		body = append(body, lines...)
+		if e == "pi" && len(v.report.PiPrices) > 0 {
+			body = append(body, piPriceLines(v.report.PiPrices, w)...)
+		}
 	}
 	if c := v.report.AnthropicCredit; c != nil && !c.Exhausted() {
 		body = append(body, anthropicCreditLines(c, cols, w)...)
@@ -648,4 +652,58 @@ func (v budgetView) detailView(w int) string {
 	lines := append([]string{truncateLine(header, w), ""}, wrapped...)
 	lines = append(lines, "", "esc back")
 	return strings.Join(lines, "\n")
+}
+
+const (
+	priceIndent  = 4
+	priceProvW   = 12
+	priceNumW    = 7
+	priceModelMn = 10
+)
+
+// priceNum is a $/M price in at most three decimals, "—" when unknown.
+func priceNum(f *float64) string {
+	if f == nil {
+		return "—"
+	}
+	s := strconv.FormatFloat(*f, 'f', 3, 64)
+	s = strings.TrimRight(s, "0")
+	if i := strings.IndexByte(s, '.'); len(s)-i-1 < 2 {
+		s += strings.Repeat("0", 2-(len(s)-i-1))
+	}
+	return s
+}
+
+// piPriceLines is the pi catalog price table shown under the pi engine.
+func piPriceLines(prices []data.PiPrice, w int) []string {
+	labels := make([]string, len(prices))
+	contentW := ansi.StringWidth("MODEL")
+	for i, p := range prices {
+		labels[i] = strings.TrimPrefix(cleanText(p.ID), "openrouter/")
+		if len(p.DefaultFor) > 0 {
+			labels[i] += " *"
+		}
+		contentW = max(contentW, ansi.StringWidth(labels[i]))
+	}
+	modelW := max(priceModelMn, min(contentW, w-priceIndent-priceProvW-3*priceNumW-4*colGap))
+	row := func(model, prov, in, out, cache string) string {
+		return strings.Repeat(" ", priceIndent) +
+			padCell(truncateLine(model, modelW), modelW, true) + strings.Repeat(" ", colGap) +
+			padCell(truncateLine(prov, priceProvW), priceProvW, true) + strings.Repeat(" ", colGap) +
+			padCell(in, priceNumW, false) + strings.Repeat(" ", colGap) +
+			padCell(out, priceNumW, false) + strings.Repeat(" ", colGap) +
+			padCell(cache, priceNumW, false)
+	}
+	out := []string{
+		truncateLine(fg(colDim).Render(strings.Repeat(" ", priceIndent)+"prices ($/M tokens)"), w),
+		truncateLine(fg(colDim).Render(row("MODEL", "PROVIDER", "IN/M", "OUT/M", "CACHE/M")), w),
+	}
+	for i, p := range prices {
+		prov := cleanText(p.Provider)
+		if prov == "" {
+			prov = "—"
+		}
+		out = append(out, truncateLine(row(labels[i], prov, priceNum(p.In), priceNum(p.Out), priceNum(p.CacheRead)), w))
+	}
+	return append(out, truncateLine(fg(colDim).Render(strings.Repeat(" ", priceIndent)+"* tier default"), w))
 }

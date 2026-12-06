@@ -66,6 +66,38 @@ type BudgetReport struct {
 	Engines         map[string]*EngineBudget `json:"engines"`
 	AnthropicCredit *AnthropicCredit         `json:"anthropic_credit,omitempty"`
 	GeminiBudget    *GeminiBudget            `json:"gemini_budget,omitempty"`
+	// PiPrices and PiWorkers are derived by EnrichPi and never marshaled, so
+	// the --json contract is unchanged.
+	PiPrices  []PiPrice                     `json:"-"`
+	PiWorkers map[PiWorkerKey]PiWorkerSpend `json:"-"`
+}
+
+// PiUpstream is the OpenRouter provider that served a pi worker's newest
+// generation, as refresh-budget records it.
+type PiUpstream struct {
+	Provider  string `json:"provider"`
+	Model     string `json:"model"`
+	PaneModel string `json:"pane_model"`
+	At        int64  `json:"at"`
+}
+
+// PiWorkerKey identifies a pi worker by crew and branch, so a branch name
+// reused in two crews never cross-attributes.
+type PiWorkerKey struct{ Crew, Branch string }
+
+type PiWorkerSpend struct {
+	Provider string
+	CostUSD  *float64
+}
+
+// PiPrice is one pi model's catalog prices in $/million tokens; nil when the
+// catalog has none.
+type PiPrice struct {
+	ID         string
+	DefaultFor []string
+	Provider   string
+	In, Out    *float64
+	CacheRead  *float64
 }
 
 type EngineBudget struct {
@@ -83,6 +115,8 @@ type EngineBudget struct {
 	Windows              []Window        `json:"windows"`
 	LimitReached         json.RawMessage `json:"limit_reached"`
 	Projection           *string         `json:"projection"`
+	// Workers is pi's per-branch upstream provider map (refresh-budget).
+	Workers map[string]PiUpstream `json:"workers,omitempty"`
 }
 
 // LimitReachedReason reports the reason from LimitReached, if any. Engines
@@ -197,6 +231,8 @@ type RetroRow struct {
 	Outcome string  `json:"outcome"`
 	T0      int64   `json:"t0"`
 	Notes   []Note  `json:"notes"`
+	// Pi is derived by EnrichPi; json:"-" keeps the --json contract.
+	Pi *PiWorkerSpend `json:"-"`
 }
 
 type Note struct {

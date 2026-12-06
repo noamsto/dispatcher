@@ -281,7 +281,28 @@
         "resets_at": { "$ref": "#/$defs/epoch" },
         "windows": { "$ref": "#/$defs/windows" },
         "anthropic": { "$ref": "#/$defs/anthropic" },
-        "gemini": { "$ref": "#/$defs/gemini" }
+        "gemini": { "$ref": "#/$defs/gemini" },
+        "workers": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "provider",
+              "model",
+              "pane_model",
+              "response_id",
+              "at"
+            ],
+            "properties": {
+              "provider": { "type": "string" },
+              "model": { "type": "string" },
+              "pane_model": { "type": "string" },
+              "response_id": { "type": "string" },
+              "at": { "$ref": "#/$defs/epoch" }
+            }
+          }
+        }
       },
       "if": { "required": ["source"] },
       "then": {

@@ -835,8 +835,17 @@ func prCell(url string) string {
 func (v liveView) workerLines(w int) (header string, lines []string, cursorLine int) {
 	now := v.now()
 	cells := make([][numCols]string, len(v.rows))
+	baseW := make([]int, len(v.rows)) // width of the tier cell before its pi spend suffix; 0 = no suffix
 	for i, r := range v.rows {
 		cells[i] = liveCells(r, now)
+		if v.budget.Report == nil {
+			continue
+		}
+		spend, ok := v.budget.Report.PiWorkers[data.PiWorkerKey{Crew: r.Crew, Branch: r.Branch}]
+		if txt := piSpendText(spend); ok && txt != "" {
+			baseW[i] = ansi.StringWidth(cells[i][colTier])
+			cells[i][colTier] += " · " + txt
+		}
 	}
 	cols, widths := layoutColumns(liveColumns(w, len(v.roster.Crews) > 1), cells, w)
 
@@ -864,13 +873,33 @@ func (v liveView) workerLines(w int) (header string, lines []string, cursorLine 
 		}
 		lines = append(lines, compose(prefix, func(c col) string {
 			cell := truncateLine(cells[i][c.id], widthOf(cols, widths, c.id))
-			if c.id == colName {
+			switch {
+			case c.id == colName:
 				return tmuxColorStyle(r).Render(cell)
+			case c.id == colTier && baseW[i] > 0 && ansi.StringWidth(cell) > baseW[i]:
+				return ansi.Cut(cell, 0, baseW[i]) + fg(colDim).Render(ansi.Cut(cell, baseW[i], ansi.StringWidth(cell)))
 			}
 			return cell
 		}))
 	}
 	return header, lines, cursorLine
+}
+
+// piSpendText is a pi worker's "<provider> · $<cost>" cell suffix, either part
+// alone when the other is missing.
+func piSpendText(s data.PiWorkerSpend) string {
+	var parts []string
+	if p := cleanText(s.Provider); p != "" {
+		parts = append(parts, p)
+	}
+	if s.CostUSD != nil {
+		if *s.CostUSD < 1 {
+			parts = append(parts, fmt.Sprintf("$%.3f", *s.CostUSD))
+		} else {
+			parts = append(parts, fmt.Sprintf("$%.2f", *s.CostUSD))
+		}
+	}
+	return strings.Join(parts, " · ")
 }
 
 func widthOf(cols []col, widths []int, id colID) int {
