@@ -979,7 +979,9 @@ digits, `_` and `-`) and `superAgent.service.engine` (`claude` or `pi`, default
 - `loginctl enable-linger <user>` keeps the service running across logout and
   reboot.
 - A tmux server first started by the unit inherits the unit's environment (PATH
-  only), not your login shell's.
+  and `TMUX_TMPDIR`), not your login shell's. `superAgent.service.tmuxTmpdir`
+  (default `%t`, the systemd runtime directory) must match the `TMUX_TMPDIR` of
+  the shell you attach from; set it to `null` if your tmux server uses `/tmp`.
 - On a host other than `superAgent.homeHost`, `dispatcher --super` refuses to
   start, so the watch keeps re-creating the session; set `homeHost` consistently.
 - macOS runs the same script through a launchd agent every 300 seconds, with no

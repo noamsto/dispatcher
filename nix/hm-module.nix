@@ -244,10 +244,20 @@ self: {
     "--engine"
     cfg.superAgent.service.engine
   ];
-  # systemd expands `%` specifiers in ExecStart, so a literal one is doubled.
+  # systemd expands `%` specifiers and `$` variables in ExecStart, so literal ones are doubled.
   superExecStart = verb:
-    lib.replaceStrings ["%"] ["%%"]
+    lib.replaceStrings ["%" "$"] ["%%" "$$"]
     (lib.concatMapStringsSep " " lib.escapeShellArg (superArgv verb));
+  superTmuxTmpdir = cfg.superAgent.service.tmuxTmpdir;
+  superLinuxEnv =
+    ["PATH=${refreshPath}"]
+    ++ lib.optional (superTmuxTmpdir != null) "TMUX_TMPDIR=${superTmuxTmpdir}";
+  # A `%t` value is a systemd specifier that launchd cannot expand, so it is left unset.
+  superDarwinEnv =
+    {PATH = refreshPath;}
+    // lib.optionalAttrs (superTmuxTmpdir != null && !lib.hasInfix "%t" superTmuxTmpdir) {
+      TMUX_TMPDIR = superTmuxTmpdir;
+    };
 in {
   options.programs.dispatcher = {
     enable = lib.mkEnableOption "the dispatcher agent fan-out harness";
@@ -754,6 +764,19 @@ in {
           default = "claude";
           description = ''
             The engine `dispatcher --super` launches in the session.
+          '';
+        };
+
+        tmuxTmpdir = lib.mkOption {
+          type = lib.types.nullOr lib.types.str;
+          default = "%t";
+          example = "/tmp";
+          description = ''
+            The `TMUX_TMPDIR` the service runs tmux with. The default `%t`
+            is the systemd runtime directory (`/run/user/<uid>`), where Home
+            Manager's secure socket and your login shell's tmux server live.
+            It must match the `TMUX_TMPDIR` of the shell you attach from.
+            `null` leaves tmux's default socket.
           '';
         };
       };
@@ -1305,7 +1328,7 @@ in {
             Type = "oneshot";
             RemainAfterExit = true;
             KillMode = "process";
-            Environment = ["PATH=${refreshPath}"];
+            Environment = superLinuxEnv;
             ExecStart = superExecStart "ensure";
           };
           Install.WantedBy = ["default.target"];
@@ -1315,7 +1338,7 @@ in {
           Service = {
             Type = "oneshot";
             KillMode = "process";
-            Environment = ["PATH=${refreshPath}"];
+            Environment = superLinuxEnv;
             ExecStart = superExecStart "watch";
           };
         };
@@ -1394,7 +1417,7 @@ in {
           enable = true;
           config = {
             ProgramArguments = superArgv "watch";
-            EnvironmentVariables.PATH = refreshPath;
+            EnvironmentVariables = superDarwinEnv;
             StandardOutPath = superLog;
             StandardErrorPath = superLog;
             StartInterval = 300;

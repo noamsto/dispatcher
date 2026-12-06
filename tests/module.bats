@@ -344,6 +344,23 @@ let
     reap.enable = false;
     refreshHarness.enable = false;
   };
+  svcNullTmpCfg = {
+    enable = true;
+    superAgent = {
+      root = "/a/super";
+      service = {
+        enable = true;
+        tmuxTmpdir = null;
+      };
+    };
+  };
+  svcDollarCfg = {
+    enable = true;
+    superAgent = {
+      root = "/a/$x/super";
+      service.enable = true;
+    };
+  };
 in {
   options = optionNames;
   full = mkResult fullCfg;
@@ -547,6 +564,8 @@ in {
   svcHomeAsserts = map (a: a.message) (builtins.filter (a: !a.assertion) (eval svcHomeCfg).assertions);
   svcOff = mkResult svcOffCfg;
   svcAllOff = mkResult svcAllOffCfg;
+  svcNullTmp = mkResult svcNullTmpCfg;
+  svcDollar = mkResult svcDollarCfg;
   svcGoodAsserts = builtins.filter (a: !a.assertion) (eval svcCfg).assertions;
   darwinSvc = let
     d = evalOn darwinPkgs svcCfg;
@@ -1232,17 +1251,36 @@ worktree_git_lib_crew_go_row() { # bin
 @test "superAgent.service runs ensure at login and a watch timer on Linux" {
   run jq -e '.svc.systemdUser.services["dispatcher-super"] | .Unit["X-SwitchMethod"] == "keep-old" and .Service.Type == "oneshot" and .Service.RemainAfterExit == true and .Service.KillMode == "process" and .Install.WantedBy == ["default.target"]' "$EVAL"
   [ "$status" -eq 0 ]
-  run jq -e '.svc.systemdUser.services["dispatcher-super"].Service.Environment == ["PATH=/home/test/.local/bin:/home/test/.nix-profile/bin:/etc/profiles/per-user/test/bin:/run/current-system/sw/bin:/usr/bin:/bin"]' "$EVAL"
+  run jq -e '.svc.systemdUser.services["dispatcher-super"].Service.Environment == ["PATH=/home/test/.local/bin:/home/test/.nix-profile/bin:/etc/profiles/per-user/test/bin:/run/current-system/sw/bin:/usr/bin:/bin", "TMUX_TMPDIR=%t"]' "$EVAL"
   [ "$status" -eq 0 ]
   run jq -e '.svc.systemdUser.services["dispatcher-super"].Service.ExecStart | test("^/nix/store/[^/]+-dispatcher-super-service ensure --session super --root /a/super --engine claude$")' "$EVAL"
   [ "$status" -eq 0 ]
   run jq -e '.svc.systemdUser.services["dispatcher-super-watch"] | (.Service.Type == "oneshot" and .Service.KillMode == "process") and (.Service.ExecStart | test("^/nix/store/[^/]+-dispatcher-super-service watch --session super --root /a/super --engine claude$"))' "$EVAL"
   [ "$status" -eq 0 ]
-  run jq -e '.svc.systemdUser.services["dispatcher-super-watch"].Service.Environment == ["PATH=/home/test/.local/bin:/home/test/.nix-profile/bin:/etc/profiles/per-user/test/bin:/run/current-system/sw/bin:/usr/bin:/bin"]' "$EVAL"
+  run jq -e '.svc.systemdUser.services["dispatcher-super-watch"].Service.Environment == ["PATH=/home/test/.local/bin:/home/test/.nix-profile/bin:/etc/profiles/per-user/test/bin:/run/current-system/sw/bin:/usr/bin:/bin", "TMUX_TMPDIR=%t"]' "$EVAL"
   [ "$status" -eq 0 ]
   run jq -e '.svc.systemdUser.timers["dispatcher-super-watch"] | .Timer == {"OnBootSec": "5min", "OnUnitActiveSec": "5min"} and .Install.WantedBy == ["timers.target"]' "$EVAL"
   [ "$status" -eq 0 ]
   run jq -e '.svc.launchdAgents == {}' "$EVAL"
+  [ "$status" -eq 0 ]
+}
+
+@test "superAgent.service.tmuxTmpdir null leaves only PATH in both Linux units" {
+  run jq -e '.svcNullTmp.systemdUser.services["dispatcher-super"].Service.Environment == ["PATH=/home/test/.local/bin:/home/test/.nix-profile/bin:/etc/profiles/per-user/test/bin:/run/current-system/sw/bin:/usr/bin:/bin"]' "$EVAL"
+  [ "$status" -eq 0 ]
+  run jq -e '.svcNullTmp.systemdUser.services["dispatcher-super-watch"].Service.Environment == ["PATH=/home/test/.local/bin:/home/test/.nix-profile/bin:/etc/profiles/per-user/test/bin:/run/current-system/sw/bin:/usr/bin:/bin"]' "$EVAL"
+  [ "$status" -eq 0 ]
+}
+
+@test "a literal dollar in superAgent.root is escaped as $$ in the Linux ExecStart" {
+  run jq -e '.svcDollar.systemdUser.services["dispatcher-super"].Service.ExecStart | contains("/a/$$x/super") and (contains("/a/$x/super") | not)' "$EVAL"
+  [ "$status" -eq 0 ]
+  run jq -e '.svcDollar.systemdUser.services["dispatcher-super-watch"].Service.ExecStart | contains("/a/$$x/super")' "$EVAL"
+  [ "$status" -eq 0 ]
+}
+
+@test "superAgent.service on Darwin sets no TMUX_TMPDIR by default" {
+  run jq -e '.darwinSvc.launchdAgents["dispatcher-super"].config.EnvironmentVariables == {"PATH": "/home/test/.local/bin:/home/test/.nix-profile/bin:/etc/profiles/per-user/test/bin:/run/current-system/sw/bin:/usr/bin:/bin"}' "$EVAL"
   [ "$status" -eq 0 ]
 }
 

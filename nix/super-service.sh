@@ -49,14 +49,17 @@ ensure_session() {
     "$SUPER_DISPATCHER --super --agent $engine"
 }
 
-# The pane root and anything naming dispatcher are never engines; a node-hosted
-# CLI is matched by its script name (argv1) or its install path.
+# Classified by program only: a node- or bun-hosted CLI is recognised by its
+# install path or script name (argv1), so a bash dispatcher or sleep never is.
 is_engine() { # <ps args>
-  [[ $1 == *dispatcher* ]] && return 1
-  [[ $1 == */claude-code/* ]] && return 0
   local argv0 argv1 rest
   read -r argv0 argv1 rest <<<"$1"
-  case ${argv0##*/} in claude | pi) return 0 ;; esac
+  case ${argv0##*/} in
+  claude | pi) return 0 ;;
+  node | bun) ;;
+  *) return 1 ;;
+  esac
+  case $argv1 in */claude-code/*) return 0 ;; esac
   case ${argv1##*/} in claude | pi) return 0 ;; esac
   return 1
 }
@@ -64,7 +67,8 @@ is_engine() { # <ps args>
 engine_attached() {
   local pane pid ppid args child
   local -A kids=() argv=()
-  pane=$("$SUPER_TMUX" list-panes -s -t "=$session" -F '#{pane_pid}' | sed -n '1p')
+  read -r pane < <("$SUPER_TMUX" list-panes -s -t "=$session" -F '#{pane_pid}') || true
+  [[ -n $pane ]] || fail "session $session has no pane"
   while read -r pid ppid args; do
     kids[$ppid]+=" $pid"
     argv[$pid]=$args
@@ -82,31 +86,39 @@ engine_attached() {
   return 1
 }
 
-live_workers() {
+live_worker_count() {
   local count
   count=$("$SUPER_CREW" fleet --json |
-    "$SUPER_JQ" '[.[] | select((.state == "working" or .state == "blocked") and .stale != true)] | length')
-  [[ $count -gt 0 ]]
+    "$SUPER_JQ" '[.[] | select((.state == "working" or .state == "blocked") and .stale != true)] | length') ||
+    fail "crew fleet --json failed"
+  [[ $count =~ ^[0-9]+$ ]] || fail "unexpected fleet count '$count'"
+  echo "$count"
 }
 
+# A notifier failure is logged and returns nonzero, so the caller can leave the
+# marker unwritten and retry on the next watch.
 notify() { # <message>
   if [[ -n ${SUPER_NOTIFY:-} && -x $SUPER_NOTIFY ]]; then
-    "$SUPER_NOTIFY" "dispatcher super agent" "$1"
-  else
-    echo "super-service: $1" >&2
+    "$SUPER_NOTIFY" "dispatcher super agent" "$1" && return 0
+    echo "super-service: notifier failed: $1" >&2
+    return 1
   fi
+  echo "super-service: $1" >&2
 }
 
 notice_if_stalled() {
   local marker="${XDG_STATE_HOME:-$HOME/.local/state}/dispatcher-super/notified"
-  if engine_attached || ! live_workers; then
+  local workers
+  workers=$(live_worker_count)
+  if engine_attached || [[ $workers -eq 0 ]]; then
     rm -f -- "$marker"
     return 0
   fi
   [[ -e $marker ]] && return 0
-  mkdir -p -- "$(dirname -- "$marker")"
+  notify "workers are waiting in dispatcher with no engine in session $session" ||
+    return 0
+  mkdir -p -- "${marker%/*}"
   : >"$marker"
-  notify "workers are waiting in dispatcher with no engine in session $session"
 }
 
 ensure_session

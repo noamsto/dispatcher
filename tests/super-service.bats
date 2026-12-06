@@ -183,3 +183,56 @@ notify_count() {
   [ -n "$stderr" ]
   [ ! -e "$STUB/notify.log" ]
 }
+
+@test "a claude engine child of the pane suppresses the notice even with dispatcher in its args" {
+  touch "$STUB/session"
+  set_fleet '[{"state":"blocked","stale":false}]'
+  set_ps "$PS_NO_ENGINE
+103 100 claude --name x --mcp-config=/h/.cache/dispatcher/mcp/x.json"
+  run bash "$SCRIPT" watch --session super --root "$ROOT" --engine claude
+  [ "$status" -eq 0 ]
+  [ "$(notify_count)" -eq 0 ]
+}
+
+@test "a fresh handoff engine line suppresses the notice" {
+  touch "$STUB/session"
+  set_fleet '[{"state":"blocked","stale":false}]'
+  set_ps "$PS_NO_ENGINE
+104 100 claude --name x Handoff: you are a fresh dispatcher session"
+  run bash "$SCRIPT" watch --session super --root "$ROOT" --engine claude
+  [ "$status" -eq 0 ]
+  [ "$(notify_count)" -eq 0 ]
+}
+
+@test "a failing crew fleet fails watch without a notice or marker" {
+  touch "$STUB/session"
+  printf '#!/usr/bin/env bash\nexit 1\n' >"$STUB/crew"
+  run bash "$SCRIPT" watch --session super --root "$ROOT" --engine claude
+  [ "$status" -ne 0 ]
+  [[ $output == *"crew fleet --json failed"* ]]
+  [ "$(notify_count)" -eq 0 ]
+  [ ! -e "$XDG_STATE_HOME/dispatcher-super/notified" ]
+}
+
+@test "a failing notifier logs to stderr, exits 0, and writes no marker" {
+  touch "$STUB/session"
+  set_fleet '[{"state":"blocked","stale":false}]'
+  printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$*" >>"$STUB_DIR/notify.log"\nexit 1\n' >"$STUB/notify"
+  run --separate-stderr bash "$SCRIPT" watch --session super --root "$ROOT" --engine claude
+  [ "$status" -eq 0 ]
+  [[ $stderr == *"workers are waiting in dispatcher"* ]]
+  [ ! -e "$XDG_STATE_HOME/dispatcher-super/notified" ]
+  run bash "$SCRIPT" watch --session super --root "$ROOT" --engine claude
+  [ "$status" -eq 0 ]
+  [ "$(notify_count)" -eq 2 ]
+}
+
+@test "a session with no pane fails watch" {
+  touch "$STUB/session"
+  set_fleet '[{"state":"blocked","stale":false}]'
+  : >"$STUB/pane_pid"
+  run bash "$SCRIPT" watch --session super --root "$ROOT" --engine claude
+  [ "$status" -ne 0 ]
+  [[ $output == *"has no pane"* ]]
+  [ "$(notify_count)" -eq 0 ]
+}
