@@ -179,8 +179,8 @@ func pass(ctx context.Context, o Options, paths bus.Paths, cdir, crew string, no
 	return live, err
 }
 
-// passOrient draws one pass and returns its live count with the bus fold the
-// frame was drawn from, which the window cards read after the draw.
+// passOrient draws one pass. It also returns the bus fold the frame was built
+// from, for the window cards.
 func passOrient(ctx context.Context, o Options, paths bus.Paths, cdir, crew string, noOpen bool, roleRows []string, orient orientation) (int64, *busFold, error) {
 	orient = resolveOrientation(ctx, o, cdir, orient)
 	fr, err := buildFrame(ctx, o, paths, cdir, crew, roleRows, true)

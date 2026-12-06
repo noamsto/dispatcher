@@ -70,9 +70,8 @@ func queueDocs(entries []queue.Entry) []any {
 	return out
 }
 
-// busFold is one pass's read of the crew bus, kept for the window cards: the
-// events' docs, the rows `roster.Fold` made of them and the liveness they were
-// folded under. The cards read it rather than folding the bus a second time.
+// busFold is the crew bus as one pass folded it: the event docs, the rows of that
+// fold and the liveness those rows were judged under.
 type busFold struct {
 	docs []any
 	rows []map[string]any

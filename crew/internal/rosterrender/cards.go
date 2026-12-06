@@ -12,8 +12,8 @@ import (
 
 // stampCards sets the window cards of crew's local workers and the crew summary on
 // its dispatcher's window. Windows are found through their own @crew_branch and
-// @crew_id stamps, never by name. fold is the bus read the pass drew from, so the
-// cards cost no second fold; nil, when the crew has no bus log, stamps nothing.
+// @crew_id stamps, never by name. A nil fold, for a crew with no bus log, stamps
+// nothing.
 func (o Options) stampCards(ctx context.Context, cdir, crew string, fold *busFold, nowSec float64, w *tmuxcards.Writer) error {
 	if fold == nil {
 		return nil
