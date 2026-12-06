@@ -4576,6 +4576,8 @@ STUB
 
 @test "crew dash: resume opens it once, detached, beside its own pane" {
   setup_worker_wt
+  mkdir -p "$XDG_CONFIG_HOME/dispatcher"
+  printf '{"dashAutoOpen":true}\n' >"$XDG_CONFIG_HOME/dispatcher/settings.json"
   stub_tmux_with_pane_at_wt '@4' '%8' iris
   cat >"$STUB_DIR/tmux-crew-dash" <<'STUB'
 #!/usr/bin/env bash
