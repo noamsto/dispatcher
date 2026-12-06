@@ -1,0 +1,36 @@
+direction: down
+
+classes: {
+  new: {style: {stroke: "#27ae60"; stroke-width: 3}}
+}
+
+cli: "crew merge <N> --waive-check 'label=evidence'\n(commands.go, main.go)" {class: new}
+
+pre: "pre-flight (before any gh call)" {
+  class: new
+  direction: down
+  env: "CREW_WORKER_ID / CREW_ROLE_ID set → refuse"
+  parse: "parseWaivers: LABEL=EVIDENCE, trimmed,\n≤1024 B, no control chars, no duplicates"
+  pol: "--policy + --waive-check → refuse"
+}
+
+view: "readPR (rollup + detailsUrl)"
+
+gate: "head-checks loop" {
+  direction: down
+  unknown: "waived label not on head → refuse" {class: new}
+  waived: "waived + pending, or never-started FAILURE\n(neverStarted) → waive" {class: new}
+  finished: "waived + finished non-green → refuse" {class: new}
+  other: "non-waived checks: today's rules"
+}
+
+rest: "base tip · ledger · unread (unchanged)"
+crew: "resolve crew: --crew → caller → pr_open\nor refuse (dry-run too)" {class: new}
+audit: "append kind:check_waiver row\n(state pending / never_started)\nbefore merge; append failure refuses" {class: new}
+merge: "gh pr merge --squash --match-head-commit\n(failure appends void:true copies)"
+report: "stdout: waived check: <label> (<evidence>)\nrelease msg names the waiver" {class: new}
+
+cli -> pre -> view -> gate
+gate.waived -> rest
+gate.other -> rest
+rest -> crew -> audit -> merge -> report

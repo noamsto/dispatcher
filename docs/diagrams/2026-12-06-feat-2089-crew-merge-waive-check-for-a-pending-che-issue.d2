@@ -1,0 +1,26 @@
+direction: down
+
+cli: "crew merge <N>\n(commands.go mergeCmd)"
+run: "merge.Run\n(merge.go)"
+view: "readPR\ngh pr view --json statusCheckRollup"
+
+gate: "head-checks loop" {
+  direction: down
+  pending: "check.result() pending\n(queued darwin job)"
+  red: "finished non-green"
+  green: "SUCCESS / NEUTRAL / SKIPPED"
+}
+
+refuse: "refuse:\nchecks still running (<label>)" {style.stroke: "#c0392b"}
+rest: "base tip · ledger · unread"
+merge: "gh pr merge --squash\n--match-head-commit"
+gap: "missing: no way to replace a\nqueued check with evidence\n(e.g. nix-fast-build on an idle Mac)" {
+  shape: page
+  style.stroke-dash: 4
+}
+
+cli -> run -> view -> gate
+gate.pending -> refuse
+gate.red -> refuse
+gate.green -> rest -> merge
+refuse -> gap: "only escape today:\nwait, or a forbidden bare gh pr merge" {style.stroke-dash: 3}
