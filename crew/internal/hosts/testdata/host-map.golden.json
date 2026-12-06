@@ -28,7 +28,7 @@
       "reachable": true,
       "last_seen_at": "2026-12-06T10:00:00Z",
       "last_seen_epoch": 1796551200,
-      "error": "probe exited 1",
+      "error": null,
       "self_name": "mbp-m4-pro",
       "cores": 12,
       "load1": 1.5,
@@ -71,6 +71,24 @@
           "tier": "standard"
         }
       ]
+    },
+    {
+      "name": "air",
+      "home": false,
+      "reachable": true,
+      "last_seen_at": "2026-12-06T10:00:00Z",
+      "last_seen_epoch": 1796551200,
+      "error": "probe exited 1",
+      "self_name": null,
+      "cores": null,
+      "load1": null,
+      "mem_free_mb": null,
+      "mem_total_mb": null,
+      "engines": [],
+      "local_models": [],
+      "repos": [],
+      "chrome": null,
+      "workers": []
     },
     {
       "name": "nas",

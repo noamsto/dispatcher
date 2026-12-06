@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"maps"
@@ -14,6 +15,7 @@ import (
 	"unicode"
 
 	"github.com/noamsto/dispatcher/crew/internal/fleet"
+	"github.com/noamsto/dispatcher/crew/internal/invisible"
 	"github.com/noamsto/dispatcher/crew/internal/remote"
 )
 
@@ -53,9 +55,9 @@ var ansiCSI = regexp.MustCompile(`\x1b\[[0-9;?]*[ -/]*[@-~]`)
 
 const errorMax = 200
 
-// sanitize makes s one line: ANSI escapes and control characters gone,
-// whitespace collapsed, cut to errorMax runes.
-func sanitize(s string) string {
+// clean strips ANSI escapes, control characters and invisible code points from
+// a far host's string, leaving its length alone.
+func clean(s string) string {
 	s = ansiCSI.ReplaceAllString(s, "")
 	s = strings.Map(func(r rune) rune {
 		if unicode.IsControl(r) {
@@ -63,7 +65,45 @@ func sanitize(s string) string {
 		}
 		return r
 	}, s)
-	s = strings.Join(strings.Fields(s), " ")
+	return invisible.Drop(s)
+}
+
+var engineName = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]*$`)
+
+// scrubDoc cleans every string a far host chose and drops engines whose name
+// is not a plausible engine id.
+func scrubDoc(d *ProbeDoc) {
+	if d.SelfName != nil {
+		d.SelfName = ptrTo(clean(*d.SelfName))
+	}
+	if d.Error != nil {
+		d.Error = ptrTo(sanitize(*d.Error))
+	}
+	engines := d.Engines[:0]
+	for _, e := range d.Engines {
+		if !engineName.MatchString(e.Name) {
+			continue
+		}
+		for i, l := range e.Budget {
+			e.Budget[i] = clean(l)
+		}
+		engines = append(engines, e)
+	}
+	d.Engines = engines
+	for i, m := range d.LocalModels {
+		d.LocalModels[i].ID = clean(m.ID)
+	}
+	for i, w := range d.Workers {
+		d.Workers[i] = Worker{Repo: clean(w.Repo), Branch: clean(w.Branch), Name: clean(w.Name), Tier: clean(w.Tier)}
+	}
+}
+
+func ptrTo[T any](v T) *T { return &v }
+
+// sanitize makes s one line: ANSI escapes and control characters gone,
+// whitespace collapsed, invisible code points dropped, cut to errorMax runes.
+func sanitize(s string) string {
+	s = strings.Join(strings.Fields(clean(s)), " ")
 	if r := []rune(s); len(r) > errorMax {
 		s = string(r[:errorMax])
 	}
@@ -142,9 +182,9 @@ func (o RefreshOptions) probeRemote(ctx context.Context, name string, h remote.H
 	hctx, cancel := context.WithTimeout(ctx, o.Timeout)
 	done := make(chan probeResult, 1)
 	go func() {
-		var stdout, stderr bytes.Buffer
-		rc := o.Transport(hctx, name, argv, &stdout, &stderr)
-		done <- classify(rc, stdout.Bytes(), stderr.String())
+		stdout, stderr := &cappedWriter{max: answerCap}, &cappedWriter{max: answerCap}
+		rc := o.Transport(hctx, name, argv, stdout, stderr)
+		done <- classify(rc, stdout, stderr.buf.String())
 	}()
 	go func() {
 		defer cancel()
@@ -166,14 +206,44 @@ func (o RefreshOptions) probeRemote(ctx context.Context, name string, h remote.H
 
 func unreachable(msg string) probeResult { return probeResult{err: &msg} }
 
-func classify(rc int, stdout []byte, stderr string) probeResult {
+// answerCap bounds what one far probe may write to each stream.
+const answerCap = 1 << 20
+
+// cappedWriter keeps the first max bytes written to it and refuses the rest,
+// so a far host cannot grow this one's memory without bound.
+type cappedWriter struct {
+	max  int
+	buf  bytes.Buffer
+	over bool
+}
+
+func (w *cappedWriter) Write(p []byte) (int, error) {
+	room := w.max - w.buf.Len()
+	if len(p) <= room {
+		return w.buf.Write(p)
+	}
+	w.over = true
+	n, _ := w.buf.Write(p[:max(room, 0)])
+	return n, errors.New("over cap")
+}
+
+func classify(rc int, stdout *cappedWriter, stderr string) probeResult {
 	switch rc {
 	case 0:
+		if stdout.over {
+			return reachableWith("probe answer over cap")
+		}
 		d := emptyDoc()
-		if err := json.Unmarshal(stdout, &d); err != nil {
+		if err := json.Unmarshal(stdout.buf.Bytes(), &d); err != nil {
 			return reachableWith("probe answered no host doc")
 		}
+		scrubDoc(&d)
 		return probeResult{doc: d, reachable: true}
+	case 126, 127:
+		if msg := stderrReason(stderr, false); msg != "" {
+			return unreachable(msg)
+		}
+		return unreachable(fmt.Sprintf("ssh could not run (exit %d)", rc))
 	case 255:
 		return unreachable(stderrReason(stderr, true))
 	}
@@ -246,6 +316,7 @@ func newRow(name string, home bool, h remote.Host, r probeResult, now time.Time,
 	if r.err != nil {
 		return row
 	}
+	row.Error = d.Error
 	exists := map[string]bool{}
 	for _, pr := range d.Repos {
 		exists[pr.Path] = pr.Exists

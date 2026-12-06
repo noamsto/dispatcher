@@ -46,7 +46,6 @@ func goldenMap() Map {
 				Reachable:     true,
 				LastSeenAt:    ptr("2026-12-06T10:00:00Z"),
 				LastSeenEpoch: ptr(int64(1796551200)),
-				Error:         ptr("probe exited 1"),
 				SelfName:      ptr("mbp-m4-pro"),
 				Cores:         ptr(12),
 				Load1:         ptr(1.5),
@@ -60,6 +59,17 @@ func goldenMap() Map {
 				Repos:       []HostRepo{{Repo: "owner/repo", Path: "/src/repo", Exists: true}},
 				Chrome:      ptr(true),
 				Workers:     []Worker{{Repo: "owner/repo", Branch: "feat/x", Name: "w1", Tier: "standard"}},
+			},
+			{
+				Name:          "air",
+				Reachable:     true,
+				LastSeenAt:    ptr("2026-12-06T10:00:00Z"),
+				LastSeenEpoch: ptr(int64(1796551200)),
+				Error:         ptr("probe exited 1"),
+				Engines:       []Engine{},
+				LocalModels:   []fleet.LocalModel{},
+				Repos:         []HostRepo{},
+				Workers:       []Worker{},
 			},
 			{
 				Name:        "nas",
@@ -428,7 +438,7 @@ func (f *runFix) options() Options {
 			return ""
 		},
 		Refresh: r,
-		Probe:   ProbeOptions{Budget: time.Second},
+		Probe:   ProbeOptions{Cmd: stubCmd(nil), Budget: time.Second},
 	}
 }
 
@@ -599,5 +609,114 @@ func TestRefreshFirstRunNoMsg(t *testing.T) {
 	f.run(Request{Refresh: true, Quiet: true})
 	if n := rowCount(t, sup); n != 0 {
 		t.Errorf("rows = %d", n)
+	}
+}
+
+// TestEngineEnumerationFailureIsNotRemoval: a probe that could not list its
+// engines changes nothing and posts nothing, and its row says why.
+func TestEngineEnumerationFailureIsNotRemoval(t *testing.T) {
+	f := downFix(t)
+	prev, err := Read(Path(f.options().Getenv))
+	if err != nil {
+		t.Fatal(err)
+	}
+	prev.Hosts[1].Engines = []Engine{{Name: "claude", Budget: []string{}}, {Name: "pi", Budget: []string{}}}
+	if err := Write(Path(f.options().Getenv), prev); err != nil {
+		t.Fatal(err)
+	}
+	sup := f.crew("sup", `{"super":true}`)
+	d := emptyProbe()
+	d.Error = ptr("dispatch --engines failed: exit status 1")
+	f.transport = writes(probeJSON(t, d), "", 0)
+	if rc, _, errs := f.run(Request{Refresh: true, Quiet: true}); rc != 0 {
+		t.Fatalf("rc=%d err=%q", rc, errs)
+	}
+	if n := rowCount(t, sup); n != 0 {
+		t.Errorf("bus rows = %d, want none", n)
+	}
+	m, err := Read(Path(f.options().Getenv))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r := rowNamed(t, m, "mbp"); !r.Reachable || r.Error == nil || *r.Error != "dispatch --engines failed: exit status 1" {
+		t.Errorf("row = %+v err=%v", r, r.Error)
+	}
+	if got := Diff(&prev, &m); len(got) != 0 {
+		t.Errorf("changes = %+v", got)
+	}
+}
+
+func TestProbeRecordsEngineEnumerationFailure(t *testing.T) {
+	now := time.Unix(1796551200, 0)
+	o := probeOpts(t, now)
+	o.Cmd = stubCmd(map[string]string{"refresh-budget --report": ""})
+	d := RunProbe(context.Background(), o, nil)
+	if d.Error == nil || !strings.HasPrefix(*d.Error, "dispatch --engines failed: ") {
+		t.Errorf("error = %v", d.Error)
+	}
+	o.Budget = 100 * time.Millisecond
+	o.Cmd = func(ctx context.Context, name string, _ ...string) (string, error) {
+		if name == "dispatch" {
+			time.Sleep(time.Second)
+		}
+		return "", nil
+	}
+	d = RunProbe(context.Background(), o, nil)
+	if d.Error == nil || !strings.HasPrefix(*d.Error, "dispatch --engines: no answer within") {
+		t.Errorf("error = %v", d.Error)
+	}
+}
+
+func TestRefreshProbeAnswerOverCap(t *testing.T) {
+	big := func(_ context.Context, _ string, _ []string, o, e io.Writer) int {
+		_, _ = o.Write(bytes.Repeat([]byte("x"), 2<<20))
+		_, _ = e.Write(bytes.Repeat([]byte("y"), 2<<20))
+		return 0
+	}
+	m, _ := Refresh(t.Context(), refreshStub{hosts: oneHost("mbp"), transport: big}.options(), nil)
+	if r := rowNamed(t, m, "mbp"); !r.Reachable || r.Error == nil || *r.Error != "probe answer over cap" {
+		t.Errorf("row = %+v err=%v", r, r.Error)
+	}
+}
+
+func TestRefreshScrubsFarStrings(t *testing.T) {
+	d := emptyProbe()
+	d.SelfName = ptr("de\u202esk")
+	d.Engines = []Engine{
+		{Name: "cl\x1b]52;x\x07aude", Budget: []string{}},
+		{Name: "Bad Name", Budget: []string{}},
+		{Name: "pi", Budget: []string{"pi: 7d\u202e 5%\x1b[0m"}},
+	}
+	d.LocalModels = []fleet.LocalModel{{ID: "qw\u200ben"}}
+	d.Workers = []Worker{{Repo: "o/\u202er", Branch: "\x1b[31mfeat", Name: "n\x1b[0m", Tier: "std\u200b"}}
+	m, _ := Refresh(t.Context(), refreshStub{hosts: oneHost("mbp"), transport: writes(probeJSON(t, d), "", 0)}.options(), nil)
+	r := rowNamed(t, m, "mbp")
+	want := []Engine{{Name: "pi", Budget: []string{"pi: 7d 5%"}}}
+	if !reflect.DeepEqual(r.Engines, want) {
+		t.Errorf("engines = %+v, want %+v", r.Engines, want)
+	}
+	if r.SelfName == nil || *r.SelfName != "desk" || r.LocalModels[0].ID != "qwen" {
+		t.Errorf("row = %+v", r)
+	}
+	if w := r.Workers[0]; w.Repo != "o/r" || w.Branch != "feat" || w.Name != "n" || w.Tier != "std" {
+		t.Errorf("worker = %+v", w)
+	}
+}
+
+func TestRefreshExecFailureIsUnreachable(t *testing.T) {
+	for _, c := range []struct {
+		rc     int
+		stderr string
+		want   string
+	}{
+		{126, "crew: remote-exec: ssh: permission denied\n", "crew: remote-exec: ssh: permission denied"},
+		{127, "ssh: executable file not found in $PATH\n", "ssh: executable file not found in $PATH"},
+		{126, "", "ssh could not run (exit 126)"},
+		{127, "", "ssh could not run (exit 127)"},
+	} {
+		m, _ := Refresh(t.Context(), refreshStub{hosts: oneHost("mbp"), transport: writes("", c.stderr, c.rc)}.options(), nil)
+		if r := rowNamed(t, m, "mbp"); r.Reachable || r.Error == nil || *r.Error != c.want {
+			t.Errorf("rc %d: row = %+v err=%v, want unreachable %q", c.rc, r, r.Error, c.want)
+		}
 	}
 }

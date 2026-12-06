@@ -1456,7 +1456,7 @@ in {
           enable = true;
           config = {
             ProgramArguments = ["${pkgsFor.crew}/bin/crew" "hosts" "--refresh" "--quiet"];
-            EnvironmentVariables.PATH = refreshPath;
+            EnvironmentVariables.PATH = "${refreshPath}:/usr/sbin:/sbin";
             StandardOutPath = hostMapLog;
             StandardErrorPath = hostMapLog;
             StartInterval = 600;

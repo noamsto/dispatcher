@@ -26,6 +26,9 @@ type ProbeDoc struct {
 	LocalModels []fleet.LocalModel `json:"local_models"`
 	Repos       []ProbeRepo        `json:"repos"`
 	Workers     []Worker           `json:"workers"`
+	// Error is set when the engine list could not be enumerated, so an empty
+	// Engines is not read as "none installed".
+	Error *string `json:"error"`
 }
 
 // ProbeRepo is one requested path and whether it is a directory there.
@@ -107,7 +110,7 @@ func RunProbe(ctx context.Context, o ProbeOptions, repos []string) ProbeDoc {
 	ctx, cancel := context.WithTimeout(ctx, o.Budget)
 	defer cancel()
 
-	installed := async(func() []string { return installedEngines(ctx, o) })
+	installed := async(func() engineList { return installedEngines(ctx, o) })
 	report := async(func() string { out, _ := o.Cmd(ctx, "refresh-budget", "--report"); return out })
 	mem := async(func() memory { return readMemory(ctx, o) })
 	var load <-chan fleet.LoadDoc
@@ -131,7 +134,15 @@ func RunProbe(ctx context.Context, o ProbeOptions, repos []string) ProbeDoc {
 		d.Repos = append(d.Repos, ProbeRepo{Path: p, Exists: err == nil && fi.IsDir()})
 	}
 
-	names, _ := await(ctx, installed)
+	listed, ok := await(ctx, installed)
+	switch {
+	case !ok || listed.err != nil && ctx.Err() != nil:
+		msg := "dispatch --engines: no answer within " + o.Budget.String()
+		d.Error = &msg
+	case listed.err != nil:
+		msg := "dispatch --engines failed: " + sanitize(listed.err.Error())
+		d.Error = &msg
+	}
 	reportOut, _ := await(ctx, report)
 	if m, ok := await(ctx, mem); ok {
 		d.MemFreeMB, d.MemTotalMB = m.free, m.total
@@ -152,7 +163,7 @@ func RunProbe(ctx context.Context, o ProbeOptions, repos []string) ProbeDoc {
 	}
 
 	trusted, entries := fleet.BudgetEntries(o.BudgetFile, o.Now().Unix())
-	for _, name := range names {
+	for _, name := range listed.names {
 		e := Engine{Name: name, Budget: budgetLines(reportOut, name)}
 		if loaded && trusted && entries[name] {
 			inBudget := doc.Engines[name].InBudget
@@ -171,7 +182,14 @@ func async[T any](f func() T) <-chan T {
 	return ch
 }
 
+// await prefers a value that is already there: after the deadline a select
+// between a ready channel and ctx.Done() would pick at random.
 func await[T any](ctx context.Context, ch <-chan T) (T, bool) {
+	select {
+	case v := <-ch:
+		return v, true
+	default:
+	}
 	select {
 	case v := <-ch:
 		return v, true
@@ -181,10 +199,15 @@ func await[T any](ctx context.Context, ch <-chan T) (T, bool) {
 	}
 }
 
-func installedEngines(ctx context.Context, o ProbeOptions) []string {
+type engineList struct {
+	names []string
+	err   error
+}
+
+func installedEngines(ctx context.Context, o ProbeOptions) engineList {
 	out, err := o.Cmd(ctx, "dispatch", "--engines")
 	if err != nil {
-		return nil
+		return engineList{err: err}
 	}
 	var names []string
 	for line := range strings.SplitSeq(out, "\n") {
@@ -192,7 +215,7 @@ func installedEngines(ctx context.Context, o ProbeOptions) []string {
 			names = append(names, line)
 		}
 	}
-	return names
+	return engineList{names: names}
 }
 
 func budgetLines(report, engine string) []string {

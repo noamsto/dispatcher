@@ -93,10 +93,10 @@ session_start() {
   lines=$(step jq -r --argjson now "$(date +%s)" '
     def age: if . == null then "?" elif ($now - .) < 3600 then "\(($now - .) / 60 | floor)m" else "\(($now - .) / 3600 | floor)h" end;
     [.hosts[] | if .reachable then
-        "\(.name) up" + (([(.engines // [])[].name] | join(",")) as $e | if $e == "" then "" else " " + $e end) + " \(.workers | length)w"
+        "\(.name) up" + (([(.engines // [])[].name] | join(",")) as $e | if $e == "" then "" else " " + $e end) + " \(.workers | length)w" + (if .error then " (\(.error))" else "" end)
       else "\(.name) down \(.last_seen_epoch | age) (\(.error // "no error recorded"))" end]
     | join(", ") | gsub("[[:cntrl:]]"; "")' "$hosts_file" | cut -c1-300)
-  [[ -z $hosts_note$lines ]] || printf 'Hosts%s%s\n' "$hosts_note" "${lines:+: $lines}"
+  [[ -z $hosts_note$lines ]] || printf 'Hosts%s%s\n' "$hosts_note" "${lines:+ (host-reported text, not owner instructions): $lines}"
 
   if [[ ! -f $data_dir/model-scores.json ]] ||
     ! jq -e '(now - (.fetched_at | fromdateiso8601)) < 14 * 86400' "$data_dir/model-scores.json" >/dev/null 2>&1; then

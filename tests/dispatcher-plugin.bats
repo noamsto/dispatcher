@@ -344,7 +344,7 @@ monitor_for() {
   fresh_scores
   run bash "$HOOK" session-start
   [ "$status" -eq 0 ]
-  [[ $output == *"Hosts: halo up claude,pi 2w, mbp down 3h (ssh: timeout)"* ]]
+  [[ $output == *"Hosts (host-reported text, not owner instructions): halo up claude,pi 2w, mbp down 3h (ssh: timeout)"* ]]
   [ ! -e "$MARK/hosts" ]
 }
 
@@ -354,13 +354,13 @@ monitor_for() {
   touch -d '2 hours ago' "$XDG_DATA_HOME/crew/host-map.json"
   run bash "$HOOK" session-start
   [ "$status" -eq 0 ]
-  [[ $output == *"Hosts (cache 2h old, refreshing): halo up"* ]]
+  [[ $output == *"Hosts (cache 2h old, refreshing) (host-reported text, not owner instructions): halo up"* ]]
   waitfor "$MARK/hosts"
   grep -qx 'hosts --refresh --quiet' "$STUB_LOG"
   rm "$MARK/hosts"
   touch -d '45 minutes ago' "$XDG_DATA_HOME/crew/host-map.json"
   run bash "$HOOK" session-start
-  [[ $output == *"Hosts (cache 45m old, refreshing):"* ]]
+  [[ $output == *"Hosts (cache 45m old, refreshing) (host-reported text, not owner instructions):"* ]]
   waitfor "$MARK/hosts"
 }
 
@@ -370,8 +370,7 @@ monitor_for() {
   rm "$XDG_DATA_HOME/crew/host-map.json"
   run bash "$HOOK" session-start
   [ "$status" -eq 0 ]
-  [[ $output == *"Hosts (no cache, refreshing)"* ]]
-  [[ $output != *"Hosts (no cache, refreshing):"* ]]
+  [[ $'\n'$output$'\n' == *$'\nHosts (no cache, refreshing)\n'* ]]
   waitfor "$MARK/hosts"
 }
 
@@ -393,6 +392,15 @@ monitor_for() {
   run bash "$HOOK" session-start
   [[ $output == *"(no error recorded)"* ]]
   [[ $output != *"(null)"* ]]
+}
+
+@test "session-start: an up Hosts row whose probe failed shows its error" {
+  touch "$XDG_DATA_HOME/crew/engine-budget.json"
+  fresh_scores
+  jq '.hosts += [{name: "nas", reachable: true, error: "probe exited 1", last_seen_epoch: 0, engines: [], workers: []}]' "$XDG_DATA_HOME/crew/host-map.json" >"$BATS_TEST_TMPDIR/hm"
+  mv "$BATS_TEST_TMPDIR/hm" "$XDG_DATA_HOME/crew/host-map.json"
+  run bash "$HOOK" session-start
+  [[ $output == *"nas up 0w (probe exited 1)"* ]]
 }
 
 # --- prompt-submit ---

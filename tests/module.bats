@@ -1357,6 +1357,8 @@ worktree_git_lib_crew_go_row() { # bin
   [ "$status" -eq 0 ]
   run jq -e '.darwin.launchdAgents["dispatcher-host-map"].config.ProgramArguments | length == 4 and (.[0] | test("^/nix/store/[^/]+-crew/bin/crew$")) and .[1:] == ["hosts", "--refresh", "--quiet"]' "$EVAL"
   [ "$status" -eq 0 ]
+  run jq -e '.darwin.launchdAgents["dispatcher-host-map"].config.EnvironmentVariables.PATH | contains("/usr/sbin")' "$EVAL"
+  [ "$status" -eq 0 ]
   run jq -e '.darwin.launchdAgents["dispatcher-host-map"].config.EnvironmentVariables | has("SSH_AUTH_SOCK") | not' "$EVAL"
   [ "$status" -eq 0 ]
   run jq -e '.darwinHostMapSock["dispatcher-host-map"].config.EnvironmentVariables | has("SSH_AUTH_SOCK") | not' "$EVAL"

@@ -207,3 +207,21 @@ func TestProbeDarwinMemory(t *testing.T) {
 		t.Errorf("free = %v, want 54", d.MemFreeMB)
 	}
 }
+
+// TestProbeKeepsLoadPastDeadline: a source that finished must not be dropped
+// because another one ran the shared deadline out.
+func TestProbeKeepsLoadPastDeadline(t *testing.T) {
+	now := time.Unix(1796551200, 0)
+	o := probeOpts(t, now)
+	o.Budget = 100 * time.Millisecond
+	o.Cmd = func(ctx context.Context, _ string, _ ...string) (string, error) {
+		<-ctx.Done()
+		return "", ctx.Err()
+	}
+	for range 20 {
+		d := RunProbe(context.Background(), o, nil)
+		if d.Cores == nil || len(d.Workers) != 1 {
+			t.Fatalf("finished load dropped: cores=%v workers=%v", d.Cores, d.Workers)
+		}
+	}
+}
