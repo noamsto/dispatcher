@@ -21,7 +21,7 @@ const maxSessionFile = 1 << 20
 
 var (
 	durableEngine = regexp.MustCompile(`^(claude|pi)$`)
-	durableModel  = regexp.MustCompile(`^[A-Za-z0-9][][A-Za-z0-9._/:=,-]*$`)
+	durableModel  = regexp.MustCompile(`^[A-Za-z0-9][][A-Za-z0-9._/@:=,-]*$`)
 	durableEffort = regexp.MustCompile(`^(low|medium|high|xhigh|max|ultra)$`)
 	durableGate   = regexp.MustCompile(`^[0-9a-f]{64}$`)
 	// Lowercase only: the remote migrate checker and the shell scripts reject uppercase.

@@ -1002,7 +1002,7 @@ From inside a dispatcher session:
 dispatch --crew-id <id> standard sonnet --effort medium ENG-421 "fix the retry loop"
 dispatch --crew-id <id> deep opus --effort high --agent codex "redesign the export pipeline"
 dispatch --crew-id <id> trivial haiku --effort low --plan provided "rename the flag"
-dispatch --crew-id <id> standard openrouter/deepseek/deepseek-v4.1-flash --effort high --agent pi --grid "harden the parser"
+dispatch --crew-id <id> standard openrouter/@preset/ds-flash-1017 --effort high --agent pi --grid "harden the parser"
 ```
 
 `--grid` in the pi example adds the full tier-derived panes (`plan-critic,reviewer`)

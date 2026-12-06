@@ -147,6 +147,23 @@ func TestCanonIDs(t *testing.T) {
 			},
 		},
 		{
+			name:   "a preset id folds onto its base id",
+			engine: "pi",
+			tier:   "standard",
+			ids:    []string{"openrouter/@preset/ds-flash-1017", "openrouter/deepseek/deepseek-v4.1-flash-1017"},
+			want: map[string]string{
+				"openrouter/@preset/ds-flash-1017":             "openrouter/deepseek/deepseek-v4.1-flash-1017",
+				"openrouter/deepseek/deepseek-v4.1-flash-1017": "openrouter/deepseek/deepseek-v4.1-flash-1017",
+			},
+		},
+		{
+			name:   "a preset id whose base is absent still canonicals to the base id",
+			engine: "pi",
+			tier:   "standard",
+			ids:    []string{"openrouter/@preset/ds-flash"},
+			want:   map[string]string{"openrouter/@preset/ds-flash": "openrouter/deepseek/deepseek-v4.1-flash"},
+		},
+		{
 			name:   "codex and cursor ids all map to themselves",
 			engine: "codex",
 			tier:   "deep",
@@ -189,6 +206,30 @@ func TestAliasCurrentIDMatchesTheSeedRow(t *testing.T) {
 		}
 		if !found {
 			t.Errorf("aliasCurrentID[%q]: no engine+tier seed row lists that alias", alias)
+		}
+	}
+}
+
+// TestPresetBaseIDMatchesTheSeedRow guards the hand-kept preset table: every
+// preset id and every base id it routes to must still be listed in a pi seed
+// row. A dropped model id, or a renamed one, leaves the fold naming a row the
+// shipped map no longer carries.
+func TestPresetBaseIDMatchesTheSeedRow(t *testing.T) {
+	listed := map[string]bool{}
+	for _, row := range admitTableOnce().rows["pi"] {
+		if row == nil {
+			continue
+		}
+		for _, id := range row.modelGlobs {
+			listed[id] = true
+		}
+	}
+	for preset, base := range presetBaseID {
+		if !listed[preset] {
+			t.Errorf("presetBaseID[%q]: no pi seed row lists that preset id", preset)
+		}
+		if !listed[base] {
+			t.Errorf("presetBaseID[%q] = %q: no pi seed row lists that base id", preset, base)
 		}
 	}
 }

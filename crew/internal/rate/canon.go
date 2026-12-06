@@ -14,6 +14,14 @@ var aliasCurrentID = map[string]string{
 	"fable":  "claude-fable-5-1",
 }
 
+// presetBaseID maps an OpenRouter @preset id to the base model id it routes to.
+// The preset carries only OpenRouter routing, so ratings recorded under either
+// id belong to one row.
+var presetBaseID = map[string]string{
+	"openrouter/@preset/ds-flash":      "openrouter/deepseek/deepseek-v4.1-flash",
+	"openrouter/@preset/ds-flash-1017": "openrouter/deepseek/deepseek-v4.1-flash-1017",
+}
+
 // families maps a floating alias of the seed row to the trailing-* glob that
 // names its family: the glob's stem, minus one trailing '-', must equal an
 // exact entry of the same row or end with "-"+entry; the longest entry wins.
@@ -72,6 +80,14 @@ func canonIDs(engine, tier string, ids []string) map[string]string {
 		full, ok := aliasCurrentID[alias]
 		if ok && present[full] {
 			out[full] = alias
+		}
+	}
+	// Preset ids are never alias-proxy targets, so this composes with the
+	// claude alias logic and never touches other engines. The base id folds
+	// even when it is absent: both ids still name one row.
+	for id := range present {
+		if base, ok := presetBaseID[id]; ok {
+			out[id] = base
 		}
 	}
 	return out

@@ -174,7 +174,7 @@ valid_role_model() {
   claude) [[ $role_model =~ ^(opus|sonnet|haiku|fable|claude-[a-z0-9][a-z0-9.-]*)$ ]] ;;
   codex) [[ $role_model =~ ^gpt-[0-9]+(\.[0-9]+)*(-[a-z0-9][a-z0-9.-]*)?$ ]] ;;
   cursor) [[ $role_model =~ ^([a-z0-9][a-z0-9.-]*)(\[[a-z]+=[a-z0-9.-]+(,[a-z]+=[a-z0-9.-]+)*\])?$ ]] ;;
-  pi) [[ $role_model =~ ^[a-z0-9][a-z0-9._-]*/[a-z0-9][a-z0-9._/-]*$ ]] || _local_id "$role_model" ;;
+  pi) [[ $role_model =~ ^[a-z0-9][a-z0-9._-]*/[a-z0-9@][a-z0-9._/@-]*$ ]] || _local_id "$role_model" ;;
   agy) [[ $role_model =~ ^[a-z0-9][a-z0-9.-]*$ ]] && [[ ! $role_model =~ ^(opus|sonnet|haiku|fable)$ ]] ;;
   *) return 1 ;;
   esac
@@ -3535,7 +3535,7 @@ _dispatch_remote() {
   [ -z "$grid_roles" ] || IFS=',' read -r -a role_specs <<<"$grid_roles"
   for spec in ${role_specs[@]+"${role_specs[@]}"}; do
     role_effort="$effort"
-    if [[ $spec == *@* ]] && [[ ${spec%@*} != *[=:] ]]; then
+    if [[ $spec == *@* ]] && [[ ${spec%@*} != *[=:] ]] && [[ ${spec%@*} != */ ]]; then
       role_effort="${spec##*@}"
       spec="${spec%@*}"
     fi
@@ -4454,8 +4454,8 @@ model_gate() {
       ;;
     pi)
       # Local ids may be mixed case; dispatch-config already checked their shape.
-      if [ -z "$local_entry" ] && [[ ! $model =~ ^[a-z0-9][a-z0-9._-]*/[a-z0-9][a-z0-9._/-]*$ ]]; then
-        echo "dispatch: model '$model' does not match --agent pi — pi takes a provider-qualified model id (e.g. openrouter/deepseek/deepseek-v4.1-flash). See dispatch-orchestration.md \"Model gate\"." >&2
+      if [ -z "$local_entry" ] && [[ ! $model =~ ^[a-z0-9][a-z0-9._-]*/[a-z0-9@][a-z0-9._/@-]*$ ]]; then
+        echo "dispatch: model '$model' does not match --agent pi — pi takes a provider-qualified model id (e.g. openrouter/@preset/ds-flash-1017). See dispatch-orchestration.md \"Model gate\"." >&2
         exit 1
       fi
       ;;
@@ -4887,11 +4887,13 @@ if [ -n "$grid_roles" ]; then
     role_effort="$effort"
     role_spec="$spec"
     role_effort_explicit=""
-    # An @ right after `=` or `agent:` starts a class sigil, not the effort suffix.
-    if [[ $role_spec == *"@"* ]] && [[ ${role_spec%@*} != *[=:] ]]; then
+    # An @ right after `=` or `agent:` starts a class sigil, and an @ right
+    # after `/` is part of a provider-qualified model id (openrouter/@preset/...);
+    # only a trailing @<effort> is the effort suffix.
+    if [[ $role_spec == *"@"* ]] && [[ ${role_spec%@*} != *[=:] ]] && [[ ${role_spec%@*} != */ ]]; then
       role_spec_prefix="${role_spec%@*}"
       role_effort="${role_spec##*@}"
-      if [ -z "$role_spec_prefix" ] || [ -z "$role_effort" ] || [[ ${role_spec_prefix//[=:]@/} == *"@"* ]]; then
+      if [ -z "$role_spec_prefix" ] || [ -z "$role_effort" ] || [[ ${role_spec_prefix//[=:\/]@/} == *"@"* ]]; then
         echo "dispatch: invalid role effort suffix in '$spec' (use role[=model|agent:model][@effort])" >&2
         exit 1
       fi

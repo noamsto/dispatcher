@@ -1093,6 +1093,7 @@ func TestDecodeMigrateMetaLane(t *testing.T) {
 		{"bad session_id", sup("session_id", "nope"), "sup session_id"},
 		{"bad model", sup("model", "-x"), "sup model"},
 		{"model with space", sup("model", "a b"), "sup model"},
+		{"preset model", sup("model", "openrouter/@preset/ds-flash-1017"), ""},
 		{"bad effort", sup("effort", "extreme"), "sup effort"},
 		{"short gate_hash", sup("gate_hash", "abc"), "sup gate_hash"},
 		{"upper gate_hash", sup("gate_hash", strings.Repeat("A", 64)), "sup gate_hash"},

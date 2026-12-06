@@ -294,7 +294,7 @@ var (
 	metaKeys    = []string{"v", "branch", "tip", "from_host", "mode", "session", "handoff", "lane", "sup"}
 	supKeys     = []string{"engine", "session_id", "model", "effort", "gate_hash"}
 	supEngineRe = regexp.MustCompile(`\A(claude|pi)\z`)
-	supModelRe  = regexp.MustCompile(`\A[A-Za-z0-9][][A-Za-z0-9._/:=,-]*\z`)
+	supModelRe  = regexp.MustCompile(`\A[A-Za-z0-9][][A-Za-z0-9._/@:=,-]*\z`)
 	supEffortRe = regexp.MustCompile(`\A(low|medium|high|xhigh|max|ultra)\z`)
 	supGateRe   = regexp.MustCompile(`\A[0-9a-f]{64}\z`)
 	tipRe       = regexp.MustCompile(`\A[0-9a-f]{40}([0-9a-f]{24})?\z`)

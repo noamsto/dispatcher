@@ -95,13 +95,19 @@ _pi_subagent_lane_env() {
 
 # _local_pi_models_json <settings-json> — print pi's models.json document for
 # every localModels entry, grouped by provider (key text before the first `/`;
-# the rest is the model id). The apiKey is a dummy pi requires; local endpoints
-# ignore it. `{"providers":{}}` when localModels is absent or empty. The
-# optional reasoning, input, maxTokens, thinkingFormat (as
-# compat.thinkingFormat), thinkingLevelMap and sampling fields are emitted only
-# when the entry sets them.
+# the rest is the model id), plus the always-present built-in openrouter preset
+# models. The apiKey is a dummy pi requires; local endpoints ignore it.
+# `{"providers":{}}` when localModels is absent or empty (the openrouter block
+# is still present). The optional reasoning, input, maxTokens, thinkingFormat
+# (as compat.thinkingFormat), thinkingLevelMap and sampling fields are emitted
+# only when the entry sets them.
+#
+# The openrouter block carries catalog metadata only — no baseUrl/api/apiKey —
+# so pi inherits those and its stored credential from the built-in provider.
+# clash.jq iterates .localModels only, so this block neither trips the
+# credential-clash refusal nor sends the stored credential to a local endpoint.
 _local_pi_models_json() {
-  jq '{providers: ((.localModels // {}) | to_entries
+  jq '{providers: (((.localModels // {}) | to_entries
     | map({provider: (.key | split("/")[0]), id: (.key | sub("^[^/]*/"; "")), value})
     | group_by(.provider)
     | map({key: .[0].provider, value: {
@@ -113,5 +119,12 @@ _local_pi_models_json() {
             + (if .thinkingFormat then {compat: {thinkingFormat}} else {} end)
             | with_entries(select(.value != null))))
           | sort_by(.id))}})
-    | from_entries)}' <<<"$1"
+    | from_entries)
+  + {openrouter: {models: [
+      {id: "@preset/ds-flash", name: "DeepSeek V4.1 Flash (preset)", reasoning: true,
+       input: ["text", "image"], cost: {input: 0.051, output: 0.48, cacheRead: 0.018, cacheWrite: 0},
+       contextWindow: 1048576, maxTokens: 943718},
+      {id: "@preset/ds-flash-1017", name: "DeepSeek V4.1 Flash 1017 (preset)", reasoning: true,
+       input: ["text", "image"], cost: {input: 0.02, output: 0.2, cacheRead: 0.001, cacheWrite: 0},
+       contextWindow: 1048576, maxTokens: 384000}]}})}' <<<"$1"
 }
