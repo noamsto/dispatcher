@@ -209,3 +209,27 @@ func TestAliasCurrentIDMatchesTheSeedRow(t *testing.T) {
 		}
 	}
 }
+
+// TestPresetBaseIDMatchesTheSeedRow guards the hand-kept preset table: every
+// preset id and every base id it routes to must still be listed in a pi seed
+// row. A dropped model id, or a renamed one, leaves the fold naming a row the
+// shipped map no longer carries.
+func TestPresetBaseIDMatchesTheSeedRow(t *testing.T) {
+	listed := map[string]bool{}
+	for _, row := range admitTableOnce().rows["pi"] {
+		if row == nil {
+			continue
+		}
+		for _, id := range row.modelGlobs {
+			listed[id] = true
+		}
+	}
+	for preset, base := range presetBaseID {
+		if !listed[preset] {
+			t.Errorf("presetBaseID[%q]: no pi seed row lists that preset id", preset)
+		}
+		if !listed[base] {
+			t.Errorf("presetBaseID[%q] = %q: no pi seed row lists that base id", preset, base)
+		}
+	}
+}

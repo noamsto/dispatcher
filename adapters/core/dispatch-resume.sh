@@ -494,7 +494,7 @@ branch="$(git branch --show-current)"
 # line %q-quotes them again.
 _id_re='^[A-Za-z0-9][A-Za-z0-9._-]*$'
 _branch_re='^[A-Za-z0-9][A-Za-z0-9._/@+-]*$'
-_model_re='^[A-Za-z0-9][][A-Za-z0-9._/:=,-]*$'
+_model_re='^[A-Za-z0-9][][A-Za-z0-9._/@:=,-]*$'
 _roles_re='^[A-Za-z0-9][A-Za-z0-9._-]*(,[A-Za-z0-9][A-Za-z0-9._-]*)*$'
 _effort_re='^(low|medium|high|xhigh|max|ultra)$'
 _require_safe() { # $1=label $2=value $3=regex

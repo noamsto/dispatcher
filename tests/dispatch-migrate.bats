@@ -681,6 +681,32 @@ commit_unpushed_and_dirty() {
   printf 'untracked\n' >"$LWT/untracked.txt"
 }
 
+@test "dispatch migrate accepts a preset id in the header model" {
+  start_local_worker
+  sed -i 's|^model: .*|model: openrouter/@preset/ds-flash-1017|' "$LWT/WORKER_TASK.md"
+
+  # The shape validator is the guard under test: a later remote model-gate
+  # refusal (a real host would run pi, which takes this id) is out of scope,
+  # but the ssh preflight proves migrate got past the shape check.
+  migrate 7 --host mini --now
+  [[ $stderr != *"not a plain value"* ]]
+  [ -s "$SSH_CMDS" ]
+}
+
+@test "dispatch migrate accepts a preset id in the roles record" {
+  start_local_worker
+  mkdir -p "${LBUS%/*}/artifacts/$BRANCH"
+  printf '{"reviewer":{"agent":"pi","model":"openrouter/@preset/ds-flash-1017"}}\n' \
+    >"${LBUS%/*}/artifacts/$BRANCH/roles.json"
+
+  # The validator is the only guard exercised here: a later dispatch-side
+  # refusal to parse the preset id as a role model is out of its scope, but the
+  # presence of an ssh call proves migrate got past the shape check.
+  migrate 7 --host mini --now
+  [[ $stderr != *"not a plain value"* ]]
+  [ -s "$SSH_CMDS" ]
+}
+
 @test "dispatch migrate moves a cooperative worker to mini: claim released, resumed there at the tip with its handoff and transcript" {
   start_local_worker
   SID="$(cut -d' ' -f2 "${LBUS%/*}/leads/$BRANCH")"

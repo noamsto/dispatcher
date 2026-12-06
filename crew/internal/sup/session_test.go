@@ -137,6 +137,15 @@ func TestSessionValidFields(t *testing.T) {
 	}
 }
 
+func TestSessionKeepsPresetModel(t *testing.T) {
+	fx := newSessionFx(t)
+	fx.writeSession(t, `{"engine":"pi","model":"openrouter/@preset/ds-flash-1017"}`)
+	m := fx.report(t, SessionRequest{})
+	if m["model"] != "openrouter/@preset/ds-flash-1017" {
+		t.Fatalf("report %v, want the preset model kept", m)
+	}
+}
+
 func TestSessionIgnoresUnsafeSessionJSON(t *testing.T) {
 	fx := newSessionFx(t)
 	fx.prepare(t)

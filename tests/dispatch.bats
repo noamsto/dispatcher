@@ -2797,6 +2797,24 @@ ROWS
   [[ "$output" == *"bracketed model"* ]]
 }
 
+@test "a pi preset role id keeps its @ and still takes an effort suffix" {
+  stub_launch_bins
+  DISPATCH_PROFILE=work run run_dispatch standard gpt-5.6-sol --agent codex --ignore-map --roles 'reviewer=pi:openrouter/@preset/ds-flash-1017' --effort high --crew-id c1 42 "preset role"
+  [ "$status" -eq 0 ]
+  run grep -F -- 'pi --name iris-reviewer --model openrouter/@preset/ds-flash-1017 --thinking high' <(launch_log)
+  [ "$status" -eq 0 ]
+
+  : >"$STUB_LOG"
+  DISPATCH_PROFILE=work run run_dispatch standard gpt-5.6-sol --agent codex --ignore-map --roles 'reviewer=pi:openrouter/@preset/ds-flash-1017@max' --effort high --crew-id c1 42 "preset role max"
+  [ "$status" -eq 0 ]
+  run grep -F -- 'pi --name iris-reviewer --model openrouter/@preset/ds-flash-1017 --thinking max' <(launch_log)
+  [ "$status" -eq 0 ]
+
+  run run_dispatch standard gpt-5.6-sol --agent codex --ignore-map --roles 'reviewer=pi:openrouter/@preset/ds-flash-1017@hgih' --effort high --crew-id c1 "preset role typo"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"invalid effort 'hgih'"* ]]
+}
+
 @test "role-local ultra is rejected for claude and pi" {
   for roles in \
     'reviewer=claude:sonnet@ultra' \

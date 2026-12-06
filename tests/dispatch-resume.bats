@@ -2272,6 +2272,16 @@ _assert_refused_unlaunched() { # <field> <marker>
   grep -q -- '--name iris --model openrouter/deepseek/deepseek-v4-flash --thinking medium' <(launch_log)
 }
 
+@test "resume accepts an OpenRouter preset model id for a pi lead" {
+  setup_worker_wt
+  stub_tmux_with_pane_at_wt '@4' '%8' iris
+  cd "$WT"
+  sed -i -e 's|^engine: .*|engine: pi|' -e 's|^model: .*|model: openrouter/@preset/ds-flash-1017|' WORKER_TASK.md
+  DISPATCH_SESSION_ID=s4-102 run run_resume
+  [ "$status" -eq 0 ]
+  grep -q -- '--name iris --model openrouter/@preset/ds-flash-1017 --thinking medium' <(launch_log)
+}
+
 bus_log() { printf '%s/.git/crew/events.jsonl' "$TEST_REPO"; }
 
 UUID_RE='[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'
