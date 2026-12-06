@@ -21,8 +21,10 @@ type yes, then stores it; its provenance line names the channel and the
 proposal id. accept takes several ids, one per proposal; with --repo it looks
 them up in each named repo instead of the cwd's, and runs from outside any
 repo. It shows every proposal grouped by repo and asks for one yes; any
-refusal before that yes activates nothing. list shows pending proposals in
-their own "not in force" section; --json and --brief never do.
+refusal, and an expiry after the yes, activates nothing; a write that fails
+after the yes leaves the earlier ones in force and the rest pending, and says
+which. list shows pending proposals in their own "not in force" section; --json
+and --brief never do.
 A record lives in ${XDG_STATE_HOME:-$HOME/.local/state}/crew/policy/<repo-id>/,
 outside the repo and its bus, where <repo-id> is the sha256 of the repo's git
 common dir realpath. One <name>.json per policy; set of a name again replaces it.

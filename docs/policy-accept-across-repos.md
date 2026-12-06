@@ -74,5 +74,6 @@ proposal pending:
 
 The writes themselves land in separate per-repo dirs, so they cannot be made atomic. If a write fails after the
 `yes`, accept stops at that proposal. The records already written stay in force, and their proposals are removed.
-The failed proposal and the ones after it stay pending. Accept prints `activated <ids>; not activated, still
-pending: <ids> — <error>` and exits 1. It rolls nothing back; the owner can re-run accept for the pending ids.
+The failed proposal and the ones after it in the displayed order (grouped by repo, in `--repo` order) stay pending.
+Accept prints `activated <ids>; not activated, still pending: <ids> — <error>` and exits 1. It rolls nothing back;
+the owner can re-run accept for the pending ids.

@@ -140,6 +140,36 @@ func TestAcceptAcrossRepos(t *testing.T) {
 	}
 }
 
+func TestAcceptSeveralIDsInCwdRepo(t *testing.T) {
+	e := setup(t)
+	now := e.clock()
+	p1 := e.propose(t, "night", "merge when green")
+	*now = now.Add(time.Second)
+	p2 := e.propose(t, "day", "merge by day")
+	code, stdout, stderr := e.run(t, Request{Action: "accept", IDs: []string{p1.ID, p2.ID}})
+	if code != 0 || stderr != "" {
+		t.Fatalf("accept = %d %q %q", code, stdout, stderr)
+	}
+	if !strings.Contains(stdout, "Activate 2 standing policies in 1 repo? Type yes to confirm: ") {
+		t.Fatalf("stdout lacks batch prompt: %q", stdout)
+	}
+	if n := strings.Count(stdout, "Type yes to confirm"); n != 1 {
+		t.Fatalf("%d confirmations, want 1: %q", n, stdout)
+	}
+	for _, c := range []struct {
+		name string
+		p    Proposal
+	}{{"night", p1}, {"day", p2}} {
+		r, err := Load(e.common, c.name, e.o)
+		if err != nil || r.Channel != ChannelAccept || r.Proposal != c.p.ID {
+			t.Fatalf("Load %s = %+v, %v", c.name, r, err)
+		}
+		if _, err := os.Lstat(e.pfile(t, c.p.ID)); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("accepted proposal %s kept: %v", c.p.ID, err)
+		}
+	}
+}
+
 func TestAcceptBatchRefusals(t *testing.T) {
 	type tc struct {
 		name   string
@@ -267,6 +297,7 @@ func TestAcceptBatchExpiredDuringPrompt(t *testing.T) {
 	}
 	x.assertNoRecord(t, x.a, "night")
 	x.assertNoRecord(t, x.b, "day")
+	x.assertPending(t, x.a, x.pa.ID)
 	x.assertPending(t, x.b, x.pb.ID)
 }
 
