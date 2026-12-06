@@ -3,6 +3,7 @@ package tmuxcards
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"slices"
 	"strings"
@@ -71,6 +72,8 @@ func TestModelShort(t *testing.T) {
 		"openrouter/@preset/ds-flash-1017":             "ds-flash-1",
 		"Qwen3.8-Flash-Next-Strata":                    "Qwen3.8-Fl",
 		"":                                             "",
+		"acme/#[fg=red,bg=red]x":                       "",
+		"acme/ab\ncd":                                  "",
 	}
 	for model, want := range tests {
 		if got := ModelShort(model); got != want {
@@ -101,11 +104,18 @@ func TestSummary(t *testing.T) {
 	}
 }
 
-// fakeTmux records every call and answers with no output.
-type fakeTmux struct{ calls [][]string }
+// fakeTmux records every call and answers with no output; failUnset makes the
+// unset calls fail.
+type fakeTmux struct {
+	calls     [][]string
+	failUnset bool
+}
 
 func (f *fakeTmux) Run(_ context.Context, args ...string) (string, error) {
 	f.calls = append(f.calls, slices.Clone(args))
+	if f.failUnset && slices.Contains(args, "-wu") {
+		return "", errors.New("unset refused")
+	}
 	return "", nil
 }
 
@@ -115,7 +125,7 @@ func TestWriterWritesOnlyChangedOptions(t *testing.T) {
 	w := NewWriter()
 	card := Card{Phase: "execute", PhaseStep: "3/6", ModelShort: "haiku", Tier: "std"}
 	pass := func(c Card) {
-		w.Sync(ctx, f, map[string]map[string]string{"@5": c.Values()})
+		w.Sync(ctx, f, map[string]map[string]string{"@5": c.Values()}, map[string]bool{"@5": true})
 	}
 
 	pass(card)
@@ -145,7 +155,7 @@ func TestWriterWritesOnlyChangedOptions(t *testing.T) {
 	}
 
 	f.calls = nil
-	w.Sync(ctx, f, map[string]map[string]string{})
+	w.Sync(ctx, f, map[string]map[string]string{}, map[string]bool{"@5": true})
 	want = [][]string{
 		{"set-option", "-wu", "-t", "@5", "@crew_model_short"},
 		{"set-option", "-wu", "-t", "@5", "@crew_phase"},
@@ -161,7 +171,7 @@ func TestWriterSummaryOnlyOnDispatcherWindow(t *testing.T) {
 	ctx := context.Background()
 	f := &fakeTmux{}
 	w := NewWriter()
-	w.Sync(ctx, f, map[string]map[string]string{"@9": {SummaryOption: "1 agents"}})
+	w.Sync(ctx, f, map[string]map[string]string{"@9": {SummaryOption: "1 agents"}}, map[string]bool{"@9": true})
 	want := [][]string{{"set-option", "-w", "-t", "@9", SummaryOption, "1 agents"}}
 	if !equalCalls(f.calls, want) {
 		t.Fatalf("calls = %q, want %q", f.calls, want)
@@ -178,4 +188,32 @@ func equalCalls(got, want [][]string) bool {
 		}
 	}
 	return true
+}
+
+func TestWriterRetriesAFailedUnsetAndDropsAGoneWindow(t *testing.T) {
+	ctx := context.Background()
+	f := &fakeTmux{failUnset: true}
+	w := NewWriter()
+	w.Sync(ctx, f, map[string]map[string]string{"@5": {"@crew_phase": "execute"}}, map[string]bool{"@5": true})
+
+	// The window drops out of the wanted set but is still alive, and the unset is
+	// refused: the option stays cached for the next pass.
+	w.Sync(ctx, f, map[string]map[string]string{}, map[string]bool{"@5": true})
+	f.failUnset = false
+	f.calls = nil
+	w.Sync(ctx, f, map[string]map[string]string{}, map[string]bool{"@5": true})
+	want := [][]string{{"set-option", "-wu", "-t", "@5", "@crew_phase"}}
+	if !equalCalls(f.calls, want) {
+		t.Fatalf("retry calls = %q, want %q", f.calls, want)
+	}
+
+	// A window that is gone has nothing to unset, so no write is attempted.
+	f.calls = nil
+	w.Sync(ctx, f, map[string]map[string]string{"@5": {"@crew_phase": "review"}}, map[string]bool{"@5": true})
+	w.Sync(ctx, f, map[string]map[string]string{}, map[string]bool{})
+	f.calls = nil
+	w.Sync(ctx, f, map[string]map[string]string{}, map[string]bool{})
+	if len(f.calls) != 0 {
+		t.Fatalf("a gone window was written: %q", f.calls)
+	}
 }

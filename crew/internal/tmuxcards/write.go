@@ -22,22 +22,35 @@ func NewWriter() *Writer {
 }
 
 // Sync makes each window in want show its values. want maps a window id to its
-// options, where "" unsets one. A window stamped on an earlier pass and absent
-// from want has its stamped options unset.
-func (w *Writer) Sync(ctx context.Context, c tmux.Client, want map[string]map[string]string) {
+// options, where "" unsets one. alive is the window ids tmux lists now: a window
+// stamped on an earlier pass and absent from want has its stamped options unset,
+// unless it is gone, when there is nothing left to unset.
+func (w *Writer) Sync(ctx context.Context, c tmux.Client, want map[string]map[string]string, alive map[string]bool) {
 	for _, win := range slices.Sorted(maps.Keys(w.cache)) {
 		if _, ok := want[win]; ok {
 			continue
 		}
-		for _, opt := range slices.Sorted(maps.Keys(w.cache[win])) {
-			if w.cache[win][opt] != "" {
-				_, _ = c.Run(ctx, writeArgs(win, opt, "")...)
-			}
-		}
-		delete(w.cache, win)
+		w.unsetWindow(ctx, c, win, alive[win])
 	}
 	for _, win := range slices.Sorted(maps.Keys(want)) {
 		w.syncWindow(ctx, c, win, want[win])
+	}
+}
+
+// unsetWindow unsets the options cached on a window that is no longer wanted. An
+// option whose unset fails stays cached, so a later pass retries it.
+func (w *Writer) unsetWindow(ctx context.Context, c tmux.Client, win string, alive bool) {
+	cached := w.cache[win]
+	for _, opt := range slices.Sorted(maps.Keys(cached)) {
+		if alive && cached[opt] != "" {
+			if _, err := c.Run(ctx, writeArgs(win, opt, "")...); err != nil {
+				continue
+			}
+		}
+		delete(cached, opt)
+	}
+	if len(cached) == 0 {
+		delete(w.cache, win)
 	}
 }
 

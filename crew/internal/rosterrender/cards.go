@@ -32,12 +32,12 @@ func (o Options) stampCards(ctx context.Context, paths bus.Paths, cdir, crew str
 	for i, ev := range events {
 		docs[i] = ev.Doc
 	}
-	rp, _ := o.passProbes(ctx, paths.Common, func() map[string]bool { return roster.Windows(ctx, o.Probes.Tmux) })
+	rp, live := o.passProbes(ctx, paths.Common, func() map[string]bool { return roster.Windows(ctx, o.Probes.Tmux) })
 	rows, err := roster.Fold(ctx, docs, crew, nowSec, rp)
 	if err != nil {
 		return err
 	}
-	leads, err := leadWindows(ctx, o, crew)
+	leads, alive, err := leadWindows(ctx, o, crew)
 	if err != nil {
 		return err
 	}
@@ -45,6 +45,10 @@ func (o Options) stampCards(ctx context.Context, paths bus.Paths, cdir, crew str
 	want := map[string]map[string]string{}
 	var summaryRows []tmuxcards.Row
 	for _, row := range rows {
+		// A row the roster does not draw is a dead worker: it counts nowhere.
+		if !live.Drawn(row) {
+			continue
+		}
 		r := cardRow(row, crew)
 		summaryRows = append(summaryRows, r)
 		win, ok := leads[r.Branch]
@@ -58,7 +62,7 @@ func (o Options) stampCards(ctx context.Context, paths bus.Paths, cdir, crew str
 	if win, ok := o.dispatcherWindow(ctx, cdir); ok {
 		want[win] = map[string]string{tmuxcards.SummaryOption: tmuxcards.Summary(summaryRows, o.hotWindows(nowSec))}
 	}
-	w.Sync(ctx, o.Probes.Tmux, want)
+	w.Sync(ctx, o.Probes.Tmux, want, alive)
 	return nil
 }
 
@@ -75,21 +79,24 @@ func cardRow(row map[string]any, crew string) tmuxcards.Row {
 	}
 }
 
-// leadWindows maps each branch of crew to the window that carries its lead stamps.
-func leadWindows(ctx context.Context, o Options, crew string) (map[string]string, error) {
+// leadWindows maps each branch of crew to the window that carries its lead stamps,
+// and returns the ids of every window tmux lists.
+func leadWindows(ctx context.Context, o Options, crew string) (map[string]string, map[string]bool, error) {
 	wins, err := tmuxstamp.Windows(ctx, o.Probes.Tmux)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	leads := map[string]string{}
+	alive := map[string]bool{}
 	for _, win := range wins {
+		alive[win.ID] = true
 		id, _, _ := tmuxstamp.WindowOption(ctx, o.Probes.Tmux, win.ID, "@crew_id")
 		branch, ok, _ := tmuxstamp.WindowOption(ctx, o.Probes.Tmux, win.ID, "@crew_branch")
 		if id == crew && ok && branch != "" {
 			leads[branch] = win.ID
 		}
 	}
-	return leads, nil
+	return leads, alive, nil
 }
 
 // dispatcherWindow is the window holding the crew's dispatcher pane, which the

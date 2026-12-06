@@ -789,6 +789,8 @@ _ext_servers() { sed -n 's/^const servers = \(.*\);$/\1/p' "$1"; }
 }
 
 @test "side dash: dashPlacement float keeps today's launch, neither dash nor roster render" {
+  mkdir -p "$XDG_CONFIG_HOME/dispatcher"
+  printf '{"dashAutoOpen":true}\n' >"$XDG_CONFIG_HOME/dispatcher/settings.json"
   TMUX=/tmp/fake,1,0 TMUX_PANE=%1 CREW_ID=c1 DISPATCH_DASH_PLACEMENT=float run_launcher
   run ! grep -q -e '--detached' "$STUB_LOG"
   run ! grep -q '^roster-render ' "$STUB_LOG"

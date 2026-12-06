@@ -164,10 +164,17 @@ func ModelShort(model string) string {
 		last = rest
 	}
 	if r := []rune(last); len(r) > 10 {
-		return string(r[:10])
+		last = string(r[:10])
+	}
+	// The id is bus text: anything outside plain id characters (tmux style markup,
+	// control characters) would reach the status line, so it stays unset instead.
+	if !modelShortRe.MatchString(last) {
+		return ""
 	}
 	return last
 }
+
+var modelShortRe = regexp.MustCompile(`\A[A-Za-z0-9._-]+\z`)
 
 // TierShort is the card's tier word; "" for a tier the card does not name.
 func TierShort(tier string) string {
