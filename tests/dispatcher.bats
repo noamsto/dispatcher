@@ -2665,7 +2665,7 @@ EOF
   export DISPATCH_CONFIG_BIN="$STUB_DIR/settings"
 }
 
-_auto_start_on='{"overseer":{"autoStart":true},"orchestratorDefaults":{"claude":{"model":"opus","effort":"high","autoCompact":300000}}}'
+_auto_start_on='{"overseer":{"autoStart":true},"orchestratorDefaults":{"claude":{"model":"opus","effort":"high","autoCompact":3e5}}}'
 
 @test "1687: --relaunch with no launch record and overseer.autoStart on uses the settings defaults" {
   _relaunch_setup
