@@ -219,6 +219,45 @@ self: {
   refreshLog = "${config.home.homeDirectory}/Library/Logs/dispatcher-refresh.log";
   harnessLog = "${config.home.homeDirectory}/Library/Logs/dispatcher-refresh-harness.log";
   reapLog = "${config.home.homeDirectory}/Library/Logs/dispatcher-reap.log";
+  superLog = "${config.home.homeDirectory}/Library/Logs/dispatcher-super.log";
+  superSvc = cfg.superAgent.service.enable && cfg.superAgent.root != null;
+  superWrapper = pkgs.writeShellScript "dispatcher-super-service" ''
+    export SUPER_TMUX=${pkgs.tmux}/bin/tmux
+    export SUPER_DISPATCHER=${pkgsFor.dispatcher}/bin/dispatcher
+    export SUPER_CREW=${pkgsFor.crew}/bin/crew
+    export SUPER_JQ=${pkgs.jq}/bin/jq
+    export SUPER_PS=${
+      if pkgs.stdenv.hostPlatform.isLinux
+      then "${pkgs.procps}/bin/ps"
+      else "/bin/ps"
+    }
+    ${lib.optionalString pkgs.stdenv.hostPlatform.isLinux "export SUPER_NOTIFY=${pkgs.libnotify}/bin/notify-send"}
+    exec ${pkgs.bash}/bin/bash ${self}/nix/super-service.sh "$@"
+  '';
+  superArgv = verb: [
+    "${superWrapper}"
+    verb
+    "--session"
+    cfg.superAgent.service.tmuxSession
+    "--root"
+    cfg.superAgent.root
+    "--engine"
+    cfg.superAgent.service.engine
+  ];
+  # systemd expands `%` specifiers and `$` variables in ExecStart, so literal ones are doubled.
+  superExecStart = verb:
+    lib.replaceStrings ["%" "$"] ["%%" "$$"]
+    (lib.concatMapStringsSep " " lib.escapeShellArg (superArgv verb));
+  superTmuxTmpdir = cfg.superAgent.service.tmuxTmpdir;
+  superLinuxEnv =
+    ["PATH=${refreshPath}"]
+    ++ lib.optional (superTmuxTmpdir != null) "TMUX_TMPDIR=${superTmuxTmpdir}";
+  # A `%t` value is a systemd specifier that launchd cannot expand, so it is left unset.
+  superDarwinEnv =
+    {PATH = refreshPath;}
+    // lib.optionalAttrs (superTmuxTmpdir != null && !lib.hasInfix "%t" superTmuxTmpdir) {
+      TMUX_TMPDIR = superTmuxTmpdir;
+    };
 in {
   options.programs.dispatcher = {
     enable = lib.mkEnableOption "the dispatcher agent fan-out harness";
@@ -694,6 +733,53 @@ in {
           from.
         '';
       };
+
+      service = {
+        enable = lib.mkOption {
+          type = lib.types.bool;
+          default = false;
+          example = true;
+          description = ''
+            Keep the super agent's tmux session running in the background:
+            a systemd user service starts it at login (or boot, with
+            `loginctl enable-linger`), and a five-minute timer re-creates it
+            if it vanished. On Darwin, a launchd agent runs the same watch
+            every 300 seconds. Needs `superAgent.root`. Attach with
+            `tmux attach -t <tmuxSession>`.
+          '';
+        };
+
+        tmuxSession = lib.mkOption {
+          type = lib.types.strMatching "[A-Za-z0-9_-]+";
+          default = "super";
+          example = "super";
+          description = ''
+            The tmux session the service keeps running, letters, digits,
+            `_` and `-`.
+          '';
+        };
+
+        engine = lib.mkOption {
+          type = lib.types.enum ["claude" "pi"];
+          default = "claude";
+          description = ''
+            The engine `dispatcher --super` launches in the session.
+          '';
+        };
+
+        tmuxTmpdir = lib.mkOption {
+          type = lib.types.nullOr lib.types.str;
+          default = "%t";
+          example = "/tmp";
+          description = ''
+            The `TMUX_TMPDIR` the service runs tmux with. The default `%t`
+            is the systemd runtime directory (`/run/user/<uid>`), where Home
+            Manager's secure socket and your login shell's tmux server live.
+            It must match the `TMUX_TMPDIR` of the shell you attach from.
+            `null` leaves tmux's default socket.
+          '';
+        };
+      };
     };
 
     anthropicCredits = lib.mkOption {
@@ -1000,6 +1086,14 @@ in {
   config = lib.mkIf cfg.enable {
     assertions = [
       {
+        assertion = !cfg.superAgent.service.enable || cfg.superAgent.root != null;
+        message = "programs.dispatcher.superAgent.service: superAgent.root must be set; the service keeps the super agent's tmux session in that folder.";
+      }
+      {
+        assertion = !cfg.superAgent.service.enable || cfg.superAgent.root != config.home.homeDirectory;
+        message = "programs.dispatcher.superAgent.service: superAgent.root must not be the home directory; pick the folder the super agent works from.";
+      }
+      {
         assertion = badLocalModelKeys == [];
         message = "programs.dispatcher.localModels: invalid id(s) ${lib.concatStringsSep ", " badLocalModelKeys} -- keys are <provider>/<model> (letters, digits, \".\", \"_\", \"-\", \"/\"; provider not openrouter or anthropic); dispatch-config would refuse them at runtime, taking every dispatch down.";
       }
@@ -1157,7 +1251,7 @@ in {
     # Each command may fail alone (cursor-agent missing must not skip scores),
     # so systemd's `-` prefix and the `;` in the launchd shell both run the
     # second one regardless.
-    systemd.user = lib.optionalAttrs ((cfg.refresh.enable || cfg.reap.enable || cfg.refreshHarness.enable) && pkgs.stdenv.hostPlatform.isLinux) (lib.mkMerge [
+    systemd.user = lib.optionalAttrs ((cfg.refresh.enable || cfg.reap.enable || cfg.refreshHarness.enable || superSvc) && pkgs.stdenv.hostPlatform.isLinux) (lib.mkMerge [
       (lib.optionalAttrs cfg.refresh.enable {
         services.dispatcher-refresh = {
           Unit.Description = "Refresh the dispatcher model and score caches";
@@ -1225,9 +1319,42 @@ in {
           Install.WantedBy = ["timers.target"];
         };
       })
+      (lib.optionalAttrs superSvc {
+        services.dispatcher-super = {
+          Unit.Description = "Keep the super agent's tmux session running";
+          # A switch must not restart a running ensure; the tmux session outlives the unit.
+          Unit."X-SwitchMethod" = "keep-old";
+          Service = {
+            Type = "oneshot";
+            RemainAfterExit = true;
+            KillMode = "process";
+            Environment = superLinuxEnv;
+            ExecStart = superExecStart "ensure";
+          };
+          Install.WantedBy = ["default.target"];
+        };
+        services.dispatcher-super-watch = {
+          Unit.Description = "Re-create the super agent's tmux session and notice stalled workers";
+          Unit.After = ["dispatcher-super.service"];
+          Service = {
+            Type = "oneshot";
+            KillMode = "process";
+            Environment = superLinuxEnv;
+            ExecStart = superExecStart "watch";
+          };
+        };
+        timers.dispatcher-super-watch = {
+          Unit.Description = "Every five minutes, watch the super agent's tmux session";
+          Timer = {
+            OnBootSec = "5min";
+            OnUnitActiveSec = "5min";
+          };
+          Install.WantedBy = ["timers.target"];
+        };
+      })
     ]);
 
-    launchd.agents = lib.optionalAttrs ((cfg.refresh.enable || cfg.reap.enable || cfg.refreshHarness.enable) && pkgs.stdenv.hostPlatform.isDarwin) (lib.mkMerge [
+    launchd.agents = lib.optionalAttrs ((cfg.refresh.enable || cfg.reap.enable || cfg.refreshHarness.enable || superSvc) && pkgs.stdenv.hostPlatform.isDarwin) (lib.mkMerge [
       (lib.optionalAttrs cfg.refresh.enable {
         dispatcher-refresh = {
           enable = true;
@@ -1283,6 +1410,19 @@ in {
               }
             ];
             RunAtLoad = false;
+          };
+        };
+      })
+      (lib.optionalAttrs superSvc {
+        dispatcher-super = {
+          enable = true;
+          config = {
+            ProgramArguments = superArgv "watch";
+            EnvironmentVariables = superDarwinEnv;
+            StandardOutPath = superLog;
+            StandardErrorPath = superLog;
+            StartInterval = 300;
+            RunAtLoad = true;
           };
         };
       })

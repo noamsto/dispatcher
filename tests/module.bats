@@ -300,6 +300,67 @@ let
     enable = true;
     engines = ["codex"];
   };
+
+  svcCfg = {
+    enable = true;
+    superAgent = {
+      root = "/a/super";
+      service.enable = true;
+    };
+  };
+  svcCustomCfg = {
+    enable = true;
+    superAgent = {
+      root = "/a/super";
+      service = {
+        enable = true;
+        tmuxSession = "phone-1";
+        engine = "pi";
+      };
+    };
+  };
+  svcNoRootCfg = {
+    enable = true;
+    superAgent.service.enable = true;
+  };
+  svcHomeCfg = {
+    enable = true;
+    superAgent = {
+      root = "/home/test";
+      service.enable = true;
+    };
+  };
+  svcOffCfg = {
+    enable = true;
+    superAgent.root = "/a/super";
+  };
+  svcAllOffCfg = {
+    enable = true;
+    superAgent = {
+      root = "/a/super";
+      service.enable = true;
+    };
+    refresh.enable = false;
+    reap.enable = false;
+    refreshHarness.enable = false;
+  };
+  svcNullTmpCfg = {
+    enable = true;
+    superAgent = {
+      root = "/a/super";
+      service = {
+        enable = true;
+        tmuxTmpdir = null;
+      };
+    };
+  };
+  svcDollarCfg = {
+    enable = true;
+    superAgent = {
+      root = "/a/$x/super";
+      service.enable = true;
+    };
+  };
 in {
   options = optionNames;
   full = mkResult fullCfg;
@@ -490,6 +551,30 @@ in {
     {root = "relative";}
     {sessionName = "super phone"; root = "/a/super";}
   ];
+  # tmuxSession feeds `tmux -t`, so an empty name or one with `:`/`.` is refused.
+  svcTmuxValuesAccepted = map (s: (builtins.tryEval (builtins.deepSeq (eval {
+      enable = true;
+      superAgent.service.tmuxSession = s;
+    }).programs.dispatcher.superAgent.service
+    true)).success) ["" "a:b" "a.b" "super"];
+  svc = mkResult svcCfg;
+  svcCustom = mkResult svcCustomCfg;
+  svcNoRoot = mkResult svcNoRootCfg;
+  svcNoRootAsserts = map (a: a.message) (builtins.filter (a: !a.assertion) (eval svcNoRootCfg).assertions);
+  svcHomeAsserts = map (a: a.message) (builtins.filter (a: !a.assertion) (eval svcHomeCfg).assertions);
+  svcOff = mkResult svcOffCfg;
+  svcAllOff = mkResult svcAllOffCfg;
+  svcNullTmp = mkResult svcNullTmpCfg;
+  svcDollar = mkResult svcDollarCfg;
+  svcGoodAsserts = builtins.filter (a: !a.assertion) (eval svcCfg).assertions;
+  darwinSvc = let
+    d = evalOn darwinPkgs svcCfg;
+  in {
+    launchdAgents = d.launchd.agents;
+    systemdUser = d.systemd.user;
+  };
+  darwinSvcOff = (evalOn darwinPkgs svcOffCfg).launchd.agents;
+  darwinSvcAllOff = (evalOn darwinPkgs svcAllOffCfg).launchd.agents;
 }
 NIXEOF
   sed -i "s|@ROOT@|$root|" "$BATS_FILE_TMPDIR/eval-expr.nix"
@@ -990,6 +1075,11 @@ worktree_git_lib_crew_go_row() { # bin
   [ "$status" -eq 0 ]
 }
 
+@test "superAgent.service.tmuxSession rejects an empty name or one with : or ." {
+  run jq -e '.svcTmuxValuesAccepted == [false, false, false, true]' "$EVAL"
+  [ "$status" -eq 0 ]
+}
+
 @test "hosts ssh and repo path values the resolver refuses fail the option type" {
   run jq -e '.badHostValuesRejected == 3' "$EVAL"
   [ "$status" -eq 0 ]
@@ -1155,6 +1245,87 @@ worktree_git_lib_crew_go_row() { # bin
   run jq -e '(.reapOff.systemdUser.services["dispatcher-reap"] == null) and (.reapOff.systemdUser.timers["dispatcher-reap"] == null) and (.reapOff.systemdUser.services["dispatcher-refresh"] != null) and (.reapOff.systemdUser.timers["dispatcher-refresh"] != null)' "$EVAL"
   [ "$status" -eq 0 ]
   run jq -e '(.darwinReapOff["dispatcher-reap"] == null) and (.darwinReapOff["dispatcher-refresh"] != null)' "$EVAL"
+  [ "$status" -eq 0 ]
+}
+
+@test "superAgent.service runs ensure at login and a watch timer on Linux" {
+  run jq -e '.svc.systemdUser.services["dispatcher-super"] | .Unit["X-SwitchMethod"] == "keep-old" and .Service.Type == "oneshot" and .Service.RemainAfterExit == true and .Service.KillMode == "process" and .Install.WantedBy == ["default.target"]' "$EVAL"
+  [ "$status" -eq 0 ]
+  run jq -e '.svc.systemdUser.services["dispatcher-super"].Service.Environment == ["PATH=/home/test/.local/bin:/home/test/.nix-profile/bin:/etc/profiles/per-user/test/bin:/run/current-system/sw/bin:/usr/bin:/bin", "TMUX_TMPDIR=%t"]' "$EVAL"
+  [ "$status" -eq 0 ]
+  run jq -e '.svc.systemdUser.services["dispatcher-super"].Service.ExecStart | test("^/nix/store/[^/]+-dispatcher-super-service ensure --session super --root /a/super --engine claude$")' "$EVAL"
+  [ "$status" -eq 0 ]
+  run jq -e '.svc.systemdUser.services["dispatcher-super-watch"] | (.Service.Type == "oneshot" and .Service.KillMode == "process") and (.Service.ExecStart | test("^/nix/store/[^/]+-dispatcher-super-service watch --session super --root /a/super --engine claude$"))' "$EVAL"
+  [ "$status" -eq 0 ]
+  run jq -e '.svc.systemdUser.services["dispatcher-super-watch"].Unit.After == ["dispatcher-super.service"]' "$EVAL"
+  [ "$status" -eq 0 ]
+  run jq -e '.svc.systemdUser.services["dispatcher-super-watch"].Service.Environment ==["PATH=/home/test/.local/bin:/home/test/.nix-profile/bin:/etc/profiles/per-user/test/bin:/run/current-system/sw/bin:/usr/bin:/bin", "TMUX_TMPDIR=%t"]' "$EVAL"
+  [ "$status" -eq 0 ]
+  run jq -e '.svc.systemdUser.timers["dispatcher-super-watch"] | .Timer == {"OnBootSec": "5min", "OnUnitActiveSec": "5min"} and .Install.WantedBy == ["timers.target"]' "$EVAL"
+  [ "$status" -eq 0 ]
+  run jq -e '.svc.launchdAgents == {}' "$EVAL"
+  [ "$status" -eq 0 ]
+}
+
+@test "superAgent.service.tmuxTmpdir null leaves only PATH in both Linux units" {
+  run jq -e '.svcNullTmp.systemdUser.services["dispatcher-super"].Service.Environment == ["PATH=/home/test/.local/bin:/home/test/.nix-profile/bin:/etc/profiles/per-user/test/bin:/run/current-system/sw/bin:/usr/bin:/bin"]' "$EVAL"
+  [ "$status" -eq 0 ]
+  run jq -e '.svcNullTmp.systemdUser.services["dispatcher-super-watch"].Service.Environment == ["PATH=/home/test/.local/bin:/home/test/.nix-profile/bin:/etc/profiles/per-user/test/bin:/run/current-system/sw/bin:/usr/bin:/bin"]' "$EVAL"
+  [ "$status" -eq 0 ]
+}
+
+@test "a literal dollar in superAgent.root is escaped as $$ in the Linux ExecStart" {
+  run jq -e '.svcDollar.systemdUser.services["dispatcher-super"].Service.ExecStart | contains("/a/$$x/super") and (contains("/a/$x/super") | not)' "$EVAL"
+  [ "$status" -eq 0 ]
+  run jq -e '.svcDollar.systemdUser.services["dispatcher-super-watch"].Service.ExecStart | contains("/a/$$x/super")' "$EVAL"
+  [ "$status" -eq 0 ]
+}
+
+@test "superAgent.service on Darwin sets no TMUX_TMPDIR by default" {
+  run jq -e '.darwinSvc.launchdAgents["dispatcher-super"].config.EnvironmentVariables == {"PATH": "/home/test/.local/bin:/home/test/.nix-profile/bin:/etc/profiles/per-user/test/bin:/run/current-system/sw/bin:/usr/bin:/bin"}' "$EVAL"
+  [ "$status" -eq 0 ]
+}
+
+@test "superAgent.service.tmuxSession and engine are reflected in the Linux units" {
+  run jq -e '.svcCustom.systemdUser.services["dispatcher-super"].Service.ExecStart | test(" ensure --session phone-1 --root /a/super --engine pi$")' "$EVAL"
+  [ "$status" -eq 0 ]
+  run jq -e '.svcCustom.systemdUser.services["dispatcher-super-watch"].Service.ExecStart | test(" watch --session phone-1 --root /a/super --engine pi$")' "$EVAL"
+  [ "$status" -eq 0 ]
+}
+
+@test "superAgent.service without a root, or with the home directory as root, asserts and schedules nothing" {
+  run jq -e '(.svcNoRootAsserts | length) == 1 and (.svcNoRootAsserts | map(contains("superAgent.root")) | any)' "$EVAL"
+  [ "$status" -eq 0 ]
+  run jq -e '(.svcNoRoot.systemdUser.services["dispatcher-super"] == null) and (.svcNoRoot.systemdUser.timers["dispatcher-super-watch"] == null)' "$EVAL"
+  [ "$status" -eq 0 ]
+  run jq -e '(.svcHomeAsserts | length) == 1 and (.svcHomeAsserts | map(contains("superAgent.root")) | any)' "$EVAL"
+  [ "$status" -eq 0 ]
+  run jq -e '.svcGoodAsserts == []' "$EVAL"
+  [ "$status" -eq 0 ]
+}
+
+@test "superAgent.service.enable = false schedules no super units on Linux or Darwin" {
+  run jq -e '(.svcOff.systemdUser.services["dispatcher-super"] == null) and (.svcOff.systemdUser.services["dispatcher-super-watch"] == null) and (.svcOff.systemdUser.timers["dispatcher-super-watch"] == null)' "$EVAL"
+  [ "$status" -eq 0 ]
+  run jq -e '.darwinSvcOff["dispatcher-super"] == null' "$EVAL"
+  [ "$status" -eq 0 ]
+}
+
+@test "superAgent.service survives refresh, reap and refreshHarness all off" {
+  run jq -e '(.svcAllOff.systemdUser.services["dispatcher-super"] != null) and (.svcAllOff.systemdUser.timers["dispatcher-super-watch"] != null) and (.svcAllOff.systemdUser.services["dispatcher-refresh"] == null)' "$EVAL"
+  [ "$status" -eq 0 ]
+  run jq -e '.darwinSvcAllOff["dispatcher-super"] != null' "$EVAL"
+  [ "$status" -eq 0 ]
+}
+
+@test "superAgent.service is a RunAtLoad launchd agent on Darwin, every 300s, with no systemd units" {
+  run jq -e '.darwinSvc.systemdUser == {}' "$EVAL"
+  [ "$status" -eq 0 ]
+  run jq -e '.darwinSvc.launchdAgents["dispatcher-super"] | .enable == true and .config.RunAtLoad == true and .config.StartInterval == 300' "$EVAL"
+  [ "$status" -eq 0 ]
+  run jq -e '.darwinSvc.launchdAgents["dispatcher-super"].config | .EnvironmentVariables.PATH == "/home/test/.local/bin:/home/test/.nix-profile/bin:/etc/profiles/per-user/test/bin:/run/current-system/sw/bin:/usr/bin:/bin" and .StandardErrorPath == "/home/test/Library/Logs/dispatcher-super.log" and .StandardOutPath == .StandardErrorPath' "$EVAL"
+  [ "$status" -eq 0 ]
+  run jq -e '.darwinSvc.launchdAgents["dispatcher-super"].config.ProgramArguments | length == 8 and (.[0] | test("^/nix/store/[^/]+-dispatcher-super-service$")) and .[1:] == ["watch", "--session", "super", "--root", "/a/super", "--engine", "claude"]' "$EVAL"
   [ "$status" -eq 0 ]
 }
 

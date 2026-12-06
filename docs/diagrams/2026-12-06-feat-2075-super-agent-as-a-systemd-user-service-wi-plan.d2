@@ -1,0 +1,19 @@
+direction: down
+hm: "superAgent.service\n{enable, tmuxSession, engine, tmuxTmpdir}\n(nix/hm-module.nix)" {style.stroke: green}
+units: "systemd user units (Linux)" {
+  ensure: "dispatcher-super.service\noneshot + RemainAfterExit" {style.stroke: green}
+  watch: "dispatcher-super-watch\nservice + 5 min timer" {style.stroke: green}
+}
+launchd: "launchd agent (Darwin)\nRunAtLoad + 300 s" {style.stroke: green}
+script: "nix/super-service.sh\nensure | watch" {style.stroke: green}
+tmux: "tmux session 'super'\nnew-session -d, never killed"
+cmd: "dispatcher --super --agent engine"
+note: "one notice per episode:\nno engine + live workers\n(crew fleet --json)" {style.stroke: green}
+hm -> units
+hm -> launchd
+units.ensure -> script
+units.watch -> script
+launchd -> script
+script -> tmux: creates only when absent
+tmux -> cmd
+script -> note: watch only
