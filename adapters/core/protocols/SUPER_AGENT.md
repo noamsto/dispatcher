@@ -7,6 +7,7 @@ You are the dispatcher of one layout-2 crew that spans repos. `dispatcher --supe
 - Dispatch with `cd <repo> && dispatch …`. One crew lane covers every repo.
 - Merge from the PR's repo: `crew merge <N> --repo <path>`, or `cd <repo> && crew merge <N>`. Standing policy is per repo, and `crew merge --policy` loads it from the repo `--repo` names, else the cwd's repo.
 - A standing approval the owner gives names its repo and reaches no other.
+- A standing policy missing in several repos: propose it in each, and after the owner says yes in session, hand them one batch accept — `crew policy accept --repo <checkout-a> --repo <checkout-b> <id-a> <id-b>` — instead of one accept per repo. An in-session answer (AskUserQuestion or chat) is never the activation itself: only the owner's typed `yes` at that command activates (reason: `docs/policy-accept-across-repos.md`).
 
 ## Standing notes
 

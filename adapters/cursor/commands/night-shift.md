@@ -8,7 +8,8 @@ argument-hint: "[start|end|status]"
 The night-shift command reaches claude (`/dispatcher:night-shift`), codex
 (`$night-shift`) and cursor (`/night-shift`). It runs a dispatcher session
 unattended under a standing policy the owner set with `crew policy set night` or
-accepted with `crew policy accept <id>`.
+accepted with `crew policy accept <id>` (or `crew policy accept --repo <path>… <id>…`
+to confirm several repos' proposals with one `yes`).
 
 **Argument:** `$ARGUMENTS` (`start`, `status` or `end`; default `start`) — on an engine that does not substitute `$ARGUMENTS`, the word the user gave with this invocation
 
@@ -33,7 +34,11 @@ nothing, run nothing else.
      Show the owner the proposal id, its verbatim text and the
      `crew policy accept <id>` line. They run it in their own terminal, outside
      this session or pane, from a checkout of this repo — it shows the text and
-     asks them to type `yes` — then re-run this command here; stop until they do. A proposal lasts
+     asks them to type `yes` — then re-run this command here; stop until they do. The night
+     policy missing in several repos (a super agent crew): propose it in each and hand the
+     owner one line —
+     `crew policy accept --repo <checkout-a> --repo <checkout-b> <id-a> <id-b>` — not one
+     accept per repo. A proposal lasts
      one hour; an expired one is proposed again. This command never runs
      `crew policy set` or `crew policy accept` itself.
    - Present → load the `standing-policy` skill and quote that provenance line
