@@ -101,10 +101,10 @@ func (o Options) daemon(ctx context.Context, paths bus.Paths, cdir string, c cal
 		if newSig != sig || now-lastBuild >= rebuildBackstop {
 			// A failed pass keeps the last live count rather than reading as
 			// drained: one malformed line must not retire the renderer.
-			got, err := passOrient(ctx, o, paths, cdir, c.crew, c.noOpen, roles, orient)
+			got, fold, err := passOrient(ctx, o, paths, cdir, c.crew, c.noOpen, roles, orient)
 			if err == nil {
 				live = got
-				if err := o.stampCards(ctx, paths, cdir, c.crew, float64(o.wallSec()), cards); err != nil {
+				if err := o.stampCards(ctx, cdir, c.crew, fold, float64(o.wallSec()), cards); err != nil {
 					say(o.Stderr, "crew: roster-render: window cards: %v\n", err)
 				}
 			} else {

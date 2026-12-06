@@ -113,7 +113,7 @@ func decodeOne(t *testing.T, text string) map[string]any {
 func TestModelWithoutABusIsTheArmsEmptyOne(t *testing.T) {
 	dir := t.TempDir()
 	p := bus.Paths{Common: dir, Dir: dir + "/crew", Log: dir + "/crew/events.jsonl"}
-	m, err := model(t.Context(), p, "c1", 1791360000, nil, emptyRoster, emptyLive)
+	m, _, err := model(t.Context(), p, "c1", 1791360000, nil, emptyRoster, emptyLive)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -162,7 +162,7 @@ func TestModelCarriesTheDispatchedRowUntilTheBranchSpeaks(t *testing.T) {
 		`{"ts":1791360100000,"crew_id":"c1","kind":"dispatch","branch":"feat/2-b","session":"s2","worker_id":"worker:feat/2-b#s2","engine":"codex","model":"gpt-5","tier":"deep","title":"Bravo","name":"atlas","color":"blue","tmux":"colour32"}`,
 		`{"ts":1791360200000,"crew_id":"c1","from":"worker:feat/1-a#s1","to":"dispatcher:c1","kind":"status","body":{"state":"working","detail":"execute"}}`,
 	)
-	m, err := model(t.Context(), p, "c1", 1791360300, nil, emptyRoster, live([]string{"feat/1-a"}))
+	m, _, err := model(t.Context(), p, "c1", 1791360300, nil, emptyRoster, live([]string{"feat/1-a"}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -215,7 +215,7 @@ func TestModelDrawsOnlyLiveRows(t *testing.T) {
 	p, _ := modelFixture(t, log...)
 	// feat/1-live has a window; feat/2-reap is finished with its worktree still
 	// standing; nothing else has either.
-	m, err := model(t.Context(), p, "c1", 1791361200, nil,
+	m, _, err := model(t.Context(), p, "c1", 1791361200, nil,
 		roster.Probes{Tmux: &tmuxtest.Fake{}, Worktrees: porcelain("feat/2-reap")},
 		live([]string{"feat/1-live"}, "feat/2-reap"))
 	if err != nil {
@@ -378,7 +378,7 @@ func TestModelRemoteRowCarriesItsHost(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			p, _ := modelFixture(t, tc.events...)
-			m, err := model(t.Context(), p, "c1", 1791360300, nil, emptyRoster, emptyLive)
+			m, _, err := model(t.Context(), p, "c1", 1791360300, nil, emptyRoster, emptyLive)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -423,7 +423,7 @@ func TestModelCarriesReviewRounds(t *testing.T) {
 	p, _ := modelFixture(t,
 		`{"ts":1791360000000,"crew_id":"c1","kind":"dispatch","branch":"feat/9-x","session":"s1","worker_id":"worker:feat/9-x#s1","engine":"claude","model":"sonnet","tier":"standard","title":"Xray","name":"sage","color":"green","tmux":"colour28"}`,
 		`{"ts":1791360100000,"crew_id":"c1","from":"role:feat/9-x:reviewer","to":"dispatcher:c1","kind":"msg","body":"{\"role\":\"reviewer\",\"seam\":\"review\",\"verdict\":\"revise\"}"}`)
-	m, err := model(t.Context(), p, "c1", 1791360300, nil, emptyRoster, emptyLive)
+	m, _, err := model(t.Context(), p, "c1", 1791360300, nil, emptyRoster, emptyLive)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -447,7 +447,7 @@ func TestModelCarriesQueuedTasks(t *testing.T) {
 	body := `{\"id\":\"q1\",\"task\":{\"ref\":\"#40\",\"branch\":null,\"title\":\"later\"},\"after\":[\"feat/12-x\"]}`
 	p, _ := modelFixture(t,
 		`{"ts":1791360000000,"crew_id":"c1","from":"dispatcher:c1","to":"queue:c1","kind":"msg","body":"`+body+`"}`)
-	m, err := model(t.Context(), p, "c1", 1791360300, nil, emptyRoster, emptyLive)
+	m, _, err := model(t.Context(), p, "c1", 1791360300, nil, emptyRoster, emptyLive)
 	if err != nil {
 		t.Fatal(err)
 	}
