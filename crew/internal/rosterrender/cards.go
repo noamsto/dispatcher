@@ -2,51 +2,32 @@ package rosterrender
 
 import (
 	"context"
-	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 
-	"github.com/noamsto/dispatcher/crew/internal/bus"
-	"github.com/noamsto/dispatcher/crew/internal/roster"
 	"github.com/noamsto/dispatcher/crew/internal/tmuxcards"
 	"github.com/noamsto/dispatcher/crew/internal/tmuxstamp"
 )
 
 // stampCards sets the window cards of crew's local workers and the crew summary on
 // its dispatcher's window. Windows are found through their own @crew_branch and
-// @crew_id stamps, never by name.
-func (o Options) stampCards(ctx context.Context, paths bus.Paths, cdir, crew string, nowSec float64, w *tmuxcards.Writer) error {
-	bc, err := paths.Crew(crew)
-	if err != nil {
-		return err
-	}
-	events, err := bus.ReadEvents(bc.Log)
-	if errors.Is(err, bus.ErrNoLog) {
+// @crew_id stamps, never by name. A nil fold, for a crew with no bus log, stamps
+// nothing.
+func (o Options) stampCards(ctx context.Context, cdir, crew string, fold *busFold, nowSec float64, w *tmuxcards.Writer) error {
+	if fold == nil {
 		return nil
-	}
-	if err != nil {
-		return err
-	}
-	docs := make([]any, len(events))
-	for i, ev := range events {
-		docs[i] = ev.Doc
-	}
-	rp, live := o.passProbes(ctx, paths.Common, func() map[string]bool { return roster.Windows(ctx, o.Probes.Tmux) })
-	rows, err := roster.Fold(ctx, docs, crew, nowSec, rp)
-	if err != nil {
-		return err
 	}
 	leads, alive, err := leadWindows(ctx, o, crew)
 	if err != nil {
 		return err
 	}
-	digest := tmuxcards.Fold(docs)
+	digest := tmuxcards.Fold(fold.docs)
 	want := map[string]map[string]string{}
 	var summaryRows []tmuxcards.Row
-	for _, row := range rows {
+	for _, row := range fold.rows {
 		// A row the roster does not draw is a dead worker: it counts nowhere.
-		if !live.Drawn(row) {
+		if !fold.live.Drawn(row) {
 			continue
 		}
 		r := cardRow(row, crew)

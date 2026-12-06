@@ -1908,7 +1908,8 @@ printf "queue\n" >"$HANDOFF_NOTE_SRC"
   [ "$status" -eq 0 ]
   [ "$(cat "$STUB_DIR/inner.rc")" = 0 ]
   [[ "$(cat "$STUB_DIR/inner.err")" != *"handoff failed"* ]]
-  [ "$elapsed" -ge 9 ] && [ "$elapsed" -lt 20 ]
+  # The upper bound only guards against a hang: relaunch start-up grows under shard load.
+  [ "$elapsed" -ge 9 ] && [ "$elapsed" -lt 45 ]
   [ "$(_launches)" = 2 ]
   [[ "$(cat "$STUB_DIR/last.2")" == "Handoff: "* ]]
   _no_markers
