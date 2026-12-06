@@ -32,6 +32,7 @@ func OnGitHub(origin string) bool {
 // GitHubSlug is owner/name of a github.com origin, and false for any other.
 // It is not RepoSlug, which keeps the `ssh://` of `ssh://git@host/…`.
 func GitHubSlug(origin string) (string, bool) {
+	origin = firstLine(origin)
 	if origin == "" || !OnGitHub(origin) {
 		return "", false
 	}

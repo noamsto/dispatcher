@@ -34,6 +34,7 @@ func TestGitHubSlug(t *testing.T) {
 		"git@github.com:o/n.git":       "o/n",
 		"ssh://git@github.com/o/n.git": "o/n",
 		"gh:o/n":                       "o/n",
+		"https://github.com/o/n.git\n": "o/n",
 	} {
 		if got, ok := git.GitHubSlug(origin); !ok || got != want {
 			t.Errorf("GitHubSlug(%q) = %q, %v; want %q, true", origin, got, ok, want)
