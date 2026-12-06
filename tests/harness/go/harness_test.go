@@ -157,8 +157,8 @@ func checkRegistryParity(t *testing.T, cases []testCase) {
 		}
 		wantAssertions[fields[0]][fields[1]] = true
 	}
-	if len(cases) != 39 || len(wantCases) != 39 {
-		t.Fatalf("registry has %d cases and manifest has %d; want 39 each", len(cases), len(wantCases))
+	if len(cases) != 40 || len(wantCases) != 40 {
+		t.Fatalf("registry has %d cases and manifest has %d; want 40 each", len(cases), len(wantCases))
 	}
 	seenCases := make(map[string]bool)
 	for _, tc := range cases {
@@ -622,6 +622,24 @@ func refreshCursorFail(t *caseTest) {
 	t.check("rm-cursor-fail-3", !hasCursor, "catalog has cursor")
 }
 
+func refreshCacheRead(t *caseTest) {
+	f := refreshFixture(t)
+	writeOtherEngineShims(t, f)
+	writeExecutable(t.T, filepath.Join(f.stubDir, "curl"), `#!/usr/bin/env bash
+echo '{"data":[{"id":"vendor/cached","pricing":{"prompt":"0.000001","completion":"0.000002","input_cache_read":"0.0000001"}},{"id":"vendor/negative","pricing":{"prompt":"0.000001","completion":"0.000002","input_cache_read":"-1"}},{"id":"vendor/garbage","pricing":{"prompt":"0.000001","completion":"0.000002","input_cache_read":"abc"}}]}'
+`)
+	extra := `openrouter  vendor/cached  1M  64K\nopenrouter  vendor/negative  1M  64K\nopenrouter  vendor/garbage  1M  64K`
+	r := runRefresh(f, f.withEnv(map[string]string{"SHIM_PI_EXTRA": extra}))
+	t.check("rm-cacheread-status", r.status == 0, "status=%d stderr=%q", r.status, r.stderr)
+	cat := readJSON(t, catalogPath(f))
+	cached := findModel(cat, "pi", "openrouter/vendor/cached")["price"].(map[string]any)
+	t.check("rm-cacheread-cached", cached["cacheRead"] == 1e-7, "price=%v", cached)
+	negative := findModel(cat, "pi", "openrouter/vendor/negative")["price"].(map[string]any)
+	t.check("rm-cacheread-negative", negative["in"] == 0.000001 && negative["cacheRead"] == nil, "price=%v", negative)
+	garbage := findModel(cat, "pi", "openrouter/vendor/garbage")["price"].(map[string]any)
+	t.check("rm-cacheread-garbage", garbage["out"] == 0.000002 && garbage["cacheRead"] == nil, "price=%v", garbage)
+}
+
 type prFixture struct {
 	*repoFixture
 	view    string
@@ -1049,6 +1067,7 @@ func manifestCases() []testCase {
 		{"refresh-models-ids-with-control-bytes-or-outside-the-shape-regex-are-dropped", ids("rm-ids-drop-1", "rm-ids-drop-2", "rm-ids-drop-3", "rm-ids-drop-4", "rm-ids-drop-5", "rm-ids-drop-6"), refreshIDsDrop},
 		{"refresh-models-an-engine-list-past-128-kib-is-capped-at-2000-models-and-still-written-with-the-other-engines", ids("rm-cap-1", "rm-cap-2", "rm-cap-3", "rm-cap-4"), refreshCap},
 		{"refresh-models-the-cursor-cache-is-unchanged-by-the-catalog-and-the-openrouter-fetch-goes-through-the-stub", ids("rm-cache-compat-1", "rm-cache-compat-2"), refreshCacheCompat},
+		{"refresh-models-the-openrouter-cacheread-price-is-kept-only-when-it-is-a-non-negative-number", ids("rm-cacheread-status", "rm-cacheread-cached", "rm-cacheread-negative", "rm-cacheread-garbage"), refreshCacheRead},
 		{"refresh-models-cursor-failing-while-another-engine-refreshes-still-exits-zero-and-warns", ids("rm-cursor-fail-1", "rm-cursor-fail-2", "rm-cursor-fail-3"), refreshCursorFail},
 		{"pr-watch-the-first-park-seeds-the-cursor-and-reports-nothing", ids("pw-seed-status", "pw-seed-empty-stdout", "pw-seed-timeout-stderr", "pw-first-cursor-exists"), prCase("first")},
 		{"pr-watch-fires-on-a-head-sha-move", ids("pw-head-seed-status", "pw-head-seed-empty-stdout", "pw-head-seed-timeout-stderr", "pw-head-status", "pw-head-event-shape", "pw-head-state-transition"), prCase("head")},
