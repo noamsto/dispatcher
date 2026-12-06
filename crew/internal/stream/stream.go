@@ -95,6 +95,8 @@ type Options struct {
 	relay relayTiming
 	// peer is the peer link's seams; zero fields are the production defaults.
 	peer peerHooks
+	// prmon is the PR monitor's seam; nil run is the production monitor.
+	prmon prmonHooks
 }
 
 func (o Options) withDefaults() Options {
@@ -207,6 +209,9 @@ func Run(r Request, paths bus.Paths, stdout, stderr io.Writer, opts Options) int
 	l.relays = newRelays(l, bc.Log, cdir)
 	if paths.Common != "" {
 		l.peers = newPeerLink(l, paths)
+	}
+	if paths.State != "" {
+		l.prmon = newPRMonLink(l, bc, paths)
 	}
 	return l.run(sigs)
 }
@@ -558,6 +563,8 @@ type loop struct {
 	relays   *relays
 	// peers is nil in a fleet bus loop: only the repo stream links peers.
 	peers *peerLink
+	// prmon is nil in a fleet bus loop and without a state root.
+	prmon *prmonLink
 }
 
 func (l *loop) run(sigs chan os.Signal) int {
@@ -570,6 +577,9 @@ func (l *loop) run(sigs chan os.Signal) int {
 	l.relays.start(time.Duration(l.c.interval) * time.Second)
 	if l.peers != nil {
 		l.peers.start()
+	}
+	if l.prmon != nil {
+		l.prmon.start()
 	}
 
 	for {
@@ -889,6 +899,9 @@ func (l *loop) printReap(path string) {
 // this process never got to, take the temp files and the lock with you, and
 // leave the way its closing `exit 0` did.
 func (l *loop) cleanup() {
+	if l.prmon != nil {
+		l.prmon.shutdown()
+	}
 	l.relays.shutdown()
 	if l.peers != nil {
 		l.peers.shutdown()

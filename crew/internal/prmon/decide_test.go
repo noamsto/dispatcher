@@ -281,8 +281,8 @@ func TestDecideReviewFloor(t *testing.T) {
 }
 
 func TestDecideEventShape(t *testing.T) {
-	r := failing(open("CONFLICTING", "abc"), "bu​ild")
-	r = withReviews(r, "CHANGES_REQUESTED", cr("r1", "bo​b", at(1)))
+	r := failing(open("CONFLICTING", "abc"), "bu\u200bild")
+	r = withReviews(r, "CHANGES_REQUESTED", cr("r1", "bo\u200bb", at(1)))
 	_, evs := Decide(nil, r, false)
 	want := []Event{
 		{"conflict", "abc", "conflicts with its base"},
