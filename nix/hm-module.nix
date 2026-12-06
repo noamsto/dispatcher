@@ -1335,6 +1335,7 @@ in {
         };
         services.dispatcher-super-watch = {
           Unit.Description = "Re-create the super agent's tmux session and notice stalled workers";
+          Unit.After = ["dispatcher-super.service"];
           Service = {
             Type = "oneshot";
             KillMode = "process";

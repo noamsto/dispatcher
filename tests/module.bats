@@ -1257,7 +1257,9 @@ worktree_git_lib_crew_go_row() { # bin
   [ "$status" -eq 0 ]
   run jq -e '.svc.systemdUser.services["dispatcher-super-watch"] | (.Service.Type == "oneshot" and .Service.KillMode == "process") and (.Service.ExecStart | test("^/nix/store/[^/]+-dispatcher-super-service watch --session super --root /a/super --engine claude$"))' "$EVAL"
   [ "$status" -eq 0 ]
-  run jq -e '.svc.systemdUser.services["dispatcher-super-watch"].Service.Environment == ["PATH=/home/test/.local/bin:/home/test/.nix-profile/bin:/etc/profiles/per-user/test/bin:/run/current-system/sw/bin:/usr/bin:/bin", "TMUX_TMPDIR=%t"]' "$EVAL"
+  run jq -e '.svc.systemdUser.services["dispatcher-super-watch"].Unit.After == ["dispatcher-super.service"]' "$EVAL"
+  [ "$status" -eq 0 ]
+  run jq -e '.svc.systemdUser.services["dispatcher-super-watch"].Service.Environment ==["PATH=/home/test/.local/bin:/home/test/.nix-profile/bin:/etc/profiles/per-user/test/bin:/run/current-system/sw/bin:/usr/bin:/bin", "TMUX_TMPDIR=%t"]' "$EVAL"
   [ "$status" -eq 0 ]
   run jq -e '.svc.systemdUser.timers["dispatcher-super-watch"] | .Timer == {"OnBootSec": "5min", "OnUnitActiveSec": "5min"} and .Install.WantedBy == ["timers.target"]' "$EVAL"
   [ "$status" -eq 0 ]

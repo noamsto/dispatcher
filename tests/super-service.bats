@@ -227,6 +227,51 @@ notify_count() {
   [ "$(notify_count)" -eq 2 ]
 }
 
+@test "watch that re-creates an absent session does not notify until a later run" {
+  set_fleet '[{"state":"blocked","stale":false}]'
+  run bash "$SCRIPT" watch --session super --root "$ROOT" --engine claude
+  [ "$status" -eq 0 ]
+  [ -e "$STUB/session" ]
+  grep -q '^new-session ' "$STUB/tmux.log"
+  [ "$(notify_count)" -eq 0 ]
+  run bash "$SCRIPT" watch --session super --root "$ROOT" --engine claude
+  [ "$status" -eq 0 ]
+  [ "$(notify_count)" -eq 1 ]
+}
+
+@test "a ps failure fails watch without a notice" {
+  touch "$STUB/session"
+  set_fleet '[{"state":"blocked","stale":false}]'
+  printf '#!/usr/bin/env bash\nexit 1\n' >"$STUB/ps"
+  run bash "$SCRIPT" watch --session super --root "$ROOT" --engine claude
+  [ "$status" -ne 0 ]
+  [[ $output == *"ps failed"* ]]
+  [ "$(notify_count)" -eq 0 ]
+}
+
+@test "a failing jq fails watch without a notice" {
+  touch "$STUB/session"
+  set_fleet '[{"state":"blocked","stale":false}]'
+  printf '#!/usr/bin/env bash\nexit 5\n' >"$STUB/jq"
+  chmod +x "$STUB/jq"
+  SUPER_JQ="$STUB/jq"
+  export SUPER_JQ
+  run bash "$SCRIPT" watch --session super --root "$ROOT" --engine claude
+  [ "$status" -ne 0 ]
+  [[ $output == *"crew fleet --json failed"* ]]
+  [ "$(notify_count)" -eq 0 ]
+}
+
+@test "a pi engine child of the pane suppresses the notice" {
+  touch "$STUB/session"
+  set_fleet '[{"state":"blocked","stale":false}]'
+  set_ps "$PS_NO_ENGINE
+102 100 pi --some-arg"
+  run bash "$SCRIPT" watch --session super --root "$ROOT" --engine claude
+  [ "$status" -eq 0 ]
+  [ "$(notify_count)" -eq 0 ]
+}
+
 @test "a session with no pane fails watch" {
   touch "$STUB/session"
   set_fleet '[{"state":"blocked","stale":false}]'

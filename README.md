@@ -971,8 +971,9 @@ With `superAgent.service.enable` (default false; needs `superAgent.root`), the
 super agent's tmux session stays running in the background. On Linux a systemd
 user service runs `ensure` at login, and a five-minute timer runs `watch`: it
 re-creates the session if it vanished and posts one desktop notice when workers
-are waiting with no engine attached. It never kills or types into a live
-session. Options: `superAgent.service.tmuxSession` (default `super`; letters,
+are waiting with no engine attached. The stall count covers working and blocked
+workers machine-wide (every crew on this host), not only the super agent's crew.
+It never kills or types into a live session. Options: `superAgent.service.tmuxSession` (default `super`; letters,
 digits, `_` and `-`) and `superAgent.service.engine` (`claude` or `pi`, default
 `claude`). Attach with `tmux attach -t super`.
 

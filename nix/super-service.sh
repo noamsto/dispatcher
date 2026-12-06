@@ -41,12 +41,15 @@ done
 [[ -n $root ]] || fail "--root must be set"
 [[ $engine =~ ^[A-Za-z0-9_-]+$ ]] || fail "invalid --engine '$engine'"
 
+created=0
+
 ensure_session() {
   if "$SUPER_TMUX" has-session -t "=$session" 2>/dev/null; then
     return 0
   fi
   "$SUPER_TMUX" new-session -d -s "$session" -c "$root" \
     "$SUPER_DISPATCHER --super --agent $engine"
+  created=1
 }
 
 # Classified by program only: a node- or bun-hosted CLI is recognised by its
@@ -65,14 +68,15 @@ is_engine() { # <ps args>
 }
 
 engine_attached() {
-  local pane pid ppid args child
+  local pane pid ppid args child procs
   local -A kids=() argv=()
   read -r pane < <("$SUPER_TMUX" list-panes -s -t "=$session" -F '#{pane_pid}') || true
   [[ -n $pane ]] || fail "session $session has no pane"
+  procs=$("$SUPER_PS" -A -o pid=,ppid=,args=) || fail "ps failed"
   while read -r pid ppid args; do
     kids[$ppid]+=" $pid"
     argv[$pid]=$args
-  done < <("$SUPER_PS" -A -o pid=,ppid=,args=)
+  done <<<"$procs"
 
   local -a queue=("$pane")
   while [[ ${#queue[@]} -gt 0 ]]; do
@@ -122,6 +126,7 @@ notice_if_stalled() {
 }
 
 ensure_session
-if [[ $cmd == watch ]]; then
+# A session created on this run is still booting, so its engine is not yet up.
+if [[ $cmd == watch && $created -eq 0 ]]; then
   notice_if_stalled
 fi
