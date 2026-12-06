@@ -678,7 +678,7 @@ if [ -n "$relaunch_id" ]; then
     # `dispatcher` with no flags would resolve them.
     rec_agent=$(jq -r '.dispatcherAgent // "claude"' <<<"$owner_settings")
     _settings_default() { # key fallback
-      jq -r --arg a "$rec_agent" --arg k "$1" --arg d "$2" '.orchestratorDefaults[$a][$k] // $d | tostring' <<<"$owner_settings"
+      jq -r --arg a "$rec_agent" --arg k "$1" --arg d "$2" '.orchestratorDefaults[$a][$k] // $d | if type == "number" then floor | tostring else tostring end' <<<"$owner_settings"
     }
     rec_model=$(_settings_default model '')
     rec_effort=$(_settings_default effort '')
@@ -1000,7 +1000,9 @@ fi
 # Orchestrator model/effort defaults are data (defaults.json →
 # "orchestratorDefaults"), so a ladder bump edits defaults.json and not this
 # launcher. --model/--effort still override per launch.
-orch_default() { jq -r --arg a "$agent" --arg k "$1" '.orchestratorDefaults[$a][$k] // empty' <<<"$settings"; }
+# jq prints 2e5 as 2E+5, which the integer checks below reject, so numbers are
+# printed as plain digits.
+orch_default() { jq -r --arg a "$agent" --arg k "$1" '.orchestratorDefaults[$a][$k] // empty | if type == "number" then floor | tostring else . end' <<<"$settings"; }
 
 # Engine gate. Enabled (this machine's roster) and available (CLI installed).
 # Unset $DISPATCH_ENGINES means every engine. engine_enabled and engine_cli are
@@ -1440,9 +1442,9 @@ if [ "$registers" = 1 ]; then
     if [ "$agent" = claude ]; then
       # The reminder must fire before compaction: keep it at most 75% of the
       # window. `auto` is Claude Code's 400K default window.
-      # jq prints 3e5 as 3E+5 and huge integers overflow bash arithmetic; an
-      # unparseable value takes the clamp, so the reminder never fires late.
-      warn_tokens=$(jq -r '.handoffWarnTokens' <<<"$settings")
+      # Huge integers overflow bash arithmetic; an unparseable value takes the
+      # clamp, so the reminder never fires late.
+      warn_tokens=$(jq -r '.handoffWarnTokens | if type == "number" then floor | tostring else . end' <<<"$settings")
       win=$ac
       [[ $win =~ ^[1-9][0-9]{0,17}$ ]] || win=400000
       clamp=$((win * 3 / 4))

@@ -463,6 +463,24 @@ EOF
   [ "$status" -eq 0 ]
 }
 
+@test "an exponent-form autoCompact setting reaches the claude launch as digits" {
+  mkdir -p "$XDG_CONFIG_HOME/dispatcher"
+  printf '{"orchestratorDefaults":{"claude":{"model":"opus","autoCompact":2e5}}}\n' \
+    >"$XDG_CONFIG_HOME/dispatcher/settings.json"
+  CREW_ID=c1 run_launcher
+  run grep -F -- '--autocompact 200000' "$STUB_LOG"
+  [ "$status" -eq 0 ]
+}
+
+@test "an exponent-form handoffWarnTokens is honoured as an integer" {
+  _handoff_setup
+  _warn_stub
+  printf '{"handoffWarnTokens":2e5}\n' >"$XDG_CONFIG_HOME/dispatcher/settings.json"
+  CREW_ID=c1 run run_launcher
+  [[ "$output" != *"instead"* ]]
+  grep -qx 'claude WARN=200000' "$STUB_LOG"
+}
+
 @test "the claude dispatcher launch adds --chrome only when dispatcherChrome is on" {
   CREW_ID=c1 run_launcher
   run grep -c -- '--chrome' "$STUB_LOG"
@@ -2648,7 +2666,7 @@ EOF
   export DISPATCH_CONFIG_BIN="$STUB_DIR/settings"
 }
 
-_auto_start_on='{"overseer":{"autoStart":true},"orchestratorDefaults":{"claude":{"model":"opus","effort":"high","autoCompact":300000}}}'
+_auto_start_on='{"overseer":{"autoStart":true},"orchestratorDefaults":{"claude":{"model":"opus","effort":"high","autoCompact":3e5}}}'
 
 @test "1687: --relaunch with no launch record and overseer.autoStart on uses the settings defaults" {
   _relaunch_setup
