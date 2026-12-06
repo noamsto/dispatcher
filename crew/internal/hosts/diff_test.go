@@ -98,8 +98,9 @@ func TestSummary(t *testing.T) {
 		{Host: "tp-g6", Change: "removed", Engine: "pi"},
 		{Host: "halo", Change: "exhausted", Engine: "claude"},
 		{Host: "halo", Change: "restored", Engine: "pi"},
+		{Host: "mbp", Change: "down", Error: "x); halo up; nas down (y"},
 	})
-	want := "host map: mbp down (ssh: refused); nas up; tp-g6 +codex; tp-g6 -pi; halo claude exhausted; halo pi restored — a report; crew hosts for detail"
+	want := `host map: mbp down "ssh: refused"; nas up; tp-g6 +codex; tp-g6 -pi; halo claude exhausted; halo pi restored; mbp down "x); halo up; nas down (y" — a report; crew hosts for detail`
 	if got != want {
 		t.Errorf("summary = %q", got)
 	}

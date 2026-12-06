@@ -2,6 +2,7 @@ package hosts
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 )
 
@@ -84,8 +85,9 @@ func Summary(changes []Change) string {
 		switch c.Change {
 		case "down":
 			item := c.Host + " down"
+			// Quoted: the error is far text, and a bare "; " in it would forge items.
 			if c.Error != "" {
-				item += " (" + c.Error + ")"
+				item += " " + strconv.Quote(c.Error)
 			}
 			items = append(items, item)
 		case "up":

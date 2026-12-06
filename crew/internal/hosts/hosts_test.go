@@ -8,6 +8,7 @@ import (
 	"flag"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -123,7 +124,7 @@ func TestCacheSchemaGolden(t *testing.T) {
 
 type refreshStub struct {
 	hosts     map[string]remote.Host
-	transport func(ctx context.Context, host string, argv []string, stdout, stderr io.Writer) int
+	transport func(ctx context.Context, h remote.Host, argv []string, stdout, stderr io.Writer) (int, error)
 	local     func(ctx context.Context, repos []string) ProbeDoc
 	now       time.Time
 	timeout   time.Duration
@@ -165,11 +166,11 @@ func probeJSON(t *testing.T, d ProbeDoc) string {
 	return string(b)
 }
 
-func writes(stdout, stderr string, rc int) func(context.Context, string, []string, io.Writer, io.Writer) int {
-	return func(_ context.Context, _ string, _ []string, o, e io.Writer) int {
+func writes(stdout, stderr string, rc int) func(context.Context, remote.Host, []string, io.Writer, io.Writer) (int, error) {
+	return func(_ context.Context, _ remote.Host, _ []string, o, e io.Writer) (int, error) {
 		_, _ = io.WriteString(o, stdout)
 		_, _ = io.WriteString(e, stderr)
-		return rc
+		return rc, nil
 	}
 }
 
@@ -189,7 +190,7 @@ func oneHost(name string) map[string]remote.Host {
 }
 
 func TestRefreshUnreachableRow(t *testing.T) {
-	stderr := "ssh: connect to host mbp port 22: Connection refused\x1b[0m\nssh to host 'mbp' (mbp) failed (exit 255)\n"
+	stderr := "ssh: connect to host mbp port 22: Connection refused\x1b[0m\n\n"
 	s := refreshStub{hosts: oneHost("mbp"), transport: writes("", stderr, 255)}
 	m, err := Refresh(t.Context(), s.options(), nil)
 	if err != nil {
@@ -209,9 +210,9 @@ func TestRefreshUnreachableRow(t *testing.T) {
 
 func TestRefreshTransportIgnoresDeadline(t *testing.T) {
 	s := refreshStub{hosts: oneHost("mbp"), timeout: 100 * time.Millisecond,
-		transport: func(context.Context, string, []string, io.Writer, io.Writer) int {
+		transport: func(context.Context, remote.Host, []string, io.Writer, io.Writer) (int, error) {
 			time.Sleep(2 * time.Second)
-			return 0
+			return 0, nil
 		}}
 	start := time.Now()
 	m, err := Refresh(t.Context(), s.options(), nil)
@@ -276,9 +277,9 @@ func TestRefreshGarbledProbe(t *testing.T) {
 }
 
 func TestRefreshBounded(t *testing.T) {
-	block := func(ctx context.Context, _ string, _ []string, _, _ io.Writer) int {
+	block := func(ctx context.Context, _ remote.Host, _ []string, _, _ io.Writer) (int, error) {
 		<-ctx.Done()
-		return 255
+		return 255, nil
 	}
 	s := refreshStub{hosts: map[string]remote.Host{"a": {}, "b": {}, "c": {}}, transport: block}
 	start := time.Now()
@@ -320,10 +321,10 @@ func TestRefreshHomeMerge(t *testing.T) {
 			"desk": {SSH: "desk", Repos: map[string]string{"o/r": "/src/r"}, Chrome: ptr(true)},
 			"mbp":  {SSH: "mbp"},
 		},
-		transport: func(_ context.Context, host string, _ []string, o, _ io.Writer) int {
-			sent = append(sent, host)
+		transport: func(_ context.Context, h remote.Host, _ []string, o, _ io.Writer) (int, error) {
+			sent = append(sent, h.SSH)
 			_, _ = io.WriteString(o, probeJSON(t, emptyProbe()))
-			return 0
+			return 0, nil
 		},
 		local: func(_ context.Context, repos []string) ProbeDoc {
 			localRepos = repos
@@ -359,10 +360,10 @@ func TestRefreshArgv(t *testing.T) {
 	d.Repos = []ProbeRepo{{Path: "/p1", Exists: true}, {Path: "/p2", Exists: false}}
 	s := refreshStub{
 		hosts: map[string]remote.Host{"mbp": {Repos: map[string]string{"z/two": "/p2", "a/one": "/p1"}}},
-		transport: func(_ context.Context, _ string, a []string, o, _ io.Writer) int {
+		transport: func(_ context.Context, _ remote.Host, a []string, o, _ io.Writer) (int, error) {
 			argv = a
 			_, _ = io.WriteString(o, probeJSON(t, d))
-			return 0
+			return 0, nil
 		},
 	}
 	m, _ := Refresh(t.Context(), s.options(), nil)
@@ -409,21 +410,21 @@ type runFix struct {
 	t         *testing.T
 	data      string
 	state     string
-	transport func(context.Context, string, []string, io.Writer, io.Writer) int
+	transport func(context.Context, remote.Host, []string, io.Writer, io.Writer) (int, error)
 	hosts     map[string]remote.Host
 	hostsErr  error
 }
 
 func newRunFix(t *testing.T) *runFix {
 	return &runFix{t: t, data: t.TempDir(), state: t.TempDir(), hosts: oneHost("mbp"),
-		transport: func(_ context.Context, _ string, _ []string, o, _ io.Writer) int {
+		transport: func(_ context.Context, _ remote.Host, _ []string, o, _ io.Writer) (int, error) {
 			_, _ = io.WriteString(o, probeJSON(t, emptyProbe()))
-			return 0
+			return 0, nil
 		}}
 }
 
 func (f *runFix) options() Options {
-	r := refreshStub{hosts: f.hosts, transport: func(ctx context.Context, h string, a []string, o, e io.Writer) int {
+	r := refreshStub{hosts: f.hosts, transport: func(ctx context.Context, h remote.Host, a []string, o, e io.Writer) (int, error) {
 		return f.transport(ctx, h, a, o, e)
 	}}.options()
 	r.Hosts = func(context.Context) (map[string]remote.Host, error) { return f.hosts, f.hostsErr }
@@ -505,9 +506,9 @@ func TestRunReadCachePrints(t *testing.T) {
 	if err := Write(Path(f.options().Getenv), goldenMap()); err != nil {
 		t.Fatal(err)
 	}
-	f.transport = func(context.Context, string, []string, io.Writer, io.Writer) int {
+	f.transport = func(context.Context, remote.Host, []string, io.Writer, io.Writer) (int, error) {
 		t.Error("plain read with a cache must not probe")
-		return 0
+		return 0, nil
 	}
 	rc, out, _ := f.run(Request{})
 	if rc != 0 || !strings.Contains(out, "desk") || !strings.Contains(out, "nas") || !strings.Contains(out, "local: qwen 1/2 in use") {
@@ -667,15 +668,67 @@ func TestProbeRecordsEngineEnumerationFailure(t *testing.T) {
 	}
 }
 
-func TestRefreshProbeAnswerOverCap(t *testing.T) {
-	big := func(_ context.Context, _ string, _ []string, o, e io.Writer) int {
-		_, _ = o.Write(bytes.Repeat([]byte("x"), 2<<20))
-		_, _ = e.Write(bytes.Repeat([]byte("y"), 2<<20))
-		return 0
+// fakeSSH sends the default transport down the real exec path in isolation:
+// PATH holds only a temp bin with cat, head and, unless body is empty, an ssh
+// script that drains its request then runs body; DISPATCH_CONFIG_BIN prints
+// settings naming mbp, and HOME and XDG dirs are temp dirs.
+func fakeSSH(t *testing.T, body string) {
+	t.Helper()
+	sh, err := exec.LookPath("sh")
+	if err != nil {
+		t.Fatal(err)
 	}
-	m, _ := Refresh(t.Context(), refreshStub{hosts: oneHost("mbp"), transport: big}.options(), nil)
-	if r := rowNamed(t, m, "mbp"); !r.Reachable || r.Error == nil || *r.Error != "probe answer over cap" {
-		t.Errorf("row = %+v err=%v", r, r.Error)
+	bin := t.TempDir()
+	for _, tool := range []string{"cat", "head"} {
+		p, err := exec.LookPath(tool)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(p, filepath.Join(bin, tool)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if body != "" {
+		if err := os.WriteFile(filepath.Join(bin, "ssh"), []byte("#!"+sh+"\ncat >/dev/null\n"+body+"\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	config := filepath.Join(t.TempDir(), "dispatch-config")
+	settings := `{"hosts":{"mbp":{"ssh":"mbp","repos":{}}}}`
+	if err := os.WriteFile(config, []byte("#!"+sh+"\nprintf '%s\\n' '"+settings+"'\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin)
+	t.Setenv("DISPATCH_CONFIG_BIN", config)
+	for _, k := range []string{"HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME", "XDG_RUNTIME_DIR"} {
+		t.Setenv(k, t.TempDir())
+	}
+}
+
+func errOf(h Host) string {
+	if h.Error == nil {
+		return "<nil>"
+	}
+	return *h.Error
+}
+
+func execRefresh(t *testing.T) Host {
+	t.Helper()
+	m, err := Refresh(t.Context(), refreshStub{hosts: oneHost("mbp"), timeout: 20 * time.Second}.options(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return rowNamed(t, m, "mbp")
+}
+
+func TestRefreshProbeAnswerOverCap(t *testing.T) {
+	for _, rc := range []string{"0", "141"} {
+		t.Run("exit "+rc, func(t *testing.T) {
+			fakeSSH(t, "head -c 3000000 /dev/zero; exit "+rc)
+			if r := execRefresh(t); !r.Reachable || r.Error == nil || *r.Error != "probe answer over cap" {
+				t.Errorf("row reachable=%v err=%q, want reachable \"probe answer over cap\"", r.Reachable, errOf(r))
+			}
+		})
 	}
 }
 
@@ -701,22 +754,55 @@ func TestRefreshScrubsFarStrings(t *testing.T) {
 	if w := r.Workers[0]; w.Repo != "o/r" || w.Branch != "feat" || w.Name != "n" || w.Tier != "std" {
 		t.Errorf("worker = %+v", w)
 	}
+
+	long := strings.Repeat("a", 10000)
+	d = emptyProbe()
+	d.SelfName = ptr(long)
+	d.Engines = []Engine{{Name: long, Budget: []string{}}, {Name: "pi", Budget: []string{long}}}
+	d.LocalModels = []fleet.LocalModel{{ID: long}}
+	d.Workers = []Worker{{Repo: long, Branch: long, Name: long, Tier: long}}
+	m, _ = Refresh(t.Context(), refreshStub{hosts: oneHost("mbp"), transport: writes(probeJSON(t, d), "", 0)}.options(), nil)
+	r = rowNamed(t, m, "mbp")
+	if len(r.Engines) != 1 || r.Engines[0].Name != "pi" {
+		t.Fatalf("engines = %d, want only pi (the 10,000-char name dropped)", len(r.Engines))
+	}
+	w := r.Workers[0]
+	for name, s := range map[string]string{"self_name": *r.SelfName, "budget": r.Engines[0].Budget[0], "model": r.LocalModels[0].ID,
+		"repo": w.Repo, "branch": w.Branch, "worker": w.Name, "tier": w.Tier} {
+		if n := len([]rune(s)); n > errorMax {
+			t.Errorf("%s is %d runes, want <= %d", name, n, errorMax)
+		}
+	}
 }
 
-func TestRefreshExecFailureIsUnreachable(t *testing.T) {
-	for _, c := range []struct {
-		rc     int
-		stderr string
-		want   string
-	}{
-		{126, "crew: remote-exec: ssh: permission denied\n", "crew: remote-exec: ssh: permission denied"},
-		{127, "ssh: executable file not found in $PATH\n", "ssh: executable file not found in $PATH"},
-		{126, "", "ssh could not run (exit 126)"},
-		{127, "", "ssh could not run (exit 127)"},
+func TestRefreshFarExitIsReachable(t *testing.T) {
+	for _, c := range []struct{ rc, line string }{
+		{"127", "bash: line 1: crew: command not found"},
+		{"126", "crew: remote-exec: crew: permission denied"},
 	} {
-		m, _ := Refresh(t.Context(), refreshStub{hosts: oneHost("mbp"), transport: writes("", c.stderr, c.rc)}.options(), nil)
-		if r := rowNamed(t, m, "mbp"); r.Reachable || r.Error == nil || *r.Error != c.want {
-			t.Errorf("rc %d: row = %+v err=%v, want unreachable %q", c.rc, r, r.Error, c.want)
-		}
+		t.Run("exit "+c.rc, func(t *testing.T) {
+			fakeSSH(t, "echo '"+c.line+"' >&2; exit "+c.rc)
+			if r := execRefresh(t); !r.Reachable || r.Error == nil || *r.Error != c.line {
+				t.Errorf("row reachable=%v err=%q, want reachable %q", r.Reachable, errOf(r), c.line)
+			}
+		})
+	}
+}
+
+func TestRefreshMissingSSHIsUnreachable(t *testing.T) {
+	fakeSSH(t, "")
+	r := execRefresh(t)
+	if r.Reachable || r.Error == nil || !strings.HasPrefix(*r.Error, "ssh: ") || r.LastSeenAt != nil {
+		t.Errorf("row reachable=%v err=%q last_seen=%v, want unreachable \"ssh: …\" never seen", r.Reachable, errOf(r), r.LastSeenAt)
+	}
+}
+
+// TestRefreshProbeNeedsNoSettingsReload: the probe goes to the destination
+// Refresh already holds, so a dispatch-config failure cannot mark it refused.
+func TestRefreshProbeNeedsNoSettingsReload(t *testing.T) {
+	fakeSSH(t, "printf '%s' '"+probeJSON(t, emptyProbe())+"'")
+	t.Setenv("DISPATCH_CONFIG_BIN", filepath.Join(t.TempDir(), "missing"))
+	if r := execRefresh(t); !r.Reachable || r.Error != nil {
+		t.Errorf("row reachable=%v err=%q, want reachable without error", r.Reachable, errOf(r))
 	}
 }

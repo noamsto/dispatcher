@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"os/exec"
 	"regexp"
 	"slices"
 	"strings"
@@ -19,11 +20,13 @@ import (
 	"github.com/noamsto/dispatcher/crew/internal/remote"
 )
 
-// Transport runs argv on a host; production is remote.RunHost.
-type Transport func(ctx context.Context, host string, argv []string, stdout, stderr io.Writer) int
+// Transport runs argv on host h and returns the far exit code, or an error
+// when the command never ran to an exit (it could not start, or a signal
+// ended it); production is sshProbe.
+type Transport func(ctx context.Context, h remote.Host, argv []string, stdout, stderr io.Writer) (int, error)
 
 // RefreshOptions injects everything a refresh touches. Timeout defaults to
-// 30s, Now to time.Now and Transport to remote.RunHost.
+// 30s, Now to time.Now and Transport to sshProbe.
 type RefreshOptions struct {
 	Self       func() (string, error)
 	Hosts      func(ctx context.Context) (map[string]remote.Host, error)
@@ -42,21 +45,36 @@ func (o RefreshOptions) withDefaults() RefreshOptions {
 		o.Now = time.Now
 	}
 	if o.Transport == nil {
-		o.Transport = remote.RunHost
+		o.Transport = sshProbe
 	}
 	return o
 }
 
-// sshTrailer is the line remote.RunHost appends after ssh's own stderr when ssh
-// fails; it names the host but not the reason.
-var sshTrailer = regexp.MustCompile(`^ssh to host '.*' \(.*\) failed \(exit 255\)$`)
+// sshProbe sends a host-scope request for argv to h.SSH, the destination
+// Refresh already holds, so a probe never reloads the settings.
+func sshProbe(ctx context.Context, h remote.Host, argv []string, stdout, stderr io.Writer) (int, error) {
+	req, err := remote.BuildHostRequest(argv)
+	if err != nil {
+		return 0, err
+	}
+	cmd := exec.CommandContext(ctx, "ssh", remote.SSHArgv(h.SSH)...)
+	cmd.Stdin = bytes.NewReader(req)
+	cmd.Stdout = stdout
+	cmd.Stderr = stderr
+	err = cmd.Run()
+	var ee *exec.ExitError
+	if errors.As(err, &ee) && ee.ExitCode() >= 0 {
+		return ee.ExitCode(), nil
+	}
+	return 0, err
+}
 
 var ansiCSI = regexp.MustCompile(`\x1b\[[0-9;?]*[ -/]*[@-~]`)
 
 const errorMax = 200
 
 // clean strips ANSI escapes, control characters and invisible code points from
-// a far host's string, leaving its length alone.
+// a far host's string.
 func clean(s string) string {
 	s = ansiCSI.ReplaceAllString(s, "")
 	s = strings.Map(func(r rune) rune {
@@ -68,13 +86,13 @@ func clean(s string) string {
 	return invisible.Drop(s)
 }
 
-var engineName = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]*$`)
+var engineName = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,63}$`)
 
 // scrubDoc cleans every string a far host chose and drops engines whose name
 // is not a plausible engine id.
 func scrubDoc(d *ProbeDoc) {
 	if d.SelfName != nil {
-		d.SelfName = ptrTo(clean(*d.SelfName))
+		d.SelfName = ptrTo(field(*d.SelfName))
 	}
 	if d.Error != nil {
 		d.Error = ptrTo(sanitize(*d.Error))
@@ -85,29 +103,36 @@ func scrubDoc(d *ProbeDoc) {
 			continue
 		}
 		for i, l := range e.Budget {
-			e.Budget[i] = clean(l)
+			e.Budget[i] = field(l)
 		}
 		engines = append(engines, e)
 	}
 	d.Engines = engines
 	for i, m := range d.LocalModels {
-		d.LocalModels[i].ID = clean(m.ID)
+		d.LocalModels[i].ID = field(m.ID)
 	}
 	for i, w := range d.Workers {
-		d.Workers[i] = Worker{Repo: clean(w.Repo), Branch: clean(w.Branch), Name: clean(w.Name), Tier: clean(w.Tier)}
+		d.Workers[i] = Worker{Repo: field(w.Repo), Branch: field(w.Branch), Name: field(w.Name), Tier: field(w.Tier)}
 	}
 }
 
 func ptrTo[T any](v T) *T { return &v }
 
+// cut bounds s to errorMax runes.
+func cut(s string) string {
+	if r := []rune(s); len(r) > errorMax {
+		return string(r[:errorMax])
+	}
+	return s
+}
+
+// field is a far host's string cleaned and cut to errorMax runes.
+func field(s string) string { return cut(clean(s)) }
+
 // sanitize makes s one line: ANSI escapes and control characters gone,
 // whitespace collapsed, invisible code points dropped, cut to errorMax runes.
 func sanitize(s string) string {
-	s = strings.Join(strings.Fields(clean(s)), " ")
-	if r := []rune(s); len(r) > errorMax {
-		s = string(r[:errorMax])
-	}
-	return s
+	return cut(strings.Join(strings.Fields(clean(s)), " "))
 }
 
 // Refresh probes the home host in-process and every settings host through the
@@ -136,7 +161,7 @@ func Refresh(ctx context.Context, o RefreshOptions, prev *Map) (Map, error) {
 		if name == self {
 			continue
 		}
-		results[name] = o.probeRemote(ctx, name, h)
+		results[name] = o.probeRemote(ctx, h)
 	}
 
 	home := settings[self]
@@ -173,7 +198,7 @@ func repoPaths(repos map[string]string) []string {
 // probeRemote runs the probe on its own goroutine, buffers and deadline and
 // returns a channel that always yields within o.Timeout: a transport that never
 // returns is abandoned, its late result going to a channel nobody reads.
-func (o RefreshOptions) probeRemote(ctx context.Context, name string, h remote.Host) <-chan probeResult {
+func (o RefreshOptions) probeRemote(ctx context.Context, h remote.Host) <-chan probeResult {
 	out := make(chan probeResult, 1)
 	argv := []string{"crew", "hosts", "--probe"}
 	for _, p := range repoPaths(h.Repos) {
@@ -183,8 +208,8 @@ func (o RefreshOptions) probeRemote(ctx context.Context, name string, h remote.H
 	done := make(chan probeResult, 1)
 	go func() {
 		stdout, stderr := &cappedWriter{max: answerCap}, &cappedWriter{max: answerCap}
-		rc := o.Transport(hctx, name, argv, stdout, stderr)
-		done <- classify(rc, stdout, stderr.buf.String())
+		rc, err := o.Transport(hctx, h, argv, stdout, stderr)
+		done <- classify(rc, err, stdout, stderr.buf.String())
 	}()
 	go func() {
 		defer cancel()
@@ -209,8 +234,10 @@ func unreachable(msg string) probeResult { return probeResult{err: &msg} }
 // answerCap bounds what one far probe may write to each stream.
 const answerCap = 1 << 20
 
-// cappedWriter keeps the first max bytes written to it and refuses the rest,
-// so a far host cannot grow this one's memory without bound.
+// cappedWriter keeps the first max bytes written to it and drops the rest, so a
+// far host cannot grow this one's memory without bound. It never fails a
+// write: an error would end exec's copy and turn a reached host's answer into a
+// local failure.
 type cappedWriter struct {
 	max  int
 	buf  bytes.Buffer
@@ -218,36 +245,38 @@ type cappedWriter struct {
 }
 
 func (w *cappedWriter) Write(p []byte) (int, error) {
-	room := w.max - w.buf.Len()
-	if len(p) <= room {
-		return w.buf.Write(p)
+	keep := p
+	if room := w.max - w.buf.Len(); len(p) > room {
+		w.over = true
+		keep = p[:max(room, 0)]
 	}
-	w.over = true
-	n, _ := w.buf.Write(p[:max(room, 0)])
-	return n, errors.New("over cap")
+	w.buf.Write(keep)
+	return len(p), nil
 }
 
-func classify(rc int, stdout *cappedWriter, stderr string) probeResult {
-	switch rc {
-	case 0:
-		if stdout.over {
-			return reachableWith("probe answer over cap")
+// classify sorts a probe into unreachable (ssh never ran to an exit, or ssh
+// itself failed with nothing on stdout), reachable with an error, or reachable
+// with a doc.
+func classify(rc int, runErr error, stdout *cappedWriter, stderr string) probeResult {
+	switch {
+	case runErr != nil:
+		return unreachable(sanitize("ssh: " + runErr.Error()))
+	case stdout.over:
+		return reachableWith("probe answer over cap")
+	case rc == 255 && stdout.buf.Len() == 0:
+		if msg := stderrReason(stderr); msg != "" {
+			return unreachable(msg)
 		}
+		return unreachable("ssh failed (exit 255)")
+	case rc == 0:
 		d := emptyDoc()
 		if err := json.Unmarshal(stdout.buf.Bytes(), &d); err != nil {
 			return reachableWith("probe answered no host doc")
 		}
 		scrubDoc(&d)
 		return probeResult{doc: d, reachable: true}
-	case 126, 127:
-		if msg := stderrReason(stderr, false); msg != "" {
-			return unreachable(msg)
-		}
-		return unreachable(fmt.Sprintf("ssh could not run (exit %d)", rc))
-	case 255:
-		return unreachable(stderrReason(stderr, true))
 	}
-	if msg := stderrReason(stderr, false); msg != "" {
+	if msg := stderrReason(stderr); msg != "" {
 		return reachableWith(msg)
 	}
 	return reachableWith(fmt.Sprintf("probe exited %d", rc))
@@ -257,22 +286,13 @@ func reachableWith(msg string) probeResult {
 	return probeResult{doc: emptyDoc(), reachable: true, err: &msg}
 }
 
-// stderrReason is the last non-empty sanitized stderr line. With skipTrailer the
-// ssh trailer is passed over unless nothing else is there.
-func stderrReason(stderr string, skipTrailer bool) string {
-	var last, trailer string
+// stderrReason is the last non-empty sanitized stderr line.
+func stderrReason(stderr string) string {
+	var last string
 	for line := range strings.SplitSeq(stderr, "\n") {
-		s := sanitize(line)
-		switch {
-		case s == "":
-		case skipTrailer && sshTrailer.MatchString(s):
-			trailer = s
-		default:
+		if s := sanitize(line); s != "" {
 			last = s
 		}
-	}
-	if last == "" {
-		return trailer
 	}
 	return last
 }
