@@ -424,8 +424,11 @@ type policyProposeCmd struct {
 	Text string `arg:"" optional:"" name:"text"`
 }
 
+// policyAcceptCmd.Repo keeps every value whole (`sep:"none"`, so a comma stays
+// in the path), as rateCmd.Root does.
 type policyAcceptCmd struct {
-	ID string `arg:"" optional:"" name:"id"`
+	IDs  []string  `arg:"" optional:"" name:"id"`
+	Repo []*string `name:"repo" sep:"none"`
 }
 
 type policyCmd struct {
@@ -1618,8 +1621,13 @@ func validate(sub string, r *root) *refusal {
 			return fail(policy.ProposeUsage)
 		}
 	case "policy accept":
-		if r.Policy.Accept.ID == "" {
+		if len(r.Policy.Accept.IDs) == 0 {
 			return fail(policy.AcceptUsage)
+		}
+		for _, d := range r.Policy.Accept.Repo {
+			if given(d) {
+				return fail(policy.AcceptUsage)
+			}
 		}
 	case "notes set":
 		if r.Notes.Set.Path == "" {

@@ -500,7 +500,13 @@ func policyRequest(p crewArgs) policy.Request {
 	case "propose":
 		return policy.Request{Action: action, Name: c.Propose.Name, Text: c.Propose.Text}
 	case "accept":
-		return policy.Request{Action: action, ID: c.Accept.ID}
+		var repos []string
+		for _, d := range c.Accept.Repo {
+			if d != nil {
+				repos = append(repos, *d)
+			}
+		}
+		return policy.Request{Action: action, IDs: c.Accept.IDs, Repos: repos}
 	default:
 		return policy.Request{Action: action, JSON: c.List.JSON, Brief: c.List.Brief}
 	}
@@ -576,13 +582,16 @@ func stallRequest(p crewArgs) stall.Request {
 }
 
 // repoOptional reports whether a call may run outside a repo against the state
-// root alone: the crew lifecycle commands, which resolve layout-2 crews there.
+// root alone: the crew lifecycle commands, which resolve layout-2 crews there,
+// and policy accept given --repo, which looks in the named checkouts instead.
 func repoOptional(p crewArgs) bool {
 	switch p.sub {
 	case "register", "deregister", "init", "crews", "index", "notes":
 		return true
 	case "where":
 		return p.typed.Where.Log || p.typed.Where.Dir || p.typed.Where.JSON || p.typed.Where.Home
+	case "policy":
+		return (p.cmd == "policy accept" || strings.HasPrefix(p.cmd, "policy accept ")) && len(p.typed.Policy.Accept.Repo) > 0
 	}
 	return false
 }

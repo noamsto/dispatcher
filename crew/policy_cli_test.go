@@ -78,6 +78,8 @@ func TestPolicyReadsAndUsage(t *testing.T) {
 		{[]string{"policy", "propose", "night"}, policy.ProposeUsage},
 		{[]string{"policy", "propose"}, policy.ProposeUsage},
 		{[]string{"policy", "accept"}, policy.AcceptUsage},
+		{[]string{"policy", "accept", "--repo", "/x"}, policy.AcceptUsage},
+		{[]string{"policy", "accept", "--repo=", "0123456789abcdef0123456789abcdef"}, policy.AcceptUsage},
 		{[]string{"policy"}, policy.Usage},
 	} {
 		if out, errs, code := runPolicy(tt.args...); code != 1 || out != "" || errs != tt.want+"\n" {
@@ -131,6 +133,33 @@ func TestPolicyProposeAccept(t *testing.T) {
 	out, errs, code = runPolicy("policy", "accept", id)
 	if code != 1 || out != "" || !strings.Contains(errs, "stdin is not a terminal") {
 		t.Errorf("accept without tty: code %d stdout %q stderr %q", code, out, errs)
+	}
+}
+
+func TestPolicyAcceptOutsideRepo(t *testing.T) {
+	repo, _ := policyRun(t)
+	outside, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GIT_CEILING_DIRECTORIES", os.Getenv("GIT_CEILING_DIRECTORIES")+":"+filepath.Dir(outside))
+	e := env{getwd: func() (string, error) { return outside, nil }}
+	runOutside := func(args ...string) (string, string, int) {
+		t.Helper()
+		var stdout, stderr bytes.Buffer
+		code := run(context.Background(), args, &stdout, &stderr, e)
+		return stdout.String(), stderr.String(), code
+	}
+	const id = "0123456789abcdef0123456789abcdef"
+	if out, errs, code := runOutside("policy", "accept", "--repo", repo, id); code != 1 || out != "" || !strings.Contains(errs, "stdin is not a terminal") {
+		t.Errorf("batch accept outside repo: code %d stdout %q stderr %q", code, out, errs)
+	}
+	if out, errs, code := runOutside("policy", "accept", id); code != 1 || out != "" || !strings.Contains(errs, "not in a git repo") {
+		t.Errorf("accept outside repo without --repo: code %d stdout %q stderr %q", code, out, errs)
+	}
+	t.Setenv("CREW_WORKER_ID", "worker:feat/x#s1-1")
+	if out, errs, code := runOutside("policy", "accept", "--repo", outside, id); code != 1 || out != "" || !strings.Contains(errs, "CREW_WORKER_ID is set") || strings.Contains(errs, "is not in a git repo") {
+		t.Errorf("worker accept outside repo: code %d stdout %q stderr %q", code, out, errs)
 	}
 }
 

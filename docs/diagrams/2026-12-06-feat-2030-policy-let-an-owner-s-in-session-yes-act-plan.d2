@@ -1,0 +1,24 @@
+direction: down
+
+super: "super dispatcher\n(one crew, N repos)" {shape: person}
+store: "proposals/<id>.json\nper repo policy dir" {shape: cylinder}
+owner: "owner's terminal" {shape: person}
+
+accept: "accept.go batch accept\n--repo PATH... id..." {
+  class: good
+  direction: down
+  gate: "OwnerRefusal\n(before any read)"
+  resolve: "resolve --repo\nbus.Locate + RepoTag" {class: good}
+  bind: "bind ids in requested set\nall-or-nothing refusals" {class: good}
+  confirm: "show grouped verbatim\none yes + expiry recheck" {class: good}
+  write: "stamp all, then Write\nstop at first I/O error" {class: good}
+  gate -> resolve -> bind -> confirm -> write
+}
+
+record: "records in each repo\nchannel accept + proposal id" {shape: cylinder}
+
+super -> store: "crew policy propose\n(per repo)"
+super -> owner: "one batch command" {class: good}
+owner -> accept.gate: "crew policy accept\n--repo A --repo B a b" {class: good; style.animated: true}
+accept.bind -> store: "LoadProposal"
+accept.write -> record

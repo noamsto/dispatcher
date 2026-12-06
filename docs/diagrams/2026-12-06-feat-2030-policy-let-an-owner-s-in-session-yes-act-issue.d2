@@ -1,0 +1,17 @@
+direction: down
+
+super: "super dispatcher\n(one crew, N repos)" {shape: person}
+propose: "crew policy propose\n(per repo)"
+store: "proposals/<id>.json\nunder policy/<sha(repo)>" {shape: cylinder}
+owner: "owner's terminal" {shape: person}
+accept: "policy.go accept(id, common)\none id, cwd repo only" {class: warn}
+gate: "OwnerRefusal\nenv markers / tty / crew pane"
+record: "policy record\nchannel accept + proposal id" {shape: cylinder}
+
+super -> propose: "once per repo"
+propose -> store: "write pending (1h)"
+super -> owner: "N commands,\neach needs a cd" {class: warn}
+owner -> accept: "cd repo_k && accept id_k\n(N times)" {class: warn}
+accept -> gate
+gate -> store: "LoadProposal\n(cwd repo only)"
+accept -> record: "yes → Write"
