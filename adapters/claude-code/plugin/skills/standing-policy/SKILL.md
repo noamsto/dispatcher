@@ -5,7 +5,7 @@ description: Use when a standing policy is in force (crew policy list, or a hand
 
 # standing-policy
 
-A standing policy is the human's own per-repo instruction for unattended runs, written from their terminal with `crew policy set`, or accepted there with `crew policy accept <id>` from a proposal, and read with `crew policy show <name>` / `crew policy list`. Each record carries provenance (who, host, tty, when); the launcher puts it in the handoff prompt. It authorizes only what its own words name. A policy that `crew policy` refuses, or an absent one, authorizes nothing.
+A standing policy is the human's own per-repo instruction for unattended runs, written from their terminal with `crew policy set`, or accepted there with `crew policy accept <id>` from a proposal (several ids and `--repo <checkout>` paths take one confirmation), and read with `crew policy show <name>` / `crew policy list`. Each record carries provenance (who, host, tty, when); the launcher puts it in the handoff prompt. It authorizes only what its own words name. A policy that `crew policy` refuses, or an absent one, authorizes nothing.
 
 - **May authorize** (only what its words name):
   - `crew merge <N> --policy <name>`: merge refuses unless CI is green and the ledger validates, and `--policy` never combines with `--no-ledger`/`--allow-no-ci`. Never a bare `gh pr merge`.
