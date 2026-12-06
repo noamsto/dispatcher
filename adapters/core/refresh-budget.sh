@@ -69,17 +69,17 @@
 #     null (informational, never blocking).
 #
 #     engines.pi.workers maps a branch to {provider, model, pane_model,
-#     response_id, crew, at}: the upstream provider OpenRouter routed a live pi lead
-#     to. Leads are tmux panes whose @crew_role is empty or "lead", whose
+#     response_id, crew, at}: the upstream provider OpenRouter routed a live pi
+#     lead to. Leads are tmux panes whose @crew_role is empty or "lead", whose
 #     @crew_model starts openrouter/ and which still run an engine (at most 8
-#     branches); `crew roster --live` (this host only) gives the lead's engine_session, the newest
-#     responseId in its worker session file is looked up at GET
-#     /api/v1/generation (one request per new responseId; the key goes through
-#     -K - on stdin only, like the key probe). Session ids and response ids are
-#     shape-checked before reaching the URL; provider and model are stripped of
-#     control bytes and capped. A failed lookup keeps the branch's previous
-#     entry; the map keeps the 64 newest by at. A failed key probe makes
-#     engines.pi null or OpenRouter-less, and drops the map.
+#     branches); `crew roster --live` (this host only) gives the lead's
+#     engine_session, the newest responseId in its worker session file is
+#     looked up at GET /api/v1/generation (one request per new responseId;
+#     the key goes through -K - on stdin only, like the key probe). Session
+#     ids and response ids are shape-checked before reaching the URL; provider
+#     and model are stripped of control bytes and capped. A failed lookup keeps
+#     the branch's previous entry; the map keeps the 64 newest by at. A failed
+#     key probe makes engines.pi null or OpenRouter-less, and drops the map.
 #
 # anthropicCredits ({balance_usd, expires, as_of} in the settings) adds
 # engines.pi.anthropic = {balance_usd, spent_usd, spend_source, remaining_usd,

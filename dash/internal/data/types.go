@@ -66,8 +66,7 @@ type BudgetReport struct {
 	Engines         map[string]*EngineBudget `json:"engines"`
 	AnthropicCredit *AnthropicCredit         `json:"anthropic_credit,omitempty"`
 	GeminiBudget    *GeminiBudget            `json:"gemini_budget,omitempty"`
-	// PiPrices and PiWorkers are derived by EnrichPi and never marshaled, so
-	// the --json contract is unchanged.
+	// PiPrices and PiWorkers are derived by EnrichPi, not decoded or marshaled.
 	PiPrices  []PiPrice                     `json:"-"`
 	PiWorkers map[PiWorkerKey]PiWorkerSpend `json:"-"`
 }
@@ -233,7 +232,7 @@ type RetroRow struct {
 	Outcome string  `json:"outcome"`
 	T0      int64   `json:"t0"`
 	Notes   []Note  `json:"notes"`
-	// Pi is derived by EnrichPi; json:"-" keeps the --json contract.
+	// Pi is derived by EnrichPi, not decoded or marshaled.
 	Pi *PiWorkerSpend `json:"-"`
 }
 

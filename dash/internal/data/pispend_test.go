@@ -29,8 +29,6 @@ func copyFixture(t *testing.T, dir, name string) string {
 	return p
 }
 
-func f64(v float64) *float64 { return &v }
-
 func rawStr(s string) json.RawMessage { b, _ := json.Marshal(s); return b }
 
 func piRows() []SettingRow {
