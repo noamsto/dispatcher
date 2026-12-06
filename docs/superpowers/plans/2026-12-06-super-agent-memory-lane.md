@@ -5,8 +5,8 @@ decision numbers. hookyard paths are relative to hookyard's root at `de0f3fb`, a
 
 Each phase is one PR that merges and reverts on its own, and hookyard and dispatcher work never share a PR. Nothing is
 live until N1 turns the lane on. N1 waits for H1-H4 and D1, so the agent can never write without the revert path and
-the permission allow-list in place. N1 also waits for the Claude subagent gate (design open question 4) and turns
-native auto-memory off for `--super` launches (design V11).
+the permission allow-list in place. N1 also waits for the Claude subagent gate (design open question 4) and for D1's
+setting that turns native auto-memory off for `--super` launches (design V11).
 
 ## Order
 
@@ -52,15 +52,26 @@ Files:
   - init, mode 0700;
   - read from `HEAD`, batched through `git cat-file --batch`;
   - commit only the verb's own paths;
-  - registration markers in the sibling dir `<path>.state/sessions/`, never inside the git work tree, and committing
-    pending registrations into the repo as `lane: register <sha8>`;
-  - attestation markers (write, consume, and drop `S`'s unconsumed markers on `S`'s next tool event) in
-    `<path>.state/attest/`, and the canonical argv hash;
+  - registration markers in the sibling dir `<path>.state/sessions/`, never inside the git work tree, the registered
+    pane id, and recording each new registration as an empty commit
+    (`git commit --allow-empty -m "lane: register <sha8>"`, once per `sha8`, checked in `git log`), which writes
+    nothing into the work tree;
+  - attestation markers keyed by the envelope's `tool_use_id` (write, consume, and drop on that call's `post_tool` or
+    on expiry, never on another tool event of `S`) in `<path>.state/attest/`, and the canonical argv hash. If step 1
+    finds no `tool_use_id`, the marker is dropped on `S`'s next `pre_tool` instead;
   - the `seeded` marker at `<path>.state/seeded`: the repo, the markers dir and the `seeded` marker all derive from
     `path` only;
-  - the caller check and the verb-by-caller table, and the claude-code CLI env check (`CLAUDECODE=1`,
+  - the caller check and the verb-by-caller table, whose plain-terminal tier also requires that no claude or pi
+    process is among the CLI's ancestors (the anchor's walk), and the claude-code CLI env check (`CLAUDECODE=1`,
     `CLAUDE_CODE_SESSION_ID` equal to the marker's `S`, `CREW_SUPER` set);
-  - the pane anchor for registration, mirroring the dispatcher's super sender rule (`crew/internal/sender/super.go:15-30`);
+  - the pane anchor for registration, failing closed: the ancestry walk from the engine must positively reach the pane
+    process of a tmux pane stamped `@crew_role super`, with no other claude or pi process between them, and a walk
+    that ends at pid 1, a failed tmux read and a failed `ps` read all refuse. `crew`'s `Super` rule is a contrast, not
+    a model: it passes a walk that ends at pid 1 with no pane (`crew/internal/sender/super.go:12-14`);
+  - the single-pane rule: registration refuses unless exactly one pane on the tmux server carries `@crew_role super`,
+    records the pane id, and a session from a different pane refuses while the recorded pane is alive (a `--fresh`
+    relaunch reuses the pane, so it re-registers);
+  - attestation refuses a call with any `VAR=value` prefix assignment;
   - caps: 10 plain adds and one shared 20-mutation cap (`archive`, standalone `supersede`, `add --supersedes`);
   - evidence parsing: closed kinds, a format check per kind, `seed` refused outside the seed, and an `owner` ref
     refused unless its session equals the attested `S` and its timestamp falls between `S`'s registration and now;
@@ -80,7 +91,8 @@ Files:
   - `assembleIndex` receives no session id today (`hk:cmd_index.go:109`). Pass `input.SessionID` through on the hook
     path (`cmdBare`) only, for registration here and for injection in H2. `cmdIndex` keeps passing an empty session id
     (it reads a piped envelope, `hk:cmd_index.go:76-85`), so `priors index` never registers and never injects;
-  - `envelope` gains the subagent marker, if step 1 finds one;
+  - `envelope` gains the subagent marker and `tool_use_id`, if step 1 finds them (`hk:cmd_index.go:38-45` has neither
+    today);
   - `session_start` writes the registration marker under the design's Decision 2 conditions.
 - `hk:internal/guard/guard.go`: today's `pre_tool` refusals run through `cmdBare` → `guardCall` → `checkWrite` →
   `guard.Check` (`hk:cmd_index.go:111-176`), so the lane rules live in `internal/guard`, and `guard.Check` (through
@@ -102,31 +114,38 @@ Files:
 Steps:
 
 - [ ] **Step 1: settle three facts and write the answers into the PR description.**
-  - Does Claude Code's `PreToolUse` hook input carry an agent or subagent id? If not, the PR says the protocol rule is
-    the only control on Claude subagents (design Decision 2).
+  - Does Claude Code's `PreToolUse` hook input carry an agent or subagent id, and a `tool_use_id`? If there is no
+    subagent id, the PR says the protocol rule is the only control on Claude subagents (design Decision 2). If there is
+    a `tool_use_id`, add it to `envelope`. If not, the protocol tells the agent to run each `priors lane` call alone
+    and the marker is dropped on `S`'s next `pre_tool`.
   - Does hookyard's event record keep the session's user-prompt events? hookyard maps `UserPromptSubmit` in
     `internal/vocab/inbound.go:133`; check whether priors' record stream stores them. If it does, step 5 adds the
     `owner` timestamp-match test and `Stale` moves owner-verified facts to the 180-day clock. If not, every fact stays
     on the 30-day clock and the PR records the deferral to design V9.
-  - How does priors implement the pane anchor for registration? Mirror the dispatcher's super sender rule
-    (`crew/internal/sender/super.go:15-30`: the env check, then the pane anchor walked through process ancestry) in
-    priors, or call `crew` if hookyard may depend on it.
+  - How does priors implement the fail-closed pane anchor for registration? It walks process ancestry in priors itself
+    and refuses on a walk that ends at pid 1, a failed tmux read or a failed `ps` read (design Decision 2).
 - [ ] **Step 2: failing tests for the lane path, the caller check and registration** (`hk:internal/lane/caller_test.go`):
   - changing `state_dir`, `XDG_STATE_HOME` or `PRIORS_CONFIG` does not move the lane, its markers dir or its `seeded`
     marker; only the trust file's `path` does;
   - a plain terminal may run only `list|show|log|diff|revert|promote`, and each of `CLAUDECODE`, `CREW_WORKER_ID`,
     `CREW_ROLE_ID`, `CREW_SUBAGENT`, `CREW_SUPER` and `CREW_OVERSEER` refuses there;
+  - `env -u …` from a process with a claude ancestor is not a plain terminal;
   - registration happens only when `CREW_SUPER` equals this host's name, `CREW_OVERSEER` and the three worker markers
-    are unset, the engine is `claude-code`, the lane is enabled, and the engine process is the top-level engine of the
-    tmux pane stamped `@crew_role super` with no other engine process (claude or pi) in its ancestry between it and
-    the pane;
+    are unset, the engine is `claude-code`, the lane is enabled, exactly one pane carries `@crew_role super`, and the
+    ancestry walk from the engine positively reaches the pane process of that stamped pane with no other engine
+    process (claude or pi) between them;
+  - a walk that ends at pid 1, a failed tmux read and a failed `ps` read each refuse registration;
   - a nested engine (`env -u CREW_WORKER_ID CREW_SUPER=h claude -p …`) and a `claude -p` started from the super agent's
     own Bash do not register;
+  - a reparented engine (`setsid` or a double fork, so the walk ends at pid 1) does not register;
+  - two panes stamped `@crew_role super` refuse registration;
+  - a session from a second pane refuses while the first registered pane is alive, and a `--fresh` relaunch in the
+    first pane re-registers;
   - registration and attestation markers live under `<path>.state/`, and a marker never makes the lane repo's tree
     dirty;
   - a lane verb from an unregistered session refuses with "session not registered";
-  - the first lane verb after a registration makes two commits: `lane: register <sha8>`, staging only that path,
-    then the verb's own commit.
+  - the first lane verb after a registration makes two commits: an empty `lane: register <sha8>` commit that writes
+    nothing into the work tree, then the verb's own commit, and a later verb does not commit that registration again.
 
   Expected: `go test ./cmd/priors/internal/lane/` fails.
 
@@ -135,9 +154,13 @@ Steps:
     and excluding argv[0];
   - a marker is single-use;
   - after 10 seconds the call refuses with "attestation expired: re-run the command";
-  - `S`'s unconsumed markers are dropped on `S`'s next `pre_tool` or `post_tool` event;
-  - a denied call followed by a same-argv replay gets no live marker;
+  - a marker is keyed by `tool_use_id` and dropped on its own call's `post_tool` or on expiry, never on another tool
+    event of `S`;
+  - two parallel lane calls in one turn both succeed;
+  - a denied call's marker cannot be replayed after its `post_tool` or its expiry;
+  - if step 1 found no `tool_use_id`, the marker is dropped on `S`'s next `pre_tool`;
   - non-literal words get no marker;
+  - a call with any `VAR=value` prefix assignment gets no marker, including `HOME=/tmp/x priors lane seed`;
   - a marker for `W` never satisfies `S`;
   - a guard whose own environment has a worker marker never attests;
   - a lane write verb in the claude-code phase refuses unless `CLAUDECODE=1`, `CLAUDE_CODE_SESSION_ID` equals the
@@ -169,12 +192,12 @@ Steps:
   - `priors index` with a piped forged `session_start` envelope never registers a session.
 - [ ] **Step 6: failing tests for caps, commits and staleness:**
   - a publish is one commit with the message `lane: add <name>`, and the fact carries `metadata.lane: super` and
-    `confidence: agent`; the first publish after a registration is two commits, the registration commit first;
+    `confidence: agent`; the first publish after a registration is two commits, the empty registration commit first;
   - the 121st live fact refuses;
   - `--supersedes` at the cap succeeds, with one commit and the live count unchanged;
   - the 11th plain add in a session refuses; `archive`, standalone `supersede` and `add --supersedes` share one cap,
     so the 21st of them refuses, and plain adds do not count against it;
-  - each commit stages only its own paths, and a stray file stays untracked;
+  - each verb commit stages only its own paths, and a stray file stays untracked;
   - `Stale` is true for null and for 31 days on the 30-day clock, which also holds for `owner`-verified facts (a fact
     verified with `owner` evidence is stale at 31 days). If step 1 finds the event-record match, a matched owner
     fact is stale at 181 days and not stale at 179 days on the 180-day clock.
@@ -269,7 +292,9 @@ Files:
 
 - `hk:cmd_lane.go`.
 - `hk:internal/lane/seed.go`:
-  - the source is the trust file's `seed_repo`, resolved through `nativeMemDir`;
+  - the source is the trust file's `seed_repo`, resolved through `nativeMemDir`, with the home dir taken from the
+    passwd entry (`user.Current()`), never `$HOME` (`os.UserHomeDir()` reads `$HOME` today, `hk:cmd_import.go:42`,
+    `hk:cmd_index.go:170`);
   - the importer's Claude conversion;
   - `seed:` evidence and `verified: null`;
   - a once-only marker at `<path>.state/seeded`.
@@ -286,6 +311,7 @@ Steps:
 
 - [ ] **Step 1: failing tests:**
   - `seed` takes no path argument and reads only the `seed_repo` native memory dir;
+  - `seed` ignores `$HOME`: with `HOME` set to another dir it still reads the passwd home's native memory dir;
   - it skips `MEMORY.md`, and skips and reports a refused file;
   - it respects the live cap;
   - it writes one `lane: seed` commit and the marker, and refuses a second run or a non-empty lane;
@@ -322,7 +348,7 @@ Do this after H1-H4 are merged and released, and after D1 is merged. Preconditio
 - the Claude subagent gate: either H1 has landed the subagent envelope field, or the owner has accepted D1 adding
   `Agent` to the `--super` `--disallowedTools` list (`adapters/core/dispatcher.sh:1736-1737`) (design open question
   4);
-- native auto-memory is turned off for `--super` launches (design V11 and open question 1).
+- D1's setting that turns native auto-memory off for `--super` launches is merged (design V11 and open question 1).
 
 In one change:
 
@@ -354,6 +380,9 @@ Files:
   settings layer fits the launch better. Either way, the PR names the form it picked.
 - `tests/dispatcher.bats`: the flag is present for a `--super` launch and absent otherwise. Whether the rule matches a
   multi-line quoted `--body` without a prompt is checked in N1's verify list, not here.
+- The same launch turns off Claude Code's auto-memory for the claude `--super` launch, gated on the owner's answer to
+  design open question 1 (design V11). **Inference:** the setting's exact name is found in Claude Code's settings docs
+  at D1 time. `tests/dispatcher.bats` checks that it is present only for `--super`.
 - If the owner picks the subagent option in design open question 4, the same launch adds `Agent` to the `--super`
   `--disallowedTools` list, with a bats check that it is present only for `--super`.
 
@@ -380,7 +409,8 @@ Files:
     sessions can write; origin unknown", never "you decided";
   - how to handle "session not registered";
   - run every `priors lane …` call as one simple command with only literal words: no `cd … &&`, no `$(…)`, no
-    variables. Anything else gets no attestation, so the call refuses.
+    variables, no `VAR=value` prefix. Anything else gets no attestation, so the call refuses;
+  - if H1 step 1 found no `tool_use_id`: run each `priors lane` call alone, never in parallel with another tool call.
 - `adapters/core/protocols/SUPER_AGENT.claude.md` and `SUPER_AGENT.pi.md`, regenerated by `scripts/gen-adapters.sh`
   (lines 76-81, through `scripts/render-engine.sh`).
 - `docs/super-agent-design.md`: decision 6 and section 5.3 point at the lane design.
