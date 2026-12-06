@@ -51,18 +51,24 @@ type Request struct {
 	Ignore            []string // check names skipped in classification
 }
 
+// Check is one statusCheckRollup entry: a CheckRun or a StatusContext.
+type Check struct {
+	Typename   string `json:"__typename"`
+	Name       string `json:"name"`
+	Context    string `json:"context"`
+	Status     string `json:"status"`
+	Conclusion string `json:"conclusion"`
+	State      string `json:"state"`
+}
+
+// Rollup is a PR's statusCheckRollup.
+type Rollup = []Check
+
 type rollup struct {
 	State             string `json:"state"`
 	Mergeable         string `json:"mergeable"`
 	HeadRefOid        string `json:"headRefOid"`
-	StatusCheckRollup []struct {
-		Typename   string `json:"__typename"`
-		Name       string `json:"name"`
-		Context    string `json:"context"`
-		Status     string `json:"status"`
-		Conclusion string `json:"conclusion"`
-		State      string `json:"state"`
-	} `json:"statusCheckRollup"`
+	StatusCheckRollup Rollup `json:"statusCheckRollup"`
 }
 
 type verdict int
@@ -183,28 +189,22 @@ func judge(out, want string, ignore []string) (verdict, string, error) {
 	if want != "" && r.HeadRefOid != want {
 		return waiting, "", nil
 	}
-	if r.Mergeable == "CONFLICTING" {
+	if Conflicting(r.Mergeable) {
 		return conflicting, "conflicts with its base", nil
+	}
+	if detail, ok := FailedCheck(r.StatusCheckRollup, ignore); ok {
+		return failed, detail, nil
 	}
 	v := passed
 	considered := 0
 	for _, c := range r.StatusCheckRollup {
-		name, result, done := c.Name, c.Conclusion, c.Status == "COMPLETED"
-		if c.Typename == "StatusContext" {
-			name, result = c.Context, c.State
-			done = result != "PENDING" && result != "EXPECTED"
-		}
+		name, result, done := c.outcome()
 		if slices.Contains(ignore, name) {
 			continue
 		}
 		considered++
-		switch result {
-		case "FAILURE", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED", "STARTUP_FAILURE", "STALE", "ERROR":
-			return failed, fmt.Sprintf("check %s: %s", name, strings.ToLower(result)), nil
-		case "SUCCESS", "NEUTRAL", "SKIPPED":
-			if done {
-				continue
-			}
+		if (result == "SUCCESS" || result == "NEUTRAL" || result == "SKIPPED") && done {
+			continue
 		}
 		v = waiting
 	}
@@ -212,6 +212,35 @@ func judge(out, want string, ignore []string) (verdict, string, error) {
 		v = waiting
 	}
 	return v, "", nil
+}
+
+// Conflicting reports whether a PR's mergeable field says it conflicts with
+// its base.
+func Conflicting(mergeable string) bool { return mergeable == "CONFLICTING" }
+
+// FailedCheck returns the first non-ignored check that ended in a failing
+// result, as "check <name>: <result>".
+func FailedCheck(r Rollup, ignore []string) (detail string, failed bool) {
+	for _, c := range r {
+		name, result, _ := c.outcome()
+		if slices.Contains(ignore, name) {
+			continue
+		}
+		switch result {
+		case "FAILURE", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED", "STARTUP_FAILURE", "STALE", "ERROR":
+			return fmt.Sprintf("check %s: %s", name, strings.ToLower(result)), true
+		}
+	}
+	return "", false
+}
+
+// outcome normalises a CheckRun and a StatusContext to name, result and
+// whether the result is final.
+func (c Check) outcome() (name, result string, done bool) {
+	if c.Typename == "StatusContext" {
+		return c.Context, c.State, c.State != "PENDING" && c.State != "EXPECTED"
+	}
+	return c.Name, c.Conclusion, c.Status == "COMPLETED"
 }
 
 // originRepo is owner/name from the origin remote, as pr-watch derives it.

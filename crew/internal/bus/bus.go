@@ -88,6 +88,7 @@ const (
 	KindRelease   Kind = "release"
 	KindClaim     Kind = "claim"
 	KindReclaim   Kind = "reclaim"
+	KindPREvent   Kind = "pr_event"
 )
 
 // State is a status event's `body.state`.

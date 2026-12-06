@@ -23,6 +23,7 @@ import (
 	"github.com/noamsto/dispatcher/crew/internal/marks"
 	"github.com/noamsto/dispatcher/crew/internal/merge"
 	"github.com/noamsto/dispatcher/crew/internal/policy"
+	"github.com/noamsto/dispatcher/crew/internal/prmon"
 	"github.com/noamsto/dispatcher/crew/internal/reply"
 	"github.com/noamsto/dispatcher/crew/internal/rereview"
 	"github.com/noamsto/dispatcher/crew/internal/sender"
@@ -751,6 +752,53 @@ func TestRateLimitRefusal(t *testing.T) {
 			}
 			if slices.Contains(g.Calls(), mergeG) {
 				t.Error("merged despite the refusal")
+			}
+		})
+	}
+}
+
+func TestCrewMergeMarker(t *testing.T) {
+	tests := []struct {
+		name      string
+		req       merge.Request
+		noState   bool
+		mergeFail bool
+		marker    bool
+		code      int
+	}{
+		{name: "merged", marker: true},
+		{name: "merged with --no-ledger", req: merge.Request{NoLedger: true}, marker: true},
+		{name: "failing merge leaves no marker", mergeFail: true, code: 1},
+		{name: "no state root", noState: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			state := t.TempDir()
+			paths := bus.Paths{Common: dir, Dir: dir, Log: filepath.Join(dir, "events.jsonl"), State: state}
+			if tt.noState {
+				paths.State = ""
+			}
+			if err := os.WriteFile(paths.Log, []byte(okRow+"\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			g := &ghtest.Fake{Out: map[string]string{viewIn: view("OPEN", "false", "MERGEABLE", okRoll), runsIn: okRuns, mergeG: "merged"}}
+			if tt.mergeFail {
+				delete(g.Out, mergeG)
+			}
+			gt := &gittest.Fake{Func: func(string, []string) (string, error) { return "", nil }}
+			req := tt.req
+			req.PR = "7"
+			var stdout, stderr bytes.Buffer
+			code := merge.Run(context.Background(), req, paths, &stdout, &stderr, merge.Options{GH: g, Git: gt, Dir: dir, Reply: reply.Options{Clock: clock.FromEnv()}})
+			if code != tt.code {
+				t.Errorf("code = %d, want %d (stderr %q)", code, tt.code, stderr.String())
+			}
+			if got := prmon.CrewMerged(state, "o/r", 7); got != tt.marker {
+				t.Errorf("marker = %v, want %v", got, tt.marker)
+			}
+			if _, err := os.Stat(filepath.Join(state, "prmon")); tt.noState && err == nil {
+				t.Error("wrote under the state root without paths.State")
 			}
 		})
 	}

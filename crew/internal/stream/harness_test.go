@@ -408,6 +408,7 @@ type laneOpts struct {
 	Proc   proc.Table
 	CrewID func() string
 	peer   peerHooks
+	prmon  prmonHooks
 }
 
 // startLane runs one stream with the defaults every case inherits: --park,
@@ -443,7 +444,7 @@ func startLane(t *testing.T, p bus.Paths, s *stub, r Request, o laneOpts) *lane 
 	before := tickTS(p)
 	go func() {
 		l.done <- Run(r, p, l.out, l.errb, Options{
-			Self: s.Script, Timer: timer, Clock: o.Clock, Proc: o.Proc, CrewID: o.CrewID, peer: o.peer,
+			Self: s.Script, Timer: timer, Clock: o.Clock, Proc: o.Proc, CrewID: o.CrewID, peer: o.peer, prmon: o.prmon,
 		})
 	}()
 	t.Cleanup(l.stop)

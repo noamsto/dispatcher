@@ -196,6 +196,45 @@ func TestMsgToDispatcherAndStarWake(t *testing.T) {
 	}
 }
 
+func prEvent(ts int64, crew, to string) string {
+	return `{"ts":` + itoa(ts) + `,"crew_id":"` + crew + `","from":"pr-monitor:feat/x#1","to":"` + to +
+		`","kind":"pr_event","body":{"event":"merged","pr":1}}`
+}
+
+func TestPREventToDispatcherWakes(t *testing.T) {
+	const ts = 1785951264000
+	p := fixture(t)
+	row := prEvent(ts, "c1", "dispatcher:c1")
+	writeLog(t, p, row)
+	stdout, stderr, code, _ := run(t, p, Request{Since: since("0"), Timeout: "1", Interval: "1"})
+	if code != 0 || stderr != "" {
+		t.Fatalf("code %d stderr %q", code, stderr)
+	}
+	if stdout != want(t, ts, row) {
+		t.Errorf("stdout = %s, want %s", stdout, want(t, ts, row))
+	}
+
+	for _, tc := range []struct {
+		name  string
+		row   string
+		since string
+	}{
+		{"to star", prEvent(ts, "c1", "*"), "0"},
+		{"other crew", prEvent(ts, "c2", "dispatcher:c1"), "0"},
+		{"to worker", prEvent(ts, "c1", "worker:x"), "0"},
+		{"not after since", prEvent(ts, "c1", "dispatcher:c1"), itoa(ts)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := fixture(t)
+			writeLog(t, p, tc.row)
+			stdout, _, code, _ := run(t, p, Request{Since: since(tc.since), Timeout: "1", Interval: "1"})
+			if code != 0 || stdout != "" {
+				t.Errorf("code %d stdout %q, want a quiet park", code, stdout)
+			}
+		})
+	}
+}
+
 // `subagent:` is a synthetic sink: a msg addressed to it wakes no park.
 func TestSubagentSinkMsgDoesNotWake(t *testing.T) {
 	p := fixture(t)

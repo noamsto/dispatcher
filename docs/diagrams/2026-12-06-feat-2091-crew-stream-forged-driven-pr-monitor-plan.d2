@@ -1,0 +1,29 @@
+direction: down
+
+worker: "worker\ncrew status pr_open <url>"
+bus: "crew bus log\n(per-crew events.jsonl)" {shape: cylinder}
+
+stream: "crew stream" {
+  direction: down
+  monitor: "prmon.Run (new)\nscan / poll / hints" {class: good}
+  decide: "prmon.Decide (new)\nper-head dedupe" {class: good}
+  watch: "inner crew watch\n(watch.jq: wakes on pr_event)" {class: accent}
+  monitor -> decide: PR read
+}
+
+forged: "forged watch --pr N\n(one child per open PR)" {class: good}
+github: "GitHub PR\n(read via forged / gh)"
+merge: "crew merge\n(writes merged marker)" {class: accent}
+ciwait: "ciwait.Rollup / FailedCheck\n(shared classifier)" {class: accent}
+dispatcher: "dispatcher lane"
+
+worker -> bus: pr_open row
+bus -> stream.monitor: targets (repo per dispatch row)
+forged -> stream.monitor: hint {style.animated: true}
+github -> forged
+stream.monitor -> github: pr view
+ciwait -> stream.decide
+merge -> stream.decide: marker: not an event
+stream.decide -> bus: pr_event row {style.animated: true}
+bus -> stream.watch
+stream.watch -> dispatcher: batch {style.animated: true}

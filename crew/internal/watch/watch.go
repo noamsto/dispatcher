@@ -1,8 +1,9 @@
 // Package watch is `crew watch`: the dispatcher's park. Block until a worker
-// event qualifies — a status in --states, or a msg to the dispatcher — print
-// {"cursor":…,"events":[…]} on one line, advance the crew's cursor file and
-// exit 0. An expired park prints nothing on stdout (that is the marker, so a
-// backgrounded park is not a failed command) and one line on stderr.
+// event qualifies — a status in --states, or a msg or pr_event to the
+// dispatcher — print {"cursor":…,"events":[…]} on one line, advance the
+// crew's cursor file and exit 0. An expired park prints nothing on stdout
+// (that is the marker, so a backgrounded park is not a failed command) and
+// one line on stderr.
 //
 // The fold is the arm's jq — same decisions, one pass since #910 — embedded
 // and handed to jqrun (see watch.jq).

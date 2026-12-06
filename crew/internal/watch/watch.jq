@@ -1,7 +1,9 @@
 # `crew watch`'s wake fold, ported from the arm's `jq -c -s` in
 # adapters/core/crew.sh (before the #901 Go port), run through gojq by
-# internal/jqrun. Two patches, and nothing else:
+# internal/jqrun. Two patches and one addition, and nothing else:
 #
+#   pr_event clause    →  added, not in the arm: a pr_event wakes its
+#     addressee like a msg, so the dispatcher hears a PR's event at once.
 #   test(" cleared$")  →  test(" cleared\\n?\\z")
 #     Go regexp's `$` is end-of-text; Oniguruma's also matches before a single
 #     trailing newline, so the embedded copy spells the position out (the
@@ -85,6 +87,7 @@ to_entries
                              and $e.body.state == "working"
                              and (($e.body.detail | detail_text) | test(" cleared\\n?\\z")) ) )
                   | not ) )
+          elif $e.kind == "pr_event" and $e.crew_id == $crew and $e.ts > $since and $e.to == $me then .wake = true
           else .wake = false end
         | if $e.kind == "status" and $e.crew_id == $crew and ($e.from | type) == "string" then
             .all = bump(.all; $e.crew_id; $e.from; $e)

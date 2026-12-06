@@ -1,0 +1,21 @@
+direction: down
+
+worker: "worker\ncrew status pr_open <url>"
+bus: "crew bus log\n(per-crew events.jsonl)" {shape: cylinder}
+stream: "crew stream\n(inner crew watch)"
+dispatcher: "dispatcher lane"
+
+waiters: "who watches the PR today" {
+  direction: down
+  ciwait: "crew ci wait N\n(one waiter, one PR)"
+  prwatch: "crew pr-watch N\n(one-shot park, armed by hand)"
+}
+
+github: "GitHub PR\nconflict / failed check /\nchanges requested / hand merge" {class: warn}
+gap: "nobody subscribed\nbetween pr_open and merge" {class: warn}
+
+worker -> bus: pr_open row
+bus -> stream: wakes on msg / status
+stream -> dispatcher: batch
+github -> waiters: only if someone waits
+github -> gap: otherwise unnoticed

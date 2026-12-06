@@ -302,6 +302,10 @@ func TestWantsReap(t *testing.T) {
 		{"pr merged", `{"cursor":1,"events":[{"kind":"msg","from":"pr-watch:1","body":"{\"changed\":[\"state\"],\"state\":{\"state\":\"MERGED\"}}"}]}`, true},
 		{"pr open", `{"cursor":1,"events":[{"kind":"msg","from":"pr-watch:1","body":"{\"changed\":[\"state\"],\"state\":{\"state\":\"OPEN\"}}"}]}`, false},
 		{"pr other change", `{"cursor":1,"events":[{"kind":"msg","from":"pr-watch:1","body":"{\"changed\":[\"head\"],\"state\":{\"state\":\"MERGED\"}}"}]}`, false},
+		{"pr_event merged", `{"cursor":1,"events":[{"kind":"pr_event","body":{"event":"merged"}}]}`, true},
+		{"pr_event closed", `{"cursor":1,"events":[{"kind":"pr_event","body":{"event":"closed"}}]}`, true},
+		{"pr_event conflict", `{"cursor":1,"events":[{"kind":"pr_event","body":{"event":"conflict"}}]}`, false},
+		{"pr_event string body", `{"cursor":1,"events":[{"kind":"pr_event","body":"merged"}]}`, false},
 		{"empty", `{"cursor":1,"events":[]}`, false},
 		{"two lines, one terminal", "{\"cursor\":1,\"events\":[]}\n{\"cursor\":2,\"events\":[{\"kind\":\"status\",\"body\":{\"state\":\"done\"}}]}", true},
 		// A row whose numbers are big literals: decoded with UseNumber they are
