@@ -781,12 +781,16 @@ _ext_servers() { sed -n 's/^const servers = \(.*\);$/\1/p' "$1"; }
 }
 
 @test "side dash: launch opens it beside the pane and renders the roster without opening it" {
+  mkdir -p "$XDG_CONFIG_HOME/dispatcher"
+  printf '{"dashAutoOpen":true}\n' >"$XDG_CONFIG_HOME/dispatcher/settings.json"
   TMUX=/tmp/fake,1,0 TMUX_PANE=%1 CREW_ID=c1 run_launcher
   grep -qx -e '--side --detached %1' "$STUB_LOG"
   grep -qx 'roster-render --crew c1 --pane %1 --no-open --detach' "$STUB_LOG"
 }
 
 @test "side dash: dashPlacement float keeps today's launch, neither dash nor roster render" {
+  mkdir -p "$XDG_CONFIG_HOME/dispatcher"
+  printf '{"dashAutoOpen":true}\n' >"$XDG_CONFIG_HOME/dispatcher/settings.json"
   TMUX=/tmp/fake,1,0 TMUX_PANE=%1 CREW_ID=c1 DISPATCH_DASH_PLACEMENT=float run_launcher
   run ! grep -q -e '--detached' "$STUB_LOG"
   run ! grep -q '^roster-render ' "$STUB_LOG"
@@ -802,13 +806,15 @@ _ext_servers() { sed -n 's/^const servers = \(.*\);$/\1/p' "$1"; }
 
 @test "side dash: an explicit rosterDiagram.autoOpen true still opens the roster" {
   mkdir -p "$XDG_CONFIG_HOME/dispatcher"
-  printf '{"rosterDiagram":{"autoOpen":true}}\n' >"$XDG_CONFIG_HOME/dispatcher/settings.json"
+  printf '{"dashAutoOpen":true,"rosterDiagram":{"autoOpen":true}}\n' >"$XDG_CONFIG_HOME/dispatcher/settings.json"
   TMUX=/tmp/fake,1,0 TMUX_PANE=%1 CREW_ID=c1 run_launcher
   grep -qx -e '--side --detached %1' "$STUB_LOG"
   grep -qx 'roster-render --crew c1 --pane %1 --detach' "$STUB_LOG"
 }
 
 @test "roster-render: a failing detach warns on stderr and the launch continues" {
+  mkdir -p "$XDG_CONFIG_HOME/dispatcher"
+  printf '{"dashAutoOpen":true}\n' >"$XDG_CONFIG_HOME/dispatcher/settings.json"
   cat >"$STUB_DIR/crew" <<'EOF'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >>"$STUB_LOG"
@@ -827,6 +833,8 @@ EOF
 }
 
 @test "roster-render: a failing detach with no stderr reports its exit code" {
+  mkdir -p "$XDG_CONFIG_HOME/dispatcher"
+  printf '{"dashAutoOpen":true}\n' >"$XDG_CONFIG_HOME/dispatcher/settings.json"
   cat >"$STUB_DIR/crew" <<'EOF'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >>"$STUB_LOG"
@@ -843,6 +851,8 @@ EOF
 }
 
 @test "roster-render: a successful detach prints nothing, even with a non-fatal stderr warning" {
+  mkdir -p "$XDG_CONFIG_HOME/dispatcher"
+  printf '{"dashAutoOpen":true}\n' >"$XDG_CONFIG_HOME/dispatcher/settings.json"
   cat >"$STUB_DIR/crew" <<'EOF'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >>"$STUB_LOG"

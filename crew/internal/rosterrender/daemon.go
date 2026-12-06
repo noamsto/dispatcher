@@ -14,6 +14,7 @@ import (
 	"github.com/noamsto/dispatcher/buswatch"
 	"github.com/noamsto/dispatcher/crew/internal/bus"
 	"github.com/noamsto/dispatcher/crew/internal/lock"
+	"github.com/noamsto/dispatcher/crew/internal/tmuxcards"
 	"github.com/noamsto/dispatcher/crew/internal/wake"
 )
 
@@ -75,6 +76,8 @@ func (o Options) daemon(ctx context.Context, paths bus.Paths, cdir string, c cal
 		idleSet   = false
 	)
 
+	cards := tmuxcards.NewWriter()
+
 	// A bus append ends the poll sleep early; a crew the bus cannot resolve
 	// keeps the plain interval.
 	var w *buswatch.Waker
@@ -101,6 +104,9 @@ func (o Options) daemon(ctx context.Context, paths bus.Paths, cdir string, c cal
 			got, err := passOrient(ctx, o, paths, cdir, c.crew, c.noOpen, roles, orient)
 			if err == nil {
 				live = got
+				if err := o.stampCards(ctx, paths, cdir, c.crew, float64(o.wallSec()), cards); err != nil {
+					say(o.Stderr, "crew: roster-render: window cards: %v\n", err)
+				}
 			} else {
 				say(o.Stderr, "crew: roster-render: %v\n", err)
 			}

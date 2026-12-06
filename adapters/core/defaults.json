@@ -560,7 +560,7 @@
   "handoffWarnTokens": 350000,
   "crewLayout": 2,
   "dashTailscale": false,
-  "dashAutoOpen": true,
+  "dashAutoOpen": false,
   "dashPlacement": "side",
   "dispatcherMcp": {},
   "mcpServers": {

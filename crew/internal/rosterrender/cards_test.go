@@ -1,0 +1,237 @@
+package rosterrender
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/noamsto/dispatcher/crew/internal/bus"
+	"github.com/noamsto/dispatcher/crew/internal/tmux/tmuxtest"
+	"github.com/noamsto/dispatcher/crew/internal/tmuxcards"
+)
+
+// cardTmux answers the tmux reads a card pass makes: one lead window for feat/a
+// and the dispatcher pane in a second window, with every other read empty.
+func cardTmux(args []string) (string, error) {
+	if args[0] == "set-option" {
+		return "", nil
+	}
+	switch strings.Join(args, " ") {
+	case "list-windows -a -F #{window_id}\t#{window_index}\t#{session_id}":
+		return "@5\t1\t$1\n@6\t2\t$1", nil
+	case "list-windows -a -F #{@crew_branch}":
+		return "feat/a", nil
+	case "show-options -wqv -t @5 @crew_branch":
+		return "feat/a", nil
+	case "show-options -wqv -t @5 @crew_id":
+		return "c1", nil
+	case "show-options -wqv -t @6 @crew_branch", "show-options -wqv -t @6 @crew_id":
+		return "", nil
+	case "list-panes -a -F #{window_id}\t#{pane_id}\t#{pane_index}":
+		return "@6\t%7\t0\n@5\t%8\t0", nil
+	}
+	return "", tmuxtest.ErrNoServer
+}
+
+func TestStampCardsWritesLeadWindowAndDispatcherSummary(t *testing.T) {
+	dir := t.TempDir()
+	crewDir := filepath.Join(dir, "crew")
+	if err := os.MkdirAll(crewDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	const crew = "c1"
+	events := []map[string]any{
+		{"ts": 1791359999000, "crew_id": crew, "from": "worker:feat/a#s1", "kind": "status",
+			"body": map[string]any{"state": "working", "detail": "execute"}},
+	}
+	var raw strings.Builder
+	for _, ev := range events {
+		b, err := json.Marshal(ev)
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw.Write(b)
+		raw.WriteByte('\n')
+	}
+	logPath := filepath.Join(crewDir, "events.jsonl")
+	if err := os.WriteFile(logPath, []byte(raw.String()), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(crewDir, "pane"), []byte("%7\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	paths := bus.Paths{Common: dir, Dir: crewDir, Log: logPath}
+
+	tm := &tmuxtest.Fake{Func: cardTmux}
+	o := Options{Stderr: io.Discard, Probes: Probes{Tmux: tm}}
+	w := tmuxcards.NewWriter()
+	const now = 1791360000.0
+
+	if err := o.stampCards(context.Background(), paths, crewDir, crew, now, w); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{
+		"set-option -wu -t @5 @crew_ac",
+		"set-option -wu -t @5 @crew_alert",
+		"set-option -wu -t @5 @crew_model_short",
+		"set-option -w -t @5 @crew_phase execute",
+		"set-option -w -t @5 @crew_phase_step 3/6",
+		"set-option -wu -t @5 @crew_tier",
+		"set-option -w -t @6 @crew_summary 1 agents",
+	}
+	if got := setOptionCalls(tm.Calls()); !slices.Equal(got, want) {
+		t.Fatalf("first pass:\n got %q\nwant %q", got, want)
+	}
+
+	before := len(tm.Calls())
+	if err := o.stampCards(context.Background(), paths, crewDir, crew, now, w); err != nil {
+		t.Fatal(err)
+	}
+	if got := setOptionCalls(tm.Calls()[before:]); len(got) != 0 {
+		t.Fatalf("an unchanged bus wrote %q", got)
+	}
+}
+
+func setOptionCalls(calls []string) []string {
+	var out []string
+	for _, c := range calls {
+		if strings.HasPrefix(c, "set-option ") {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+// fiveWorkerTmux answers the tmux reads for the five-worker fixture: one lead
+// window per branch and the dispatcher pane in its own window.
+func fiveWorkerTmux(args []string) (string, error) {
+	if args[0] == "set-option" {
+		return "", nil
+	}
+	leads := map[string]string{"feat/execute": "@1", "feat/review": "@2", "feat/prdone": "@3", "feat/quota": "@4", "feat/ask": "@5"}
+	switch strings.Join(args, " ") {
+	case "list-windows -a -F #{window_id}\t#{window_index}\t#{session_id}":
+		out := []string{"@6\t6\t$1"}
+		for _, win := range leads {
+			out = append(out, win+"\t1\t$1")
+		}
+		return strings.Join(out, "\n"), nil
+	case "list-windows -a -F #{@crew_branch}":
+		var out []string
+		for b := range leads {
+			out = append(out, b)
+		}
+		return strings.Join(out, "\n"), nil
+	case "list-panes -a -F #{window_id}\t#{pane_id}\t#{pane_index}":
+		return "@6\t%9\t0", nil
+	}
+	if len(args) == 5 && args[0] == "show-options" {
+		for b, win := range leads {
+			if args[3] == win {
+				switch args[4] {
+				case "@crew_branch":
+					return b, nil
+				case "@crew_id":
+					return "c1", nil
+				}
+			}
+		}
+		return "", nil
+	}
+	return "", tmuxtest.ErrNoServer
+}
+
+func TestStampCardsFiveWorkerBus(t *testing.T) {
+	dir := t.TempDir()
+	crewDir := filepath.Join(dir, "crew")
+	if err := os.MkdirAll(crewDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile("../tmuxcards/testdata/bus.jsonl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	logPath := filepath.Join(crewDir, "events.jsonl")
+	if err := os.WriteFile(logPath, raw, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(crewDir, "pane"), []byte("%9\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	paths := bus.Paths{Common: dir, Dir: crewDir, Log: logPath}
+	tm := &tmuxtest.Fake{Func: fiveWorkerTmux}
+	o := Options{Stderr: io.Discard, Probes: Probes{Tmux: tm}}
+	if err := o.stampCards(context.Background(), paths, crewDir, "c1", 1791360000.0, tmuxcards.NewWriter()); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{
+		"set-option -wu -t @1 @crew_ac",
+		"set-option -wu -t @1 @crew_alert",
+		"set-option -wu -t @1 @crew_model_short",
+		"set-option -w -t @1 @crew_phase execute",
+		"set-option -w -t @1 @crew_phase_step 3/6",
+		"set-option -wu -t @1 @crew_tier",
+		"set-option -w -t @2 @crew_ac 5/7",
+		"set-option -wu -t @2 @crew_alert",
+		"set-option -wu -t @2 @crew_model_short",
+		"set-option -w -t @2 @crew_phase review",
+		"set-option -w -t @2 @crew_phase_step 5/6",
+		"set-option -wu -t @2 @crew_tier",
+		"set-option -w -t @3 @crew_ac 2/2",
+		"set-option -wu -t @3 @crew_alert",
+		"set-option -wu -t @3 @crew_model_short",
+		"set-option -w -t @3 @crew_phase pr_open",
+		"set-option -wu -t @3 @crew_phase_step",
+		"set-option -wu -t @3 @crew_tier",
+		"set-option -wu -t @4 @crew_ac",
+		"set-option -w -t @4 @crew_alert quota",
+		"set-option -wu -t @4 @crew_model_short",
+		"set-option -w -t @4 @crew_phase execute",
+		"set-option -w -t @4 @crew_phase_step 3/6",
+		"set-option -wu -t @4 @crew_tier",
+		"set-option -wu -t @5 @crew_ac",
+		"set-option -w -t @5 @crew_alert ask",
+		"set-option -wu -t @5 @crew_model_short",
+		"set-option -w -t @5 @crew_phase execute",
+		"set-option -w -t @5 @crew_phase_step 3/6",
+		"set-option -wu -t @5 @crew_tier",
+		"set-option -w -t @6 @crew_summary 4 agents · 2 blocked",
+	}
+	if got := setOptionCalls(tm.Calls()); !slices.Equal(got, want) {
+		t.Fatalf("five-worker pass:\n got %q\nwant %q", got, want)
+	}
+}
+
+// TestStampCardsLeavesDeadWorkersOutOfTheSummary pins that a blocked row whose
+// window is gone, and whose row is stale, counts nowhere.
+func TestStampCardsLeavesDeadWorkersOutOfTheSummary(t *testing.T) {
+	dir := t.TempDir()
+	crewDir := filepath.Join(dir, "crew")
+	if err := os.MkdirAll(crewDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	live := `{"ts":1791359999000,"crew_id":"c1","from":"worker:feat/a#s1","kind":"status","body":{"state":"working","detail":"execute"}}`
+	dead := `{"ts":1000,"crew_id":"c1","from":"worker:feat/dead#s2","kind":"status","body":{"state":"blocked","detail":"need a decision"}}`
+	logPath := filepath.Join(crewDir, "events.jsonl")
+	if err := os.WriteFile(logPath, []byte(live+"\n"+dead+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(crewDir, "pane"), []byte("%7\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	paths := bus.Paths{Common: dir, Dir: crewDir, Log: logPath}
+	tm := &tmuxtest.Fake{Func: cardTmux}
+	o := Options{Stderr: io.Discard, Probes: Probes{Tmux: tm}}
+	if err := o.stampCards(context.Background(), paths, crewDir, "c1", 1791360000.0, tmuxcards.NewWriter()); err != nil {
+		t.Fatal(err)
+	}
+	const summary = "set-option -w -t @6 @crew_summary 1 agents"
+	if got := setOptionCalls(tm.Calls()); !slices.Contains(got, summary) {
+		t.Fatalf("summary not %q in %q", summary, got)
+	}
+}
