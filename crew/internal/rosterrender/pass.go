@@ -170,12 +170,17 @@ func (o Options) sourcePlanets(ctx context.Context, src source, crew string, now
 // stops the publish and still returns the count, because an error here would
 // freeze the daemon's quiet window.
 func pass(ctx context.Context, o Options, paths bus.Paths, cdir, crew string, noOpen bool, roleRows []string) (int64, error) {
+	return passOrient(ctx, o, paths, cdir, crew, noOpen, roleRows, orientAuto)
+}
+
+func passOrient(ctx context.Context, o Options, paths bus.Paths, cdir, crew string, noOpen bool, roleRows []string, orient orientation) (int64, error) {
+	orient = resolveOrientation(ctx, o, cdir, orient)
 	fr, err := buildFrame(ctx, o, paths, cdir, crew, roleRows, true)
 	if err != nil {
 		return 0, err
 	}
 	live := fr.live
-	svg := renderTreeSVG(fr.b, layoutTree(fr.b), headerInfo{crew: crew, strip: stripText(fr.b.counts)}, selection{})
+	svg := renderTreeSVG(fr.b, layoutTreeFor(fr.b, orient), headerInfo{crew: crew}, selection{})
 
 	t := target(paths.Common, crew, o.RosterDir, o.Clock.Now)
 	pane := record(cdir, filePane)

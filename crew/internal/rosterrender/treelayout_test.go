@@ -66,8 +66,8 @@ func TestEveryCardIsInsideTheCanvasAndClear(t *testing.T) {
 
 func TestEmptyRosterDrawsTheHeaderOnly(t *testing.T) {
 	svg, _, g := drawTree(tree{}, legend{}, selection{})
-	if g.H != hdrH || strings.Contains(svg, "dispatcher") {
-		t.Errorf("height %g, dispatcher drawn: %v", g.H, strings.Contains(svg, "dispatcher"))
+	if g.H != g.hdr.h || g.hdr.h <= 0 || strings.Contains(svg, "dispatcher") {
+		t.Errorf("height %g (hdr %g), dispatcher drawn: %v", g.H, g.hdr.h, strings.Contains(svg, "dispatcher"))
 	}
 	decodeSVG(t, svg)
 }
@@ -124,38 +124,141 @@ func TestEveryRowHasAConnector(t *testing.T) {
 
 func TestReposWrapAtFiveOrMoreRepos(t *testing.T) {
 	for _, n := range []int{5, 6, 9} {
-		t.Run(strconv.Itoa(n), func(t *testing.T) {
-			svg, tr, g := manyRepos(n, 2).render(selection{})
-			if tr.mode != modeRepos || len(g.groups) != n {
-				t.Fatalf("mode %v, %d groups", tr.mode, len(g.groups))
-			}
-			if got := decodeSVG(t, svg).attr("viewBox"); !strings.HasPrefix(got, "0 0 1600 ") {
-				t.Errorf("viewBox = %q", got)
-			}
-			bands := map[float64]bool{}
-			for _, grp := range g.groups {
-				bands[grp.r.y] = true
-				if grp.r.x < 0 || grp.r.x+grp.r.w > canvasW {
-					t.Errorf("group %q spans %g..%g", grp.title, grp.r.x, grp.r.x+grp.r.w)
+		for _, tc := range []struct {
+			name     string
+			orient   orientation
+			prefix   string
+			minBands int
+			exact    bool
+		}{
+			{"landscape", orientLandscape, "0 0 1120 ", 2, false},
+			{"portrait", orientPortrait, "0 0 760 ", n, true},
+		} {
+			t.Run(fmt.Sprintf("%d/%s", n, tc.name), func(t *testing.T) {
+				tr, _ := manyRepos(n, 2).build()
+				g := layoutTreeFor(tr, tc.orient)
+				svg := renderTreeSVG(tr, g, headerInfo{crew: "crew 1792528057-3929"}, selection{})
+				if tr.mode != modeRepos || len(g.groups) != n {
+					t.Fatalf("mode %v, %d groups", tr.mode, len(g.groups))
 				}
-			}
-			if n >= 6 && len(bands) < 2 {
-				t.Errorf("%d groups in %d band", n, len(bands))
-			}
-			anchor := fmt.Sprintf("M%s,%s V", fmtNum(g.disp.x+g.disp.w/2), fmtNum(g.disp.y+g.disp.h))
-			conns := 0
-			for _, e := range g.edges {
-				if e.kind != edgeGroup {
-					continue
+				if got := decodeSVG(t, svg).attr("viewBox"); !strings.HasPrefix(got, tc.prefix) {
+					t.Errorf("viewBox = %q, want prefix %q", got, tc.prefix)
 				}
-				conns++
-				if !strings.HasPrefix(e.d, anchor) {
-					t.Errorf("group connector %q does not start at the dispatcher", e.d)
+				bands := map[float64]bool{}
+				for _, grp := range g.groups {
+					bands[grp.r.y] = true
+					if grp.r.x < 0 || grp.r.x+grp.r.w > g.W {
+						t.Errorf("group %q spans %g..%g (canvasW=%g)", grp.title, grp.r.x, grp.r.x+grp.r.w, g.W)
+					}
 				}
-			}
-			if conns != n {
-				t.Errorf("%d group connectors for %d groups", conns, n)
-			}
+				if tc.exact && len(bands) != tc.minBands {
+					t.Errorf("%d groups in %d bands, want %d", n, len(bands), tc.minBands)
+				} else if !tc.exact && len(bands) < tc.minBands {
+					t.Errorf("%d groups in %d bands, want >= %d", n, len(bands), tc.minBands)
+				}
+				anchor := fmt.Sprintf("M%s,%s V", fmtNum(g.disp.x+g.disp.w/2), fmtNum(g.disp.y+g.disp.h))
+				conns := 0
+				for _, e := range g.edges {
+					if e.kind != edgeGroup {
+						continue
+					}
+					conns++
+					if !strings.HasPrefix(e.d, anchor) {
+						t.Errorf("group connector %q does not start at the dispatcher", e.d)
+					}
+				}
+				if conns != n {
+					t.Errorf("%d group connectors for %d groups", conns, n)
+				}
+			})
+		}
+	}
+}
+
+func matrixFixture(workers, repos int) (tree, legend) {
+	ps := make([]planet, 0, workers)
+	for i := range workers {
+		r := i % repos
+		p := fixtureWorker(i, 3000+i, "repo"+strconv.Itoa(r), "repo-"+strconv.Itoa(r),
+			"work item "+strconv.Itoa(i), "working", "standard", "claude", "sonnet")
+		p.stale = true
+		ps = append(ps, p)
+	}
+	holds := []queuedHold{{id: "h1", label: "3900", engine: "claude", window: "5h"}}
+	var queued []queuedTask
+	for r := max(0, workers); r < repos; r++ {
+		queued = append(queued, queuedTask{
+			id: "q" + strconv.Itoa(r), label: strconv.Itoa(3901 + r),
+			repo: "repo" + strconv.Itoa(r), repoLabel: "repo-" + strconv.Itoa(r),
 		})
+	}
+	if len(queued) == 0 {
+		r := repos - 1
+		queued = append(queued, queuedTask{
+			id: "q1", label: "3901",
+			repo: "repo" + strconv.Itoa(r), repoLabel: "repo-" + strconv.Itoa(r),
+		})
+	}
+	return buildFixture(ps, holds, queued)
+}
+
+func TestOrientationLayoutMatrix(t *testing.T) {
+	for _, workers := range []int{1, 4, 12} {
+		for _, repos := range []int{1, 2, 3} {
+			t.Run(fmt.Sprintf("w%d/r%d", workers, repos), func(t *testing.T) {
+				tr, _ := matrixFixture(workers, repos)
+				ratios := map[orientation]float64{}
+				for _, orient := range []orientation{orientPortrait, orientLandscape} {
+					t.Run(orient.String(), func(t *testing.T) {
+						g := layoutTreeFor(tr, orient)
+						svg := renderTreeSVG(tr, g, headerInfo{crew: "crew 1792528057-3929"}, selection{})
+						decodeSVG(t, svg)
+
+						wantW := 760.0
+						if orient == orientLandscape {
+							wantW = 1120.0
+						}
+						if g.W != wantW {
+							t.Errorf("g.W = %g, want %g", g.W, wantW)
+						}
+						ws := tr.workers()
+						if len(g.cards) != len(ws) {
+							t.Fatalf("len(g.cards) = %d, want %d", len(g.cards), len(ws))
+						}
+						for i, c := range g.cards {
+							if c.n != ws[i] {
+								t.Errorf("card %d is %s, want %s", i, c.n.p.branch, ws[i].p.branch)
+							}
+						}
+						var rs []rect
+						for _, c := range g.cards {
+							rs = append(rs, c.r)
+						}
+						for _, w := range g.waits {
+							rs = append(rs, w.r)
+						}
+						for i, r := range rs {
+							if !r.inside(g.W, g.H) {
+								t.Errorf("rect %d %+v outside %g x %g", i, r, g.W, g.H)
+							}
+							for j := i + 1; j < len(rs); j++ {
+								if r.overlaps(rs[j]) {
+									t.Errorf("rects %d and %d overlap: %+v vs %+v", i, j, r, rs[j])
+								}
+							}
+						}
+						for _, grp := range g.groups {
+							if !grp.r.inside(g.W, g.H) {
+								t.Errorf("group %q %+v outside %g x %g", grp.title, grp.r, g.W, g.H)
+							}
+						}
+						ratios[orient] = g.H / g.W
+					})
+				}
+				if workers > 1 && ratios[orientPortrait] <= ratios[orientLandscape] {
+					t.Errorf("portrait ratio %g <= landscape ratio %g", ratios[orientPortrait], ratios[orientLandscape])
+				}
+			})
+		}
 	}
 }

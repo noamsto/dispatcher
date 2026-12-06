@@ -16,13 +16,13 @@ const (
 	colWorking = "#a6e3a1"
 	colBlocked = "#f38ba8"
 	colPROpen  = "#89b4fa"
-	colDone    = "#45475a"
-	colFailed  = "#7f4a5a"
+	colDone    = "#6c7086"
+	colFailed  = "#d36a82"
 	colHolds   = "#fab387"
 	colFill    = "#313244"
 	colEdge    = "#585b70"
 	colText    = "#cdd6f4"
-	colDim     = "#6c7086"
+	colDim     = "#7f849c"
 	colLegend  = "#a6adc8"
 	colWaiting = "#cba6f7"
 )
@@ -64,6 +64,17 @@ func stripText(lg legend) string {
 		parts = append(parts, "crew "+strconv.Itoa(lg.weight)+"/"+strconv.Itoa(*lg.budget))
 	}
 	return strings.Join(parts, " · ")
+}
+
+func budgetBarColour(pct float64) string {
+	switch {
+	case pct >= 90:
+		return colBlocked
+	case pct >= 70:
+		return colSun
+	default:
+		return colWorking
+	}
 }
 
 var linearIDRe = regexp.MustCompile(`^[A-Za-z]+-[0-9]+$`)

@@ -43,7 +43,13 @@ func TestTreeGolden(t *testing.T) {
 }
 
 func TestTreeSVGWellFormedWithEveryCard(t *testing.T) {
-	for name, render := range allTreeRenders() {
+	renders := allTreeRenders()
+	renders["b-landscape"] = func() (string, tree, treeGeom) {
+		tr, _ := treeFixtures[1].build()
+		g := layoutTreeFor(tr, orientLandscape)
+		return renderTreeSVG(tr, g, headerInfo{crew: "crew 1792528057-3929"}, selection{}), tr, g
+	}
+	for name, render := range renders {
 		svg, _, g := render()
 		root := decodeSVG(t, svg)
 		if want := "0 0 " + fmtNum(g.W) + " " + fmtNum(g.H); root.attr("viewBox") != want {
@@ -195,7 +201,7 @@ func TestSVGCarriesEverySignal(t *testing.T) {
 		">after #1881</text>",
 		">claude · 5h</text>",
 		">held</text>", ">queued</text>", ">queued and held</text>",
-		">claude 7d 88% · pi 5h 21%</text>",
+		">claude 7d</text>", ">88%</text>", ">pi 5h</text>", ">21%</text>",
 		">crew 1792528057-3929</text>",
 		">4 working</text>",
 		`opacity="0.55"`, // stale and done dimmed
@@ -285,39 +291,44 @@ func TestTextStaysInsideItsCard(t *testing.T) {
 	for _, n := range []int{1, 6, 13} {
 		for _, repos := range []bool{false, true} {
 			for _, mode := range []treeMode{modeTree, modeRepos} {
-				t.Run(fmt.Sprintf("%d/%v/%d", n, repos, mode), func(t *testing.T) {
-					svg, _, _ := hostileTree(n, repos).renderAs(mode, selection{})
-					root := decodeSVG(t, svg)
-					var boxes int
-					root.walk(func(g xnode) {
-						id := g.attr("id")
-						if g.XMLName.Local != "g" || !strings.HasPrefix(id, "card-") && !strings.HasPrefix(id, "wait-") {
-							return
-						}
-						boxes++
-						box := g.Nodes[0]
-						bx, by, bw, bh := box.num(t, "x"), box.num(t, "y"), box.num(t, "width"), box.num(t, "height")
-						g.walk(func(e xnode) {
-							if e.XMLName.Local != "text" {
+				for _, orient := range []orientation{orientPortrait, orientLandscape} {
+					t.Run(fmt.Sprintf("%d/%v/%d/%s", n, repos, mode, orient), func(t *testing.T) {
+						tr, _ := hostileTree(n, repos).build()
+						tr.mode = mode
+						g := layoutTreeFor(tr, orient)
+						svg := renderTreeSVG(tr, g, headerInfo{crew: "crew 1792528057-3929"}, selection{})
+						root := decodeSVG(t, svg)
+						var boxes int
+						root.walk(func(g xnode) {
+							id := g.attr("id")
+							if g.XMLName.Local != "g" || !strings.HasPrefix(id, "card-") && !strings.HasPrefix(id, "wait-") {
 								return
 							}
-							x, y, w := e.num(t, "x"), e.num(t, "y"), textWidthAt(e.Text, e.num(t, "font-size"))
-							lo, hi := x, x+w
-							switch e.attr("text-anchor") {
-							case "end":
-								lo, hi = x-w, x
-							case "middle":
-								lo, hi = x-w/2, x+w/2
-							}
-							if lo < bx-slack || hi > bx+bw+slack || y < by || y > by+bh {
-								t.Errorf("%s: %q spans x %.1f..%.1f at y %.1f, card %.1f..%.1f x %.1f..%.1f", id, e.Text, lo, hi, y, bx, bx+bw, by, by+bh)
-							}
+							boxes++
+							box := g.Nodes[0]
+							bx, by, bw, bh := box.num(t, "x"), box.num(t, "y"), box.num(t, "width"), box.num(t, "height")
+							g.walk(func(e xnode) {
+								if e.XMLName.Local != "text" {
+									return
+								}
+								x, y, w := e.num(t, "x"), e.num(t, "y"), textWidthAt(e.Text, e.num(t, "font-size"))
+								lo, hi := x, x+w
+								switch e.attr("text-anchor") {
+								case "end":
+									lo, hi = x-w, x
+								case "middle":
+									lo, hi = x-w/2, x+w/2
+								}
+								if lo < bx-slack || hi > bx+bw+slack || y < by || y > by+bh {
+									t.Errorf("%s: %q spans x %.1f..%.1f at y %.1f, card %.1f..%.1f x %.1f..%.1f", id, e.Text, lo, hi, y, bx, bx+bw, by, by+bh)
+								}
+							})
 						})
+						if boxes == 0 {
+							t.Error("no cards drawn")
+						}
 					})
-					if boxes == 0 {
-						t.Error("no cards drawn")
-					}
-				})
+				}
 			}
 		}
 	}
@@ -341,7 +352,7 @@ func TestIdentityAndTierLinesWhole(t *testing.T) {
 			}
 		})
 		for _, p := range ps {
-			for _, want := range []string{cardHead(p), metaText(p)} {
+			for _, want := range []string{cardHead(p), p.tier, p.engine, p.model} {
 				if !slices.Contains(texts, want) {
 					t.Errorf("mode %d: %q is not drawn whole", mode, want)
 				}
@@ -359,7 +370,13 @@ func TestRendersThroughResvg(t *testing.T) {
 	if fonts == "" {
 		drift.Missing(t, "AEYE_D2_FONT_DIR", errors.New("not set"))
 	}
-	for name, render := range allTreeRenders() {
+	renders := allTreeRenders()
+	renders["b-landscape"] = func() (string, tree, treeGeom) {
+		tr, _ := treeFixtures[1].build()
+		g := layoutTreeFor(tr, orientLandscape)
+		return renderTreeSVG(tr, g, headerInfo{crew: "crew 1792528057-3929"}, selection{}), tr, g
+	}
+	for name, render := range renders {
 		t.Run(strings.ReplaceAll(name, "/", "-"), func(t *testing.T) {
 			svg, _, _ := render()
 			dir := t.TempDir()
@@ -506,6 +523,40 @@ func TestFreshStateFlash(t *testing.T) {
 		})
 		if got != tc.want {
 			t.Errorf("%s: %d flashes, want %d", tc.name, got, tc.want)
+		}
+	}
+}
+
+func TestEffectiveTitleSizeAt1100px(t *testing.T) {
+	for _, workers := range []int{1, 4, 12} {
+		for _, repos := range []int{1, 2, 3} {
+			for _, orient := range []orientation{orientPortrait, orientLandscape} {
+				t.Run(fmt.Sprintf("w%d/r%d/%s", workers, repos, orient), func(t *testing.T) {
+					tr, _ := matrixFixture(workers, repos)
+					g := layoutTreeFor(tr, orient)
+					svg := renderTreeSVG(tr, g, headerInfo{crew: "crew 1792528057-3929"}, selection{})
+					scale := 1100.0 / g.W
+					if orient == orientPortrait {
+						scale = min(1100.0/g.W, 1200.0/g.H)
+					}
+					root := decodeSVG(t, svg)
+					checked := 0
+					for _, cg := range cardGroups(root) {
+						cg.walk(func(n xnode) {
+							if n.XMLName.Local == "text" && strings.HasPrefix(n.Text, "work item ") {
+								checked++
+								eff := n.num(t, "font-size") * scale
+								if eff < 14.0 {
+									t.Errorf("effective title size %.2fpx (< 14.0px) for g=%gx%g scale=%.3f", eff, g.W, g.H, scale)
+								}
+							}
+						})
+					}
+					if checked != workers {
+						t.Errorf("checked %d card titles, want %d", checked, workers)
+					}
+				})
+			}
 		}
 	}
 }

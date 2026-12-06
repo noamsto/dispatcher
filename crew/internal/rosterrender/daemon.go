@@ -91,12 +91,14 @@ func (o Options) daemon(ctx context.Context, paths bus.Paths, cdir string, c cal
 		now := o.clockSec()
 		panes := o.rolePanes(ctx)
 		roles := roleRows(panes, paths.Dir, c.crew)
+		orient := resolveOrientation(ctx, o, cdir, c.orient)
 		newSig := loopSig(busSize(paths, c.crew), cdir, roles) +
-			joinedSig(o.sources(ctx, paths, c.crew)[1:], panes, c.crew)
+			joinedSig(o.sources(ctx, paths, c.crew)[1:], panes, c.crew) +
+			"|" + orient.String()
 		if newSig != sig || now-lastBuild >= rebuildBackstop {
 			// A failed pass keeps the last live count rather than reading as
 			// drained: one malformed line must not retire the renderer.
-			got, err := pass(ctx, o, paths, cdir, c.crew, c.noOpen, roles)
+			got, err := passOrient(ctx, o, paths, cdir, c.crew, c.noOpen, roles, orient)
 			if err == nil {
 				live = got
 			} else {

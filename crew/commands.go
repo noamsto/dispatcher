@@ -288,22 +288,23 @@ type stackCmd struct {
 // rosterRenderCmd keeps interval and quiet as the caller's bytes: they are what
 // the detached daemon is started with.
 type rosterRenderCmd struct {
-	Crew       *string `name:"crew"`
-	Pane       *string `name:"pane"`
-	Interval   *string `name:"interval"`
-	Quiet      *string `name:"quiet"`
-	Legend     *string `name:"legend"`
-	NoOpen     bool    `name:"no-open"`
-	Once       bool    `name:"once"`
-	Detach     bool    `name:"detach"`
-	Map        bool    `name:"map"`
-	Px         *string `name:"px"`
-	Select     *string `name:"select"`
-	SelectRepo *string `name:"select-repo"`
-	Out        *string `name:"out"`
-	Zoom       *string `name:"zoom"`
-	Center     *string `name:"center"`
-	Frames     *string `name:"frames"`
+	Crew        *string `name:"crew"`
+	Pane        *string `name:"pane"`
+	Interval    *string `name:"interval"`
+	Quiet       *string `name:"quiet"`
+	Legend      *string `name:"legend"`
+	Orientation *string `name:"orientation"`
+	NoOpen      bool    `name:"no-open"`
+	Once        bool    `name:"once"`
+	Detach      bool    `name:"detach"`
+	Map         bool    `name:"map"`
+	Px          *string `name:"px"`
+	Select      *string `name:"select"`
+	SelectRepo  *string `name:"select-repo"`
+	Out         *string `name:"out"`
+	Zoom        *string `name:"zoom"`
+	Center      *string `name:"center"`
+	Frames      *string `name:"frames"`
 }
 
 type statusCmd struct {
@@ -1790,6 +1791,7 @@ func validate(sub string, r *root) *refusal {
 			v    *string
 		}{
 			{"--crew", c.Crew}, {"--pane", c.Pane}, {"--interval", c.Interval}, {"--quiet", c.Quiet}, {"--legend", c.Legend},
+			{"--orientation", c.Orientation},
 			{"--px", c.Px}, {"--select", c.Select}, {"--select-repo", c.SelectRepo}, {"--out", c.Out},
 			{"--zoom", c.Zoom}, {"--center", c.Center}, {"--frames", c.Frames},
 		} {

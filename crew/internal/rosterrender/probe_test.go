@@ -1,6 +1,7 @@
 package rosterrender
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -8,6 +9,9 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/noamsto/dispatcher/crew/internal/tmux"
+	"github.com/noamsto/dispatcher/crew/internal/tmux/tmuxtest"
 )
 
 func TestSpawnDetachedExitZeroInsideTheWindowIsSuccess(t *testing.T) {
@@ -88,5 +92,82 @@ func TestSpawnDetachedTruncatesAnOversizedLog(t *testing.T) {
 	}
 	if string(got) != "fresh\n" {
 		t.Errorf("log = %d bytes, want just the new child's output", len(got))
+	}
+}
+
+func TestDetectOrientation(t *testing.T) {
+	const paneFmt = "#{pane_current_command}|#{pane_width}|#{pane_height}|#{window_cell_width}|#{window_cell_height}"
+	for _, tc := range []struct {
+		name string
+		tc   tmux.Client
+		pane string
+		want orientation
+	}{
+		{
+			name: "portrait aeye pane alongside bash",
+			tc: &tmuxtest.Fake{Out: map[string]string{
+				"list-panes -t %7 -F " + paneFmt: "bash|112|62|16|32\naeye|52|62|16|32\n",
+			}},
+			pane: "%7",
+			want: orientPortrait,
+		},
+		{
+			name: "landscape aeye pane",
+			tc: &tmuxtest.Fake{Out: map[string]string{
+				"list-panes -t %7 -F " + paneFmt: "aeye|160|30|16|32\n",
+			}},
+			pane: "%7",
+			want: orientLandscape,
+		},
+		{
+			name: "missing cell dims fallback portrait",
+			tc: &tmuxtest.Fake{Out: map[string]string{
+				"list-panes -t %7 -F " + paneFmt: "aeye|50|40||\n",
+			}},
+			pane: "%7",
+			want: orientPortrait,
+		},
+		{
+			name: "zero cell dims fallback landscape",
+			tc: &tmuxtest.Fake{Out: map[string]string{
+				"list-panes -t %7 -F " + paneFmt: "aeye|100|40|0|0\n",
+			}},
+			pane: "%7",
+			want: orientLandscape,
+		},
+		{
+			name: "no aeye pane defaults to portrait",
+			tc: &tmuxtest.Fake{Out: map[string]string{
+				"list-panes -t %7 -F " + paneFmt: "bash|160|30|16|32\n",
+			}},
+			pane: "%7",
+			want: orientPortrait,
+		},
+		{
+			name: "tmux error defaults to portrait",
+			tc:   &tmuxtest.Fake{},
+			pane: "%7",
+			want: orientPortrait,
+		},
+		{
+			name: "empty pane defaults to portrait",
+			tc: &tmuxtest.Fake{Out: map[string]string{
+				"list-panes": "aeye|160|30|16|32\n",
+			}},
+			pane: "",
+			want: orientPortrait,
+		},
+		{
+			name: "nil tmux client defaults to portrait",
+			tc:   nil,
+			pane: "%7",
+			want: orientPortrait,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := detectOrientation(context.Background(), tc.tc, tc.pane); got != tc.want {
+				t.Errorf("detectOrientation = %v, want %v", got, tc.want)
+			}
+		})
 	}
 }

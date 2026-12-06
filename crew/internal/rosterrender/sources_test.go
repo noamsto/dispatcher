@@ -539,7 +539,7 @@ func TestMapNeverAsksGitHubAndDrawsTheCachedState(t *testing.T) {
 	if got := ciOf(t, fr, l.paths.Common, "feat/ci-1").ci; got != "pass" {
 		t.Fatalf("cached ci = %q, want pass", got)
 	}
-	want := renderTreeSVG(fr.b, layoutTree(fr.b), headerInfo{crew: l.crew}, selection{})
+	want := renderTreeSVG(fr.b, layoutTreeFor(fr.b, orientLandscape), headerInfo{crew: l.crew}, selection{})
 	if len(svgs) != 1 || svgs[0] != want {
 		t.Errorf("--map did not draw the cached frame:\n%s", svgs)
 	}

@@ -464,6 +464,7 @@ func TestMapRefusals(t *testing.T) {
 		{"select without map", Request{Crew: "c1", Select: "feat/x"}, errMapOnly},
 		{"out without map", Request{Crew: "c1", Out: "/tmp/x.png"}, errMapOnly},
 		{"select-repo without map", Request{Crew: "c1", SelectRepo: "alpha"}, errMapOnly},
+		{"bad orientation", with(func(r *Request) { r.Orientation = "bogus" }), errOrientation},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if _, msg, code := check(tc.req); msg != tc.msg || code != exitUsage {
@@ -476,5 +477,41 @@ func TestMapRefusals(t *testing.T) {
 		if msg != "" || code != exitOK || !c.mapMode {
 			t.Errorf("px %s refused: %q", px, msg)
 		}
+	}
+}
+
+func TestMapAutoOrientation(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		px     string
+		orient string
+		prefix string
+	}{
+		{"auto portrait", "600x1200", "", "0 0 760 "},
+		{"auto landscape", "1200x600", "", "0 0 1120 "},
+		{"explicit portrait overrides wide px", "1200x600", "portrait", "0 0 760 "},
+		{"explicit landscape overrides tall px", "600x1200", "landscape", "0 0 1120 "},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			l := newLoop(t)
+			l.seedBus(t)
+			var stdout bytes.Buffer
+			var svg string
+			l.opts.Stdout = &stdout
+			l.opts.Probes.Resvg = func(_ context.Context, raw []byte, _, _ int) ([]byte, error) {
+				svg = string(raw)
+				return []byte("PNG"), nil
+			}
+			out := filepath.Join(t.TempDir(), "map.png")
+			code := Run(context.Background(), Request{
+				Crew: l.crew, Map: true, Px: tc.px, Orientation: tc.orient, Out: out,
+			}, l.paths, l.opts)
+			if code != exitOK {
+				t.Fatalf("code %d: %s", code, l.opts.Stderr.(*bytes.Buffer))
+			}
+			if vb := decodeSVG(t, svg).attr("viewBox"); !strings.HasPrefix(vb, tc.prefix) {
+				t.Errorf("viewBox = %q, want prefix %q", vb, tc.prefix)
+			}
+		})
 	}
 }

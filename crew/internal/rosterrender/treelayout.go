@@ -2,38 +2,97 @@ package rosterrender
 
 import (
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 )
 
-// The canvas is fixed; the height grows with the roster.
+type layoutMetrics struct {
+	canvasW      float64
+	hdrPad       float64
+	hdrBaseH     float64
+	dispW        float64
+	dispH        float64
+	treeCardW    float64
+	treeCardH    float64
+	treeGapX     float64
+	treeGapY     float64
+	compactCardW float64
+	compactCardH float64
+	compactGapX  float64
+	compactGapY  float64
+	waitTreeH    float64
+	waitCompactH float64
+	groupPad     float64
+	groupGap     float64
+	groupMargin  float64
+	bandGap      float64
+	groupMaxCol  int
+	stackGroups  bool
+}
+
+func metricsFor(orient orientation) layoutMetrics {
+	if orient == orientLandscape {
+		return layoutMetrics{
+			canvasW:      1120.0,
+			hdrPad:       30.0,
+			hdrBaseH:     84.0,
+			dispW:        240.0,
+			dispH:        52.0,
+			treeCardW:    252.0,
+			treeCardH:    114.0,
+			treeGapX:     16.0,
+			treeGapY:     44.0,
+			compactCardW: 236.0,
+			compactCardH: 96.0,
+			compactGapX:  14.0,
+			compactGapY:  38.0,
+			waitTreeH:    82.0,
+			waitCompactH: 74.0,
+			groupPad:     40.0,
+			groupGap:     20.0,
+			groupMargin:  24.0,
+			bandGap:      40.0,
+			groupMaxCol:  6,
+			stackGroups:  false,
+		}
+	}
+	return layoutMetrics{
+		canvasW:      760.0,
+		hdrPad:       24.0,
+		hdrBaseH:     86.0,
+		dispW:        240.0,
+		dispH:        52.0,
+		treeCardW:    336.0,
+		treeCardH:    106.0,
+		treeGapX:     24.0,
+		treeGapY:     30.0,
+		compactCardW: 324.0,
+		compactCardH: 88.0,
+		compactGapX:  16.0,
+		compactGapY:  26.0,
+		waitTreeH:    70.0,
+		waitCompactH: 66.0,
+		groupPad:     48.0,
+		groupGap:     20.0,
+		groupMargin:  24.0,
+		bandGap:      20.0,
+		groupMaxCol:  2,
+		stackGroups:  true,
+	}
+}
+
 const (
-	canvasW = 1600.0
-	hdrH    = 72.0
+	treeChipGap, treeChipH = 8.0, 22.0
+	treeChipPitch          = 28.0
+	treeStackGap           = 44.0
+	compactChipH           = 20.0
+	compactChipPitch       = 24.0
+	compactStackGap        = 30.0
 
-	dispW = 200.0
-	dispH = 46.0
-
-	treeCardW, treeCardH       = 230.0, 90.0
-	treeGapX, treeGapY         = 22.0, 50.0
-	treeChipGap, treeChipH     = 8.0, 22.0
-	treeChipPitch              = 28.0
-	treeStackGap               = 44.0
-	compactCardW, compactCardH = 212.0, 68.0
-	compactGapX, compactGapY   = 16.0, 44.0
-	compactChipH               = 20.0
-	compactChipPitch           = 24.0
-	compactStackGap            = 30.0
-	waitTreeH, waitCompactH    = 72.0, 60.0
-
-	groupPad    = 50.0 // a group box's width beyond its columns
-	groupGap    = 24.0
-	groupMargin = 30.0
-	groupMaxCol = 6
-	laneX       = 14.0 // the left lane the connectors of lower bands run down
-	bandGap     = 48.0
-	maxChips    = 6
-	busRise     = 22.0 // a row's bus above its cards
+	laneX    = 12.0 // the left lane the connectors of lower bands run down
+	maxChips = 6
+	busRise  = 22.0 // a row's bus above its cards
 )
 
 type edgeKind int
@@ -99,6 +158,7 @@ type groupGeom struct {
 // treeGeom is every rectangle and connector of a tree. cards follows
 // tree.workers().
 type treeGeom struct {
+	orient    orientation
 	W, H      float64
 	hdr, disp rect
 	waitLabel point // the tree mode's caption over its waiting cards; zero when none
@@ -112,7 +172,65 @@ type treeGeom struct {
 
 type layouter struct {
 	t *tree
+	m layoutMetrics
 	g treeGeom
+}
+
+type budgetPillSpec struct {
+	label string
+	val   string
+	pct   float64
+	w     float64
+}
+
+const (
+	budgetPillFont = 11.5
+	budgetPillH    = 28.0
+	budgetPillGap  = 10.0
+	budgetRowGap   = 8.0
+)
+
+func budgetPills(lg legend) []budgetPillSpec {
+	var out []budgetPillSpec
+	for _, e := range lg.engines {
+		if e.pct == nil {
+			continue
+		}
+		label := strings.Join(slices.DeleteFunc([]string{clean(e.name), clean(e.window)}, func(p string) bool { return p == "" }), " ")
+		val := strconv.FormatFloat(*e.pct, 'f', 0, 64) + "%"
+		w := max(textWidthAt(label, budgetPillFont)+textWidthAt(val, budgetPillFont)+28, 108)
+		out = append(out, budgetPillSpec{label: label, val: val, pct: *e.pct, w: w})
+	}
+	if lg.budget != nil && *lg.budget > 0 {
+		label := "crew"
+		val := strconv.Itoa(lg.weight) + "/" + strconv.Itoa(*lg.budget)
+		pct := float64(lg.weight) * 100 / float64(*lg.budget)
+		w := max(textWidthAt(label, budgetPillFont)+textWidthAt(val, budgetPillFont)+28, 108)
+		out = append(out, budgetPillSpec{label: label, val: val, pct: pct, w: w})
+	}
+	return out
+}
+
+func headerHeight(t tree, m layoutMetrics) float64 {
+	pills := budgetPills(t.counts)
+	if len(pills) == 0 {
+		return m.hdrBaseH
+	}
+	maxW := m.canvasW - 2*m.hdrPad
+	rows := 1
+	used := 0.0
+	for i, p := range pills {
+		if i > 0 && used+budgetPillGap+p.w > maxW {
+			rows++
+			used = p.w
+			continue
+		}
+		if i > 0 {
+			used += budgetPillGap
+		}
+		used += p.w
+	}
+	return m.hdrBaseH + float64(rows)*(budgetPillH+budgetRowGap) + 4.0
 }
 
 // unit is one grid cell: a root worker with its roles and stacked chain, or a
@@ -122,19 +240,29 @@ type unit struct {
 	place func(x, y float64) edgeGeom
 }
 
-// layoutTree places the header, the dispatcher and every card on the fixed
+// layoutTree places the header, the dispatcher and every card on the portrait
 // canvas.
 func layoutTree(t tree) treeGeom {
-	l := &layouter{t: &t}
+	return layoutTreeFor(t, orientPortrait)
+}
+
+func layoutTreeFor(t tree, orient orientation) treeGeom {
+	if orient == orientAuto {
+		orient = orientPortrait
+	}
+	m := metricsFor(orient)
+	l := &layouter{t: &t, m: m}
 	g := &l.g
-	g.W = canvasW
-	g.hdr = rect{0, 0, canvasW, hdrH}
-	g.H = hdrH
+	g.orient = orient
+	g.W = m.canvasW
+	hh := headerHeight(t, m)
+	g.hdr = rect{0, 0, m.canvasW, hh}
+	g.H = hh
 	if len(t.groups) == 0 && len(t.waiting) == 0 {
 		return *g
 	}
-	dy := hdrH + 22
-	g.disp = rect{(canvasW - dispW) / 2, dy, dispW, dispH}
+	dy := hh + 20
+	g.disp = rect{(m.canvasW - m.dispW) / 2, dy, m.dispW, m.dispH}
 	if t.mode == modeRepos {
 		l.repos()
 	} else {
@@ -144,10 +272,11 @@ func layoutTree(t tree) treeGeom {
 }
 
 func (l *layouter) single() {
-	g := &l.g
-	from := point{g.disp.x, g.disp.y + dispH/2}
-	const trunk, x0 = 18.0, 40.0
-	end := g.disp.y + dispH
+	g, m := &l.g, l.m
+	from := point{g.disp.x, g.disp.y + m.dispH/2}
+	const trunk, x0 = 16.0, 32.0
+	avail := m.canvasW - 2*x0
+	end := g.disp.y + m.dispH
 	var units []unit
 	for _, grp := range l.t.groups {
 		for _, r := range grp.roots {
@@ -155,11 +284,19 @@ func (l *layouter) single() {
 		}
 	}
 	if len(units) > 0 {
-		end = l.grid(units, x0, end+60, canvasW-2*x0, treeCardW, treeGapX, treeGapY, from, trunk)
+		ux0, uavail := x0, avail
+		if len(units) == 1 && m.stackGroups {
+			ux0, uavail = (m.canvasW-m.treeCardW)/2, m.treeCardW
+		}
+		end = l.grid(units, ux0, end+60, uavail, m.treeCardW, m.treeGapX, m.treeGapY, from, trunk)
 	}
-	if units := l.waitUnits(waitTreeH); len(units) > 0 {
+	if units := l.waitUnits(m.waitTreeH); len(units) > 0 {
 		g.waitLabel = point{x0, end + 44}
-		end = l.grid(units, x0, end+44+40, canvasW-2*x0, treeCardW, treeGapX, treeGapY, from, trunk)
+		ux0, uavail := x0, avail
+		if len(units) == 1 && m.stackGroups {
+			ux0, uavail = (m.canvasW-m.treeCardW)/2, m.treeCardW
+		}
+		end = l.grid(units, ux0, end+44+40, uavail, m.treeCardW, m.treeGapX, m.treeGapY, from, trunk)
 	}
 	g.H = end + 36
 }
@@ -198,9 +335,9 @@ func (l *layouter) grid(units []unit, x0, y0, avail, cw, gapX, gapY float64, fro
 }
 
 func (l *layouter) waitUnits(h float64) []unit {
-	cw := treeCardW
+	cw := l.m.treeCardW
 	if l.t.mode == modeRepos {
-		cw = compactCardW
+		cw = l.m.compactCardW
 	}
 	var us []unit
 	for i := range l.t.waiting {
@@ -213,13 +350,13 @@ func (l *layouter) waitUnits(h float64) []unit {
 }
 
 func (l *layouter) treeUnit(n *node) unit {
-	return unit{treeH(n), func(x, y float64) edgeGeom {
+	return unit{l.treeH(n), func(x, y float64) edgeGeom {
 		return edgeGeom{kind: edgeDrop, card: l.placeTree(n, x, y), wait: -1}
 	}}
 }
 
 func (l *layouter) compactUnit(n *node) unit {
-	return unit{compactH(n), func(x, y float64) edgeGeom {
+	return unit{l.compactH(n), func(x, y float64) edgeGeom {
 		return edgeGeom{kind: edgeDrop, card: l.placeCompact(n, x, y), wait: -1}
 	}}
 }
@@ -244,28 +381,28 @@ func roleChips(p planet) []roleChip {
 	return out
 }
 
-func treeH(n *node) float64 {
-	h := treeCardH
+func (l *layouter) treeH(n *node) float64 {
+	h := l.m.treeCardH
 	if rs := roleChips(n.p); len(rs) > 0 {
 		h += treeChipGap + float64(len(rs))*treeChipPitch
 	}
 	for _, k := range n.kids {
-		h += treeStackGap + treeH(k)
+		h += treeStackGap + l.treeH(k)
 	}
 	return h
 }
 
 func (l *layouter) placeTree(n *node, x, y float64) int {
-	g := &l.g
+	g, m := &l.g, l.m
 	idx := len(g.cards)
-	g.cards = append(g.cards, treeCardGeom{n: n, r: rect{x, y, treeCardW, treeCardH}})
-	by := y + treeCardH
+	g.cards = append(g.cards, treeCardGeom{n: n, r: rect{x, y, m.treeCardW, m.treeCardH}})
+	by := y + m.treeCardH
 	if rs := roleChips(n.p); len(rs) > 0 {
 		spine := x + 16
 		last := by + treeChipGap + float64(len(rs)-1)*treeChipPitch + treeChipH/2
 		g.edges = append(g.edges, edgeGeom{kind: edgeSpine, d: fmt.Sprintf("M%s,%s V%s", fmtNum(spine), fmtNum(by), fmtNum(last)), card: -1, wait: -1})
 		const size = 11.5
-		w := treeCardW - 28 - 34
+		w := m.treeCardW - 28 - 34
 		for i, r := range rs {
 			cy := by + treeChipGap + float64(i)*treeChipPitch
 			g.edges = append(g.edges, edgeGeom{kind: edgeSpine, d: fmt.Sprintf("M%s,%s H%s", fmtNum(spine), fmtNum(cy+treeChipH/2), fmtNum(x+28)), card: -1, wait: -1})
@@ -276,9 +413,9 @@ func (l *layouter) placeTree(n *node, x, y float64) int {
 		by += treeChipGap + float64(len(rs))*treeChipPitch
 	}
 	for _, k := range n.kids {
-		g.stacks = append(g.stacks, stackGeom{x + treeCardW - 16, y + treeCardH, by + treeStackGap, stackLabel(k)})
+		g.stacks = append(g.stacks, stackGeom{x + m.treeCardW - 16, y + m.treeCardH, by + treeStackGap, stackLabel(k)})
 		l.placeTree(k, x, by+treeStackGap)
-		by += treeStackGap + treeH(k)
+		by += treeStackGap + l.treeH(k)
 	}
 	return idx
 }
@@ -307,23 +444,23 @@ func chipRows(p planet, cw float64) [][]chipGeom {
 	return rows
 }
 
-func compactH(n *node) float64 {
-	h := compactCardH
-	if rows := chipRows(n.p, compactCardW); len(rows) > 0 {
+func (l *layouter) compactH(n *node) float64 {
+	h := l.m.compactCardH
+	if rows := chipRows(n.p, l.m.compactCardW); len(rows) > 0 {
 		h += 6 + float64(len(rows))*compactChipPitch
 	}
 	for _, k := range n.kids {
-		h += compactStackGap + compactH(k)
+		h += compactStackGap + l.compactH(k)
 	}
 	return h
 }
 
 func (l *layouter) placeCompact(n *node, x, y float64) int {
-	g := &l.g
+	g, m := &l.g, l.m
 	idx := len(g.cards)
-	g.cards = append(g.cards, treeCardGeom{n: n, r: rect{x, y, compactCardW, compactCardH}, compact: true})
-	by := y + compactCardH
-	if rows := chipRows(n.p, compactCardW); len(rows) > 0 {
+	g.cards = append(g.cards, treeCardGeom{n: n, r: rect{x, y, m.compactCardW, m.compactCardH}, compact: true})
+	by := y + m.compactCardH
+	if rows := chipRows(n.p, m.compactCardW); len(rows) > 0 {
 		for i, row := range rows {
 			cx := x + 8
 			for _, c := range row {
@@ -335,9 +472,9 @@ func (l *layouter) placeCompact(n *node, x, y float64) int {
 		by += 6 + float64(len(rows))*compactChipPitch
 	}
 	for _, k := range n.kids {
-		g.stacks = append(g.stacks, stackGeom{x + compactCardW - 14, y + compactCardH, by + compactStackGap, stackLabel(k)})
+		g.stacks = append(g.stacks, stackGeom{x + m.compactCardW - 14, y + m.compactCardH, by + compactStackGap, stackLabel(k)})
 		l.placeCompact(k, x, by+compactStackGap)
-		by += compactStackGap + compactH(k)
+		by += compactStackGap + l.compactH(k)
 	}
 	return idx
 }
@@ -349,8 +486,8 @@ type boxSpec struct {
 }
 
 // allocCols splits total columns across groups by unit count, one column
-// minimum and groupMaxCol maximum.
-func allocCols(units []int, total int) []int {
+// minimum and maxCol maximum.
+func allocCols(units []int, total, maxCol int) []int {
 	cols := make([]int, len(units))
 	for i := range cols {
 		cols[i] = 1
@@ -358,7 +495,7 @@ func allocCols(units []int, total int) []int {
 	for rem := total - len(units); rem > 0; rem-- {
 		best, bestScore := -1, 0.0
 		for i, n := range units {
-			if cols[i] >= min(n, groupMaxCol) {
+			if cols[i] >= min(n, maxCol) {
 				continue
 			}
 			if sc := float64(n) / float64(cols[i]); sc > bestScore {
@@ -411,8 +548,9 @@ func groupCounts(grp group) string {
 }
 
 func (l *layouter) repos() {
-	g := &l.g
-	const cw, gapX, usable = compactCardW, compactGapX, canvasW - 2*groupMargin
+	g, m := &l.g, l.m
+	cw, gapX := m.compactCardW, m.compactGapX
+	usable := m.canvasW - 2*m.groupMargin
 	var boxes []boxSpec
 	for _, grp := range l.t.groups {
 		b := boxSpec{title: grp.label, counts: groupCounts(grp)}
@@ -433,56 +571,76 @@ func (l *layouter) repos() {
 				tasks++
 			}
 		}
-		boxes = append(boxes, boxSpec{title: "queued and held", counts: strconv.Itoa(held) + " held · " + strconv.Itoa(tasks) + " queued", waiting: true, units: l.waitUnits(waitCompactH)})
+		boxes = append(boxes, boxSpec{title: "queued and held", counts: strconv.Itoa(held) + " held · " + strconv.Itoa(tasks) + " queued", waiting: true, units: l.waitUnits(m.waitCompactH)})
 	}
 
-	// Bands: as many groups as fit one column wide each.
-	width := func(cols int) float64 { return float64(cols)*(cw+gapX) - gapX + groupPad }
+	width := func(cols int) float64 { return float64(cols)*(cw+gapX) - gapX + m.groupPad }
 	var bands [][]int
-	var cur []int
-	used := 0.0
-	for i := range boxes {
-		w := width(1)
-		if len(cur) > 0 && used+groupGap+w > usable {
-			bands = append(bands, cur)
-			cur, used = nil, 0
+	if m.stackGroups {
+		for i := range boxes {
+			bands = append(bands, []int{i})
 		}
-		if len(cur) > 0 {
-			used += groupGap
+	} else {
+		// Bands: as many groups as fit one column wide each.
+		var cur []int
+		used := 0.0
+		for i := range boxes {
+			w := width(1)
+			if len(cur) > 0 && used+m.groupGap+w > usable {
+				bands = append(bands, cur)
+				cur, used = nil, 0
+			}
+			if len(cur) > 0 {
+				used += m.groupGap
+			}
+			cur = append(cur, i)
+			used += w
 		}
-		cur = append(cur, i)
-		used += w
+		bands = append(bands, cur)
 	}
-	bands = append(bands, cur)
 
-	dcx := g.disp.x + dispW/2
-	dbottom := g.disp.y + dispH
+	dcx := g.disp.x + m.dispW/2
+	dbottom := g.disp.y + m.dispH
 	bus0 := dbottom + 24
 	gy := dbottom + 56
 	end := gy
 	for bi, band := range bands {
-		n := float64(len(band))
-		total := int((usable - groupGap*(n-1) + gapX*n - groupPad*n) / (cw + gapX))
-		counts := make([]int, len(band))
-		for k, i := range band {
-			counts[k] = len(boxes[i].units)
-		}
-		cols := allocCols(counts, total)
 		first := len(g.groups)
-		x := groupMargin
 		bandEnd := gy
 		var centres []float64
-		for k, i := range band {
-			b := boxes[i]
-			w := width(cols[k])
+		if m.stackGroups {
+			b := boxes[band[0]]
+			x := m.groupMargin
+			w := usable
+			cols := min(max(len(b.units), 1), m.groupMaxCol)
 			g.groups = append(g.groups, groupGeom{r: rect{x, gy, w, 0}, title: b.title, counts: b.counts, waiting: b.waiting})
-			from := point{x + 14, gy + 34}
-			bandEnd = max(bandEnd, l.grid(b.units, x+30, gy+34+36, float64(cols[k])*(cw+gapX)-gapX, cw, gapX, compactGapY, from, from.x))
+			from := point{x + 12, gy + 30}
+			avail := float64(cols)*(cw+gapX) - gapX
+			bandEnd = max(bandEnd, l.grid(b.units, x+24, gy+54, avail, cw, gapX, m.compactGapY, from, from.x))
 			centres = append(centres, x+w/2)
-			x += w + groupGap
+			bandEnd += 12
+		} else {
+			n := float64(len(band))
+			total := int((usable - m.groupGap*(n-1) + gapX*n - m.groupPad*n) / (cw + gapX))
+			counts := make([]int, len(band))
+			for k, i := range band {
+				counts[k] = len(boxes[i].units)
+			}
+			cols := allocCols(counts, total, m.groupMaxCol)
+			x := m.groupMargin
+			for k, i := range band {
+				b := boxes[i]
+				w := width(cols[k])
+				g.groups = append(g.groups, groupGeom{r: rect{x, gy, w, 0}, title: b.title, counts: b.counts, waiting: b.waiting})
+				from := point{x + 12, gy + 36}
+				avail := float64(cols[k])*(cw+gapX) - gapX
+				bandEnd = max(bandEnd, l.grid(b.units, x+26, gy+36+36, avail, cw, gapX, m.compactGapY, from, from.x))
+				centres = append(centres, x+w/2)
+				x += w + m.groupGap
+			}
+			bandEnd += 16
 		}
-		bandEnd += 16
-		busK := gy - 24
+		busK := gy - m.bandGap/2
 		for k := range band {
 			g.groups[first+k].r.h = bandEnd - gy
 			d := fmt.Sprintf("M%s,%s V%s H%s V%s", fmtNum(dcx), fmtNum(dbottom), fmtNum(bus0), fmtNum(centres[k]), fmtNum(gy))
@@ -492,7 +650,7 @@ func (l *layouter) repos() {
 			g.edges = append(g.edges, edgeGeom{kind: edgeGroup, d: d, card: -1, wait: -1, dim: g.groups[first+k].waiting})
 		}
 		end = bandEnd
-		gy = bandEnd + bandGap
+		gy = bandEnd + m.bandGap
 	}
 	g.H = end + 36
 }

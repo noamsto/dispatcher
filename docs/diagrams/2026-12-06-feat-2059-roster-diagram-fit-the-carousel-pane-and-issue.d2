@@ -1,0 +1,33 @@
+direction: down
+
+trigger: "bus event / poll tick" {
+  style.fill: "#313244"
+  style.stroke: "#585b70"
+  style.font-color: "#cdd6f4"
+}
+
+pass: "pass.go: pass()\nrosterrender.go: runMap()" {
+  style.fill: "#313244"
+  style.stroke: "#89b4fa"
+  style.font-color: "#cdd6f4"
+}
+
+layout: "treelayout.go: layoutTree()\nFixed canvasW=1600, horizontal bands\n(ignores viewer pane aspect)" {
+  style.fill: "#313244"
+  style.stroke: "#f38ba8"
+  style.font-color: "#cdd6f4"
+}
+
+svg: "treesvg.go: renderTreeSVG()\n12px card titles, flat meta text,\ntiny grey right-aligned budget strip" {
+  style.fill: "#313244"
+  style.stroke: "#f38ba8"
+  style.font-color: "#cdd6f4"
+}
+
+aeye: "aeye publish-diagram (resvg)\nStatic PNG in ~1100x1200 portrait pane\n-> ~8px text, ~75% empty height" {
+  style.fill: "#181825"
+  style.stroke: "#fab387"
+  style.font-color: "#cdd6f4"
+}
+
+trigger -> pass -> layout -> svg -> aeye
