@@ -863,3 +863,68 @@ func TestDaemonOutsideARepoLivesAcrossBusChanges(t *testing.T) {
 		t.Errorf("the daemon reported an error outside a repo: %s", strings.TrimSpace(stderr))
 	}
 }
+
+func TestDetachPreservesOrientationFlag(t *testing.T) {
+	l := newLoop(t)
+	l.seed(t)
+	self := filepath.Join(t.TempDir(), "crew")
+	if err := os.WriteFile(self, []byte("#!/usr/bin/env bash\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	l.opts.Self = self
+
+	code, stderr := l.start(Request{Detach: true, Orientation: "landscape"})
+	if code != exitOK {
+		t.Fatalf("code = %d, stderr %q", code, stderr)
+	}
+	if len(l.spawns) != 1 {
+		t.Fatalf("%d children, want 1", len(l.spawns))
+	}
+	want := strings.Join([]string{self, "roster-render", "--crew", "c1", "--interval", "2", "--quiet", "1800", "--orientation", "landscape"}, " ")
+	if got := strings.Join(l.spawns[0], " "); got != want {
+		t.Errorf("spawned %q, want %q", got, want)
+	}
+}
+
+func TestDaemonRedrawsWhenAeyePaneOrientationChanges(t *testing.T) {
+	l := newLoop(t)
+	l.seed(t)
+	l.ownPane(400)
+	var (
+		mu       sync.Mutex
+		paneRows = "aeye|52|62|16|32\n"
+		draws    []string
+	)
+	baseTmux := l.opts.Probes.Tmux
+	l.opts.Probes.Tmux = &tmuxtest.Fake{Func: func(args []string) (string, error) {
+		if len(args) >= 4 && args[0] == "list-panes" && args[1] == "-t" && args[2] == "%7" {
+			mu.Lock()
+			defer mu.Unlock()
+			return paneRows, nil
+		}
+		return baseTmux.Run(context.Background(), args...)
+	}}
+	firstSleep := l.sleep
+	l.opts.Probes.Sleep = func(ctx context.Context, d time.Duration) error {
+		draws = append(draws, l.drawn())
+		if len(draws) == 1 {
+			mu.Lock()
+			paneRows = "aeye|160|30|16|32\n"
+			mu.Unlock()
+			return firstSleep(ctx, d)
+		}
+		return context.Canceled
+	}
+	if code, stderr := l.start(Request{Pane: "%7", Quiet: "600", NoOpen: true}); code != exitOK {
+		t.Fatalf("code = %d, stderr %q", code, stderr)
+	}
+	if len(draws) != 2 {
+		t.Fatalf("passes = %d, want 2", len(draws))
+	}
+	if !strings.Contains(draws[0], `viewBox="0 0 760 `) {
+		t.Errorf("first tick was not portrait 760px canvas:\n%s", draws[0][:min(len(draws[0]), 200)])
+	}
+	if !strings.Contains(draws[1], `viewBox="0 0 1120 `) {
+		t.Errorf("second tick did not redraw as landscape 1120px canvas:\n%s", draws[1][:min(len(draws[1]), 200)])
+	}
+}

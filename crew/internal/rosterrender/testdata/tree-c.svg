@@ -1,356 +1,498 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1094" viewBox="0 0 1600 1094" font-family="'Source Sans 3'">
-<rect x="0" y="0" width="1600" height="1094" fill="#1e1e2e"/>
-<text x="40" y="946" font-size="13" fill="#a6adc8" font-weight="700">queued and held</text>
-<path id="row-conn-0" d="M700,117 H18 V178 H1415" fill="none" stroke="#a6adc8" stroke-width="2.2"/>
-<path d="M56,290 V337" fill="none" stroke="#585b70" stroke-width="1.4"/>
-<path d="M56,309 H68" fill="none" stroke="#585b70" stroke-width="1.4"/>
-<path d="M56,337 H68" fill="none" stroke="#585b70" stroke-width="1.4"/>
-<path d="M155,178 V200" fill="none" stroke="#585b70" stroke-width="1.6"/>
-<path id="flow-0" d="M155,178 V200" fill="none" stroke="#a6e3a1" stroke-width="3" stroke-dasharray="0.01 12" stroke-linecap="round">
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="2070" viewBox="0 0 760 2070" font-family="'Source Sans 3'">
+<rect x="0" y="0" width="760" height="2070" fill="#1e1e2e"/>
+<text x="32" y="1924" font-size="13" fill="#a6adc8" font-weight="700">queued and held</text>
+<path id="row-conn-0" d="M260,172 H16 V236 H560" fill="none" stroke="#a6adc8" stroke-width="2.2"/>
+<path d="M48,364 V411" fill="none" stroke="#585b70" stroke-width="1.4"/>
+<path d="M48,383 H60" fill="none" stroke="#585b70" stroke-width="1.4"/>
+<path d="M48,411 H60" fill="none" stroke="#585b70" stroke-width="1.4"/>
+<path d="M200,236 V258" fill="none" stroke="#585b70" stroke-width="1.6"/>
+<path id="flow-0" d="M200,236 V258" fill="none" stroke="#a6e3a1" stroke-width="3" stroke-dasharray="0.01 12" stroke-linecap="round">
 <animate attributeName="stroke-dashoffset" values="0;-12" dur="0.9s" repeatCount="indefinite"/>
 </path>
-<path d="M407,178 V200" fill="none" stroke="#585b70" stroke-width="1.6"/>
-<path id="flow-1" d="M407,178 V200" fill="none" stroke="#a6e3a1" stroke-width="3" stroke-dasharray="0.01 12" stroke-linecap="round">
+<path d="M560,236 V258" fill="none" stroke="#585b70" stroke-width="1.6"/>
+<path id="flow-1" d="M560,236 V258" fill="none" stroke="#a6e3a1" stroke-width="3" stroke-dasharray="0.01 12" stroke-linecap="round">
 <animate attributeName="stroke-dashoffset" values="0;-12" dur="0.9s" repeatCount="indefinite"/>
 </path>
-<path d="M659,178 V200" fill="none" stroke="#585b70" stroke-width="1.6"/>
-<path id="flow-3" d="M659,178 V200" fill="none" stroke="#a6e3a1" stroke-width="3" stroke-dasharray="0.01 12" stroke-linecap="round">
+<path id="row-conn-1" d="M260,172 H16 V522 H560" fill="none" stroke="#a6adc8" stroke-width="2.2"/>
+<path d="M200,522 V544" fill="none" stroke="#585b70" stroke-width="1.6"/>
+<path id="flow-3" d="M200,522 V544" fill="none" stroke="#a6e3a1" stroke-width="3" stroke-dasharray="0.01 12" stroke-linecap="round">
 <animate attributeName="stroke-dashoffset" values="0;-12" dur="0.9s" repeatCount="indefinite"/>
 </path>
-<path d="M911,178 V200" fill="none" stroke="#585b70" stroke-width="1.6"/>
-<path id="flow-4" d="M911,178 V200" fill="none" stroke="#a6e3a1" stroke-width="3" stroke-dasharray="0.01 12" stroke-linecap="round">
+<path d="M560,522 V544" fill="none" stroke="#585b70" stroke-width="1.6"/>
+<path id="flow-4" d="M560,522 V544" fill="none" stroke="#a6e3a1" stroke-width="3" stroke-dasharray="0.01 12" stroke-linecap="round">
 <animate attributeName="stroke-dashoffset" values="0;-12" dur="0.9s" repeatCount="indefinite"/>
 </path>
-<path d="M1163,178 V200" fill="none" stroke="#585b70" stroke-width="1.6"/>
-<path d="M1415,178 V200" fill="none" stroke="#585b70" stroke-width="1.6"/>
-<path id="row-conn-1" d="M700,117 H18 V452 H1415" fill="none" stroke="#a6adc8" stroke-width="2.2"/>
-<path d="M155,452 V474" fill="none" stroke="#585b70" stroke-width="1.6"/>
-<path d="M407,452 V474" fill="none" stroke="#585b70" stroke-width="1.6"/>
-<path d="M560,564 V611" fill="none" stroke="#585b70" stroke-width="1.4"/>
-<path d="M560,583 H572" fill="none" stroke="#585b70" stroke-width="1.4"/>
-<path d="M560,611 H572" fill="none" stroke="#585b70" stroke-width="1.4"/>
-<path d="M659,452 V474" fill="none" stroke="#7f4a5a" stroke-width="1.6"/>
-<path d="M911,452 V474" fill="none" stroke="#585b70" stroke-width="1.6"/>
-<path id="flow-10" d="M911,452 V474" fill="none" stroke="#a6e3a1" stroke-width="3" stroke-dasharray="0.01 12" stroke-linecap="round">
+<path id="row-conn-2" d="M260,172 H16 V658 H560" fill="none" stroke="#a6adc8" stroke-width="2.2"/>
+<path d="M200,658 V680" fill="none" stroke="#585b70" stroke-width="1.6"/>
+<path d="M560,658 V680" fill="none" stroke="#585b70" stroke-width="1.6"/>
+<path id="row-conn-3" d="M260,172 H16 V794 H560" fill="none" stroke="#a6adc8" stroke-width="2.2"/>
+<path d="M200,794 V816" fill="none" stroke="#585b70" stroke-width="1.6"/>
+<path d="M560,794 V816" fill="none" stroke="#585b70" stroke-width="1.6"/>
+<path id="row-conn-4" d="M260,172 H16 V930 H560" fill="none" stroke="#a6adc8" stroke-width="2.2"/>
+<path d="M48,1058 V1105" fill="none" stroke="#585b70" stroke-width="1.4"/>
+<path d="M48,1077 H60" fill="none" stroke="#585b70" stroke-width="1.4"/>
+<path d="M48,1105 H60" fill="none" stroke="#585b70" stroke-width="1.4"/>
+<path d="M200,930 V952" fill="none" stroke="#d36a82" stroke-width="1.6"/>
+<path d="M560,930 V952" fill="none" stroke="#585b70" stroke-width="1.6"/>
+<path id="flow-10" d="M560,930 V952" fill="none" stroke="#a6e3a1" stroke-width="3" stroke-dasharray="0.01 12" stroke-linecap="round">
 <animate attributeName="stroke-dashoffset" values="0;-12" dur="0.9s" repeatCount="indefinite"/>
 </path>
-<path d="M1163,452 V474" fill="none" stroke="#585b70" stroke-width="1.6"/>
-<path id="flow-11" d="M1163,452 V474" fill="none" stroke="#a6e3a1" stroke-width="3" stroke-dasharray="0.01 12" stroke-linecap="round">
+<path id="row-conn-5" d="M260,172 H16 V1130 H560" fill="none" stroke="#a6adc8" stroke-width="2.2"/>
+<path d="M200,1130 V1152" fill="none" stroke="#585b70" stroke-width="1.6"/>
+<path id="flow-11" d="M200,1130 V1152" fill="none" stroke="#a6e3a1" stroke-width="3" stroke-dasharray="0.01 12" stroke-linecap="round">
 <animate attributeName="stroke-dashoffset" values="0;-12" dur="0.9s" repeatCount="indefinite"/>
 </path>
-<path d="M1415,452 V474" fill="none" stroke="#585b70" stroke-width="1.6"/>
-<path id="flow-13" d="M1415,452 V474" fill="none" stroke="#a6e3a1" stroke-width="3" stroke-dasharray="0.01 12" stroke-linecap="round">
+<path d="M560,1130 V1152" fill="none" stroke="#585b70" stroke-width="1.6"/>
+<path id="flow-13" d="M560,1130 V1152" fill="none" stroke="#a6e3a1" stroke-width="3" stroke-dasharray="0.01 12" stroke-linecap="round">
 <animate attributeName="stroke-dashoffset" values="0;-12" dur="0.9s" repeatCount="indefinite"/>
 </path>
-<path id="row-conn-2" d="M700,117 H18 V726 H1415" fill="none" stroke="#a6adc8" stroke-width="2.2"/>
-<path d="M56,838 V885" fill="none" stroke="#585b70" stroke-width="1.4"/>
-<path d="M56,857 H68" fill="none" stroke="#585b70" stroke-width="1.4"/>
-<path d="M56,885 H68" fill="none" stroke="#585b70" stroke-width="1.4"/>
-<path d="M155,726 V748" fill="none" stroke="#585b70" stroke-width="1.6"/>
-<path d="M407,726 V748" fill="none" stroke="#585b70" stroke-width="1.6"/>
-<path d="M659,726 V748" fill="none" stroke="#7f4a5a" stroke-width="1.6"/>
-<path d="M911,726 V748" fill="none" stroke="#585b70" stroke-width="1.6"/>
-<path d="M1163,726 V748" fill="none" stroke="#585b70" stroke-width="1.6"/>
-<path d="M1415,726 V748" fill="none" stroke="#585b70" stroke-width="1.6"/>
-<path id="flow-19" d="M1415,726 V748" fill="none" stroke="#a6e3a1" stroke-width="3" stroke-dasharray="0.01 12" stroke-linecap="round">
+<path id="row-conn-6" d="M260,172 H16 V1416 H560" fill="none" stroke="#a6adc8" stroke-width="2.2"/>
+<path d="M48,1544 V1591" fill="none" stroke="#585b70" stroke-width="1.4"/>
+<path d="M48,1563 H60" fill="none" stroke="#585b70" stroke-width="1.4"/>
+<path d="M48,1591 H60" fill="none" stroke="#585b70" stroke-width="1.4"/>
+<path d="M200,1416 V1438" fill="none" stroke="#585b70" stroke-width="1.6"/>
+<path d="M560,1416 V1438" fill="none" stroke="#585b70" stroke-width="1.6"/>
+<path id="row-conn-7" d="M260,172 H16 V1616 H560" fill="none" stroke="#a6adc8" stroke-width="2.2"/>
+<path d="M200,1616 V1638" fill="none" stroke="#d36a82" stroke-width="1.6"/>
+<path d="M560,1616 V1638" fill="none" stroke="#585b70" stroke-width="1.6"/>
+<path id="row-conn-8" d="M260,172 H16 V1752 H560" fill="none" stroke="#a6adc8" stroke-width="2.2"/>
+<path d="M200,1752 V1774" fill="none" stroke="#585b70" stroke-width="1.6"/>
+<path d="M560,1752 V1774" fill="none" stroke="#585b70" stroke-width="1.6"/>
+<path id="flow-19" d="M560,1752 V1774" fill="none" stroke="#a6e3a1" stroke-width="3" stroke-dasharray="0.01 12" stroke-linecap="round">
 <animate attributeName="stroke-dashoffset" values="0;-12" dur="0.9s" repeatCount="indefinite"/>
 </path>
-<path id="row-conn-3" d="M700,117 H18 V964 H407" fill="none" stroke="#a6adc8" stroke-width="2.2"/>
-<path d="M155,964 V986" fill="none" stroke="#fab387" stroke-width="1.6" stroke-dasharray="5 4">
+<path id="row-conn-9" d="M260,172 H16 V1942 H560" fill="none" stroke="#a6adc8" stroke-width="2.2"/>
+<path d="M200,1942 V1964" fill="none" stroke="#fab387" stroke-width="1.6" stroke-dasharray="5 4">
 <animate attributeName="stroke-dashoffset" values="0;-9" dur="3.6s" repeatCount="indefinite"/>
 </path>
-<path d="M407,964 V986" fill="none" stroke="#6c7086" stroke-width="1.6" stroke-dasharray="5 4"/>
-<path d="M506,290 V334" fill="none" stroke="#89b4fa" stroke-width="2"/>
-<path d="M502,327 L506,334 L510,327" fill="none" stroke="#89b4fa" stroke-width="2"/>
-<text x="498" y="326" font-size="10.5" fill="#89b4fa" text-anchor="end">stacked on #1806</text>
-<path d="M1262,564 V608" fill="none" stroke="#89b4fa" stroke-width="2"/>
-<path d="M1258,601 L1262,608 L1266,601" fill="none" stroke="#89b4fa" stroke-width="2"/>
-<text x="1254" y="600" font-size="10.5" fill="#89b4fa" text-anchor="end">stacked on #1836</text>
-<rect x="700" y="94" width="200" height="46" rx="10" fill="#313244" stroke="#f9e2af" stroke-width="3"/>
-<text x="800" y="114" font-size="15" fill="#f9e2af" text-anchor="middle" font-weight="700">dispatcher</text>
-<text x="800" y="131" font-size="11" fill="#a6adc8" text-anchor="middle">20 workers · 2 waiting</text>
+<path d="M560,1942 V1964" fill="none" stroke="#7f849c" stroke-width="1.6" stroke-dasharray="5 4"/>
+<path d="M712,364 V408" fill="none" stroke="#89b4fa" stroke-width="2"/>
+<path d="M708,401 L712,408 L716,401" fill="none" stroke="#89b4fa" stroke-width="2"/>
+<text x="704" y="400" font-size="10.5" fill="#89b4fa" text-anchor="end">stacked on #1806</text>
+<path d="M352,1258 V1302" fill="none" stroke="#89b4fa" stroke-width="2"/>
+<path d="M348,1295 L352,1302 L356,1295" fill="none" stroke="#89b4fa" stroke-width="2"/>
+<text x="344" y="1294" font-size="10.5" fill="#89b4fa" text-anchor="end">stacked on #1836</text>
+<rect x="260" y="146" width="240" height="52" rx="10" fill="#313244" stroke="#f9e2af" stroke-width="3"/>
+<text x="380" y="168" font-size="16" fill="#f9e2af" text-anchor="middle" font-weight="700">dispatcher</text>
+<text x="380" y="187" font-size="12" fill="#a6adc8" text-anchor="middle">20 workers · 2 waiting</text>
 <g id="card-0">
-<rect x="40" y="200" width="230" height="90" rx="9" fill="#313244" stroke="#a6e3a1" stroke-width="3"/>
-<text x="258" y="223" font-size="11" fill="#a6e3a1" text-anchor="end">working</text>
-<circle cx="57" cy="218" r="5" fill="#a6e3a1"/>
-<text x="69" y="223" font-size="14.5" fill="#cdd6f4" font-weight="700">cobalt · #1800</text>
-<text x="52" y="243" font-size="12.5" fill="#cdd6f4">crew status: port to Go</text>
-<text x="52" y="262" font-size="11" fill="#a6adc8">standard·claude·sonnet</text>
-<text x="52" y="279" font-size="11" fill="#6c7086">editing files</text>
+<rect x="32" y="258" width="336" height="106" rx="9" fill="#313244" stroke="#a6e3a1" stroke-width="3"/>
+<rect x="297.97" y="268" width="58.03" height="20" rx="6" fill="#181825" stroke="#a6e3a1" stroke-width="1.2"/>
+<text x="326.98" y="282" font-size="11" fill="#a6e3a1" text-anchor="middle" font-weight="700">working</text>
+<circle cx="49" cy="277" r="5" fill="#a6e3a1"/>
+<text x="61" y="282" font-size="16.5" fill="#cdd6f4" font-weight="700">cobalt · #1800</text>
+<text x="44" y="305" font-size="16.5" fill="#cdd6f4">crew status: port to Go</text>
+<rect x="44" y="317" width="56.98" height="19" rx="5" fill="#181825" stroke="#585b70" stroke-width="1"/>
+<text x="50" y="330" font-size="10.5" fill="#a6adc8">standard</text>
+<rect x="105.98" y="317" width="45.18" height="19" rx="5" fill="#181825" stroke="#585b70" stroke-width="1"/>
+<text x="111.98" y="330" font-size="10.5" fill="#a6adc8">claude</text>
+<rect x="156.16" y="317" width="46.66" height="19" rx="5" fill="#181825" stroke="#585b70" stroke-width="1"/>
+<text x="162.16" y="330" font-size="10.5" fill="#a6adc8">sonnet</text>
+<text x="44" y="354" font-size="11.5" fill="#7f849c">editing files</text>
 </g>
-<rect x="68" y="298" width="168" height="22" rx="11" fill="#181825" stroke="#6c7086" stroke-width="1.2"/>
-<circle cx="79" cy="309" r="3" fill="#6c7086"/>
-<text x="87" y="313" font-size="11.5" fill="#a6adc8">plan-critic</text>
-<rect x="68" y="326" width="168" height="22" rx="11" fill="#181825" stroke="#a6e3a1" stroke-width="1.2"/>
-<circle cx="79" cy="337" r="3" fill="#a6e3a1"/>
-<text x="87" y="341" font-size="11.5" fill="#a6adc8">reviewer</text>
+<rect x="60" y="372" width="274" height="22" rx="11" fill="#181825" stroke="#7f849c" stroke-width="1.2"/>
+<circle cx="71" cy="383" r="3" fill="#7f849c"/>
+<text x="79" y="387" font-size="11.5" fill="#a6adc8">plan-critic</text>
+<rect x="60" y="400" width="274" height="22" rx="11" fill="#181825" stroke="#a6e3a1" stroke-width="1.2"/>
+<circle cx="71" cy="411" r="3" fill="#a6e3a1"/>
+<text x="79" y="415" font-size="11.5" fill="#a6adc8">reviewer</text>
 <g id="card-1">
-<rect x="292" y="200" width="230" height="90" rx="9" fill="#313244" stroke="#a6e3a1" stroke-width="4.5"/>
-<text x="510" y="223" font-size="11" fill="#a6e3a1" text-anchor="end">working</text>
-<circle cx="309" cy="218" r="5" fill="#a6e3a1"/>
-<text x="321" y="223" font-size="14.5" fill="#cdd6f4" font-weight="700">jade · #1806</text>
-<text x="304" y="243" font-size="12.5" fill="#cdd6f4">bats: shard slow suites</text>
-<text x="304" y="262" font-size="11" fill="#a6adc8">deep·claude·opus</text>
-<text x="510" y="279" font-size="11" fill="#6c7086" text-anchor="end">round 2</text>
-<text x="304" y="279" font-size="11" fill="#6c7086">reading logs</text>
+<rect x="392" y="258" width="336" height="106" rx="9" fill="#313244" stroke="#a6e3a1" stroke-width="4.5"/>
+<rect x="657.97" y="268" width="58.03" height="20" rx="6" fill="#181825" stroke="#a6e3a1" stroke-width="1.2"/>
+<text x="686.98" y="282" font-size="11" fill="#a6e3a1" text-anchor="middle" font-weight="700">working</text>
+<circle cx="409" cy="277" r="5" fill="#a6e3a1"/>
+<text x="421" y="282" font-size="16.5" fill="#cdd6f4" font-weight="700">jade · #1806</text>
+<text x="404" y="305" font-size="16.5" fill="#cdd6f4">bats: shard slow suites</text>
+<rect x="404" y="317" width="37.07" height="19" rx="5" fill="#181825" stroke="#585b70" stroke-width="1"/>
+<text x="410" y="330" font-size="10.5" fill="#a6adc8">deep</text>
+<rect x="446.07" y="317" width="45.18" height="19" rx="5" fill="#181825" stroke="#585b70" stroke-width="1"/>
+<text x="452.07" y="330" font-size="10.5" fill="#a6adc8">claude</text>
+<rect x="496.25" y="317" width="37.07" height="19" rx="5" fill="#181825" stroke="#585b70" stroke-width="1"/>
+<text x="502.25" y="330" font-size="10.5" fill="#a6adc8">opus</text>
+<text x="716" y="354" font-size="11.5" fill="#7f849c" text-anchor="end">round 2</text>
+<text x="404" y="354" font-size="11.5" fill="#7f849c">reading logs</text>
 </g>
 <g id="card-2">
-<rect x="292" y="334" width="230" height="90" rx="9" fill="#313244" stroke="#f38ba8" stroke-width="3">
+<rect x="392" y="408" width="336" height="106" rx="9" fill="#313244" stroke="#f38ba8" stroke-width="3">
 <animate attributeName="stroke-opacity" values="1;0.35;1" dur="1.8s" repeatCount="indefinite"/>
 </rect>
-<text x="510" y="357" font-size="11" fill="#f38ba8" text-anchor="end">blocked</text>
-<circle cx="309" cy="352" r="5" fill="#f38ba8"/>
-<text x="321" y="357" font-size="14.5" fill="#cdd6f4" font-weight="700">onyx · #1809</text>
-<text x="304" y="377" font-size="12.5" fill="#cdd6f4">roster: show budget strip</text>
-<text x="304" y="396" font-size="11" fill="#a6adc8">standard·pi·qwen3.6</text>
-<text x="304" y="413" font-size="11" fill="#6c7086">on #1806 · writing tests</text>
-<rect x="304" y="326" width="50.34" height="16" rx="8" fill="#cba6f7"/>
-<text x="310" y="338" font-size="10.5" fill="#1e1e2e" font-weight="700">@strata</text>
+<rect x="660.29" y="418" width="55.72" height="20" rx="6" fill="#181825" stroke="#f38ba8" stroke-width="1.2"/>
+<text x="688.14" y="432" font-size="11" fill="#f38ba8" text-anchor="middle" font-weight="700">blocked</text>
+<circle cx="409" cy="427" r="5" fill="#f38ba8"/>
+<text x="421" y="432" font-size="16.5" fill="#cdd6f4" font-weight="700">onyx · #1809</text>
+<text x="404" y="455" font-size="16.5" fill="#cdd6f4">roster: show budget strip</text>
+<rect x="404" y="467" width="56.98" height="19" rx="5" fill="#181825" stroke="#585b70" stroke-width="1"/>
+<text x="410" y="480" font-size="10.5" fill="#a6adc8">standard</text>
+<rect x="465.98" y="467" width="21.59" height="19" rx="5" fill="#181825" stroke="#585b70" stroke-width="1"/>
+<text x="471.98" y="480" font-size="10.5" fill="#a6adc8">pi</text>
+<rect x="492.57" y="467" width="54.77" height="19" rx="5" fill="#181825" stroke="#585b70" stroke-width="1"/>
+<text x="498.57" y="480" font-size="10.5" fill="#a6adc8">qwen3.6</text>
+<text x="404" y="504" font-size="11.5" fill="#7f849c">on #1806 · writing tests</text>
+<rect x="404" y="400" width="50.34" height="16" rx="8" fill="#cba6f7"/>
+<text x="410" y="412" font-size="10.5" fill="#1e1e2e" font-weight="700">@strata</text>
 </g>
 <g id="card-3">
-<rect x="544" y="200" width="230" height="90" rx="9" fill="#313244" stroke="#a6e3a1" stroke-width="4.5"/>
-<text x="762" y="223" font-size="11" fill="#a6e3a1" text-anchor="end">working</text>
-<circle cx="561" cy="218" r="5" fill="#a6e3a1"/>
-<text x="573" y="223" font-size="14.5" fill="#cdd6f4" font-weight="700">ruby · #1818</text>
-<text x="556" y="243" font-size="12.5" fill="#cdd6f4">local lane: slot pinning probe</text>
-<text x="556" y="262" font-size="11" fill="#a6adc8">deep·claude·opus</text>
-<text x="556" y="279" font-size="11" fill="#6c7086">running targeted bats</text>
+<rect x="32" y="544" width="336" height="106" rx="9" fill="#313244" stroke="#a6e3a1" stroke-width="4.5"/>
+<rect x="297.97" y="554" width="58.03" height="20" rx="6" fill="#181825" stroke="#a6e3a1" stroke-width="1.2"/>
+<text x="326.98" y="568" font-size="11" fill="#a6e3a1" text-anchor="middle" font-weight="700">working</text>
+<circle cx="49" cy="563" r="5" fill="#a6e3a1"/>
+<text x="61" y="568" font-size="16.5" fill="#cdd6f4" font-weight="700">ruby · #1818</text>
+<text x="44" y="591" font-size="16.5" fill="#cdd6f4">local lane: slot pinning probe</text>
+<rect x="44" y="603" width="37.07" height="19" rx="5" fill="#181825" stroke="#585b70" stroke-width="1"/>
+<text x="50" y="616" font-size="10.5" fill="#a6adc8">deep</text>
+<rect x="86.07" y="603" width="45.18" height="19" rx="5" fill="#181825" stroke="#585b70" stroke-width="1"/>
+<text x="92.07" y="616" font-size="10.5" fill="#a6adc8">claude</text>
+<rect x="136.25" y="603" width="37.07" height="19" rx="5" fill="#181825" stroke="#585b70" stroke-width="1"/>
+<text x="142.25" y="616" font-size="10.5" fill="#a6adc8">opus</text>
+<text x="44" y="640" font-size="11.5" fill="#7f849c">running targeted bats</text>
 </g>
 <g id="card-4">
-<rect x="796" y="200" width="230" height="90" rx="9" fill="#313244" stroke="#a6e3a1" stroke-width="1.75"/>
-<text x="1014" y="223" font-size="11" fill="#a6e3a1" text-anchor="end">working</text>
-<circle cx="813" cy="218" r="5" fill="#a6e3a1"/>
-<text x="825" y="223" font-size="14.5" fill="#cdd6f4" font-weight="700">slate · #1827</text>
-<text x="808" y="243" font-size="12.5" fill="#cdd6f4">dash: keyboard focus ring</text>
-<text x="808" y="262" font-size="11" fill="#a6adc8">trivial·claude·haiku</text>
-<text x="808" y="279" font-size="11" fill="#6c7086">rebasing on main</text>
+<rect x="392" y="544" width="336" height="106" rx="9" fill="#313244" stroke="#a6e3a1" stroke-width="1.75"/>
+<rect x="657.97" y="554" width="58.03" height="20" rx="6" fill="#181825" stroke="#a6e3a1" stroke-width="1.2"/>
+<text x="686.98" y="568" font-size="11" fill="#a6e3a1" text-anchor="middle" font-weight="700">working</text>
+<circle cx="409" cy="563" r="5" fill="#a6e3a1"/>
+<text x="421" y="568" font-size="16.5" fill="#cdd6f4" font-weight="700">slate · #1827</text>
+<text x="404" y="591" font-size="16.5" fill="#cdd6f4">dash: keyboard focus ring</text>
+<rect x="404" y="603" width="40.02" height="19" rx="5" fill="#181825" stroke="#585b70" stroke-width="1"/>
+<text x="410" y="616" font-size="10.5" fill="#a6adc8">trivial</text>
+<rect x="449.02" y="603" width="45.18" height="19" rx="5" fill="#181825" stroke="#585b70" stroke-width="1"/>
+<text x="455.02" y="616" font-size="10.5" fill="#a6adc8">claude</text>
+<rect x="499.2" y="603" width="40.02" height="19" rx="5" fill="#181825" stroke="#585b70" stroke-width="1"/>
+<text x="505.2" y="616" font-size="10.5" fill="#a6adc8">haiku</text>
+<text x="404" y="640" font-size="11.5" fill="#7f849c">rebasing on main</text>
 </g>
 <g id="card-5">
-<rect x="1048" y="200" width="230" height="90" rx="9" fill="#313244" stroke="#89b4fa" stroke-width="1.75">
+<rect x="32" y="680" width="336" height="106" rx="9" fill="#313244" stroke="#89b4fa" stroke-width="1.75">
 <animate attributeName="stroke-width" values="1.75;3.75;1.75" dur="0.5s" repeatCount="3"/>
 </rect>
-<rect x="1042" y="194" width="242" height="102" rx="15" fill="none" stroke="#89b4fa" stroke-width="2" opacity="0.85">
+<rect x="26" y="674" width="348" height="118" rx="15" fill="none" stroke="#89b4fa" stroke-width="2" opacity="0.85">
 <animate attributeName="opacity" values="0.85;0.15;0.85" dur="1.8s" repeatCount="indefinite"/>
 </rect>
-<text x="1266" y="223" font-size="11" fill="#89b4fa" text-anchor="end">pr open</text>
-<circle cx="1065" cy="218" r="5" fill="#89b4fa"/>
-<text x="1077" y="223" font-size="14.5" fill="#cdd6f4" font-weight="700">amber · #1803</text>
-<text x="1060" y="243" font-size="12.5" fill="#cdd6f4">fix watchdog prompt detection</text>
-<circle cx="1260" cy="258" r="6" fill="#1e1e2e" stroke="#f9e2af" stroke-width="1.2"/>
-<text x="1060" y="262" font-size="11" fill="#a6adc8">trivial·claude·haiku</text>
-<text x="1266" y="279" font-size="11" fill="#6c7086" text-anchor="end">round 1</text>
-<text x="1060" y="279" font-size="11" fill="#6c7086">running targeted bats</text>
+<rect x="300.29" y="690" width="55.72" height="20" rx="6" fill="#181825" stroke="#89b4fa" stroke-width="1.2"/>
+<text x="328.14" y="704" font-size="11" fill="#89b4fa" text-anchor="middle" font-weight="700">pr open</text>
+<circle cx="49" cy="699" r="5" fill="#89b4fa"/>
+<text x="61" y="704" font-size="16.5" fill="#cdd6f4" font-weight="700">amber · #1803</text>
+<text x="44" y="727" font-size="16.5" fill="#cdd6f4">fix watchdog prompt detection</text>
+<circle cx="350" cy="749" r="6" fill="#1e1e2e" stroke="#f9e2af" stroke-width="1.2"/>
+<rect x="44" y="739" width="40.02" height="19" rx="5" fill="#181825" stroke="#585b70" stroke-width="1"/>
+<text x="50" y="752" font-size="10.5" fill="#a6adc8">trivial</text>
+<rect x="89.02" y="739" width="45.18" height="19" rx="5" fill="#181825" stroke="#585b70" stroke-width="1"/>
+<text x="95.02" y="752" font-size="10.5" fill="#a6adc8">claude</text>
+<rect x="139.2" y="739" width="40.02" height="19" rx="5" fill="#181825" stroke="#585b70" stroke-width="1"/>
+<text x="145.2" y="752" font-size="10.5" fill="#a6adc8">haiku</text>
+<text x="356" y="776" font-size="11.5" fill="#7f849c" text-anchor="end">round 1</text>
+<text x="44" y="776" font-size="11.5" fill="#7f849c">running targeted bats</text>
 </g>
 <g id="card-6">
-<rect x="1300" y="200" width="230" height="90" rx="9" fill="#313244" stroke="#89b4fa" stroke-width="3"/>
-<text x="1518" y="223" font-size="11" fill="#89b4fa" text-anchor="end">pr open</text>
-<circle cx="1317" cy="218" r="5" fill="#89b4fa"/>
-<text x="1329" y="223" font-size="14.5" fill="#cdd6f4" font-weight="700">coral · #1812</text>
-<text x="1312" y="243" font-size="12.5" fill="#cdd6f4">overseer: capacity notice parsing</text>
-<circle cx="1512" cy="258" r="6" fill="#1e1e2e" stroke="#f9e2af" stroke-width="1.2"/>
-<text x="1312" y="262" font-size="11" fill="#a6adc8">standard·claude·sonnet</text>
-<text x="1518" y="279" font-size="11" fill="#6c7086" text-anchor="end">round 1</text>
-<text x="1312" y="279" font-size="11" fill="#6c7086">rebasing on main</text>
+<rect x="392" y="680" width="336" height="106" rx="9" fill="#313244" stroke="#89b4fa" stroke-width="3"/>
+<rect x="660.29" y="690" width="55.72" height="20" rx="6" fill="#181825" stroke="#89b4fa" stroke-width="1.2"/>
+<text x="688.14" y="704" font-size="11" fill="#89b4fa" text-anchor="middle" font-weight="700">pr open</text>
+<circle cx="409" cy="699" r="5" fill="#89b4fa"/>
+<text x="421" y="704" font-size="16.5" fill="#cdd6f4" font-weight="700">coral · #1812</text>
+<text x="404" y="727" font-size="16.5" fill="#cdd6f4">overseer: capacity notice parsing</text>
+<circle cx="710" cy="749" r="6" fill="#1e1e2e" stroke="#f9e2af" stroke-width="1.2"/>
+<rect x="404" y="739" width="56.98" height="19" rx="5" fill="#181825" stroke="#585b70" stroke-width="1"/>
+<text x="410" y="752" font-size="10.5" fill="#a6adc8">standard</text>
+<rect x="465.98" y="739" width="45.18" height="19" rx="5" fill="#181825" stroke="#585b70" stroke-width="1"/>
+<text x="471.98" y="752" font-size="10.5" fill="#a6adc8">claude</text>
+<rect x="516.16" y="739" width="46.66" height="19" rx="5" fill="#181825" stroke="#585b70" stroke-width="1"/>
+<text x="522.16" y="752" font-size="10.5" fill="#a6adc8">sonnet</text>
+<text x="716" y="776" font-size="11.5" fill="#7f849c" text-anchor="end">round 1</text>
+<text x="404" y="776" font-size="11.5" fill="#7f849c">rebasing on main</text>
 </g>
 <g id="card-7">
-<rect x="40" y="474" width="230" height="90" rx="9" fill="#313244" stroke="#89b4fa" stroke-width="3"/>
-<text x="258" y="497" font-size="11" fill="#89b4fa" text-anchor="end">pr open</text>
-<circle cx="57" cy="492" r="5" fill="#89b4fa"/>
-<text x="69" y="497" font-size="14.5" fill="#cdd6f4" font-weight="700">ivory · #1824</text>
-<text x="52" y="517" font-size="12.5" fill="#cdd6f4">docs: crew roster-render options</text>
-<circle cx="252" cy="532" r="6" fill="#f38ba8"/>
-<text x="252" y="535.36" font-size="9.6" fill="#1e1e2e" text-anchor="middle" font-weight="700">!</text>
-<text x="52" y="536" font-size="11" fill="#a6adc8">standard·claude·sonnet</text>
-<text x="258" y="553" font-size="11" fill="#6c7086" text-anchor="end">round 2</text>
-<text x="52" y="553" font-size="11" fill="#6c7086">writing tests</text>
+<rect x="32" y="816" width="336" height="106" rx="9" fill="#313244" stroke="#89b4fa" stroke-width="3"/>
+<rect x="300.29" y="826" width="55.72" height="20" rx="6" fill="#181825" stroke="#89b4fa" stroke-width="1.2"/>
+<text x="328.14" y="840" font-size="11" fill="#89b4fa" text-anchor="middle" font-weight="700">pr open</text>
+<circle cx="49" cy="835" r="5" fill="#89b4fa"/>
+<text x="61" y="840" font-size="16.5" fill="#cdd6f4" font-weight="700">ivory · #1824</text>
+<text x="44" y="863" font-size="16.5" fill="#cdd6f4">docs: crew roster-render options</text>
+<circle cx="350" cy="885" r="6" fill="#f38ba8"/>
+<text x="350" y="888.36" font-size="9.6" fill="#1e1e2e" text-anchor="middle" font-weight="700">!</text>
+<rect x="44" y="875" width="56.98" height="19" rx="5" fill="#181825" stroke="#585b70" stroke-width="1"/>
+<text x="50" y="888" font-size="10.5" fill="#a6adc8">standard</text>
+<rect x="105.98" y="875" width="45.18" height="19" rx="5" fill="#181825" stroke="#585b70" stroke-width="1"/>
+<text x="111.98" y="888" font-size="10.5" fill="#a6adc8">claude</text>
+<rect x="156.16" y="875" width="46.66" height="19" rx="5" fill="#181825" stroke="#585b70" stroke-width="1"/>
+<text x="162.16" y="888" font-size="10.5" fill="#a6adc8">sonnet</text>
+<text x="356" y="912" font-size="11.5" fill="#7f849c" text-anchor="end">round 2</text>
+<text x="44" y="912" font-size="11.5" fill="#7f849c">writing tests</text>
 </g>
 <g id="card-8" opacity="0.55">
-<rect x="292" y="474" width="230" height="90" rx="9" fill="#313244" stroke="#45475a" stroke-width="1.75" stroke-dasharray="6.6 4.4"/>
-<text x="510" y="497" font-size="11" fill="#6c7086" text-anchor="end">done</text>
-<circle cx="309" cy="492" r="5" fill="#6c7086"/>
-<text x="321" y="497" font-size="14.5" fill="#cdd6f4" font-weight="700">indigo · #1815</text>
-<text x="304" y="517" font-size="12.5" fill="#cdd6f4">stacked: link and rebase layers</text>
-<circle cx="504" cy="532" r="6" fill="#a6e3a1"/>
-<text x="304" y="536" font-size="11" fill="#a6adc8">trivial·claude·haiku</text>
-<text x="510" y="553" font-size="11" fill="#6c7086" text-anchor="end">round 2</text>
-<text x="304" y="553" font-size="11" fill="#6c7086">merged</text>
+<rect x="392" y="816" width="336" height="106" rx="9" fill="#313244" stroke="#6c7086" stroke-width="1.75" stroke-dasharray="6.6 4.4"/>
+<rect x="674.96" y="826" width="41.04" height="20" rx="6" fill="#181825" stroke="#7f849c" stroke-width="1.2"/>
+<text x="695.48" y="840" font-size="11" fill="#7f849c" text-anchor="middle" font-weight="700">done</text>
+<circle cx="409" cy="835" r="5" fill="#7f849c"/>
+<text x="421" y="840" font-size="16.5" fill="#cdd6f4" font-weight="700">indigo · #1815</text>
+<text x="404" y="863" font-size="16.5" fill="#cdd6f4">stacked: link and rebase layers</text>
+<circle cx="710" cy="885" r="6" fill="#a6e3a1"/>
+<rect x="404" y="875" width="40.02" height="19" rx="5" fill="#181825" stroke="#585b70" stroke-width="1"/>
+<text x="410" y="888" font-size="10.5" fill="#a6adc8">trivial</text>
+<rect x="449.02" y="875" width="45.18" height="19" rx="5" fill="#181825" stroke="#585b70" stroke-width="1"/>
+<text x="455.02" y="888" font-size="10.5" fill="#a6adc8">claude</text>
+<rect x="499.2" y="875" width="40.02" height="19" rx="5" fill="#181825" stroke="#585b70" stroke-width="1"/>
+<text x="505.2" y="888" font-size="10.5" fill="#a6adc8">haiku</text>
+<text x="716" y="912" font-size="11.5" fill="#7f849c" text-anchor="end">round 2</text>
+<text x="404" y="912" font-size="11.5" fill="#7f849c">merged</text>
 </g>
 <g id="card-9" opacity="0.55">
-<rect x="544" y="474" width="230" height="90" rx="9" fill="#313244" stroke="#7f4a5a" stroke-width="3" stroke-dasharray="6.6 4.4">
+<rect x="32" y="952" width="336" height="106" rx="9" fill="#313244" stroke="#d36a82" stroke-width="3" stroke-dasharray="6.6 4.4">
 <animate attributeName="stroke-width" values="3;5;3" dur="0.5s" repeatCount="3"/>
 </rect>
-<text x="762" y="497" font-size="11" fill="#6c7086" text-anchor="end">failed</text>
-<circle cx="561" cy="492" r="5" fill="#6c7086"/>
-<text x="573" y="497" font-size="14.5" fill="#cdd6f4" font-weight="700">topaz · #1821</text>
-<text x="556" y="517" font-size="12.5" fill="#cdd6f4">retro: summarise batch cost</text>
-<circle cx="756" cy="532" r="6" fill="#f38ba8"/>
-<text x="756" y="535.36" font-size="9.6" fill="#1e1e2e" text-anchor="middle" font-weight="700">!</text>
-<text x="556" y="536" font-size="11" fill="#a6adc8">standard·pi·qwen3.6</text>
-<text x="762" y="553" font-size="11" fill="#6c7086" text-anchor="end">round 1</text>
-<text x="556" y="553" font-size="11" fill="#6c7086">reading logs</text>
-<rect x="556" y="466" width="50.34" height="16" rx="8" fill="#cba6f7"/>
-<text x="562" y="478" font-size="10.5" fill="#1e1e2e" font-weight="700">@strata</text>
+<rect x="312.65" y="962" width="43.35" height="20" rx="6" fill="#181825" stroke="#7f849c" stroke-width="1.2"/>
+<text x="334.32" y="976" font-size="11" fill="#7f849c" text-anchor="middle" font-weight="700">failed</text>
+<circle cx="49" cy="971" r="5" fill="#7f849c"/>
+<text x="61" y="976" font-size="16.5" fill="#cdd6f4" font-weight="700">topaz · #1821</text>
+<text x="44" y="999" font-size="16.5" fill="#cdd6f4">retro: summarise batch cost</text>
+<circle cx="350" cy="1021" r="6" fill="#f38ba8"/>
+<text x="350" y="1024.36" font-size="9.6" fill="#1e1e2e" text-anchor="middle" font-weight="700">!</text>
+<rect x="44" y="1011" width="56.98" height="19" rx="5" fill="#181825" stroke="#585b70" stroke-width="1"/>
+<text x="50" y="1024" font-size="10.5" fill="#a6adc8">standard</text>
+<rect x="105.98" y="1011" width="21.59" height="19" rx="5" fill="#181825" stroke="#585b70" stroke-width="1"/>
+<text x="111.98" y="1024" font-size="10.5" fill="#a6adc8">pi</text>
+<rect x="132.57" y="1011" width="54.77" height="19" rx="5" fill="#181825" stroke="#585b70" stroke-width="1"/>
+<text x="138.57" y="1024" font-size="10.5" fill="#a6adc8">qwen3.6</text>
+<text x="356" y="1048" font-size="11.5" fill="#7f849c" text-anchor="end">round 1</text>
+<text x="44" y="1048" font-size="11.5" fill="#7f849c">reading logs</text>
+<rect x="44" y="944" width="50.34" height="16" rx="8" fill="#cba6f7"/>
+<text x="50" y="956" font-size="10.5" fill="#1e1e2e" font-weight="700">@strata</text>
 </g>
-<rect x="572" y="572" width="168" height="22" rx="11" fill="#181825" stroke="#6c7086" stroke-width="1.2"/>
-<circle cx="583" cy="583" r="3" fill="#6c7086"/>
-<text x="591" y="587" font-size="11.5" fill="#a6adc8">plan-critic</text>
-<rect x="572" y="600" width="168" height="22" rx="11" fill="#181825" stroke="#a6e3a1" stroke-width="1.2"/>
-<circle cx="583" cy="611" r="3" fill="#a6e3a1"/>
-<text x="591" y="615" font-size="11.5" fill="#a6adc8">reviewer</text>
+<rect x="60" y="1066" width="274" height="22" rx="11" fill="#181825" stroke="#7f849c" stroke-width="1.2"/>
+<circle cx="71" cy="1077" r="3" fill="#7f849c"/>
+<text x="79" y="1081" font-size="11.5" fill="#a6adc8">plan-critic</text>
+<rect x="60" y="1094" width="274" height="22" rx="11" fill="#181825" stroke="#a6e3a1" stroke-width="1.2"/>
+<circle cx="71" cy="1105" r="3" fill="#a6e3a1"/>
+<text x="79" y="1109" font-size="11.5" fill="#a6adc8">reviewer</text>
 <g id="card-10">
-<rect x="796" y="474" width="230" height="90" rx="9" fill="#313244" stroke="#a6e3a1" stroke-width="4.5"/>
-<text x="1014" y="497" font-size="11" fill="#a6e3a1" text-anchor="end">working</text>
-<circle cx="813" cy="492" r="5" fill="#a6e3a1"/>
-<text x="825" y="497" font-size="14.5" fill="#cdd6f4" font-weight="700">olive · #1830</text>
-<text x="808" y="517" font-size="12.5" fill="#cdd6f4">pane injection steps</text>
-<text x="808" y="536" font-size="11" fill="#a6adc8">deep·claude·opus</text>
-<text x="1014" y="553" font-size="11" fill="#6c7086" text-anchor="end">round 1</text>
-<text x="808" y="553" font-size="11" fill="#6c7086">editing files</text>
+<rect x="392" y="952" width="336" height="106" rx="9" fill="#313244" stroke="#a6e3a1" stroke-width="4.5"/>
+<rect x="657.97" y="962" width="58.03" height="20" rx="6" fill="#181825" stroke="#a6e3a1" stroke-width="1.2"/>
+<text x="686.98" y="976" font-size="11" fill="#a6e3a1" text-anchor="middle" font-weight="700">working</text>
+<circle cx="409" cy="971" r="5" fill="#a6e3a1"/>
+<text x="421" y="976" font-size="16.5" fill="#cdd6f4" font-weight="700">olive · #1830</text>
+<text x="404" y="999" font-size="16.5" fill="#cdd6f4">pane injection steps</text>
+<rect x="404" y="1011" width="37.07" height="19" rx="5" fill="#181825" stroke="#585b70" stroke-width="1"/>
+<text x="410" y="1024" font-size="10.5" fill="#a6adc8">deep</text>
+<rect x="446.07" y="1011" width="45.18" height="19" rx="5" fill="#181825" stroke="#585b70" stroke-width="1"/>
+<text x="452.07" y="1024" font-size="10.5" fill="#a6adc8">claude</text>
+<rect x="496.25" y="1011" width="37.07" height="19" rx="5" fill="#181825" stroke="#585b70" stroke-width="1"/>
+<text x="502.25" y="1024" font-size="10.5" fill="#a6adc8">opus</text>
+<text x="716" y="1048" font-size="11.5" fill="#7f849c" text-anchor="end">round 1</text>
+<text x="404" y="1048" font-size="11.5" fill="#7f849c">editing files</text>
 </g>
 <g id="card-11">
-<rect x="1048" y="474" width="230" height="90" rx="9" fill="#313244" stroke="#a6e3a1" stroke-width="3"/>
-<text x="1266" y="497" font-size="11" fill="#a6e3a1" text-anchor="end">working</text>
-<circle cx="1065" cy="492" r="5" fill="#a6e3a1"/>
-<text x="1077" y="497" font-size="14.5" fill="#cdd6f4" font-weight="700">cedar · #1836</text>
-<text x="1060" y="517" font-size="12.5" fill="#cdd6f4">crew status: port to Go</text>
-<text x="1060" y="536" font-size="11" fill="#a6adc8">standard·claude·sonnet</text>
-<text x="1060" y="553" font-size="11" fill="#6c7086">reading logs</text>
+<rect x="32" y="1152" width="336" height="106" rx="9" fill="#313244" stroke="#a6e3a1" stroke-width="3"/>
+<rect x="297.97" y="1162" width="58.03" height="20" rx="6" fill="#181825" stroke="#a6e3a1" stroke-width="1.2"/>
+<text x="326.98" y="1176" font-size="11" fill="#a6e3a1" text-anchor="middle" font-weight="700">working</text>
+<circle cx="49" cy="1171" r="5" fill="#a6e3a1"/>
+<text x="61" y="1176" font-size="16.5" fill="#cdd6f4" font-weight="700">cedar · #1836</text>
+<text x="44" y="1199" font-size="16.5" fill="#cdd6f4">crew status: port to Go</text>
+<rect x="44" y="1211" width="56.98" height="19" rx="5" fill="#181825" stroke="#585b70" stroke-width="1"/>
+<text x="50" y="1224" font-size="10.5" fill="#a6adc8">standard</text>
+<rect x="105.98" y="1211" width="45.18" height="19" rx="5" fill="#181825" stroke="#585b70" stroke-width="1"/>
+<text x="111.98" y="1224" font-size="10.5" fill="#a6adc8">claude</text>
+<rect x="156.16" y="1211" width="46.66" height="19" rx="5" fill="#181825" stroke="#585b70" stroke-width="1"/>
+<text x="162.16" y="1224" font-size="10.5" fill="#a6adc8">sonnet</text>
+<text x="44" y="1248" font-size="11.5" fill="#7f849c">reading logs</text>
 </g>
 <g id="card-12">
-<rect x="1048" y="608" width="230" height="90" rx="9" fill="#313244" stroke="#f38ba8" stroke-width="1.75">
+<rect x="32" y="1302" width="336" height="106" rx="9" fill="#313244" stroke="#f38ba8" stroke-width="1.75">
 <animate attributeName="stroke-opacity" values="1;0.35;1" dur="1.8s" repeatCount="indefinite"/>
 </rect>
-<rect x="1042" y="602" width="242" height="102" rx="15" fill="none" stroke="#f38ba8" stroke-width="2" opacity="0.85">
+<rect x="26" y="1296" width="348" height="118" rx="15" fill="none" stroke="#f38ba8" stroke-width="2" opacity="0.85">
 <animate attributeName="opacity" values="0.85;0.15;0.85" dur="1.8s" repeatCount="indefinite"/>
 </rect>
-<text x="1266" y="631" font-size="11" fill="#f38ba8" text-anchor="end">blocked</text>
-<circle cx="1065" cy="626" r="5" fill="#f38ba8"/>
-<text x="1077" y="631" font-size="14.5" fill="#cdd6f4" font-weight="700">willow · #1839</text>
-<text x="1060" y="651" font-size="12.5" fill="#cdd6f4">fix watchdog prompt detection</text>
-<text x="1060" y="670" font-size="11" fill="#a6adc8">trivial·claude·haiku</text>
-<text x="1266" y="687" font-size="11" fill="#6c7086" text-anchor="end">round 1</text>
-<text x="1060" y="687" font-size="11" fill="#6c7086">on #1836 · writing tests</text>
+<rect x="300.29" y="1312" width="55.72" height="20" rx="6" fill="#181825" stroke="#f38ba8" stroke-width="1.2"/>
+<text x="328.14" y="1326" font-size="11" fill="#f38ba8" text-anchor="middle" font-weight="700">blocked</text>
+<circle cx="49" cy="1321" r="5" fill="#f38ba8"/>
+<text x="61" y="1326" font-size="16.5" fill="#cdd6f4" font-weight="700">willow · #1839</text>
+<text x="44" y="1349" font-size="16.5" fill="#cdd6f4">fix watchdog prompt detection</text>
+<rect x="44" y="1361" width="40.02" height="19" rx="5" fill="#181825" stroke="#585b70" stroke-width="1"/>
+<text x="50" y="1374" font-size="10.5" fill="#a6adc8">trivial</text>
+<rect x="89.02" y="1361" width="45.18" height="19" rx="5" fill="#181825" stroke="#585b70" stroke-width="1"/>
+<text x="95.02" y="1374" font-size="10.5" fill="#a6adc8">claude</text>
+<rect x="139.2" y="1361" width="40.02" height="19" rx="5" fill="#181825" stroke="#585b70" stroke-width="1"/>
+<text x="145.2" y="1374" font-size="10.5" fill="#a6adc8">haiku</text>
+<text x="356" y="1398" font-size="11.5" fill="#7f849c" text-anchor="end">round 1</text>
+<text x="44" y="1398" font-size="11.5" fill="#7f849c">on #1836 · writing tests</text>
 </g>
 <g id="card-13">
-<rect x="1300" y="474" width="230" height="90" rx="9" fill="#313244" stroke="#a6e3a1" stroke-width="3"/>
-<text x="1518" y="497" font-size="11" fill="#a6e3a1" text-anchor="end">working</text>
-<circle cx="1317" cy="492" r="5" fill="#a6e3a1"/>
-<text x="1329" y="497" font-size="14.5" fill="#cdd6f4" font-weight="700">fern · #1848</text>
-<text x="1312" y="517" font-size="12.5" fill="#cdd6f4">overseer: capacity notice parsing</text>
-<text x="1312" y="536" font-size="11" fill="#a6adc8">standard·claude·sonnet</text>
-<text x="1518" y="553" font-size="11" fill="#6c7086" text-anchor="end">round 1</text>
-<text x="1312" y="553" font-size="11" fill="#6c7086">running targeted bats</text>
+<rect x="392" y="1152" width="336" height="106" rx="9" fill="#313244" stroke="#a6e3a1" stroke-width="3"/>
+<rect x="657.97" y="1162" width="58.03" height="20" rx="6" fill="#181825" stroke="#a6e3a1" stroke-width="1.2"/>
+<text x="686.98" y="1176" font-size="11" fill="#a6e3a1" text-anchor="middle" font-weight="700">working</text>
+<circle cx="409" cy="1171" r="5" fill="#a6e3a1"/>
+<text x="421" y="1176" font-size="16.5" fill="#cdd6f4" font-weight="700">fern · #1848</text>
+<text x="404" y="1199" font-size="16.5" fill="#cdd6f4">overseer: capacity notice parsing</text>
+<rect x="404" y="1211" width="56.98" height="19" rx="5" fill="#181825" stroke="#585b70" stroke-width="1"/>
+<text x="410" y="1224" font-size="10.5" fill="#a6adc8">standard</text>
+<rect x="465.98" y="1211" width="45.18" height="19" rx="5" fill="#181825" stroke="#585b70" stroke-width="1"/>
+<text x="471.98" y="1224" font-size="10.5" fill="#a6adc8">claude</text>
+<rect x="516.16" y="1211" width="46.66" height="19" rx="5" fill="#181825" stroke="#585b70" stroke-width="1"/>
+<text x="522.16" y="1224" font-size="10.5" fill="#a6adc8">sonnet</text>
+<text x="716" y="1248" font-size="11.5" fill="#7f849c" text-anchor="end">round 1</text>
+<text x="404" y="1248" font-size="11.5" fill="#7f849c">running targeted bats</text>
 </g>
 <g id="card-14">
-<rect x="40" y="748" width="230" height="90" rx="9" fill="#313244" stroke="#89b4fa" stroke-width="4.5"/>
-<text x="258" y="771" font-size="11" fill="#89b4fa" text-anchor="end">pr open</text>
-<circle cx="57" cy="766" r="5" fill="#89b4fa"/>
-<text x="69" y="771" font-size="14.5" fill="#cdd6f4" font-weight="700">quartz · #1842</text>
-<text x="52" y="791" font-size="12.5" fill="#cdd6f4">bats: shard slow suites</text>
-<circle cx="252" cy="806" r="6" fill="#f38ba8"/>
-<text x="252" y="809.36" font-size="9.6" fill="#1e1e2e" text-anchor="middle" font-weight="700">!</text>
-<text x="52" y="810" font-size="11" fill="#a6adc8">deep·claude·opus</text>
-<text x="258" y="827" font-size="11" fill="#6c7086" text-anchor="end">round 2</text>
-<text x="52" y="827" font-size="11" fill="#6c7086">rebasing on main</text>
+<rect x="32" y="1438" width="336" height="106" rx="9" fill="#313244" stroke="#89b4fa" stroke-width="4.5"/>
+<rect x="300.29" y="1448" width="55.72" height="20" rx="6" fill="#181825" stroke="#89b4fa" stroke-width="1.2"/>
+<text x="328.14" y="1462" font-size="11" fill="#89b4fa" text-anchor="middle" font-weight="700">pr open</text>
+<circle cx="49" cy="1457" r="5" fill="#89b4fa"/>
+<text x="61" y="1462" font-size="16.5" fill="#cdd6f4" font-weight="700">quartz · #1842</text>
+<text x="44" y="1485" font-size="16.5" fill="#cdd6f4">bats: shard slow suites</text>
+<circle cx="350" cy="1507" r="6" fill="#f38ba8"/>
+<text x="350" y="1510.36" font-size="9.6" fill="#1e1e2e" text-anchor="middle" font-weight="700">!</text>
+<rect x="44" y="1497" width="37.07" height="19" rx="5" fill="#181825" stroke="#585b70" stroke-width="1"/>
+<text x="50" y="1510" font-size="10.5" fill="#a6adc8">deep</text>
+<rect x="86.07" y="1497" width="45.18" height="19" rx="5" fill="#181825" stroke="#585b70" stroke-width="1"/>
+<text x="92.07" y="1510" font-size="10.5" fill="#a6adc8">claude</text>
+<rect x="136.25" y="1497" width="37.07" height="19" rx="5" fill="#181825" stroke="#585b70" stroke-width="1"/>
+<text x="142.25" y="1510" font-size="10.5" fill="#a6adc8">opus</text>
+<text x="356" y="1534" font-size="11.5" fill="#7f849c" text-anchor="end">round 2</text>
+<text x="44" y="1534" font-size="11.5" fill="#7f849c">rebasing on main</text>
 </g>
-<rect x="68" y="846" width="168" height="22" rx="11" fill="#181825" stroke="#6c7086" stroke-width="1.2"/>
-<circle cx="79" cy="857" r="3" fill="#6c7086"/>
-<text x="87" y="861" font-size="11.5" fill="#a6adc8">plan-critic</text>
-<rect x="68" y="874" width="168" height="22" rx="11" fill="#181825" stroke="#a6e3a1" stroke-width="1.2"/>
-<circle cx="79" cy="885" r="3" fill="#a6e3a1"/>
-<text x="87" y="889" font-size="11.5" fill="#a6adc8">reviewer</text>
+<rect x="60" y="1552" width="274" height="22" rx="11" fill="#181825" stroke="#7f849c" stroke-width="1.2"/>
+<circle cx="71" cy="1563" r="3" fill="#7f849c"/>
+<text x="79" y="1567" font-size="11.5" fill="#a6adc8">plan-critic</text>
+<rect x="60" y="1580" width="274" height="22" rx="11" fill="#181825" stroke="#a6e3a1" stroke-width="1.2"/>
+<circle cx="71" cy="1591" r="3" fill="#a6e3a1"/>
+<text x="79" y="1595" font-size="11.5" fill="#a6adc8">reviewer</text>
 <g id="card-15">
-<rect x="292" y="748" width="230" height="90" rx="9" fill="#313244" stroke="#89b4fa" stroke-width="4.5"/>
-<text x="510" y="771" font-size="11" fill="#89b4fa" text-anchor="end">pr open</text>
-<circle cx="309" cy="766" r="5" fill="#89b4fa"/>
-<text x="321" y="771" font-size="14.5" fill="#cdd6f4" font-weight="700">sable · #1854</text>
-<text x="304" y="791" font-size="12.5" fill="#cdd6f4">local lane: slot pinning probe</text>
-<circle cx="504" cy="806" r="6" fill="#a6e3a1"/>
-<text x="304" y="810" font-size="11" fill="#a6adc8">deep·claude·opus</text>
-<text x="304" y="827" font-size="11" fill="#6c7086">writing tests</text>
+<rect x="392" y="1438" width="336" height="106" rx="9" fill="#313244" stroke="#89b4fa" stroke-width="4.5"/>
+<rect x="660.29" y="1448" width="55.72" height="20" rx="6" fill="#181825" stroke="#89b4fa" stroke-width="1.2"/>
+<text x="688.14" y="1462" font-size="11" fill="#89b4fa" text-anchor="middle" font-weight="700">pr open</text>
+<circle cx="409" cy="1457" r="5" fill="#89b4fa"/>
+<text x="421" y="1462" font-size="16.5" fill="#cdd6f4" font-weight="700">sable · #1854</text>
+<text x="404" y="1485" font-size="16.5" fill="#cdd6f4">local lane: slot pinning probe</text>
+<circle cx="710" cy="1507" r="6" fill="#a6e3a1"/>
+<rect x="404" y="1497" width="37.07" height="19" rx="5" fill="#181825" stroke="#585b70" stroke-width="1"/>
+<text x="410" y="1510" font-size="10.5" fill="#a6adc8">deep</text>
+<rect x="446.07" y="1497" width="45.18" height="19" rx="5" fill="#181825" stroke="#585b70" stroke-width="1"/>
+<text x="452.07" y="1510" font-size="10.5" fill="#a6adc8">claude</text>
+<rect x="496.25" y="1497" width="37.07" height="19" rx="5" fill="#181825" stroke="#585b70" stroke-width="1"/>
+<text x="502.25" y="1510" font-size="10.5" fill="#a6adc8">opus</text>
+<text x="404" y="1534" font-size="11.5" fill="#7f849c">writing tests</text>
 </g>
 <g id="card-16" opacity="0.55">
-<rect x="544" y="748" width="230" height="90" rx="9" fill="#313244" stroke="#7f4a5a" stroke-width="1.75" stroke-dasharray="6.6 4.4"/>
-<text x="762" y="771" font-size="11" fill="#6c7086" text-anchor="end">failed</text>
-<circle cx="561" cy="766" r="5" fill="#6c7086"/>
-<text x="573" y="771" font-size="14.5" fill="#cdd6f4" font-weight="700">opal · #1851</text>
-<text x="556" y="791" font-size="12.5" fill="#cdd6f4">stacked: link and rebase layers</text>
-<circle cx="756" cy="806" r="6" fill="#f38ba8"/>
-<text x="756" y="809.36" font-size="9.6" fill="#1e1e2e" text-anchor="middle" font-weight="700">!</text>
-<text x="556" y="810" font-size="11" fill="#a6adc8">trivial·claude·haiku</text>
-<text x="762" y="827" font-size="11" fill="#6c7086" text-anchor="end">round 2</text>
-<text x="556" y="827" font-size="11" fill="#6c7086">reading logs</text>
+<rect x="32" y="1638" width="336" height="106" rx="9" fill="#313244" stroke="#d36a82" stroke-width="1.75" stroke-dasharray="6.6 4.4"/>
+<rect x="312.65" y="1648" width="43.35" height="20" rx="6" fill="#181825" stroke="#7f849c" stroke-width="1.2"/>
+<text x="334.32" y="1662" font-size="11" fill="#7f849c" text-anchor="middle" font-weight="700">failed</text>
+<circle cx="49" cy="1657" r="5" fill="#7f849c"/>
+<text x="61" y="1662" font-size="16.5" fill="#cdd6f4" font-weight="700">opal · #1851</text>
+<text x="44" y="1685" font-size="16.5" fill="#cdd6f4">stacked: link and rebase layers</text>
+<circle cx="350" cy="1707" r="6" fill="#f38ba8"/>
+<text x="350" y="1710.36" font-size="9.6" fill="#1e1e2e" text-anchor="middle" font-weight="700">!</text>
+<rect x="44" y="1697" width="40.02" height="19" rx="5" fill="#181825" stroke="#585b70" stroke-width="1"/>
+<text x="50" y="1710" font-size="10.5" fill="#a6adc8">trivial</text>
+<rect x="89.02" y="1697" width="45.18" height="19" rx="5" fill="#181825" stroke="#585b70" stroke-width="1"/>
+<text x="95.02" y="1710" font-size="10.5" fill="#a6adc8">claude</text>
+<rect x="139.2" y="1697" width="40.02" height="19" rx="5" fill="#181825" stroke="#585b70" stroke-width="1"/>
+<text x="145.2" y="1710" font-size="10.5" fill="#a6adc8">haiku</text>
+<text x="356" y="1734" font-size="11.5" fill="#7f849c" text-anchor="end">round 2</text>
+<text x="44" y="1734" font-size="11.5" fill="#7f849c">reading logs</text>
 </g>
 <g id="card-17">
-<rect x="796" y="748" width="230" height="90" rx="9" fill="#313244" stroke="#89b4fa" stroke-width="3"/>
-<text x="1014" y="771" font-size="11" fill="#89b4fa" text-anchor="end">pr open</text>
-<circle cx="813" cy="766" r="5" fill="#89b4fa"/>
-<text x="825" y="771" font-size="14.5" fill="#cdd6f4" font-weight="700">saffron · #1833</text>
-<text x="808" y="791" font-size="12.5" fill="#cdd6f4">policy list: JSON output</text>
-<circle cx="1008" cy="806" r="6" fill="#f38ba8"/>
-<text x="1008" y="809.36" font-size="9.6" fill="#1e1e2e" text-anchor="middle" font-weight="700">!</text>
-<text x="808" y="810" font-size="11" fill="#a6adc8">standard·pi·qwen3.6</text>
-<text x="1014" y="827" font-size="11" fill="#6c7086" text-anchor="end">round 2</text>
-<text x="808" y="827" font-size="11" fill="#6c7086">running targeted bats</text>
-<rect x="808" y="740" width="50.34" height="16" rx="8" fill="#cba6f7"/>
-<text x="814" y="752" font-size="10.5" fill="#1e1e2e" font-weight="700">@strata</text>
+<rect x="392" y="1638" width="336" height="106" rx="9" fill="#313244" stroke="#89b4fa" stroke-width="3"/>
+<rect x="660.29" y="1648" width="55.72" height="20" rx="6" fill="#181825" stroke="#89b4fa" stroke-width="1.2"/>
+<text x="688.14" y="1662" font-size="11" fill="#89b4fa" text-anchor="middle" font-weight="700">pr open</text>
+<circle cx="409" cy="1657" r="5" fill="#89b4fa"/>
+<text x="421" y="1662" font-size="16.5" fill="#cdd6f4" font-weight="700">saffron · #1833</text>
+<text x="404" y="1685" font-size="16.5" fill="#cdd6f4">policy list: JSON output</text>
+<circle cx="710" cy="1707" r="6" fill="#f38ba8"/>
+<text x="710" y="1710.36" font-size="9.6" fill="#1e1e2e" text-anchor="middle" font-weight="700">!</text>
+<rect x="404" y="1697" width="56.98" height="19" rx="5" fill="#181825" stroke="#585b70" stroke-width="1"/>
+<text x="410" y="1710" font-size="10.5" fill="#a6adc8">standard</text>
+<rect x="465.98" y="1697" width="21.59" height="19" rx="5" fill="#181825" stroke="#585b70" stroke-width="1"/>
+<text x="471.98" y="1710" font-size="10.5" fill="#a6adc8">pi</text>
+<rect x="492.57" y="1697" width="54.77" height="19" rx="5" fill="#181825" stroke="#585b70" stroke-width="1"/>
+<text x="498.57" y="1710" font-size="10.5" fill="#a6adc8">qwen3.6</text>
+<text x="716" y="1734" font-size="11.5" fill="#7f849c" text-anchor="end">round 2</text>
+<text x="404" y="1734" font-size="11.5" fill="#7f849c">running targeted bats</text>
+<rect x="404" y="1630" width="50.34" height="16" rx="8" fill="#cba6f7"/>
+<text x="410" y="1642" font-size="10.5" fill="#1e1e2e" font-weight="700">@strata</text>
 </g>
 <g id="card-18" opacity="0.55">
-<rect x="1048" y="748" width="230" height="90" rx="9" fill="#313244" stroke="#45475a" stroke-width="3" stroke-dasharray="6.6 4.4"/>
-<text x="1266" y="771" font-size="11" fill="#6c7086" text-anchor="end">done</text>
-<circle cx="1065" cy="766" r="5" fill="#6c7086"/>
-<text x="1077" y="771" font-size="14.5" fill="#cdd6f4" font-weight="700">ember · #1845</text>
-<text x="1060" y="791" font-size="12.5" fill="#cdd6f4">roster: show budget strip</text>
-<circle cx="1260" cy="806" r="6" fill="#a6e3a1"/>
-<text x="1060" y="810" font-size="11" fill="#a6adc8">standard·pi·qwen3.6</text>
-<text x="1060" y="827" font-size="11" fill="#6c7086">merged</text>
-<rect x="1060" y="740" width="50.34" height="16" rx="8" fill="#cba6f7"/>
-<text x="1066" y="752" font-size="10.5" fill="#1e1e2e" font-weight="700">@strata</text>
+<rect x="32" y="1774" width="336" height="106" rx="9" fill="#313244" stroke="#6c7086" stroke-width="3" stroke-dasharray="6.6 4.4"/>
+<rect x="314.96" y="1784" width="41.04" height="20" rx="6" fill="#181825" stroke="#7f849c" stroke-width="1.2"/>
+<text x="335.48" y="1798" font-size="11" fill="#7f849c" text-anchor="middle" font-weight="700">done</text>
+<circle cx="49" cy="1793" r="5" fill="#7f849c"/>
+<text x="61" y="1798" font-size="16.5" fill="#cdd6f4" font-weight="700">ember · #1845</text>
+<text x="44" y="1821" font-size="16.5" fill="#cdd6f4">roster: show budget strip</text>
+<circle cx="350" cy="1843" r="6" fill="#a6e3a1"/>
+<rect x="44" y="1833" width="56.98" height="19" rx="5" fill="#181825" stroke="#585b70" stroke-width="1"/>
+<text x="50" y="1846" font-size="10.5" fill="#a6adc8">standard</text>
+<rect x="105.98" y="1833" width="21.59" height="19" rx="5" fill="#181825" stroke="#585b70" stroke-width="1"/>
+<text x="111.98" y="1846" font-size="10.5" fill="#a6adc8">pi</text>
+<rect x="132.57" y="1833" width="54.77" height="19" rx="5" fill="#181825" stroke="#585b70" stroke-width="1"/>
+<text x="138.57" y="1846" font-size="10.5" fill="#a6adc8">qwen3.6</text>
+<text x="44" y="1870" font-size="11.5" fill="#7f849c">merged</text>
+<rect x="44" y="1766" width="50.34" height="16" rx="8" fill="#cba6f7"/>
+<text x="50" y="1778" font-size="10.5" fill="#1e1e2e" font-weight="700">@strata</text>
 </g>
 <g id="card-19">
-<rect x="1300" y="748" width="230" height="90" rx="9" fill="#313244" stroke="#a6e3a1" stroke-width="3"/>
-<rect x="1294" y="742" width="242" height="102" rx="15" fill="none" stroke="#a6e3a1" stroke-width="2" opacity="0.85">
+<rect x="392" y="1774" width="336" height="106" rx="9" fill="#313244" stroke="#a6e3a1" stroke-width="3"/>
+<rect x="386" y="1768" width="348" height="118" rx="15" fill="none" stroke="#a6e3a1" stroke-width="2" opacity="0.85">
 <animate attributeName="opacity" values="0.85;0.15;0.85" dur="1.8s" repeatCount="indefinite"/>
 </rect>
-<text x="1518" y="771" font-size="11" fill="#a6e3a1" text-anchor="end">working</text>
-<circle cx="1317" cy="766" r="5" fill="#a6e3a1"/>
-<text x="1329" y="771" font-size="14.5" fill="#cdd6f4" font-weight="700">linen · #1857</text>
-<text x="1312" y="791" font-size="12.5" fill="#cdd6f4">retro: summarise batch cost</text>
-<text x="1312" y="810" font-size="11" fill="#a6adc8">standard·pi·qwen3.6</text>
-<text x="1518" y="827" font-size="11" fill="#6c7086" text-anchor="end">round 1</text>
-<text x="1312" y="827" font-size="11" fill="#6c7086">rebasing on main</text>
-<rect x="1312" y="740" width="50.34" height="16" rx="8" fill="#cba6f7"/>
-<text x="1318" y="752" font-size="10.5" fill="#1e1e2e" font-weight="700">@strata</text>
+<rect x="657.97" y="1784" width="58.03" height="20" rx="6" fill="#181825" stroke="#a6e3a1" stroke-width="1.2"/>
+<text x="686.98" y="1798" font-size="11" fill="#a6e3a1" text-anchor="middle" font-weight="700">working</text>
+<circle cx="409" cy="1793" r="5" fill="#a6e3a1"/>
+<text x="421" y="1798" font-size="16.5" fill="#cdd6f4" font-weight="700">linen · #1857</text>
+<text x="404" y="1821" font-size="16.5" fill="#cdd6f4">retro: summarise batch cost</text>
+<rect x="404" y="1833" width="56.98" height="19" rx="5" fill="#181825" stroke="#585b70" stroke-width="1"/>
+<text x="410" y="1846" font-size="10.5" fill="#a6adc8">standard</text>
+<rect x="465.98" y="1833" width="21.59" height="19" rx="5" fill="#181825" stroke="#585b70" stroke-width="1"/>
+<text x="471.98" y="1846" font-size="10.5" fill="#a6adc8">pi</text>
+<rect x="492.57" y="1833" width="54.77" height="19" rx="5" fill="#181825" stroke="#585b70" stroke-width="1"/>
+<text x="498.57" y="1846" font-size="10.5" fill="#a6adc8">qwen3.6</text>
+<text x="716" y="1870" font-size="11.5" fill="#7f849c" text-anchor="end">round 1</text>
+<text x="404" y="1870" font-size="11.5" fill="#7f849c">rebasing on main</text>
+<rect x="404" y="1766" width="50.34" height="16" rx="8" fill="#cba6f7"/>
+<text x="410" y="1778" font-size="10.5" fill="#1e1e2e" font-weight="700">@strata</text>
 </g>
 <g id="wait-0">
-<rect x="40" y="986" width="230" height="72" rx="9" fill="#181825" stroke="#fab387" stroke-width="2" stroke-dasharray="6 4"/>
-<text x="52" y="1007" font-size="13" fill="#fab387" font-weight="700">held</text>
-<text x="258" y="1007" font-size="12" fill="#cdd6f4" text-anchor="end" font-weight="700">h1</text>
-<text x="52" y="1025" font-size="12" fill="#cdd6f4">1890</text>
-<text x="52" y="1041" font-size="10.5" fill="#a6adc8">claude · 5h</text>
+<rect x="32" y="1964" width="336" height="70" rx="9" fill="#181825" stroke="#fab387" stroke-width="2" stroke-dasharray="6 4"/>
+<text x="44" y="1984" font-size="13.5" fill="#fab387" font-weight="700">held</text>
+<text x="356" y="1984" font-size="12.5" fill="#cdd6f4" text-anchor="end" font-weight="700">h1</text>
+<text x="44" y="2004" font-size="14" fill="#cdd6f4">1890</text>
+<text x="44" y="2021" font-size="11" fill="#a6adc8">claude · 5h</text>
 </g>
 <g id="wait-1">
-<rect x="292" y="986" width="230" height="72" rx="9" fill="#181825" stroke="#6c7086" stroke-width="2" stroke-dasharray="6 4"/>
-<text x="304" y="1007" font-size="13" fill="#6c7086" font-weight="700">queued</text>
-<text x="510" y="1007" font-size="12" fill="#cdd6f4" text-anchor="end" font-weight="700">q1</text>
-<text x="304" y="1025" font-size="12" fill="#cdd6f4">#1893</text>
-<text x="304" y="1041" font-size="10.5" fill="#a6adc8">after #1800</text>
+<rect x="392" y="1964" width="336" height="70" rx="9" fill="#181825" stroke="#7f849c" stroke-width="2" stroke-dasharray="6 4"/>
+<text x="404" y="1984" font-size="13.5" fill="#7f849c" font-weight="700">queued</text>
+<text x="716" y="1984" font-size="12.5" fill="#cdd6f4" text-anchor="end" font-weight="700">q1</text>
+<text x="404" y="2004" font-size="14" fill="#cdd6f4">#1893</text>
+<text x="404" y="2021" font-size="11" fill="#a6adc8">after #1800</text>
 </g>
-<rect x="0" y="0" width="1600" height="72" rx="0" fill="#313244"/>
-<text x="30" y="33" font-size="22" fill="#cdd6f4" font-weight="700">crew 1792528057-3929</text>
-<text x="1570" y="33" font-size="14" fill="#a6adc8" text-anchor="end">claude 7d 88% · pi 5h 21%</text>
-<circle cx="35" cy="55" r="5" fill="#a6e3a1"/>
-<text x="45" y="59" font-size="12.5" fill="#a6adc8">8 working</text>
-<circle cx="128.57" cy="55" r="5" fill="#f38ba8"/>
-<text x="138.57" y="59" font-size="12.5" fill="#a6adc8">2 blocked</text>
-<circle cx="219.51" cy="55" r="5" fill="#89b4fa"/>
-<text x="229.51" y="59" font-size="12.5" fill="#a6adc8">6 PR open</text>
-<circle cx="313.08" cy="55" r="5" fill="#7f4a5a"/>
-<text x="323.08" y="59" font-size="12.5" fill="#a6adc8">2 failed</text>
-<circle cx="389.97" cy="55" r="5" fill="#45475a"/>
-<text x="399.97" y="59" font-size="12.5" fill="#a6adc8">2 done</text>
-<circle cx="464.23" cy="55" r="5" fill="#fab387"/>
-<text x="474.23" y="59" font-size="12.5" fill="#a6adc8">1 held</text>
-<circle cx="534.1" cy="55" r="5" fill="#6c7086"/>
-<text x="544.1" y="59" font-size="12.5" fill="#a6adc8">1 queued</text>
+<rect x="0" y="0" width="760" height="126" rx="0" fill="#313244"/>
+<text x="24" y="33" font-size="22" fill="#cdd6f4" font-weight="700">crew 1792528057-3929</text>
+<rect x="24" y="48" width="88.15" height="24" rx="12" fill="#181825" stroke="#a6e3a1" stroke-width="1.2"/>
+<circle cx="35" cy="60" r="4.5" fill="#a6e3a1"/>
+<text x="44" y="64" font-size="12" fill="#cdd6f4" font-weight="700">8 working</text>
+<rect x="120.15" y="48" width="85.62" height="24" rx="12" fill="#181825" stroke="#f38ba8" stroke-width="1.2"/>
+<circle cx="131.15" cy="60" r="4.5" fill="#f38ba8"/>
+<text x="140.15" y="64" font-size="12" fill="#cdd6f4" font-weight="700">2 blocked</text>
+<rect x="213.77" y="48" width="88.15" height="24" rx="12" fill="#181825" stroke="#89b4fa" stroke-width="1.2"/>
+<circle cx="224.77" cy="60" r="4.5" fill="#89b4fa"/>
+<text x="233.77" y="64" font-size="12" fill="#cdd6f4" font-weight="700">6 PR open</text>
+<rect x="309.92" y="48" width="72.14" height="24" rx="12" fill="#181825" stroke="#d36a82" stroke-width="1.2"/>
+<circle cx="320.92" cy="60" r="4.5" fill="#d36a82"/>
+<text x="329.92" y="64" font-size="12" fill="#cdd6f4" font-weight="700">2 failed</text>
+<rect x="390.05" y="48" width="69.61" height="24" rx="12" fill="#181825" stroke="#6c7086" stroke-width="1.2"/>
+<circle cx="401.05" cy="60" r="4.5" fill="#6c7086"/>
+<text x="410.05" y="64" font-size="12" fill="#cdd6f4" font-weight="700">2 done</text>
+<rect x="467.66" y="48" width="65.39" height="24" rx="12" fill="#181825" stroke="#fab387" stroke-width="1.2"/>
+<circle cx="478.66" cy="60" r="4.5" fill="#fab387"/>
+<text x="487.66" y="64" font-size="12" fill="#cdd6f4" font-weight="700">1 held</text>
+<rect x="541.06" y="48" width="83.93" height="24" rx="12" fill="#181825" stroke="#7f849c" stroke-width="1.2"/>
+<circle cx="552.06" cy="60" r="4.5" fill="#7f849c"/>
+<text x="561.06" y="64" font-size="12" fill="#cdd6f4" font-weight="700">1 queued</text>
+<rect x="24" y="82" width="108" height="28" rx="6" fill="#181825" stroke="#585b70" stroke-width="1"/>
+<text x="32" y="96" font-size="11" fill="#a6adc8">claude 7d</text>
+<text x="124" y="96" font-size="11" fill="#f9e2af" text-anchor="end" font-weight="700">88%</text>
+<rect x="32" y="102" width="92" height="4" rx="2" fill="#1e1e2e"/>
+<rect x="32" y="102" width="80.96" height="4" rx="2" fill="#f9e2af"/>
+<rect x="142" y="82" width="108" height="28" rx="6" fill="#181825" stroke="#585b70" stroke-width="1"/>
+<text x="150" y="96" font-size="11" fill="#a6adc8">pi 5h</text>
+<text x="242" y="96" font-size="11" fill="#a6e3a1" text-anchor="end" font-weight="700">21%</text>
+<rect x="150" y="102" width="92" height="4" rx="2" fill="#1e1e2e"/>
+<rect x="150" y="102" width="19.32" height="4" rx="2" fill="#a6e3a1"/>
 </svg>

@@ -33,7 +33,6 @@ const (
 	flashDur       = "0.5s"
 	flashExtraPen  = 2.0
 	glowDur        = "1.8s"
-	hdrPad         = 30.0
 	waitingDash    = ` stroke-dasharray="6 4"`
 	waitingEdgeDsh = ` stroke-dasharray="5 4"`
 )
@@ -64,12 +63,12 @@ func renderTreeSVG(t tree, g treeGeom, hdr headerInfo, sel selection) string {
 	}
 	for i, c := range g.cards {
 		selected := sel.branch != "" && c.n.p.branch == sel.branch && (sel.repo == "" || c.n.p.repoLabel == sel.repo)
-		writeWorker(&s, i, c, selected)
+		writeWorker(&s, i, c, selected, g.orient)
 	}
 	for i, w := range g.waits {
 		writeWait(&s, i, w, t.mode == modeRepos)
 	}
-	writeTreeHeader(&s, t, g.hdr, hdr)
+	writeTreeHeader(&s, t, g.hdr, hdr, g.orient)
 	s.WriteString("</svg>\n")
 	return s.String()
 }
@@ -161,8 +160,8 @@ func writeStack(s *strings.Builder, st stackGeom) {
 
 func writeDispatcher(s *strings.Builder, r rect, workers, waiting int) {
 	element(s, "rect", rectAttrs(r, 10, colFill, colSun, 3, ""))
-	svgText(s, r.x+r.w/2, r.y+20, 15, colSun, "middle", "700", "dispatcher")
-	svgText(s, r.x+r.w/2, r.y+37, 11, colLegend, "middle", "", fmt.Sprintf("%d workers · %d waiting", workers, waiting))
+	svgText(s, r.x+r.w/2, r.y+22, 16, colSun, "middle", "700", "dispatcher")
+	svgText(s, r.x+r.w/2, r.y+41, 12, colLegend, "middle", "", fmt.Sprintf("%d workers · %d waiting", workers, waiting))
 }
 
 // cardType is the font and row positions of one card style.
@@ -170,20 +169,31 @@ type cardType struct {
 	name, title, meta, detail float64
 	nameY, titleY, metaY      float64
 	detailY                   float64 // zero: no detail row
-	titleSize                 float64
 }
 
 var (
-	roomyCard   = cardType{name: 14.5, title: 12.5, meta: 11, detail: 11, nameY: 23, titleY: 43, metaY: 62, detailY: 79, titleSize: 12.5}
-	compactCard = cardType{name: 14.5, title: 12, meta: 10.5, nameY: 21, titleY: 39, metaY: 56, titleSize: 12}
+	portraitRoomyCard    = cardType{name: 16.5, title: 16.5, meta: 10.5, detail: 11.5, nameY: 24, titleY: 47, metaY: 73, detailY: 96}
+	portraitCompactCard  = cardType{name: 16.0, title: 16.5, meta: 10.5, nameY: 23, titleY: 46, metaY: 73}
+	landscapeRoomyCard   = cardType{name: 15.0, title: 14.5, meta: 10.0, detail: 11.0, nameY: 25, titleY: 48, metaY: 76, detailY: 100}
+	landscapeCompactCard = cardType{name: 15.0, title: 14.5, meta: 10.0, nameY: 24, titleY: 48, metaY: 77}
 )
 
-func writeWorker(s *strings.Builder, idx int, c treeCardGeom, selected bool) {
-	p := c.n.p
-	ct := roomyCard
-	if c.compact {
-		ct = compactCard
+func cardTypeFor(orient orientation, compact bool) cardType {
+	if orient == orientLandscape {
+		if compact {
+			return landscapeCompactCard
+		}
+		return landscapeRoomyCard
 	}
+	if compact {
+		return portraitCompactCard
+	}
+	return portraitRoomyCard
+}
+
+func writeWorker(s *strings.Builder, idx int, c treeCardGeom, selected bool, orient orientation) {
+	p := c.n.p
+	ct := cardTypeFor(orient, c.compact)
 	r := c.r
 	col := classColour(p.class, p.failed)
 	dim := p.stale || p.class == classDone
@@ -225,17 +235,20 @@ func writeWorker(s *strings.Builder, idx int, c treeCardGeom, selected bool) {
 	if dim {
 		stateCol = colDim
 	}
-	// The head and the state word share the identity row; the state gives way
+	// The head and the state pill share the identity row; the pill gives way
 	// first.
 	state := stateWord(p.state)
 	head := cardHead(p)
 	inner := r.w - 2*padX
 	nameX := r.x + padX + 17
 	avail := inner - 17
-	stateW := textWidthAt(state, 11)
-	if avail-stateW-8 >= textWidthAt(ellipsis, ct.name) {
-		avail -= stateW + 8
-		svgText(s, r.x+r.w-padX, r.y+ct.nameY, 11, stateCol, "end", "", state)
+	pillW := textWidthAt(state, 11) + 14
+	if avail-pillW-8 >= textWidthAt(ellipsis, ct.name) {
+		avail -= pillW + 8
+		pillX := r.x + r.w - padX - pillW
+		pillY := r.y + ct.nameY - 14
+		element(s, "rect", rectAttrs(rect{pillX, pillY, pillW, 20}, 6, colPanel, stateCol, 1.2, ""))
+		svgText(s, pillX+pillW/2, r.y+ct.nameY, 11, stateCol, "middle", "700", state)
 	}
 	element(s, "circle", fmt.Sprintf(`cx="%s" cy="%s" r="5" fill="%s"`, fmtNum(r.x+padX+5), fmtNum(r.y+ct.nameY-5), stateCol))
 	svgText(s, nameX, r.y+ct.nameY, ct.name, colText, "", "700", truncAt(head, avail, ct.name))
@@ -259,13 +272,27 @@ func writeWorker(s *strings.Builder, idx int, c treeCardGeom, selected bool) {
 		}
 		ciW = 2*cr + 6
 	}
-	meta := metaText(p)
+	badges := []string{orQ(clean(p.tier)), orQ(p.engine), orQ(p.model)}
 	if c.compact && p.rounds > 0 {
-		meta += " · r" + strconv.Itoa(p.rounds)
+		badges = append(badges, "r"+strconv.Itoa(p.rounds))
 	}
-	// The tier row shrinks to fit whole rather than cut, down to a floor.
-	metaSize := max(min(ct.meta, ct.meta*(inner-ciW)/textWidthAt(meta, ct.meta)), 0.75*ct.meta)
-	svgText(s, r.x+padX, r.y+ct.metaY, metaSize, colLegend, "", "", truncAt(meta, inner-ciW+0.01, metaSize))
+	const badgeGap = 5.0
+	curX := r.x + padX
+	maxRight := r.x + r.w - padX - ciW
+	for _, b := range badges {
+		rem := maxRight - curX
+		badgeW := textWidthAt(b, ct.meta) + 12
+		if badgeW > rem {
+			if rem-12 < textWidthAt(ellipsis, ct.meta) {
+				break
+			}
+			b = truncAt(b, rem-12, ct.meta)
+			badgeW = rem
+		}
+		element(s, "rect", rectAttrs(rect{curX, r.y + ct.metaY - 14, badgeW, 19}, 5, colPanel, colEdge, 1, ""))
+		svgText(s, curX+6, r.y+ct.metaY-1, ct.meta, colLegend, "", "", b)
+		curX += badgeW + badgeGap
+	}
 
 	if ct.detailY > 0 && (p.detail != "" || c.n.on != "" || p.rounds > 0) {
 		roundW := 0.0
@@ -307,14 +334,14 @@ func writeWait(s *strings.Builder, idx int, w waitGeom, withRepo bool) {
 	}
 	fmt.Fprintf(s, `<g id="wait-%d">`+"\n", idx)
 	element(s, "rect", rectAttrs(r, 9, colPanel, col, 2, ` stroke-dasharray="6 4"`))
-	id := truncAt(n.id, 0.4*r.w, 12)
-	svgText(s, r.x+12, r.y+21, 13, col, "", "700", word)
-	svgText(s, r.x+r.w-12, r.y+21, 12, colText, "end", "700", id)
+	id := truncAt(n.id, 0.4*r.w, 12.5)
+	svgText(s, r.x+12, r.y+20, 13.5, col, "", "700", word)
+	svgText(s, r.x+r.w-12, r.y+20, 12.5, colText, "end", "700", id)
 	label := n.label
 	if n.kind == kindTask && ascii.IsDigits(label) {
 		label = "#" + label
 	}
-	svgText(s, r.x+12, r.y+39, 12, colText, "", "", truncAt(label, r.w-24, 12))
+	svgText(s, r.x+12, r.y+40, 14.0, colText, "", "", truncAt(label, r.w-24, 14.0))
 	note := "fleet queue"
 	switch {
 	case n.kind == kindHold && (n.engine != "" || n.window != ""):
@@ -327,15 +354,15 @@ func writeWait(s *strings.Builder, idx int, w waitGeom, withRepo bool) {
 	if withRepo && n.kind == kindTask && n.repoLabel != "" {
 		note = n.repoLabel + " · " + note
 	}
-	svgText(s, r.x+12, r.y+55, 10.5, colLegend, "", "", truncAt(note, r.w-24, 10.5))
+	svgText(s, r.x+12, r.y+57, 11.0, colLegend, "", "", truncAt(note, r.w-24, 11.0))
 	s.WriteString("</g>\n")
 }
 
 // writeTreeHeader draws the header bar: the crew and what the picture does not
-// draw on the left, the legend counts under it and the budget strip on the
-// right, the strip giving way first.
-func writeTreeHeader(s *strings.Builder, t tree, r rect, hdr headerInfo) {
+// draw on row 1, live count pills on row 2, and budget mini-bar pills below.
+func writeTreeHeader(s *strings.Builder, t tree, r rect, hdr headerInfo, orient orientation) {
 	element(s, "rect", rectAttrs(r, 0, colFill, "", 0, ""))
+	pad := metricsFor(orient).hdrPad
 	parts := []string{hdr.crew}
 	for _, n := range []struct {
 		n    int
@@ -346,22 +373,15 @@ func writeTreeHeader(s *strings.Builder, t tree, r rect, hdr headerInfo) {
 		}
 	}
 	left := strings.Join(slices.DeleteFunc(parts, func(p string) bool { return p == "" }), " · ")
-	const size = 22.0
-	avail := r.w - 2*hdrPad
-	if hdr.strip != "" {
-		left = truncAt(left, 0.55*avail, size)
+	avail := r.w - 2*pad
+	size := 22.0
+	if w := textWidthAt(left, size); w > avail {
+		size = max(14.0, size*(avail-0.5)/w)
 	}
-	svgText(s, hdrPad, 33, size, colText, "", "700", left)
-	if room := avail - textWidthAt(left, size) - size; hdr.strip != "" && room > textWidthAt(ellipsis, 14) {
-		svgText(s, r.w-hdrPad, 33, 14, colLegend, "end", "", truncAt(hdr.strip, room, 14))
-	}
+	svgText(s, pad, 33, size, colText, "", "700", truncAt(left, avail, size))
 
-	x := hdrPad
-	dot := func(col, label string) {
-		element(s, "circle", fmt.Sprintf(`cx="%s" cy="55" r="5" fill="%s"`, fmtNum(x+5), col))
-		svgText(s, x+15, 59, 12.5, colLegend, "", "", label)
-		x += 15 + textWidthAt(label, 12.5) + 18
-	}
+	x := pad
+	const countPillY, countPillH, countPillGap = 48.0, 24.0, 8.0
 	lg := t.counts
 	for _, e := range []struct {
 		n     int
@@ -371,8 +391,48 @@ func writeTreeHeader(s *strings.Builder, t tree, r rect, hdr headerInfo) {
 		{lg.working, colWorking, "working"}, {lg.blocked, colBlocked, "blocked"}, {lg.prOpen, colPROpen, "PR open"},
 		{lg.failed, colFailed, "failed"}, {lg.done, colDone, "done"}, {lg.holds, colHolds, "held"}, {lg.queued, colDim, "queued"},
 	} {
-		if e.n > 0 {
-			dot(e.col, strconv.Itoa(e.n)+" "+e.label)
+		if e.n <= 0 {
+			continue
 		}
+		label := strconv.Itoa(e.n) + " " + e.label
+		pw := textWidthAt(label, 12) + 30
+		if x+pw > r.w-pad {
+			break
+		}
+		element(s, "rect", rectAttrs(rect{x, countPillY, pw, countPillH}, 12, colPanel, e.col, 1.2, ""))
+		element(s, "circle", fmt.Sprintf(`cx="%s" cy="%s" r="4.5" fill="%s"`, fmtNum(x+11), fmtNum(countPillY+12), e.col))
+		svgText(s, x+20, countPillY+16, 12, colText, "", "700", label)
+		x += pw + countPillGap
+	}
+
+	pills := budgetPills(lg)
+	bx, by := pad, 82.0
+	used := 0.0
+	for i, bp := range pills {
+		if i > 0 && used+budgetPillGap+bp.w > avail {
+			by += budgetPillH + budgetRowGap
+			bx = pad
+			used = bp.w
+		} else {
+			if i > 0 {
+				bx += budgetPillGap
+				used += budgetPillGap
+			}
+			used += bp.w
+		}
+		barCol := budgetBarColour(bp.pct)
+		element(s, "rect", rectAttrs(rect{bx, by, bp.w, budgetPillH}, 6, colPanel, colEdge, 1, ""))
+		if bp.label == "crew" {
+			svgText(s, bx+8, by+14, 11, barCol, "", "700", bp.label+" "+bp.val)
+		} else {
+			svgText(s, bx+8, by+14, 11, colLegend, "", "", bp.label)
+			svgText(s, bx+bp.w-8, by+14, 11, barCol, "end", "700", bp.val)
+		}
+		trackW := bp.w - 16
+		element(s, "rect", rectAttrs(rect{bx + 8, by + 20, trackW, 4}, 2, colBG, "", 0, ""))
+		if fillW := trackW * min(max(bp.pct/100, 0), 1); fillW > 0 {
+			element(s, "rect", rectAttrs(rect{bx + 8, by + 20, fillW, 4}, 2, barCol, "", 0, ""))
+		}
+		bx += bp.w
 	}
 }

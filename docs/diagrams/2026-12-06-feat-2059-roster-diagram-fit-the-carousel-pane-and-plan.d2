@@ -1,0 +1,33 @@
+direction: down
+
+trigger: "bus event / poll tick / pane resize" {
+  style.fill: "#313244"
+  style.stroke: "#585b70"
+  style.font-color: "#cdd6f4"
+}
+
+detect: "probe.go: detectOrientation() [NEW]\ntmux list-panes -> aeye pane aspect\n(--orientation override, --px in map, default portrait)" {
+  style.fill: "#313244"
+  style.stroke: "#a6e3a1"
+  style.font-color: "#cdd6f4"
+}
+
+layout: "treelayout.go: layoutTreeFor() [CHANGED]\nPortrait (760px, stacked groups, 2-col cards)\nLandscape (1120px, side-by-side bands)" {
+  style.fill: "#313244"
+  style.stroke: "#a6e3a1"
+  style.font-color: "#cdd6f4"
+}
+
+svg: "treesvg.go + palette.go [CHANGED]\nDash state palette, >=15px titles,\nstate & meta pills, budget mini-bars" {
+  style.fill: "#313244"
+  style.stroke: "#a6e3a1"
+  style.font-color: "#cdd6f4"
+}
+
+aeye: "aeye publish-diagram (resvg)\nStatic PNG fills portrait/landscape pane\n(SMIL kept for --map --frames)" {
+  style.fill: "#181825"
+  style.stroke: "#89b4fa"
+  style.font-color: "#cdd6f4"
+}
+
+trigger -> detect -> layout -> svg -> aeye

@@ -17,6 +17,7 @@ const (
 	errCrewRequired = "crew: roster-render: --crew is required"
 	errOnceDetach   = "crew: roster-render: --once and --detach are mutually exclusive"
 	errCrewID       = "crew: invalid crew id — expected only letters, digits, '.', '_' and '-'"
+	errOrientation  = "crew: roster-render: --orientation must be auto, portrait or landscape"
 )
 
 // The map mode's refusals.
@@ -54,6 +55,41 @@ const (
 	legendNone   legendMode = "none"
 )
 
+// orientation is a --orientation value.
+type orientation int
+
+const (
+	orientAuto orientation = iota
+	orientPortrait
+	orientLandscape
+)
+
+func (o orientation) String() string {
+	switch o {
+	case orientAuto:
+		return "auto"
+	case orientPortrait:
+		return "portrait"
+	case orientLandscape:
+		return "landscape"
+	default:
+		return "auto"
+	}
+}
+
+func parseOrientation(s string) (orientation, bool) {
+	switch s {
+	case "", "auto":
+		return orientAuto, true
+	case "portrait":
+		return orientPortrait, true
+	case "landscape":
+		return orientLandscape, true
+	default:
+		return orientAuto, false
+	}
+}
+
 // call is one parsed invocation. intervalText and quietText stay the caller's
 // bytes as well as their values: they are what `--detach` and the build hop hand
 // the daemon, exactly as the arm passed "$rr_interval" and "$rr_quiet".
@@ -64,6 +100,8 @@ type call struct {
 	interval     int64
 	quiet        int64
 	pane         string
+	orient       orientation
+	orientText   string
 	noOpen, once bool
 	detach       bool
 
@@ -82,8 +120,8 @@ type call struct {
 // Request is `crew roster-render`'s flags as the caller typed them. An empty
 // string is a flag never passed: a given-empty one is refused before it gets here.
 type Request struct {
-	Crew, Pane, Interval, Quiet, Legend string
-	NoOpen, Once, Detach                bool
+	Crew, Pane, Interval, Quiet, Legend, Orientation string
+	NoOpen, Once, Detach                             bool
 	// Map is the one-shot map render: Px is WxH, Out the PNG's path and Select
 	// the branch to ring, narrowed to the repo lane SelectRepo when given.
 	Map                         bool
@@ -138,9 +176,14 @@ func check(r Request) (call, string, int) {
 	if !bus.ValidCrewID(c.crew) {
 		return c, errCrewID, exitUsage
 	}
+	orient, ok := parseOrientation(r.Orientation)
+	if !ok {
+		return c, errOrientation, exitUsage
+	}
 
 	c.interval, c.quiet = interval, quiet
 	c.intervalText, c.quietText = strconv.FormatInt(interval, 10), strconv.FormatInt(quiet, 10)
+	c.orient, c.orientText = orient, r.Orientation
 	return c, "", exitOK
 }
 
@@ -196,6 +239,11 @@ func checkMap(r Request) (call, string, int) {
 		}
 		c.frames = int(n)
 	}
+	orient, ok := parseOrientation(r.Orientation)
+	if !ok {
+		return c, errOrientation, exitUsage
+	}
+	c.orient, c.orientText = orient, r.Orientation
 	return c, "", exitOK
 }
 

@@ -77,10 +77,9 @@ const (
 	dimOpacity = 0.55
 )
 
-// headerInfo is the header bar's text: the crew on the left, the budget strip
-// (stripText) on the right.
+// headerInfo is the header bar's title text (the crew id).
 type headerInfo struct {
-	crew, strip string
+	crew string
 }
 
 // selection is the worker the --select ring marks; repo, when set, narrows it

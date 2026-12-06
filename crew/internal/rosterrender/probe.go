@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -129,6 +130,56 @@ func resvg(ctx context.Context, svg []byte, w, h int) ([]byte, error) {
 // tmux failure is the arm's `|| true`: no rows.
 func (o Options) rolePanes(ctx context.Context) string {
 	return tmux.Output(ctx, o.Probes.Tmux, "list-panes", "-a", "-F", rolePaneFormat)
+}
+
+// detectOrientation queries tmux for the aeye carousel pane in pane's window
+// and chooses landscape when its pixel width exceeds its pixel height. Missing
+// or non-positive cell sizes fall back to 1:2; missing pane, tmux errors, or no
+// aeye pane fall back to portrait.
+func detectOrientation(ctx context.Context, tc tmux.Client, pane string) orientation {
+	if pane == "" || tc == nil {
+		return orientPortrait
+	}
+	out := tmux.Output(ctx, tc, "list-panes", "-t", pane, "-F",
+		"#{pane_current_command}|#{pane_width}|#{pane_height}|#{window_cell_width}|#{window_cell_height}")
+	if out == "" {
+		return orientPortrait
+	}
+	for line := range strings.SplitSeq(out, "\n") {
+		fields := strings.Split(line, "|")
+		if len(fields) < 3 || fields[0] != "aeye" {
+			continue
+		}
+		w, errW := strconv.Atoi(fields[1])
+		h, errH := strconv.Atoi(fields[2])
+		if errW != nil || errH != nil || w <= 0 || h <= 0 {
+			continue
+		}
+		cellW, cellH := 1, 2
+		if len(fields) >= 5 {
+			cw, errCW := strconv.Atoi(fields[3])
+			ch, errCH := strconv.Atoi(fields[4])
+			if errCW == nil && errCH == nil && cw > 0 && ch > 0 {
+				cellW, cellH = cw, ch
+			}
+		}
+		if w*cellW > h*cellH {
+			return orientLandscape
+		}
+		return orientPortrait
+	}
+	return orientPortrait
+}
+
+func resolveOrientation(ctx context.Context, o Options, cdir string, req orientation) orientation {
+	if req == orientPortrait || req == orientLandscape {
+		return req
+	}
+	pane := record(cdir, filePane)
+	if !paneIDRe.MatchString(pane) {
+		pane = ""
+	}
+	return detectOrientation(ctx, o.Probes.Tmux, pane)
 }
 
 const (

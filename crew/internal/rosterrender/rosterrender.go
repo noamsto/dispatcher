@@ -154,6 +154,9 @@ func Run(ctx context.Context, req Request, paths bus.Paths, o Options) int {
 	if c.noOpen {
 		daemon = append(daemon, "--no-open")
 	}
+	if c.orientText != "" {
+		daemon = append(daemon, "--orientation", c.orient.String())
+	}
 
 	switch {
 	case c.detach:
@@ -169,7 +172,7 @@ func Run(ctx context.Context, req Request, paths bus.Paths, o Options) int {
 	case c.once:
 		// `_rr_pass` with no role argument lists them itself.
 		roles := roleRows(o.rolePanes(ctx), paths.Dir, c.crew)
-		if _, err := pass(ctx, o, paths, cdir, c.crew, c.noOpen, roles); err != nil {
+		if _, err := passOrient(ctx, o, paths, cdir, c.crew, c.noOpen, roles, c.orient); err != nil {
 			say(o.Stderr, "crew: roster-render: %v\n", err)
 			return exitFailure
 		}
@@ -264,8 +267,16 @@ func runMap(ctx context.Context, c call, paths bus.Paths, o Options) int {
 	if err != nil {
 		return fail(err)
 	}
-	g := layoutTree(fr.b)
-	hdr := headerInfo{crew: c.crew, strip: stripText(fr.b.counts)}
+	orient := c.orient
+	if orient == orientAuto {
+		if c.pxW >= c.pxH {
+			orient = orientLandscape
+		} else {
+			orient = orientPortrait
+		}
+	}
+	g := layoutTreeFor(fr.b, orient)
+	hdr := headerInfo{crew: c.crew}
 	sel := selection{branch: c.selectBranch, repo: c.selectRepo}
 	v := viewWindow(g.W, g.H, c.pxW, c.pxH, c.zoom, c.fx, c.fy)
 	var crop *viewState

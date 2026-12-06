@@ -64,6 +64,11 @@ func TestRosterRenderMapRefusals(t *testing.T) {
 		{"empty center", []string{"--map", "--crew", "c1", "--center="}, "crew: --center needs a value\n"},
 		{"empty frames", []string{"--map", "--crew", "c1", "--frames="}, "crew: --frames needs a value\n"},
 		{"empty out", []string{"--map", "--crew", "c1", "--out="}, "crew: --out needs a value\n"},
+		{"empty orientation", []string{"--crew", "c1", "--orientation="}, "crew: --orientation needs a value\n"},
+		{"bad orientation", []string{"--crew", "c1", "--orientation", "bogus"},
+			"crew: roster-render: --orientation must be auto, portrait or landscape\n"},
+		{"map bad orientation", []string{"--map", "--crew", "c1", "--px", "640x480", "--out", "m.png", "--orientation", "bogus"},
+			"crew: roster-render: --orientation must be auto, portrait or landscape\n"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var stdout, stderr bytes.Buffer
