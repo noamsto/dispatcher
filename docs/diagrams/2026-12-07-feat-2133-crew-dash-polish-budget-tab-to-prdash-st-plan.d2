@@ -1,0 +1,14 @@
+direction: down
+bus: "budget cache report" { shape: cylinder }
+iconfn: "engines/icons.go\nIcon(label)  NEW" { style.stroke: "#2a9d4b" }
+lblfn: "ui/engine_label.go\nengineLabel()  NEW" { style.stroke: "#2a9d4b" }
+budget: "ui/budget.go  CHANGED" {
+  box: "boxGroup per engine:\nicon+name title, pi spend/limit,\ncredit + gemini inside pi box"
+  hdr: "legend folded into USAGE header"
+  style.stroke: "#2a9d4b"
+}
+names: "live / runs / overview / overlay / settings  CHANGED" { style.stroke: "#2a9d4b" }
+iconfn -> lblfn
+lblfn -> budget
+lblfn -> names
+bus -> budget
