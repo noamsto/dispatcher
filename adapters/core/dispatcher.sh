@@ -1556,8 +1556,7 @@ fi
 _queued_owner_messages() {
   local rec="$handoff_dir/$CREW_ID.session" engine="" sid="" cwd_p="" cwd_l="" d transcript="" out
   local resend=" The previous session's transcript could not be read, so owner messages it had queued but not yet received are unknown: ask the owner to resend anything they sent just before the handoff."
-  # Consumed once read: a handoff may only pick up the session that preceded it,
-  # and a record nobody read falls through to the ask-the-owner line.
+  # Consumed once read, so a handoff can only pick up the session it replaces.
   if [ -f "$rec" ] && [ ! -L "$rec" ]; then { read -r engine sid; read -r cwd_p; read -r cwd_l; } <"$rec" || true; rm -f -- "$rec" || true; fi
   case "$engine" in
   pi) return 0 ;;
@@ -1828,8 +1827,8 @@ while :; do
       _claude_pretrust "${trust_dirs[@]}" ||
         echo "dispatcher: could not pre-trust ${trust_dirs[0]} — the session may stop on Claude Code's workspace-trust dialog" >&2
     fi
-    # A recorded session id is how the next handoff finds this session's
-    # transcript, and with it the owner messages it queued but never received.
+    # The recorded session id is how the next handoff finds this session's
+    # transcript.
     if [ -n "$handoff_dir" ]; then
       engine_sid=$(_uuid)
       set -- "$@" --session-id "$engine_sid"
@@ -1913,8 +1912,8 @@ while :; do
       set -- "$@" -e "$PI_DIR/extensions/crew-lane/index.ts" -e "$PI_DIR/extensions/subagent/index.ts"
     fi
     [ -n "$first_prompt" ] && set -- "$@" "$first_prompt"
-    # pi has no --session-id here, so only the engine is recorded: a handoff
-    # from a pi session has no queue to read and adds no ask-the-owner line.
+    # pi gets no --session-id, so only the engine is recorded: pi keeps no queue
+    # a handoff could read.
     [ -z "$handoff_dir" ] || _record_engine_session pi - || true
     env PATH="$engine_env_path" pi "$@" || rc=$?
     ;;
