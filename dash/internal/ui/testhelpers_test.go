@@ -175,8 +175,28 @@ func testLiveView(snap data.Snapshot, loaded [numSources]bool, deps liveDeps, no
 	return newLiveView(msg.roster, msg.budget, deps, now)
 }
 
+// testBudgetView renders with every engine enabled (the fixture's host runs
+// only claude and pi); testBudgetViewHost keeps the fixture's engine list.
 func testBudgetView(snap data.Snapshot, loaded [numSources]bool) budgetView {
+	return testBudgetViewHost(withAllEnginesEnabled(snap), loaded)
+}
+
+func testBudgetViewHost(snap data.Snapshot, loaded [numSources]bool) budgetView {
 	return newBudgetView(snapMsg(snap, loaded).budget)
+}
+
+// withAllEnginesEnabled drops the settings `engines` row, so no engine is
+// treated as disabled on the host.
+func withAllEnginesEnabled(snap data.Snapshot) data.Snapshot {
+	var rows []data.SettingRow
+	for _, r := range snap.Settings.Rows {
+		if len(r.Path) == 1 && r.Path[0] == "engines" {
+			continue
+		}
+		rows = append(rows, r)
+	}
+	snap.Settings.Rows = rows
+	return snap
 }
 
 func testRunsView(snap data.Snapshot, loaded [numSources]bool) runsView {
@@ -191,4 +211,12 @@ func testSettingsView(snap data.Snapshot, loaded [numSources]bool, deps settings
 // workerRow types one fixture roster row of crewID.
 func workerRow(crewID string, w map[string]any) vm.WorkerRow {
 	return vm.WorkerRowOf(nil, crewID, w)
+}
+
+// withEngines sets the settings `engines` row to exactly names.
+func withEngines(snap data.Snapshot, names ...string) data.Snapshot {
+	snap = withAllEnginesEnabled(snap)
+	val, _ := json.Marshal(names)
+	snap.Settings.Rows = append(snap.Settings.Rows, data.SettingRow{Path: []string{"engines"}, Value: val, Origin: "user"})
+	return snap
 }

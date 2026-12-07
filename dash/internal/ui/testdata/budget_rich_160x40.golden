@@ -1,27 +1,27 @@
   Overview │   Live │   Board │ ▸ Budget │   Runs │   Settings │   Map │   Fleet
-fetched 10m ago · pace = pts vs elapsed (│ on bar)
-  WINDOW              USAGE                               USED   PACE   RESETS
+updated 10m ago · ┿ even pace · ahead = faster than time passes
+  WINDOW              USAGE                               USED     VS PACE   RESETS
 claude
-› subscription 7d     ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━│━─     96%     +3  12h 18m
-    ↳ binding window; holdable: inside the window's last 15%, wait past the reset
-codex  unknown
+› 7d                  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┿━─     96%     3 ahead  12h 18m
+    → holdable: inside the window's last 15%, wait past the reset
 cursor  [Premium]
-  7d                  ━━━━━━━━━━━│━━━━━━━━━━━─────────   71.2%    +35   4d 11h
+  7d                  ━━━━━━━━━━━┿━━━━━━━━━━━─────────   71.2%    35 ahead   4d 11h
 pi  openrouter
-  openrouter          ━━━━━│━━━━━━━━━━━━━━────────────   63.4%    +48   26d 3h
+  month               ━━━━━┿━━━━━━━━━━━━━━────────────   63.4%    48 ahead   26d 3h
     spend     $19.02 / $30.00 target (15.7% elapsed)
     key limit $20.98 left of $40
-    projected $121.28 / $30.00  OVER TARGET · size pi fan-out down
-    prices ($/M tokens)
-    MODEL                           PROVIDER         IN/M    OUT/M  CACHE/M
-    deepseek/deepseek-v4.1-flash *  DeepInfra        0.28     0.42    0.028
-    z-ai/glm-5.3-flash              —                0.30     1.20        —
-    qwen/qwen3.8-flash              —                   —        —        —
-    * tier default
+    projected $121.28 at month end — over target
 agy
-  gemini 7d           ━━━━━━━━━━━━─│──────────────────   36.3%     -7   3d 23h
-  gemini 5h           ━━━─────────────────────────────    8.5%      —   3h 11m
-  claude/gpt 7d       ━━━━━━━━━━━━━│━━────────────────     50%     +7    4d 0h
+  gemini 7d           ━━━━━━━━━━━━─┼──────────────────   36.3%    7 behind   3d 23h
+  gemini 5h           ━━━─────────────────────────────    8.5%           —   3h 11m
+  claude/gpt 7d       ━━━━━━━━━━━━━┿━━────────────────     50%     7 ahead    4d 0h
+claude api-key  exhausted · $0.00 of $162.95 left
+not enabled here: codex
+
+
+
+
+
 
 
 

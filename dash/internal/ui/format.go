@@ -58,14 +58,18 @@ func usd(f float64) string {
 	return strconv.FormatInt(whole, 10) + "." + fracStr
 }
 
+// pace is the window's lead over an even burn, in words: "ahead" means using
+// the quota faster than its window elapses.
 func pace(aheadPts *int64) string {
-	if aheadPts == nil {
+	switch {
+	case aheadPts == nil:
 		return "—"
+	case *aheadPts > 0:
+		return fmt.Sprintf("%d ahead", *aheadPts)
+	case *aheadPts < 0:
+		return fmt.Sprintf("%d behind", -*aheadPts)
 	}
-	if *aheadPts > 0 {
-		return fmt.Sprintf("+%d", *aheadPts)
-	}
-	return strconv.FormatInt(*aheadPts, 10)
+	return "on pace"
 }
 
 func f64(p *float64) float64 {

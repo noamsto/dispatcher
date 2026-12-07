@@ -38,6 +38,10 @@
       }
     }
   },
+  "enabled": {
+    "claude": true,
+    "pi": true
+  },
   "warnings": [],
   "error": null
 }

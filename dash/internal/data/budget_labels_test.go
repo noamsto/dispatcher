@@ -127,16 +127,16 @@ func TestWindowDisplayAndPoolLabels(t *testing.T) {
 		{"agy", Window{Key: "5h", Pool: str("gemini")}, "gemini 5h", "agy gemini 5h", "gemini 5h"},
 		{"agy", Window{Key: "7d", Pool: str("claude/gpt")}, "claude/gpt 7d", "agy claude/gpt 7d", "claude/gpt 7d"},
 		{"agy", Window{Key: "7d", Pool: str("claude_gpt")}, "claude/gpt 7d", "agy claude/gpt 7d", "claude/gpt 7d"},
-		{"claude", Window{Key: "5h"}, "subscription 5h", "claude subscription 5h", "claude subscription 5h"},
-		{"claude", Window{Key: "7d"}, "subscription 7d", "claude subscription 7d", "claude subscription 7d"},
+		{"claude", Window{Key: "5h"}, "5h", "claude subscription 5h", "claude subscription 5h"},
+		{"claude", Window{Key: "7d"}, "7d", "claude subscription 7d", "claude subscription 7d"},
 		{"claude", Window{Key: "7d_sonnet"}, "7d_sonnet", "claude 7d_sonnet", "claude 7d_sonnet"},
 		{"claude", Window{Key: "7d_opus"}, "7d_opus", "claude 7d_opus", "claude 7d_opus"},
-		{"pi", Window{Key: "month"}, "openrouter", "openrouter", "openrouter"},
+		{"pi", Window{Key: "month"}, "month", "openrouter", "openrouter"},
 		{"cursor", Window{Key: "7d"}, "7d", "cursor 7d", "7d"},
 		{"codex", Window{Key: "5h"}, "5h", "codex 5h", "5h"},
 	} {
-		if got := WindowDisplayName(tc.engine, tc.win); got != tc.dispName {
-			t.Errorf("WindowDisplayName(%s, %+v) = %q, want %q", tc.engine, tc.win, got, tc.dispName)
+		if got := WindowDisplayName(tc.win); got != tc.dispName {
+			t.Errorf("WindowDisplayName(%+v) = %q, want %q", tc.win, got, tc.dispName)
 		}
 		if got := WindowDisplayLabel(tc.engine, tc.win); got != tc.dispLbl {
 			t.Errorf("WindowDisplayLabel(%s, %+v) = %q, want %q", tc.engine, tc.win, got, tc.dispLbl)
