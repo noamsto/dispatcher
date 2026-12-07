@@ -424,7 +424,7 @@ func (v budgetView) tableView(w, h int) string {
 			boxStart, boxEnd = len(body), len(body)+len(lines)
 		}
 		body = append(body, lines...)
-		if v.engineOn(e) {
+		if v.engineOn(e) && (eb != nil || len(extra) > 0) {
 			enabledEnd = len(body)
 		}
 		// With no window to open, the detail view can't show pi's catalog.
@@ -446,9 +446,11 @@ func (v budgetView) tableView(w, h int) string {
 		}
 		var off int
 		if len(v.sel) > 0 && v.cursor == len(v.sel)-1 {
-			// Pin to the end of the enabled boxes (trailing pi-billed alerts)
-			// without scrolling the cursor row or its box title away.
-			off = clamp(max0(enabledEnd-bodyH), boxEnd-bodyH, cursorLine)
+			// Pin to the end of the last enabled box with content (trailing
+			// pi-billed alerts; empty boxes don't count). The cursor row always
+			// wins; the box title stays visible only while the pinned alerts fit
+			// with it, otherwise the alerts beat the title.
+			off = clamp(max0(enabledEnd-bodyH), min(boxEnd-bodyH, cursorLine), cursorLine)
 		} else {
 			off = windowOffset(cursorLine, len(body), bodyH)
 			// Keep the selected engine's whole box, title included, in view when it fits.
