@@ -878,11 +878,11 @@ EOF
 }
 
 @test "a bad pi.workerTools is refused" {
-  for bad in '"read"' '[1]' '[""]' null; do
+  for bad in '"read"' '[1]' '[""]' '[]' null; do
     user_settings "{\"pi\":{\"workerTools\":$bad}}"
     run --separate-stderr "$CONFIG"
     [ "$status" -ne 0 ]
-    [[ "$stderr" == *"pi.workerTools must be an array of non-empty strings"* ]]
+    [[ "$stderr" == *"pi.workerTools must be a non-empty array of non-empty strings"* ]]
   done
 }
 
