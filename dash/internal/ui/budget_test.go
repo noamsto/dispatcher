@@ -307,8 +307,13 @@ func TestBudgetNarrowDropsBarBeforeLabels(t *testing.T) {
 	asciiProfile(t)
 	v := newTestBudgetView(t)
 	out := v.View(48, 24)
-	if strings.Contains(out, "━") {
-		t.Fatalf("bar glyphs should be dropped at 48 cols:\n%s", out)
+	for _, l := range strings.Split(out, "\n") {
+		if strings.HasPrefix(l, "── ") {
+			continue // group rule, not a bar
+		}
+		if strings.ContainsAny(l, "━─") {
+			t.Fatalf("bar glyphs should be dropped at 48 cols:\n%s", out)
+		}
 	}
 	for _, want := range []string{"5h", "10%", "+40", "3d 12h"} {
 		if !strings.Contains(out, want) {
