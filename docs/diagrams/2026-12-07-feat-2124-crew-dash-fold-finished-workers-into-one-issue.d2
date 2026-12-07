@@ -1,0 +1,10 @@
+direction: down
+bo: view.BuildOverview { shape: rectangle }
+ws: OverviewView.Workers + Agents (every worker, finished too)
+ce: checklistEntries / agentEntries (overview_render.go) { label: "checklistEntries / agentEntries\none entry per worker" }
+rs: resolve + panelWorkers { label: "resolve + panelWorkers\nselection = worker index" }
+cp: Checklists and Agents panels { label: "Checklists + Agents panels\nfull-height rows for done/failed/stale" }
+bad: live workers pushed off screen { style.stroke: red }
+bo -> ws -> ce -> cp
+ce -> rs
+cp -> bad: as the batch grows

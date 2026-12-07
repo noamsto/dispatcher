@@ -1,0 +1,12 @@
+direction: down
+bo: view.BuildOverview
+fin: OverviewWorker.Finished() { label: "OverviewWorker.Finished()\nterminal or NeedsCleanup"; style.stroke: green }
+ce: checklistEntries / agentEntries { label: "checklistEntries / agentEntries\nlive entries, then withFold" ; style.stroke: green }
+fold: eFold summary row { label: "eFold entry\n▸ finished: 6 done · 2 failed · 3 stale"; style.stroke: green }
+st: overviewState.foldOpen / onFold { label: "overviewState.foldOpen / onFold\nz or Enter toggles"; style.stroke: green }
+rs: resolve + panelStops { label: "resolve + panelStops\nfoldStop (-2) is a j/k stop"; style.stroke: green }
+cp: Checklists and Agents panels
+bo -> fin -> ce -> fold -> cp
+st -> ce: expand
+st -> rs
+rs -> cp: highlight
