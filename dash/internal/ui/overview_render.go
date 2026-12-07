@@ -230,6 +230,8 @@ func resolve(ov vm.OverviewView, st overviewState, ix ovIndex, shown []ovPanel) 
 	switch {
 	case !strip && st.onFold && folds:
 		sel.worker = foldStop
+	case strip && want >= 0 && ix.vis[want]:
+		sel.worker = want
 	case slices.Contains(cands, want):
 		sel.worker = want
 	case !strip && folds && want >= 0 && ix.vis[want] && ov.Workers[want].Finished():
@@ -389,17 +391,6 @@ func monitorEntries(ov vm.OverviewView, ix ovIndex) []entry {
 		}
 	}
 	return es
-}
-
-// cardCount is the full cards among es, the summary row excluded.
-func cardCount(es []entry) int {
-	n := 0
-	for _, e := range es {
-		if e.kind == eCard {
-			n++
-		}
-	}
-	return n
 }
 
 func eventEntries(ov vm.OverviewView) []entry {
@@ -570,7 +561,7 @@ func layoutPanels(w, h int, ov vm.OverviewView, st overviewState) overviewRects 
 	}
 
 	r.cardLines = 3
-	if cardCount(checklistEntries(ov, ix, 1))*3 > max0(panelsH-2) {
+	if totalLines(checklistEntries(ov, ix, 3)) > max0(panelsH-2) {
 		r.cardLines = 2
 	}
 	anchor := r.windowAnchor(ix, st)
@@ -597,6 +588,9 @@ func (r overviewRects) placePanel(p ovPanel, es []entry, outer, inner rect, anch
 // focused nothing is selected, but the panels stay scrolled where they were.
 func (r overviewRects) windowAnchor(ix ovIndex, st overviewState) int {
 	if st.focus == panelEvents {
+		if st.onFold {
+			return foldStop
+		}
 		return ix.pick(st.worker.crew, st.worker.branch)
 	}
 	return r.sel.worker
@@ -719,7 +713,7 @@ func (r *overviewRects) stackBody(ov vm.OverviewView, st overviewState, ix ovInd
 		if left-ph < minH && (i == len(shown)-1 || left-ph < 0) {
 			ph = left // no room for another panel: absorb the slack
 		}
-		if p == panelChecklists && cardCount(checklistEntries(ov, ix, 1))*3 > max0(ph-2) {
+		if p == panelChecklists && totalLines(checklistEntries(ov, ix, 3)) > max0(ph-2) {
 			r.cardLines = 2
 		}
 		outer, inner := panelRect(rect{0, y, r.w, ph})
@@ -916,7 +910,7 @@ func rowLines(ov vm.OverviewView, r overviewRects, st overviewState, it placed, 
 
 // foldOrder is the order of the summary row's counts; a worker kept for
 // cleanup counts as stale whatever its state.
-var foldOrder = []string{"done", "failed", "exited", "reaped", "migrated", "stale"}
+var foldOrder = append(slices.Clone(vm.TerminalStates), "stale")
 
 // foldLine is the summary row of panel it.idx: a count per finished state.
 func foldLine(ov vm.OverviewView, ix ovIndex, it placed, s *spans) string {

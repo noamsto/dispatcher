@@ -11,7 +11,7 @@ import (
 
 var (
 	phaseNames     = []string{"spec", "plan", "execute", "gate", "review", "ship"}
-	terminalStates = []string{"done", "failed", "exited", "reaped", "migrated"}
+	TerminalStates = []string{"done", "failed", "exited", "reaped", "migrated"}
 )
 
 const activityBuckets = 30
@@ -187,7 +187,7 @@ func boolRank(b bool) int {
 	return 0
 }
 
-func isTerminal(state string) bool { return slices.Contains(terminalStates, state) }
+func isTerminal(state string) bool { return slices.Contains(TerminalStates, state) }
 
 // Finished is a worker with nothing left to do: terminal, or kept for cleanup.
 func (w OverviewWorker) Finished() bool { return isTerminal(w.State) || w.NeedsCleanup }

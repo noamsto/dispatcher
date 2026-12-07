@@ -270,6 +270,8 @@ func selectionInvariant(m Model) string {
 		if got == nil || *got != rest[0] {
 			return fmt.Sprintf("%v is highlighted but p ran on %v (%q)", rest[0], got, text)
 		}
+	case len(rest) == 0 && stripFocused && len(strip) == 1 && (got != nil && *got == strip[0] || got == nil && text == "peer worker: read-only"):
+		// A finished worker hidden by the fold has no row; the strip still targets it.
 	case got != nil || text != "peek: no worker selected":
 		return fmt.Sprintf("nothing is highlighted but p ran on %v (%q)", got, text)
 	}

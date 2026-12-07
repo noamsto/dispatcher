@@ -129,8 +129,8 @@ func TestOverviewFoldCursor(t *testing.T) {
 			t.Errorf("panel %v: enter on the summary row: open=%v sel=%d", p, w.st.foldOpen, foldSel(w))
 		}
 		w, _ = ovKeys(w, "j")
-		if !strings.HasPrefix(selBranch(w), "feat/") {
-			t.Errorf("panel %v: j into the expanded rows: sel=%d", p, foldSel(w))
+		if selBranch(w) != "feat/done0" {
+			t.Errorf("panel %v: j into the expanded rows: %q", p, selBranch(w))
 		}
 		w, _ = ovKeys(w, "k", "enter")
 		if w.st.foldOpen || foldSel(w) != foldStop {
@@ -297,5 +297,60 @@ func TestOverviewFoldHelp(t *testing.T) {
 	v, _ = ovKeys(v, "?")
 	if !strings.Contains(stripped(v.View(150, 40)), "fold or unfold") {
 		t.Error("the help overlay has no fold entry")
+	}
+}
+
+// A finished worker hidden by the closed fold stays the strip's target.
+func TestOverviewFoldStripActsOnHiddenWorker(t *testing.T) {
+	v := foldView(t, foldInputs(2, 1, 0, 2), 150, 40)
+	idx := -1
+	for i, a := range v.model.Attention {
+		if a.Branch == "feat/stale0" {
+			idx = i
+		}
+	}
+	if idx < 0 {
+		t.Fatal("no attention item for the stale worker")
+	}
+	v = ovStripAt(v, idx)
+	if _, ok := v.target(); !ok {
+		t.Error("p on a hidden stale worker has no target")
+	}
+}
+
+// Cards drop to two lines whenever that lets the summary row stay in view.
+func TestOverviewFoldKeepsSummaryAtExactFit(t *testing.T) {
+	asciiProfile(t)
+	in := foldInputs(3, 2, 0, 0)
+	for h := 10; h <= 40; h++ {
+		v := newOverviewView(in, overviewNow)
+		v.View(150, h)
+		pl := v.layout().panels[panelChecklists]
+		if !pl.shown {
+			continue
+		}
+		ix := newOvIndex(v.model, v.st)
+		if totalLines(checklistEntries(v.model, ix, 2)) <= pl.inner.h && !ovShowsFold(pl) {
+			t.Errorf("h=%d: summary row pushed out of a %d-line panel", h, pl.inner.h)
+		}
+	}
+}
+
+// Crossing from the summary row to Recent Events keeps the panels scrolled.
+func TestOverviewFoldEventsKeepsScroll(t *testing.T) {
+	v := foldView(t, foldInputs(8, 2, 0, 0), 150, 22)
+	v = ovAt(t, v, panelChecklists, 0)
+	for range 12 {
+		v, _ = ovKeys(v, "j")
+	}
+	if foldSel(v) != foldStop {
+		t.Fatalf("sel=%d, want the summary row", foldSel(v))
+	}
+	v.View(150, 22)
+	before := v.layout().panels[panelChecklists].off
+	v.setFocus(panelEvents)
+	v.View(150, 22)
+	if after := v.layout().panels[panelChecklists].off; after != before {
+		t.Errorf("checklists off %d -> %d after focusing Recent Events", before, after)
 	}
 }
