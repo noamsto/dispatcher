@@ -800,14 +800,18 @@ func TestBudgetReviewFollowUps(t *testing.T) {
 		for _, w := range []int{40, 47, 80} {
 			out := testBudgetView(snap, allLoaded).View(w, 60)
 			flat := strings.Join(strings.Fields(boxWrapJoin.ReplaceAllString(out, " ")), " ")
-			// box titles may truncate their badges; the rows below must not
-			var rows []string
-			for _, l := range strings.Split(out, "\n") {
-				if !strings.HasPrefix(ansi.Strip(l), "╭") {
-					rows = append(rows, l)
+			// At 40 the Grok Build title alone (icon, plan, LIMIT REACHED) is one cell
+			// wider than a box title can be, independent of the off-here tag.
+			if w == 40 {
+				var rows []string
+				for _, l := range strings.Split(out, "\n") {
+					if !strings.HasPrefix(ansi.Strip(l), "╭") {
+						rows = append(rows, l)
+					}
 				}
+				out = strings.Join(rows, "\n")
 			}
-			if !strings.Contains(flat, "$0.00 of $162.95 left") || strings.Contains(strings.Join(rows, "\n"), "…") {
+			if !strings.Contains(flat, "$0.00 of $162.95 left") || strings.Contains(out, "…") {
 				t.Errorf("w=%d credit truncated:\n%s", w, out)
 			}
 		}
@@ -891,5 +895,34 @@ func TestBudgetScrolledCursorStaysVisible(t *testing.T) {
 	nv, _ := v.Update(keyRune('G'))
 	if out := nv.(budgetView).View(80, 10); !strings.Contains(out, "›") {
 		t.Fatalf("cursor lost after G:\n%s", out)
+	}
+}
+
+func TestBudgetCursorBoxTitleStaysVisibleBeforeDisabledBoxes(t *testing.T) {
+	asciiProfile(t)
+	snap := withEngines(richBudgetSnapshot(t), "claude", "cursor")
+	v := testBudgetViewHost(snap, allLoaded)
+	nv, _ := v.Update(keyRune('G'))
+	cv := nv.(budgetView)
+	ref := cv.sel[cv.cursor]
+	if ref.engine != "cursor" {
+		t.Fatalf("cursor on %q, want the last enabled engine cursor", ref.engine)
+	}
+	for _, key := range []tea.Msg{keyRune('G'), keyRune('j')} {
+		nv, _ := v.Update(key)
+		out := ansi.Strip(nv.(budgetView).View(80, 10))
+		if !strings.Contains(out, "╭─ "+engineLabel("cursor")) || !strings.Contains(out, "›") {
+			t.Fatalf("selected box title or cursor row scrolled away:\n%s", out)
+		}
+	}
+}
+
+func TestBudgetEnabledBoxesBeatStaleDisabledReadings(t *testing.T) {
+	asciiProfile(t)
+	snap := withEngines(richBudgetSnapshot(t), "claude", "pi")
+	snap.Budget.Report.Engines["pi"] = &data.EngineBudget{Source: "openrouter_key"}
+	out := ansi.Strip(testBudgetViewHost(snap, allLoaded).View(80, 12))
+	if !strings.Contains(out, "╭─ "+engineLabel("pi")) {
+		t.Fatalf("enabled pi box scrolled off behind disabled boxes:\n%s", out)
 	}
 }

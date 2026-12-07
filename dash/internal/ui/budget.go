@@ -395,12 +395,24 @@ func (v budgetView) tableView(w, h int) string {
 			piExtra = append(piExtra, d.lines()...)
 		}
 	}
-	for _, e := range budgetEngineOrder {
-		eb := v.report.Engines[e]
-		if eb == nil && !v.engineOn(e) {
-			body = append(body, groupRule(engineLabel(e)+"  "+fg(colDim).Render("no reading"), w))
-			continue
+	// Enabled engines first so disabled readings can't push them out of a short
+	// frame; engines with no reading at all are bare rules at the end.
+	var order, rules []string
+	for _, on := range []bool{true, false} {
+		for _, e := range budgetEngineOrder {
+			if v.engineOn(e) != on {
+				continue
+			}
+			if !on && v.report.Engines[e] == nil {
+				rules = append(rules, e)
+				continue
+			}
+			order = append(order, e)
 		}
+	}
+	boxStart, boxEnd := -1, -1
+	for _, e := range order {
+		eb := v.report.Engines[e]
 		var extra []string
 		if e == "pi" {
 			extra = piExtra
@@ -408,12 +420,16 @@ func (v budgetView) tableView(w, h int) string {
 		lines, cur := v.engineLines(e, eb, cols, extra, w)
 		if cur >= 0 && cursorLine < 0 {
 			cursorLine = len(body) + cur
+			boxStart, boxEnd = len(body), len(body)+len(lines)
 		}
 		body = append(body, lines...)
 		// With no window to open, the detail view can't show pi's catalog.
 		if e == "pi" && piOn && (eb == nil || len(eb.Windows) == 0 || eb.Unlimited) {
 			catalog = piPriceLines(v.report.PiPrices, w)
 		}
+	}
+	for _, e := range rules {
+		body = append(body, groupRule(engineLabel(e)+"  "+fg(colDim).Render("no reading"), w))
 	}
 
 	// Last, so a short frame clips the catalog before any budget alert.
@@ -429,6 +445,10 @@ func (v budgetView) tableView(w, h int) string {
 			off = min(cursorLine, max0(len(body)-bodyH))
 		} else {
 			off = windowOffset(cursorLine, len(body), bodyH)
+		}
+		// Keep the selected engine's whole box, title included, in view when it fits.
+		if boxStart >= 0 && boxEnd-boxStart <= bodyH {
+			off = clamp(off, boxEnd-bodyH, boxStart)
 		}
 		body = body[off:min(len(body), off+bodyH)]
 	}
@@ -453,11 +473,13 @@ func groupRule(heading string, w int) string {
 func (v budgetView) engineLines(e string, eb *data.EngineBudget, cols budgetCols, extra []string, w int) ([]string, int) {
 	iw := max0(w - boxChrome(w))
 	title := headerStyle.Render(engineLabel(e))
+	// Appended last so a truncated title drops it before the badges.
+	offHere := ""
 	if !v.engineOn(e) {
-		title += "  " + fg(colDim).Render("off here")
+		offHere = "  " + fg(colDim).Render("off here")
 	}
 	if eb == nil {
-		title += "  " + fg(colDim).Render("no budget data")
+		title += "  " + fg(colDim).Render("no budget data") + offHere
 		return boxGroup(title, extra, w), -1
 	}
 	if eb.Source == "openrouter_key" {
@@ -475,6 +497,7 @@ func (v budgetView) engineLines(e string, eb *data.EngineBudget, cols budgetCols
 	if limited {
 		title += "  " + fg(budgetStateColor(stateDanger)).Bold(true).Render("LIMIT REACHED")
 	}
+	title += offHere
 	var out []string
 
 	cursorLine := -1
