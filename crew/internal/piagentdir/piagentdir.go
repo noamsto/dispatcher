@@ -134,7 +134,11 @@ func seed(stderr io.Writer, o Options) (string, error) {
 		bridgeEntry = dir + bridgeRel
 	}
 
-	if err := seedSettings(dir, bridgeEntry); err != nil {
+	settings, err := loadSettings(stderr, o.ConfigBin)
+	if err != nil {
+		return "", err
+	}
+	if err := seedSettings(dir, bridgeEntry, workerTools(settings)); err != nil {
 		return "", err
 	}
 	if err := seedAuth(dir, ambient); err != nil {
@@ -152,7 +156,7 @@ func seed(stderr io.Writer, o Options) (string, error) {
 		}
 	}
 
-	if err := seedModels(stderr, dir, o.ConfigBin); err != nil {
+	if err := seedModels(dir, settings); err != nil {
 		return "", err
 	}
 	return dir, nil
@@ -215,7 +219,28 @@ func checkNesting(dir, ambient string) error {
 	return nil
 }
 
-func seedSettings(dir, bridgeEntry string) error {
+// defaultWorkerTools is pi.workerTools when the merged settings carry none;
+// defaults.json holds the same list for the real dispatch-config.
+var defaultWorkerTools = []string{"read", "bash", "edit", "write", "grep", "find", "ls", "codemode"}
+
+// workerTools is the merged settings' pi.workerTools. dispatch-config has
+// already refused a malformed value, so only an absent key falls back.
+func workerTools(settings any) []string {
+	root, _ := settings.(map[string]any)
+	cfg, _ := root["pi"].(map[string]any)
+	list, ok := cfg["workerTools"].([]any)
+	if !ok {
+		return defaultWorkerTools
+	}
+	tools := make([]string, 0, len(list))
+	for _, v := range list {
+		s, _ := v.(string)
+		tools = append(tools, s)
+	}
+	return tools
+}
+
+func seedSettings(dir, bridgeEntry string, tools []string) error {
 	// One object, or nothing at all: a torn file, a second value or a non-object
 	// reads as no settings. Raw values keep unknown keys and number literals in
 	// their own text.
@@ -239,6 +264,12 @@ func seedSettings(dir, bridgeEntry string) error {
 		return refuse("crew: %s/settings.json has a non-array extensions value — refusing to seed pi worker dir", dir)
 	}
 	base["defaultProjectTrust"] = json.RawMessage(`"never"`)
+	// The dispatcher owns this dir: a stale defaultTools is overwritten, not kept.
+	toolsJSON, err := encodeJSON(tools, false)
+	if err != nil {
+		return err
+	}
+	base["defaultTools"] = json.RawMessage(toolsJSON)
 	// Append-if-absent is order-preserving: a sort would reorder a pi-written
 	// multi-entry extensions list on every reseed.
 	if bridgeEntry != "" {
@@ -322,7 +353,8 @@ func seedMCPAuth(dir, ambient string) error {
 	return linkIfChanged(dir+"/mcp-auth.json", auth)
 }
 
-func seedModels(stderr io.Writer, dir, bin string) error {
+// loadSettings runs dispatch-config and decodes the merged settings.
+func loadSettings(stderr io.Writer, bin string) (any, error) {
 	cmd := exec.Command(bin)
 	cmd.Stdin = os.Stdin
 	cmd.Stderr = stderr
@@ -333,12 +365,16 @@ func seedModels(stderr io.Writer, dir, bin string) error {
 		} else if _, exited := err.(*exec.ExitError); !exited {
 			_, _ = fmt.Fprintf(stderr, "crew: %v\n", err)
 		}
-		return refuse("crew: could not resolve the dispatcher settings for the pi worker models.json — refusing to seed pi worker dir")
+		return nil, refuse("crew: could not resolve the dispatcher settings for the pi worker models.json — refusing to seed pi worker dir")
 	}
 	settings, err := parseOne(string(out))
 	if err != nil {
-		return &refusal{msg: "jq: Invalid JSON text passed to --argjson", code: exitJQUsage}
+		return nil, &refusal{msg: "jq: Invalid JSON text passed to --argjson", code: exitJQUsage}
 	}
+	return settings, nil
+}
+
+func seedModels(dir string, settings any) error {
 	auths, err := readValues(dir + "/auth.json")
 	if err != nil {
 		return &refusal{msg: fmt.Sprintf("jq: Bad JSON in --slurpfile a %s/auth.json", dir), code: exitJQUsage}

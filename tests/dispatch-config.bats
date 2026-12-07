@@ -866,6 +866,26 @@ EOF
   done
 }
 
+@test "pi.workerTools defaults to the worker tool list with codemode; the user layer overrides it" {
+  run --separate-stderr "$CONFIG"
+  [ "$status" -eq 0 ]
+  jq -e '.pi.workerTools == ["read","bash","edit","write","grep","find","ls","codemode"]' <<<"$output"
+
+  user_settings '{"pi":{"workerTools":["read","bash"]}}'
+  run --separate-stderr "$CONFIG"
+  [ "$status" -eq 0 ]
+  jq -e '.pi.workerTools == ["read","bash"]' <<<"$output"
+}
+
+@test "a bad pi.workerTools is refused" {
+  for bad in '"read"' '[1]' '[""]' '[]' null; do
+    user_settings "{\"pi\":{\"workerTools\":$bad}}"
+    run --separate-stderr "$CONFIG"
+    [ "$status" -ne 0 ]
+    [[ "$stderr" == *"pi.workerTools must be a non-empty array of non-empty strings"* ]]
+  done
+}
+
 @test "overseer defaults to no auto relaunch and a 4 h digest; the user layer overrides them" {
   run --separate-stderr "$CONFIG"
   [ "$status" -eq 0 ]

@@ -3,6 +3,7 @@ package piagentdir
 import (
 	"bytes"
 	"crypto/sha256"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -39,6 +40,8 @@ const sampleModels = `{"providers":{
   "qwen":{"baseUrl":"http://h:1/v1","api":"openai-completions","apiKey":"qwen","models":[
     {"id":"alpha","contextWindow":2000},
     {"id":"big","contextWindow":1000,"reasoning":true,"maxTokens":50,"compat":{"thinkingFormat":"qwen"}}]},` + openRouterModels + `}}`
+
+const defaultToolsKV = `"defaultTools":["read","bash","edit","write","grep","find","ls","codemode"]`
 
 type fixture struct {
 	home, dir, ambient, bin string
@@ -216,7 +219,7 @@ func TestHappyPath(t *testing.T) {
 		t.Errorf("dir mode %o", m)
 	}
 	sameJSON(t, read(t, f.dir+"/settings.json"),
-		fmt.Sprintf(`{"defaultProjectTrust":"never","extensions":[%q]}`, f.dir+"/bin/hookyard-bridge.ts"))
+		fmt.Sprintf(`{"defaultProjectTrust":"never",`+defaultToolsKV+`,"extensions":[%q]}`, f.dir+"/bin/hookyard-bridge.ts"))
 	if m := mode(t, f.dir+"/settings.json"); m != 0o644 {
 		t.Errorf("settings mode %o", m)
 	}
@@ -420,7 +423,7 @@ func TestExtensions(t *testing.T) {
 		}
 		write(t, f.dir+"/settings.json", `{"extensions":3}`, 0o644)
 		f.ok(t)
-		sameJSON(t, read(t, f.dir+"/settings.json"), `{"extensions":3,"defaultProjectTrust":"never"}`)
+		sameJSON(t, read(t, f.dir+"/settings.json"), `{"extensions":3,"defaultProjectTrust":"never",`+defaultToolsKV+`}`)
 	})
 	t.Run("no bridge means no extensions key", func(t *testing.T) {
 		f := newFixture(t)
@@ -428,7 +431,7 @@ func TestExtensions(t *testing.T) {
 			t.Fatal(err)
 		}
 		f.ok(t)
-		sameJSON(t, read(t, f.dir+"/settings.json"), `{"defaultProjectTrust":"never"}`)
+		sameJSON(t, read(t, f.dir+"/settings.json"), `{"defaultProjectTrust":"never",`+defaultToolsKV+`}`)
 		// No ambient bridge means hookyard is not installed; a worker file or a
 		// registered entry would dangle.
 		if !absent(t, f.dir+"/bin/hookyard-bridge.ts") {
@@ -442,11 +445,11 @@ func TestExtensions(t *testing.T) {
 		f.ok(t)
 		f.ok(t)
 		sameJSON(t, read(t, f.dir+"/settings.json"),
-			fmt.Sprintf(`{"extensions":["b","a",%q],"theme":"x","defaultProjectTrust":"never"}`, bridge))
+			fmt.Sprintf(`{"extensions":["b","a",%q],"theme":"x","defaultProjectTrust":"never",`+defaultToolsKV+`}`, bridge))
 		write(t, f.dir+"/settings.json", `{"extensions":null}`, 0o644)
 		f.ok(t)
 		sameJSON(t, read(t, f.dir+"/settings.json"),
-			fmt.Sprintf(`{"extensions":[%q],"defaultProjectTrust":"never"}`, bridge))
+			fmt.Sprintf(`{"extensions":[%q],"defaultProjectTrust":"never",`+defaultToolsKV+`}`, bridge))
 	})
 	t.Run("pi-written settings survive, trust forced to never", func(t *testing.T) {
 		f := newFixture(t)
@@ -455,7 +458,7 @@ func TestExtensions(t *testing.T) {
 		write(t, f.dir+"/settings.json", `{"lastChangelogVersion":"9","defaultProjectTrust":"always"}`, 0o644)
 		f.ok(t)
 		sameJSON(t, read(t, f.dir+"/settings.json"),
-			fmt.Sprintf(`{"lastChangelogVersion":"9","defaultProjectTrust":"never","extensions":[%q]}`, f.dir+"/bin/hookyard-bridge.ts"))
+			fmt.Sprintf(`{"lastChangelogVersion":"9","defaultProjectTrust":"never",`+defaultToolsKV+`,"extensions":[%q]}`, f.dir+"/bin/hookyard-bridge.ts"))
 	})
 	t.Run("unusable settings reset to an object", func(t *testing.T) {
 		f := newFixture(t)
@@ -1058,4 +1061,43 @@ func TestMCPAuth(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.ok(t)
+}
+
+func TestDefaultTools(t *testing.T) {
+	tools := func(t *testing.T, f *fixture) string {
+		t.Helper()
+		var m map[string]any
+		if err := json.Unmarshal([]byte(read(t, f.dir+"/settings.json")), &m); err != nil {
+			t.Fatal(err)
+		}
+		b, _ := json.Marshal(m["defaultTools"])
+		return string(b)
+	}
+	t.Run("default list includes codemode", func(t *testing.T) {
+		f := newFixture(t)
+		f.ok(t)
+		if got := tools(t, f); got != `["read","bash","edit","write","grep","find","ls","codemode"]` {
+			t.Errorf("defaultTools %s", got)
+		}
+	})
+	t.Run("pi.workerTools overrides it", func(t *testing.T) {
+		f := newFixture(t)
+		f.setConfig(t, `{"pi":{"workerTools":["read","bash"]}}`)
+		f.ok(t)
+		if got := tools(t, f); got != `["read","bash"]` {
+			t.Errorf("defaultTools %s", got)
+		}
+	})
+	t.Run("a stale defaultTools is replaced and other keys kept", func(t *testing.T) {
+		f := newFixture(t)
+		write(t, f.dir+"/settings.json", `{"defaultTools":["read"],"theme":"x","lastChangelogVersion":"9"}`, 0o644)
+		f.ok(t)
+		if got := tools(t, f); got != `["read","bash","edit","write","grep","find","ls","codemode"]` {
+			t.Errorf("defaultTools %s", got)
+		}
+		got := read(t, f.dir+"/settings.json")
+		if !strings.Contains(got, `"theme": "x"`) || !strings.Contains(got, `"lastChangelogVersion": "9"`) {
+			t.Errorf("other keys lost: %s", got)
+		}
+	})
 }

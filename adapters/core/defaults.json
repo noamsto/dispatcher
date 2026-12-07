@@ -591,6 +591,7 @@
   "fleetHeadTimeout": 900,
   "cleanup": { "auto": true, "autoAfterDays": 14, "archiveDays": 365 },
   "crewGc": { "graceDays": 7, "pruneDays": 0 },
+  "pi": { "workerTools": ["read", "bash", "edit", "write", "grep", "find", "ls", "codemode"] },
   "overseer": {
     "autoRelaunch": false,
     "autoStart": false,
