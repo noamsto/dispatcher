@@ -1146,6 +1146,7 @@ exit 3
 		{"crew", "reply", "--crew=c1", "--", "worker:b#s1-1", "body"},
 		{"crew", "nudge", "--crew", "c1", "--wait", "30", "--", "b"},
 		{"crew", "where", "--crew", "c1", "--", "b"},
+		{"crew", "roster", "--live", "--", "c1"},
 	} {
 		var stdout, stderr bytes.Buffer
 		rc := Serve(strings.NewReader(crewRequest(t, argv, nil)), &stdout, &stderr, o)

@@ -1404,9 +1404,9 @@ pane it opens (worker window, role panes including a lazy `--spawn-role` through
 clone. A+ adds a crew scope beside the existing host scope (`crew/internal/remote/remote.go:67-73`,
 `crew/internal/remote/exec.go:210-218`). Crew-scope requests are version 2; a version 1 request carrying scope `crew` or
 `CREW_LAYOUT` is refused. A crew-scope request names no repo, carries `CREW_ID` and `DISPATCH_ORIGIN_HOST` only, and runs
-`crew relay` or `crew dispatch-row` (phase 2b). `reply`, `nudge` and `where` run in crew scope for layout-2 crews (strict argv
-grammar: `--crew`, the verb's own flag, `--`, then the positionals; `reply` targets a `worker:` id), resolving the visiting crew
-through its `meta.json` under H's state root. `roster` stays repo-scoped and, run from the clone, resolves the crew the same way.
+`crew relay` or `crew dispatch-row` (phase 2b). `reply`, `nudge`, `where` and `roster` run in crew scope for layout-2 crews (strict argv
+grammar: `--crew`, the verb's own flag, `--`, then the positionals; `reply` targets a `worker:` id; `roster` is `--live -- <crew>`, with no `--crew`), resolving the visiting crew
+through its `meta.json` under H's state root. `roster` run from the clone resolves the crew the same way.
 The argv must carry exactly one `--crew`, equal
 to the request's `CREW_ID`; without it the callee would fall back to a `WORKER_TASK.md` in the cwd. `admitCrew` refuses a crew id with no
 `meta.json`, one with `visiting: false`, and one whose `home_host` differs from the request's origin. That origin is
