@@ -119,7 +119,7 @@ func TestBudgetDetailWrapsMultiByteAndLongWord(t *testing.T) {
 func TestBudgetUnknownEngines(t *testing.T) {
 	v := newTestBudgetView(t)
 	out := v.View(80, 24)
-	if !strings.Contains(out, "pi  no data yet") {
+	if !strings.Contains(out, "pi  no budget data") {
 		t.Fatalf("pi engine not rendered as no data:\n%s", out)
 	}
 }
@@ -310,7 +310,7 @@ func TestBudgetNarrowDropsBarBeforeLabels(t *testing.T) {
 	if strings.Contains(out, "━") || strings.Contains(out, "─") {
 		t.Fatalf("bar glyphs should be dropped at 48 cols:\n%s", out)
 	}
-	for _, want := range []string{"5h", "10%", "40 ahead", "3d 12h"} {
+	for _, want := range []string{"5h", "10%", "+40", "3d 12h"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("missing %q at 48 cols:\n%s", want, out)
 		}
@@ -703,4 +703,55 @@ func TestBudgetPiPricesOnlyInDetail(t *testing.T) {
 	if out := nv.(budgetView).View(120, 40); !strings.Contains(out, "prices ($/M tokens)") || !strings.Contains(out, "deepseek/v4") {
 		t.Fatalf("detail view missing price table:\n%s", out)
 	}
+}
+
+func TestBudgetReviewFollowUps(t *testing.T) {
+	asciiProfile(t)
+	t.Run("pi catalog shown inline when pi has no window", func(t *testing.T) {
+		snap := loadSnapshot(t)
+		snap.Budget.Report.PiPrices = []data.PiPrice{{ID: "openrouter/deepseek/v4", In: ptrF64(0.05), Out: ptrF64(0.48)}}
+		out := testBudgetView(snap, allLoaded).View(120, 40)
+		if !strings.Contains(out, "prices ($/M tokens)") {
+			t.Fatalf("catalog unreachable without a pi window:\n%s", out)
+		}
+	})
+	t.Run("pi-billed budgets hide with pi disabled", func(t *testing.T) {
+		snap := withEngines(loadSnapshot(t), "claude")
+		snap.Budget.Report.AnthropicCredit = &data.AnthropicCredit{BalanceUSD: 50, SpentUSD: 30, RemainingUSD: 20, UsedPct: 60}
+		out := testBudgetViewHost(snap, allLoaded).View(100, 30)
+		if strings.Contains(out, data.LabelAnthropicKey) {
+			t.Fatalf("pi-billed credit shown with pi disabled:\n%s", out)
+		}
+	})
+	t.Run("exhausted credit amount never truncated narrow", func(t *testing.T) {
+		snap := loadSnapshot(t)
+		snap.Budget.Report.AnthropicCredit = &data.AnthropicCredit{BalanceUSD: 162.95, SpentUSD: 188.18, UsedPct: 115}
+		for _, w := range []int{40, 47, 80} {
+			out := testBudgetView(snap, allLoaded).View(w, 30)
+			flat := strings.Join(strings.Fields(out), " ")
+			if !strings.Contains(flat, "$0.00 of $162.95 left") || strings.Contains(out, "…") {
+				t.Errorf("w=%d credit truncated:\n%s", w, out)
+			}
+		}
+	})
+	t.Run("legend fits when stale and names both tick glyphs", func(t *testing.T) {
+		snap := loadSnapshot(t)
+		snap.Budget.Report.FetchedEpoch = snap.Now - 3*86400
+		out := testBudgetView(snap, allLoaded).View(70, 24)
+		if strings.Contains(strings.SplitN(out, "\n", 3)[1], "…") {
+			t.Errorf("legend truncated:\n%s", out)
+		}
+		out = testBudgetView(loadSnapshot(t), allLoaded).View(120, 24)
+		if !strings.Contains(out, "┿/┼") {
+			t.Errorf("legend omits ┼:\n%s", out)
+		}
+	})
+	t.Run("pool windows stay distinguishable narrow", func(t *testing.T) {
+		pool := "gemini"
+		a := windowName(data.Window{Key: "7d", Pool: &pool}, 6)
+		b := windowName(data.Window{Key: "5h", Pool: &pool}, 6)
+		if a == b || !strings.HasSuffix(a, "7d") || !strings.HasSuffix(b, "5h") {
+			t.Errorf("names %q / %q lost their cadence", a, b)
+		}
+	})
 }

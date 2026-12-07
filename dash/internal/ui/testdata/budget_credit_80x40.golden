@@ -1,11 +1,11 @@
   Overview │   Live │   Board │ ▸ Budget │   Runs │   Settings │   Map │   Fleet
-updated 10m ago · ┿ even pace · ahead = faster than time passes
+updated 10m ago · ┿/┼ even pace · ahead = faster than time passes
   WINDOW              USAGE                            USED     VS PACE   RESETS
 claude
 › 5h                  ━━━──────────────────────────     10%           —    2h 0m
   7d                  ━━━━━━━━━━━━━━┿━━━━━━━━━━━───     90%    40 ahead   3d 12h
     → use cheaper models or another engine
-pi  no data yet
+pi  no budget data
 claude api-key  prepaid credit
   credit              ━━━━━━━━━━━━━━━━━────────────     60%           —        —
     spent $30.00 / $50.00 budget · $20.00 left
