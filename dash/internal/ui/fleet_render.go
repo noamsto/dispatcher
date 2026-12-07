@@ -731,17 +731,28 @@ func (fr fleetRow) line(it placed, iw int) string {
 
 // fleetEventCols are the shared widths of the events' repo, crew tag and
 // sender columns, so every row's text starts in the same place.
-type fleetEventCols struct{ repo, crew, from int }
+type fleetEventCols struct {
+	repo, crew, from int
+	// senderOnly: the widest sender → recipient label overflows the sender
+	// column, so the whole panel names senders alone.
+	senderOnly bool
+}
 
 func eventCols(fv vm.FleetView, iw int) fleetEventCols {
 	var c fleetEventCols
+	var label, sender int
 	for _, e := range fv.Events {
 		c.repo = max(c.repo, ansi.StringWidth(cleanText(e.Repo)))
 		c.crew = max(c.crew, ansi.StringWidth(cleanText(crewTag(e.Crew))))
-		c.from = max(c.from, ansi.StringWidth(cleanText(eventLabel(e))))
+		label = max(label, ansi.StringWidth(cleanText(eventLabel(e))))
+		sender = max(sender, ansi.StringWidth(cleanText(e.Sender)))
 	}
 	c.repo = min(c.repo, iw/5)
-	c.from = min(c.from, iw/4)
+	c.senderOnly = label > iw/4
+	c.from = min(label, iw/4)
+	if c.senderOnly {
+		c.from = min(sender, iw/4)
+	}
 	return c
 }
 
@@ -752,8 +763,8 @@ func (fr fleetRow) eventLine(e vm.EventRow, s *spans, iw int) string {
 	sp().col(e.Repo, c.repo, fg(colDim), false)
 	sp().col(crewTag(e.Crew), c.crew, fg(colDim), false)
 	label := eventLabel(e)
-	if e.ToName != "" && ansi.StringWidth(cleanText(label)) > c.from {
-		label = e.Sender // no room for the recipient: name the sender alone
+	if c.senderOnly {
+		label = e.Sender
 	}
 	sp().col(label, c.from, fg(colText).Bold(true), false)
 	used := 1 + ageColW + 1 + c.repo + 1 + c.crew + 1 + c.from + 1

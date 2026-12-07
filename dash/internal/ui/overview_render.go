@@ -1212,18 +1212,20 @@ func ovEventLine(ov vm.OverviewView, r overviewRects, it placed, s *spans, iw in
 		sp().col(crewTag(e.Crew), r.evCrewW, fg(colDim), false)
 		used += 1 + r.evCrewW
 	}
-	sp().col(eventLabel(e), fromW, codenameStyle(eventTmux(ov, e.Worker), fg(colText).Bold(true)), false)
+	sp().col(eventLabel(e), fromW, codenameStyle(eventTmux(ov, e), fg(colText).Bold(true)), false)
 	used += 1 + fromW
 	return sp().col(e.Text, iw-used-1, fg(colText), false).String()
 }
 
 // eventTmux is the tmux colour of the worker a bus sender names, nil for any
-// other sender or a worker not in the roster.
-func eventTmux(ov vm.OverviewView, from string) *string {
+// other sender or a worker not in the roster. Like the codename it is keyed by
+// crew, so two crews on one branch keep their own colours; a row with no crew
+// takes the branch's colour only when one crew's worker has it.
+func eventTmux(ov vm.OverviewView, e vm.EventRow) *string {
 	var branch string
-	if rest, ok := strings.CutPrefix(from, "worker:"); ok {
+	if rest, ok := strings.CutPrefix(e.Worker, "worker:"); ok {
 		branch, _, _ = strings.Cut(rest, "#")
-	} else if rest, ok := strings.CutPrefix(from, "role:"); ok {
+	} else if rest, ok := strings.CutPrefix(e.Worker, "role:"); ok {
 		var hasRole bool
 		if branch, _, hasRole = strings.Cut(rest, ":"); !hasRole {
 			return nil
@@ -1231,12 +1233,26 @@ func eventTmux(ov vm.OverviewView, from string) *string {
 	} else {
 		return nil
 	}
-	for _, w := range ov.Workers {
-		if w.Branch == branch {
-			return w.Tmux
+	var found *vm.OverviewWorker
+	for i, w := range ov.Workers {
+		if w.Branch != branch {
+			continue
 		}
+		if e.Crew != "" {
+			if w.Crew == e.Crew {
+				return w.Tmux
+			}
+			continue
+		}
+		if found != nil && found.Crew != w.Crew {
+			return nil
+		}
+		found = &ov.Workers[i]
 	}
-	return nil
+	if found == nil {
+		return nil
+	}
+	return found.Tmux
 }
 
 // roleState is a role pane's state for display: a failed role, or one blocked

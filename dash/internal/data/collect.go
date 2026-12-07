@@ -40,6 +40,12 @@ type Config struct {
 	Pi PiPaths
 }
 
+// SuperCrew reports whether the dash is scoped to the super agent's own crew:
+// CREW_SUPER set and the crew taken from $CREW_ID, not a flag or a window probe.
+func (c Config) SuperCrew() bool {
+	return c.Super && c.CrewID != "" && c.CrewIDSource == "env"
+}
+
 // Collect runs every read-only source through r concurrently and folds the
 // results into one Snapshot. A source failure degrades only its own pane —
 // Collect itself never errors.

@@ -233,6 +233,7 @@ func partyName(id, crew string, names map[string]string, superCrew string) strin
 // because the unscoped overview's rows span every crew in the repo.
 func eventNames(rows []WorkerRow) map[string]string {
 	names := make(map[string]string, len(rows))
+	crews := map[string]map[string]bool{}
 	for _, w := range rows {
 		if w.Name == nil || *w.Name == "" {
 			continue
@@ -240,6 +241,21 @@ func eventNames(rows []WorkerRow) map[string]string {
 		key := w.Crew + "\x00" + w.Branch
 		if _, ok := names[key]; !ok {
 			names[key] = *w.Name
+		}
+		if crews[w.Branch] == nil {
+			crews[w.Branch] = map[string]bool{}
+		}
+		crews[w.Branch][w.Crew] = true
+	}
+	// A row with no crew looks itself up under the empty crew: that key holds
+	// the branch's codename only when one crew has it, so it is never a guess.
+	for branch, cs := range crews {
+		if len(cs) != 1 {
+			delete(names, "\x00"+branch)
+			continue
+		}
+		for crew := range cs {
+			names["\x00"+branch] = names[crew+"\x00"+branch]
 		}
 	}
 	return names

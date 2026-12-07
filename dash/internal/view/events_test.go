@@ -136,3 +136,27 @@ func TestEventRowsSender(t *testing.T) {
 		t.Errorf("another crew's dispatcher: sender = %q toName %q, want %q and %q", got.Sender, got.ToName, "dispatcher", "lime·420")
 	}
 }
+
+// A row with no crew takes the branch's codename only when one crew has it.
+func TestPartyNameCrewlessRows(t *testing.T) {
+	name := func(s string) *string { return &s }
+	rows := []WorkerRow{
+		{Crew: "c1", Branch: "feat/a", Name: name("lime·420")},
+		{Crew: "c1", Branch: "feat/b", Name: name("rose·1")},
+		{Crew: "c2", Branch: "feat/b", Name: name("teal·2")},
+	}
+	names := eventNames(rows)
+	const crew = "1796128187-2"
+	if got := partyName("worker:feat/a#s1", "", names, crew); got != "lime·420" {
+		t.Errorf("unambiguous branch = %q, want lime·420", got)
+	}
+	if got := partyName("role:feat/a:reviewer", "", names, crew); got != "lime·420:reviewer" {
+		t.Errorf("role on unambiguous branch = %q", got)
+	}
+	if got := partyName("worker:feat/b#s1", "", names, crew); got != "feat/b" {
+		t.Errorf("ambiguous branch = %q, want the branch", got)
+	}
+	if got := partyName("worker:feat/b#s1", "c2", names, crew); got != "teal·2" {
+		t.Errorf("crew-keyed lookup = %q, want teal·2", got)
+	}
+}
