@@ -42,9 +42,9 @@ Gates:
 Files:
 
 - `hk:internal/config/trust.go`: parse `[lanes.super]`, which holds `enabled`, `path`, `seed_repo`, the caps, the two
-  clocks and the attestation window, `tmux_socket` and `pin_path`. `path`, `tmux_socket` and `pin_path` are absolute
-  paths, checked like `stores.*.path`. `tmux_socket` and `pin_path` are mandatory: the parse refuses `enabled = true`
-  without either, so the lane stays off. `pin_path` names the root-owned pin file in a root-owned dir beside the trust
+  clocks and the attestation window, `tmux_socket`, `pin_path` and `owner_uid`. `path`, `tmux_socket` and `pin_path` are absolute
+  paths, checked like `stores.*.path`; `owner_uid` is the lane owner's non-zero uid. `tmux_socket`, `pin_path` and
+  `owner_uid` are mandatory: the parse refuses `enabled = true` without any of them, so the lane stays off. `pin_path` names the root-owned pin file in a root-owned dir beside the trust
   file (design Decision 1). There is no `/tmp/tmux-<uid>/default` fallback, because when the real server lives
   elsewhere any same-uid process can create a server at that path (design Decision 1). An unknown key still fails
   closed.
@@ -115,7 +115,7 @@ Files:
   - the stale-pin rule: a dead server, pane process or launcher, a changed start time, a missing pane id, another
     server pid at the socket or a lost stamp refuses registration, and every lane write verb (`add`, `verify`,
     `check`, `supersede`, `archive`, `seed`) re-runs the full anchor from the CLI process (pin, kernel, tmux and the
-    walk against the engine recorded for `S`) before it writes, with "lane pin is stale: the owner must run `sudo priors
+    walk against the engine recorded for `S`) before it writes, with "lane pin is stale: the owner must run `sudo <priors path>
 lane repin`" (a marker problem says "session not registered"). A marker is consumed only by
     a CLI whose walk passes, so another process cannot take it. Nothing re-pins automatically. A `--fresh` relaunch
     keeps the pane process and the launcher but starts a new engine with a new session id, which registers at its own
@@ -135,7 +135,7 @@ lane repin`" (a marker problem says "session not registered"). A marker is consu
   - every other finding goes into `metadata.findings`.
 - `hk:cmd_lane.go` (new): `priors lane add` with `--name --description --type --scope --repo --body --evidence
 --supersedes`. It reads no stdin. It also gains `repin`, which runs only as root under `sudo`: it refuses unless its
-  effective uid is 0 and `SUDO_UID` (set by sudo) is non-empty, not 0 and the lane owner's uid. It does not use the
+  effective uid is 0 and `SUDO_UID` (set by sudo) is non-empty, not 0 and equal to the trust file's `owner_uid`. It does not use the
   plain-terminal tier or the process walk as its owner proof; the proof is the password sudo asks for (N1 makes sudo
   ask every time). It is the only writer of the pin. It drops to `SUDO_UID` for the tmux reads on the pinned socket
   and the kernel reads, lists the panes stamped `@crew_role super` and requires exactly one, shows the socket path,
@@ -246,7 +246,11 @@ Steps:
   - with no pin, no session registers and every lane write verb refuses, and `session_start` never writes a pin;
   - `priors lane repin` without sudo refuses, from a plain terminal and from a hooked session;
   - a `setsid -f` or daemonized `script -qfc 'priors lane repin'` without sudo refuses;
-  - `repin` run as root with `SUDO_UID` unset or `0` refuses;
+  - `repin` run as root with `SUDO_UID` unset or `0` refuses, and with `SUDO_UID` set to another non-zero uid than
+    `owner_uid` refuses;
+  - a trust file with `enabled = true` and no `owner_uid` refuses;
+  - a `repin` inside `unshare -r` with a forged `SUDO_UID` writes no pin (the namespace process cannot write the
+    root-owned pin dir);
   - `repin` under sudo with a typed `/dev/tty` confirmation refuses with no controlling terminal and with zero or two
     stamped panes, and writes the pin as root (mode 0644, owner root, by write-temp-then-rename) with the socket, the
     server pid and start time, the pane id, the pane pid and start time, the launcher and the incremented generation;
@@ -503,16 +507,18 @@ In one change:
   `seed_repo` set to the absolute path of the dispatcher's main checkout (the checkout whose Claude native memory dir
   holds its per-project memory), and `tmux_socket` set to the home host's live server socket,
   `/run/user/<uid>/tmux-<uid>/default` (the session sets `TMUX_TMPDIR=/run/user/<uid>`), and `pin_path` set to an
-  absolute path in a root-owned dir beside the trust file. Both keys are required: with either absent the trust file
-  refuses `enabled = true` and the lane stays off;
-- add a sudoers rule through nix-config's sudo config: a `Cmnd_Alias` for the priors binary's `lane repin` and
-  `Defaults!<alias> timestamp_timeout=0`, so sudo asks for the password every time, even after another sudo command.
+  absolute path in a root-owned dir beside the trust file, and `owner_uid` set to the owner's uid. All three keys are
+  required: with any absent the trust file refuses `enabled = true` and the lane stays off;
+- add a sudoers rule through nix-config's sudo config: a `Cmnd_Alias` that names the absolute, root-owned path to the
+  priors binary (the profile path the host installs, e.g. `/run/current-system/sw/bin/priors lane repin`; N1 picks
+  it), never a bare `priors`, and `Defaults!<alias> timestamp_timeout=0`, so sudo asks for the password every time,
+  even after another sudo command. Bare `sudo priors …` resolves `priors` on the owner's `PATH` and can miss the
+  alias, so every owner instruction and the README say `sudo <priors path> lane repin`.
   **Inference:** step "verify" below confirms on the host that the command-specific `Defaults!` form takes effect.
-  The fallback the owner may pick is `sudo -k` before `sudo priors lane repin`, which the README can recommend but
-  priors cannot enforce;
+  If it does not, the lane stays off;
 - create the root-owned `pin_path` dir (owner root, not group- or world-writable).
 
-After the `--super` pane is up, the owner runs `sudo priors lane repin` once, types the password and confirms the pane
+After the `--super` pane is up, the owner runs `sudo <priors path> lane repin` once, types the password and confirms the pane
 it shows. Until then no session registers.
 
 These must deploy together: an older `priors` fails closed on the unknown table.
@@ -526,7 +532,8 @@ Verify on the home host:
 - from a worker session it refuses;
 - before `repin`, a super session's `priors lane add` refuses with the stale-pin or no-pin message;
 - after `repin`, it works;
-- after another `sudo` command, `sudo priors lane repin` still asks for the password;
+- after another `sudo` command, `sudo <priors path> lane repin` still asks for the password;
+- the alias's path equals the installed binary's absolute path;
 - `priors lane repin` without sudo refuses;
 - a multi-line `priors lane add` runs in a super session without a permission prompt.
 
@@ -569,7 +576,7 @@ Files:
   - the owner-queue question for a seeded fact says "seeded from shared native memory that dispatcher and worker
     sessions can write; origin unknown", never "you decided";
   - how to handle "session not registered";
-  - how to handle "lane pin is stale": tell the owner to run `sudo priors lane repin`, and never try
+  - how to handle "lane pin is stale": tell the owner to run `sudo <priors path> lane repin`, and never try
     to re-stamp the pane or repin itself;
   - run every `priors lane …` call as one simple command with only literal words: no `cd … &&`, no `$(…)`, no
     variables, no `VAR=value` prefix. Anything else gets no attestation, so the call refuses;
