@@ -22,23 +22,17 @@
 │ ● feat/d standard                                                        AC —││   roles —                                                ││ feat/p@mbp ······························ ok             │
 │   ○─○─○─○─○─○ blocked: prompt: permission dialog                             ││ ● feat/f sonnet standard                                 ││ feat/q@nuc ······························ ?              │
 │   Task feat/d                                                                ││   roles —                                                ││ @halo      ······························ ?              │
-│ ● feat/e standard                                                        AC —││ ✗ feat/g sonnet standard                                 ││ PR CHECKS ───────────────────────────────────────────────│
-│   ○─○─○─○─○─○ blocked: quiet: no output 4m                                   ││   roles —                                                ││ #12 ● checks ● merge 10m                                 │
-│   Task feat/e                                                                ││▌✗ feat/h sonnet standard                                 ││ BUDGET ──────────────────────────────────────────────────│
-│ ● feat/f standard                                                        AC —││▌  roles —                                                ││ claude subscription 5h ██░░░░░░░░░░░░░░░░░░  10%         │
-│   ○─○─○─○─○─○ blocked: runaway: 900 tool calls in 10m                        ││ ● feat/r@halo gpt-5 deep                                 ││ claude subscription 7d ████████████░░░░░░░░  62% ↑       │
+│ ● feat/e standard                                                        AC —││ ● feat/r@halo gpt-5 deep                                 ││ PR CHECKS ───────────────────────────────────────────────│
+│   ○─○─○─○─○─○ blocked: quiet: no output 4m                                   ││   roles ?                                                ││ #12 ● checks ● merge 10m                                 │
+│   Task feat/e                                                                ││ ● feat/j sonnet standard                                 ││ BUDGET ──────────────────────────────────────────────────│
+│ ● feat/f standard                                                        AC —││   roles —                                                ││ claude subscription 5h ██░░░░░░░░░░░░░░░░░░  10%         │
+│   ○─○─○─○─○─○ blocked: runaway: 900 tool calls in 10m                        ││ ● feat/p@mbp ? ?                                         ││ claude subscription 7d ████████████░░░░░░░░  62% ↑       │
 │   Task feat/f                                                                ││   roles ?                                                ││                                                          │
-│ ✗ feat/g standard                                                        AC —││ ● feat/j sonnet standard                                 ││                                                          │
-│   ○─○─○─○─○─○ failed                                                         ││   roles —                                                ││                                                          │
-│   Task feat/g                                                                ││ ● feat/p@mbp ? ?                                         ││                                                          │
-│▌✗ feat/h standard                                                        AC —││   roles ?                                                ││                                                          │
-│▌  ○─○─○─○─○─○ failed                                                         ││ ○ feat/q@nuc ? ?                                         ││                                                          │
-│▌  Task feat/h                                                                ││   roles ?                                                ││                                                          │
-│ ● feat/r@halo deep                                                       AC —││ ○ @halo ? ?                                              ││                                                          │
+│ ● feat/r@halo deep                                                       AC —││ ○ feat/q@nuc ? ?                                         ││                                                          │
 │   ?                                                                          ││   roles ?                                                ││                                                          │
-│   Task feat/r                                                                ││                                                          ││                                                          │
-│ ● feat/j standard                                                        AC —││                                                          ││                                                          │
-│   ●─-─◉─○─○─○ executing · 4m                                                 ││                                                          ││                                                          │
+│   Task feat/r                                                                ││ ○ @halo ? ?                                              ││                                                          │
+│ ● feat/j standard                                                        AC —││   roles ?                                                ││                                                          │
+│   ●─-─◉─○─○─○ executing · 4m                                                 ││ ▸ finished: 2 failed                                     ││                                                          │
 │   Task feat/j                                                                ││                                                          ││                                                          │
 │ ● feat/p@mbp ?                                                           AC —││                                                          ││                                                          │
 │   ?                                                                          ││                                                          ││                                                          │
@@ -49,12 +43,18 @@
 │ ○ @halo ?                                                                AC —││                                                          ││                                                          │
 │   ?                                                                          ││                                                          ││                                                          │
 │   —                                                                          ││                                                          ││                                                          │
+│ ▸ finished: 2 failed                                                         ││                                                          ││                                                          │
 ╰──────────────────────────────────────────────────────────────────────────────╯╰──────────────────────────────────────────────────────────╯╰──────────────────────────────────────────────────────────╯
-╭ RECENT EVENTS ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── 19 events · ↓13 ─╮
+╭ RECENT EVENTS ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── 19 events · ↓8 ─╮
 │   1m c1 otter                          working execute                                                                                                                                               │
 │   4m c2 feat/j                         working execute                                                                                                                                               │
 │   5m c1 feat/d                         blocked prompt: permission dialog                                                                                                                             │
 │   6m c1 otter:reviewer                 blocked role reviewer engine exited (pane %9)                                                                                                                 │
 │   8m c1 otter → dispatcher             progress note                                                                                                                                                 │
 │  10m c1 pr-watch:12 → dispatcher       PR #12 changed checks                                                                                                                                         │
+│  11m c1 feat/c:spec-critic             failed no assignment                                                                                                                                          │
+│  11m c1 pr-watch:12 → dispatcher       PR #12 changed checks                                                                                                                                         │
+│  11m c1 heron                          pr_open AC1 pass(go test); AC2-4 pass(bats); AC5 waived(dispatcher: n/a)                                                                                      │
+│  13m c1 heron                          working gate                                                                                                                                                  │
+│  15m c2 feat/j                         working spec                                                                                                                                                  │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯

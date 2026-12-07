@@ -81,6 +81,7 @@ func selectBranch(t *testing.T, v *overviewView, branch string) {
 			if v.st.focus == panelAttention {
 				v.setFocus(panelChecklists)
 			}
+			v.st.foldOpen = v.st.foldOpen || w.Finished() // a folded worker cannot be selected
 			v.setWorker(i)
 			return
 		}
@@ -135,6 +136,7 @@ func TestOverviewFocusSkipsEmptyStrip(t *testing.T) {
 
 func TestOverviewMovePerPanel(t *testing.T) {
 	v, _ := ovFixture(t, 150, 40, false, nil)
+	v.st.foldOpen = true // these walk every row; the fold has its own tests
 	// Attention: j moves the cursor and selects that item's worker.
 	v, _ = ovKeys(v, "j")
 	if v.sel().cursor != 1 || selBranch(v) != "feat/g" {
@@ -1163,7 +1165,8 @@ func TestOverviewHjklStrip(t *testing.T) {
 }
 
 func TestOverviewHjklPanels(t *testing.T) {
-	v, _ := ovFixture(t, 150, 60, false, nil)
+	v, _ := ovFixture(t, 150, 62, false, nil)
+	v.st.foldOpen = true // these walk every row; the fold has its own tests
 	last := len(v.model.Attention) - 1
 	for i, p := range []ovPanel{panelChecklists, panelAgents, panelMonitors} {
 		name := []string{"checklists", "agents", "monitors"}[i]
@@ -1337,6 +1340,7 @@ func TestOverviewMarksStaleWorker(t *testing.T) {
 		}
 	}
 	v := newOverviewView(in, overviewNow)
+	v.st.foldOpen = true
 	got := stripped(v.View(150, 40))
 	if !strings.Contains(got, "stale") {
 		t.Errorf("no stale marker:\n%s", got)
@@ -1516,7 +1520,8 @@ func TestOverviewEventsWindowHoldsUntilEdge(t *testing.T) {
 }
 
 func TestOverviewHjklEventsWide(t *testing.T) {
-	v, _ := ovFixture(t, 150, 60, false, nil)
+	v, _ := ovFixture(t, 150, 62, false, nil)
+	v.st.foldOpen = true // these walk every row; the fold has its own tests
 	if len(v.model.Events) < 3 || !v.layout().panels[panelEvents].shown {
 		t.Fatalf("fixture needs shown events: %d rows", len(v.model.Events))
 	}
@@ -1555,14 +1560,15 @@ func TestOverviewHjklEventsWide(t *testing.T) {
 		w := ovEventsAt(v, 1)
 		pl := w.layout().panels[panelEvents]
 		it := pl.items[1]
-		if line := strings.Split(stripped(w.View(150, 60)), "\n")[it.rect.y]; !strings.Contains(line, "│▌") {
+		if line := strings.Split(stripped(w.View(150, 62)), "\n")[it.rect.y]; !strings.Contains(line, "│▌") {
 			t.Errorf("cursor row not marked: %q", line)
 		}
 	})
 }
 
 func TestOverviewHjklEventsScroll(t *testing.T) {
-	v, _ := ovFixture(t, 150, 60, false, nil)
+	v, _ := ovFixture(t, 150, 62, false, nil)
+	v.st.foldOpen = true // these walk every row; the fold has its own tests
 	for len(v.model.Events) < 60 {
 		v.model.Events = append(v.model.Events, vm.EventRow{TS: v.model.GeneratedAt, Text: "extra"})
 	}
@@ -1595,6 +1601,7 @@ func TestOverviewHjklEventsScroll(t *testing.T) {
 
 func TestOverviewHjklNarrowStack(t *testing.T) {
 	v, _ := ovFixture(t, 80, 60, false, nil)
+	v.st.foldOpen = true // these walk every row; the fold has its own tests
 	r := v.layout()
 	if len(r.stack) < 3 {
 		t.Fatalf("stack %v too short", r.stack)
@@ -1624,6 +1631,7 @@ func TestOverviewHjklNarrowStack(t *testing.T) {
 
 func TestOverviewHjklResizeFollowsLayout(t *testing.T) {
 	v, _ := ovFixture(t, 150, 60, false, nil)
+	v.st.foldOpen = true // these walk every row; the fold has its own tests
 	v = ovAt(t, v, panelAgents, 0)
 	if w, _ := ovKeys(v, "l"); w.st.focus != panelMonitors {
 		t.Fatalf("wide l: focus=%v", w.st.focus)
@@ -1639,7 +1647,8 @@ func TestOverviewHjklResizeFollowsLayout(t *testing.T) {
 }
 
 func TestOverviewHjklAgentsWithSubagentNodes(t *testing.T) {
-	v, _ := ovFixture(t, 150, 60, false, nil)
+	v, _ := ovFixture(t, 150, 62, false, nil)
+	v.st.foldOpen = true // these walk every row; the fold has its own tests
 	ws := panelWorkers(panelAgents, v.model, newOvIndex(v.model, v.st))
 	if len(ws) < 2 {
 		t.Fatalf("fixture needs two agent workers: %d", len(ws))
@@ -1748,7 +1757,8 @@ func TestOverviewIndicatorFallbackOrder(t *testing.T) {
 
 func TestOverviewJScrollsKeepsSelection(t *testing.T) {
 	v, _ := ovFixture(t, 100, 30, false, nil)
-	v.setFocus(panelChecklists)
+	v.st.foldOpen = true // these walk every row; the fold has its own tests
+	v = ovAt(t, v, panelChecklists, 0)
 	n := len(panelWorkers(panelChecklists, v.model, newOvIndex(v.model, v.st)))
 	scrolled := false
 	for i := range n + 2 {
