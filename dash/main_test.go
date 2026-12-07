@@ -739,16 +739,23 @@ func TestResolveConfigCrewScope(t *testing.T) {
 	for _, tc := range []struct {
 		name       string
 		env        string
+		super      string
 		o          opts
 		wantID     string
 		wantSource string
+		wantSuper  bool
 	}{
-		{name: "flag over env", env: "env-crew", o: opts{crew: "flag-crew"}, wantID: "flag-crew", wantSource: "flag"},
-		{name: "env without flag", env: "env-crew", wantID: "env-crew", wantSource: "env"},
-		{name: "neither", wantID: "", wantSource: ""},
+		{name: "flag over env", env: "env-crew", o: opts{crew: "flag-crew"}, wantID: "flag-crew", wantSource: "flag", wantSuper: false},
+		{name: "env without flag", env: "env-crew", wantID: "env-crew", wantSource: "env", wantSuper: false},
+		{name: "neither", wantID: "", wantSource: "", wantSuper: false},
+		{name: "super with env crew", env: "env-crew", super: "1", wantID: "env-crew", wantSource: "env", wantSuper: true},
+		// Super is the $CREW_SUPER check alone: the --crew flag keeps its own
+		// source but does not clear it. The crew-source gate is stream's.
+		{name: "super with flag crew", env: "env-crew", o: opts{crew: "flag-crew"}, super: "1", wantID: "flag-crew", wantSource: "flag", wantSuper: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Setenv("CREW_ID", tc.env)
+			t.Setenv("CREW_SUPER", tc.super)
 			t.Setenv("TMUX_PANE", "%7")
 			cfg := resolveConfig(tc.o)
 			if cfg.CrewID != tc.wantID || cfg.CrewIDSource != tc.wantSource {
@@ -756,6 +763,38 @@ func TestResolveConfigCrewScope(t *testing.T) {
 			}
 			if cfg.Pane != "%7" {
 				t.Errorf("Pane = %q, want %%7", cfg.Pane)
+			}
+			if cfg.Super != tc.wantSuper {
+				t.Errorf("Super = %v, want %v", cfg.Super, tc.wantSuper)
+			}
+		})
+	}
+}
+
+// TestFleetStreamSuperCrew pins the accumulator's rule: only a super dash
+// whose crew came from $CREW_ID names a super crew; a --crew scope never does.
+func TestFleetStreamSuperCrew(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		super string
+		env   string
+		o     opts
+		want  string
+	}{
+		{name: "super with env crew", super: "1", env: "c1", want: "c1"},
+		{name: "env crew without super", env: "c1", want: ""},
+		{name: "super with flag crew", super: "1", env: "c1", o: opts{crew: "c1"}, want: ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("CREW_ID", tc.env)
+			t.Setenv("CREW_SUPER", tc.super)
+			r := &data.FakeRunner{Responses: fleetFixtures(t)}
+			cfg := resolveConfig(tc.o)
+			fc := newFleetCollector(r, cfg)
+
+			in := fc.stream(context.Background(), cfg.Now, func(view.FleetInputs) {})
+			if in.SuperCrew != tc.want {
+				t.Errorf("SuperCrew = %q, want %q", in.SuperCrew, tc.want)
 			}
 		})
 	}
