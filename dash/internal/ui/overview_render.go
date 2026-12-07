@@ -1283,11 +1283,14 @@ func budgetBar(b vm.BudgetRow, s *spans, iw int) string {
 	// Only rows labelled by their engine key carry its icon: api-key and
 	// gemini rows bill through pi and would mislead. The label column keeps
 	// its width either way so gauges stay aligned.
-	label := fitLabel(b.Label, labelW)
-	if strings.HasPrefix(b.Label, b.Engine+" ") {
-		if icon := engines.Icon(b.Engine); icon != "" {
-			label = icon + " " + fitLabel(b.Label, labelW-3)
-		}
+	rowLabel := b.Label
+	keyed := strings.HasPrefix(rowLabel, b.Engine+" ")
+	if keyed {
+		rowLabel = engines.DisplayName(b.Engine) + strings.TrimPrefix(rowLabel, b.Engine)
+	}
+	label := fitLabel(rowLabel, labelW)
+	if icon := engines.Icon(b.Engine); keyed && icon != "" {
+		label = icon + " " + fitLabel(rowLabel, labelW-3)
 	}
 	row := s.col(label, labelW, fg(colText), false).
 		add(" ", lipgloss.NewStyle()).

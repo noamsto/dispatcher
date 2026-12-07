@@ -675,21 +675,34 @@ func TestPiPriceLinesDropsEmptyColumnsAndRows(t *testing.T) {
 	}
 }
 
-func TestBudgetDisabledEnginesCollapseAndStayUnselectable(t *testing.T) {
+func TestBudgetDisabledEnginesShowReadingsAndStayUnselectable(t *testing.T) {
 	asciiProfile(t)
-	// The fixture host runs claude and pi; give codex windows anyway, as a
-	// stale cache could.
+	// The fixture host runs claude and pi; engines it doesn't run still show
+	// whatever the cache holds.
 	snap := loadSnapshot(t)
 	v := testBudgetViewHost(snap, allLoaded)
-	out := v.View(100, 24)
-	if !strings.Contains(out, "not enabled here: 🤖 codex · 🧊 cursor · 🛸 agy") {
-		t.Fatalf("disabled engines not collapsed into one line:\n%s", out)
+	out := v.View(100, 40)
+	if strings.Contains(out, "not enabled here") {
+		t.Fatalf("collapsed line should be gone:\n%s", out)
 	}
-	for _, name := range []string{"codex ", "cursor ", "agy "} {
+	for _, e := range []string{"codex", "cursor", "agy"} {
+		eb := snap.Budget.Report.Engines[e]
+		var found bool
 		for _, line := range strings.Split(out, "\n") {
-			if strings.Contains(line, "╭─ ") && strings.Contains(line, name) {
-				t.Errorf("disabled engine still has a section: %q", line)
+			if !strings.Contains(line, engineLabel(e)) {
+				continue
 			}
+			found = true
+			hasBox := strings.Contains(line, "╭─ ")
+			if eb == nil && (hasBox || !strings.Contains(line, "no reading")) {
+				t.Errorf("%s has no reading, want one rule line: %q", e, line)
+			}
+			if eb != nil && (!hasBox || !strings.Contains(line, "off here")) {
+				t.Errorf("%s has a reading, want a box tagged off here: %q", e, line)
+			}
+		}
+		if !found {
+			t.Errorf("%s missing from the list:\n%s", e, out)
 		}
 	}
 	nv, _ := v.Update(keyRune('G'))
@@ -701,6 +714,14 @@ func TestBudgetDisabledEnginesCollapseAndStayUnselectable(t *testing.T) {
 	}
 	if win, ok := v.curWindow(); ok && v.sel[v.cursor].engine != "claude" {
 		t.Fatalf("G landed on %+v of %s", win, v.sel[v.cursor].engine)
+	}
+}
+
+func TestBudgetCursorHeaderReadsGrokBuild(t *testing.T) {
+	asciiProfile(t)
+	v := testBudgetViewHost(richBudgetSnapshot(t), allLoaded)
+	if out := v.View(100, 40); !strings.Contains(out, "╭─ 🧊 Grok Build") {
+		t.Fatalf("cursor box header should read Grok Build:\n%s", out)
 	}
 }
 
@@ -779,7 +800,14 @@ func TestBudgetReviewFollowUps(t *testing.T) {
 		for _, w := range []int{40, 47, 80} {
 			out := testBudgetView(snap, allLoaded).View(w, 60)
 			flat := strings.Join(strings.Fields(boxWrapJoin.ReplaceAllString(out, " ")), " ")
-			if !strings.Contains(flat, "$0.00 of $162.95 left") || strings.Contains(out, "…") {
+			// box titles may truncate their badges; the rows below must not
+			var rows []string
+			for _, l := range strings.Split(out, "\n") {
+				if !strings.HasPrefix(ansi.Strip(l), "╭") {
+					rows = append(rows, l)
+				}
+			}
+			if !strings.Contains(flat, "$0.00 of $162.95 left") || strings.Contains(strings.Join(rows, "\n"), "…") {
 				t.Errorf("w=%d credit truncated:\n%s", w, out)
 			}
 		}
@@ -842,7 +870,7 @@ func TestBudgetNarrowWidths(t *testing.T) {
 			continue
 		}
 		flat := strings.Join(strings.Fields(boxWrapJoin.ReplaceAllString(out, " ")), " ")
-		for _, want := range []string{"spend", "key limit", "projected", "api-key", "not enabled here"} {
+		for _, want := range []string{"spend", "key limit", "projected", "api-key", "no reading"} {
 			if !strings.Contains(flat, want) {
 				t.Errorf("w=%d: %q missing:\n%s", w, want, out)
 			}

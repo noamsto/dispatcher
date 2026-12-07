@@ -13,6 +13,9 @@ func TestEngineLabel(t *testing.T) {
 	if got, want := ansi.StringWidth(engineLabel("pi")), len("pi")+3; got != want {
 		t.Errorf("width = %d, want %d", got, want)
 	}
+	if got, want := engineLabel("cursor"), "🧊 Grok Build"; got != want {
+		t.Errorf("engineLabel(cursor) = %q, want %q", got, want)
+	}
 	if got := engineLabel("nonesuch"); got != "nonesuch" {
 		t.Errorf("unknown engine = %q, want bare name", got)
 	}

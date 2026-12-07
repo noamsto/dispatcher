@@ -6,7 +6,7 @@ import "github.com/noamsto/dispatcher/dash/internal/engines"
 // icon renders as the bare cleaned name. Pass the bare engine key.
 func engineLabel(name string) string {
 	if icon := engines.Icon(name); icon != "" {
-		return icon + " " + cleanText(name)
+		return icon + " " + cleanText(engines.DisplayName(name))
 	}
-	return cleanText(name)
+	return cleanText(engines.DisplayName(name))
 }

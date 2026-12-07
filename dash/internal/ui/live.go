@@ -613,7 +613,7 @@ func engineSegment(name string, e *data.EngineBudget) budgetSeg {
 	if icon := engines.Icon(name); icon != "" {
 		lead = icon + " "
 	}
-	name = cleanText(name)
+	name = cleanText(engines.DisplayName(name))
 	if e == nil || len(e.Windows) == 0 {
 		return budgetSeg{text: lead + name + " ?"}
 	}

@@ -384,7 +384,7 @@ func (v budgetView) tableView(w, h int) string {
 
 	var body []string
 	cursorLine := -1
-	var off, catalog []string
+	var catalog []string
 	piOn := v.engineOn("pi")
 	// Both budgets are pi-billed (engines.pi.anthropic / .gemini): they live in
 	// pi's box and hidden when pi is off.
@@ -396,30 +396,24 @@ func (v budgetView) tableView(w, h int) string {
 		}
 	}
 	for _, e := range budgetEngineOrder {
-		if !v.engineOn(e) {
-			off = append(off, e)
+		eb := v.report.Engines[e]
+		if eb == nil && !v.engineOn(e) {
+			body = append(body, groupRule(engineLabel(e)+"  "+fg(colDim).Render("no reading"), w))
 			continue
 		}
 		var extra []string
 		if e == "pi" {
 			extra = piExtra
 		}
-		lines, cur := v.engineLines(e, v.report.Engines[e], cols, extra, w)
+		lines, cur := v.engineLines(e, eb, cols, extra, w)
 		if cur >= 0 && cursorLine < 0 {
 			cursorLine = len(body) + cur
 		}
 		body = append(body, lines...)
 		// With no window to open, the detail view can't show pi's catalog.
-		if eb := v.report.Engines[e]; e == "pi" && (eb == nil || len(eb.Windows) == 0 || eb.Unlimited) {
+		if e == "pi" && piOn && (eb == nil || len(eb.Windows) == 0 || eb.Unlimited) {
 			catalog = piPriceLines(v.report.PiPrices, w)
 		}
-	}
-	if len(off) > 0 {
-		labels := make([]string, len(off))
-		for i, e := range off {
-			labels[i] = engineLabel(e)
-		}
-		body = append(body, truncateLine(fg(colDim).Render("not enabled here: "+strings.Join(labels, " · ")), w))
 	}
 
 	// Last, so a short frame clips the catalog before any budget alert.
@@ -459,6 +453,9 @@ func groupRule(heading string, w int) string {
 func (v budgetView) engineLines(e string, eb *data.EngineBudget, cols budgetCols, extra []string, w int) ([]string, int) {
 	iw := max0(w - boxChrome(w))
 	title := headerStyle.Render(engineLabel(e))
+	if !v.engineOn(e) {
+		title += "  " + fg(colDim).Render("off here")
+	}
 	if eb == nil {
 		title += "  " + fg(colDim).Render("no budget data")
 		return boxGroup(title, extra, w), -1
