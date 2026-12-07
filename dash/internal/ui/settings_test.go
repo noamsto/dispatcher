@@ -823,3 +823,16 @@ func TestSettingsEditStringKnobModel(t *testing.T) {
 		t.Fatalf("model = %v, want openrouter/deepseek/deepseek-v4.1-flash", got)
 	}
 }
+
+func TestSettingsDisplayNameCleansKeySegments(t *testing.T) {
+	r := knobRow{
+		knob: knob{path: kpath("orchestratorDefaults", "*", "model")},
+		row:  data.SettingRow{Path: []string{"orchestratorDefaults\t", "claude", "mo\ndel\x1b[31m"}},
+	}
+	got := r.displayName()
+	for _, bad := range []string{"\t", "\n", "\x1b"} {
+		if strings.Contains(got, bad) {
+			t.Errorf("displayName %q leaks control char %q", got, bad)
+		}
+	}
+}

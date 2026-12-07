@@ -17,6 +17,7 @@ import (
 
 	"github.com/noamsto/dispatcher/buswatch"
 	"github.com/noamsto/dispatcher/dash/internal/data"
+	"github.com/noamsto/dispatcher/dash/internal/engines"
 	vm "github.com/noamsto/dispatcher/dash/internal/view"
 )
 
@@ -608,9 +609,13 @@ func livePctText(pct float64) string {
 type budgetSeg struct{ text, color string }
 
 func engineSegment(name string, e *data.EngineBudget) budgetSeg {
-	name = cleanText(name)
+	lead := ""
+	if icon := engines.Icon(name); icon != "" {
+		lead = icon + " "
+	}
+	name = cleanText(engines.DisplayName(name))
 	if e == nil || len(e.Windows) == 0 {
-		return budgetSeg{text: name + " ?"}
+		return budgetSeg{text: lead + name + " ?"}
 	}
 	top := e.Windows[0]
 	for _, win := range e.Windows[1:] {
@@ -618,7 +623,7 @@ func engineSegment(name string, e *data.EngineBudget) budgetSeg {
 			top = win
 		}
 	}
-	text := fmt.Sprintf("%s %s", cleanText(data.WindowDisplayLabel(name, top)), livePctText(top.UsedPct))
+	text := fmt.Sprintf("%s%s %s", lead, cleanText(data.WindowDisplayLabel(name, top)), livePctText(top.UsedPct))
 	pct := top.UsedPct
 	if _, limited := e.LimitReachedReason(); limited {
 		text += " LIMIT"
@@ -813,7 +818,11 @@ func liveCells(w vm.WorkerRow, now time.Time) [numCols]string {
 	c[colName] = name
 	c[colState] = or(w.State)
 	c[colAge] = reltime(workerAge(w, now))
-	c[colTier] = or(strOf(w.Tier)) + "/" + or(strOf(w.Engine)) + "/" + or(strOf(w.Model))
+	engine := or(strOf(w.Engine))
+	if strOf(w.Engine) != "" {
+		engine = engineLabel(engine)
+	}
+	c[colTier] = or(strOf(w.Tier)) + "/" + engine + "/" + or(strOf(w.Model))
 	c[colPR] = prCell(or(strOf(w.PRURL)))
 	c[colDetail] = or(strOf(w.Detail))
 	return c
@@ -975,7 +984,7 @@ func holdLine(h vm.HoldRow) string {
 	if h.ResetAt != nil {
 		resetsAt = *h.ResetAt
 	}
-	return "hold " + cleanText(h.ID) + ": " + cleanText(strOf(h.Engine)) + " " + cleanText(strOf(h.Window)) +
+	return "hold " + cleanText(h.ID) + ": " + engineLabel(strOf(h.Engine)) + " " + cleanText(strOf(h.Window)) +
 		" until " + isoUTC(resetsAt) + " — " + cleanText(strOf(h.Title))
 }
 

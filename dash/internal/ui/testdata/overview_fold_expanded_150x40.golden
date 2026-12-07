@@ -7,28 +7,28 @@
 │ 6 ! feat/stale2 stale: needs human cleanup — run `crew reap --dry-run` on the worker's host for the inspect and remove commands      now → peek    │
 ╰────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
 ╭ ▸ CHECKLISTS ───────────────────────────── 9 of 14 done ─╮╭ AGENTS ─────────────────────── 11 agents ─╮╭ MONITORS ───────────────────── 3 watched ─╮
-│▌● feat/live0 standard                                AC —││▌● feat/live0 sonnet standard              ││ WATCHDOG ─────────────────────────────────│
+│▌● feat/live0 standard                                AC —││▌● feat/live0 🧠 sonnet standard           ││ WATCHDOG ─────────────────────────────────│
 │▌  ? working · phase unknown                              ││▌  roles —                                 ││▌feat/live0 ▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁ ok        │
-│ ● feat/live1 standard                                AC —││ ● feat/live1 sonnet standard              ││ feat/live1 ▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁ ok        │
+│ ● feat/live1 standard                                AC —││ ● feat/live1 🧠 sonnet standard           ││ feat/live1 ▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁ ok        │
 │   ? working · phase unknown                              ││   roles —                                 ││ feat/live2 ▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁ ok        │
-│ ● feat/live2 standard                                AC —││ ● feat/live2 sonnet standard              ││ BUDGET ───────────────────────────────────│
-│   ? working · phase unknown                              ││   roles —                                 ││ claude subscription 5h █░░░░░░░░░░░  10%  │
-│ ▾ finished: 6 done · 2 failed · 3 stale                  ││ ▾ finished: 6 done · 2 failed             ││ claude subscription 7d ███████░░░░░  62% ↑│
-│ ✓ feat/done0 standard                                AC —││ ✓ feat/done0 sonnet standard              ││                                           │
+│ ● feat/live2 standard                                AC —││ ● feat/live2 🧠 sonnet standard           ││ BUDGET ───────────────────────────────────│
+│   ? working · phase unknown                              ││   roles —                                 ││ 🧠 claude sub 5h       █░░░░░░░░░░░  10%  │
+│ ▾ finished: 6 done · 2 failed · 3 stale                  ││ ▾ finished: 6 done · 2 failed             ││ 🧠 claude sub 7d       ███████░░░░░  62% ↑│
+│ ✓ feat/done0 standard                                AC —││ ✓ feat/done0 🧠 sonnet standard           ││                                           │
 │   ●─●─●─●─●─● done                                       ││   roles —                                 ││                                           │
-│ ✓ feat/done1 standard                                AC —││ ✓ feat/done1 sonnet standard              ││                                           │
+│ ✓ feat/done1 standard                                AC —││ ✓ feat/done1 🧠 sonnet standard           ││                                           │
 │   ●─●─●─●─●─● done                                       ││   roles —                                 ││                                           │
-│ ✓ feat/done2 standard                                AC —││ ✓ feat/done2 sonnet standard              ││                                           │
+│ ✓ feat/done2 standard                                AC —││ ✓ feat/done2 🧠 sonnet standard           ││                                           │
 │   ●─●─●─●─●─● done                                       ││   roles —                                 ││                                           │
-│ ✓ feat/done3 standard                                AC —││ ✓ feat/done3 sonnet standard              ││                                           │
+│ ✓ feat/done3 standard                                AC —││ ✓ feat/done3 🧠 sonnet standard           ││                                           │
 │   ●─●─●─●─●─● done                                       ││   roles —                                 ││                                           │
-│ ✓ feat/done4 standard                                AC —││ ✓ feat/done4 sonnet standard              ││                                           │
+│ ✓ feat/done4 standard                                AC —││ ✓ feat/done4 🧠 sonnet standard           ││                                           │
 │   ●─●─●─●─●─● done                                       ││   roles —                                 ││                                           │
-│ ✓ feat/done5 standard                                AC —││ ✓ feat/done5 sonnet standard              ││                                           │
+│ ✓ feat/done5 standard                                AC —││ ✓ feat/done5 🧠 sonnet standard           ││                                           │
 │   ●─●─●─●─●─● done                                       ││   roles —                                 ││                                           │
-│ ✗ feat/fail0 standard                                AC —││ ✗ feat/fail0 sonnet standard              ││                                           │
+│ ✗ feat/fail0 standard                                AC —││ ✗ feat/fail0 🧠 sonnet standard           ││                                           │
 │   ○─○─○─○─○─○ failed                                     ││   roles —                                 ││                                           │
-│ ✗ feat/fail1 standard                                AC —││ ✗ feat/fail1 sonnet standard              ││                                           │
+│ ✗ feat/fail1 standard                                AC —││ ✗ feat/fail1 🧠 sonnet standard           ││                                           │
 │   ○─○─○─○─○─○ failed                                     ││   roles —                                 ││                                           │
 │ ✓ feat/stale0 standard                               AC —││                                           ││                                           │
 │   ●─●─●─●─●─● stale                                      ││                                           ││                                           │

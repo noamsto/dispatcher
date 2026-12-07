@@ -96,6 +96,22 @@ type knobRow struct {
 
 func dotPath(path []string) string { return strings.Join(path, ".") }
 
+// displayName is the row's dotted path with the engine segment (the knob's
+// "*") led by its harness icon; the stored path is unchanged.
+func (r knobRow) displayName() string {
+	path := slices.Clone(r.row.Path)
+	if i := slices.Index(r.knob.path, "*"); i >= 0 && i < len(path) {
+		for j := range path {
+			if j != i {
+				path[j] = cleanText(path[j])
+			}
+		}
+		path[i] = engineLabel(path[i])
+		return dotPath(path)
+	}
+	return cleanText(dotPath(path))
+}
+
 // expandKnob returns the concrete paths of k: itself, or one per row whose
 // path matches the pattern around its "*" segment, in row order.
 func expandKnob(k knob, rows []data.SettingRow) [][]string {
@@ -785,7 +801,7 @@ func (v settingsView) knobLines(bodyH, w int) []string {
 	}
 	nameW := 0
 	for _, r := range v.rows {
-		nameW = max(nameW, ansi.StringWidth(cleanText(dotPath(r.row.Path))))
+		nameW = max(nameW, ansi.StringWidth(r.displayName()))
 	}
 	total := len(v.rows)
 	offset := 0
@@ -805,9 +821,12 @@ func (v settingsView) renderKnob(r knobRow, selected bool, nameW, w int) string 
 	if selected {
 		prefix = cursorStyle.Render("›") + " "
 	}
-	name := padRight(cleanText(dotPath(r.row.Path)), nameW)
+	name := padRight(r.displayName(), nameW)
 	input := selected && v.editing
 	value := displayValue(r.row.Value)
+	if slices.Equal(r.knob.path, kpath("dispatcherAgent")) {
+		value = engineLabel(value)
+	}
 	if input {
 		value = v.input.View()
 	}

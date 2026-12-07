@@ -272,6 +272,9 @@ func TestLiveHoldShown(t *testing.T) {
 	if !strings.Contains(out, "hold h1") {
 		t.Fatalf("expected a hold line for h1:\n%s", out)
 	}
+	if !strings.Contains(out, "hold h1: 🧠 claude 7d") {
+		t.Fatalf("hold line missing engine icon:\n%s", out)
+	}
 }
 
 func TestLiveAttentionLine(t *testing.T) {
@@ -702,17 +705,17 @@ func TestLiveBudgetStrip(t *testing.T) {
 	snap := loadSnapshot(t)
 	v := testLiveView(snap, allLoaded, liveDeps{}, fixedNow(snap))
 	out := v.View(120, 24)
-	for _, want := range []string{"claude subscription 7d 90%", "codex 5h 30%", "cursor month 60% LIMIT", "pi ?"} {
+	for _, want := range []string{"claude subscription 7d 90%", "codex 5h 30%", "Grok Build month 60% LIMIT", "pi ?"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("budget strip missing %q:\n%s", want, out)
 		}
 	}
-	if strings.Index(out, "claude") > strings.Index(out, "codex") || strings.Index(out, "codex") > strings.Index(out, "cursor") {
+	if strings.Index(out, "claude") > strings.Index(out, "codex") || strings.Index(out, "codex") > strings.Index(out, "Grok Build") {
 		t.Errorf("engines not in name order:\n%s", out)
 	}
 
-	if wrapped := v.budgetLines(44); len(wrapped) != 2 || strings.Contains(wrapped[1], "…") {
-		t.Fatalf("strip at 44 cells should wrap onto 2 whole lines: %q", wrapped)
+	if wrapped := v.budgetLines(56); len(wrapped) != 2 || strings.Contains(wrapped[1], "…") {
+		t.Fatalf("strip at 56 cells should wrap onto 2 whole lines: %q", wrapped)
 	}
 	narrow := v.budgetLines(24)
 	if len(narrow) != 2 {
@@ -843,7 +846,7 @@ func TestLiveTierColumnFullAt200(t *testing.T) {
 		},
 	}
 	out := testLiveView(snap, allLoaded, liveDeps{}, fixedLiveNow(t)).View(200, 24)
-	if want := "standard/pi/openrouter/deepseek/deepseek-v4.1-flash"; !strings.Contains(out, want) {
+	if want := "standard/🥧 pi/openrouter/deepseek/deepseek-v4.1-flash"; !strings.Contains(out, want) {
 		t.Errorf("tier/engine/model truncated at 200, want %q:\n%s", want, out)
 	}
 }
@@ -936,5 +939,13 @@ func TestLiveForeignErrorShown(t *testing.T) {
 	m = sized(testModel(snap), 120, 40)
 	if out := m.View(); !strings.Contains(out, foreign) || !strings.Contains(out, "no active crew") {
 		t.Errorf("foreign error missing on the empty roster:\n%s", out)
+	}
+}
+
+func TestLiveCellsUnsetEngineIsDash(t *testing.T) {
+	now := fixedLiveNow(t)()
+	raw := map[string]any{"tier": "standard", "model": "opus"}
+	if got := liveCells(workerRow("c1", raw), now)[colTier]; got != "standard/—/opus" {
+		t.Errorf("unset engine tier cell = %q", got)
 	}
 }

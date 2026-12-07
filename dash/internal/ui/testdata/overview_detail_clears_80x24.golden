@@ -3,13 +3,13 @@
 │ 2 ✗ feat/g dead: quiet: no output 20m                          15m → peek    │
 │ 3 ✗ otter  reviewer: role reviewer engine exited (pane %9)      6m → peek    │
 │ ╭ ▸ DETAIL ─────────────────────────────────────────────────────── feat/h ─╮ │
-╰─│ ✗ feat/h  feat/h  standard  claude/sonnet  failed                        │─╯
+╰─│ ✗ feat/h  feat/h  standard  🧠 claude/sonnet  failed                     │─╯
 ╭ │   exit 1 after test failure                                              │─╮
 │ │ PHASE                                                                    │ │
 │ │   ○ spec ○ plan ○ execute ○ gate ○ review ○ ship                         │ │
 │▌│ ACCEPTANCE —                                                             │ │
 │▌│ AGENTS                                                                   │ │
-╰─│   lead sonnet standard failed                                            │─╯
+╰─│   lead 🧠 sonnet standard failed                                         │─╯
 ╭ │   execute subagents: none                                                │─╮
 │ │ ATTENTION                                                                │—│
 │ │   ✗ exit 1 after test failure → crew where --crew c1 -- feat/h           │ │

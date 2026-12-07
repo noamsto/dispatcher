@@ -1,0 +1,12 @@
+direction: down
+bus: "budget cache report" { shape: cylinder }
+budget: "ui/budget.go\ntableView / engineLines" {
+  note: "plain `── claude ──` rules\nloose pi/credit lines\nlegend on its own line"
+}
+names: "other tabs: live.go, runs.go,\noverview_render.go, overlay.go, settings.go" {
+  note: "bare engine words,\nno icon"
+}
+labels: "engines.Labels()\n(names only)"
+bus -> budget
+labels -> budget
+labels -> names

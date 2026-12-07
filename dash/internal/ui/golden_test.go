@@ -109,7 +109,8 @@ func TestGoldenBudget(t *testing.T) {
 	goldenSizes(t, "budget", func() Model { return newTestModel(t) }, goldenTabBudget)
 }
 
-func TestGoldenBudgetRich(t *testing.T) {
+func richBudgetSnapshot(t *testing.T) data.Snapshot {
+	t.Helper()
 	snap := withEngines(loadSnapshot(t), "claude", "cursor", "pi", "agy")
 	snap.Budget.Report = &data.BudgetReport{
 		FetchedEpoch: snap.Now - 600,
@@ -180,7 +181,12 @@ func TestGoldenBudgetRich(t *testing.T) {
 		{ID: "openrouter/z-ai/glm-5.3-flash", In: ptrF64(0.3), Out: ptrF64(1.2)},
 		{ID: "openrouter/qwen/qwen3.8-flash"},
 	}
-	goldenSizesAt(t, "budget_rich", func() Model { return testModel(snap) }, goldenTabBudget, [][2]int{{80, 40}, {160, 40}})
+	return snap
+}
+
+func TestGoldenBudgetRich(t *testing.T) {
+	snap := richBudgetSnapshot(t)
+	goldenSizesAt(t, "budget_rich", func() Model { return testModel(snap) }, goldenTabBudget, [][2]int{{60, 40}, {80, 40}, {160, 40}})
 }
 
 func TestGoldenBudgetPositiveCredit(t *testing.T) {

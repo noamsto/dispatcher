@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"regexp"
 	"strings"
 	"testing"
 
@@ -80,6 +81,9 @@ func TestBudgetVerdictVisibleAt80AndFullInDetail(t *testing.T) {
 	if !strings.Contains(detail, full) {
 		t.Fatalf("detail pane missing full verdict:\n%s", detail)
 	}
+	if !strings.Contains(detail, "🧠 claude 7d") {
+		t.Fatalf("detail header missing engine icon:\n%s", detail)
+	}
 
 	nv, _ = v.Update(keyType(tea.KeyEsc))
 	v = nv.(budgetView)
@@ -131,7 +135,7 @@ func TestBudgetLimitReachedReasonCleaned(t *testing.T) {
 	snap := loadSnapshot(t)
 	snap.Budget.Report.Engines["cursor"].LimitReached = []byte(`{"reason":"limit\tat\n50%"}`)
 	v := testBudgetView(snap, allLoaded)
-	lines, _ := v.engineLines("cursor", snap.Budget.Report.Engines["cursor"], budgetLayout(200), 200)
+	lines, _ := v.engineLines("cursor", snap.Budget.Report.Engines["cursor"], budgetLayout(196), nil, 200)
 	out := strings.Join(lines, "\n")
 	if !strings.Contains(out, "limit reached: limit at 50%") {
 		t.Fatalf("cleaned limit-reached reason missing:\n%s", out)
@@ -149,7 +153,7 @@ func TestBudgetUnlimitedHidesWindowTable(t *testing.T) {
 	if len(v.sel) != 3 {
 		t.Fatalf("unlimited engine's windows still selectable: %+v", v.sel)
 	}
-	lines, _ := v.engineLines("codex", eb, budgetLayout(200), 200)
+	lines, _ := v.engineLines("codex", eb, budgetLayout(196), nil, 200)
 	out := strings.Join(lines, "\n")
 	if !strings.Contains(out, "unlimited") {
 		t.Fatalf("unlimited line missing:\n%s", out)
@@ -296,7 +300,7 @@ func TestBudgetAdvisoryNoTruncationAt80And120(t *testing.T) {
 			}
 		}
 		// Collapse wrapped continuation indent so multi-line wraps match the full advisory text.
-		flat := strings.ReplaceAll(out, "\n      ", " ")
+		flat := boxWrapJoin.ReplaceAllString(out, " ")
 		if !strings.Contains(flat, want) {
 			t.Fatalf("%d cols: full advisory not preserved:\n%s", w, out)
 		}
@@ -308,8 +312,8 @@ func TestBudgetNarrowDropsBarBeforeLabels(t *testing.T) {
 	v := newTestBudgetView(t)
 	out := v.View(48, 24)
 	for _, l := range strings.Split(out, "\n") {
-		if strings.HasPrefix(l, "── ") {
-			continue // group rule, not a bar
+		if strings.HasPrefix(l, "╭") || strings.HasPrefix(l, "╰") || strings.Contains(l, "even pace") {
+			continue // box edge or header, not a bar
 		}
 		if strings.ContainsAny(l, "━─") {
 			t.Fatalf("bar glyphs should be dropped at 48 cols:\n%s", out)
@@ -338,7 +342,7 @@ func TestBudgetGroupRuleFillsWidth(t *testing.T) {
 			if lw > w {
 				t.Errorf("w=%d line %d width %d: %q", w, i, lw, line)
 			}
-			if strings.HasPrefix(line, "── ") {
+			if strings.HasPrefix(line, "╭─ ") {
 				rules++
 				if lw != w {
 					t.Errorf("w=%d rule width %d, want full: %q", w, lw, line)
@@ -346,7 +350,7 @@ func TestBudgetGroupRuleFillsWidth(t *testing.T) {
 			}
 		}
 		if rules == 0 {
-			t.Errorf("w=%d: no group rule rendered:\n%s", w, out)
+			t.Errorf("w=%d: no box top rendered:\n%s", w, out)
 		}
 	}
 	for _, c := range []struct {
@@ -671,21 +675,34 @@ func TestPiPriceLinesDropsEmptyColumnsAndRows(t *testing.T) {
 	}
 }
 
-func TestBudgetDisabledEnginesCollapseAndStayUnselectable(t *testing.T) {
+func TestBudgetDisabledEnginesShowReadingsAndStayUnselectable(t *testing.T) {
 	asciiProfile(t)
-	// The fixture host runs claude and pi; give codex windows anyway, as a
-	// stale cache could.
+	// The fixture host runs claude and pi; engines it doesn't run still show
+	// whatever the cache holds.
 	snap := loadSnapshot(t)
 	v := testBudgetViewHost(snap, allLoaded)
-	out := v.View(100, 24)
-	if !strings.Contains(out, "not enabled here: codex · cursor · agy") {
-		t.Fatalf("disabled engines not collapsed into one line:\n%s", out)
+	out := v.View(100, 40)
+	if strings.Contains(out, "not enabled here") {
+		t.Fatalf("collapsed line should be gone:\n%s", out)
 	}
-	for _, name := range []string{"codex ", "cursor ", "agy "} {
+	for _, e := range []string{"codex", "cursor", "agy"} {
+		eb := snap.Budget.Report.Engines[e]
+		var found bool
 		for _, line := range strings.Split(out, "\n") {
-			if strings.HasPrefix(line, name) {
-				t.Errorf("disabled engine still has a section: %q", line)
+			if !strings.Contains(line, engineLabel(e)) {
+				continue
 			}
+			found = true
+			hasBox := strings.Contains(line, "╭─ ")
+			if eb == nil && (hasBox || !strings.Contains(line, "no reading")) {
+				t.Errorf("%s has no reading, want one rule line: %q", e, line)
+			}
+			if eb != nil && (!hasBox || !strings.Contains(line, "off here")) {
+				t.Errorf("%s has a reading, want a box tagged off here: %q", e, line)
+			}
+		}
+		if !found {
+			t.Errorf("%s missing from the list:\n%s", e, out)
 		}
 	}
 	nv, _ := v.Update(keyRune('G'))
@@ -697,6 +714,14 @@ func TestBudgetDisabledEnginesCollapseAndStayUnselectable(t *testing.T) {
 	}
 	if win, ok := v.curWindow(); ok && v.sel[v.cursor].engine != "claude" {
 		t.Fatalf("G landed on %+v of %s", win, v.sel[v.cursor].engine)
+	}
+}
+
+func TestBudgetCursorHeaderReadsGrokBuild(t *testing.T) {
+	asciiProfile(t)
+	v := testBudgetViewHost(richBudgetSnapshot(t), allLoaded)
+	if out := v.View(100, 40); !strings.Contains(out, "╭─ 🧊 Grok Build") {
+		t.Fatalf("cursor box header should read Grok Build:\n%s", out)
 	}
 }
 
@@ -773,22 +798,48 @@ func TestBudgetReviewFollowUps(t *testing.T) {
 		snap := loadSnapshot(t)
 		snap.Budget.Report.AnthropicCredit = &data.AnthropicCredit{BalanceUSD: 162.95, SpentUSD: 188.18, UsedPct: 115}
 		for _, w := range []int{40, 47, 80} {
-			out := testBudgetView(snap, allLoaded).View(w, 30)
-			flat := strings.Join(strings.Fields(out), " ")
+			out := testBudgetView(snap, allLoaded).View(w, 60)
+			flat := strings.Join(strings.Fields(boxWrapJoin.ReplaceAllString(out, " ")), " ")
+			// At 40 the Grok Build title alone (icon, plan, LIMIT REACHED) is one cell
+			// wider than a box title can be, independent of the off-here tag.
+			if w == 40 {
+				var rows []string
+				for _, l := range strings.Split(out, "\n") {
+					if !strings.HasPrefix(ansi.Strip(l), "╭") {
+						rows = append(rows, l)
+					}
+				}
+				out = strings.Join(rows, "\n")
+			}
 			if !strings.Contains(flat, "$0.00 of $162.95 left") || strings.Contains(out, "…") {
 				t.Errorf("w=%d credit truncated:\n%s", w, out)
 			}
 		}
 	})
-	t.Run("legend fits when stale and names both tick glyphs", func(t *testing.T) {
+	t.Run("legend sits in the column header and names both tick glyphs", func(t *testing.T) {
 		snap := loadSnapshot(t)
 		snap.Budget.Report.FetchedEpoch = snap.Now - 3*86400
-		out := testBudgetView(snap, allLoaded).View(70, 24)
-		if strings.Contains(strings.SplitN(out, "\n", 2)[0], "…") {
-			t.Errorf("legend truncated:\n%s", out)
+		for _, w := range []int{65, 70, 75, 80} {
+			out := testBudgetView(snap, allLoaded).View(w, 24)
+			lines := strings.Split(out, "\n")
+			var hdr string
+			for _, l := range lines {
+				if strings.Contains(l, "USAGE") {
+					hdr = l
+					break
+				}
+			}
+			if !strings.Contains(hdr, "┿") {
+				t.Errorf("w=%d header lacks tick legend: %q", w, hdr)
+			}
+			for i, l := range lines {
+				if lw := ansi.StringWidth(l); lw > w {
+					t.Errorf("w=%d line %d width %d", w, i, lw)
+				}
+			}
 		}
-		out = testBudgetView(loadSnapshot(t), allLoaded).View(120, 24)
-		if !strings.Contains(out, "┿/┼") {
+		out := testBudgetView(loadSnapshot(t), allLoaded).View(120, 24)
+		if !strings.Contains(out, "┿/┼ even pace") {
 			t.Errorf("legend omits ┼:\n%s", out)
 		}
 	})
@@ -800,4 +851,105 @@ func TestBudgetReviewFollowUps(t *testing.T) {
 			t.Errorf("names %q / %q lost their cadence", a, b)
 		}
 	})
+}
+
+// boxWrapJoin collapses a wrapped box row (right border, next row's left
+// border and indent) so a wrapped sentence can be matched whole.
+var boxWrapJoin = regexp.MustCompile(`\s*│\n│\s+`)
+
+func TestBudgetNarrowWidths(t *testing.T) {
+	asciiProfile(t)
+	v := testBudgetViewHost(richBudgetSnapshot(t), allLoaded)
+	for _, w := range []int{80, 60, 40, 30, 26, 24, 20, 16} {
+		out := v.View(w, 40)
+		for i, line := range strings.Split(out, "\n") {
+			if lw := ansi.StringWidth(line); lw > w {
+				t.Errorf("w=%d line %d width %d: %q", w, i, lw, line)
+			}
+			if body := strings.Trim(ansi.Strip(line), "│ "); body != "" && strings.Trim(body, "…") == "" {
+				t.Errorf("w=%d line %d is only ellipsis: %q", w, i, line)
+			}
+		}
+		if w < 40 {
+			continue
+		}
+		flat := strings.Join(strings.Fields(boxWrapJoin.ReplaceAllString(out, " ")), " ")
+		for _, want := range []string{"spend", "key limit", "projected", "api-key", "no reading"} {
+			if !strings.Contains(flat, want) {
+				t.Errorf("w=%d: %q missing:\n%s", w, want, out)
+			}
+		}
+	}
+}
+
+func TestBudgetScrolledCursorStaysVisible(t *testing.T) {
+	asciiProfile(t)
+	v := testBudgetViewHost(richBudgetSnapshot(t), allLoaded)
+	for i := range v.sel {
+		v.cursor = i
+		out := v.View(80, 10)
+		if !strings.Contains(out, "›") {
+			t.Fatalf("cursor %d scrolled out of view at h=10:\n%s", i, out)
+		}
+	}
+	nv, _ := v.Update(keyRune('G'))
+	if out := nv.(budgetView).View(80, 10); !strings.Contains(out, "›") {
+		t.Fatalf("cursor lost after G:\n%s", out)
+	}
+}
+
+func TestBudgetCursorBoxTitleStaysVisibleBeforeDisabledBoxes(t *testing.T) {
+	asciiProfile(t)
+	snap := withEngines(richBudgetSnapshot(t), "claude", "cursor")
+	v := testBudgetViewHost(snap, allLoaded)
+	nv, _ := v.Update(keyRune('G'))
+	cv := nv.(budgetView)
+	ref := cv.sel[cv.cursor]
+	if ref.engine != "cursor" {
+		t.Fatalf("cursor on %q, want the last enabled engine cursor", ref.engine)
+	}
+	for _, key := range []tea.Msg{keyRune('G'), keyRune('j')} {
+		nv, _ := v.Update(key)
+		out := ansi.Strip(nv.(budgetView).View(80, 10))
+		if !strings.Contains(out, "╭─ "+engineLabel("cursor")) || !strings.Contains(out, "›") {
+			t.Fatalf("selected box title or cursor row scrolled away:\n%s", out)
+		}
+	}
+}
+
+func TestBudgetEnabledBoxesBeatStaleDisabledReadings(t *testing.T) {
+	asciiProfile(t)
+	snap := withEngines(richBudgetSnapshot(t), "claude", "pi")
+	snap.Budget.Report.Engines["pi"] = &data.EngineBudget{Source: "openrouter_key"}
+	out := ansi.Strip(testBudgetViewHost(snap, allLoaded).View(80, 12))
+	if !strings.Contains(out, "╭─ "+engineLabel("pi")) {
+		t.Fatalf("enabled pi box scrolled off behind disabled boxes:\n%s", out)
+	}
+}
+
+func TestBudgetBottomPinKeepsTrailingPiAlertsVisible(t *testing.T) {
+	asciiProfile(t)
+	snap := withAllEnginesEnabled(loadSnapshot(t))
+	adv := ptrStr("binding window; holdable: wait past the reset")
+	snap.Budget.Report = &data.BudgetReport{
+		FetchedEpoch: snap.Now - 600,
+		Engines: map[string]*data.EngineBudget{
+			"claude": {
+				Source: "oauth_usage",
+				Windows: []data.Window{
+					{Key: "7d", UsedPct: 96, ResetsInS: ptrI64(3600), Verdict: adv},
+					{Key: "5h", UsedPct: 90, ResetsInS: ptrI64(600), Verdict: adv},
+				},
+			},
+		},
+		AnthropicCredit: &data.AnthropicCredit{BalanceUSD: 162.95, SpentUSD: 188.18, RemainingUSD: 0, UsedPct: 115.5},
+		GeminiBudget:    &data.GeminiBudget{TargetUSD: 40, SpentUSD: 46, RemainingUSD: 0, UsedPct: 115},
+	}
+	nv, _ := testBudgetViewHost(snap, allLoaded).Update(keyRune('G'))
+	out := ansi.Strip(nv.(budgetView).View(80, 14))
+	for _, want := range []string{"exhausted · $0.00 of $162.95 left", "EXHAUSTED", "›"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("%q not visible after G at 80x14:\n%s", want, out)
+		}
+	}
 }

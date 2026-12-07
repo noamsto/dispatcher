@@ -174,7 +174,7 @@ func TestRunsEnterOpensDetailAndEscReturns(t *testing.T) {
 	if !strings.Contains(out, "feat/584-crew-dash") {
 		t.Fatalf("detail view missing branch header:\n%s", out)
 	}
-	if !strings.Contains(out, "deep/claude/opus") {
+	if !strings.Contains(out, "deep/🧠 claude/opus") {
 		t.Fatalf("detail view missing tier/engine/model:\n%s", out)
 	}
 	if !strings.Contains(out, "review · gate_thrash") {

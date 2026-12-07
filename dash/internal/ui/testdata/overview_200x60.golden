@@ -10,23 +10,23 @@
 │ 9 ! feat/f runaway: 900 tool calls in 10m — clears when the worker emits output or `crew nudge` wakes it                                                                                2m → peek    │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
 ╭ CHECKLISTS ─────────────────────────────────────────────────── 0 of 13 done ─╮╭ AGENTS ────────────────────────────────────── 17 agents ─╮╭ MONITORS ─────────────────────────────────── 11 watched ─╮
-│ ● otter standard                                                         AC —││ ● otter sonnet standard                                  ││ WATCHDOG ────────────────────────────────────────────────│
+│ ● otter standard                                                         AC —││ ● otter 🧠 sonnet standard                               ││ WATCHDOG ────────────────────────────────────────────────│
 │   ●─●─◉─○─○─○ executing · 18m                                                ││   roles ● pla ✗ rev   sub ●1                             ││ otter      ▁▁▁▁▁▁▄▁▄▁▁▄▁▁▁▁▁▁▁▁▁▄▁▁▁▁▁▁█▄ ok now         │
-│   Task feat/a                                                                ││ ● heron sonnet standard                                  ││ heron      ▁▁▁▁▁▁▁█▁█▁▁█▁▁▁█▁█▁▁▁▁▁▁▁▁▁▁▁ ok 10m         │
+│   Task feat/a                                                                ││ ● heron 🧠 sonnet standard                               ││ heron      ▁▁▁▁▁▁▁█▁█▁▁█▁▁▁█▁█▁▁▁▁▁▁▁▁▁▁▁ ok 10m         │
 │ ● heron standard                                                       AC 5/5││   roles —                                                ││ feat/c     ▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁ ok 5m          │
-│   ●─●─●─●─●─● PR open                                                        ││ ● feat/c sonnet standard                                 ││ feat/d     ▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁ prompt 3m      │
+│   ●─●─●─●─●─● PR open                                                        ││ ● feat/c 🧠 sonnet standard                              ││ feat/d     ▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁ prompt 3m      │
 │   Task feat/b                                                                ││   roles ✗ spe                                            ││ feat/e     ▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁ stall 4m       │
-│ ● feat/c standard                                                        AC —││ ● feat/d sonnet standard                                 ││ feat/f     ▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁ runaway 2m     │
+│ ● feat/c standard                                                        AC —││ ● feat/d 🧠 sonnet standard                              ││ feat/f     ▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁ runaway 2m     │
 │   ◉─○─○─○─○─○ blocked: which schema should the migration target?             ││   roles —                                                ││ feat/r@ha… ······························ ok 7m          │
-│   Task feat/c                                                                ││ ● feat/e sonnet standard                                 ││ feat/j     ▁▁▁▁▁▁▁▁▁▁▁▁▁▁█▁▁▁▁▁▁▁▁▁▁█▁▁▁▁ ok now         │
+│   Task feat/c                                                                ││ ● feat/e 🧠 sonnet standard                              ││ feat/j     ▁▁▁▁▁▁▁▁▁▁▁▁▁▁█▁▁▁▁▁▁▁▁▁▁█▁▁▁▁ ok now         │
 │ ● feat/d standard                                                        AC —││   roles —                                                ││ feat/p@mbp ······························ ok             │
-│   ○─○─○─○─○─○ blocked: prompt: permission dialog                             ││ ● feat/f sonnet standard                                 ││ feat/q@nuc ······························ ?              │
+│   ○─○─○─○─○─○ blocked: prompt: permission dialog                             ││ ● feat/f 🧠 sonnet standard                              ││ feat/q@nuc ······························ ?              │
 │   Task feat/d                                                                ││   roles —                                                ││ @halo      ······························ ?              │
-│ ● feat/e standard                                                        AC —││ ● feat/r@halo gpt-5 deep                                 ││ PR CHECKS ───────────────────────────────────────────────│
+│ ● feat/e standard                                                        AC —││ ● feat/r@halo 🤖 gpt-5 deep                              ││ PR CHECKS ───────────────────────────────────────────────│
 │   ○─○─○─○─○─○ blocked: quiet: no output 4m                                   ││   roles ?                                                ││ #12 ● checks ● merge 10m                                 │
-│   Task feat/e                                                                ││ ● feat/j sonnet standard                                 ││ BUDGET ──────────────────────────────────────────────────│
-│ ● feat/f standard                                                        AC —││   roles —                                                ││ claude subscription 5h ██░░░░░░░░░░░░░░░░░░  10%         │
-│   ○─○─○─○─○─○ blocked: runaway: 900 tool calls in 10m                        ││ ● feat/p@mbp ? ?                                         ││ claude subscription 7d ████████████░░░░░░░░  62% ↑       │
+│   Task feat/e                                                                ││ ● feat/j 🧠 sonnet standard                              ││ BUDGET ──────────────────────────────────────────────────│
+│ ● feat/f standard                                                        AC —││   roles —                                                ││ 🧠 claude sub 5h       ██░░░░░░░░░░░░░░░░░░  10%         │
+│   ○─○─○─○─○─○ blocked: runaway: 900 tool calls in 10m                        ││ ● feat/p@mbp ? ?                                         ││ 🧠 claude sub 7d       ████████████░░░░░░░░  62% ↑       │
 │   Task feat/f                                                                ││   roles ?                                                ││                                                          │
 │ ● feat/r@halo deep                                                       AC —││ ○ feat/q@nuc ? ?                                         ││                                                          │
 │   ?                                                                          ││   roles ?                                                ││                                                          │

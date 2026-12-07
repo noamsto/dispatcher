@@ -7,13 +7,13 @@
 │ 6 ! feat/stale2 stale: needs human cleanup — run `crew reap --dry-run` on the worker's host for the inspect and remove commands      now → peek    │
 ╰────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
 ╭ CHECKLISTS ─────────────────────────────── 9 of 14 done ─╮╭ AGENTS ─────────────────────── 11 agents ─╮╭ MONITORS ───────────────────── 3 watched ─╮
-│ ● feat/live0 standard                                AC —││ ● feat/live0 sonnet standard              ││ WATCHDOG ─────────────────────────────────│
+│ ● feat/live0 standard                                AC —││ ● feat/live0 🧠 sonnet standard           ││ WATCHDOG ─────────────────────────────────│
 │   ? working · phase unknown                              ││   roles —                                 ││ feat/live0 ▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁ ok        │
-│   live task                                              ││ ● feat/live1 sonnet standard              ││ feat/live1 ▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁ ok        │
+│   live task                                              ││ ● feat/live1 🧠 sonnet standard           ││ feat/live1 ▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁ ok        │
 │ ● feat/live1 standard                                AC —││   roles —                                 ││ feat/live2 ▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁ ok        │
-│   ? working · phase unknown                              ││ ● feat/live2 sonnet standard              ││ BUDGET ───────────────────────────────────│
-│   live task                                              ││   roles —                                 ││ claude subscription 5h █░░░░░░░░░░░  10%  │
-│ ● feat/live2 standard                                AC —││ ▸ finished: 6 done · 2 failed             ││ claude subscription 7d ███████░░░░░  62% ↑│
+│   ? working · phase unknown                              ││ ● feat/live2 🧠 sonnet standard           ││ BUDGET ───────────────────────────────────│
+│   live task                                              ││   roles —                                 ││ 🧠 claude sub 5h       █░░░░░░░░░░░  10%  │
+│ ● feat/live2 standard                                AC —││ ▸ finished: 6 done · 2 failed             ││ 🧠 claude sub 7d       ███████░░░░░  62% ↑│
 │   ? working · phase unknown                              ││                                           ││                                           │
 │   live task                                              ││                                           ││                                           │
 │ ▸ finished: 6 done · 2 failed · 3 stale                  ││                                           ││                                           │

@@ -9,6 +9,7 @@ import (
 	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/noamsto/dispatcher/dash/internal/engines"
 	vm "github.com/noamsto/dispatcher/dash/internal/view"
 )
 
@@ -284,6 +285,25 @@ func ovStr(p *string, fallback string) string {
 		return fallback
 	}
 	return *p
+}
+
+// ovEngine is an optional engine key as an icon-led label, "?" when unset.
+func ovEngine(p *string) string {
+	if p == nil || *p == "" {
+		return "?"
+	}
+	return engineLabel(*p)
+}
+
+// ovEngineIcon is the icon and a space for an optional engine key, or "".
+func ovEngineIcon(p *string) string {
+	if p == nil {
+		return ""
+	}
+	if icon := engines.Icon(*p); icon != "" {
+		return icon + " "
+	}
+	return ""
 }
 
 func workerLabel(w vm.OverviewWorker) string {
@@ -1133,7 +1153,7 @@ func agentLines(ov vm.OverviewView, it placed, line func() *spans, narrow bool) 
 	l1.add(stateGlyph(a.Lead.State), fg(glyphColor(a.Lead.State))).
 		add(" ", lipgloss.NewStyle()).
 		add(label, labelStyle).
-		add(" "+ovStr(a.Lead.Model, ovStr(a.Lead.Engine, "?")), fg(colPurple))
+		add(" "+ovEngineIcon(a.Lead.Engine)+ovStr(a.Lead.Model, ovStr(a.Lead.Engine, "?")), fg(colPurple))
 	if !narrow {
 		l1.add(" "+ovStr(a.Lead.Tier, "?"), fg(colDim))
 	}
@@ -1260,7 +1280,19 @@ func budgetBar(b vm.BudgetRow, s *spans, iw int) string {
 	if b.UsedPct > 100 {
 		pctTxt = "over"
 	}
-	row := s.col(fitLabel(b.Label, labelW), labelW, fg(colText), false).
+	// Only rows labelled by their engine key carry its icon: api-key and
+	// gemini rows bill through pi and would mislead. The label column keeps
+	// its width either way so gauges stay aligned.
+	rowLabel := b.Label
+	keyed := strings.HasPrefix(rowLabel, b.Engine+" ")
+	if keyed {
+		rowLabel = engines.DisplayName(b.Engine) + strings.TrimPrefix(rowLabel, b.Engine)
+	}
+	label := fitLabel(rowLabel, labelW)
+	if icon := engines.Icon(b.Engine); keyed && icon != "" {
+		label = icon + " " + fitLabel(rowLabel, labelW-3)
+	}
+	row := s.col(label, labelW, fg(colText), false).
 		add(" ", lipgloss.NewStyle()).
 		add(strings.Repeat("█", filled), fg(c)).
 		add(strings.Repeat("░", barW-filled), fg(colBorderOff)).
