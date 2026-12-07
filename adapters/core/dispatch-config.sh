@@ -53,10 +53,10 @@
 # status; cleanup.archiveDays (non-negative integer, default 365; 0 keeps
 # archives forever) is the age after which --auto prunes recovery bundles.
 # They are honoured from every layer and have no env var.
-# pi.workerTools (non-empty array of non-empty strings, default read, bash, edit, write,
-# grep, find, ls, codemode) is the `defaultTools` list `crew pi-agent-dir`
-# seeds into the pi worker dir's settings.json. It is honoured from every layer
-# and has no env var.
+# pi.workerTools (non-empty array of non-empty strings, default read, bash,
+# edit, write, grep, find, ls, codemode) is the `defaultTools` list
+# `crew pi-agent-dir` seeds into the pi worker dir's settings.json. It is
+# honoured from every layer and has no env var.
 # crewGc.graceDays (positive integer, at most 36500, default 7) is how long a
 # layout-2 crew must have been ended before `crew gc` archives it;
 # crewGc.pruneDays (non-negative integer, at most 36500, default 0 = never) is
