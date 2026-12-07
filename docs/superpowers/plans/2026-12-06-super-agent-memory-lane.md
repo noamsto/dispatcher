@@ -19,16 +19,16 @@ D1 (any time) ────────────┘
 H3 and H4 do not run in parallel, because H4's `promote` archives the lane copy with H3's `archive`. D1 depends on no
 hookyard phase, since it only allow-lists a command name, but it must merge before N1.
 
-| phase | repo       | tier and engine                                                                                                                                                                                                                                                                                              | size in changed lines (Estimated) | off switch                                                             |
-| ----- | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------- | ---------------------------------------------------------------------- |
-| H1    | hookyard   | deep, claude opus: identity and attestation are security-sensitive; includes the pinned socket, `repin` and the process walk. If the diff passes about 1,200 lines, the worker may split it into H1a (store, pin, process walk, caller check, registration, attestation, guard) and H1b (gates, caps, `add`) | 1,300-2,200 incl. tests           | `[lanes.super]` absent from the trust file, so every lane verb refuses |
-| H2    | hookyard   | standard                                                                                                                                                                                                                                                                                                     | 300-600                           | same                                                                   |
-| H3    | hookyard   | standard                                                                                                                                                                                                                                                                                                     | 400-800                           | same                                                                   |
-| H4    | hookyard   | standard                                                                                                                                                                                                                                                                                                     | 400-800                           | same                                                                   |
-| H5    | hookyard   | deep                                                                                                                                                                                                                                                                                                         | 600-1,200                         | a trust key per feature                                                |
-| N1    | nix-config | trivial                                                                                                                                                                                                                                                                                                      | 10-40                             | remove the table                                                       |
-| D1    | dispatcher | standard, any engine (launcher shell, not protocol prose)                                                                                                                                                                                                                                                    | 30-80                             | revert                                                                 |
-| D2    | dispatcher | standard, **non-claude**: pi local lane, because claude classifiers block protocol self-edits                                                                                                                                                                                                                | 80-200 prose                      | revert. Without its protocol section the agent never writes the lane   |
+| phase | repo       | tier and engine                                                                                                                                                                                                                                                                                                                             | size in changed lines (Estimated) | off switch                                                             |
+| ----- | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------- | ---------------------------------------------------------------------- |
+| H1    | hookyard   | deep, claude opus: identity and attestation are security-sensitive; includes the pinned socket, the `sudo` `repin`, the root-owned pin and the process walk. If the diff passes about 1,200 lines, the worker may split it into H1a (store, pin, process walk, caller check, registration, attestation, guard) and H1b (gates, caps, `add`) | 1,300-2,200 incl. tests           | `[lanes.super]` absent from the trust file, so every lane verb refuses |
+| H2    | hookyard   | standard                                                                                                                                                                                                                                                                                                                                    | 300-600                           | same                                                                   |
+| H3    | hookyard   | standard                                                                                                                                                                                                                                                                                                                                    | 400-800                           | same                                                                   |
+| H4    | hookyard   | standard                                                                                                                                                                                                                                                                                                                                    | 400-800                           | same                                                                   |
+| H5    | hookyard   | deep                                                                                                                                                                                                                                                                                                                                        | 600-1,200                         | a trust key per feature                                                |
+| N1    | nix-config | trivial                                                                                                                                                                                                                                                                                                                                     | 10-40                             | remove the table                                                       |
+| D1    | dispatcher | standard, any engine (launcher shell, not protocol prose)                                                                                                                                                                                                                                                                                   | 30-80                             | revert                                                                 |
+| D2    | dispatcher | standard, **non-claude**: pi local lane, because claude classifiers block protocol self-edits                                                                                                                                                                                                                                               | 80-200 prose                      | revert. Without its protocol section the agent never writes the lane   |
 
 Gates:
 
@@ -42,10 +42,12 @@ Gates:
 Files:
 
 - `hk:internal/config/trust.go`: parse `[lanes.super]`, which holds `enabled`, `path`, `seed_repo`, the caps, the two
-  clocks and the attestation window, and `tmux_socket`. `path` and `tmux_socket` are absolute paths, checked like
-  `stores.*.path`. `tmux_socket` is mandatory: the parse refuses `enabled = true` without it, so the lane stays off.
-  There is no `/tmp/tmux-<uid>/default` fallback, because when the real server lives elsewhere any same-uid process
-  can create a server at that path (design Decision 1). An unknown key still fails closed.
+  clocks and the attestation window, `tmux_socket` and `pin_path`. `path`, `tmux_socket` and `pin_path` are absolute
+  paths, checked like `stores.*.path`. `tmux_socket` and `pin_path` are mandatory: the parse refuses `enabled = true`
+  without either, so the lane stays off. `pin_path` names the root-owned pin file in a root-owned dir beside the trust
+  file (design Decision 1). There is no `/tmp/tmux-<uid>/default` fallback, because when the real server lives
+  elsewhere any same-uid process can create a server at that path (design Decision 1). An unknown key still fails
+  closed.
 - `hk:internal/config/config.go`: `LanePath("super")` returns the trust file's `path`. It is never derived from
   `State()`, which `state_dir`, `XDG_STATE_HOME` and `PRIORS_CONFIG` can move (`hk:internal/config/config.go:346-351`,
   `:66-73`).
@@ -56,9 +58,10 @@ Files:
   - commit only the verb's own paths;
   - registration markers in the sibling dir `<path>.state/sessions/<sha256(S)>`, never inside the git work tree. A
     marker records `S`, the session's engine process (pid and start time, found by position per `proc.go`), the pin
-    generation (the sha of the `lane: repin` commit current at registration) and the registered pane id. A marker
-    whose engine is dead, whose start time differs or whose pin generation is not the current repin commit refuses
-    with "session not registered". `repin` clears `sessions/` and `attest/`. Each new registration is recorded as an
+    generation (the counter in the root-owned pin file at registration) and the registered pane id. A marker
+    whose engine is dead, whose start time differs or whose pin generation is not the pin file's current generation
+    refuses with "session not registered". `repin` never writes `sessions/` or `attest/` (they are owner-uid dirs);
+    the generation rule retires old markers. Each new registration is recorded as an
     empty commit
     (`git commit --allow-empty -m "lane: register <sha8>"`, once per `sha8`, checked in `git log`), which writes
     nothing into the work tree;
@@ -73,7 +76,8 @@ Files:
     `proc.go`): it reaches a stopping ancestor with every ancestor below it read and none identified as an engine. It
     refuses on a failed process read, an unreadable ancestor below the stopping ancestor, or the step cap. A process
     that reparents itself away (`setsid -f`, a double fork, a daemonized private tmux server) has no engine ancestor
-    and passes this tier (design Decision 2, V4, open question 5). The check also covers the claude-code CLI env check
+    and passes this tier for `revert` and `promote` (design Decision 2, V4, open question 5). `repin` does not use
+    this tier: it runs only as root under `sudo` (below). The check also covers the claude-code CLI env check
     (`CLAUDECODE=1`, `CLAUDE_CODE_SESSION_ID` equal to the marker's `S`, `CREW_SUPER` set);
   - `hk:internal/lane/proc.go` (new), the process walk, with the kernel reads per OS: parent pid, exe path, argv and
     start time from `/proc/<pid>/{stat,exe,cmdline}` on Linux and from `sysctl` `kern.proc.pid` and `KERN_PROCARGS2` on
@@ -89,14 +93,16 @@ Files:
     hookyard configures (argv equal to the configured hook command). The process at that position must itself be
     identified as an engine, or registration refuses, which catches a renamed binary. On Linux the envelope pipe on
     `priors-index`'s stdin must be held by that engine (`/proc/<engine>/fd` names the same pipe inode);
-  - `hk:internal/lane/pin.go` (new), the pin in `<path>.state/pin` (socket path, server pid and start time, pane id,
-    pane pid and start time, and the `--super` launcher's pid and start time), the pinned-socket tmux client, and the
-    staleness check. The launcher is the `dispatcher.sh` process between the pane process and the engine, whose pid
+  - `hk:internal/lane/pin.go` (new), the pin in the root-owned file at the trust file's `pin_path` (a generation
+    counter, socket path, server pid and start time, pane id, pane pid and start time, and the `--super` launcher's
+    pid and start time), the pinned-socket tmux client, and the staleness check. Every reader (registration, the
+    anchor at every write, injection) refuses unless the pin file and its dir are owned by root and not group- or
+    world-writable, by `lstat`, with no symlink. The launcher is the `dispatcher.sh` process between the pane process and the engine, whose pid
     the engine carries as `DISPATCHER_LAUNCHER_PID` (`adapters/core/dispatcher.sh:1438` in the dispatcher); it may be
     the pane process itself. The pin's socket must equal the configured `tmux_socket`. Every tmux call passes
     `-S <socket>` and runs with `TMUX` and `TMUX_TMPDIR` removed from its environment; the socket must be a socket
     owned by the caller's uid, by `lstat`, never a symlink. `session_start` never writes the pin;
-  - the pane anchor for registration, failing closed: a pin exists and matches the latest `lane: repin` commit; the
+  - the pane anchor for registration, failing closed: a pin file exists and passes the ownership check; the
     kernel reads confirm the recorded server and pane processes (pid and start time, pane parent equals the server
     pid); tmux on the pinned socket confirms the server pid, the pane id, its `#{pane_pid}` and that it is the only
     pane on that server stamped `@crew_role super`; and the process walk meets the session's engine first (by
@@ -109,8 +115,8 @@ Files:
   - the stale-pin rule: a dead server, pane process or launcher, a changed start time, a missing pane id, another
     server pid at the socket or a lost stamp refuses registration, and every lane write verb (`add`, `verify`,
     `check`, `supersede`, `archive`, `seed`) re-runs the full anchor from the CLI process (pin, kernel, tmux and the
-    walk against the engine recorded for `S`) before it writes, with "lane pin is stale: the owner must run `priors
-lane repin` from a plain terminal" (a marker problem says "session not registered"). A marker is consumed only by
+    walk against the engine recorded for `S`) before it writes, with "lane pin is stale: the owner must run `sudo priors
+lane repin`" (a marker problem says "session not registered"). A marker is consumed only by
     a CLI whose walk passes, so another process cannot take it. Nothing re-pins automatically. A `--fresh` relaunch
     keeps the pane process and the launcher but starts a new engine with a new session id, which registers at its own
     `session_start`, with no repin;
@@ -128,14 +134,19 @@ lane repin` from a plain terminal" (a marker problem says "session not registere
   - `content:instruction` and `content:pipe-to-shell` refuse;
   - every other finding goes into `metadata.findings`.
 - `hk:cmd_lane.go` (new): `priors lane add` with `--name --description --type --scope --repo --body --evidence
---supersedes`. It reads no stdin. It also gains `repin`, plain terminal only: it is the only writer of the pin, lists
-  the panes stamped `@crew_role super` on the pinned socket and requires exactly one, shows the socket path, the
-  server pid and start time, the pane id and `session:window.pane`, the pane's current command and working dir, and
-  the launcher's pid, then reads the pane id typed from `/dev/tty` (a "yes" is refused; no controlling terminal
-  refuses), records the pin, clears `sessions/` and `attest/`, and makes an empty commit `lane: repin <pane id>`
-  with the server pid in the message. It refuses when its own walk passes through a tmux server process whose pid
-  differs from the pinned server's. The `/dev/tty` confirmation is a shared helper that H4's `revert` and `promote`
-  reuse.
+--supersedes`. It reads no stdin. It also gains `repin`, which runs only as root under `sudo`: it refuses unless its
+  effective uid is 0 and `SUDO_UID` (set by sudo) is non-empty, not 0 and the lane owner's uid. It does not use the
+  plain-terminal tier or the process walk as its owner proof; the proof is the password sudo asks for (N1 makes sudo
+  ask every time). It is the only writer of the pin. It drops to `SUDO_UID` for the tmux reads on the pinned socket
+  and the kernel reads, lists the panes stamped `@crew_role super` and requires exactly one, shows the socket path,
+  the server pid and start time, the pane id and `session:window.pane`, the pane's current command and working dir,
+  and the launcher's pid, then reads the pane id typed from `/dev/tty` (a "yes" is refused; no controlling terminal
+  refuses). It writes the pin as root, mode 0644, owner root, by write-temp-then-rename in the `pin_path` dir, with
+  the generation incremented. It writes nothing into the owner-uid lane repo or the `sessions/` and `attest/` dirs:
+  the next lane verb records the new generation as an empty commit `lane: repin <generation> <pane id>`, the way it
+  records registrations, so `lane log` lists every repin. It refuses when the terminal it runs in sits inside a tmux
+  server whose pid differs from the pinned server's (anti-spoofing, not the owner proof). The `/dev/tty`
+  confirmation is a shared helper that H4's `revert` and `promote` reuse.
 - `hk:main.go`: register the `lane` subcommand.
 - `hk:cmd_index.go`:
   - `assembleIndex` receives no session id today (`hk:cmd_index.go:109`). Pass `input.SessionID` through on the hook
@@ -144,7 +155,7 @@ lane repin` from a plain terminal" (a marker problem says "session not registere
   - `envelope` gains the subagent marker and `tool_use_id`, if step 1 finds them (`hk:cmd_index.go:38-45` has neither
     today);
   - `session_start` writes the registration marker under the design's Decision 2 conditions and never writes or
-    moves the pin.
+    moves the pin. The next lane verb after a `repin` makes the audit commit for the new generation.
 - `hk:internal/guard/guard.go`: today's `pre_tool` refusals run through `cmdBare` → `guardCall` → `checkWrite` →
   `guard.Check` (`hk:cmd_index.go:111-176`), so the lane rules live in `internal/guard`, and `guard.Check` (through
   `checkWrite`) takes `call.SessionID`:
@@ -199,6 +210,9 @@ Steps:
   - How does `repin` find the `--super` launcher? **Inference:** it is the `dispatcher.sh` process between the pane
     process and the engine, whose pid the engine carries as `DISPATCHER_LAUNCHER_PID`
     (`adapters/core/dispatcher.sh:1438`), and it may be the pane process itself; step 1 confirms.
+  - Does the tmux client work as `SUDO_UID` from under sudo? `repin` drops to `SUDO_UID` for the tmux reads on the
+    pinned socket. **Inference:** it does (the socket is owned by the owner uid and sudo keeps the owner's uid
+    in `SUDO_UID`); step 1 confirms it on the host, and the PR says so.
   - Does a `--fresh` relaunch keep the pane process? The launcher process stays alive across hand-offs
     (`adapters/core/dispatcher.sh:442-459` in the dispatcher). **Inference:** it does, so the relaunch starts a new
     engine with a new session id that registers at its own `session_start`, with no repin. If a relaunch respawns the
@@ -206,11 +220,11 @@ Steps:
 - [ ] **Step 2: failing tests for the lane path, the caller check and registration** (`hk:internal/lane/caller_test.go`):
   - changing `state_dir`, `XDG_STATE_HOME` or `PRIORS_CONFIG` does not move the lane, its markers dir or its `seeded`
     marker; only the trust file's `path` does;
-  - a plain terminal may run only `list|show|log|diff|revert|promote|repin`, and each of `CLAUDECODE`, `CREW_WORKER_ID`,
-    `CREW_ROLE_ID`, `CREW_SUBAGENT`, `CREW_SUPER` and `CREW_OVERSEER` refuses there;
+  - a plain terminal may run only `list|show|log|diff|revert|promote` (`repin` runs only as root under `sudo`), and each of
+    `CLAUDECODE`, `CREW_WORKER_ID`, `CREW_ROLE_ID`, `CREW_SUBAGENT`, `CREW_SUPER` and `CREW_OVERSEER` refuses there;
   - `env -u …` from a process with a claude ancestor is not a plain terminal;
   - registration happens only when `CREW_SUPER` equals this host's name, `CREW_OVERSEER` and the three worker markers
-    are unset, the engine is `claude-code`, the lane is enabled, a pin matches the latest `lane: repin` commit, exactly
+    are unset, the engine is `claude-code`, the lane is enabled, the root-owned pin file passes the ownership check, exactly
     one pane on the pinned server carries `@crew_role super`, and the process walk from the engine positively reaches
     the recorded launcher and the recorded pane process with no second engine process between them;
   - a trust file with `enabled = true` and no `tmux_socket` refuses, and a pin whose socket differs from the
@@ -219,7 +233,7 @@ Steps:
     server (its walk passes through a server process whose pid differs from the pinned one) refuses;
   - **a `claude --resume <S>` from a worker window refuses**: the session id stays `S`, but the walk from the CLI does
     not meet the engine recorded for `S`, so `lane add` refuses; a `claude --session-id <S>` likewise;
-  - a marker from before a repin refuses, and so does a marker whose engine has exited; the super agent's own call
+  - a marker from before a repin (an older pin generation) refuses, and so does a marker whose engine has exited; the super agent's own call
     still works;
   - after the launcher exits, re-stamping the pane and starting an engine in it still refuses until `repin`;
   - a forged `SessionStart` envelope piped into `priors-index` from the super agent's Bash does not register (the
@@ -230,10 +244,16 @@ Steps:
   - `TMUX` and `TMUX_TMPDIR` pointing at another server do not change the server queried, and a socket that is a
     symlink or owned by another uid refuses every check;
   - with no pin, no session registers and every lane write verb refuses, and `session_start` never writes a pin;
-  - `repin` runs only from a plain terminal with a typed `/dev/tty` confirmation, refuses with no controlling terminal
-    and with zero or two stamped panes, records the socket, the server pid and start time, the pane id, and the pane
-    pid and start time, and makes one empty `lane: repin` commit; a pin that disagrees with the latest repin commit
-    refuses registration;
+  - `priors lane repin` without sudo refuses, from a plain terminal and from a hooked session;
+  - a `setsid -f` or daemonized `script -qfc 'priors lane repin'` without sudo refuses;
+  - `repin` run as root with `SUDO_UID` unset or `0` refuses;
+  - `repin` under sudo with a typed `/dev/tty` confirmation refuses with no controlling terminal and with zero or two
+    stamped panes, and writes the pin as root (mode 0644, owner root, by write-temp-then-rename) with the socket, the
+    server pid and start time, the pane id, the pane pid and start time, the launcher and the incremented generation;
+  - a pin file or pin dir not owned by root, group- or world-writable, or a symlink refuses at registration and at a
+    write;
+  - a marker with an older pin generation refuses; after `repin`, the next lane verb makes one empty
+    `lane: repin <generation> <pane id>` commit, and root never writes the lane repo;
   - **after the recorded pane is gone, writes are refused until `repin`**: kill the recorded pane (and separately: a
     restarted server with a new pid, a pane process with the same pid but another start time, a pane that lost its
     stamp), then registration refuses and an already-registered session's `lane add` refuses with the stale-pin
@@ -248,10 +268,8 @@ Steps:
   - plain-terminal tier: a clean walk to a stopping ancestor with no engine ancestor passes; a walk with an engine
     ancestor, a failed process read, an unreadable ancestor below the stopping ancestor or the step cap each refuse;
     a non-dumpable `systemd --user` ancestor above the tmux server passes; a root `sshd` ancestor stops the walk;
-  - only if the owner picks design open question 5 (i): a `setsid -f` or daemonized `repin` or `revert` refuses
-    (the pin lives in a root-owned file next to the trust file, written by `sudo priors lane repin`);
-  - only if the owner picks design open question 5 (ii): a test documenting that a `setsid -f` or daemonized
-    `repin` or `revert` passes the plain-terminal tier (a tripwire, not a control);
+  - `revert` and `promote` from a reparented process (`setsid -f` or daemonized): a test documents that they pass the
+    plain-terminal tier today (a tripwire, not a control; residual in design V4 and open question 5);
   - a nested engine (`env -u CREW_WORKER_ID CREW_SUPER=h claude -p …`) and a `claude -p` started from the super agent's
     own Bash do not register;
   - a reparented engine (`setsid` or a double fork, so the walk never reaches the recorded pane process) does not
@@ -484,11 +502,18 @@ In one change:
 - add `[lanes.super]` to the trust file, with `enabled = true`, `path` set to an absolute path for the lane repo, and
   `seed_repo` set to the absolute path of the dispatcher's main checkout (the checkout whose Claude native memory dir
   holds its per-project memory), and `tmux_socket` set to the home host's live server socket,
-  `/run/user/<uid>/tmux-<uid>/default` (the session sets `TMUX_TMPDIR=/run/user/<uid>`). The key is required: with it
-  absent the trust file refuses `enabled = true` and the lane stays off.
+  `/run/user/<uid>/tmux-<uid>/default` (the session sets `TMUX_TMPDIR=/run/user/<uid>`), and `pin_path` set to an
+  absolute path in a root-owned dir beside the trust file. Both keys are required: with either absent the trust file
+  refuses `enabled = true` and the lane stays off;
+- add a sudoers rule through nix-config's sudo config: a `Cmnd_Alias` for the priors binary's `lane repin` and
+  `Defaults!<alias> timestamp_timeout=0`, so sudo asks for the password every time, even after another sudo command.
+  **Inference:** step "verify" below confirms on the host that the command-specific `Defaults!` form takes effect.
+  The fallback the owner may pick is `sudo -k` before `sudo priors lane repin`, which the README can recommend but
+  priors cannot enforce;
+- create the root-owned `pin_path` dir (owner root, not group- or world-writable).
 
-After the `--super` pane is up, the owner runs `priors lane repin` once from a plain terminal and confirms the pane it
-shows. Until then no session registers.
+After the `--super` pane is up, the owner runs `sudo priors lane repin` once, types the password and confirms the pane
+it shows. Until then no session registers.
 
 These must deploy together: an older `priors` fails closed on the unknown table.
 
@@ -501,6 +526,8 @@ Verify on the home host:
 - from a worker session it refuses;
 - before `repin`, a super session's `priors lane add` refuses with the stale-pin or no-pin message;
 - after `repin`, it works;
+- after another `sudo` command, `sudo priors lane repin` still asks for the password;
+- `priors lane repin` without sudo refuses;
 - a multi-line `priors lane add` runs in a super session without a permission prompt.
 
 ## D1: allow-list the lane verbs for the super launch (dispatcher)
@@ -542,7 +569,7 @@ Files:
   - the owner-queue question for a seeded fact says "seeded from shared native memory that dispatcher and worker
     sessions can write; origin unknown", never "you decided";
   - how to handle "session not registered";
-  - how to handle "lane pin is stale": tell the owner to run `priors lane repin` from a plain terminal, and never try
+  - how to handle "lane pin is stale": tell the owner to run `sudo priors lane repin`, and never try
     to re-stamp the pane or repin itself;
   - run every `priors lane …` call as one simple command with only literal words: no `cd … &&`, no `$(…)`, no
     variables, no `VAR=value` prefix. Anything else gets no attestation, so the call refuses;
