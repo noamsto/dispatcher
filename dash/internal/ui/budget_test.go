@@ -307,8 +307,13 @@ func TestBudgetNarrowDropsBarBeforeLabels(t *testing.T) {
 	asciiProfile(t)
 	v := newTestBudgetView(t)
 	out := v.View(48, 24)
-	if strings.Contains(out, "━") || strings.Contains(out, "─") {
-		t.Fatalf("bar glyphs should be dropped at 48 cols:\n%s", out)
+	for _, l := range strings.Split(out, "\n") {
+		if strings.HasPrefix(l, "── ") {
+			continue // group rule, not a bar
+		}
+		if strings.ContainsAny(l, "━─") {
+			t.Fatalf("bar glyphs should be dropped at 48 cols:\n%s", out)
+		}
 	}
 	for _, want := range []string{"5h", "10%", "+40", "3d 12h"} {
 		if !strings.Contains(out, want) {
@@ -318,6 +323,43 @@ func TestBudgetNarrowDropsBarBeforeLabels(t *testing.T) {
 	for i, line := range strings.Split(out, "\n") {
 		if lw := ansi.StringWidth(line); lw > 48 {
 			t.Errorf("line %d width %d > 48: %q", i, lw, line)
+		}
+	}
+}
+
+func TestBudgetGroupRuleFillsWidth(t *testing.T) {
+	asciiProfile(t)
+	v := newTestBudgetView(t)
+	for _, w := range []int{80, 160, 49} {
+		out := v.View(w, 40)
+		rules := 0
+		for i, line := range strings.Split(out, "\n") {
+			lw := ansi.StringWidth(line)
+			if lw > w {
+				t.Errorf("w=%d line %d width %d: %q", w, i, lw, line)
+			}
+			if strings.HasPrefix(line, "── ") {
+				rules++
+				if lw != w {
+					t.Errorf("w=%d rule width %d, want full: %q", w, lw, line)
+				}
+			}
+		}
+		if rules == 0 {
+			t.Errorf("w=%d: no group rule rendered:\n%s", w, out)
+		}
+	}
+	for _, c := range []struct {
+		heading string
+		w       int
+		want    string
+	}{
+		{"a-very-long-engine-heading", 10, "── a-very…"},
+		{"abc", 7, "── abc"},
+		{"abc", 8, "── abc ─"},
+	} {
+		if got := groupRule(c.heading, c.w); got != c.want {
+			t.Errorf("groupRule(%q, %d) = %q, want %q", c.heading, c.w, got, c.want)
 		}
 	}
 }
