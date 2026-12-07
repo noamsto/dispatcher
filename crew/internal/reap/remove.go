@@ -347,6 +347,7 @@ type reapRowJSON struct {
 	MigratedTo string   `json:"migrated_to,omitempty"`
 	Issues     []string `json:"issues,omitzero"`
 	Discarded  *string  `json:"discarded,omitempty"`
+	Detail     string   `json:"detail,omitempty"`
 }
 
 // postReaped is `_reap_post_reaped`: the terminal `reaped` status row for the

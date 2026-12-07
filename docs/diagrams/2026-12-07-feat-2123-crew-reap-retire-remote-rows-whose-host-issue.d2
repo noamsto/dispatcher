@@ -1,0 +1,12 @@
+direction: down
+bus: "crew bus (local)\ndispatch row, remote:true"
+roster: "roster.MergeRemote\nremote.RemoteWorkers"
+host: "tp-g6 (unreachable)" {style.stroke-dash: 3}
+ph: "placeholder row\nstate null, host_error"
+reap: "crew reap (reap.go Run)\nfolds worker statuses only"
+bus -> roster
+roster -> host: "crew roster --live (ssh)"
+host -> ph: "timeout"
+roster -> ph
+reap -> bus: "no worker status =\nnothing to reap; remoteDispatch skipped" {style.stroke: red}
+ph -> ph: "shown forever,\nPR #276 already MERGED" {style.stroke: red}

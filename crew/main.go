@@ -902,7 +902,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, e env) in
 		c := parsed.typed.Reap
 		return reap.RunFleet(ctx, reap.Request{
 			Quiet: c.Quiet, DryRun: c.DryRun, NoWait: c.NoWait, JSON: c.JSON, Idle: str(c.Idle), Discard: str(c.Discard), StaleAfter: str(c.StaleAfter),
-		}, stdout, stderr, reapOptions(ctx), reap.FleetOptions{})
+		}, stdout, stderr, reapOptions(ctx, e), reap.FleetOptions{})
 	case "cleanup":
 		// --fleet and --repo pick their own repos, and --list/--json are open to
 		// workers anywhere, so it runs before Locate.
@@ -1127,7 +1127,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, e env) in
 	// reap prints its lines as it goes and runs the ratings sweep as a detached
 	// child of this binary, so it writes straight to stdout like stream.
 	if sub == "reap" || sub == "reap-autosweep" {
-		o := reapOptions(ctx)
+		o := reapOptions(ctx, e)
 		if sub == "reap-autosweep" {
 			return reap.RunAutosweep(paths, cwd, o)
 		}
@@ -2095,12 +2095,13 @@ var (
 // reapOptions is the production reap.Options: the OS probes, this process, and
 // the ratings sweep as a detached child of this binary. The machine-wide
 // --fleet run and a repo-keyed reap share it.
-func reapOptions(ctx context.Context) reap.Options {
+func reapOptions(ctx context.Context, e env) reap.Options {
 	self, _ := os.Executable()
 	return reap.Options{
-		Probes: reap.DefaultProbes(),
-		PID:    os.Getpid(),
-		Self:   self,
+		Probes:      reap.DefaultProbes(),
+		PID:         os.Getpid(),
+		Self:        self,
+		RemoteProbe: remoteProbe(e),
 		RateRun: func(_ []string, p bus.Paths, c string, so, se io.Writer) int {
 			return rate.Run(rate.Request{}, p, c, so, se, rate.Options{
 				ClassCheck: func(rows []any, w io.Writer) { ratingsCheck(rows, classEnv(ctx, env{proc: proc.OS{}}, c, p), w) },
@@ -2109,12 +2110,32 @@ func reapOptions(ctx context.Context) reap.Options {
 	}
 }
 
+// remoteProbe is reap's host check: the read `crew roster` makes of a remote
+// worker's host. Only ssh's own 255 or no answer in time says the host is
+// down; any other status, a refusal before ssh included (even one that hit
+// the deadline), is not proof.
+func remoteProbe(e env) func(ctx context.Context, dir, host, crew string) bool {
+	return func(ctx context.Context, dir, host, crew string) bool {
+		ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+		defer cancel()
+		rc := remoteAs(ctx, e, dir, crew)(host, []string{"crew", "roster", "--live", "--", crew}, io.Discard, io.Discard)
+		return !hostDown(rc, ctx.Err() != nil)
+	}
+}
+
+// hostDown reads a remote call's status: ssh's own 255, or a deadline that cut
+// ssh off. Status 2 (refused before ssh) and 126 (ssh never started, the
+// context already over) are local, whatever the clock says.
+func hostDown(rc int, timedOut bool) bool {
+	return rc == 255 || (timedOut && rc != exitRemoteUsage && rc != 126)
+}
+
 // cleanupOptions is `crew cleanup`'s production wiring: reap's probes, the
 // process environment, a terminal check on the real stdin and stdout, and the
 // cleanup.* settings from dispatch-config.
 func cleanupOptions(ctx context.Context, e env) cleanup.Options {
 	return cleanup.Options{
-		Reap:        reapOptions(ctx),
+		Reap:        reapOptions(ctx, e),
 		Getenv:      os.Getenv,
 		Stdin:       e.stdin,
 		Interactive: func() bool { return bus.IsTerminal(0) && bus.IsTerminal(1) },

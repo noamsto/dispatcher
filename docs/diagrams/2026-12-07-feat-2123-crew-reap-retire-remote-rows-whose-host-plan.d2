@@ -1,0 +1,14 @@
+direction: down
+bus: "crew bus (crew log)\ndispatch row, remote:true"
+reap: "crew reap Run" {
+  retire: "retireRemote (new)\nreap/remote.go" {style.fill: "#d4f4dd"}
+  pr: "landedPR + closedAfter\ngh: MERGED/CLOSED after dispatch"
+  probe: "Options.RemoteProbe (new)\nmain.go remoteProbe / hostDown" {style.fill: "#d4f4dd"}
+  retire -> pr: 1
+  retire -> probe: "2: only if PR landed"
+}
+row: "kind:reap row\ndetail: host unreachable;\nremote worktree left" {style.fill: "#d4f4dd"}
+roster: "RemoteWorkers / ActiveHosts\ndrop branch until re-dispatch"
+bus -> reap.retire
+reap.retire -> row: "host down"
+row -> roster
