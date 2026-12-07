@@ -8,8 +8,11 @@ type BudgetView struct {
 	Loaded        bool               `json:"loaded"`
 	Now           int64              `json:"now"`
 	Report        *data.BudgetReport `json:"report"`
-	Warnings      []string           `json:"warnings"`
-	Error         *string            `json:"error"`
+	// Enabled is the set of engines enabled on this host; nil (null) means
+	// every engine is.
+	Enabled  map[string]bool `json:"enabled"`
+	Warnings []string        `json:"warnings"`
+	Error    *string         `json:"error"`
 }
 
 type RunsView struct {
@@ -58,6 +61,7 @@ func BuildBudget(in Inputs) BudgetView {
 		Loaded:        in.Loaded.Budget,
 		Now:           in.Snap.Now,
 		Report:        b.Report,
+		Enabled:       data.EnabledEngines(in.Snap.Settings.Rows),
 		Warnings:      nonNil(b.Warnings),
 		Error:         b.Error,
 	}

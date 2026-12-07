@@ -89,6 +89,28 @@ func TailscaleEnabled(rows []SettingRow) bool {
 	return false
 }
 
+// EnabledEngines is the set of engines the host's merged settings enable: the
+// top-level `engines` row, which already folds in enabledEngines and the
+// DISPATCH_ENGINES override. nil means no such row, so every engine counts as
+// enabled.
+func EnabledEngines(rows []SettingRow) map[string]bool {
+	for _, row := range rows {
+		if len(row.Path) != 1 || row.Path[0] != "engines" {
+			continue
+		}
+		var names []string
+		if json.Unmarshal(row.Value, &names) != nil {
+			return nil
+		}
+		set := make(map[string]bool, len(names))
+		for _, n := range names {
+			set[n] = true
+		}
+		return set
+	}
+	return nil
+}
+
 // TailscaleNode is one node of `tailscale status --json`. The strings are
 // untrusted text, kept verbatim.
 type TailscaleNode struct {

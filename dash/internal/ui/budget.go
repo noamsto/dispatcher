@@ -27,6 +27,7 @@ type winRef struct {
 type budgetView struct {
 	now      int64 // BudgetView.Now — the budget pane's "fetched X ago" clock (once.go parity)
 	report   *data.BudgetReport
+	enabled  map[string]bool // nil: every engine is enabled
 	warnings []string
 	err      *string
 
@@ -45,6 +46,7 @@ func newBudgetView(bv vm.BudgetView) budgetView {
 func (v *budgetView) load(bv vm.BudgetView) {
 	v.now = bv.Now
 	v.report = bv.Report
+	v.enabled = bv.Enabled
 	v.warnings = bv.Warnings
 	v.err = bv.Error
 	v.loaded = bv.Loaded
@@ -58,8 +60,9 @@ func (v *budgetView) rebuildSel() {
 	}
 	for _, e := range budgetEngineOrder {
 		eb := v.report.Engines[e]
-		if eb == nil || eb.Unlimited {
-			// unlimited engines render no window rows, so none are selectable
+		if !v.engineOn(e) || eb == nil || eb.Unlimited {
+			// disabled engines collapse into one line and unlimited ones render
+			// no window rows, so none of their windows are selectable
 			continue
 		}
 		for i := range eb.Windows {
@@ -67,6 +70,10 @@ func (v *budgetView) rebuildSel() {
 		}
 	}
 	v.cursor = clamp(v.cursor, 0, len(v.sel)-1)
+}
+
+func (v budgetView) engineOn(e string) bool {
+	return v.enabled == nil || v.enabled[e]
 }
 
 func (v budgetView) curWindow() (data.Window, bool) {
@@ -148,15 +155,18 @@ type budgetCols struct {
 	barW    int
 	usedW   int
 	paceW   int
-	resetsW int
-	gap     int
+	// compactPace swaps the worded pace ("40 ahead") for a signed number
+	// ("+40") once the row no longer fits at full width.
+	compactPace bool
+	resetsW     int
+	gap         int
 }
 
 func budgetLayout(w int) budgetCols {
 	const (
 		prefixW = 2
 		usedW   = 6
-		paceW   = 5
+		paceW   = 10
 		resetsW = 7
 	)
 	cols := budgetCols{
@@ -175,7 +185,9 @@ func budgetLayout(w int) budgetCols {
 	fixedNoBar := prefixW + cols.nameW + usedW + paceW + resetsW + 3*cols.gap
 	if w < fixedNoBar {
 		cols.gap = 1
-		fixedNoName := prefixW + usedW + paceW + resetsW + 3*cols.gap
+		cols.compactPace = true
+		cols.paceW = 5
+		fixedNoName := prefixW + usedW + cols.paceW + resetsW + 3*cols.gap
 		cols.nameW = max(6, w-fixedNoName)
 	}
 	return cols
@@ -221,8 +233,10 @@ func clampFloat(v, lo, hi float64) float64 {
 }
 
 // renderBudgetBar draws a horizontal usage gauge with an optional elapsed-time
-// pace tick (│). Contiguous runs of identical glyph/style are batched into one
-// Render call to keep ANSI output compact.
+// pace tick (┿ over fill, ┼ over the empty track: the tick crosses the line
+// instead of cutting it, so used and expected read as one bar). Contiguous
+// runs of identical glyph/style are batched into one Render call to keep ANSI
+// output compact.
 func renderBudgetBar(usedPct float64, aheadPts *int64, width int, state budgetState) string {
 	if width <= 0 {
 		return ""
@@ -261,7 +275,7 @@ func renderBudgetBar(usedPct float64, aheadPts *int64, width int, state budgetSt
 		var st lipgloss.Style
 		switch curKind {
 		case segTick:
-			st = fg(colText)
+			st = fg(colText).Bold(true)
 		case segFill:
 			st = fg(budgetStateColor(state))
 		case segEmpty:
@@ -276,7 +290,10 @@ func renderBudgetBar(usedPct float64, aheadPts *int64, width int, state budgetSt
 		var g rune
 		switch {
 		case hasTick && i == tick:
-			k, g = segTick, '│'
+			k, g = segTick, '┼'
+			if i < filled {
+				g = '┿'
+			}
 		case i < filled:
 			k, g = segFill, '━'
 		default:
@@ -310,7 +327,11 @@ func budgetColHeader(cols budgetCols, w int) string {
 		barCell = padRight(truncateLine("USAGE", cols.barW), cols.barW)
 	}
 	usedCell := rightAlignCell("USED", cols.usedW)
-	paceCell := rightAlignCell("PACE", cols.paceW)
+	paceHead := "VS PACE"
+	if cols.compactPace {
+		paceHead = "PACE"
+	}
+	paceCell := rightAlignCell(paceHead, cols.paceW)
 	resetsCell := rightAlignCell("RESETS", cols.resetsW)
 	return truncateLine(fg(colDim).Render(joinBudgetRow("  ", nameCell, barCell, usedCell, paceCell, resetsCell, cols)), w)
 }
@@ -334,16 +355,16 @@ func (v budgetView) tableView(w, h int) string {
 	var pinned []string
 	if v.report != nil {
 		age := v.now - v.report.FetchedEpoch
-		fetched := "fetched " + reltime(age) + " ago"
+		fetched := "updated " + reltime(age) + " ago"
 		var fetchedSpan string
 		if age > 7200 {
 			fetchedSpan = staleStyle.Render(fetched + " (stale)")
 		} else {
 			fetchedSpan = fg(colDim).Render(fetched)
 		}
-		legend := " · │ = elapsed"
-		if w >= 60 {
-			legend = " · pace = pts vs elapsed (│ on bar)"
+		legend := " · ┿/┼ even pace"
+		if long := " · ┿/┼ even pace · ahead = faster than time passes"; ansi.StringWidth(fetchedSpan+long) <= w {
+			legend = long
 		}
 		pinned = append(pinned, truncateLine(fetchedSpan+fg(colDim).Render(legend), w))
 	}
@@ -359,22 +380,35 @@ func (v budgetView) tableView(w, h int) string {
 
 	var body []string
 	cursorLine := -1
+	var off, catalog []string
 	for _, e := range budgetEngineOrder {
+		if !v.engineOn(e) {
+			off = append(off, e)
+			continue
+		}
 		lines, cur := v.engineLines(e, v.report.Engines[e], cols, w)
 		if cur >= 0 && cursorLine < 0 {
 			cursorLine = len(body) + cur
 		}
 		body = append(body, lines...)
-		if e == "pi" && len(v.report.PiPrices) > 0 {
-			body = append(body, piPriceLines(v.report.PiPrices, w)...)
+		// With no window to open, the detail view can't show pi's catalog.
+		if eb := v.report.Engines[e]; e == "pi" && (eb == nil || len(eb.Windows) == 0 || eb.Unlimited) {
+			catalog = piPriceLines(v.report.PiPrices, w)
 		}
 	}
-	if c := v.report.AnthropicCredit; c != nil && !c.Exhausted() {
+	// Both budgets are pi-billed (engines.pi.anthropic / .gemini).
+	if c := v.report.AnthropicCredit; c != nil && v.engineOn("pi") {
 		body = append(body, anthropicCreditLines(c, cols, w)...)
 	}
-	if g := v.report.GeminiBudget; g != nil {
+	if g := v.report.GeminiBudget; g != nil && v.engineOn("pi") {
 		body = append(body, geminiBudgetLines(g, cols, w)...)
 	}
+	if len(off) > 0 {
+		body = append(body, truncateLine(fg(colDim).Render("not enabled here: "+strings.Join(off, " · ")), w))
+	}
+
+	// Last, so a short frame clips the catalog before any budget alert.
+	body = append(body, catalog...)
 
 	bodyH := max0(h - len(pinned))
 	if len(body) > bodyH {
@@ -394,7 +428,7 @@ func (v budgetView) tableView(w, h int) string {
 
 func (v budgetView) engineLines(e string, eb *data.EngineBudget, cols budgetCols, w int) ([]string, int) {
 	if eb == nil {
-		return []string{truncateLine(fg(colDim).Render(e+"  unknown"), w)}, -1
+		return []string{truncateLine(headerStyle.Render(e)+"  "+fg(colDim).Render("no budget data"), w)}, -1
 	}
 	heading := headerStyle.Render(e)
 	if eb.Source == "openrouter_key" {
@@ -429,14 +463,11 @@ func (v budgetView) engineLines(e string, eb *data.EngineBudget, cols budgetCols
 				cursorLine = len(out)
 			}
 			out = append(out, v.windowLine(e, win, selected, limited, cols, w))
-			if win.Verdict != nil {
-				if verdict := cleanText(*win.Verdict); verdict != "" {
-					st := windowState(win, limited)
-					advStyle := fg(colDim)
-					if st == stateDanger || st == stateAhead {
-						advStyle = fg(budgetStateColor(st))
-					}
-					out = append(out, wrapStyledLines("    ↳ ", "      ", verdict, w, advStyle)...)
+			// Advice shows only when there is something to do; the full text
+			// stays in the detail view.
+			if st := windowState(win, limited); win.Verdict != nil && st != stateOK {
+				if advice := plainAdvice(cleanText(*win.Verdict)); advice != "" {
+					out = append(out, wrapStyledLines("    → ", "      ", advice, w, fg(budgetStateColor(st)))...)
 				}
 			}
 		}
@@ -451,6 +482,19 @@ func (v budgetView) engineLines(e string, eb *data.EngineBudget, cols budgetCols
 		}
 	}
 	return out, cursorLine
+}
+
+// advicePhrases rewrites refresh-budget's lever wording, which is written for
+// the dispatcher, into plain words for a human reading the tab.
+var advicePhrases = strings.NewReplacer(
+	"real budget: ", "",
+	"binding window; ", "",
+	"prefer a cheaper burn class or rotate engines", "use cheaper models or another engine",
+	"burn class", "model tier",
+)
+
+func plainAdvice(verdict string) string {
+	return strings.TrimSpace(advicePhrases.Replace(verdict))
 }
 
 const orKeyW = 10
@@ -486,7 +530,7 @@ func openRouterLines(eb *data.EngineBudget, w int) []string {
 	}
 	if eb.ProjectedMonthEndUSD != nil {
 		if target := eb.LocalTarget(); target != nil && *eb.ProjectedMonthEndUSD > *target {
-			out = append(out, openRouterOverTargetLines(*eb.ProjectedMonthEndUSD, *target, eb.Projection, w)...)
+			out = append(out, openRouterOverTargetLines(*eb.ProjectedMonthEndUSD, *target, w)...)
 		} else {
 			out = append(out, kv("projected", "$"+usd(*eb.ProjectedMonthEndUSD)+" at month end", lipgloss.NewStyle())...)
 		}
@@ -498,36 +542,32 @@ func openRouterLines(eb *data.EngineBudget, w int) []string {
 	return out
 }
 
-func openRouterOverTargetLines(projected, target float64, rawProj *string, w int) []string {
-	keyPfx, contPfx, prefixW := orPrefixes("projected")
-	headPlain := "$" + usd(projected) + " / $" + usd(target) + "  OVER TARGET"
-	headStyled := "$" + usd(projected) + " / $" + usd(target) + "  " + fg(budgetStateColor(stateAhead)).Bold(true).Render("OVER TARGET")
+// openRouterOverTargetLines is the projected month-end spend flagged once as
+// over the target the spend line above already states.
+func openRouterOverTargetLines(projected, target float64, w int) []string {
+	keyPfx, contPfx, _ := orPrefixes("projected")
+	plain := "$" + usd(projected) + " at month end — over target"
+	styled := "$" + usd(projected) + " at month end — " + fg(budgetStateColor(stateAhead)).Bold(true).Render("over target")
+	if ansi.StringWidth(keyPfx+styled) > w {
+		return wrapStyledLines(keyPfx, contPfx, plain, w, fg(budgetStateColor(stateAhead)))
+	}
+	return []string{truncateLine(keyPfx+styled, w)}
+}
 
-	var note string
-	if rawProj != nil {
-		proj := cleanText(*rawProj)
-		if _, after, ok := strings.Cut(proj, "— "); ok {
-			note = strings.TrimSpace(after)
-		}
+// windowName fits a window's label into w cells by shortening the pool, never
+// the cadence suffix that tells two rows of one pool apart.
+func windowName(win data.Window, w int) string {
+	full := cleanText(data.WindowDisplayName(win))
+	if ansi.StringWidth(full) <= w || win.Pool == nil || *win.Pool == "" {
+		return truncateLine(full, w)
 	}
-
-	avail := max(1, w-prefixW)
-	headW := ansi.StringWidth(headStyled)
-	if headW > avail {
-		full := headPlain
-		if note != "" {
-			full += " · " + note
-		}
-		return wrapStyledLines(keyPfx, contPfx, full, w, fg(budgetStateColor(stateAhead)))
+	key := cleanText(win.Key)
+	room := w - 1 - ansi.StringWidth(key)
+	if room < 2 {
+		return truncateLine(full, w)
 	}
-	if note == "" {
-		return []string{truncateLine(keyPfx+headStyled, w)}
-	}
-	if headW+3+ansi.StringWidth(note) <= avail {
-		return []string{truncateLine(keyPfx+headStyled+fg(colDim).Render(" · "+note), w)}
-	}
-	out := []string{truncateLine(keyPfx+headStyled, w)}
-	return append(out, wrapStyledLines(contPfx, contPfx, note, w, fg(colDim))...)
+	pool := cleanText(strings.TrimSuffix(full, " "+key))
+	return truncateLine(pool, room) + " " + key
 }
 
 func formatUsedPct(pct float64) string {
@@ -543,7 +583,7 @@ func (v budgetView) windowLine(engine string, win data.Window, selected, limited
 	if selected {
 		prefix = cursorStyle.Render("›") + " "
 	}
-	name := padRight(truncateLine(cleanText(data.WindowDisplayName(engine, win)), cols.nameW), cols.nameW)
+	name := padRight(windowName(win, cols.nameW), cols.nameW)
 	var bar string
 	if cols.showBar {
 		bar = renderBudgetBar(win.UsedPct, win.AheadPts, cols.barW, st)
@@ -556,10 +596,14 @@ func (v budgetView) windowLine(engine string, win data.Window, selected, limited
 	usedCell := usedStyle.Render(rightAlignCell(formatUsedPct(win.UsedPct), cols.usedW))
 
 	paceStyle := fg(colDim)
-	if win.AheadPts != nil && *win.AheadPts > 0 {
+	switch {
+	case win.AheadPts == nil:
+	case *win.AheadPts > 0:
 		paceStyle = fg(budgetStateColor(st))
+	default:
+		paceStyle = fg(budgetStateColor(stateOK))
 	}
-	paceCell := paceStyle.Render(rightAlignCell(pace(win.AheadPts), cols.paceW))
+	paceCell := paceStyle.Render(rightAlignCell(paceText(win.AheadPts, cols.compactPace), cols.paceW))
 
 	resetsTxt := "—"
 	if win.ResetsInS != nil {
@@ -600,6 +644,14 @@ func directBudgetLines(label, subtitle, rowName string, badge string, usedPct, s
 }
 
 func anthropicCreditLines(c *data.AnthropicCredit, cols budgetCols, w int) []string {
+	if c.Exhausted() {
+		state := "exhausted"
+		if c.Expired {
+			state = "expired"
+		}
+		return wrapStyledLines(headerStyle.Render(data.LabelAnthropicKey)+"  ", "    ",
+			state+" · $"+usd(max(c.RemainingUSD, 0))+" of $"+usd(c.BalanceUSD)+" left", w, fg(colDim))
+	}
 	var badge string
 	resetsTxt := "—"
 	switch {
@@ -643,13 +695,19 @@ func (v budgetView) detailView(w int) string {
 	if win.Verdict != nil {
 		verdict = cleanText(*win.Verdict)
 	}
-	header := headerStyle.Render(cleanText(data.WindowDisplayName(ref.engine, win)) + " — full verdict")
+	header := headerStyle.Render(ref.engine + " " + cleanText(data.WindowDisplayName(win)))
 	// This is the one place the dashboard deliberately wraps instead of
 	// clipping, since it is the verdict's own full-text detail; ansi.Wrap is
 	// display-width-aware and hard-breaks a word longer than w — len()
 	// undercounts multi-byte runes.
 	wrapped := strings.Split(ansi.Wrap(verdict, max0(w), ""), "\n")
 	lines := append([]string{truncateLine(header, w), ""}, wrapped...)
+	if ref.engine == "pi" && len(v.report.PiPrices) > 0 {
+		if prices := piPriceLines(v.report.PiPrices, w); len(prices) > 0 {
+			lines = append(lines, "")
+			lines = append(lines, prices...)
+		}
+	}
 	lines = append(lines, "", "esc back")
 	return strings.Join(lines, "\n")
 }
@@ -674,41 +732,68 @@ func priceNum(f *float64) string {
 	return s
 }
 
-// piPriceLines is the pi catalog price table shown under the pi engine.
+// piPriceLines is the pi catalog price table shown in a pi window's detail
+// view. Models without any price and an all-empty provider column are dropped.
 func piPriceLines(prices []data.PiPrice, w int) []string {
-	labels := make([]string, len(prices))
+	var shown []data.PiPrice
+	hasProv := false
+	for _, p := range prices {
+		if p.In == nil && p.Out == nil && p.CacheRead == nil {
+			continue
+		}
+		shown = append(shown, p)
+		hasProv = hasProv || cleanText(p.Provider) != ""
+	}
+	if len(shown) == 0 {
+		return nil
+	}
+	provW := 0
+	if hasProv {
+		provW = priceProvW
+	}
+	labels := make([]string, len(shown))
 	contentW := ansi.StringWidth("MODEL")
-	for i, p := range prices {
+	hasDefault := false
+	for i, p := range shown {
 		labels[i] = strings.TrimPrefix(cleanText(p.ID), "openrouter/")
 		if len(p.DefaultFor) > 0 {
 			labels[i] += " *"
+			hasDefault = true
 		}
 		contentW = max(contentW, ansi.StringWidth(labels[i]))
 	}
-	modelW := max(priceModelMn, min(contentW, w-priceIndent-priceProvW-3*priceNumW-4*colGap))
-	for i, p := range prices {
+	gaps := 3
+	if hasProv {
+		gaps = 4
+	}
+	modelW := max(priceModelMn, min(contentW, w-priceIndent-provW-3*priceNumW-gaps*colGap))
+	for i, p := range shown {
 		if len(p.DefaultFor) > 0 {
 			labels[i] = truncateLine(strings.TrimSuffix(labels[i], " *"), modelW-2) + " *"
 		}
 	}
 	row := func(model, prov, in, out, cache string) string {
-		return strings.Repeat(" ", priceIndent) +
-			padCell(truncateLine(model, modelW), modelW, true) + strings.Repeat(" ", colGap) +
-			padCell(truncateLine(prov, priceProvW), priceProvW, true) + strings.Repeat(" ", colGap) +
-			padCell(in, priceNumW, false) + strings.Repeat(" ", colGap) +
+		r := strings.Repeat(" ", priceIndent) + padCell(truncateLine(model, modelW), modelW, true) + strings.Repeat(" ", colGap)
+		if hasProv {
+			r += padCell(truncateLine(prov, provW), provW, true) + strings.Repeat(" ", colGap)
+		}
+		return r + padCell(in, priceNumW, false) + strings.Repeat(" ", colGap) +
 			padCell(out, priceNumW, false) + strings.Repeat(" ", colGap) +
 			padCell(cache, priceNumW, false)
 	}
 	out := []string{
-		truncateLine(fg(colDim).Render(strings.Repeat(" ", priceIndent)+"prices ($/M tokens)"), w),
+		truncateLine(fg(colDim).Render("prices ($/M tokens)"), w),
 		truncateLine(fg(colDim).Render(row("MODEL", "PROVIDER", "IN/M", "OUT/M", "CACHE/M")), w),
 	}
-	for i, p := range prices {
+	for i, p := range shown {
 		prov := cleanText(p.Provider)
 		if prov == "" {
 			prov = "—"
 		}
 		out = append(out, truncateLine(row(labels[i], prov, priceNum(p.In), priceNum(p.Out), priceNum(p.CacheRead)), w))
 	}
-	return append(out, truncateLine(fg(colDim).Render(strings.Repeat(" ", priceIndent)+"* tier default"), w))
+	if hasDefault {
+		out = append(out, truncateLine(fg(colDim).Render("* tier default"), w))
+	}
+	return out
 }

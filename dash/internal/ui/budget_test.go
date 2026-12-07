@@ -43,8 +43,8 @@ func TestBudgetGaugePresentPerWindow(t *testing.T) {
 func TestBudgetPaceAndResetsVisibleAt120(t *testing.T) {
 	v := newTestBudgetView(t)
 	out := v.View(120, 24)
-	if !strings.Contains(out, "+40") {
-		t.Fatalf("pace +40 not visible at 120 cols:\n%s", out)
+	if !strings.Contains(out, "40 ahead") {
+		t.Fatalf("pace \"40 ahead\" not visible at 120 cols:\n%s", out)
 	}
 	if !strings.Contains(out, "3d 12h") {
 		t.Fatalf("resets-in 3d 12h not visible at 120 cols:\n%s", out)
@@ -54,10 +54,11 @@ func TestBudgetPaceAndResetsVisibleAt120(t *testing.T) {
 func TestBudgetVerdictVisibleAt80AndFullInDetail(t *testing.T) {
 	v := newTestBudgetView(t)
 	full := "real budget: prefer a cheaper burn class or rotate engines"
+	plain := "use cheaper models or another engine"
 	for _, w := range []int{80, 120} {
 		out := v.View(w, 24)
-		if !strings.Contains(out, full) {
-			t.Fatalf("full verdict missing at %d cols:\n%s", w, out)
+		if !strings.Contains(out, plain) || strings.Contains(out, "burn class") {
+			t.Fatalf("plain advice missing (or jargon kept) at %d cols:\n%s", w, out)
 		}
 		if strings.Contains(out, "…") {
 			t.Fatalf("unexpected ellipsis at %d cols:\n%s", w, out)
@@ -118,8 +119,8 @@ func TestBudgetDetailWrapsMultiByteAndLongWord(t *testing.T) {
 func TestBudgetUnknownEngines(t *testing.T) {
 	v := newTestBudgetView(t)
 	out := v.View(80, 24)
-	if !strings.Contains(out, "pi  unknown") {
-		t.Fatalf("pi engine not rendered unknown:\n%s", out)
+	if !strings.Contains(out, "pi  no budget data") {
+		t.Fatalf("pi engine not rendered as no data:\n%s", out)
 	}
 }
 
@@ -226,7 +227,7 @@ func TestBudgetBarPaceTickAndWidth(t *testing.T) {
 		if got := ansi.StringWidth(barNoTick); got != width {
 			t.Errorf("width=%d no-tick: StringWidth=%d, want %d (%q)", width, got, width, barNoTick)
 		}
-		if strings.Contains(barNoTick, "│") {
+		if strings.ContainsAny(barNoTick, "┿┼") {
 			t.Errorf("width=%d no-tick: unexpected pace tick in %q", width, barNoTick)
 		}
 		if !strings.Contains(barNoTick, "━") {
@@ -237,8 +238,20 @@ func TestBudgetBarPaceTickAndWidth(t *testing.T) {
 		if got := ansi.StringWidth(barWithTick); got != width {
 			t.Errorf("width=%d with-tick: StringWidth=%d, want %d (%q)", width, got, width, barWithTick)
 		}
-		if !strings.Contains(barWithTick, "│") {
-			t.Errorf("width=%d with-tick: missing pace tick │ in %q", width, barWithTick)
+		if !strings.ContainsAny(barWithTick, "┿┼") {
+			t.Errorf("width=%d with-tick: missing pace tick in %q", width, barWithTick)
+		}
+		// One continuous bar: every cell is a bar glyph, none a gap-making
+		// separator like │.
+		for _, r := range ansi.Strip(barWithTick) {
+			if !strings.ContainsRune("━─┿┼", r) {
+				t.Errorf("width=%d with-tick: %q is not a bar glyph in %q", width, r, barWithTick)
+			}
+		}
+		// Elapsed ahead of use: the tick sits on the empty track as ┼.
+		behind := ansi.Strip(renderBudgetBar(20, ptrI64(-40), width, stateOK))
+		if !strings.Contains(behind, "┼") || strings.Contains(behind, "┿") {
+			t.Errorf("width=%d behind pace: want ┼ on the empty track, got %q", width, behind)
 		}
 	}
 }
@@ -268,6 +281,7 @@ func TestBudgetAdvisoryNoTruncationAt80And120(t *testing.T) {
 	asciiProfile(t)
 	snap := loadSnapshot(t)
 	verdict := "binding window; holdable: inside the window's last 15%, wait past the reset before starting deep runs"
+	want := plainAdvice(verdict)
 	snap.Budget.Report.Engines["claude"].Windows[1].Verdict = &verdict
 	v := testBudgetView(snap, allLoaded)
 
@@ -283,7 +297,7 @@ func TestBudgetAdvisoryNoTruncationAt80And120(t *testing.T) {
 		}
 		// Collapse wrapped continuation indent so multi-line wraps match the full advisory text.
 		flat := strings.ReplaceAll(out, "\n      ", " ")
-		if !strings.Contains(flat, verdict) {
+		if !strings.Contains(flat, want) {
 			t.Fatalf("%d cols: full advisory not preserved:\n%s", w, out)
 		}
 	}
@@ -296,7 +310,7 @@ func TestBudgetNarrowDropsBarBeforeLabels(t *testing.T) {
 	if strings.Contains(out, "━") || strings.Contains(out, "─") {
 		t.Fatalf("bar glyphs should be dropped at 48 cols:\n%s", out)
 	}
-	for _, want := range []string{"subscription 5h", "10%", "+40", "3d 12h"} {
+	for _, want := range []string{"5h", "10%", "+40", "3d 12h"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("missing %q at 48 cols:\n%s", want, out)
 		}
@@ -434,24 +448,29 @@ func TestBudgetAnthropicCreditVisibility(t *testing.T) {
 	cases := []struct {
 		name   string
 		credit *data.AnthropicCredit
-		want   bool
+		want   string // the one-line state of an exhausted credit; "" for an active one
 	}{
-		{"positive active", &data.AnthropicCredit{BalanceUSD: 50, SpentUSD: 30, RemainingUSD: 20, UsedPct: 60}, true},
-		{"zero remaining", &data.AnthropicCredit{BalanceUSD: 50, SpentUSD: 50, RemainingUSD: 0, UsedPct: 100}, false},
-		{"negative remaining", &data.AnthropicCredit{BalanceUSD: 50, SpentUSD: 60, RemainingUSD: -10, UsedPct: 120}, false},
-		{"expired with balance", &data.AnthropicCredit{BalanceUSD: 50, SpentUSD: 30, RemainingUSD: 20, UsedPct: 60, Expired: true}, false},
+		{"positive active", &data.AnthropicCredit{BalanceUSD: 50, SpentUSD: 30, RemainingUSD: 20, UsedPct: 60}, ""},
+		{"zero remaining", &data.AnthropicCredit{BalanceUSD: 50, SpentUSD: 50, RemainingUSD: 0, UsedPct: 100}, "exhausted · $0.00 of $50.00 left"},
+		{"negative remaining", &data.AnthropicCredit{BalanceUSD: 50, SpentUSD: 60, RemainingUSD: -10, UsedPct: 120}, "exhausted · $0.00 of $50.00 left"},
+		{"expired with balance", &data.AnthropicCredit{BalanceUSD: 50, SpentUSD: 30, RemainingUSD: 20, UsedPct: 60, Expired: true}, "expired · $20.00 of $50.00 left"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			snap := loadSnapshot(t)
 			snap.Budget.Report.AnthropicCredit = tc.credit
 			out := testBudgetView(snap, allLoaded).View(100, 30)
-			got := strings.Contains(out, data.LabelAnthropicKey)
-			if got != tc.want {
-				t.Errorf("contains %q = %v, want %v:\n%s", data.LabelAnthropicKey, got, tc.want, out)
+			if !strings.Contains(out, data.LabelAnthropicKey) {
+				t.Errorf("credit missing from:\n%s", out)
 			}
-			if tc.want && !strings.Contains(out, "$20.00 left") {
-				t.Errorf("expected remaining balance in:\n%s", out)
+			if tc.want == "" {
+				if !strings.Contains(out, "$20.00 left") {
+					t.Errorf("expected remaining balance in:\n%s", out)
+				}
+				return
+			}
+			if !strings.Contains(out, tc.want) || strings.Contains(out, "prepaid credit") {
+				t.Errorf("want one-line %q (no bar row) in:\n%s", tc.want, out)
 			}
 		})
 	}
@@ -512,51 +531,29 @@ func collapseWrappedLines(lines []string, firstPrefix, contPrefix string) string
 
 func TestBudgetOpenRouterOverTargetNarrowWrapping(t *testing.T) {
 	asciiProfile(t)
-	note := "size pi fan-out down and consider routing overflow to cheaper models"
-	rawProj := "pi projected $121.28 at month end — " + note
-	keyPfx, contPfx, prefixW := orPrefixes("projected")
+	keyPfx, contPfx, _ := orPrefixes("projected")
 
-	t.Run("note wraps onto continuation prefix at w=52", func(t *testing.T) {
-		lines := openRouterOverTargetLines(121.28, 30.00, &rawProj, 52)
-		if len(lines) < 3 {
-			t.Fatalf("expected >= 3 lines at w=52, got %d: %q", len(lines), lines)
-		}
+	for _, w := range []int{80, 36} {
+		lines := openRouterOverTargetLines(121.28, 30.00, w)
 		for i, line := range lines {
-			if lw := ansi.StringWidth(line); lw > 52 {
-				t.Errorf("line %d width %d > 52: %q", i, lw, line)
+			if lw := ansi.StringWidth(line); lw > w {
+				t.Errorf("w=%d line %d width %d: %q", w, i, lw, line)
 			}
 			if i > 0 && !strings.HasPrefix(line, contPfx) {
-				t.Errorf("continuation line %d lacks contPfx indent (width %d): %q", i, prefixW, line)
+				t.Errorf("w=%d continuation %d lacks indent: %q", w, i, line)
 			}
 		}
 		joined := collapseWrappedLines(lines, keyPfx, contPfx)
-		for _, want := range []string{"$121.28 / $30.00  OVER TARGET", note} {
-			if !strings.Contains(joined, want) {
-				t.Errorf("missing %q in collapsed %q\nraw:\n%s", want, joined, strings.Join(lines, "\n"))
-			}
+		if !strings.Contains(joined, "$121.28 at month end — over target") {
+			t.Errorf("w=%d missing projection and flag in %q", w, joined)
 		}
-	})
-
-	t.Run("headline wraps when headW > avail at w=36", func(t *testing.T) {
-		lines := openRouterOverTargetLines(121.28, 30.00, &rawProj, 36)
-		if len(lines) < 4 {
-			t.Fatalf("expected >= 4 lines at w=36, got %d: %q", len(lines), lines)
+		if strings.Contains(joined, "fan-out") {
+			t.Errorf("w=%d repeats the dispatcher note: %q", w, joined)
 		}
-		for i, line := range lines {
-			if lw := ansi.StringWidth(line); lw > 36 {
-				t.Errorf("line %d width %d > 36: %q", i, lw, line)
-			}
-			if i > 0 && !strings.HasPrefix(line, contPfx) {
-				t.Errorf("continuation line %d lacks contPfx indent (width %d): %q", i, prefixW, line)
-			}
-		}
-		joined := collapseWrappedLines(lines, keyPfx, contPfx)
-		for _, want := range []string{"$121.28 / $30.00  OVER TARGET", note} {
-			if !strings.Contains(joined, want) {
-				t.Errorf("missing %q in collapsed %q\nraw:\n%s", want, joined, strings.Join(lines, "\n"))
-			}
-		}
-	})
+	}
+	if got := openRouterOverTargetLines(121.28, 30.00, 80); len(got) != 1 {
+		t.Errorf("w=80 should fit one line, got %q", got)
+	}
 }
 
 func TestBudgetScrollRevealsTrailingCreditAtBottom(t *testing.T) {
@@ -595,7 +592,8 @@ func TestBudgetScrollRevealsTrailingCreditAtBottom(t *testing.T) {
 }
 
 func TestPiPriceLinesKeepsDefaultMarkerWhenTruncated(t *testing.T) {
-	prices := []data.PiPrice{{ID: "openrouter/deepseek/a-very-long-model-name-v4.1-flash", DefaultFor: []string{"standard"}}}
+	in := 0.28
+	prices := []data.PiPrice{{ID: "openrouter/deepseek/a-very-long-model-name-v4.1-flash", DefaultFor: []string{"standard"}, In: &in}}
 	lines := piPriceLines(prices, 60)
 	var found bool
 	for _, l := range lines {
@@ -609,4 +607,155 @@ func TestPiPriceLinesKeepsDefaultMarkerWhenTruncated(t *testing.T) {
 	if !found {
 		t.Fatalf("default row lost its marker: %q", lines)
 	}
+}
+
+func TestPiPriceLinesDropsEmptyColumnsAndRows(t *testing.T) {
+	in, out := 0.05, 0.48
+	lines := piPriceLines([]data.PiPrice{
+		{ID: "openrouter/@preset/empty", DefaultFor: []string{"standard"}},
+		{ID: "deepseek/v4", In: &in, Out: &out},
+	}, 80)
+	joined := strings.Join(lines, "\n")
+	for _, bad := range []string{"PROVIDER", "@preset/empty", "tier default"} {
+		if strings.Contains(joined, bad) {
+			t.Errorf("table keeps %q:\n%s", bad, joined)
+		}
+	}
+	if !strings.Contains(joined, "deepseek/v4") {
+		t.Errorf("priced row missing:\n%s", joined)
+	}
+	if got := piPriceLines([]data.PiPrice{{ID: "x"}}, 80); got != nil {
+		t.Errorf("all-empty catalog should render nothing, got %q", got)
+	}
+}
+
+func TestBudgetDisabledEnginesCollapseAndStayUnselectable(t *testing.T) {
+	asciiProfile(t)
+	// The fixture host runs claude and pi; give codex windows anyway, as a
+	// stale cache could.
+	snap := loadSnapshot(t)
+	v := testBudgetViewHost(snap, allLoaded)
+	out := v.View(100, 24)
+	if !strings.Contains(out, "not enabled here: codex · cursor · agy") {
+		t.Fatalf("disabled engines not collapsed into one line:\n%s", out)
+	}
+	for _, name := range []string{"codex ", "cursor ", "agy "} {
+		for _, line := range strings.Split(out, "\n") {
+			if strings.HasPrefix(line, name) {
+				t.Errorf("disabled engine still has a section: %q", line)
+			}
+		}
+	}
+	nv, _ := v.Update(keyRune('G'))
+	v = nv.(budgetView)
+	for _, ref := range v.sel {
+		if ref.engine != "claude" && ref.engine != "pi" {
+			t.Fatalf("disabled engine selectable: %+v", ref)
+		}
+	}
+	if win, ok := v.curWindow(); ok && v.sel[v.cursor].engine != "claude" {
+		t.Fatalf("G landed on %+v of %s", win, v.sel[v.cursor].engine)
+	}
+}
+
+func TestBudgetAheadAndBehindPaceWording(t *testing.T) {
+	for _, tc := range []struct {
+		ahead *int64
+		want  string
+	}{
+		{nil, "—"}, {ptrI64(29), "29 ahead"}, {ptrI64(-14), "14 behind"}, {ptrI64(0), "on pace"},
+	} {
+		if got := pace(tc.ahead); got != tc.want {
+			t.Errorf("pace(%v) = %q, want %q", tc.ahead, got, tc.want)
+		}
+	}
+}
+
+func TestBudgetAdviceHiddenWhenNothingToDo(t *testing.T) {
+	asciiProfile(t)
+	snap := loadSnapshot(t)
+	win := &snap.Budget.Report.Engines["claude"].Windows[1]
+	win.UsedPct, win.AheadPts = 30, ptrI64(-5)
+	out := testBudgetView(snap, allLoaded).View(120, 24)
+	if strings.Contains(out, "→") {
+		t.Fatalf("advice shown for an on-track window:\n%s", out)
+	}
+}
+
+func TestBudgetPiPricesOnlyInDetail(t *testing.T) {
+	asciiProfile(t)
+	snap := loadSnapshot(t)
+	snap.Budget.Report.Engines["pi"] = &data.EngineBudget{
+		Source:  "openrouter_key",
+		Windows: []data.Window{{Key: "month", UsedPct: 20, ResetsInS: ptrI64(86400)}},
+	}
+	snap.Budget.Report.PiPrices = []data.PiPrice{{ID: "openrouter/deepseek/v4", In: ptrF64(0.05), Out: ptrF64(0.48)}}
+	v := testBudgetView(snap, allLoaded)
+	if out := v.View(120, 40); strings.Contains(out, "prices") {
+		t.Fatalf("price table on the main table:\n%s", out)
+	}
+	for i, ref := range v.sel {
+		if ref.engine == "pi" {
+			v.cursor = i
+		}
+	}
+	nv, _ := v.Update(keyType(tea.KeyEnter))
+	if out := nv.(budgetView).View(120, 40); !strings.Contains(out, "prices ($/M tokens)") || !strings.Contains(out, "deepseek/v4") {
+		t.Fatalf("detail view missing price table:\n%s", out)
+	}
+}
+
+func TestBudgetReviewFollowUps(t *testing.T) {
+	asciiProfile(t)
+	t.Run("pi catalog shown inline when pi has no window", func(t *testing.T) {
+		snap := loadSnapshot(t)
+		snap.Budget.Report.PiPrices = []data.PiPrice{{ID: "openrouter/deepseek/v4", In: ptrF64(0.05), Out: ptrF64(0.48)}}
+		snap.Budget.Report.AnthropicCredit = &data.AnthropicCredit{BalanceUSD: 50, SpentUSD: 50}
+		out := testBudgetView(snap, allLoaded).View(120, 40)
+		if !strings.Contains(out, "prices ($/M tokens)") {
+			t.Fatalf("catalog unreachable without a pi window:\n%s", out)
+		}
+		if strings.Index(out, "prices (") < strings.Index(out, data.LabelAnthropicKey) {
+			t.Fatalf("catalog above the budget alerts:\n%s", out)
+		}
+	})
+	t.Run("pi-billed budgets hide with pi disabled", func(t *testing.T) {
+		snap := withEngines(loadSnapshot(t), "claude")
+		snap.Budget.Report.AnthropicCredit = &data.AnthropicCredit{BalanceUSD: 50, SpentUSD: 30, RemainingUSD: 20, UsedPct: 60}
+		out := testBudgetViewHost(snap, allLoaded).View(100, 30)
+		if strings.Contains(out, data.LabelAnthropicKey) {
+			t.Fatalf("pi-billed credit shown with pi disabled:\n%s", out)
+		}
+	})
+	t.Run("exhausted credit amount never truncated narrow", func(t *testing.T) {
+		snap := loadSnapshot(t)
+		snap.Budget.Report.AnthropicCredit = &data.AnthropicCredit{BalanceUSD: 162.95, SpentUSD: 188.18, UsedPct: 115}
+		for _, w := range []int{40, 47, 80} {
+			out := testBudgetView(snap, allLoaded).View(w, 30)
+			flat := strings.Join(strings.Fields(out), " ")
+			if !strings.Contains(flat, "$0.00 of $162.95 left") || strings.Contains(out, "…") {
+				t.Errorf("w=%d credit truncated:\n%s", w, out)
+			}
+		}
+	})
+	t.Run("legend fits when stale and names both tick glyphs", func(t *testing.T) {
+		snap := loadSnapshot(t)
+		snap.Budget.Report.FetchedEpoch = snap.Now - 3*86400
+		out := testBudgetView(snap, allLoaded).View(70, 24)
+		if strings.Contains(strings.SplitN(out, "\n", 2)[0], "…") {
+			t.Errorf("legend truncated:\n%s", out)
+		}
+		out = testBudgetView(loadSnapshot(t), allLoaded).View(120, 24)
+		if !strings.Contains(out, "┿/┼") {
+			t.Errorf("legend omits ┼:\n%s", out)
+		}
+	})
+	t.Run("pool windows stay distinguishable narrow", func(t *testing.T) {
+		pool := "gemini"
+		a := windowName(data.Window{Key: "7d", Pool: &pool}, 6)
+		b := windowName(data.Window{Key: "5h", Pool: &pool}, 6)
+		if a == b || !strings.HasSuffix(a, "7d") || !strings.HasSuffix(b, "5h") {
+			t.Errorf("names %q / %q lost their cadence", a, b)
+		}
+	})
 }

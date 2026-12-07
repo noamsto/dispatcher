@@ -2,6 +2,7 @@ package data
 
 import (
 	"context"
+	"encoding/json"
 	"sync"
 	"testing"
 	"time"
@@ -297,5 +298,28 @@ func TestProbeTimeoutCachedPerTTL(t *testing.T) {
 	probeOne(t, context.Background(), p, r, hang)
 	if n := sshCalls(r); n != 2 {
 		t.Errorf("ssh calls after TTL = %d, want 2", n)
+	}
+}
+
+func TestEnabledEngines(t *testing.T) {
+	rows := func(engines string) []SettingRow {
+		r := []SettingRow{
+			{Path: []string{"enabledEngines", "claude"}, Value: json.RawMessage(`true`)},
+			{Path: []string{"enabledEngines", "codex"}, Value: json.RawMessage(`true`)},
+		}
+		if engines != "" {
+			r = append(r, SettingRow{Path: []string{"engines"}, Value: json.RawMessage(engines)})
+		}
+		return r
+	}
+	got := EnabledEngines(rows(`["claude","pi"]`))
+	if len(got) != 2 || !got["claude"] || !got["pi"] || got["codex"] {
+		t.Errorf("engines row [claude pi] = %v, want only claude and pi despite enabledEngines.codex", got)
+	}
+	if got := EnabledEngines(rows("")); got != nil {
+		t.Errorf("no engines row = %v, want nil (all enabled)", got)
+	}
+	if got := EnabledEngines(rows(`"nope"`)); got != nil {
+		t.Errorf("malformed engines row = %v, want nil", got)
 	}
 }

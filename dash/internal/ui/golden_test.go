@@ -110,7 +110,7 @@ func TestGoldenBudget(t *testing.T) {
 }
 
 func TestGoldenBudgetRich(t *testing.T) {
-	snap := loadSnapshot(t)
+	snap := withEngines(loadSnapshot(t), "claude", "cursor", "pi", "agy")
 	snap.Budget.Report = &data.BudgetReport{
 		FetchedEpoch: snap.Now - 600,
 		Engines: map[string]*data.EngineBudget{

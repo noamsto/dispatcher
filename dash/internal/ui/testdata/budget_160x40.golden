@@ -1,17 +1,17 @@
   Overview │   Live │   Board │ ▸ Budget │   Runs │   Settings │   Map │   Fleet
-fetched 10m ago · pace = pts vs elapsed (│ on bar)
-  WINDOW              USAGE                               USED   PACE   RESETS
+updated 10m ago · ┿/┼ even pace · ahead = faster than time passes
+  WINDOW              USAGE                               USED     VS PACE   RESETS
 claude
-› subscription 5h     ━━━─────────────────────────────     10%      —    2h 0m
-  subscription 7d     ━━━━━━━━━━━━━━━━│━━━━━━━━━━━━───     90%    +40   3d 12h
-    ↳ real budget: prefer a cheaper burn class or rotate engines
-codex  [pro]
-  5h                  ━━━━━━━━━━──────────────────────     30%      —    1h 0m
-cursor  [pro]  LIMIT REACHED
-  month               ━━━━━━━━━━━━━━━━━━━─────────────     60%      —   15d 0h
-    limit reached: on-demand limit reached
-pi  unknown
-agy  unknown
+› 5h                  ━━━─────────────────────────────     10%           —    2h 0m
+  7d                  ━━━━━━━━━━━━━━━━┿━━━━━━━━━━━━───     90%    40 ahead   3d 12h
+    → use cheaper models or another engine
+pi  no budget data
+not enabled here: codex · cursor · agy
+
+
+
+
+
 
 
 

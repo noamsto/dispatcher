@@ -91,19 +91,12 @@ func poolLabel(pool string) string {
 	return pool
 }
 
-// WindowDisplayName names a window inside its engine's own section, dropping
-// the redundant engine prefix while keeping pool or billing-source qualifiers.
-func WindowDisplayName(engine string, w Window) string {
+// WindowDisplayName names a window inside its engine's own section by cadence
+// alone (7d, 5h, month), plus its pool when it has one. The engine heading
+// already says which engine and billing source the row belongs to.
+func WindowDisplayName(w Window) string {
 	if w.Pool != nil && *w.Pool != "" {
 		return poolLabel(*w.Pool) + " " + w.Key
-	}
-	switch {
-	case engine == "claude" && strings.HasPrefix(w.Key, "7d_"):
-		return w.Key
-	case engine == "claude":
-		return "subscription " + w.Key
-	case engine == "pi" && w.Key == "month":
-		return "openrouter"
 	}
 	return w.Key
 }
