@@ -941,3 +941,11 @@ func TestLiveForeignErrorShown(t *testing.T) {
 		t.Errorf("foreign error missing on the empty roster:\n%s", out)
 	}
 }
+
+func TestLiveCellsUnsetEngineIsDash(t *testing.T) {
+	now := fixedLiveNow(t)()
+	raw := map[string]any{"tier": "standard", "model": "opus"}
+	if got := liveCells(workerRow("c1", raw), now)[colTier]; got != "standard/—/opus" {
+		t.Errorf("unset engine tier cell = %q", got)
+	}
+}

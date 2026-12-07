@@ -29,9 +29,9 @@
 │   ○─○─○─○─○─○ blocked: runaway: 900 tool calls in 10m                        ││ ● feat/p@mbp ? ?                                         ││ 🧠 claude sub 7d       ████████████░░░░░░░░  62%         │
 │   Task feat/f                                                                ││   roles ?                                                ││ 🧠 claude 7d_opus      ████████░░░░░░░░░░░░  40%         │
 │ ● feat/r@halo deep                                                       AC —││ ○ feat/q@nuc ? ?                                         ││ 🧠 claude 7d_sonnet    █████░░░░░░░░░░░░░░░  25%         │
-│   ?                                                                          ││   roles ?                                                ││    openrouter          ████████████████████ over $34.59/…│
-│   Task feat/r                                                                ││ ○ @halo ? ?                                              ││    claude api-key      ████████████░░░░░░░░  60% $30.00/…│
-│ ● feat/j standard                                                        AC —││   roles ?                                                ││    google (gemini)     █████░░░░░░░░░░░░░░░  25% $10.00/…│
+│   ?                                                                          ││   roles ?                                                ││ openrouter             ████████████████████ over $34.59/…│
+│   Task feat/r                                                                ││ ○ @halo ? ?                                              ││ claude api-key         ████████████░░░░░░░░  60% $30.00/…│
+│ ● feat/j standard                                                        AC —││   roles ?                                                ││ google (gemini)        █████░░░░░░░░░░░░░░░  25% $10.00/…│
 │   ●─-─◉─○─○─○ executing · 4m                                                 ││ ▸ finished: 2 failed                                     ││                                                          │
 │   Task feat/j                                                                ││                                                          ││                                                          │
 │ ● feat/p@mbp ?                                                           AC —││                                                          ││                                                          │

@@ -818,7 +818,11 @@ func liveCells(w vm.WorkerRow, now time.Time) [numCols]string {
 	c[colName] = name
 	c[colState] = or(w.State)
 	c[colAge] = reltime(workerAge(w, now))
-	c[colTier] = or(strOf(w.Tier)) + "/" + ovEngine(w.Engine) + "/" + or(strOf(w.Model))
+	engine := or(strOf(w.Engine))
+	if strOf(w.Engine) != "" {
+		engine = engineLabel(engine)
+	}
+	c[colTier] = or(strOf(w.Tier)) + "/" + engine + "/" + or(strOf(w.Model))
 	c[colPR] = prCell(or(strOf(w.PRURL)))
 	c[colDetail] = or(strOf(w.Detail))
 	return c

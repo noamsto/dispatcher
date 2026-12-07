@@ -24,7 +24,7 @@
 │ ● feat/p@mbp ?                   AC —││ ● feat/p@mbp ? ?           ││ 🧠 claude s… 7d ██░░  62%  │
 │   ?                                  ││   roles ?                  ││ 🧠 cla… 7d_opus ██░░  40%  │
 │ ○ feat/q@nuc ?                   AC —││ ○ feat/q@nuc ? ?           ││ 🧠 c… 7d_sonnet █░░░  25%  │
-│   ?                                  ││   roles ?                  ││    openrouter   ████ over …│
-│ ○ @halo ?                        AC —││ ○ @halo ? ?                ││    cla… api-key ██░░  60% …│
-│   ?                                  ││   roles ?                  ││    go… (gemini) █░░░  25% …│
+│   ?                                  ││   roles ?                  ││ openrouter      ████ over …│
+│ ○ @halo ?                        AC —││ ○ @halo ? ?                ││ claude api-key  ██░░  60% …│
+│   ?                                  ││   roles ?                  ││ google (gemini) █░░░  25% …│
 ╰──────────────────────────────────────╯╰────────────────────────────╯╰────────────────────────────╯

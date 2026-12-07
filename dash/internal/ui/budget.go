@@ -325,8 +325,11 @@ func budgetColHeader(cols budgetCols, w int) string {
 	barCell := ""
 	if cols.showBar {
 		head := "USAGE"
-		if long := "USAGE  ┿/┼ even pace"; cols.barW >= ansi.StringWidth(long) {
-			head = long
+		for _, cand := range []string{"USAGE  ┿/┼ even pace", "USAGE ┿/┼=pace", "USAGE ┿/┼"} {
+			if cols.barW >= ansi.StringWidth(cand) {
+				head = cand
+				break
+			}
 		}
 		barCell = padRight(truncateLine(head, cols.barW), cols.barW)
 	}
@@ -384,16 +387,13 @@ func (v budgetView) tableView(w, h int) string {
 	var off, catalog []string
 	piOn := v.engineOn("pi")
 	// Both budgets are pi-billed (engines.pi.anthropic / .gemini): they live in
-	// pi's box, or in boxes of their own when pi is off.
+	// pi's box and hidden when pi is off.
 	var piExtra []string
-	var standalone [][]string
 	iw := max0(w - boxChrome(w))
-	for _, d := range v.directBudgets(cols, iw) {
-		if piOn {
+	if piOn {
+		for _, d := range v.directBudgets(cols, iw) {
 			piExtra = append(piExtra, d.lines()...)
-			continue
 		}
-		standalone = append(standalone, boxGroup(d.title, d.rows, w))
 	}
 	for _, e := range budgetEngineOrder {
 		if !v.engineOn(e) {
@@ -413,9 +413,6 @@ func (v budgetView) tableView(w, h int) string {
 		if eb := v.report.Engines[e]; e == "pi" && (eb == nil || len(eb.Windows) == 0 || eb.Unlimited) {
 			catalog = piPriceLines(v.report.PiPrices, w)
 		}
-	}
-	for _, box := range standalone {
-		body = append(body, box...)
 	}
 	if len(off) > 0 {
 		labels := make([]string, len(off))
@@ -525,10 +522,18 @@ func boxChrome(w int) int {
 	if w < minBoxW {
 		return 0
 	}
-	return 4
+	return boxChromeW
 }
 
-const minBoxW = 16
+const (
+	// boxChromeW is border + pad on both sides.
+	boxChromeW = 4
+	// minBoxW leaves the OpenRouter key prefix plus 8 value cells inside.
+	minBoxW = boxChromeW + 4 + orKeyW + 8
+	// boxTitleInset is the cells the top edge spends around the title: "╭─ "
+	// and a trailing " ╮" plus the one dash that always follows the title.
+	boxTitleInset = boxChromeW + 2
+)
 
 // boxGroup draws inner inside a rounded border of outer width w with title
 // notched into the top edge; every line is exactly w wide. Narrower than
@@ -538,9 +543,9 @@ func boxGroup(title string, inner []string, w int) []string {
 		return append([]string{groupRule(title, w)}, inner...)
 	}
 	edge := fg(colBorderOff)
-	iw := w - 4
-	head := truncateLine(title, w-6)
-	fill := max0(w - 5 - ansi.StringWidth(head))
+	iw := w - boxChromeW
+	head := truncateLine(title, w-boxTitleInset)
+	fill := max0(w - boxTitleInset + 1 - ansi.StringWidth(head))
 	out := make([]string, 0, len(inner)+2)
 	out = append(out, edge.Render("╭─ ")+head+edge.Render(" "+strings.Repeat("─", fill)+"╮"))
 	side := edge.Render("│")

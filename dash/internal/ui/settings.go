@@ -101,6 +101,11 @@ func dotPath(path []string) string { return strings.Join(path, ".") }
 func (r knobRow) displayName() string {
 	path := slices.Clone(r.row.Path)
 	if i := slices.Index(r.knob.path, "*"); i >= 0 && i < len(path) {
+		for j := range path {
+			if j != i {
+				path[j] = cleanText(path[j])
+			}
+		}
 		path[i] = engineLabel(path[i])
 		return dotPath(path)
 	}

@@ -765,12 +765,12 @@ func TestBudgetReviewFollowUps(t *testing.T) {
 			t.Fatalf("catalog above the budget alerts:\n%s", out)
 		}
 	})
-	t.Run("pi-billed budgets get their own box with pi disabled", func(t *testing.T) {
+	t.Run("pi-billed budgets hide with pi disabled", func(t *testing.T) {
 		snap := withEngines(loadSnapshot(t), "claude")
 		snap.Budget.Report.AnthropicCredit = &data.AnthropicCredit{BalanceUSD: 50, SpentUSD: 30, RemainingUSD: 20, UsedPct: 60}
 		out := testBudgetViewHost(snap, allLoaded).View(100, 30)
-		if !strings.Contains(out, "╭─ "+data.LabelAnthropicKey) {
-			t.Fatalf("credit box missing with pi disabled:\n%s", out)
+		if strings.Contains(out, data.LabelAnthropicKey) {
+			t.Fatalf("pi-billed credit shown with pi disabled:\n%s", out)
 		}
 	})
 	t.Run("exhausted credit amount never truncated narrow", func(t *testing.T) {
@@ -787,11 +787,26 @@ func TestBudgetReviewFollowUps(t *testing.T) {
 	t.Run("legend sits in the column header and names both tick glyphs", func(t *testing.T) {
 		snap := loadSnapshot(t)
 		snap.Budget.Report.FetchedEpoch = snap.Now - 3*86400
-		out := testBudgetView(snap, allLoaded).View(70, 24)
-		if strings.Contains(strings.SplitN(out, "\n", 2)[0], "…") {
-			t.Errorf("legend truncated:\n%s", out)
+		for _, w := range []int{65, 70, 75, 80} {
+			out := testBudgetView(snap, allLoaded).View(w, 24)
+			lines := strings.Split(out, "\n")
+			var hdr string
+			for _, l := range lines {
+				if strings.Contains(l, "USAGE") {
+					hdr = l
+					break
+				}
+			}
+			if !strings.Contains(hdr, "┿") {
+				t.Errorf("w=%d header lacks tick legend: %q", w, hdr)
+			}
+			for i, l := range lines {
+				if lw := ansi.StringWidth(l); lw > w {
+					t.Errorf("w=%d line %d width %d", w, i, lw)
+				}
+			}
 		}
-		out = testBudgetView(loadSnapshot(t), allLoaded).View(120, 24)
+		out := testBudgetView(loadSnapshot(t), allLoaded).View(120, 24)
 		if !strings.Contains(out, "┿/┼ even pace") {
 			t.Errorf("legend omits ┼:\n%s", out)
 		}
@@ -813,12 +828,18 @@ var boxWrapJoin = regexp.MustCompile(`\s*│\n│\s+`)
 func TestBudgetNarrowWidths(t *testing.T) {
 	asciiProfile(t)
 	v := testBudgetViewHost(richBudgetSnapshot(t), allLoaded)
-	for _, w := range []int{80, 60, 40} {
+	for _, w := range []int{80, 60, 40, 30, 26, 24, 20, 16} {
 		out := v.View(w, 40)
 		for i, line := range strings.Split(out, "\n") {
 			if lw := ansi.StringWidth(line); lw > w {
 				t.Errorf("w=%d line %d width %d: %q", w, i, lw, line)
 			}
+			if body := strings.Trim(ansi.Strip(line), "│ "); body != "" && strings.Trim(body, "…") == "" {
+				t.Errorf("w=%d line %d is only ellipsis: %q", w, i, line)
+			}
+		}
+		if w < 40 {
+			continue
 		}
 		flat := strings.Join(strings.Fields(boxWrapJoin.ReplaceAllString(out, " ")), " ")
 		for _, want := range []string{"spend", "key limit", "projected", "api-key", "not enabled here"} {
