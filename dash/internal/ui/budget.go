@@ -426,9 +426,22 @@ func (v budgetView) tableView(w, h int) string {
 	return strings.Join(append(pinned, body...), "\n")
 }
 
+// groupRule renders heading inside a dim full-width rule: "── heading ───…".
+// The heading is truncated, with no trailing run, when it alone fills w.
+func groupRule(heading string, w int) string {
+	rule := fg(colDim)
+	lead := rule.Render("── ")
+	head := truncateLine(heading, max0(w-ansi.StringWidth(lead)))
+	used := ansi.StringWidth(lead) + ansi.StringWidth(head)
+	if used+2 > w {
+		return truncateLine(lead+head, w)
+	}
+	return lead + head + " " + rule.Render(strings.Repeat("─", w-used-1))
+}
+
 func (v budgetView) engineLines(e string, eb *data.EngineBudget, cols budgetCols, w int) ([]string, int) {
 	if eb == nil {
-		return []string{truncateLine(headerStyle.Render(e)+"  "+fg(colDim).Render("no budget data"), w)}, -1
+		return []string{groupRule(headerStyle.Render(e)+"  "+fg(colDim).Render("no budget data"), w)}, -1
 	}
 	heading := headerStyle.Render(e)
 	if eb.Source == "openrouter_key" {
@@ -446,7 +459,7 @@ func (v budgetView) engineLines(e string, eb *data.EngineBudget, cols budgetCols
 	if limited {
 		heading += "  " + fg(budgetStateColor(stateDanger)).Bold(true).Render("LIMIT REACHED")
 	}
-	out := []string{truncateLine(heading, w)}
+	out := []string{groupRule(heading, w)}
 
 	cursorLine := -1
 	if eb.Unlimited {
