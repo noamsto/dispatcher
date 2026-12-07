@@ -142,8 +142,8 @@ func TestFleetSuperCrewMarksOnlyItsOwnCrew(t *testing.T) {
 	}
 }
 
-// The fleet's events name the super crew's dispatcher "super" and the sender
-// of its own crew's dispatcher plainly.
+// The fleet's events name the super crew's dispatcher "super" and every other
+// crew's plainly.
 func TestFleetEventsNameSuperDispatcher(t *testing.T) {
 	in := viewtest.FleetInputs()
 	now := in.NowMS / 1000

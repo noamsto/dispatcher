@@ -200,11 +200,11 @@ func prRef(raw string) string {
 
 // partyName names one side of a bus row the way the panels name workers:
 // worker:<branch>[#session] is that worker's codename (else its branch),
-// role:<branch>:<role> is the same name with the role after a colon, the
-// dispatcher of the super crew is "super" and any other crew's is
-// "dispatcher", an overseer is "overseer@<host>", and anything else is the
-// raw id. names maps a crew and branch to a codename; crew is the crew the
-// row belongs to, so a worker of another crew never takes its codename.
+// role:<branch>:<role> is that name with the role after a colon, the super
+// crew's dispatcher is "super" and any other crew's "dispatcher", an overseer
+// is "overseer@<host>", and anything else is the raw id. crew is the crew the
+// row belongs to, because codenames are per crew: a worker of another crew
+// must not take its codename.
 func partyName(id, crew string, names map[string]string, superCrew string) string {
 	if rest, ok := strings.CutPrefix(id, "worker:"); ok {
 		branch, _, _ := strings.Cut(rest, "#")
@@ -229,9 +229,8 @@ func partyName(id, crew string, names map[string]string, superCrew string) strin
 }
 
 // eventNames maps each crew and branch to the codename its rows show, first
-// name per key winning; rows without one are skipped. Codenames are per crew,
-// so the key carries the crew: the unscoped overview's rows span every crew in
-// the repo.
+// name per key winning; rows without one are skipped. The key carries the crew
+// because the unscoped overview's rows span every crew in the repo.
 func eventNames(rows []WorkerRow) map[string]string {
 	names := make(map[string]string, len(rows))
 	for _, w := range rows {

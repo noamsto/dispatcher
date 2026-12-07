@@ -559,8 +559,8 @@ func eventRows(ring []data.RecentEvent, repo string, names map[string]string, su
 }
 
 // overviewEvents is the scoped crew's whole ring, or the last hour of the
-// repo's rows when unscoped. rows names the branches its senders and
-// recipients belong to.
+// repo's rows when unscoped. rows supplies the codenames its senders and
+// recipients are named from.
 func overviewEvents(in Inputs, rows []WorkerRow, now int64) []EventRow {
 	names, superCrew := eventNames(rows), superCrewOf(in)
 	if crew := in.Snap.Roster.Scope.Crew; crew != "" {

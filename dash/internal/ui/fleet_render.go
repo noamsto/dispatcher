@@ -753,7 +753,7 @@ func (fr fleetRow) eventLine(e vm.EventRow, s *spans, iw int) string {
 	sp().col(crewTag(e.Crew), c.crew, fg(colDim), false)
 	label := eventLabel(e)
 	if e.ToName != "" && ansi.StringWidth(cleanText(label)) > c.from {
-		label = e.Sender // no room for the recipient: name the sender, as before
+		label = e.Sender // no room for the recipient: name the sender alone
 	}
 	sp().col(label, c.from, fg(colText).Bold(true), false)
 	used := 1 + ageColW + 1 + c.repo + 1 + c.crew + 1 + c.from + 1

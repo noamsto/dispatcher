@@ -1190,8 +1190,8 @@ func budgetBar(b vm.BudgetRow, s *spans, iw int) string {
 	return row.String()
 }
 
-// eventLabel is the events panel's who column: sender, plus the recipient when
-// the panel has room for it.
+// eventLabel is the events panel's who column: the sender, with the recipient
+// after an arrow. A panel whose column cannot hold the pair draws Sender alone.
 func eventLabel(e vm.EventRow) string {
 	if e.ToName == "" {
 		return e.Sender
