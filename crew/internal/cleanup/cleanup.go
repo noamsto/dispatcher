@@ -286,6 +286,9 @@ func (o Options) confirmAll(in *bufio.Reader, rest []*Item, stdout io.Writer) bo
 		for i, r := range it.Issues {
 			issues[i] = "issue " + r.Ref + " " + r.State
 		}
+		if it.unverifiedClaims > 0 {
+			issues = append(issues, fmt.Sprintf("%d issue claim(s) gh cannot check", it.unverifiedClaims))
+		}
 		say(stdout, "  %s: %d uncommitted, %d unpushed, %s\n", plain(it.Branch), len(it.Status), len(it.Unpushed), cmp.Or(strings.Join(issues, ", "), "no issue"))
 		for _, c := range it.Unpushed {
 			say(stdout, "    %s\n", plain(c))

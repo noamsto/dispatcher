@@ -3,6 +3,7 @@ package cleanup
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -202,6 +203,34 @@ func TestReviewAllDeclined(t *testing.T) {
 		if _, err := os.Stat(wt); err != nil {
 			t.Errorf("%s removed: %v", wt, err)
 		}
+	}
+}
+
+func TestReviewAllNamesUnverifiedClaims(t *testing.T) {
+	f := newFx(t)
+	f.dirty(true)
+	rows := []string{
+		fmt.Sprintf(`{"ts":%d,"crew_id":"c1","from":"worker:%s#s1","to":"dispatcher:c1","kind":"status","body":{"state":"failed"}}`, (nowUnix-4*24*3600)*1000, branch),
+		fmt.Sprintf(`{"ts":1,"crew_id":"c1","kind":"claim-issue","branch":"%s","issue":"ENG-7"}`, branch),
+	}
+	if err := os.WriteFile(f.paths.Log, []byte(strings.Join(rows, "\n")+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	f.input = "a\nno\nq\n"
+	if rc := f.run(Request{}); rc != 0 {
+		t.Fatalf("rc=%d stderr=%s stdout=%s", rc, f.stderr.String(), f.stdout.String())
+	}
+	if !strings.Contains(f.stdout.String(), "remove all 1? type yes > ") {
+		t.Fatalf("confirm not reached: %s", f.stdout.String())
+	}
+	var line string
+	for l := range strings.SplitSeq(f.stdout.String(), "\n") {
+		if strings.HasPrefix(l, "  "+branch+":") {
+			line = l
+		}
+	}
+	if !strings.Contains(line, "1 issue claim(s) gh cannot check") || strings.Contains(line, "no issue") {
+		t.Errorf("claim line %q", line)
 	}
 }
 
