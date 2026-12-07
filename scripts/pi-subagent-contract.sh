@@ -61,7 +61,9 @@ if [ "$mode" = installed ]; then
     exit 2
   }
   if grep -Iq . "$pi_bin"; then
-    real="$(grep -Eo '/nix/store/[^ "'"'"']*/bin/pi' "$pi_bin" | head -n 1 || true)"
+    # The wrapper's column-0 `bin=` is what a worker execs (stock pi, or Pi-Bolt
+    # once the wrapper is Pi-Bolt-only); an indented `bin=` is a conditional override.
+    real="$(sed -nE 's|^bin=(/[^ "'"'"']*/bin/pi(-bolt)?)[[:space:]]*$|\1|p' "$pi_bin" | head -n 1 || true)"
   else
     real="$(realpath "$pi_bin")"
   fi
@@ -70,12 +72,20 @@ if [ "$mode" = installed ]; then
     exit 2
   }
   root="$(dirname "$(dirname "$real")")"
-  dir="$root/libexec/pi/examples/extensions/subagent"
-  [ -d "$dir" ] || {
-    echo "no subagent example in the installed pi: $dir" >&2
+  # Stock pi keeps its package under libexec/pi; Pi-Bolt under libexec/pi-bolt.
+  lib=""
+  for cand in "$root/libexec/pi" "$root/libexec/pi-bolt"; do
+    if [ -d "$cand/examples/extensions/subagent" ]; then
+      lib="$cand"
+      break
+    fi
+  done
+  [ -n "$lib" ] || {
+    echo "no subagent example in the installed pi: $root/libexec/{pi,pi-bolt}/examples/extensions/subagent" >&2
     exit 2
   }
-  installed_version="$(jq -r .version "$root/libexec/pi/package.json")"
+  dir="$lib/examples/extensions/subagent"
+  installed_version="$(jq -r .version "$lib/package.json")"
   if [ "$installed_version" != "$pinned_version" ]; then
     notice="notice: installed pi $installed_version != pinned $pinned_version; re-pin recommended"
   fi

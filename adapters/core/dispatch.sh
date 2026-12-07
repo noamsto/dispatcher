@@ -4356,8 +4356,10 @@ if [ "$agent" = pi ]; then
   pi_pinned=$(awk -F'\t' '$1 == "version" { print $2; exit }' "$PI_DIR/extensions/subagent/contract.txt" 2>/dev/null || true)
   pi_timeout=$(command -v timeout || command -v gtimeout || true)
   if [ -n "$pi_pinned" ] && [ -n "$pi_timeout" ]; then
+    # Stock pi prints `1.8.0`; Pi-Bolt prints `1.7.0 (Pi-Bolt 1.4.0, …)`: compare the leading X.Y.Z.
     pi_have=$("$pi_timeout" 5 pi --version 2>/dev/null | tail -1 || true)
-    if [[ $pi_have =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && $pi_have != "$pi_pinned" ]]; then
+    [[ $pi_have =~ ^([0-9]+\.[0-9]+\.[0-9]+)([[:space:]]|$) ]] && pi_have="${BASH_REMATCH[1]}" || pi_have=""
+    if [ -n "$pi_have" ] && [ "$pi_have" != "$pi_pinned" ]; then
       echo "dispatch: warning: installed pi $pi_have differs from the pinned subagent extension contract $pi_pinned — run: bash scripts/pi-subagent-contract.sh --installed" >&2
     fi
   fi

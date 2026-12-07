@@ -3025,6 +3025,67 @@ _phase_stems() {
   [[ "$output" == *"cannot find the real pi binary"* ]]
 }
 
+# _fake_pi_root <root> <libexec-subdir> — a pi store root whose subagent example is
+# empty files (the contract has no rows but its version), with a package.json version.
+_fake_pi_root() {
+  printf 'version\t9.9.9\n' >"$BATS_TEST_TMPDIR/contract.txt"
+  mkdir -p "$1/bin" "$1/libexec/$2/examples/extensions/subagent"
+  : >"$1/libexec/$2/examples/extensions/subagent/index.ts"
+  printf '{"version":"9.9.9"}\n' >"$1/libexec/$2/package.json"
+}
+
+# _fake_pi_wrapper <worker-bin> [<indented-override>] — a pi wrapper on PATH: the
+# subcommand branch execs a stock pi, a column-0 bin= is what workers run, and an
+# optional indented bin= is a conditional override.
+_fake_pi_wrapper() {
+  mkdir -p "$BATS_TEST_TMPDIR/bin"
+  {
+    printf '#!/bin/bash\ncase "${1:-}" in\n  auth|list)\n    exec -a pi %s/stock/bin/pi "$@"\n    ;;\nesac\n' "$BATS_TEST_TMPDIR"
+    [ -z "$1" ] || printf 'bin=%s\n' "$1"
+    if [ -n "${2:-}" ]; then
+      printf 'if [ -z "${CREW_WORKER_ID:-}" ]; then\n  bin=%s\nfi\n' "$2"
+    fi
+    printf 'exec -a pi "$bin" "$@"\n'
+  } >"$BATS_TEST_TMPDIR/bin/pi"
+  chmod +x "$BATS_TEST_TMPDIR/bin/pi"
+}
+
+@test "pi subagent contract: --installed follows the old wrapper's column-0 bin= to stock pi, not the Pi-Bolt override" {
+  _fake_pi_root "$BATS_TEST_TMPDIR/stock" pi
+  _fake_pi_root "$BATS_TEST_TMPDIR/bolt" pi-bolt
+  rm -r "$BATS_TEST_TMPDIR/bolt/libexec/pi-bolt/examples"
+  _fake_pi_wrapper "$BATS_TEST_TMPDIR/stock/bin/pi" "$BATS_TEST_TMPDIR/bolt/bin/pi-bolt"
+  _want="$BATS_TEST_TMPDIR/stock/libexec/pi"
+  PATH="$BATS_TEST_TMPDIR/bin:$PATH" run bash "$ROOT/scripts/pi-subagent-contract.sh" --installed --contract "$BATS_TEST_TMPDIR/contract.txt"
+  [ "$status" -eq 0 ]
+  [[ "$output" == "ok: installed $_want/"* ]]
+}
+
+@test "pi subagent contract: --installed follows the Pi-Bolt-only wrapper into libexec/pi-bolt" {
+  _fake_pi_root "$BATS_TEST_TMPDIR/bolt" pi-bolt
+  _fake_pi_wrapper "$BATS_TEST_TMPDIR/bolt/bin/pi-bolt"
+  _want="$BATS_TEST_TMPDIR/bolt/libexec/pi-bolt"
+  PATH="$BATS_TEST_TMPDIR/bin:$PATH" run bash "$ROOT/scripts/pi-subagent-contract.sh" --installed --contract "$BATS_TEST_TMPDIR/contract.txt"
+  [ "$status" -eq 0 ]
+  [[ "$output" == "ok: installed $_want/"* ]]
+}
+
+@test "pi subagent contract: --installed exits 2 with a notice for a Pi-Bolt root without examples" {
+  mkdir -p "$BATS_TEST_TMPDIR/bolt/bin" "$BATS_TEST_TMPDIR/bolt/libexec/pi-bolt"
+  printf 'version\t9.9.9\n' >"$BATS_TEST_TMPDIR/contract.txt"
+  _fake_pi_wrapper "$BATS_TEST_TMPDIR/bolt/bin/pi-bolt"
+  PATH="$BATS_TEST_TMPDIR/bin:$PATH" run bash "$ROOT/scripts/pi-subagent-contract.sh" --installed --contract "$BATS_TEST_TMPDIR/contract.txt"
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"no subagent example in the installed pi"* ]]
+}
+
+@test "pi subagent contract: --installed exits 2 for a wrapper with no column-0 bin= line" {
+  _fake_pi_wrapper "" "$BATS_TEST_TMPDIR/bolt/bin/pi-bolt"
+  PATH="$BATS_TEST_TMPDIR/bin:$PATH" run bash "$ROOT/scripts/pi-subagent-contract.sh" --installed
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"cannot find the real pi binary"* ]]
+}
+
 @test "pi subagent contract: the installed pi matches the upstream contract" {
   run bash "$ROOT/scripts/pi-subagent-contract.sh" --installed
   [ "$status" -ne 2 ] || skip "no installed pi to check: $output"

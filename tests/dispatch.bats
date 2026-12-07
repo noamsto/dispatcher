@@ -1000,6 +1000,25 @@ _stub_pi_version() {
   [[ "$output" == *"installed pi 9.9.9 differs from the pinned subagent extension contract"* ]]
 }
 
+@test "dispatch warns with the parsed X.Y.Z when pi is a Pi-Bolt build" {
+  stub_launch_bins
+  _stub_pi_version "9.9.9 (Pi-Bolt 1.4.0, linux-x64, JIT off)"
+  DISPATCH_PROFILE=personal run run_dispatch standard openrouter/deepseek/deepseek-v4-flash --agent pi --effort high --crew-id c1 42 "pi-bolt version drift"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"installed pi 9.9.9 differs from the pinned subagent extension contract"* ]]
+  [[ "$output" != *"(Pi-Bolt"* ]]
+}
+
+@test "dispatch does not warn when a Pi-Bolt pi's leading version matches the pin" {
+  stub_launch_bins
+  pinned="$(awk -F'\t' '$1 == "version" { print $2; exit }' "$DISPATCHER_PI_DIR/extensions/subagent/contract.txt")"
+  [ -n "$pinned" ]
+  _stub_pi_version "$pinned (Pi-Bolt 1.4.0, linux-x64, JIT off)"
+  DISPATCH_PROFILE=personal run run_dispatch standard openrouter/deepseek/deepseek-v4-flash --agent pi --effort high --crew-id c1 42 "pi-bolt version match"
+  [ "$status" -eq 0 ]
+  [[ "$output" != *"differs"* ]]
+}
+
 @test "dispatch does not warn when the installed pi matches the pinned subagent contract" {
   stub_launch_bins
   pinned="$(awk -F'\t' '$1 == "version" { print $2; exit }' "$DISPATCHER_PI_DIR/extensions/subagent/contract.txt")"
