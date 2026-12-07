@@ -287,6 +287,9 @@ func (o Options) confirmAll(in *bufio.Reader, rest []*Item, stdout io.Writer) bo
 			issues[i] = "issue " + r.Ref + " " + r.State
 		}
 		say(stdout, "  %s: %d uncommitted, %d unpushed, %s\n", plain(it.Branch), len(it.Status), len(it.Unpushed), cmp.Or(strings.Join(issues, ", "), "no issue"))
+		for _, c := range it.Unpushed {
+			say(stdout, "    %s\n", plain(c))
+		}
 	}
 	say(stdout, "remove all %d? type yes > ", len(rest))
 	line, _ := in.ReadString('\n')

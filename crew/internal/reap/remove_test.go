@@ -503,20 +503,6 @@ func TestRemoveKeepsDirt(t *testing.T) {
 	}
 }
 
-// A branch that moved after the content check keeps its new commits.
-func TestDeleteBranchLandedTipMovedIsKept(t *testing.T) {
-	f := newFx(t)
-	f.portBCommit("work.txt", "x\n")
-	c := f.candidate()
-	c.mode, c.landedTip = "issue", f.portBTip()
-	f.portBCommit("more.txt", "m\n")
-	f.run().deleteBranch(context.Background(), c)
-	f.wantOut("crew reap: kept local branch feat/r — tip diverges from the checked tip")
-	if !f.portBBranchExists() {
-		t.Fatal("branch deleted")
-	}
-}
-
 func TestForget(t *testing.T) {
 	f := newFx(t)
 	dir := f.paths.Dir

@@ -2,11 +2,8 @@ package reap
 
 import (
 	"context"
-	"errors"
 	"io"
-	"io/fs"
 	"os"
-	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
@@ -54,9 +51,6 @@ type candidate struct {
 	// humanKeep is set when issueClosed kept the branch on a definite state a
 	// human may have to clean up, not on a failed read.
 	humanKeep bool
-	// landedTip is the branch tip whose content contentLanded found already
-	// on the default branch.
-	landedTip string
 }
 
 // ign is `${ignored:+ ($ignored)}`.
@@ -233,10 +227,6 @@ func (r *run) prGate(ctx context.Context, c *candidate) bool {
 	case 0:
 		return true
 	case 1:
-		if def := r.defaultRef(ctx); def != "" && r.contentLanded(ctx, c, def) {
-			c.label += landedLabel
-			return true
-		}
 		r.keepHuman(ctx, c, "its tip has commits past "+c.pr+c.ign(), classTipPast)
 	default:
 		r.keep(c, "could not compare with "+c.pr+" head (not fetched?)"+c.ign())
@@ -511,7 +501,13 @@ func (r *run) pushedGate(ctx context.Context, c *candidate) bool {
 		r.keep(c, "git config drift (run `crew git-baseline`)")
 		return false
 	}
-	def := r.defaultRef(ctx)
+	def, ok := r.commonOutput(ctx, "symbolic-ref", "-q", "refs/remotes/origin/HEAD")
+	if !ok {
+		def = ""
+		if _, ok := r.commonOutput(ctx, "show-ref", "--verify", "--quiet", "refs/remotes/origin/main"); ok {
+			def = "refs/remotes/origin/main"
+		}
+	}
 	if def == "" {
 		r.keepHuman(ctx, c, c.nopr+"; no origin default branch ref", classNoDefault)
 		return false
@@ -535,10 +531,6 @@ func (r *run) pushedGate(ctx context.Context, c *candidate) bool {
 		}
 	}
 	if len(ahead) > 0 {
-		if r.contentLanded(ctx, c, def) {
-			c.label += landedLabel
-			return true
-		}
 		why := c.nopr + "; " + strconv.Itoa(len(ahead)) + " commit(s) not on any remote and not patch-equivalent to " + short
 		if c.mode == "pushed" {
 			shas := make([]string, len(ahead))
@@ -550,65 +542,6 @@ func (r *run) pushedGate(ctx context.Context, c *candidate) bool {
 		r.keepHuman(ctx, c, why, classUnpushed)
 		return false
 	}
-	return true
-}
-
-// landedLabel marks an outcome whose branch commits were not patch-equivalent
-// to the default branch's but whose content is already on it.
-const landedLabel = "; content on main via squash"
-
-// defaultRef is origin's default branch ref (origin/HEAD, else origin/main),
-// or "" when neither exists. Any session can repoint the origin/HEAD symref,
-// even at the candidate's own branch, so only a remote-tracking target counts.
-func (r *run) defaultRef(ctx context.Context) string {
-	def, ok := r.commonOutput(ctx, "symbolic-ref", "-q", "refs/remotes/origin/HEAD")
-	if ok && strings.HasPrefix(def, "refs/remotes/origin/") && def != "refs/remotes/origin/HEAD" {
-		return def
-	}
-	if _, ok := r.commonOutput(ctx, "show-ref", "--verify", "--quiet", "refs/remotes/origin/main"); ok {
-		return "refs/remotes/origin/main"
-	}
-	return ""
-}
-
-// contentLanded reports whether merging the branch tip into def would change
-// nothing, so a squash merge, cherry-pick or rebase counts. A conflict, an
-// unrelated history or an old git is false. A merge driver such as union can
-// turn a conflict into a clean merge that drops branch-side changes, and
-// attributes come from the attr source (either side's .gitattributes) and
-// <common>/info/attributes: so the attr source is the empty tree, and any
-// info/attributes content is false. On success c.landedTip is the checked tip.
-// merge-tree writes unreachable objects even under --dry-run; harmless.
-func (r *run) contentLanded(ctx context.Context, c *candidate, def string) bool {
-	if fi, err := os.Lstat(filepath.Join(r.paths.Common, "info", "attributes")); err == nil {
-		if !fi.Mode().IsRegular() || fi.Size() > 0 {
-			return false
-		}
-	} else if !errors.Is(err, fs.ErrNotExist) {
-		return false
-	}
-	tip, ok := r.commonOutput(ctx, "rev-parse", "--verify", "refs/heads/"+c.branch)
-	if !ok {
-		return false
-	}
-	empty, err := wtgit.EmptyTree(r.paths.Common)
-	if err != nil {
-		return false
-	}
-	cmd, err := wtgit.CommonCommand(ctx, r.paths.Common, wtgit.Opts{Stderr: io.Discard}, "--attr-source="+empty, "merge-tree", "--write-tree", def, tip)
-	if err != nil {
-		return false
-	}
-	out, err := cmd.Output()
-	if err != nil {
-		return false
-	}
-	tree, _, _ := strings.Cut(string(out), "\n")
-	want, ok := r.commonOutput(ctx, "rev-parse", "--verify", "--quiet", def+"^{tree}")
-	if !ok || tree != want {
-		return false
-	}
-	c.landedTip = tip
 	return true
 }
 

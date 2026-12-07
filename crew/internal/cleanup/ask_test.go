@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -158,6 +159,11 @@ func TestReviewAllAtOnce(t *testing.T) {
 	f := newFx(t)
 	f.dirty(true)
 	wt2 := f.second()
+	if err := os.WriteFile(filepath.Join(wt2, "kept.txt"), []byte("kept\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	runGit(t, wt2, "add", "kept.txt")
+	runGit(t, wt2, "commit", "-q", "-m", "only copy of the parser rewrite")
 	f.input = "a\nyes\n"
 	if rc := f.run(Request{}); rc != 0 {
 		t.Fatalf("rc=%d stderr=%s stdout=%s", rc, f.stderr.String(), f.stdout.String())
@@ -167,6 +173,9 @@ func TestReviewAllAtOnce(t *testing.T) {
 		if !strings.Contains(out, want) {
 			t.Errorf("missing %q in %s", want, out)
 		}
+	}
+	if !regexp.MustCompile(`(?m)^    [0-9a-f]+ only copy of the parser rewrite$`).MatchString(out) {
+		t.Errorf("unpushed subject not listed before confirm in %s", out)
 	}
 	for _, wt := range []string{f.wt, wt2} {
 		if _, err := os.Stat(wt); !os.IsNotExist(err) {
@@ -193,26 +202,6 @@ func TestReviewAllDeclined(t *testing.T) {
 		if _, err := os.Stat(wt); err != nil {
 			t.Errorf("%s removed: %v", wt, err)
 		}
-	}
-}
-
-func TestContentLandedTreeLeavesCleanupList(t *testing.T) {
-	f := newFx(t)
-	for _, name := range []string{"one.txt", "two.txt"} {
-		if err := os.WriteFile(filepath.Join(f.wt, name), []byte(name+"\n"), 0o644); err != nil {
-			t.Fatal(err)
-		}
-		runGit(t, f.wt, "add", name)
-		runGit(t, f.wt, "commit", "-q", "-m", "add "+name)
-		if err := os.WriteFile(filepath.Join(f.main, name), []byte(name+"\n"), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	runGit(t, f.main, "add", "one.txt", "two.txt")
-	runGit(t, f.main, "commit", "-q", "-m", "squash")
-	runGit(t, f.main, "update-ref", "refs/remotes/origin/main", "main")
-	if got := f.items(); len(got) != 0 {
-		t.Fatalf("content-landed tree listed: %+v", got)
 	}
 }
 
