@@ -1,0 +1,14 @@
+direction: down
+
+wrapper: "pi wrapper (PATH)" {
+  sub: "subcommands -> stock pi"
+  worker: "column-0 bin= (what workers exec)"
+}
+drift: "dispatch.sh pi_have: whole string must be X.Y.Z" {style.stroke: red}
+contract: "pi-subagent-contract.sh --installed" {style.stroke: red}
+takeover: "dispatch-resume.sh _takeover_pi_bin (comment backwards)" {style.stroke: red}
+
+wrapper.worker -> drift: "pi --version"
+wrapper.worker -> contract: "first /nix/store/.../bin/pi, libexec/pi only"
+wrapper.worker -> takeover
+drift -> drift: "Pi-Bolt string never matches: warning silent"
