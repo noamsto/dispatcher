@@ -108,3 +108,60 @@ func TestContentLandedPushedModeKeepsBranch(t *testing.T) {
 		t.Fatal("branch deleted")
 	}
 }
+
+// unionFx is a tip-past branch that deleted line x of f while main added y
+// after x: a conflict, unless a union merge keeps main's side and drops the
+// branch's deletion, which would read as landed though the deletion is not on
+// main. mainFiles land alongside main's edit.
+func unionFx(t *testing.T, mainFiles ...string) *fx {
+	t.Helper()
+	f := newFx(t)
+	if err := os.WriteFile(filepath.Join(f.main, "f"), []byte("a\nx\nb\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	runGit(t, f.main, "add", "f")
+	runGit(t, f.main, "commit", "-q", "-m", "base")
+	runGit(t, f.wt, "merge", "-q", "--ff-only", "main")
+	f.portBCommit("f", "a\nb\n")
+	f.bus(statusFor(rb, "s1-1", "done", prURL, 10), statusFor(rb, "s2-2", "failed", "", 0))
+	f.portBMerged("", gitOut(t, f.main, "rev-parse", "refs/heads/"+rb+"~1"))
+	f.squashOnMain(append([]string{"f", "a\nx\ny\nb\n"}, mainFiles...)...)
+	return f
+}
+
+func TestContentLandedUnionControlIsKept(t *testing.T) {
+	f := unionFx(t)
+	f.portBOK(Request{})
+	f.wantOut("crew reap: keeping feat/r — its tip has commits past "+prURL, "crew reap: nothing reclaimed")
+}
+
+func TestContentLandedUnionInfoAttributesIsKept(t *testing.T) {
+	f := unionFx(t)
+	if err := os.WriteFile(filepath.Join(f.paths.Common, "info", "attributes"), []byte("* merge=union\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	f.portBOK(Request{})
+	f.wantOut("crew reap: keeping feat/r — its tip has commits past "+prURL, "crew reap: nothing reclaimed")
+	if !f.portBBranchExists() {
+		t.Fatal("branch deleted")
+	}
+}
+
+func TestContentLandedUnionDefaultGitattributesIsKept(t *testing.T) {
+	f := unionFx(t, ".gitattributes", "* merge=union\n")
+	f.portBOK(Request{})
+	f.wantOut("crew reap: keeping feat/r — its tip has commits past "+prURL, "crew reap: nothing reclaimed")
+	if !f.portBBranchExists() {
+		t.Fatal("branch deleted")
+	}
+}
+
+func TestDefaultRefLocalSymrefIsKept(t *testing.T) {
+	f := tipPastFx(t, 0)
+	runGit(t, f.main, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/heads/"+rb)
+	f.portBOK(Request{})
+	f.wantOut("crew reap: keeping feat/r — its tip has commits past "+prURL, "crew reap: nothing reclaimed")
+	if !f.portBBranchExists() {
+		t.Fatal("branch deleted")
+	}
+}

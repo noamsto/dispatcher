@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os/exec"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -66,8 +67,52 @@ func TestOpenPopupArgs(t *testing.T) {
 	if len(rest) != 2+len(argv) || rest[1] != "sh" {
 		t.Fatalf("rest = %q", rest)
 	}
+	const script = `sleep 1; if [ -t 0 ]; then s=$(stty -g); stty -icanon min 0 time 0; cat >/dev/null; stty "$s"; fi; ` +
+		`printf 'press Enter to start '; while :; do read -r l || exit 1; [ -z "$l" ] && break; done; ` +
+		`"$@"; printf '\n[press Enter to close] '; read -r _`
+	if rest[0] != script {
+		t.Fatalf("script = %q, want %q", rest[0], script)
+	}
 	if !slices.Equal(rest[2:], argv) {
 		t.Fatalf("argv = %q, want %q", rest[2:], argv)
+	}
+}
+
+func TestOpenEscapesTmuxFormats(t *testing.T) {
+	got, start := recorder(nil)
+	o := Options{Tmux: clients("c1\t1\t0"), Start: start}
+	if _, err := Open(context.Background(), o, Prompt{Title: "t #S", Dir: "/r/#(x)/#S", Argv: []string{"x"}}); err != nil {
+		t.Fatal(err)
+	}
+	args := (*got)[0]
+	if args[5] != "t ##S" || args[7] != "/r/##(x)/##S" {
+		t.Fatalf("-T %q -d %q", args[5], args[7])
+	}
+}
+
+// hold runs the popup's hold script under plain sh with stdin as given.
+func hold(t *testing.T, stdin string, argv ...string) (string, error) {
+	t.Helper()
+	cmd := exec.Command("sh", append([]string{"-c", holdScript, "sh"}, argv...)...)
+	cmd.Stdin = strings.NewReader(stdin)
+	out, err := cmd.Output()
+	return string(out), err
+}
+
+func TestHoldScriptRunsAfterEnter(t *testing.T) {
+	out, err := hold(t, "\n\n", "printf", "ran")
+	if err != nil {
+		t.Fatalf("err = %v, out %q", err, out)
+	}
+	if want := "press Enter to start ran\n[press Enter to close] "; out != want {
+		t.Fatalf("out = %q, want %q", out, want)
+	}
+}
+
+func TestHoldScriptStrayLineDoesNotStart(t *testing.T) {
+	out, err := hold(t, "r\n", "printf", "ran")
+	if err == nil || strings.Contains(out, "ran") {
+		t.Fatalf("err = %v, out %q", err, out)
 	}
 }
 
@@ -117,6 +162,12 @@ func TestOpenStartFailureIsNotNoClient(t *testing.T) {
 func TestStartCmdFailureWithinWindow(t *testing.T) {
 	if _, err := startCmd("false"); err == nil {
 		t.Fatal("startCmd(false) = nil, want exit error")
+	}
+}
+
+func TestStartCmdQuickSuccessIsNotShown(t *testing.T) {
+	if _, err := startCmd("true"); err == nil {
+		t.Fatal("startCmd(true) = nil, want not-shown error")
 	}
 }
 

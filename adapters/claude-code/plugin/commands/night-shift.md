@@ -58,7 +58,7 @@ nothing, run nothing else.
      id>`, or `--crew <id>` where the command takes it) unless your shell exports it.
    - Never ask a question. Anything needing the owner — anything the policy does
      not name, an `owner-auth` class action, a budget override, a classifier
-     escalation, a `stale: needs human cleanup` relay — is PARKED: record it in
+     escalation, a `stale: needs human cleanup` keep (never run `crew cleanup --ask` on shift) — is PARKED: record it in
      the report with the exact question and evidence pointers, then move on.
      Leave a task not yet dispatched out of the fan-out and queued (`crew queue
      list` / `crew queue add`); end a worker already blocked on that answer with

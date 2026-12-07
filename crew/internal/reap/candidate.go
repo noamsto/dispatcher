@@ -2,8 +2,11 @@ package reap
 
 import (
 	"context"
+	"errors"
 	"io"
+	"io/fs"
 	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
@@ -555,9 +558,11 @@ func (r *run) pushedGate(ctx context.Context, c *candidate) bool {
 const landedLabel = "; content on main via squash"
 
 // defaultRef is origin's default branch ref (origin/HEAD, else origin/main),
-// or "" when neither exists.
+// or "" when neither exists. Any session can repoint the origin/HEAD symref,
+// even at the candidate's own branch, so only a remote-tracking target counts.
 func (r *run) defaultRef(ctx context.Context) string {
-	if def, ok := r.commonOutput(ctx, "symbolic-ref", "-q", "refs/remotes/origin/HEAD"); ok {
+	def, ok := r.commonOutput(ctx, "symbolic-ref", "-q", "refs/remotes/origin/HEAD")
+	if ok && strings.HasPrefix(def, "refs/remotes/origin/") && def != "refs/remotes/origin/HEAD" {
 		return def
 	}
 	if _, ok := r.commonOutput(ctx, "show-ref", "--verify", "--quiet", "refs/remotes/origin/main"); ok {
@@ -568,16 +573,29 @@ func (r *run) defaultRef(ctx context.Context) string {
 
 // contentLanded reports whether merging the branch tip into def would change
 // nothing, so a squash merge, cherry-pick or rebase counts. A conflict, an
-// unrelated history or an old git is false. --attr-source pins merge
-// attributes to def, so a worker-written .gitattributes cannot turn a
-// conflict into a clean merge. On success c.landedTip is the checked tip.
+// unrelated history or an old git is false. A merge driver such as union can
+// turn a conflict into a clean merge that drops branch-side changes, and
+// attributes come from the attr source (either side's .gitattributes) and
+// <common>/info/attributes: so the attr source is the empty tree, and any
+// info/attributes content is false. On success c.landedTip is the checked tip.
 // merge-tree writes unreachable objects even under --dry-run; harmless.
 func (r *run) contentLanded(ctx context.Context, c *candidate, def string) bool {
+	if fi, err := os.Lstat(filepath.Join(r.paths.Common, "info", "attributes")); err == nil {
+		if !fi.Mode().IsRegular() || fi.Size() > 0 {
+			return false
+		}
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		return false
+	}
 	tip, ok := r.commonOutput(ctx, "rev-parse", "--verify", "refs/heads/"+c.branch)
 	if !ok {
 		return false
 	}
-	cmd, err := wtgit.CommonCommand(ctx, r.paths.Common, wtgit.Opts{Stderr: io.Discard}, "--attr-source="+def, "merge-tree", "--write-tree", def, tip)
+	empty, err := wtgit.EmptyTree(r.paths.Common)
+	if err != nil {
+		return false
+	}
+	cmd, err := wtgit.CommonCommand(ctx, r.paths.Common, wtgit.Opts{Stderr: io.Discard}, "--attr-source="+empty, "merge-tree", "--write-tree", def, tip)
 	if err != nil {
 		return false
 	}

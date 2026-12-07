@@ -24,8 +24,12 @@ var ErrNoClient = errors.New("no attached tmux client")
 // startWindow is how long Start waits for tmux to reject the popup.
 const startWindow = 500 * time.Millisecond
 
-// holdScript runs its arguments, then keeps the popup open until Enter.
-const holdScript = `"$@"; printf '\n[press Enter to close] '; read -r _`
+// holdScript runs its arguments, then keeps the popup open until Enter. The
+// popup grabs focus while the owner may be mid-typing, so it first drops
+// typed-ahead input and waits for an empty line before running anything.
+const holdScript = `sleep 1; if [ -t 0 ]; then s=$(stty -g); stty -icanon min 0 time 0; cat >/dev/null; stty "$s"; fi; ` +
+	`printf 'press Enter to start '; while :; do read -r l || exit 1; [ -z "$l" ] && break; done; ` +
+	`"$@"; printf '\n[press Enter to close] '; read -r _`
 
 // Prompt is a command to run in the popup, followed by a press-Enter hold.
 type Prompt struct {
@@ -36,8 +40,10 @@ type Prompt struct {
 // Options carries the tmux seams.
 type Options struct {
 	Tmux tmux.Client
-	// Start runs `tmux args...`, returning its failure if it exits non-zero
-	// within a short window, else nil without waiting for the popup to close.
+	// Start runs `tmux args...` and returns nil once it is still running after
+	// a short window, without waiting for the popup to close. tmux blocks
+	// while it shows a popup, so any exit within the window, even 0, is an
+	// error: the popup was refused or never shown.
 	Start func(ctx context.Context, args ...string) error
 }
 
@@ -49,8 +55,10 @@ func Open(ctx context.Context, o Options, p Prompt) (string, error) {
 		return "", err
 	}
 	// Explicit argv so the owner's default-shell never parses the command.
+	// -T and -d are tmux formats, where #(...) runs a command in the server.
+	esc := func(s string) string { return strings.ReplaceAll(s, "#", "##") }
 	args := []string{
-		"display-popup", "-c", client, "-E", "-T", p.Title, "-d", p.Dir,
+		"display-popup", "-c", client, "-E", "-T", esc(p.Title), "-d", esc(p.Dir),
 		"-w", "90%", "-h", "90%", "sh", "-c", holdScript, "sh",
 	}
 	if err := o.Start(ctx, append(args, p.Argv...)...); err != nil {
@@ -108,6 +116,9 @@ func startCmd(name string, args ...string) (*os.Process, error) {
 	go func() { done <- cmd.Wait() }()
 	select {
 	case err := <-done:
+		if err == nil {
+			err = errors.New("tmux returned before the popup closed: none was shown (the client may already have a popup open)")
+		}
 		return cmd.Process, err
 	case <-time.After(startWindow):
 		return cmd.Process, nil
