@@ -1732,6 +1732,7 @@ _handoff_setup() {
   # never asks the owner to resend.
   ! grep -qxF 'ARG --session-id' "$STUB_DIR/argv.1"
   [ "$(head -1 "$HANDOFF/c1.session")" = "pi -" ]
+  [ "$(_mode "$HANDOFF/c1.session")" = 600 ]
   [[ "$prompt" != *"resend"* ]]
   _no_markers
 }
@@ -2445,6 +2446,7 @@ _q_fixture() {
   CREW_ID=c1 run --separate-stderr run_launcher --fresh --no-note
   [ "$status" -eq 0 ]
   [[ "$(cat "$STUB_DIR/last.1")" == *"ask the owner to resend"* ]]
+  [[ "$(head -1 "$HANDOFF/c1.session")" != "claude $QSID" ]]
   # The claude launch registered c1 live (which a second manual handoff
   # refuses) and left its own record behind; with neither, pi says nothing.
   rm "$STUB_DIR/registered.pid" "$HANDOFF/c1.session"
@@ -2454,6 +2456,18 @@ _q_fixture() {
   prompt=$(cat "$STUB_DIR/last.2")
   [[ "$prompt" == "Handoff: "* ]]
   [[ "$prompt" != *"resend"* ]]
+}
+
+@test "2107: a transcript with no queue rows adds neither the block nor the resend, and names the drift" {
+  _queued_setup
+  _engine_stub claude
+  printf 'claude %s\n%s\n%s\n' "$QSID" "$(pwd -P)" "$PWD" >"$HANDOFF/c1.session"
+  printf '{"type":"user"}\n{"type":"assistant"}\n' >"$QDIR/$QSID.jsonl"
+  CREW_ID=c1 run --separate-stderr run_launcher --fresh --no-note
+  [ "$status" -eq 0 ]
+  prompt=$(cat "$STUB_DIR/last.1")
+  [[ "$prompt" != *"Owner messages queued at handoff"* && "$prompt" != *"resend"* ]]
+  [[ "$stderr" == *"holds no queue-operation rows"* ]]
 }
 
 @test "2107: an in-session handoff carries what the old session queued and records each session id" {
