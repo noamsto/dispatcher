@@ -1557,7 +1557,14 @@ _queued_owner_messages() {
   local rec="$handoff_dir/$CREW_ID.session" engine="" sid="" cwd_p="" cwd_l="" d transcript="" out
   local resend=" The previous session's transcript could not be read, so owner messages it had queued but not yet received are unknown: ask the owner to resend anything they sent just before the handoff."
   # Consumed once read, so a handoff can only pick up the session it replaces.
-  if [ -f "$rec" ] && [ ! -L "$rec" ]; then { read -r engine sid; read -r cwd_p; read -r cwd_l; } <"$rec" || true; rm -f -- "$rec" || true; fi
+  if [ -f "$rec" ] && [ ! -L "$rec" ]; then
+    {
+      read -r engine sid
+      read -r cwd_p
+      read -r cwd_l
+    } <"$rec" || true
+    rm -f -- "$rec" || true
+  fi
   case "$engine" in
   pi) return 0 ;;
   claude) ;;
