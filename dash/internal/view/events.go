@@ -203,15 +203,16 @@ func prRef(raw string) string {
 // role:<branch>:<role> is the same name with the role after a colon, the
 // dispatcher of the super crew is "super" and any other crew's is
 // "dispatcher", an overseer is "overseer@<host>", and anything else is the
-// raw id.
-func partyName(id string, names map[string]string, superCrew string) string {
+// raw id. names maps a crew and branch to a codename; crew is the crew the
+// row belongs to, so a worker of another crew never takes its codename.
+func partyName(id, crew string, names map[string]string, superCrew string) string {
 	if rest, ok := strings.CutPrefix(id, "worker:"); ok {
 		branch, _, _ := strings.Cut(rest, "#")
-		return ovFirst(names[branch], branch)
+		return ovFirst(names[crew+"\x00"+branch], branch)
 	}
 	if rest, ok := strings.CutPrefix(id, "role:"); ok {
 		if branch, role, ok := strings.Cut(rest, ":"); ok {
-			return ovFirst(names[branch], branch) + ":" + role
+			return ovFirst(names[crew+"\x00"+branch], branch) + ":" + role
 		}
 		return id
 	}
@@ -227,16 +228,19 @@ func partyName(id string, names map[string]string, superCrew string) string {
 	return id
 }
 
-// eventNames maps each branch to the codename its rows show, first name per
-// branch winning; rows without one are skipped.
+// eventNames maps each crew and branch to the codename its rows show, first
+// name per key winning; rows without one are skipped. Codenames are per crew,
+// so the key carries the crew: the unscoped overview's rows span every crew in
+// the repo.
 func eventNames(rows []WorkerRow) map[string]string {
 	names := make(map[string]string, len(rows))
 	for _, w := range rows {
 		if w.Name == nil || *w.Name == "" {
 			continue
 		}
-		if _, ok := names[w.Branch]; !ok {
-			names[w.Branch] = *w.Name
+		key := w.Crew + "\x00" + w.Branch
+		if _, ok := names[key]; !ok {
+			names[key] = *w.Name
 		}
 	}
 	return names

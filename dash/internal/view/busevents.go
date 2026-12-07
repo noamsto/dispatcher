@@ -63,7 +63,7 @@ func BuildEvents(host string, page data.EventPage, nowSec int64) EventsView {
 			branch, _, _ = strings.Cut(b, "#")
 		}
 		v.Events = append(v.Events, BusEvent{
-			ID: e.ID, Host: host, TS: re.TS, Kind: re.Kind, From: from, To: evStr(e.Ev, "to"),
+			ID: e.ID, Host: host, TS: re.TS, Kind: re.Kind, From: from, To: re.To,
 			Crew: re.Crew, Branch: branch, Text: text, Row: e.Ev,
 		})
 	}

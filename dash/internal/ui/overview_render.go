@@ -571,7 +571,7 @@ func (r *overviewRects) placeEvents(ov vm.OverviewView, st overviewState, outer,
 	}
 	r.evFromW, r.evCrewW = 0, 0
 	for _, e := range ov.Events {
-		r.evFromW = max(r.evFromW, ansi.StringWidth(cleanText(e.Sender)))
+		r.evFromW = max(r.evFromW, ansi.StringWidth(cleanText(eventLabel(e))))
 		if ov.Scope.Crew == nil {
 			r.evCrewW = max(r.evCrewW, ansi.StringWidth(cleanText(crewTag(e.Crew))))
 		}
@@ -1190,12 +1190,21 @@ func budgetBar(b vm.BudgetRow, s *spans, iw int) string {
 	return row.String()
 }
 
+// eventLabel is the events panel's who column: sender, plus the recipient when
+// the panel has room for it.
+func eventLabel(e vm.EventRow) string {
+	if e.ToName == "" {
+		return e.Sender
+	}
+	return e.Sender + " → " + e.ToName
+}
+
 func ovEventLine(ov vm.OverviewView, r overviewRects, it placed, s *spans, iw int) string {
 	e := ov.Events[it.idx]
 	sp := func() *spans { return s.add(" ", lipgloss.NewStyle()) }
 	fromW := r.evFromW
 	if !r.narrow {
-		fromW = clamp(iw/4, 12, 32)
+		fromW = min(max(r.evFromW, 12), clamp(iw/4, 12, 32))
 	}
 	s.col(ovAge(ov.GeneratedAt-e.TS), ageColW, fg(colDim), true)
 	used := 1 + ageColW
@@ -1203,7 +1212,7 @@ func ovEventLine(ov vm.OverviewView, r overviewRects, it placed, s *spans, iw in
 		sp().col(crewTag(e.Crew), r.evCrewW, fg(colDim), false)
 		used += 1 + r.evCrewW
 	}
-	sp().col(e.Sender, fromW, codenameStyle(eventTmux(ov, e.Worker), fg(colText).Bold(true)), false)
+	sp().col(eventLabel(e), fromW, codenameStyle(eventTmux(ov, e.Worker), fg(colText).Bold(true)), false)
 	used += 1 + fromW
 	return sp().col(e.Text, iw-used-1, fg(colText), false).String()
 }

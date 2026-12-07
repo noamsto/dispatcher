@@ -324,7 +324,7 @@ func TestScopePaneResolvesLayout2CrewDir(t *testing.T) {
 }
 
 // CREW_SUPER makes the env crew the super agent's own; an explicit --crew id
-// is someone else's crew.
+// and a crew found by the tmux pane probe are someone else's crew.
 func TestScopeSuperOnlyForEnvCrew(t *testing.T) {
 	for _, source := range []string{"flag", "env"} {
 		t.Run(source, func(t *testing.T) {
@@ -337,4 +337,16 @@ func TestScopeSuperOnlyForEnvCrew(t *testing.T) {
 			}
 		})
 	}
+	t.Run("window", func(t *testing.T) {
+		r := scopeRunner(t)
+		now := time.Unix(baseConfig().Now, 0)
+		paneBus(t, r, map[string]string{"c1": "%1"}, map[string]time.Time{"c1": now})
+		tmuxPane(r, "c2", 100, "%9", "%1")
+		cfg := scopedConfig("%9")
+		cfg.Super = true
+		sec := CollectRoster(context.Background(), r, cfg)
+		if want := (Scope{Crew: "c2", Source: "window", Known: true, Crews: 1}); sec.Scope != want {
+			t.Errorf("Scope = %+v, want %+v", sec.Scope, want)
+		}
+	})
 }

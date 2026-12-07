@@ -27,8 +27,9 @@ type FleetInputs struct {
 	CrewDigests    map[string]data.BusDigest
 	CrewDigestErrs map[string]string
 	Snap           data.Snapshot
-	// SuperCrew is the crew CREW_SUPER names for this dash process, "" when
-	// the dash does not run under CREW_SUPER.
+	// SuperCrew is the crew CREW_SUPER names from $CREW_ID, "" when the dash
+	// does not run under CREW_SUPER or when the crew came from a --crew flag or
+	// the tmux pane probe.
 	SuperCrew string
 	Loaded    Loaded
 	NowMS     int64

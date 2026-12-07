@@ -23,11 +23,11 @@
 │                                                                      ││ phone    offline                             │
 │                                                                      │╰──────────────────────────────────────────────╯
 │                                                                      │╭ RECENT EVENTS ───────── 16 in the last hour ─╮
-│                                                                      ││  now a c1 w-a → disp… progress note          │
-│                                                                      ││  now a c1 pr-watch:1… PR #12 changed checks  │
-│                                                                      ││   1m a c1 pr-watch:1… PR #12 changed checks  │
+│                                                                      ││  now a c1 w-a         progress note          │
+│                                                                      ││  now a c1 pr-watch:12 PR #12 changed checks  │
+│                                                                      ││   1m a c1 pr-watch:12 PR #12 changed checks  │
 │                                                                      ││   1m a c1 w-b         pr_open AC1 pass(go te…│
-│                                                                      ││   2m b c1 pr-watch:1… PR #12 changed checks  │
+│                                                                      ││   2m b c1 pr-watch:12 PR #12 changed checks  │
 │                                                                      ││   3m b c1 w-b2        pr_open AC1 pass(go te…│
 │                                                                      ││   5m b c5 w-c5        blocked awaiting owner…│
 │                                                                      ││   6m a c1 w-b:review… failed role reviewer e…│

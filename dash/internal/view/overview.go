@@ -170,8 +170,11 @@ type EventRow struct {
 	Worker string `json:"worker"`
 	// To is a msg row's recipient bus id; empty on other kinds.
 	To string `json:"to,omitempty"`
-	// Sender is the who column: the sender's name, plus " → recipient" on a msg.
+	// Sender is the sender's display name (codename, role, super, …).
 	Sender string `json:"-"`
+	// ToName is a msg row's recipient display name; empty on other kinds and
+	// when the row has no recipient.
+	ToName string `json:"-"`
 	Text   string `json:"text"`
 	Crew   string `json:"crew,omitempty"`
 	Repo   string `json:"repo,omitempty"`
@@ -538,17 +541,17 @@ func budgetRows(r *data.BudgetReport) []BudgetRow {
 }
 
 // eventRows lists a ring newest first; repo labels fleet rows. names maps each
-// branch to its codename and superCrew is the super agent's own crew.
+// crew and branch to its codename and superCrew is the super agent's own crew.
 func eventRows(ring []data.RecentEvent, repo string, names map[string]string, superCrew string) []EventRow {
 	rows := make([]EventRow, 0, len(ring))
 	for i := len(ring) - 1; i >= 0; i-- {
 		e := ring[i]
 		from, text := summarizeEvent(e)
 		row := EventRow{TS: e.TS / 1000, Worker: from, Text: text, Crew: e.Crew, Repo: repo}
-		row.Sender = partyName(from, names, superCrew)
+		row.Sender = partyName(from, e.Crew, names, superCrew)
 		if e.Kind == "msg" && e.To != "" {
 			row.To = e.To
-			row.Sender += " → " + partyName(e.To, names, superCrew)
+			row.ToName = partyName(e.To, e.Crew, names, superCrew)
 		}
 		rows = append(rows, row)
 	}

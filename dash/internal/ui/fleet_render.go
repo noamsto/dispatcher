@@ -738,7 +738,7 @@ func eventCols(fv vm.FleetView, iw int) fleetEventCols {
 	for _, e := range fv.Events {
 		c.repo = max(c.repo, ansi.StringWidth(cleanText(e.Repo)))
 		c.crew = max(c.crew, ansi.StringWidth(cleanText(crewTag(e.Crew))))
-		c.from = max(c.from, ansi.StringWidth(cleanText(e.Sender)))
+		c.from = max(c.from, ansi.StringWidth(cleanText(eventLabel(e))))
 	}
 	c.repo = min(c.repo, iw/5)
 	c.from = min(c.from, iw/4)
@@ -751,7 +751,11 @@ func (fr fleetRow) eventLine(e vm.EventRow, s *spans, iw int) string {
 	s.col(vm.Age(fr.fv.GeneratedAt-e.TS), ageColW, fg(colDim), true)
 	sp().col(e.Repo, c.repo, fg(colDim), false)
 	sp().col(crewTag(e.Crew), c.crew, fg(colDim), false)
-	sp().col(e.Sender, c.from, fg(colText).Bold(true), false)
+	label := eventLabel(e)
+	if e.ToName != "" && ansi.StringWidth(cleanText(label)) > c.from {
+		label = e.Sender // no room for the recipient: name the sender, as before
+	}
+	sp().col(label, c.from, fg(colText).Bold(true), false)
 	used := 1 + ageColW + 1 + c.repo + 1 + c.crew + 1 + c.from + 1
 	return sp().col(e.Text, iw-used, fg(colText), false).String()
 }

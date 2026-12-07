@@ -1,13 +1,18 @@
 direction: down
 
+classes: {
+  warn: {style: {stroke: "#C62828"; stroke-width: 2}}
+  good: {style: {stroke: "#2E7D32"; stroke-width: 3}}
+}
+
 bus: "bus row\n{from, to, kind: msg}"
-dig: "data.RecentEvent.To (new)\ndigest.go + busevents.go\nkeep the recipient" {class: ok}
-cfg: "data.Config.Super + Scope.Super\nmain.go: CREW_SUPER set\nand the crew is env-scoped" {class: ok}
-fin: "view.FleetInputs.SuperCrew\nmain.go fleetCollector.stream" {class: ok}
-names: "view.partyName + eventNames\n+ superCrewOf (new)\nworker → codename, role → name:role,\nsuper / dispatcher / overseer@host" {class: ok}
-row: "view.EventRow\nTo (recipient id) + Sender\n`from → to` on a msg" {class: ok}
-ui: "ui: e.Sender\neventFrom, branchName,\neventSender deleted" {class: ok}
-panel: "RECENT EVENTS panel\n`super → lime·420`\n`lime·420 → super`\nstatus rows keep one name" {class: ok}
+dig: "data.RecentEvent.To (new)\ndigest.go + busevents.go\nkeep the recipient" {class: good}
+cfg: "data.Config.Super + Scope.Super\nmain.go: CREW_SUPER set\nand the crew is env-scoped" {class: good}
+fin: "view.FleetInputs.SuperCrew\nmain.go fleetCollector.stream" {class: good}
+names: "view.partyName + eventNames\n+ superCrewOf (new)\nworker → codename, role → name:role,\nsuper / dispatcher / overseer@host" {class: good}
+row: "view.EventRow\nTo (recipient id) + Sender\n`from → to` on a msg" {class: good}
+ui: "ui: e.Sender\neventFrom, branchName,\neventSender deleted" {class: good}
+panel: "RECENT EVENTS panel\n`super → lime·420`\n`lime·420 → super`\nstatus rows keep one name" {class: good}
 
 bus -> dig: "To: to"
 dig -> row

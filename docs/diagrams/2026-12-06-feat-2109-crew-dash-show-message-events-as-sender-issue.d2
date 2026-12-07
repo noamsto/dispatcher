@@ -1,5 +1,10 @@
 direction: down
 
+classes: {
+  warn: {style: {stroke: "#C62828"; stroke-width: 2}}
+  good: {style: {stroke: "#2E7D32"; stroke-width: 3}}
+}
+
 bus: "bus row\n{from, to, kind: msg}"
 dig: "data.RecentEvent\ndigest.go apply() reads `to`\nbut the struct has no To field" {class: warn}
 sum: "view.summarizeEvent\nreturns the raw from" {class: warn}

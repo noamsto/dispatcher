@@ -33,7 +33,7 @@ func resolveScope(ctx context.Context, r Runner, cfg Config, rows []crewRow) Sco
 	if sc.Crew == "" {
 		return Scope{Source: "none", Err: sc.Err}
 	}
-	sc.Super = cfg.Super && sc.Source != "flag"
+	sc.Super = cfg.Super && sc.Source == "env"
 	for _, row := range rows {
 		if row.id == sc.Crew {
 			sc.Known = true
