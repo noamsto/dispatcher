@@ -105,6 +105,7 @@ var overviewHelp = []helpKey{
 	{"wheel", "scroll the panel under the pointer"},
 	{"1-9", "act on the attention row with that number"},
 	{"enter", "attention: select its worker, or inspect a crew item; else the detail overlay, esc closes"},
+	{"z", "fold or unfold the finished workers (also enter on their summary row)"},
 	{"p", "peek (crew where; switches to the pane inside tmux)"},
 	{"n", "nudge (confirms)"},
 	{"r", "reply (text input)"},

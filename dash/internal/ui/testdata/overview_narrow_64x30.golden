@@ -4,21 +4,21 @@
 │ 3 ✗ otter  reviewer: role reviewer engine ex…   6m → peek    │
 │ 4 ✗ c2     crew stream lane is dead            now → inspect │
 ╰──────────────────────────────────────────────────────────────╯
-╭ AGENTS ────────────────────────────────── 17 agents · ↑5 ↓5 ─╮
-│ ● feat/f sonnet                                              │
+╭ AGENTS ───────────────────────────────────── 17 agents · ↓9 ─╮
+│ ● otter sonnet                                               │
+│   roles ● pla ✗ rev   sub ●1                                 │
+│ ● heron sonnet                                               │
 │   roles —                                                    │
-│ ✗ feat/g sonnet                                              │
-│   roles —                                                    │
-│▌✗ feat/h sonnet                                              │
-│▌  roles —                                                    │
+│ ● feat/c sonnet                                              │
+│   roles ✗ spe                                                │
 ╰──────────────────────────────────────────────────────────────╯
-╭ CHECKLISTS ─────────────────────────── 0 of 13 done · ↑5 ↓5 ─╮
-│ ● feat/f standard                                        AC —│
-│   ○─○─○─○─○─○ blocked: runaway: 900 tool calls in 10m        │
-│ ✗ feat/g standard                                        AC —│
-│   ○─○─○─○─○─○ failed                                         │
-│▌✗ feat/h standard                                        AC —│
-│▌  ○─○─○─○─○─○ failed                                         │
+╭ CHECKLISTS ────────────────────────────── 0 of 13 done · ↓9 ─╮
+│ ● otter standard                                         AC —│
+│   ●─●─◉─○─○─○ executing · 18m                                │
+│ ● heron standard                                       AC 5/5│
+│   ●─●─●─●─●─● PR open                                        │
+│ ● feat/c standard                                        AC —│
+│   ◉─○─○─○─○─○ blocked: which schema should the migration tar…│
 ╰──────────────────────────────────────────────────────────────╯
 ╭ MONITORS ───────────────────────────────── 11 watched · ↓11 ─╮
 │ WATCHDOG ────────────────────────────────────────────────────│

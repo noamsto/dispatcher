@@ -92,7 +92,7 @@ func walkStep(rng *rand.Rand, m Model) (Model, string) {
 		}
 		return m, strings.Join(names, "+")
 	}
-	switch n := rng.IntN(20); {
+	switch n := rng.IntN(21); {
 	case n < 2:
 		return press("tab")
 	case n < 3:
@@ -124,6 +124,8 @@ func walkStep(rng *rand.Rand, m Model) (Model, string) {
 	case n < 18:
 		nm, _ := m.Update(tickMsg{})
 		return nm.(Model), "tick"
+	case n < 19:
+		return press("z")
 	}
 	nm, _ := m.Update(snapshotMsg{in: churnedInputs(rng)})
 	return nm.(Model), "snapshot"
@@ -198,6 +200,7 @@ func selectionInvariant(m Model) string {
 
 	var strip, rest []workerKey
 	found, evMarks := 0, 0
+	foldMarks := map[ovPanel]int{}
 	for p := panelAttention; p <= panelEvents; p++ {
 		for _, it := range r.panels[p].items {
 			n := 0
@@ -215,6 +218,10 @@ func selectionInvariant(m Model) string {
 			}
 			if p == panelEvents {
 				evMarks++
+				continue
+			}
+			if it.kind == eFold {
+				foldMarks[p]++
 				continue
 			}
 			k := drawnKey(ov.model, it)
@@ -235,6 +242,14 @@ func selectionInvariant(m Model) string {
 	}
 	if evMarks > 1 || evMarks == 1 && ov.st.focus != panelEvents {
 		return fmt.Sprintf("%d event rows highlighted with focus on %v", evMarks, ov.st.focus)
+	}
+	for p, n := range foldMarks {
+		if n > 1 || r.sel.worker != foldStop {
+			return fmt.Sprintf("panel %d highlights %d summary rows with selection %d", p, n, r.sel.worker)
+		}
+		if len(rest) > 0 {
+			return fmt.Sprintf("a summary row and %v are both highlighted", rest)
+		}
 	}
 	if len(rest) > 1 {
 		return fmt.Sprintf("panels highlight %d workers: %v", len(rest), rest)

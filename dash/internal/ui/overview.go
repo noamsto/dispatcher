@@ -164,6 +164,7 @@ func (v overviewView) Keys() []key.Binding {
 		key.NewBinding(key.WithKeys("tab"), key.WithHelp("tab", "focus")),
 		key.NewBinding(key.WithKeys("1"), key.WithHelp("1-9", "attention")),
 		key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", "detail")),
+		key.NewBinding(key.WithKeys("z"), key.WithHelp("z", "fold")),
 		key.NewBinding(key.WithKeys("p"), key.WithHelp("p/n/r/m", "peek/nudge/reply/merge")),
 		key.NewBinding(key.WithKeys("/"), key.WithHelp("/", "filter")),
 	}
@@ -251,6 +252,17 @@ func (v *overviewView) setCursor(i int) {
 func (v *overviewView) setWorker(i int) {
 	w := v.model.Workers[i]
 	v.st.worker = workerKey{w.Crew, w.Branch}
+	v.st.onFold = false
+	v.st.free = false
+}
+
+// setStop selects a j/k stop: a worker, or the finished summary row.
+func (v *overviewView) setStop(i int) {
+	if i != foldStop {
+		v.setWorker(i)
+		return
+	}
+	v.st.onFold = true
 	v.st.free = false
 }
 
@@ -293,6 +305,10 @@ func (v *overviewView) handleKey(msg tea.KeyMsg) tea.Cmd {
 		v.move(-1)
 	case "enter":
 		return v.enterKey()
+	case "z":
+		if v.st.focus == panelChecklists || v.st.focus == panelAgents {
+			v.toggleFold()
+		}
 	case "pgup":
 		v.page(-1)
 	case "pgdown":
@@ -379,10 +395,12 @@ func (v *overviewView) cross(r overviewRects, d int) {
 		if !ok {
 			return
 		}
-		rw := v.st.retWorker
+		rw, onFold := v.st.retWorker, v.st.onFold
 		v.setFocus(to)
 		if i := newOvIndex(v.model, v.st).pick(rw.crew, rw.branch); i >= 0 {
 			v.setWorker(i)
+		} else {
+			v.st.onFold = onFold
 		}
 		return
 	}
@@ -405,8 +423,8 @@ func (v *overviewView) cross(r overviewRects, d int) {
 		v.st.ret, v.st.retWorker = from, rw
 		v.st.evCursor, v.st.evOff = 0, 0
 	default:
-		if ws := panelWorkers(to, v.model, newOvIndex(v.model, v.st)); len(ws) > 0 {
-			v.setWorker(ws[max(0, (len(ws)-1)*(1-d)/2)])
+		if ws := panelStops(to, v.model, newOvIndex(v.model, v.st)); len(ws) > 0 {
+			v.setStop(ws[max(0, (len(ws)-1)*(1-d)/2)])
 		}
 	}
 }
@@ -451,7 +469,7 @@ func (v *overviewView) step(d int, crossing bool) {
 		v.st.evOff = v.layout().evOff
 		return
 	}
-	ws := panelWorkers(v.st.focus, v.model, newOvIndex(v.model, v.st))
+	ws := panelStops(v.st.focus, v.model, newOvIndex(v.model, v.st))
 	pos := slices.Index(ws, r.sel.worker)
 	if len(ws) == 0 || d < 0 && pos == 0 || d > 0 && pos == len(ws)-1 {
 		edge()
@@ -467,7 +485,7 @@ func (v *overviewView) step(d int, crossing bool) {
 	}
 	f := v.st.focus
 	v.st.off[f] = r.panels[f].off
-	v.setWorker(ws[pos])
+	v.setStop(ws[pos])
 	v.st.off[f] = v.layout().panels[f].off
 }
 
@@ -507,11 +525,11 @@ func (v *overviewView) scrollPanel(p ovPanel, d int, edge bool) {
 	start := clamp(pl.off+d, 0, maxStart(es, pl.inner.h))
 	v.st.off[p] = start
 	win := es[start:windowEnd(es, pl.inner.h, start)]
-	if !edge && r.sel.worker >= 0 && slices.ContainsFunc(win, func(e entry) bool { return e.worker == r.sel.worker }) {
+	if !edge && (r.sel.worker >= 0 || r.sel.worker == foldStop) && slices.ContainsFunc(win, func(e entry) bool { return e.worker == r.sel.worker }) {
 		v.st.free = false
 		return
 	}
-	pick := func(e entry) bool { return e.worker >= 0 }
+	pick := func(e entry) bool { return e.worker >= 0 || e.kind == eFold }
 	i := slices.IndexFunc(win, pick)
 	if d < 0 != edge {
 		i = -1
@@ -525,7 +543,7 @@ func (v *overviewView) scrollPanel(p ovPanel, d int, edge bool) {
 		v.st.free = true
 		return
 	}
-	v.setWorker(win[i].worker)
+	v.setStop(win[i].worker)
 }
 
 // wheel scrolls the panel under the pointer one entry, focusing it first.
@@ -550,7 +568,14 @@ func (v *overviewView) wheel(x, y, d int) {
 func (v *overviewView) enterKey() tea.Cmd {
 	s := v.sel()
 	strip := v.st.focus == panelAttention
+	if strip && v.foldsAttention(v.model.Attention[s.cursor]) {
+		v.setFocus(panelChecklists)
+		v.st.onFold = true
+		return nil
+	}
 	switch {
+	case s.worker == foldStop && (v.st.focus == panelChecklists || v.st.focus == panelAgents):
+		v.toggleFold()
 	case s.worker >= 0:
 		v.setFocus(panelChecklists)
 		if !strip {
@@ -562,6 +587,21 @@ func (v *overviewView) enterKey() tea.Cmd {
 		return statusCmd("run: "+shownCommand(*v.model.Attention[s.cursor].Action), false)
 	}
 	return nil
+}
+
+// foldsAttention is whether the item's worker is finished and hidden in the
+// folded panels, so the strip hands focus to the summary row.
+func (v *overviewView) foldsAttention(a vm.AttentionItem) bool {
+	ix := newOvIndex(v.model, v.st)
+	wi := ix.worker(a.Crew, a.Branch)
+	return wi >= 0 && ix.vis[wi] && !ix.fold && finishedAt(v.model, wi)
+}
+
+// toggleFold opens or closes the finished rows. Closing with a finished worker
+// selected leaves the selection on the summary row.
+func (v *overviewView) toggleFold() {
+	v.st.foldOpen = !v.st.foldOpen
+	v.st.free = false
 }
 
 // openFilter starts the filter prompt on the current filter text.
@@ -738,8 +778,8 @@ func (v *overviewView) click(x, y int) {
 				v.setCursor(it.idx)
 			} else if p == panelEvents {
 				v.st.evCursor, v.st.evOff = it.idx, r.evOff
-			} else if it.worker >= 0 {
-				v.setWorker(it.worker)
+			} else if it.worker >= 0 || it.kind == eFold {
+				v.setStop(it.worker)
 			}
 			return
 		}

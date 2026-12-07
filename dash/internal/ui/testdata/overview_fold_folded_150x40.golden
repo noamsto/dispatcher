@@ -1,0 +1,40 @@
+╭ ▸ ATTENTION ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── 6 need action ─╮
+│▌1 ✗ feat/fail0  failed — reaped once its PR merges/closes or its issue closes (crew reap), or re-dispatch                            now → peek    │
+│ 2 ✗ feat/fail1  failed — reaped once its PR merges/closes or its issue closes (crew reap), or re-dispatch                            now → peek    │
+│ 3 ! c1          hold h-due matured: matured task — release or drop the hold                                                           2m → inspect │
+│ 4 ! feat/stale0 stale: needs human cleanup — run `crew reap --dry-run` on the worker's host for the inspect and remove commands      now → peek    │
+│ 5 ! feat/stale1 stale: needs human cleanup — run `crew reap --dry-run` on the worker's host for the inspect and remove commands      now → peek    │
+│ 6 ! feat/stale2 stale: needs human cleanup — run `crew reap --dry-run` on the worker's host for the inspect and remove commands      now → peek    │
+╰────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+╭ CHECKLISTS ─────────────────────────────── 9 of 14 done ─╮╭ AGENTS ─────────────────────── 11 agents ─╮╭ MONITORS ───────────────────── 3 watched ─╮
+│ ● feat/live0 standard                                AC —││ ● feat/live0 sonnet standard              ││ WATCHDOG ─────────────────────────────────│
+│   ? working · phase unknown                              ││   roles —                                 ││ feat/live0 ▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁ ok        │
+│   live task                                              ││ ● feat/live1 sonnet standard              ││ feat/live1 ▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁ ok        │
+│ ● feat/live1 standard                                AC —││   roles —                                 ││ feat/live2 ▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁ ok        │
+│   ? working · phase unknown                              ││ ● feat/live2 sonnet standard              ││ BUDGET ───────────────────────────────────│
+│   live task                                              ││   roles —                                 ││ claude subscription 5h █░░░░░░░░░░░  10%  │
+│ ● feat/live2 standard                                AC —││ ▸ finished: 6 done · 2 failed             ││ claude subscription 7d ███████░░░░░  62% ↑│
+│   ? working · phase unknown                              ││                                           ││                                           │
+│   live task                                              ││                                           ││                                           │
+│ ▸ finished: 6 done · 2 failed · 3 stale                  ││                                           ││                                           │
+╰──────────────────────────────────────────────────────────╯╰───────────────────────────────────────────╯╰───────────────────────────────────────────╯
+╭ RECENT EVENTS ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────── 19 events · ↓1 ─╮
+│   1m c1 feat/a                          working execute                                                                                            │
+│   4m c2 feat/j                          working execute                                                                                            │
+│   5m c1 feat/d                          blocked prompt: permission dialog                                                                          │
+│   6m c1 feat/a:reviewer                 blocked role reviewer engine exited (pane %9)                                                              │
+│   8m c1 feat/a → dispatcher             progress note                                                                                              │
+│  10m c1 pr-watch:12 → dispatcher        PR #12 changed checks                                                                                      │
+│  11m c1 feat/c:spec-critic              failed no assignment                                                                                       │
+│  11m c1 pr-watch:12 → dispatcher        PR #12 changed checks                                                                                      │
+│  11m c1 feat/b                          pr_open AC1 pass(go test); AC2-4 pass(bats); AC5 waived(dispatcher: n/a)                                   │
+│  13m c1 feat/b                          working gate                                                                                               │
+│  15m c2 feat/j                          working spec                                                                                               │
+│  17m c1 feat/b                          working execute                                                                                            │
+│  18m c1 feat/a                          working execute                                                                                            │
+│  20m c1 feat/b                          working plan                                                                                               │
+│  21m c1 feat/a:plan-critic → dispatcher seam plan: accept                                                                                          │
+│  21m c1 feat/a:plan-critic              working plan review                                                                                        │
+│  21m c1 feat/a                          working plan                                                                                               │
+│  22m c1 feat/b                          working spec                                                                                               │
+╰────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯

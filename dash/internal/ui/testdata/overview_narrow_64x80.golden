@@ -9,7 +9,7 @@
 │ 8 ! feat/d prompt: permission dialog            3m → peek    │
 │ 9 ! feat/f runaway: 900 tool calls in 10m       2m → peek    │
 ╰──────────────────────────────────────────────────────────────╯
-╭ AGENTS ───────────────────────────────────── 17 agents · ↓3 ─╮
+╭ AGENTS ───────────────────────────────────── 17 agents · ↓2 ─╮
 │ ● otter sonnet                                               │
 │   roles ● pla ✗ rev   sub ●1                                 │
 │ ● heron sonnet                                               │
@@ -22,17 +22,17 @@
 │   roles —                                                    │
 │ ● feat/f sonnet                                              │
 │   roles —                                                    │
-│ ✗ feat/g sonnet                                              │
-│   roles —                                                    │
-│▌✗ feat/h sonnet                                              │
-│▌  roles —                                                    │
 │ ● feat/r@halo gpt-5                                          │
 │   roles ?                                                    │
 │ ● feat/j sonnet                                              │
 │   roles —                                                    │
+│ ● feat/p@mbp ?                                               │
+│   roles ?                                                    │
+│ ○ feat/q@nuc ?                                               │
+│   roles ?                                                    │
 │                                                              │
 ╰──────────────────────────────────────────────────────────────╯
-╭ CHECKLISTS ────────────────────────────── 0 of 13 done · ↓3 ─╮
+╭ CHECKLISTS ────────────────────────────── 0 of 13 done · ↓2 ─╮
 │ ● otter standard                                         AC —│
 │   ●─●─◉─○─○─○ executing · 18m                                │
 │ ● heron standard                                       AC 5/5│
@@ -45,14 +45,14 @@
 │   ○─○─○─○─○─○ blocked: quiet: no output 4m                   │
 │ ● feat/f standard                                        AC —│
 │   ○─○─○─○─○─○ blocked: runaway: 900 tool calls in 10m        │
-│ ✗ feat/g standard                                        AC —│
-│   ○─○─○─○─○─○ failed                                         │
-│▌✗ feat/h standard                                        AC —│
-│▌  ○─○─○─○─○─○ failed                                         │
 │ ● feat/r@halo deep                                       AC —│
 │   ?                                                          │
 │ ● feat/j standard                                        AC —│
 │   ●─-─◉─○─○─○ executing · 4m                                 │
+│ ● feat/p@mbp ?                                           AC —│
+│   ?                                                          │
+│ ○ feat/q@nuc ?                                           AC —│
+│   ?                                                          │
 │                                                              │
 ╰──────────────────────────────────────────────────────────────╯
 ╭ MONITORS ─────────────────────────────────────── 11 watched ─╮

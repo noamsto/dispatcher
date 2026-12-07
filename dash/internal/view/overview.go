@@ -189,6 +189,9 @@ func boolRank(b bool) int {
 
 func isTerminal(state string) bool { return slices.Contains(terminalStates, state) }
 
+// Finished is a worker with nothing left to do: terminal, or kept for cleanup.
+func (w OverviewWorker) Finished() bool { return isTerminal(w.State) || w.NeedsCleanup }
+
 // overviewRows are the typed local, remote and peer rows minus reaped ones.
 func overviewRows(in Inputs) []WorkerRow {
 	var rows []WorkerRow

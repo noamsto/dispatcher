@@ -53,6 +53,9 @@ type overviewState struct {
 	free   bool
 	filter string
 	narrow bool // stack the panels whatever the width
+	// foldOpen shows the finished workers in both panels; onFold selects the
+	// summary row, which names no worker.
+	foldOpen, onFold bool
 }
 
 // isNarrow is whether the Overview stacks its panels: forced, or too narrow
@@ -76,7 +79,12 @@ const (
 	ePR
 	eBudget
 	eEvent
+	eFold
 )
+
+// foldStop is the entry.worker and ovSel.worker of the finished summary row:
+// it is no worker, and no worker guard (>= 0) accepts it.
+const foldStop = -2
 
 // entry is one logical row of a panel: idx indexes the slice its kind reads,
 // worker is the index into ov.Workers (or -1), lines its height.
@@ -126,11 +134,12 @@ type ovIndex struct {
 	byKey  map[workerKey]int
 	vis    []bool
 	needle string
+	fold   bool // the finished workers are shown
 }
 
 func newOvIndex(ov vm.OverviewView, st overviewState) ovIndex {
 	ix := ovIndex{byKey: make(map[workerKey]int, len(ov.Workers)), vis: make([]bool, len(ov.Workers)),
-		needle: strings.ToLower(st.filter)}
+		needle: strings.ToLower(st.filter), fold: st.foldOpen}
 	for i, w := range ov.Workers {
 		ix.byKey[workerKey{w.Crew, w.Branch}] = i
 		ix.vis[i] = ix.matches(workerLabel(w) + " " + w.Branch + " " + ovStr(w.Title, ""))
@@ -207,36 +216,46 @@ func resolve(ov vm.OverviewView, st overviewState, ix ovIndex, shown []ovPanel) 
 		return sel
 	}
 	var cands []int
+	folds := false
 	for _, p := range shown {
 		cands = append(cands, panelWorkers(p, ov, ix)...)
+		folds = folds || slices.ContainsFunc(panelEntries(p, ov, ix, 1), func(e entry) bool { return e.kind == eFold })
 	}
 	want := ix.worker(st.worker.crew, st.worker.branch)
-	if effectiveFocus(ov, st.focus) == panelAttention {
+	strip := effectiveFocus(ov, st.focus) == panelAttention
+	if strip {
 		a := ov.Attention[sel.cursor]
 		want = ix.worker(a.Crew, a.Branch)
 	}
 	switch {
+	case !strip && st.onFold && folds:
+		sel.worker = foldStop
 	case slices.Contains(cands, want):
 		sel.worker = want
-	case effectiveFocus(ov, st.focus) != panelAttention && len(cands) > 0:
+	case !strip && folds && want >= 0 && ix.vis[want] && ov.Workers[want].Finished():
+		sel.worker = foldStop
+	case !strip && len(cands) > 0:
 		sel.worker = cands[0]
 	}
 	return sel
 }
 
 func panelWorkers(p ovPanel, ov vm.OverviewView, ix ovIndex) []int {
-	var es []entry
-	switch p {
-	case panelChecklists:
-		es = checklistEntries(ov, ix, 1)
-	case panelAgents:
-		es = agentEntries(ov, ix)
-	case panelMonitors:
-		es = monitorEntries(ov, ix)
-	}
 	var ws []int
-	for _, e := range es {
+	for _, e := range panelEntries(p, ov, ix, 1) {
 		if e.worker >= 0 && !slices.Contains(ws, e.worker) {
+			ws = append(ws, e.worker)
+		}
+	}
+	return ws
+}
+
+// panelStops is panelWorkers with foldStop where the summary row lies: every
+// stop j and k can land on.
+func panelStops(p ovPanel, ov vm.OverviewView, ix ovIndex) []int {
+	var ws []int
+	for _, e := range panelEntries(p, ov, ix, 1) {
+		if (e.worker >= 0 || e.kind == eFold) && !slices.Contains(ws, e.worker) {
 			ws = append(ws, e.worker)
 		}
 	}
@@ -287,10 +306,30 @@ func ovAge(sec int64) string {
 	return vm.Age(sec)
 }
 
-// checklistEntries is one card per visible worker. A peer placeholder with no
-// branch gets worker -1: nothing can select or act on it.
+// finishedAt is whether worker wi is a finished row that folds. A peer
+// placeholder without a branch never folds.
+func finishedAt(ov vm.OverviewView, wi int) bool {
+	return wi >= 0 && ov.Workers[wi].Branch != "" && ov.Workers[wi].Finished()
+}
+
+// withFold lists live, then the summary row when anything finished, then the
+// finished entries once the fold is open. panel is the summary row's idx.
+func withFold(live, finished []entry, ix ovIndex, panel int) []entry {
+	if len(finished) == 0 {
+		return live
+	}
+	live = append(live, entry{kind: eFold, idx: panel, worker: foldStop, lines: 1})
+	if ix.fold {
+		live = append(live, finished...)
+	}
+	return live
+}
+
+// checklistEntries is one card per visible worker, finished ones folded. A
+// peer placeholder with no branch gets worker -1: nothing can select or act on
+// it.
 func checklistEntries(ov vm.OverviewView, ix ovIndex, lines int) []entry {
-	var es []entry
+	var live, finished []entry
 	for i, w := range ov.Workers {
 		if !ix.vis[i] {
 			continue
@@ -299,13 +338,18 @@ func checklistEntries(ov vm.OverviewView, ix ovIndex, lines int) []entry {
 		if w.Branch == "" {
 			wk = -1
 		}
-		es = append(es, entry{kind: eCard, idx: i, worker: wk, lines: lines})
+		e := entry{kind: eCard, idx: i, worker: wk, lines: lines}
+		if finishedAt(ov, i) {
+			finished = append(finished, e)
+		} else {
+			live = append(live, e)
+		}
 	}
-	return es
+	return withFold(live, finished, ix, 0)
 }
 
 func agentEntries(ov vm.OverviewView, ix ovIndex) []entry {
-	var es []entry
+	var live, finished []entry
 	for i, a := range ov.Agents {
 		// A lead with no worker row (a peer placeholder without a branch) is
 		// matched on its own branch and host.
@@ -313,9 +357,14 @@ func agentEntries(ov vm.OverviewView, ix ovIndex) []entry {
 		if wi >= 0 && !ix.vis[wi] || wi < 0 && !ix.matches(a.Branch+" "+a.Host) {
 			continue
 		}
-		es = append(es, entry{kind: eAgent, idx: i, worker: wi, lines: 2})
+		e := entry{kind: eAgent, idx: i, worker: wi, lines: 2}
+		if finishedAt(ov, wi) {
+			finished = append(finished, e)
+		} else {
+			live = append(live, e)
+		}
 	}
-	return es
+	return withFold(live, finished, ix, 1)
 }
 
 func monitorEntries(ov vm.OverviewView, ix ovIndex) []entry {
@@ -340,6 +389,17 @@ func monitorEntries(ov vm.OverviewView, ix ovIndex) []entry {
 		}
 	}
 	return es
+}
+
+// cardCount is the full cards among es, the summary row excluded.
+func cardCount(es []entry) int {
+	n := 0
+	for _, e := range es {
+		if e.kind == eCard {
+			n++
+		}
+	}
+	return n
 }
 
 func eventEntries(ov vm.OverviewView) []entry {
@@ -410,7 +470,7 @@ func holdWorker(es []entry, h, start, worker int) int {
 // and how many entries are clipped above and below.
 func place(es []entry, inner rect, selWorker, off int, free bool) (out []placed, start, above, below int) {
 	start = clamp(off, 0, maxStart(es, inner.h))
-	if !free && selWorker >= 0 {
+	if !free && (selWorker >= 0 || selWorker == foldStop) {
 		start = holdWorker(es, inner.h, start, selWorker)
 	}
 	y := inner.y
@@ -500,16 +560,7 @@ func layoutPanels(w, h int, ov vm.OverviewView, st overviewState) overviewRects 
 
 	contentH := 0
 	for _, p := range shown {
-		var es []entry
-		switch p {
-		case panelChecklists:
-			es = checklistEntries(ov, ix, 3)
-		case panelAgents:
-			es = agentEntries(ov, ix)
-		case panelMonitors:
-			es = monitorEntries(ov, ix)
-		}
-		contentH = max(contentH, max(1, totalLines(es)))
+		contentH = max(contentH, max(1, totalLines(panelEntries(p, ov, ix, 3))))
 	}
 	contentH += 2
 
@@ -519,22 +570,14 @@ func layoutPanels(w, h int, ov vm.OverviewView, st overviewState) overviewRects 
 	}
 
 	r.cardLines = 3
-	if len(checklistEntries(ov, ix, 1))*3 > max0(panelsH-2) {
+	if cardCount(checklistEntries(ov, ix, 1))*3 > max0(panelsH-2) {
 		r.cardLines = 2
 	}
 	anchor := r.windowAnchor(ix, st)
 	x := 0
 	for _, p := range shown {
 		outer, inner := panelRect(rect{x, y, widths[p], panelsH})
-		var es []entry
-		switch p {
-		case panelChecklists:
-			es = checklistEntries(ov, ix, r.cardLines)
-		case panelAgents:
-			es = agentEntries(ov, ix)
-		case panelMonitors:
-			es = monitorEntries(ov, ix)
-		}
+		es := panelEntries(p, ov, ix, r.cardLines)
 		r.panels[p] = r.placePanel(p, es, outer, inner, anchor, st)
 		x += widths[p]
 	}
@@ -676,7 +719,7 @@ func (r *overviewRects) stackBody(ov vm.OverviewView, st overviewState, ix ovInd
 		if left-ph < minH && (i == len(shown)-1 || left-ph < 0) {
 			ph = left // no room for another panel: absorb the slack
 		}
-		if p == panelChecklists && len(checklistEntries(ov, ix, 1))*3 > max0(ph-2) {
+		if p == panelChecklists && cardCount(checklistEntries(ov, ix, 1))*3 > max0(ph-2) {
 			r.cardLines = 2
 		}
 		outer, inner := panelRect(rect{0, y, r.w, ph})
@@ -831,7 +874,8 @@ func severityGlyph(s vm.Severity) (string, lipgloss.Color) {
 
 func rowLines(ov vm.OverviewView, r overviewRects, st overviewState, it placed, iw int) []string {
 	var bg lipgloss.TerminalColor = lipgloss.NoColor{}
-	selected := it.worker >= 0 && it.worker == r.sel.worker && it.kind != eHeader
+	selected := it.worker >= 0 && it.worker == r.sel.worker && it.kind != eHeader ||
+		it.kind == eFold && r.sel.worker == foldStop
 	if it.kind == eAttn && effectiveFocus(ov, r.focus) == panelAttention {
 		// The focused strip highlights its own cursor, which may name no worker.
 		selected = it.idx == r.sel.cursor
@@ -856,6 +900,8 @@ func rowLines(ov vm.OverviewView, r overviewRects, st overviewState, it placed, 
 		return cardLines(ov, r.cardLines, it, line, iw)
 	case eAgent:
 		return agentLines(ov, it, line, r.narrow)
+	case eFold:
+		return []string{foldLine(ov, newOvIndex(ov, st), it, line())}
 	case eHeader:
 		return []string{headerLine(it.idx, iw)}
 	case eWatch:
@@ -866,6 +912,48 @@ func rowLines(ov vm.OverviewView, r overviewRects, st overviewState, it placed, 
 		return []string{budgetLine(ov, it, line(), iw)}
 	}
 	return []string{ovEventLine(ov, r, it, line(), iw)}
+}
+
+// foldOrder is the order of the summary row's counts; a worker kept for
+// cleanup counts as stale whatever its state.
+var foldOrder = []string{"done", "failed", "exited", "reaped", "migrated", "stale"}
+
+// foldLine is the summary row of panel it.idx: a count per finished state.
+func foldLine(ov vm.OverviewView, ix ovIndex, it placed, s *spans) string {
+	counts := map[string]int{}
+	count := func(wi int) {
+		if !ix.vis[wi] || !finishedAt(ov, wi) {
+			return
+		}
+		w := ov.Workers[wi]
+		if w.NeedsCleanup {
+			counts["stale"]++
+		} else {
+			counts[w.State]++
+		}
+	}
+	if it.idx == 0 {
+		for i := range ov.Workers {
+			count(i)
+		}
+	} else {
+		for _, a := range ov.Agents {
+			if wi := ix.worker(a.Crew, a.Branch); wi >= 0 {
+				count(wi)
+			}
+		}
+	}
+	var parts []string
+	for _, k := range foldOrder {
+		if counts[k] > 0 {
+			parts = append(parts, strconv.Itoa(counts[k])+" "+k)
+		}
+	}
+	glyph := "▸"
+	if ix.fold {
+		glyph = "▾"
+	}
+	return s.add(glyph+" finished: "+strings.Join(parts, " · "), fg(colDim)).String()
 }
 
 func attnLine(ov vm.OverviewView, r overviewRects, it placed, s *spans) string {
