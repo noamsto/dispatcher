@@ -1,0 +1,15 @@
+direction: down
+keep: "reap keepHuman → stale\n(unchanged)"
+lines: "reap prints stale:\ninspect: / remove: lines"
+dispatcher: "dispatcher runs\ncrew cleanup --ask --repo <main>"
+ask: "NEW crew cleanup --ask\ngathers read-only from the main checkout\nnever reads stdin, never removes" {style.stroke: "#27ae60"; style.bold: true}
+prompt: "NEW ownerprompt.Open\nlist-clients → newest non-control client\n→ display-popup (explicit argv)" {style.stroke: "#27ae60"; style.bold: true}
+review: "crew cleanup review in popup\nflush typed-ahead, Enter to start"
+keys: "r: one tree\nNEW a: list uncommitted / unpushed subjects /\nissue state, then type yes" {style.stroke: "#27ae60"}
+remove: "archive + guarded remove\n(gitlink, baseline, tamper re-check: unchanged)"
+fallback: "no client: print branch, reason\n+ stale/inspect/remove lines + why"
+keep -> lines -> dispatcher -> ask
+ask -> prompt
+prompt -> review: "owner's keystrokes only"
+review -> keys -> remove
+prompt -> fallback: "no client / popup refused" {style.stroke-dash: 3}
