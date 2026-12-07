@@ -10,17 +10,15 @@ import (
 	"github.com/noamsto/dispatcher/crew/internal/remote"
 )
 
-// remoteLeft is what a retirement records about the remote side it never touched.
+// remoteLeft is the detail a retirement records.
 const remoteLeft = "host unreachable; remote worktree left"
 
 // retireRemote retires a remote worker whose host cannot answer once its
-// branch's PR has landed: no remote status or remote reap will ever arrive, so
-// the roster would show finished work as live forever. The retirement is the
-// branch-level `reap` row, which drops the branch from the crew's remote
-// workers (and stops following it) until a later remote dispatch. The remote
-// tree and bus are never touched: the host's own reap cleans its side when it
-// returns. An open PR, no PR or a host that answers keeps the row. Without a
-// RemoteProbe, reachability is unknown and nothing is retired.
+// branch's PR has landed, so the roster stops showing finished work as live.
+// The retirement is a branch-level `reap` row, which drops the branch from the
+// crew's remote workers until a later remote dispatch; the remote tree and bus
+// are never touched. An open PR, no PR or a host that answers keeps the row.
+// Without a RemoteProbe, nothing is retired.
 func (r *run) retireRemote(ctx context.Context) {
 	if r.o.RemoteProbe == nil || r.json {
 		return
