@@ -223,8 +223,7 @@ func (v overviewView) target() (vm.OverviewWorker, bool) {
 // so changing panels (leaving the strip above all) keeps what was drawn.
 func (v *overviewView) setFocus(p ovPanel) {
 	s := v.sel()
-	hidden := effectiveFocus(v.model, v.st.focus) == panelAttention && v.foldsAttention(v.model.Attention[s.cursor])
-	if s.worker >= 0 && !hidden {
+	if s.worker >= 0 {
 		v.setWorker(s.worker)
 	}
 	v.st.focus = p

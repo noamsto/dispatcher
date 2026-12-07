@@ -271,7 +271,12 @@ func selectionInvariant(m Model) string {
 			return fmt.Sprintf("%v is highlighted but p ran on %v (%q)", rest[0], got, text)
 		}
 	case len(rest) == 0 && stripFocused && len(strip) == 1 && (got != nil && *got == strip[0] || got == nil && text == "peer worker: read-only"):
-		// A finished worker hidden by the fold has no row; the strip still targets it.
+		// A strip worker with no highlighted body row; the strip still targets it.
+		if got == nil {
+			if w := workerByKey(ov.model, strip[0]); w != nil && w.Origin != vm.OriginPeer && len(w.Actions) > 0 {
+				return fmt.Sprintf("p refused strip worker %v as a peer", strip[0])
+			}
+		}
 	case got != nil || text != "peek: no worker selected":
 		return fmt.Sprintf("nothing is highlighted but p ran on %v (%q)", got, text)
 	}

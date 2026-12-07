@@ -98,9 +98,8 @@ func TestOverviewFoldOnlyFinished(t *testing.T) {
 		t.Errorf("want the summary row alone:\n%s", got)
 	}
 	v.setFocus(panelChecklists)
-	v, _ = ovKeys(v, "j")
 	if foldSel(v) != foldStop {
-		t.Fatalf("j selected %d, want the summary row", foldSel(v))
+		t.Fatalf("focus left the strip with %d selected, want the summary row", foldSel(v))
 	}
 	v, _ = ovKeys(v, "enter")
 	if v.mode != ovNormal || !v.st.foldOpen || !strings.Contains(stripped(v.View(150, 40)), "feat/done0") {
@@ -229,6 +228,29 @@ func TestOverviewFoldStripHandoff(t *testing.T) {
 	v, _ = ovKeys(ovStripAt(v, idx), "enter")
 	if v.st.focus != panelChecklists || foldSel(v) != foldStop || v.st.foldOpen {
 		t.Errorf("focus=%v sel=%d open=%v, want the summary row selected, still folded", v.st.focus, foldSel(v), v.st.foldOpen)
+	}
+}
+
+// Leaving the strip with the cursor on a hidden finished worker lands on the
+// summary row, not an unrelated worker.
+func TestOverviewFoldStripTabLeaves(t *testing.T) {
+	v := foldView(t, foldInputs(2, 1, 0, 2), 150, 40)
+	idx := -1
+	for i, a := range v.model.Attention {
+		if a.Branch == "feat/stale0" {
+			idx = i
+		}
+	}
+	if idx < 0 {
+		t.Fatal("no attention item for the stale worker")
+	}
+	w, _ := ovKeys(ovStripAt(v, idx), "tab")
+	if w.st.focus == panelAttention || foldSel(w) != foldStop {
+		t.Errorf("tab: focus=%v sel=%d, want the summary row", w.st.focus, foldSel(w))
+	}
+	w, _ = ovKeys(ovStripAt(v, idx), "enter")
+	if foldSel(w) != foldStop {
+		t.Errorf("enter: sel=%d, want the summary row", foldSel(w))
 	}
 }
 

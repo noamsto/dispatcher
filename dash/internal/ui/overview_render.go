@@ -207,9 +207,10 @@ func stripWindow(n, h, off, cursor int) (stripH, rows, start int) {
 func absInt(n int) int { return max(n, -n) }
 
 // resolve is the one answer to what is selected. With the strip focused it is
-// the cursor and its item's worker, or no worker; otherwise the chosen worker,
-// else the first the shown panels list. Only a worker that a shown panel draws
-// on a row of its own can be selected, so the highlight and the target agree.
+// the cursor and its item's worker whenever it passes the filter, drawn in a
+// panel or not; otherwise the chosen worker, else the first the shown panels
+// list. Elsewhere only a worker a shown panel draws on its own row can be
+// selected, so the highlight and the target agree.
 func resolve(ov vm.OverviewView, st overviewState, ix ovIndex, shown []ovPanel) ovSel {
 	sel := ovSel{worker: -1, cursor: cursorIndex(ov, st)}
 	if st.focus == panelEvents {
