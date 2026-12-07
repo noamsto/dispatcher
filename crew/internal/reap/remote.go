@@ -2,6 +2,9 @@ package reap
 
 import (
 	"context"
+	"fmt"
+	"strings"
+	"time"
 
 	"github.com/noamsto/dispatcher/crew/internal/bus"
 	"github.com/noamsto/dispatcher/crew/internal/remote"
@@ -30,7 +33,7 @@ func (r *run) retireRemote(ctx context.Context) {
 	for _, crew := range remoteCrews(events) {
 		for _, w := range remote.RemoteWorkers(events, crew) {
 			pr, state := r.landedPR(ctx, w.Branch)
-			if state == "" {
+			if state == "" || !r.closedAfter(ctx, pr, remote.Millis(w.TS)) {
 				continue
 			}
 			up, probed := reachable[w.Host]
@@ -56,11 +59,24 @@ func (r *run) retireRemote(ctx context.Context) {
 				Detail:  remoteLeft,
 			}
 			if err := r.p.Append(rowLog(r.paths, crew), rowLine(row)); err != nil {
+				_, _ = fmt.Fprintf(r.stderr, "crew reap: could not record the retirement of %s: %v\n", w.Branch, err)
 				continue
 			}
 			r.say("retired " + w.Branch + " (PR " + state + "; " + remoteLeft + ")")
 		}
 	}
+}
+
+// closedAfter is true when the PR closed after the dispatch at ts (ms): a
+// branch name reused for new remote work whose only PR is an old landed one
+// must not retire the live worker. An unreadable time keeps the row.
+func (r *run) closedAfter(ctx context.Context, pr string, ts int64) bool {
+	out, err := r.p.Gh.Run(ctx, "pr", "view", pr, "--json", "closedAt", "--jq", ".closedAt")
+	if err != nil {
+		return false
+	}
+	closed, err := time.Parse(time.RFC3339, strings.TrimSpace(out))
+	return err == nil && closed.UnixMilli() > ts
 }
 
 // remoteCrews is the distinct crews, in first-seen order, with a remote dispatch row.

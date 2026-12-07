@@ -3,9 +3,11 @@ package reap
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/noamsto/dispatcher/crew/internal/bus"
 	"github.com/noamsto/dispatcher/crew/internal/remote"
@@ -35,6 +37,7 @@ func remoteFx(t *testing.T, prState string) *fx {
 	default:
 		f.gh[list] = `[{"url":"` + prURL + `","state":"` + prState + `","headRefOid":"abc","isCrossRepository":false}]`
 		f.gh["pr view "+prURL+" --json state --jq .state"] = prState
+		f.gh["pr view "+prURL+" --json closedAt --jq .closedAt"] = time.Unix(nowUnix-50, 0).UTC().Format(time.RFC3339)
 	}
 	return f
 }
@@ -126,6 +129,28 @@ func TestRemoteKept(t *testing.T) {
 	}
 }
 
+// A branch name reused after an old PR landed: the PR closed before this
+// dispatch, so the live worker stays.
+func TestRemoteOldPRKeepsReusedBranch(t *testing.T) {
+	f := remoteFx(t, "MERGED")
+	f.gh["pr view "+prURL+" --json closedAt --jq .closedAt"] = time.Unix(nowUnix-1000, 0).UTC().Format(time.RFC3339)
+	var probes int
+	f.remoteReap(Request{}, false, &probes)
+	if probes != 0 || len(f.reapKindRows()) != 0 {
+		t.Fatalf("probes=%d rows=%v", probes, f.appended)
+	}
+}
+
+func TestRemoteAppendFailureReported(t *testing.T) {
+	f := remoteFx(t, "MERGED")
+	f.appendErr = errors.New("disk full")
+	var probes int
+	f.remoteReap(Request{}, false, &probes)
+	if !strings.Contains(f.stderr.String(), "could not record the retirement of "+rb+": disk full") || strings.Contains(f.stdout.String(), "retired") {
+		t.Fatalf("stdout %q stderr %q", f.stdout.String(), f.stderr.String())
+	}
+}
+
 func TestRemoteUnknownReachabilityKeeps(t *testing.T) {
 	f := remoteFx(t, "MERGED")
 	f.reap(f.main, Request{})
@@ -201,6 +226,8 @@ func TestRemoteRetireLayout2(t *testing.T) {
 	l.crewRows(`{"ts":` + itoa((nowUnix-100)*1000) + `,"crew_id":"c2","kind":"dispatch","branch":"` + rb + `","repo":"` + l.tag + `","host":"` + remoteHost + `","remote":true,"name":"tan"}`)
 	list := "pr list --head " + rb + " --state all --json url,state,headRefOid,isCrossRepository"
 	l.gh[list] = `[{"url":"` + prURL + `","state":"MERGED","headRefOid":"abc","isCrossRepository":false}]`
+	l.gh["pr view "+prURL+" --json state --jq .state"] = "MERGED"
+	l.gh["pr view "+prURL+" --json closedAt --jq .closedAt"] = time.Unix(nowUnix-50, 0).UTC().Format(time.RFC3339)
 	o := l.options()
 	o.RemoteProbe = func(context.Context, string, string, string) bool { return false }
 	if rc := Run(context.Background(), Request{}, l.paths, l.main, &l.stdout, &l.stderr, o); rc != 0 {

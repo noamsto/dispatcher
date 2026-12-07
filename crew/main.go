@@ -2109,13 +2109,14 @@ func reapOptions(ctx context.Context, e env) reap.Options {
 
 // remoteProbe is reap's host check: the read `crew roster` makes of a remote
 // worker's host. Only ssh's own 255 or no answer in time says the host is
-// down; any other status, a refusal before ssh included, is not proof.
+// down; any other status, a refusal before ssh included (even one that hit
+// the deadline), is not proof.
 func remoteProbe(e env) func(ctx context.Context, dir, host, crew string) bool {
 	return func(ctx context.Context, dir, host, crew string) bool {
 		ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 		defer cancel()
 		rc := remoteAs(ctx, e, dir, crew)(host, []string{"crew", "roster", "--live", "--", crew}, io.Discard, io.Discard)
-		return rc != 255 && ctx.Err() == nil
+		return rc != 255 && (ctx.Err() == nil || rc == exitRemoteUsage)
 	}
 }
 
