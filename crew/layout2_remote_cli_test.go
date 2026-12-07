@@ -12,6 +12,7 @@ import (
 
 	"github.com/noamsto/dispatcher/crew/internal/bus"
 	"github.com/noamsto/dispatcher/crew/internal/remote"
+	"github.com/noamsto/dispatcher/crew/internal/tmux/tmuxtest"
 )
 
 const remoteDispatchRow = `{"kind":"dispatch","crew_id":"c1","session":"s1-1","seq":1,"ts":1}`
@@ -125,5 +126,37 @@ func TestRemoteRunCrewScopeOutsideRepoCLI(t *testing.T) {
 	_, errOut = c.expectIn(c.outside, 1, noScope...)
 	if errOut != "crew: not in a git repo\n" {
 		t.Fatalf("without --crew-scope: stderr %q", errOut)
+	}
+}
+
+func TestRosterOutsideRepoReachesRemoteHostCLI(t *testing.T) {
+	c := newLifecycleCLI(t)
+	if err := bus.CreateMeta(c.state, bus.Meta{ID: "c1", Created: 1700000000000, HomeHost: "originbox", CreatedBy: "register"}); err != nil {
+		t.Fatal(err)
+	}
+	row := `{"ts":1700000002000,"crew_id":"c1","kind":"dispatch","branch":"feat/far","name":"iris","host":"mini","remote":true,"crew_layout":2}` + "\n"
+	if err := os.WriteFile(c.store("c1")+"/events.jsonl", []byte(row), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	unsetenv(t, "CREW_ID", "CREW_WORKER_ID", "CREW_ROLE_ID")
+	visitingTmux(t, "", "")
+	sent := remoteStubs(t, c.repo, "echo 'ssh: connect to host mini.lan: refused' >&2\nexit 255")
+
+	e := env{getwd: func() (string, error) { return c.outside, nil }, probes: tmuxProbes(&tmuxtest.Fake{}), proc: c.proc}
+	var stdout, stderr bytes.Buffer
+	if code := run(context.Background(), []string{"roster", "c1"}, &stdout, &stderr, e); code != 0 {
+		t.Fatalf("code %d, stderr %q", code, stderr.String())
+	}
+	out := stdout.String()
+	if strings.Contains(out, "not inside a git checkout") || !strings.Contains(out, "ssh: connect to host mini.lan: refused") {
+		t.Fatalf("host_error should be the ssh error: %s", out)
+	}
+	got, err := os.ReadFile(sent)
+	if err != nil {
+		t.Fatalf("not routed: %v", err)
+	}
+	want := `{"v":2,"scope":"crew","repo":"","slug":"","argv":["crew","roster","--live","--","c1"],"env":{"CREW_ID":"c1","DISPATCH_ORIGIN_HOST":"originbox"}}`
+	if string(got) != want {
+		t.Errorf("sent %s\nwant %s", got, want)
 	}
 }

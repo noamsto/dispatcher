@@ -91,7 +91,7 @@ var HostExactArgv = [][]string{{"crew", "crews", "--legacy", "--all-repos"}}
 
 // CrewArgv are the argv prefixes a crew-scope request may run. They read one
 // crew's own log and stores, so the argv must name that crew (checkCrewArgv).
-var CrewArgv = [][]string{{"crew", "relay"}, {"crew", "dispatch-row"}, {"crew", "reply"}, {"crew", "nudge"}, {"crew", "where"}}
+var CrewArgv = [][]string{{"crew", "relay"}, {"crew", "dispatch-row"}, {"crew", "reply"}, {"crew", "nudge"}, {"crew", "where"}, {"crew", "roster"}}
 
 // RepoArgv are the argv prefixes admitted at repo scope beyond CrewSubcommands.
 // status only reads. takeover pauses the worker and opens a TUI window on this
@@ -155,12 +155,13 @@ func checkCrewEnv(env map[string]string) error {
 
 // checkCrewArgv refuses an argv outside CrewArgv, or one whose crew flags are
 // not exactly one `--crew <crew>` or `--crew=<crew>`: without it the callee
-// falls back to a WORKER_TASK.md in its cwd, a crew nobody admitted.
+// falls back to a WORKER_TASK.md in its cwd, a crew nobody admitted. The one
+// exception is roster, which carries no --crew (see checkCrewRoster).
 func checkCrewArgv(argv []string, crew string) error {
 	if !hasArgvPrefix(CrewArgv, argv) {
 		return fmt.Errorf("argv not allowed in crew scope: %q", argv[:min(len(argv), 2)])
 	}
-	if slices.Contains([]string{"reply", "nudge", "where"}, argv[1]) {
+	if slices.Contains([]string{"reply", "nudge", "where", "roster"}, argv[1]) {
 		return checkCrewVerb(argv, crew)
 	}
 	var values []string
@@ -189,8 +190,9 @@ var digitsRe = regexp.MustCompile(`\A[0-9]+\z`)
 // remote child polling, and holding its lead's wait lock, until the lead reads.
 const MaxNudgeWait = 86400
 
-// checkCrewVerb holds reply, nudge and where to one grammar: argv[2:] is
-// `--crew <crew>` plus the verb's own flags, then `--` and the positionals. The
+// checkCrewVerb holds reply, nudge, where and roster to one grammar: argv[2:] is
+// `--crew <crew>` plus the verb's own flags, then `--` and the positionals
+// (roster is the exception: no --crew, its one positional is the crew). The
 // positionals are free text (a reply body) and never read as flags, so a flag
 // scan over the whole argv would admit a body that spells `--crew=x`.
 func checkCrewVerb(argv []string, crew string) error {
@@ -199,6 +201,9 @@ func checkCrewVerb(argv []string, crew string) error {
 	sep := slices.Index(args, "--")
 	if sep < 0 {
 		return fmt.Errorf("crew scope: crew %s needs -- before its positionals", verb)
+	}
+	if verb == "roster" {
+		return checkCrewRoster(args[:sep], args[sep+1:], crew)
 	}
 	var crews, waits []string
 	noNudge := 0
@@ -240,6 +245,20 @@ func checkCrewVerb(argv []string, crew string) error {
 	}
 	if verb == "reply" && !strings.HasPrefix(pos[0], "worker:") {
 		return errors.New("crew scope: crew reply targets a worker: id")
+	}
+	return nil
+}
+
+// checkCrewRoster admits `crew roster --live -- <crew>`: roster's --crew
+// overrides the positional, so the flags must be exactly --live (no --crew, no
+// --peers); the positional must equal CREW_ID. --live keeps the far host from
+// asking other hosts in turn.
+func checkCrewRoster(flags, pos []string, crew string) error {
+	if !slices.Equal(flags, []string{"--live"}) {
+		return errors.New("crew scope: crew roster takes exactly --live before --")
+	}
+	if !slices.Equal(pos, []string{crew}) {
+		return fmt.Errorf("crew scope: crew roster must name crew %s after --", crew)
 	}
 	return nil
 }

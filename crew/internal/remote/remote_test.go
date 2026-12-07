@@ -1169,3 +1169,28 @@ func TestHostChromeDecodes(t *testing.T) {
 		t.Fatalf("halo.Chrome = %v, want nil", *c)
 	}
 }
+
+func TestCrewScopeRoster(t *testing.T) {
+	for name, argv := range map[string][]string{
+		"good": {"crew", "roster", "--live", "--", "c1"},
+	} {
+		if _, err := BuildCrewRequest(argv, crewEnv); err != nil {
+			t.Errorf("%s refused: %v", name, err)
+		}
+	}
+	for name, argv := range map[string][]string{
+		"wrong crew":       {"crew", "roster", "--live", "--", "far"},
+		"no --live":        {"crew", "roster", "--", "c1"},
+		"--crew flag":      {"crew", "roster", "--live", "--crew", "c1", "--", "c1"},
+		"--crew= flag":     {"crew", "roster", "--live", "--crew=c1", "--", "c1"},
+		"extra flag":       {"crew", "roster", "--live", "--peers", "--", "c1"},
+		"extra positional": {"crew", "roster", "--live", "--", "c1", "x"},
+		"no positional":    {"crew", "roster", "--live", "--"},
+		"no --":            {"crew", "roster", "--live", "c1"},
+		"duplicate --live": {"crew", "roster", "--live", "--live", "--", "c1"},
+	} {
+		if data, err := BuildCrewRequest(argv, crewEnv); err == nil {
+			t.Errorf("%s accepted: %s", name, data)
+		}
+	}
+}

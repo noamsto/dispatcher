@@ -1747,6 +1747,9 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, e env) in
 	// host alone, so hosts never ask each other.
 	if sub == "roster" && !parsed.typed.Roster.Live {
 		merged := roster.MergeRemote(ctx, rosterRows, events, crew, func(ctx context.Context, host string, argv []string, so, se io.Writer) int {
+			if !located {
+				return remoteCrew(ctx, e, paths.State, cwd, "roster", crew)(host, argv, so, se)
+			}
 			return remoteAs(ctx, e, cwd, crew)(host, argv, so, se)
 		})
 		v = merged
