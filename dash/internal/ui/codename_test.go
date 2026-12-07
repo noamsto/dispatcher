@@ -68,8 +68,8 @@ func TestBoardCardHeadUsesTmuxColour(t *testing.T) {
 }
 
 func TestEventTmuxFollowsEventFrom(t *testing.T) {
-	c := "colour25"
-	ov := vm.OverviewView{Workers: []vm.OverviewWorker{{Branch: "feat/x", Tmux: &c}}}
+	c, nm := "colour25", "lime·1"
+	ov := vm.OverviewView{Workers: []vm.OverviewWorker{{Branch: "feat/x", Name: &nm, Tmux: &c}}}
 	for from, want := range map[string]bool{
 		"worker:feat/x#s1":   true,
 		"role:feat/x:critic": true,
@@ -84,11 +84,13 @@ func TestEventTmuxFollowsEventFrom(t *testing.T) {
 }
 
 func TestEventTmuxKeyedByCrew(t *testing.T) {
-	a, b := "colour25", "colour99"
+	a, b, nm := "colour25", "colour99", "lime·1"
 	ov := vm.OverviewView{Workers: []vm.OverviewWorker{
-		{Crew: "c1", Branch: "feat/x", Tmux: &a},
-		{Crew: "c2", Branch: "feat/x", Tmux: &b},
+		{Crew: "c1", Branch: "feat/x", Name: &nm, Tmux: &a},
+		{Crew: "c2", Branch: "feat/x", Name: &nm, Tmux: &b},
 		{Crew: "c1", Branch: "feat/solo", Tmux: &a},
+		{Crew: "c1", Branch: "feat/named", Name: &nm, Tmux: &a},
+		{Crew: "c2", Branch: "feat/named"}, // no codename yet: not a rival
 	}}
 	tint := func(crew, from string) string {
 		if t := eventTmux(ov, vm.EventRow{Crew: crew, Worker: from}); t != nil {
@@ -99,8 +101,9 @@ func TestEventTmuxKeyedByCrew(t *testing.T) {
 	for _, tc := range []struct{ crew, from, want string }{
 		{"c1", "worker:feat/x#s1", a},
 		{"c2", "worker:feat/x#s1", b},
-		{"", "worker:feat/x#s1", ""}, // two crews: no guess
-		{"", "worker:feat/solo#s1", a},
+		{"", "worker:feat/x#s1", ""},    // two crews: no guess
+		{"", "worker:feat/solo#s1", ""}, // no codename: never a fallback
+		{"", "worker:feat/named#s1", a},
 		{"c2", "worker:feat/solo#s1", ""},
 	} {
 		if got := tint(tc.crew, tc.from); got != tc.want {

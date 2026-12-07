@@ -1244,6 +1244,9 @@ func eventTmux(ov vm.OverviewView, e vm.EventRow) *string {
 			}
 			continue
 		}
+		if w.Name == nil || *w.Name == "" {
+			continue // the codename lookup ignores it, so must the tint
+		}
 		if found != nil && found.Crew != w.Crew {
 			return nil
 		}

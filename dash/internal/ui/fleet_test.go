@@ -1366,3 +1366,16 @@ func TestFleetEventsSenderOnlyWhenArrowsOverflow(t *testing.T) {
 		t.Errorf("text columns differ: %d vs %d", a, b)
 	}
 }
+
+// A long sender with no recipient does not strip arrows that fit.
+func TestFleetEventsLongPlainSenderKeepsFittingArrows(t *testing.T) {
+	asciiProfile(t)
+	v := fleetFixtureView(eventsFleet([]vm.EventRow{
+		{TS: 1_000_000 - 30, Sender: "a·1", ToName: "dispatcher", Text: "textone", Crew: "c1", Repo: "alpha"},
+		{TS: 1_000_000 - 60, Sender: "overseer@a-very-long-hostname-indeed", Text: "texttwo", Crew: "c1", Repo: "alpha"},
+	}))
+	v.st.focus = fpEvents
+	if out := stripped(v.View(240, 40)); !strings.Contains(out, "a·1 → dispatcher") {
+		t.Errorf("fitting arrow row lost its arrow:\n%s", out)
+	}
+}

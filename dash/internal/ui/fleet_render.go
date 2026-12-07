@@ -740,15 +740,19 @@ type fleetEventCols struct {
 
 func eventCols(fv vm.FleetView, iw int) fleetEventCols {
 	var c fleetEventCols
-	var label, sender int
+	var label, arrow, sender int
 	for _, e := range fv.Events {
 		c.repo = max(c.repo, ansi.StringWidth(cleanText(e.Repo)))
 		c.crew = max(c.crew, ansi.StringWidth(cleanText(crewTag(e.Crew))))
-		label = max(label, ansi.StringWidth(cleanText(eventLabel(e))))
+		w := ansi.StringWidth(cleanText(eventLabel(e)))
+		label = max(label, w)
+		if e.ToName != "" {
+			arrow = max(arrow, w)
+		}
 		sender = max(sender, ansi.StringWidth(cleanText(e.Sender)))
 	}
 	c.repo = min(c.repo, iw/5)
-	c.senderOnly = label > iw/4
+	c.senderOnly = arrow > iw/4
 	c.from = min(label, iw/4)
 	if c.senderOnly {
 		c.from = min(sender, iw/4)
