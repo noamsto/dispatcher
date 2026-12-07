@@ -155,7 +155,8 @@ func checkCrewEnv(env map[string]string) error {
 
 // checkCrewArgv refuses an argv outside CrewArgv, or one whose crew flags are
 // not exactly one `--crew <crew>` or `--crew=<crew>`: without it the callee
-// falls back to a WORKER_TASK.md in its cwd, a crew nobody admitted.
+// falls back to a WORKER_TASK.md in its cwd, a crew nobody admitted. The one
+// exception is roster, which carries no --crew (see checkCrewRoster).
 func checkCrewArgv(argv []string, crew string) error {
 	if !hasArgvPrefix(CrewArgv, argv) {
 		return fmt.Errorf("argv not allowed in crew scope: %q", argv[:min(len(argv), 2)])
@@ -190,7 +191,8 @@ var digitsRe = regexp.MustCompile(`\A[0-9]+\z`)
 const MaxNudgeWait = 86400
 
 // checkCrewVerb holds reply, nudge, where and roster to one grammar: argv[2:] is
-// `--crew <crew>` plus the verb's own flags, then `--` and the positionals. The
+// `--crew <crew>` plus the verb's own flags, then `--` and the positionals
+// (roster is the exception: no --crew, its one positional is the crew). The
 // positionals are free text (a reply body) and never read as flags, so a flag
 // scan over the whole argv would admit a body that spells `--crew=x`.
 func checkCrewVerb(argv []string, crew string) error {
@@ -247,8 +249,9 @@ func checkCrewVerb(argv []string, crew string) error {
 	return nil
 }
 
-// checkCrewRoster admits `crew roster --live -- <crew>`: roster has no --crew
-// flag, so the crew is the one positional, and --live keeps the far host from
+// checkCrewRoster admits `crew roster --live -- <crew>`: roster's --crew
+// overrides the positional, so the flags must be exactly --live (no --crew, no
+// --peers); the positional must equal CREW_ID. --live keeps the far host from
 // asking other hosts in turn.
 func checkCrewRoster(flags, pos []string, crew string) error {
 	if !slices.Equal(flags, []string{"--live"}) {
