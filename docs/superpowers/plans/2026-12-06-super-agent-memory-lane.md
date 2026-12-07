@@ -19,16 +19,16 @@ D1 (any time) ────────────┘
 H3 and H4 do not run in parallel, because H4's `promote` archives the lane copy with H3's `archive`. D1 depends on no
 hookyard phase, since it only allow-lists a command name, but it must merge before N1.
 
-| phase | repo       | tier and engine                                                                                                                                                                                                                 | size in changed lines (Estimated) | off switch                                                             |
-| ----- | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------- | ---------------------------------------------------------------------- |
-| H1    | hookyard   | deep, claude opus: identity and attestation are security-sensitive. If the diff passes about 1,200 lines, the worker may split it into H1a (store, caller check, registration, attestation, guard) and H1b (gates, caps, `add`) | 1,000-1,800 incl. tests           | `[lanes.super]` absent from the trust file, so every lane verb refuses |
-| H2    | hookyard   | standard                                                                                                                                                                                                                        | 300-600                           | same                                                                   |
-| H3    | hookyard   | standard                                                                                                                                                                                                                        | 400-800                           | same                                                                   |
-| H4    | hookyard   | standard                                                                                                                                                                                                                        | 400-800                           | same                                                                   |
-| H5    | hookyard   | deep                                                                                                                                                                                                                            | 600-1,200                         | a trust key per feature                                                |
-| N1    | nix-config | trivial                                                                                                                                                                                                                         | 10-40                             | remove the table                                                       |
-| D1    | dispatcher | standard, any engine (launcher shell, not protocol prose)                                                                                                                                                                       | 30-80                             | revert                                                                 |
-| D2    | dispatcher | standard, **non-claude**: pi local lane, because claude classifiers block protocol self-edits                                                                                                                                   | 80-200 prose                      | revert. Without its protocol section the agent never writes the lane   |
+| phase | repo       | tier and engine                                                                                                                                                                                                                                                                                              | size in changed lines (Estimated) | off switch                                                             |
+| ----- | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------- | ---------------------------------------------------------------------- |
+| H1    | hookyard   | deep, claude opus: identity and attestation are security-sensitive; includes the pinned socket, `repin` and the process walk. If the diff passes about 1,200 lines, the worker may split it into H1a (store, pin, process walk, caller check, registration, attestation, guard) and H1b (gates, caps, `add`) | 1,300-2,200 incl. tests           | `[lanes.super]` absent from the trust file, so every lane verb refuses |
+| H2    | hookyard   | standard                                                                                                                                                                                                                                                                                                     | 300-600                           | same                                                                   |
+| H3    | hookyard   | standard                                                                                                                                                                                                                                                                                                     | 400-800                           | same                                                                   |
+| H4    | hookyard   | standard                                                                                                                                                                                                                                                                                                     | 400-800                           | same                                                                   |
+| H5    | hookyard   | deep                                                                                                                                                                                                                                                                                                         | 600-1,200                         | a trust key per feature                                                |
+| N1    | nix-config | trivial                                                                                                                                                                                                                                                                                                      | 10-40                             | remove the table                                                       |
+| D1    | dispatcher | standard, any engine (launcher shell, not protocol prose)                                                                                                                                                                                                                                                    | 30-80                             | revert                                                                 |
+| D2    | dispatcher | standard, **non-claude**: pi local lane, because claude classifiers block protocol self-edits                                                                                                                                                                                                                | 80-200 prose                      | revert. Without its protocol section the agent never writes the lane   |
 
 Gates:
 
@@ -42,8 +42,8 @@ Gates:
 Files:
 
 - `hk:internal/config/trust.go`: parse `[lanes.super]`, which holds `enabled`, `path`, `seed_repo`, the caps, the two
-  clocks and the attestation window. `path` is an absolute path, checked like `stores.*.path`. An unknown key still
-  fails closed.
+  clocks and the attestation window, and `tmux_socket`. `path` and `tmux_socket` are absolute paths, checked like
+  `stores.*.path`. An unknown key still fails closed.
 - `hk:internal/config/config.go`: `LanePath("super")` returns the trust file's `path`. It is never derived from
   `State()`, which `state_dir`, `XDG_STATE_HOME` and `PRIORS_CONFIG` can move (`hk:internal/config/config.go:346-351`,
   `:66-73`).
@@ -57,20 +57,39 @@ Files:
     (`git commit --allow-empty -m "lane: register <sha8>"`, once per `sha8`, checked in `git log`), which writes
     nothing into the work tree;
   - attestation markers keyed by the envelope's `tool_use_id` (write, consume, and drop on that call's `post_tool` or
-    on expiry, never on another tool event of `S`) in `<path>.state/attest/`, and the canonical argv hash. If step 1
-    finds no `tool_use_id`, the marker is dropped on `S`'s next `pre_tool` instead;
+    on expiry, never on another tool event of `S`) in `<path>.state/attest/`, and the canonical argv hash. Claude fires
+    no `post_tool` for a denied call, so a denied call's marker lives until it expires, at most the 10 s window, and
+    stays single-use and bound to that argv. If step 1 finds no `tool_use_id`, the marker is dropped on `S`'s next
+    `pre_tool` instead;
   - the `seeded` marker at `<path>.state/seeded`: the repo, the markers dir and the `seeded` marker all derive from
     `path` only;
-  - the caller check and the verb-by-caller table, whose plain-terminal tier also requires that no claude or pi
-    process is among the CLI's ancestors (the anchor's walk), and the claude-code CLI env check (`CLAUDECODE=1`,
-    `CLAUDE_CODE_SESSION_ID` equal to the marker's `S`, `CREW_SUPER` set);
-  - the pane anchor for registration, failing closed: the ancestry walk from the engine must positively reach the pane
-    process of a tmux pane stamped `@crew_role super`, with no other claude or pi process between them, and a walk
-    that ends at pid 1, a failed tmux read and a failed `ps` read all refuse. `crew`'s `Super` rule is a contrast, not
-    a model: it passes a walk that ends at pid 1 with no pane (`crew/internal/sender/super.go:12-14`);
-  - the single-pane rule: registration refuses unless exactly one pane on the tmux server carries `@crew_role super`,
-    records the pane id, and a session from a different pane refuses while the recorded pane is alive (a `--fresh`
-    relaunch reuses the pane, so it re-registers);
+  - the caller check and the verb-by-caller table, whose plain-terminal tier passes only on a clean process walk (see
+    `proc.go`): it reaches pid 1 with every ancestor read and none identified as an engine. It refuses on a failed
+    process read, an unreadable ancestor or the step cap. The check also covers the claude-code CLI env check
+    (`CLAUDECODE=1`, `CLAUDE_CODE_SESSION_ID` equal to the marker's `S`, `CREW_SUPER` set);
+  - `hk:internal/lane/proc.go` (new), the process walk, with the kernel reads per OS: parent pid, exe path, argv and
+    start time from `/proc/<pid>/{stat,exe,cmdline}` on Linux and from `sysctl` `kern.proc.pid` and `KERN_PROCARGS2` on
+    macOS, never from `ps` on `PATH`. Engine identification is by exe path or argv, never by process name: an ancestor
+    is an engine when its exe base name or argv[0] base name is `claude`, `.claude-wrapped` or `pi`, or it runs a known
+    claude or pi entry script, or its exe is a JavaScript runtime (`node`, `bun`, `deno`). An ancestor whose exe or
+    argv cannot be read refuses, and a step cap of 64 (**Estimated**) refuses;
+  - `hk:internal/lane/pin.go` (new), the pin in `<path>.state/pin` (socket path, server pid and start time, pane id,
+    pane pid and start time), the pinned-socket tmux client, and the staleness check. Every tmux call passes
+    `-S <socket>` and runs with `TMUX` and `TMUX_TMPDIR` removed from its environment; the socket must be a socket
+    owned by the caller's uid, by `lstat`, never a symlink. `session_start` never writes the pin;
+  - the pane anchor for registration, failing closed: a pin exists and matches the latest `lane: repin` commit; the
+    kernel reads confirm the recorded server and pane processes (pid and start time, pane parent equals the server
+    pid); tmux on the pinned socket confirms the server pid, the pane id, its `#{pane_pid}` and that it is the only
+    pane on that server stamped `@crew_role super`; and the process walk from the `priors-index` process meets the
+    first engine ancestor (the session's engine) and then reaches the recorded pane process with no second engine
+    between. A walk that ends at pid 1, hits the cap or meets an unreadable ancestor refuses, and so does a failed
+    tmux read. `crew`'s `Super` rule is a contrast, not a model: it passes a walk that ends at pid 1 with no pane
+    (`crew/internal/sender/super.go:12-14`);
+  - the stale-pin rule: a dead server or pane process, a changed start time, a missing pane id, another server pid at
+    the socket or a lost stamp refuses registration, and every lane write verb (`add`, `verify`, `check`,
+    `supersede`, `archive`, `seed`) re-runs the kernel and tmux pin checks (not the walk) before it writes, with
+    "lane pin is stale: the owner must run `priors lane repin` from a plain terminal". Nothing re-pins
+    automatically. A `--fresh` relaunch keeps the pane process, so it re-registers with no repin;
   - attestation refuses a call with any `VAR=value` prefix assignment;
   - caps: 10 plain adds and one shared 20-mutation cap (`archive`, standalone `supersede`, `add --supersedes`);
   - evidence parsing: closed kinds, a format check per kind, `seed` refused outside the seed, and an `owner` ref
@@ -85,7 +104,11 @@ Files:
   - `content:instruction` and `content:pipe-to-shell` refuse;
   - every other finding goes into `metadata.findings`.
 - `hk:cmd_lane.go` (new): `priors lane add` with `--name --description --type --scope --repo --body --evidence
---supersedes`. It reads no stdin.
+--supersedes`. It reads no stdin. It also gains `repin`, plain terminal only: it is the only writer of the pin, lists
+  the panes stamped `@crew_role super` on the pinned socket and requires exactly one, shows that pane's session,
+  window, current command and working dir, reads a typed confirmation from `/dev/tty` (refusing with no controlling
+  terminal), records the pin, and makes an empty commit `lane: repin <pane id>` with the server pid in the message. The
+  `/dev/tty` confirmation is a shared helper that H4's `revert` and `promote` reuse.
 - `hk:main.go`: register the `lane` subcommand.
 - `hk:cmd_index.go`:
   - `assembleIndex` receives no session id today (`hk:cmd_index.go:109`). Pass `input.SessionID` through on the hook
@@ -93,7 +116,8 @@ Files:
     (it reads a piped envelope, `hk:cmd_index.go:76-85`), so `priors index` never registers and never injects;
   - `envelope` gains the subagent marker and `tool_use_id`, if step 1 finds them (`hk:cmd_index.go:38-45` has neither
     today);
-  - `session_start` writes the registration marker under the design's Decision 2 conditions.
+  - `session_start` writes the registration marker under the design's Decision 2 conditions and never writes or
+    moves the pin.
 - `hk:internal/guard/guard.go`: today's `pre_tool` refusals run through `cmdBare` → `guardCall` → `checkWrite` →
   `guard.Check` (`hk:cmd_index.go:111-176`), so the lane rules live in `internal/guard`, and `guard.Check` (through
   `checkWrite`) takes `call.SessionID`:
@@ -102,18 +126,26 @@ Files:
     `recordToolCall` goroutine, which runs in parallel with `check` (`hk:cmd_index.go:125-156`). hookyard's router runs
     handlers with the engine's environment (`internal/router/handler.go:60` does not override `Env`), as Decision 2
     assumes;
-  - it refuses every other `priors lane` call from a hooked session, and always refuses `revert` and `promote` there;
-  - it fails closed on wrapped `priors`: any shell call whose text contains the word `priors` together with `lane` or
-    `index`, unless it is the attested literal `priors lane <verb>` simple command, and any call that runs bare `priors`
-    with stdin. Today the guard allows what it cannot parse (`hk:internal/guard/guard.go:264-277`). Plain literal
-    `priors search|show|list|add` stay allowed;
+  - it refuses every other `priors lane` call from a hooked session, and always refuses `repin`, `revert` and `promote`
+    there;
+  - its fail-closed text rule is narrow. The trigger stays: the call's text names `priors` together with `lane` or
+    `index`. Within that trigger it denies only a call it cannot parse (today the guard allows what it cannot parse,
+    `hk:internal/guard/guard.go:264-277`); a call where any simple command has a non-literal argv[0] (a variable,
+    `$(…)`, a glob); a wrapper around `priors` (the guard unwraps `env`, `command`, `exec`, `builtin`, `nohup`,
+    `timeout`, `nice`, `setsid`, `stdbuf`, `sudo`, `xargs`, `bash|sh|zsh|dash -c`, `eval`, `nix develop -c` and
+    `nix shell -c`, and denies when the inner command is `priors` or is not literal words); a literal `priors lane …`
+    or `priors index …` simple command that is not the attested super verb; and any call that runs bare `priors` with
+    stdin. A call whose argv[0] is a literal word other than `priors` and that is not a wrapper passes whatever its
+    arguments say. Plain literal `priors search|show|list|add` stay allowed. The rule is a tripwire: the controls are
+    attestation and the caller check's walk, and a `priors` call hidden in a script file or behind text that never
+    names `priors` still refuses at the CLI;
   - it adds the lane path and `<path>.state/` as guarded roots.
-- `docs/priors/README.md`: a new "Super lane" section covering the trust keys, `lane add`, the caller table, and the
-  residuals from design V2, V4 and V5.
+- `docs/priors/README.md`: a new "Super lane" section covering the trust keys (including `tmux_socket`), `lane add`,
+  `repin`, the caller table, and the residuals from design V2, V4 and V5.
 
 Steps:
 
-- [ ] **Step 1: settle three facts and write the answers into the PR description.**
+- [ ] **Step 1: settle five facts and write the answers into the PR description.**
   - Does Claude Code's `PreToolUse` hook input carry an agent or subagent id, and a `tool_use_id`? If there is no
     subagent id, the PR says the protocol rule is the only control on Claude subagents (design Decision 2). If there is
     a `tool_use_id`, add it to `envelope`. If not, the protocol tells the agent to run each `priors lane` call alone
@@ -123,24 +155,53 @@ Steps:
     `owner` timestamp-match test and `Stale` moves owner-verified facts to the 180-day clock. If not, every fact stays
     on the 30-day clock and the PR records the deferral to design V9.
   - How does priors implement the fail-closed pane anchor for registration? It walks process ancestry in priors itself
-    and refuses on a walk that ends at pid 1, a failed tmux read or a failed `ps` read (design Decision 2).
+    with kernel reads (`/proc` on Linux, `sysctl` on macOS), and queries tmux only on the pinned socket with `-S`. It
+    refuses on a walk that ends at pid 1, hits the cap or meets an unreadable ancestor, and on a failed tmux read
+    (design Decision 2).
+  - Which exe and argv patterns does each install form show on the owner's hosts? Record them as test fixtures: the
+    Nix wrapper (process name `.claude-wrapped`, argv[0] `claude`), an npm install under `node …/cli.js`, pi's bash
+    wrapper and its real binary, and the native installer. **Inference:** the patterns match the evidence in the
+    design; step 1 confirms them on the host.
+  - Does a `--fresh` relaunch keep the pane process? The launcher process stays alive across hand-offs
+    (`adapters/core/dispatcher.sh:442-459` in the dispatcher). **Inference:** it does, so the relaunch re-registers
+    with no repin. If a relaunch respawns the pane, it needs a repin, and the PR says so.
 - [ ] **Step 2: failing tests for the lane path, the caller check and registration** (`hk:internal/lane/caller_test.go`):
   - changing `state_dir`, `XDG_STATE_HOME` or `PRIORS_CONFIG` does not move the lane, its markers dir or its `seeded`
     marker; only the trust file's `path` does;
-  - a plain terminal may run only `list|show|log|diff|revert|promote`, and each of `CLAUDECODE`, `CREW_WORKER_ID`,
+  - a plain terminal may run only `list|show|log|diff|revert|promote|repin`, and each of `CLAUDECODE`, `CREW_WORKER_ID`,
     `CREW_ROLE_ID`, `CREW_SUBAGENT`, `CREW_SUPER` and `CREW_OVERSEER` refuses there;
   - `env -u …` from a process with a claude ancestor is not a plain terminal;
   - registration happens only when `CREW_SUPER` equals this host's name, `CREW_OVERSEER` and the three worker markers
-    are unset, the engine is `claude-code`, the lane is enabled, exactly one pane carries `@crew_role super`, and the
-    ancestry walk from the engine positively reaches the pane process of that stamped pane with no other engine
-    process (claude or pi) between them;
-  - a walk that ends at pid 1, a failed tmux read and a failed `ps` read each refuse registration;
+    are unset, the engine is `claude-code`, the lane is enabled, a pin matches the latest `lane: repin` commit, exactly
+    one pane on the pinned server carries `@crew_role super`, and the process walk from the engine positively reaches
+    the recorded pane process with no second engine process between them;
+  - **a stamped pane on a `-L` server never registers**: a nested engine in `tmux -L x new-session …` whose pane is
+    the only stamped pane on that server never reaches the recorded pane process;
+  - `TMUX` and `TMUX_TMPDIR` pointing at another server do not change the server queried, and a socket that is a
+    symlink or owned by another uid refuses every check;
+  - with no pin, no session registers and every lane write verb refuses, and `session_start` never writes a pin;
+  - `repin` runs only from a plain terminal with a typed `/dev/tty` confirmation, refuses with no controlling terminal
+    and with zero or two stamped panes, records the socket, the server pid and start time, the pane id, and the pane
+    pid and start time, and makes one empty `lane: repin` commit; a pin that disagrees with the latest repin commit
+    refuses registration;
+  - **after the recorded pane is gone, writes are refused until `repin`**: kill the recorded pane (and separately: a
+    restarted server with a new pid, a pane process with the same pid but another start time, a pane that lost its
+    stamp), then registration refuses and an already-registered session's `lane add` refuses with the stale-pin
+    message; after `repin` on the new pane, registration and writes work again (fixtures only, never the live server);
+  - a `--fresh` relaunch in the pinned pane re-registers without a repin;
+  - engine identification: an ancestor whose process name is `.claude-wrapped`, one that is `node …/cli.js` and one
+    that is pi's real binary are each identified as engines, so a `claude -p` from the super agent's Bash (under the
+    super's own engine) does not register, and neither does an npm-installed one; an ancestor whose exe or argv cannot
+    be read refuses;
+  - a walk that ends at pid 1, hits the step cap, meets an unreadable ancestor or has a failed tmux read each refuse
+    registration;
+  - plain-terminal tier: a clean walk to pid 1 with no engine ancestor passes; a walk with an engine ancestor, a failed
+    process read, an unreadable ancestor or the step cap each refuse;
   - a nested engine (`env -u CREW_WORKER_ID CREW_SUPER=h claude -p …`) and a `claude -p` started from the super agent's
     own Bash do not register;
   - a reparented engine (`setsid` or a double fork, so the walk ends at pid 1) does not register;
-  - two panes stamped `@crew_role super` refuse registration;
-  - a session from a second pane refuses while the first registered pane is alive, and a `--fresh` relaunch in the
-    first pane re-registers;
+  - two panes stamped `@crew_role super` on the pinned server refuse registration;
+  - a session from a second pane never registers, because its walk does not reach the recorded pane process;
   - registration and attestation markers live under `<path>.state/`, and a marker never makes the lane repo's tree
     dirty;
   - a lane verb from an unregistered session refuses with "session not registered";
@@ -155,9 +216,10 @@ Steps:
   - a marker is single-use;
   - after 10 seconds the call refuses with "attestation expired: re-run the command";
   - a marker is keyed by `tool_use_id` and dropped on its own call's `post_tool` or on expiry, never on another tool
-    event of `S`;
+    event of `S`; a denied call fires no `post_tool`, so its marker lives until it expires, and stays single-use and
+    bound to that argv;
   - two parallel lane calls in one turn both succeed;
-  - a denied call's marker cannot be replayed after its `post_tool` or its expiry;
+  - a denied call's marker is single-use and cannot be replayed after its expiry (a denied call has no `post_tool`);
   - if step 1 found no `tool_use_id`, the marker is dropped on `S`'s next `pre_tool`;
   - non-literal words get no marker;
   - a call with any `VAR=value` prefix assignment gets no marker, including `HOME=/tmp/x priors lane seed`;
@@ -168,12 +230,14 @@ Steps:
   - a mismatched Claude environment `S` refuses;
   - only if step 1 found the field: an envelope marked as a subagent gets no marker.
 - [ ] **Step 4: failing tests for the `pre_tool` guard refusal** (`internal/guard`):
-  - in a hooked session, `priors lane add`, `list`, `revert` and `promote` are denied unless they are an attested super
-    verb in a registered `S`, and that includes `env -u CREW_SUPER -u CLAUDECODE priors lane …` forms;
-  - `revert` and `promote` are always denied from a hooked session, even the registered super session;
-  - the guard fails closed on wrapped `priors`: `bash -c`, `sh -c "$(…)"`, `timeout`, `nohup`, `command`, `exec` and
-    `xargs` wrappers, a variable `argv[0]` and `python -c` are all denied when the text has `priors` with `lane` or
-    `index`, and any call that runs bare `priors` with stdin is denied;
+  - in a hooked session, `priors lane add`, `list`, `revert`, `promote` and `repin` are denied unless they are an
+    attested super verb in a registered `S`, and that includes `env -u CREW_SUPER -u CLAUDECODE priors lane …` forms;
+  - `repin`, `revert` and `promote` are always denied from a hooked session, even the registered super session;
+  - when the text names `priors` with `lane` or `index`, these are denied: an unparsable call, a non-literal argv[0],
+    and the wrappers `bash -c 'priors lane add …'`, `env -u CREW_SUPER priors lane list`, `timeout 5 priors lane add …`,
+    `xargs priors` and `eval "$(…)"`, and any call that runs bare `priors` with stdin;
+  - these ordinary commands are allowed: `go test ./cmd/priors/internal/lane/`, `gofmt -l cmd/priors/cmd_index.go`,
+    `rg 'priors lane' docs/` and `git log -- cmd/priors/cmd_index.go`;
   - plain literal `priors search`, `show`, `list` and `add` stay allowed.
 - [ ] **Step 5: failing tests for the write rules:**
   - a secret refuses;
@@ -208,6 +272,7 @@ Steps:
 Acceptance:
 
 - With `[lanes.super]` absent, every existing test passes unchanged and every lane verb refuses.
+- With no pin, every lane write verb refuses.
 - With the table present, the tests from steps 2-6 pass.
 - No lane fact is injected anywhere yet. H2 adds that.
 
@@ -292,16 +357,18 @@ Files:
 
 - `hk:cmd_lane.go`.
 - `hk:internal/lane/seed.go`:
-  - the source is the trust file's `seed_repo`, resolved through `nativeMemDir`, with the home dir taken from the
-    passwd entry (`user.Current()`), never `$HOME` (`os.UserHomeDir()` reads `$HOME` today, `hk:cmd_import.go:42`,
-    `hk:cmd_index.go:170`);
+  - the source is the trust file's `seed_repo`, resolved through `nativeMemDir`, with the home dir resolved by
+    `user.LookupId(strconv.Itoa(os.Getuid()))`, never `user.Current()` and never `$HOME` (`os.UserHomeDir()` reads
+    `$HOME` today, `hk:cmd_import.go:42`, `hk:cmd_index.go:170`). It refuses on a lookup error or an empty `HomeDir`,
+    because hookyard builds priors with `CGO_ENABLED = 0` (`hookyard:flake.nix:155`) and in that build
+    `user.Current()` falls back to `$HOME` when the passwd lookup fails;
   - the importer's Claude conversion;
   - `seed:` evidence and `verified: null`;
   - a once-only marker at `<path>.state/seeded`.
 - `hk:internal/lane/audit.go`:
-  - `log`, with the owner-uid-tier header and the dirty-tree warning;
+  - `log`, with the owner-uid-tier header and the dirty-tree warning, listing registrations and repins;
   - `diff`;
-  - `revert`, which reads a typed confirmation from `/dev/tty`, refuses with no controlling terminal, and runs the
+  - `revert`, which reads a typed confirmation from `/dev/tty` (H1's shared helper), refuses with no controlling terminal, and runs the
     lane's hard checks (secret scan, refusing content patterns, size, caps) on every fact it restores;
   - `promote --to personal`, through plain `priors add`, with the same `/dev/tty` confirmation.
 - Tests.
@@ -312,6 +379,7 @@ Steps:
 - [ ] **Step 1: failing tests:**
   - `seed` takes no path argument and reads only the `seed_repo` native memory dir;
   - `seed` ignores `$HOME`: with `HOME` set to another dir it still reads the passwd home's native memory dir;
+  - `seed` refuses when the lookup function (injected) returns an error, and when it returns an empty `HomeDir`;
   - it skips `MEMORY.md`, and skips and reports a refused file;
   - it respects the live cap;
   - it writes one `lane: seed` commit and the marker, and refuses a second run or a non-empty lane;
@@ -322,7 +390,7 @@ Steps:
   - `promote` sends the fact through `priors add`, where today's gates flag or publish it, and archives the lane copy
     with the reason `promoted`;
   - `diff [<rev>]` prints the lane commit's patch, fenced, both from a plain terminal and from the registered session;
-  - `log` lists registrations, shows the owner-uid-tier header, and shows the dirty-tree warning when the tree is
+  - `log` lists registrations and repins, shows the owner-uid-tier header, and shows the dirty-tree warning when the tree is
     dirty.
 - [ ] **Step 2: implement** until green. Expected: `nix flake check` is green.
 
@@ -356,7 +424,12 @@ In one change:
 - bump the dispatcher if nix-config pins it, so D1's allow-list is live before writes are;
 - add `[lanes.super]` to the trust file, with `enabled = true`, `path` set to an absolute path for the lane repo, and
   `seed_repo` set to the absolute path of the dispatcher's main checkout (the checkout whose Claude native memory dir
-  holds its per-project memory).
+  holds its per-project memory), and `tmux_socket` set to the home host's live server socket,
+  `/run/user/<uid>/tmux-<uid>/default` (the session sets `TMUX_TMPDIR=/run/user/<uid>`). With the `/tmp` fallback on
+  that host no pane is found and the lane refuses.
+
+After the `--super` pane is up, the owner runs `priors lane repin` once from a plain terminal and confirms the pane it
+shows. Until then no session registers.
 
 These must deploy together: an older `priors` fails closed on the unknown table.
 
@@ -367,6 +440,8 @@ Verify on the home host:
 
 - `priors lane list` from a plain terminal prints an empty fenced list;
 - from a worker session it refuses;
+- before `repin`, a super session's `priors lane add` refuses with the stale-pin or no-pin message;
+- after `repin`, it works;
 - a multi-line `priors lane add` runs in a super session without a permission prompt.
 
 ## D1: allow-list the lane verbs for the super launch (dispatcher)
@@ -408,6 +483,8 @@ Files:
   - the owner-queue question for a seeded fact says "seeded from shared native memory that dispatcher and worker
     sessions can write; origin unknown", never "you decided";
   - how to handle "session not registered";
+  - how to handle "lane pin is stale": tell the owner to run `priors lane repin` from a plain terminal, and never try
+    to re-stamp the pane or repin itself;
   - run every `priors lane …` call as one simple command with only literal words: no `cd … &&`, no `$(…)`, no
     variables, no `VAR=value` prefix. Anything else gets no attestation, so the call refuses;
   - if H1 step 1 found no `tool_use_id`: run each `priors lane` call alone, never in parallel with another tool call.
