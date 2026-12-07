@@ -3,6 +3,8 @@ package main
 import "testing"
 
 func TestHostDown(t *testing.T) {
+	// The statuses are the wire contract (ssh's own 255; 128+SIGKILL), kept as
+	// literals so a wrong exitDeadlineKill in main.go fails here.
 	for _, tc := range []struct {
 		rc       int
 		timedOut bool
@@ -12,6 +14,7 @@ func TestHostDown(t *testing.T) {
 		{255, true, true},
 		{137, true, true},
 		{137, false, false},
+		{143, true, false},
 		{2, true, false},
 		{126, true, false},
 		{1, false, false},
