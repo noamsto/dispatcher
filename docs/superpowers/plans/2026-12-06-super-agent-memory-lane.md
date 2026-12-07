@@ -43,7 +43,9 @@ Files:
 
 - `hk:internal/config/trust.go`: parse `[lanes.super]`, which holds `enabled`, `path`, `seed_repo`, the caps, the two
   clocks and the attestation window, and `tmux_socket`. `path` and `tmux_socket` are absolute paths, checked like
-  `stores.*.path`. An unknown key still fails closed.
+  `stores.*.path`. `tmux_socket` is mandatory: the parse refuses `enabled = true` without it, so the lane stays off.
+  There is no `/tmp/tmux-<uid>/default` fallback, because when the real server lives elsewhere any same-uid process
+  can create a server at that path (design Decision 1). An unknown key still fails closed.
 - `hk:internal/config/config.go`: `LanePath("super")` returns the trust file's `path`. It is never derived from
   `State()`, which `state_dir`, `XDG_STATE_HOME` and `PRIORS_CONFIG` can move (`hk:internal/config/config.go:346-351`,
   `:66-73`).
@@ -52,8 +54,12 @@ Files:
   - init, mode 0700;
   - read from `HEAD`, batched through `git cat-file --batch`;
   - commit only the verb's own paths;
-  - registration markers in the sibling dir `<path>.state/sessions/`, never inside the git work tree, the registered
-    pane id, and recording each new registration as an empty commit
+  - registration markers in the sibling dir `<path>.state/sessions/<sha256(S)>`, never inside the git work tree. A
+    marker records `S`, the session's engine process (pid and start time, found by position per `proc.go`), the pin
+    generation (the sha of the `lane: repin` commit current at registration) and the registered pane id. A marker
+    whose engine is dead, whose start time differs or whose pin generation is not the current repin commit refuses
+    with "session not registered". `repin` clears `sessions/` and `attest/`. Each new registration is recorded as an
+    empty commit
     (`git commit --allow-empty -m "lane: register <sha8>"`, once per `sha8`, checked in `git log`), which writes
     nothing into the work tree;
   - attestation markers keyed by the envelope's `tool_use_id` (write, consume, and drop on that call's `post_tool` or
@@ -64,32 +70,50 @@ Files:
   - the `seeded` marker at `<path>.state/seeded`: the repo, the markers dir and the `seeded` marker all derive from
     `path` only;
   - the caller check and the verb-by-caller table, whose plain-terminal tier passes only on a clean process walk (see
-    `proc.go`): it reaches pid 1 with every ancestor read and none identified as an engine. It refuses on a failed
-    process read, an unreadable ancestor or the step cap. The check also covers the claude-code CLI env check
+    `proc.go`): it reaches a stopping ancestor with every ancestor below it read and none identified as an engine. It
+    refuses on a failed process read, an unreadable ancestor below the stopping ancestor, or the step cap. A process
+    that reparents itself away (`setsid -f`, a double fork, a daemonized private tmux server) has no engine ancestor
+    and passes this tier (design Decision 2, V4, open question 5). The check also covers the claude-code CLI env check
     (`CLAUDECODE=1`, `CLAUDE_CODE_SESSION_ID` equal to the marker's `S`, `CREW_SUPER` set);
   - `hk:internal/lane/proc.go` (new), the process walk, with the kernel reads per OS: parent pid, exe path, argv and
     start time from `/proc/<pid>/{stat,exe,cmdline}` on Linux and from `sysctl` `kern.proc.pid` and `KERN_PROCARGS2` on
     macOS, never from `ps` on `PATH`. Engine identification is by exe path or argv, never by process name: an ancestor
     is an engine when its exe base name or argv[0] base name is `claude`, `.claude-wrapped` or `pi`, or it runs a known
     claude or pi entry script, or its exe is a JavaScript runtime (`node`, `bun`, `deno`). An ancestor whose exe or
-    argv cannot be read refuses, and a step cap of 64 (**Estimated**) refuses;
+    argv cannot be read refuses, and a step cap of 64 (**Estimated**) refuses. A stopping ancestor ends a plain-terminal
+    walk: pid 1, the first ancestor owned by another uid (root `sshd`, `login`), or the user's service manager (PPid 1
+    and `cmdline` naming `systemd --user`; `launchd` is pid 1 on macOS). Only at the stopping ancestor may the exe be
+    unreadable (`systemd --user` is non-dumpable), and it is identified by `cmdline` and uid. The anchor's walk stops
+    at the recorded pane process and never needs ancestors above it. The session's engine is found by position: the
+    parent of hookyard's hook runner, with the chain from `priors-index` up to that parent exactly the hook runner
+    hookyard configures (argv equal to the configured hook command). The process at that position must itself be
+    identified as an engine, or registration refuses, which catches a renamed binary. On Linux the envelope pipe on
+    `priors-index`'s stdin must be held by that engine (`/proc/<engine>/fd` names the same pipe inode);
   - `hk:internal/lane/pin.go` (new), the pin in `<path>.state/pin` (socket path, server pid and start time, pane id,
-    pane pid and start time), the pinned-socket tmux client, and the staleness check. Every tmux call passes
+    pane pid and start time, and the `--super` launcher's pid and start time), the pinned-socket tmux client, and the
+    staleness check. The launcher is the `dispatcher.sh` process between the pane process and the engine, whose pid
+    the engine carries as `DISPATCHER_LAUNCHER_PID` (`adapters/core/dispatcher.sh:1438` in the dispatcher); it may be
+    the pane process itself. The pin's socket must equal the configured `tmux_socket`. Every tmux call passes
     `-S <socket>` and runs with `TMUX` and `TMUX_TMPDIR` removed from its environment; the socket must be a socket
     owned by the caller's uid, by `lstat`, never a symlink. `session_start` never writes the pin;
   - the pane anchor for registration, failing closed: a pin exists and matches the latest `lane: repin` commit; the
     kernel reads confirm the recorded server and pane processes (pid and start time, pane parent equals the server
     pid); tmux on the pinned socket confirms the server pid, the pane id, its `#{pane_pid}` and that it is the only
-    pane on that server stamped `@crew_role super`; and the process walk from the `priors-index` process meets the
-    first engine ancestor (the session's engine) and then reaches the recorded pane process with no second engine
-    between. A walk that ends at pid 1, hits the cap or meets an unreadable ancestor refuses, and so does a failed
-    tmux read. `crew`'s `Super` rule is a contrast, not a model: it passes a walk that ends at pid 1 with no pane
+    pane on that server stamped `@crew_role super`; and the process walk meets the session's engine first (by
+    position at registration; for a write verb, the first engine ancestor of the CLI process must be the engine
+    recorded for `S`, same pid and start time), then reaches the recorded launcher and the recorded pane process with
+    no second engine between. A launcher that died or changed start time makes the pin stale. A walk that ends at pid
+    1, hits the cap or meets an unreadable ancestor refuses, and so does a failed tmux read.
+    `crew`'s `Super` rule is a contrast, not a model: it passes a walk that ends at pid 1 with no pane
     (`crew/internal/sender/super.go:12-14`);
-  - the stale-pin rule: a dead server or pane process, a changed start time, a missing pane id, another server pid at
-    the socket or a lost stamp refuses registration, and every lane write verb (`add`, `verify`, `check`,
-    `supersede`, `archive`, `seed`) re-runs the kernel and tmux pin checks (not the walk) before it writes, with
-    "lane pin is stale: the owner must run `priors lane repin` from a plain terminal". Nothing re-pins
-    automatically. A `--fresh` relaunch keeps the pane process, so it re-registers with no repin;
+  - the stale-pin rule: a dead server, pane process or launcher, a changed start time, a missing pane id, another
+    server pid at the socket or a lost stamp refuses registration, and every lane write verb (`add`, `verify`,
+    `check`, `supersede`, `archive`, `seed`) re-runs the full anchor from the CLI process (pin, kernel, tmux and the
+    walk against the engine recorded for `S`) before it writes, with "lane pin is stale: the owner must run `priors
+lane repin` from a plain terminal" (a marker problem says "session not registered"). A marker is consumed only by
+    a CLI whose walk passes, so another process cannot take it. Nothing re-pins automatically. A `--fresh` relaunch
+    keeps the pane process and the launcher but starts a new engine with a new session id, which registers at its own
+    `session_start`, with no repin;
   - attestation refuses a call with any `VAR=value` prefix assignment;
   - caps: 10 plain adds and one shared 20-mutation cap (`archive`, standalone `supersede`, `add --supersedes`);
   - evidence parsing: closed kinds, a format check per kind, `seed` refused outside the seed, and an `owner` ref
@@ -105,10 +129,13 @@ Files:
   - every other finding goes into `metadata.findings`.
 - `hk:cmd_lane.go` (new): `priors lane add` with `--name --description --type --scope --repo --body --evidence
 --supersedes`. It reads no stdin. It also gains `repin`, plain terminal only: it is the only writer of the pin, lists
-  the panes stamped `@crew_role super` on the pinned socket and requires exactly one, shows that pane's session,
-  window, current command and working dir, reads a typed confirmation from `/dev/tty` (refusing with no controlling
-  terminal), records the pin, and makes an empty commit `lane: repin <pane id>` with the server pid in the message. The
-  `/dev/tty` confirmation is a shared helper that H4's `revert` and `promote` reuse.
+  the panes stamped `@crew_role super` on the pinned socket and requires exactly one, shows the socket path, the
+  server pid and start time, the pane id and `session:window.pane`, the pane's current command and working dir, and
+  the launcher's pid, then reads the pane id typed from `/dev/tty` (a "yes" is refused; no controlling terminal
+  refuses), records the pin, clears `sessions/` and `attest/`, and makes an empty commit `lane: repin <pane id>`
+  with the server pid in the message. It refuses when its own walk passes through a tmux server process whose pid
+  differs from the pinned server's. The `/dev/tty` confirmation is a shared helper that H4's `revert` and `promote`
+  reuse.
 - `hk:main.go`: register the `lane` subcommand.
 - `hk:cmd_index.go`:
   - `assembleIndex` receives no session id today (`hk:cmd_index.go:109`). Pass `input.SessionID` through on the hook
@@ -127,25 +154,28 @@ Files:
     handlers with the engine's environment (`internal/router/handler.go:60` does not override `Env`), as Decision 2
     assumes;
   - it refuses every other `priors lane` call from a hooked session, and always refuses `repin`, `revert` and `promote`
-    there;
+    there, and always denies an argv[0] whose base name is `priors-index`. It matches `priors` and `priors-index` by
+    `basename(argv[0])`, so a store-path `…/bin/priors lane repin` is caught;
   - its fail-closed text rule is narrow. The trigger stays: the call's text names `priors` together with `lane` or
     `index`. Within that trigger it denies only a call it cannot parse (today the guard allows what it cannot parse,
     `hk:internal/guard/guard.go:264-277`); a call where any simple command has a non-literal argv[0] (a variable,
     `$(…)`, a glob); a wrapper around `priors` (the guard unwraps `env`, `command`, `exec`, `builtin`, `nohup`,
-    `timeout`, `nice`, `setsid`, `stdbuf`, `sudo`, `xargs`, `bash|sh|zsh|dash -c`, `eval`, `nix develop -c` and
-    `nix shell -c`, and denies when the inner command is `priors` or is not literal words); a literal `priors lane …`
+    `timeout`, `time`, `nice`, `setsid`, `stdbuf`, `sudo`, `xargs`, `parallel`, `bash|sh|zsh|dash|fish -c`,
+    `script` (its `-c` command), `find -exec`/`-execdir`, `eval`, `nix develop -c` and `nix shell -c`, and denies
+    when the inner command is `priors` or is not literal words; interpreter inline code (`python -c`, `perl -e`,
+    `node -e`, `ruby -e`) is opaque, so it is denied when the trigger matches); a literal `priors lane …`
     or `priors index …` simple command that is not the attested super verb; and any call that runs bare `priors` with
     stdin. A call whose argv[0] is a literal word other than `priors` and that is not a wrapper passes whatever its
     arguments say. Plain literal `priors search|show|list|add` stay allowed. The rule is a tripwire: the controls are
-    attestation and the caller check's walk, and a `priors` call hidden in a script file or behind text that never
-    names `priors` still refuses at the CLI;
+    attestation and the caller check's walk, and a `priors` call hidden in a script file, behind a wrapper not on
+    the list, or behind text that never names `priors` passes the guard and still refuses at the CLI;
   - it adds the lane path and `<path>.state/` as guarded roots.
 - `docs/priors/README.md`: a new "Super lane" section covering the trust keys (including `tmux_socket`), `lane add`,
   `repin`, the caller table, and the residuals from design V2, V4 and V5.
 
 Steps:
 
-- [ ] **Step 1: settle five facts and write the answers into the PR description.**
+- [ ] **Step 1: settle the facts below and write the answers into the PR description.**
   - Does Claude Code's `PreToolUse` hook input carry an agent or subagent id, and a `tool_use_id`? If there is no
     subagent id, the PR says the protocol rule is the only control on Claude subagents (design Decision 2). If there is
     a `tool_use_id`, add it to `envelope`. If not, the protocol tells the agent to run each `priors lane` call alone
@@ -161,10 +191,18 @@ Steps:
   - Which exe and argv patterns does each install form show on the owner's hosts? Record them as test fixtures: the
     Nix wrapper (process name `.claude-wrapped`, argv[0] `claude`), an npm install under `node …/cli.js`, pi's bash
     wrapper and its real binary, and the native installer. **Inference:** the patterns match the evidence in the
-    design; step 1 confirms them on the host.
+    design; step 1 confirms them on the host. Also record the plain-terminal ancestry on each owner host (inside
+    tmux, outside tmux, over ssh) as fixtures, including the `systemd --user` ancestor whose exe cannot be read.
+  - What exact hook chain runs `priors-index` for claude (hook runner argv, the engine as its parent), and does the
+    envelope pipe on stdin show up in `/proc/<engine>/fd`? **Inference:** the chain is exactly the hook command
+    hookyard configures and the pipe is held by the engine; step 1 records both as fixtures.
+  - How does `repin` find the `--super` launcher? **Inference:** it is the `dispatcher.sh` process between the pane
+    process and the engine, whose pid the engine carries as `DISPATCHER_LAUNCHER_PID`
+    (`adapters/core/dispatcher.sh:1438`), and it may be the pane process itself; step 1 confirms.
   - Does a `--fresh` relaunch keep the pane process? The launcher process stays alive across hand-offs
-    (`adapters/core/dispatcher.sh:442-459` in the dispatcher). **Inference:** it does, so the relaunch re-registers
-    with no repin. If a relaunch respawns the pane, it needs a repin, and the PR says so.
+    (`adapters/core/dispatcher.sh:442-459` in the dispatcher). **Inference:** it does, so the relaunch starts a new
+    engine with a new session id that registers at its own `session_start`, with no repin. If a relaunch respawns the
+    pane, it needs a repin, and the PR says so.
 - [ ] **Step 2: failing tests for the lane path, the caller check and registration** (`hk:internal/lane/caller_test.go`):
   - changing `state_dir`, `XDG_STATE_HOME` or `PRIORS_CONFIG` does not move the lane, its markers dir or its `seeded`
     marker; only the trust file's `path` does;
@@ -174,7 +212,19 @@ Steps:
   - registration happens only when `CREW_SUPER` equals this host's name, `CREW_OVERSEER` and the three worker markers
     are unset, the engine is `claude-code`, the lane is enabled, a pin matches the latest `lane: repin` commit, exactly
     one pane on the pinned server carries `@crew_role super`, and the process walk from the engine positively reaches
-    the recorded pane process with no second engine process between them;
+    the recorded launcher and the recorded pane process with no second engine process between them;
+  - a trust file with `enabled = true` and no `tmux_socket` refuses, and a pin whose socket differs from the
+    configured `tmux_socket` refuses;
+  - `repin` refuses a typed "yes" and accepts the pane id (e.g. `%42`), and `repin` run from inside another tmux
+    server (its walk passes through a server process whose pid differs from the pinned one) refuses;
+  - **a `claude --resume <S>` from a worker window refuses**: the session id stays `S`, but the walk from the CLI does
+    not meet the engine recorded for `S`, so `lane add` refuses; a `claude --session-id <S>` likewise;
+  - a marker from before a repin refuses, and so does a marker whose engine has exited; the super agent's own call
+    still works;
+  - after the launcher exits, re-stamping the pane and starting an engine in it still refuses until `repin`;
+  - a forged `SessionStart` envelope piped into `priors-index` from the super agent's Bash does not register (the
+    hook-runner position and the stdin pipe inode do not match), and a renamed claude binary started from the super
+    agent's Bash does not register;
   - **a stamped pane on a `-L` server never registers**: a nested engine in `tmux -L x new-session …` whose pane is
     the only stamped pane on that server never reaches the recorded pane process;
   - `TMUX` and `TMUX_TMPDIR` pointing at another server do not change the server queried, and a socket that is a
@@ -195,11 +245,17 @@ Steps:
     be read refuses;
   - a walk that ends at pid 1, hits the step cap, meets an unreadable ancestor or has a failed tmux read each refuse
     registration;
-  - plain-terminal tier: a clean walk to pid 1 with no engine ancestor passes; a walk with an engine ancestor, a failed
-    process read, an unreadable ancestor or the step cap each refuse;
+  - plain-terminal tier: a clean walk to a stopping ancestor with no engine ancestor passes; a walk with an engine
+    ancestor, a failed process read, an unreadable ancestor below the stopping ancestor or the step cap each refuse;
+    a non-dumpable `systemd --user` ancestor above the tmux server passes; a root `sshd` ancestor stops the walk;
+  - only if the owner picks design open question 5 (i): a `setsid -f` or daemonized `repin` or `revert` refuses
+    (the pin lives in a root-owned file next to the trust file, written by `sudo priors lane repin`);
+  - only if the owner picks design open question 5 (ii): a test documenting that a `setsid -f` or daemonized
+    `repin` or `revert` passes the plain-terminal tier (a tripwire, not a control);
   - a nested engine (`env -u CREW_WORKER_ID CREW_SUPER=h claude -p …`) and a `claude -p` started from the super agent's
     own Bash do not register;
-  - a reparented engine (`setsid` or a double fork, so the walk ends at pid 1) does not register;
+  - a reparented engine (`setsid` or a double fork, so the walk never reaches the recorded pane process) does not
+    register;
   - two panes stamped `@crew_role super` on the pinned server refuse registration;
   - a session from a second pane never registers, because its walk does not reach the recorded pane process;
   - registration and attestation markers live under `<path>.state/`, and a marker never makes the lane repo's tree
@@ -236,6 +292,9 @@ Steps:
   - when the text names `priors` with `lane` or `index`, these are denied: an unparsable call, a non-literal argv[0],
     and the wrappers `bash -c 'priors lane add …'`, `env -u CREW_SUPER priors lane list`, `timeout 5 priors lane add …`,
     `xargs priors` and `eval "$(…)"`, and any call that runs bare `priors` with stdin;
+  - a store-path `/nix/store/…/bin/priors lane repin` is denied; `script -qc 'priors lane repin' /dev/null` is denied;
+    `python -c` with `priors lane` in its code is denied; `time priors lane add …` is denied;
+  - `priors-index` is denied by base name from a hooked session, whatever its arguments;
   - these ordinary commands are allowed: `go test ./cmd/priors/internal/lane/`, `gofmt -l cmd/priors/cmd_index.go`,
     `rg 'priors lane' docs/` and `git log -- cmd/priors/cmd_index.go`;
   - plain literal `priors search`, `show`, `list` and `add` stay allowed.
@@ -425,8 +484,8 @@ In one change:
 - add `[lanes.super]` to the trust file, with `enabled = true`, `path` set to an absolute path for the lane repo, and
   `seed_repo` set to the absolute path of the dispatcher's main checkout (the checkout whose Claude native memory dir
   holds its per-project memory), and `tmux_socket` set to the home host's live server socket,
-  `/run/user/<uid>/tmux-<uid>/default` (the session sets `TMUX_TMPDIR=/run/user/<uid>`). With the `/tmp` fallback on
-  that host no pane is found and the lane refuses.
+  `/run/user/<uid>/tmux-<uid>/default` (the session sets `TMUX_TMPDIR=/run/user/<uid>`). The key is required: with it
+  absent the trust file refuses `enabled = true` and the lane stays off.
 
 After the `--super` pane is up, the owner runs `priors lane repin` once from a plain terminal and confirms the pane it
 shows. Until then no session registers.
