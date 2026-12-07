@@ -571,7 +571,7 @@ func (r *overviewRects) placeEvents(ov vm.OverviewView, st overviewState, outer,
 	}
 	r.evFromW, r.evCrewW = 0, 0
 	for _, e := range ov.Events {
-		r.evFromW = max(r.evFromW, ansi.StringWidth(cleanText(eventFrom(ov, e.Worker))))
+		r.evFromW = max(r.evFromW, ansi.StringWidth(cleanText(eventLabel(e))))
 		if ov.Scope.Crew == nil {
 			r.evCrewW = max(r.evCrewW, ansi.StringWidth(cleanText(crewTag(e.Crew))))
 		}
@@ -1190,12 +1190,21 @@ func budgetBar(b vm.BudgetRow, s *spans, iw int) string {
 	return row.String()
 }
 
+// eventLabel is the events panel's who column: the sender, with the recipient
+// after an arrow. A panel whose column cannot hold the pair draws Sender alone.
+func eventLabel(e vm.EventRow) string {
+	if e.ToName == "" {
+		return e.Sender
+	}
+	return e.Sender + " → " + e.ToName
+}
+
 func ovEventLine(ov vm.OverviewView, r overviewRects, it placed, s *spans, iw int) string {
 	e := ov.Events[it.idx]
 	sp := func() *spans { return s.add(" ", lipgloss.NewStyle()) }
 	fromW := r.evFromW
 	if !r.narrow {
-		fromW = clamp(iw/4, 12, 24)
+		fromW = min(max(r.evFromW, 12), clamp(iw/4, 12, 32))
 	}
 	s.col(ovAge(ov.GeneratedAt-e.TS), ageColW, fg(colDim), true)
 	used := 1 + ageColW
@@ -1203,25 +1212,9 @@ func ovEventLine(ov vm.OverviewView, r overviewRects, it placed, s *spans, iw in
 		sp().col(crewTag(e.Crew), r.evCrewW, fg(colDim), false)
 		used += 1 + r.evCrewW
 	}
-	sp().col(eventFrom(ov, e.Worker), fromW, codenameStyle(eventTmux(ov, e.Worker), fg(colText).Bold(true)), false)
+	sp().col(eventLabel(e), fromW, codenameStyle(eventTmux(ov, e.Worker), fg(colText).Bold(true)), false)
 	used += 1 + fromW
 	return sp().col(e.Text, iw-used-1, fg(colText), false).String()
-}
-
-// eventFrom names a bus sender as the panels do: worker:<branch>[#session] is
-// the worker's codename (else its branch) and role:<branch>:<role> is that
-// name with the role after a colon. Other senders show as sent.
-func eventFrom(ov vm.OverviewView, from string) string {
-	if rest, ok := strings.CutPrefix(from, "worker:"); ok {
-		branch, _, _ := strings.Cut(rest, "#")
-		return branchName(ov, branch)
-	}
-	if rest, ok := strings.CutPrefix(from, "role:"); ok {
-		if branch, role, ok := strings.Cut(rest, ":"); ok {
-			return branchName(ov, branch) + ":" + role
-		}
-	}
-	return from
 }
 
 // eventTmux is the tmux colour of the worker a bus sender names, nil for any
@@ -1244,16 +1237,6 @@ func eventTmux(ov vm.OverviewView, from string) *string {
 		}
 	}
 	return nil
-}
-
-// branchName is the codename of the worker on branch, else the branch.
-func branchName(ov vm.OverviewView, branch string) string {
-	for _, w := range ov.Workers {
-		if w.Branch == branch {
-			return ovStr(w.Name, branch)
-		}
-	}
-	return branch
 }
 
 // roleState is a role pane's state for display: a failed role, or one blocked

@@ -197,3 +197,59 @@ func prRef(raw string) string {
 	}
 	return raw
 }
+
+// partyName names one side of a bus row the way the panels name workers:
+// worker:<branch>[#session] is that worker's codename (else its branch),
+// role:<branch>:<role> is that name with the role after a colon, the super
+// crew's dispatcher is "super" and any other crew's "dispatcher", an overseer
+// is "overseer@<host>", and anything else is the raw id. crew is the crew the
+// row belongs to, because codenames are per crew: a worker of another crew
+// must not take its codename.
+func partyName(id, crew string, names map[string]string, superCrew string) string {
+	if rest, ok := strings.CutPrefix(id, "worker:"); ok {
+		branch, _, _ := strings.Cut(rest, "#")
+		return ovFirst(names[crew+"\x00"+branch], branch)
+	}
+	if rest, ok := strings.CutPrefix(id, "role:"); ok {
+		if branch, role, ok := strings.Cut(rest, ":"); ok {
+			return ovFirst(names[crew+"\x00"+branch], branch) + ":" + role
+		}
+		return id
+	}
+	if crew, ok := strings.CutPrefix(id, "dispatcher:"); ok {
+		if superCrew != "" && crew == superCrew {
+			return "super"
+		}
+		return "dispatcher"
+	}
+	if host, ok := strings.CutPrefix(id, "overseer:"); ok {
+		return "overseer@" + host
+	}
+	return id
+}
+
+// eventNames maps each crew and branch to the codename its rows show, first
+// name per key winning; rows without one are skipped. The key carries the crew
+// because the unscoped overview's rows span every crew in the repo.
+func eventNames(rows []WorkerRow) map[string]string {
+	names := make(map[string]string, len(rows))
+	for _, w := range rows {
+		if w.Name == nil || *w.Name == "" {
+			continue
+		}
+		key := w.Crew + "\x00" + w.Branch
+		if _, ok := names[key]; !ok {
+			names[key] = *w.Name
+		}
+	}
+	return names
+}
+
+// superCrewOf is the scoped crew when it is the super agent's own, "" when it
+// is not, so only that crew's dispatcher is named "super".
+func superCrewOf(in Inputs) string {
+	if in.Snap.Roster.Scope.Super {
+		return in.Snap.Roster.Scope.Crew
+	}
+	return ""
+}

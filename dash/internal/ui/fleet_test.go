@@ -1197,9 +1197,9 @@ func eventsFleet(events []vm.EventRow) vm.FleetView {
 func TestFleetRecentEvents(t *testing.T) {
 	asciiProfile(t)
 	fv := eventsFleet([]vm.EventRow{
-		{TS: 1_000_000 - 30, Worker: "worker:feat/a1#2", Text: "pushed the branch", Crew: "c1c1c1c1c1c1", Repo: "alpha"},
-		{TS: 1_000_000 - 400, Worker: "role:feat/b5:reviewer", Text: "review done", Crew: "c5", Repo: "beta"},
-		{TS: 1_000_000 - 3000, Worker: "dispatcher", Text: "hello", Crew: "c1", Repo: "alpha"},
+		{TS: 1_000_000 - 30, Worker: "worker:feat/a1#2", Sender: "feat/a1", Text: "pushed the branch", Crew: "c1c1c1c1c1c1", Repo: "alpha"},
+		{TS: 1_000_000 - 400, Worker: "role:feat/b5:reviewer", Sender: "feat/b5:reviewer", Text: "review done", Crew: "c5", Repo: "beta"},
+		{TS: 1_000_000 - 3000, Worker: "dispatcher", Sender: "dispatcher", Text: "hello", Crew: "c1", Repo: "alpha"},
 	})
 	out := stripped(fleetFixtureView(fv).View(200, 60))
 	for _, want := range []string{"RECENT EVENTS", "3 in the last hour", "alpha c1c1c1c1", "beta  c5", "feat/a1", "feat/b5:reviewer", "review done", "now", "6m", "50m"} {
@@ -1219,7 +1219,7 @@ func TestFleetRecentEventsEmpty(t *testing.T) {
 
 func TestFleetRecentEventsAgeBucketStable(t *testing.T) {
 	asciiProfile(t)
-	ev := []vm.EventRow{{TS: 1_000_000 - 130, Worker: "dispatcher", Text: "tick", Crew: "c1", Repo: "alpha"}}
+	ev := []vm.EventRow{{TS: 1_000_000 - 130, Worker: "dispatcher", Sender: "dispatcher", Text: "tick", Crew: "c1", Repo: "alpha"}}
 	a := eventsFleet(ev)
 	b := a
 	b.GeneratedAt += 5
@@ -1237,9 +1237,9 @@ func TestFleetEventColumnsSharedAcrossRows(t *testing.T) {
 	asciiProfile(t)
 	long := "feat/1757-dash-explicit-fleet-vs-dispatcher-scope-extra"
 	fv := eventsFleet([]vm.EventRow{
-		{TS: 1_000_000 - 30, Worker: "worker:" + long, Text: "textone", Crew: "1794000000-1111", Repo: "alpha"},
-		{TS: 1_000_000 - 60, Worker: "dispatcher:1794000000-2222", Text: "texttwo", Crew: "1794000000-2222", Repo: "alpha"},
-		{TS: 1_000_000 - 90, Worker: "worker:feat/s", Text: "textthree", Crew: "1794000001-3333", Repo: "beta"},
+		{TS: 1_000_000 - 30, Worker: "worker:" + long, Sender: long, Text: "textone", Crew: "1794000000-1111", Repo: "alpha"},
+		{TS: 1_000_000 - 60, Worker: "dispatcher:1794000000-2222", Sender: "dispatcher", Text: "texttwo", Crew: "1794000000-2222", Repo: "alpha"},
+		{TS: 1_000_000 - 90, Worker: "worker:feat/s", Sender: "feat/s", Text: "textthree", Crew: "1794000001-3333", Repo: "beta"},
 	})
 	v := fleetFixtureView(fv)
 	v.st.focus = fpEvents

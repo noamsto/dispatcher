@@ -168,6 +168,13 @@ type Monitors struct {
 type EventRow struct {
 	TS     int64  `json:"ts"`
 	Worker string `json:"worker"`
+	// To is a msg row's recipient bus id; empty on other kinds.
+	To string `json:"to,omitempty"`
+	// Sender is the sender's display name (codename, role, super, …).
+	Sender string `json:"-"`
+	// ToName is a msg row's recipient display name; empty on other kinds and
+	// when the row has no recipient.
+	ToName string `json:"-"`
 	Text   string `json:"text"`
 	Crew   string `json:"crew,omitempty"`
 	Repo   string `json:"repo,omitempty"`
@@ -533,24 +540,33 @@ func budgetRows(r *data.BudgetReport) []BudgetRow {
 	return rows
 }
 
-// eventRows lists a ring newest first; repo labels fleet rows.
-func eventRows(ring []data.RecentEvent, repo string) []EventRow {
+// eventRows lists a ring newest first; repo labels fleet rows. names maps each
+// crew and branch to its codename and superCrew is the super agent's own crew.
+func eventRows(ring []data.RecentEvent, repo string, names map[string]string, superCrew string) []EventRow {
 	rows := make([]EventRow, 0, len(ring))
 	for i := len(ring) - 1; i >= 0; i-- {
 		e := ring[i]
 		from, text := summarizeEvent(e)
-		rows = append(rows, EventRow{TS: e.TS / 1000, Worker: from, Text: text, Crew: e.Crew, Repo: repo})
+		row := EventRow{TS: e.TS / 1000, Worker: from, Text: text, Crew: e.Crew, Repo: repo}
+		row.Sender = partyName(from, e.Crew, names, superCrew)
+		if e.Kind == "msg" && e.To != "" {
+			row.To = e.To
+			row.ToName = partyName(e.To, e.Crew, names, superCrew)
+		}
+		rows = append(rows, row)
 	}
 	return rows
 }
 
 // overviewEvents is the scoped crew's whole ring, or the last hour of the
-// repo's rows when unscoped.
-func overviewEvents(in Inputs, now int64) []EventRow {
+// repo's rows when unscoped. rows supplies the codenames its senders and
+// recipients are named from.
+func overviewEvents(in Inputs, rows []WorkerRow, now int64) []EventRow {
+	names, superCrew := eventNames(rows), superCrewOf(in)
 	if crew := in.Snap.Roster.Scope.Crew; crew != "" {
-		return eventRows(in.Bus.RecentByCrew[crew], "")
+		return eventRows(in.Bus.RecentByCrew[crew], "", names, superCrew)
 	}
-	return eventRows(recentSince(in.Bus.Recent, now), "")
+	return eventRows(recentSince(in.Bus.Recent, now), "", names, superCrew)
 }
 
 func recentSince(ring []data.RecentEvent, now int64) []data.RecentEvent {
@@ -625,7 +641,7 @@ func BuildOverview(in Inputs) OverviewView {
 		Workers:       make([]OverviewWorker, 0, len(rows)),
 		Agents:        make([]AgentRow, 0, len(rows)),
 		Monitors:      Monitors{Watchdogs: []WatchdogRow{}, PRChecks: []PRCheckRow{}, Budgets: budgetRows(in.Snap.Budget.Report)},
-		Events:        overviewEvents(in, now),
+		Events:        overviewEvents(in, rows, now),
 		Scope:         overviewScope(in.Snap.Roster.Scope),
 		Errors:        overviewErrors(in, rows),
 	}

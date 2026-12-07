@@ -624,6 +624,10 @@ func (fc *fleetCollector) stream(ctx context.Context, nowSec int64, emit func(vi
 		acc.Crew = cfg.Crew
 		acc.Pending = view.FleetPending{}
 	}
+	acc.SuperCrew = ""
+	if cfg.Super && cfg.CrewIDSource == "env" {
+		acc.SuperCrew = cfg.CrewID
+	}
 	fc.keeps.mu.Lock()
 	acc.ReapKeeps = fc.keeps.val
 	fc.keeps.mu.Unlock()
@@ -858,6 +862,7 @@ func resolveConfig(o opts) data.Config {
 		CrewID:            crewID,
 		CrewIDSource:      crewSource,
 		Pane:              os.Getenv("TMUX_PANE"),
+		Super:             os.Getenv("CREW_SUPER") != "",
 		Dirs:              data.NewCrewDirs(),
 	}
 }

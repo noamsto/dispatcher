@@ -16,6 +16,8 @@ type Scope struct {
 	Source string
 	Known  bool
 	Crews  int
+	// Super is true when Crew is the super agent's own crew.
+	Super bool
 	// Err is why the pane probe could not run; empty when it ran, even if it
 	// found no dispatcher.
 	Err string
@@ -31,6 +33,7 @@ func resolveScope(ctx context.Context, r Runner, cfg Config, rows []crewRow) Sco
 	if sc.Crew == "" {
 		return Scope{Source: "none", Err: sc.Err}
 	}
+	sc.Super = cfg.Super && sc.Source == "env"
 	for _, row := range rows {
 		if row.id == sc.Crew {
 			sc.Known = true

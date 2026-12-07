@@ -738,7 +738,7 @@ func eventCols(fv vm.FleetView, iw int) fleetEventCols {
 	for _, e := range fv.Events {
 		c.repo = max(c.repo, ansi.StringWidth(cleanText(e.Repo)))
 		c.crew = max(c.crew, ansi.StringWidth(cleanText(crewTag(e.Crew))))
-		c.from = max(c.from, ansi.StringWidth(cleanText(eventSender(e.Worker))))
+		c.from = max(c.from, ansi.StringWidth(cleanText(eventLabel(e))))
 	}
 	c.repo = min(c.repo, iw/5)
 	c.from = min(c.from, iw/4)
@@ -751,25 +751,13 @@ func (fr fleetRow) eventLine(e vm.EventRow, s *spans, iw int) string {
 	s.col(vm.Age(fr.fv.GeneratedAt-e.TS), ageColW, fg(colDim), true)
 	sp().col(e.Repo, c.repo, fg(colDim), false)
 	sp().col(crewTag(e.Crew), c.crew, fg(colDim), false)
-	sp().col(eventSender(e.Worker), c.from, fg(colText).Bold(true), false)
+	label := eventLabel(e)
+	if e.ToName != "" && ansi.StringWidth(cleanText(label)) > c.from {
+		label = e.Sender // no room for the recipient: name the sender alone
+	}
+	sp().col(label, c.from, fg(colText).Bold(true), false)
 	used := 1 + ageColW + 1 + c.repo + 1 + c.crew + 1 + c.from + 1
 	return sp().col(e.Text, iw-used, fg(colText), false).String()
-}
-
-// eventSender names a bus sender as the Overview's events do, without a
-// roster: worker:<branch>[#session] is the branch and role:<branch>:<role> is
-// the branch with the role after a colon.
-func eventSender(from string) string {
-	if rest, ok := strings.CutPrefix(from, "worker:"); ok {
-		branch, _, _ := strings.Cut(rest, "#")
-		return branch
-	}
-	if rest, ok := strings.CutPrefix(from, "role:"); ok {
-		if branch, role, ok := strings.Cut(rest, ":"); ok {
-			return branch + ":" + role
-		}
-	}
-	return from
 }
 
 // fleetAttnLabel names who an attention item is about: the worker, else the

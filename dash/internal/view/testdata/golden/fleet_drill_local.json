@@ -879,18 +879,21 @@
     {
       "ts": 1794799990,
       "worker": "worker:feat/a#s1",
+      "to": "dispatcher:c1",
       "text": "progress note",
       "crew": "c1"
     },
     {
       "ts": 1794799980,
       "worker": "pr-watch:12",
+      "to": "dispatcher:c1",
       "text": "PR #12 changed checks",
       "crew": "c1"
     },
     {
       "ts": 1794799950,
       "worker": "pr-watch:12",
+      "to": "dispatcher:c1",
       "text": "PR #12 changed checks",
       "crew": "c1"
     },
@@ -921,6 +924,7 @@
     {
       "ts": 1794799300,
       "worker": "role:feat/a:plan-critic",
+      "to": "worker:feat/a#s1",
       "text": "seam plan: accept",
       "crew": "c1"
     },

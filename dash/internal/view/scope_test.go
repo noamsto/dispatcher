@@ -121,3 +121,58 @@ func TestCrewInputsOverviewEvents(t *testing.T) {
 		t.Errorf("scope = %+v", s)
 	}
 }
+
+// CREW_SUPER names one crew: only that crew's dispatcher is "super".
+func TestFleetSuperCrewMarksOnlyItsOwnCrew(t *testing.T) {
+	in := viewtest.FleetInputs()
+	in.SuperCrew = "c1"
+	own, ok := view.CrewInputs(in, keyA1)
+	if !ok {
+		t.Fatal("no crew for " + keyA1)
+	}
+	if !own.Snap.Roster.Scope.Super {
+		t.Errorf("%s: Scope.Super = false, want true", keyA1)
+	}
+	other, ok := view.CrewInputs(in, keyA3)
+	if !ok {
+		t.Fatal("no crew for " + keyA3)
+	}
+	if other.Snap.Roster.Scope.Super {
+		t.Errorf("%s: Scope.Super = true, want false", keyA3)
+	}
+}
+
+// The fleet's events name the super crew's dispatcher "super" and every other
+// crew's plainly.
+func TestFleetEventsNameSuperDispatcher(t *testing.T) {
+	in := viewtest.FleetInputs()
+	now := in.NowMS / 1000
+	d := in.Digests["/r/a/.git"]
+	d.RecentByCrew = map[string][]data.RecentEvent{"c1": {
+		{TS: now*1000 - 1000, From: "dispatcher:c1", To: "worker:feat/a", Kind: "msg", Detail: "keep going", Crew: "c1"},
+	}}
+	in.Digests["/r/a/.git"] = d
+
+	row := func(t *testing.T, superCrew string) view.EventRow {
+		t.Helper()
+		in.SuperCrew = superCrew
+		for _, e := range view.BuildFleet(in).Events {
+			if e.Worker == "dispatcher:c1" && e.Text == "keep going" {
+				return e
+			}
+		}
+		t.Fatal("no dispatcher msg row in the fleet events")
+		return view.EventRow{}
+	}
+
+	e := row(t, "c1")
+	if e.Sender != "super" {
+		t.Errorf("super crew's dispatcher sender = %q, want %q", e.Sender, "super")
+	}
+	if e.ToName == "" {
+		t.Errorf("msg row to %q names no recipient", e.To)
+	}
+	if e := row(t, ""); e.Sender != "dispatcher" {
+		t.Errorf("unmarked dispatcher sender = %q, want %q", e.Sender, "dispatcher")
+	}
+}

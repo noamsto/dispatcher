@@ -27,11 +27,15 @@ type FleetInputs struct {
 	CrewDigests    map[string]data.BusDigest
 	CrewDigestErrs map[string]string
 	Snap           data.Snapshot
-	Loaded         Loaded
-	NowMS          int64
-	Crew           []string
-	Pending        FleetPending
-	ReapKeeps      map[data.WorkerKey]string
+	// SuperCrew is the crew CREW_SUPER names from $CREW_ID, "" when the dash
+	// does not run under CREW_SUPER or when the crew came from a --crew flag or
+	// the tmux pane probe.
+	SuperCrew string
+	Loaded    Loaded
+	NowMS     int64
+	Crew      []string
+	Pending   FleetPending
+	ReapKeeps map[data.WorkerKey]string
 }
 
 // FleetPending marks the sources a streamed partial has not delivered yet.
@@ -414,7 +418,7 @@ func (c fleetCrew) inputs(f FleetInputs) Inputs {
 		rc.Lane = &data.LaneStatus{State: *lane}
 	}
 	in.Snap.Roster.Crews = []data.RosterCrew{rc}
-	in.Snap.Roster.Scope = data.Scope{Crew: c.crew, Source: "fleet", Known: true, Crews: 1}
+	in.Snap.Roster.Scope = data.Scope{Crew: c.crew, Source: "fleet", Known: true, Crews: 1, Super: f.SuperCrew != "" && f.SuperCrew == c.crew}
 	in.Bus = c.digest(f)
 	in.Dir = c.dir()
 	return in
@@ -623,7 +627,7 @@ func BuildFleet(f FleetInputs) FleetView {
 		}
 		if c.origin == OriginLocal {
 			ring := in.Bus.Recent
-			v.Events = append(v.Events, eventRows(recentSince(ring, now), c.repo.Repo)...)
+			v.Events = append(v.Events, eventRows(recentSince(ring, now), c.repo.Repo, eventNames(rows), superCrewOf(in))...)
 		}
 		key := c.key
 		for i := range items {

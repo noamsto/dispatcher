@@ -706,3 +706,16 @@ func TestScannerRepoAppearsWithLaterDispatchRow(t *testing.T) {
 		t.Errorf("after dispatch: repo %q err %v, want myrepo", d.Repo, err)
 	}
 }
+
+func TestScanRecentKeepsTo(t *testing.T) {
+	d := scanRows(t,
+		fmt.Sprintf(`{"ts":%d,"crew_id":"c1","from":"worker:feat/x#s1","to":"dispatcher:c1","kind":"msg","body":"question"}`, digestBase+1000),
+		statusRow(digestBase+2000, "worker:feat/x#s1", "working", "gate"),
+	)
+	if len(d.Recent) != 2 {
+		t.Fatalf("recent = %+v, want both rows", d.Recent)
+	}
+	if got := d.Recent[0].To; got != "dispatcher:c1" {
+		t.Errorf("msg row To = %q, want %q", got, "dispatcher:c1")
+	}
+}
