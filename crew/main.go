@@ -93,6 +93,9 @@ const (
 	exitRemoteUsage = 2
 	// exitRefused is a crew the resolver refuses (archived, index-only).
 	exitRefused = 3
+	// exitDeadlineKill is a child the probe's own deadline killed: 128+SIGKILL,
+	// the status remote.reportStatus gives exec.CommandContext's default Cancel.
+	exitDeadlineKill = 137
 )
 
 // isHelpFlag is the two spellings crew.sh's help preamble matched.
@@ -2124,12 +2127,12 @@ func remoteProbe(e env) func(ctx context.Context, dir, host, crew string) bool {
 }
 
 // hostDown reads a remote call's status: only ssh's own 255, or a deadline that
-// killed ssh (137), says the host is down; every other status — a refusal
-// before ssh (2), ssh that never started (126), a missing ssh (127), or one
-// that answered 0 or 1 as the deadline expired — is local, whatever the clock
-// says.
+// killed ssh (exitDeadlineKill), says the host is down; every other status — a
+// refusal before ssh (2), ssh that never started (126), a missing ssh (127), or
+// one that answered 0 or 1 as the deadline expired — is local, whatever the
+// clock says.
 func hostDown(rc int, timedOut bool) bool {
-	return rc == 255 || (timedOut && rc == 137)
+	return rc == 255 || (timedOut && rc == exitDeadlineKill)
 }
 
 // cleanupOptions is `crew cleanup`'s production wiring: reap's probes, the

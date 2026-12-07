@@ -11,6 +11,7 @@ func TestHostDown(t *testing.T) {
 		{255, false, true},
 		{255, true, true},
 		{137, true, true},
+		{137, false, false},
 		{2, true, false},
 		{126, true, false},
 		{1, false, false},
