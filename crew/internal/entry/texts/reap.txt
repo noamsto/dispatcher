@@ -40,7 +40,9 @@ removed with `crew cleanup`; its keep (snooze) silences the stale report for 14 
 Kept: an open PR, uncommitted changes, a live engine, a tip past the head of a
 PR that is not the latest session's own, or no PR with a failed worker whose
 claimed issue is not CLOSED, has no claim-issue row, or has commits on no remote
-and not patch-equivalent to the default branch (unless that content is already on the origin default branch, see below). A done worker with no PR is
+and not patch-equivalent to the default branch; the tip-past and
+commits-on-no-remote keeps are skipped when that content is already on the
+origin default branch (see below). A done worker with no PR is
 reclaimed whatever its issue's state once its tree is clean and every commit
 beyond base is on some remote-tracking ref (or patch-equivalent to the default
 branch), or there are none; the local branch stays, and so do the origin feat

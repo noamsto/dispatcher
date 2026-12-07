@@ -80,9 +80,9 @@ waiting for the review. The popup waits a second, discards typed-ahead input and
 asks for Enter before the first item. It never reads stdin and never removes anything, so a dispatcher,
 worker or role session may run it but only the owner's keystrokes in the popup
 answer. When no popup could be shown (no tmux server, no attached client, or tmux
-showed none) it says why and prints each item's branch with reap's `stale:`,
-`inspect:` and `remove:` lines. Every session runs as the
-owner's uid, so the popup narrows the channel rather than sealing it.
+showed none) it says why and prints each item's branch and reason, plus reap's
+`stale:`, `inspect:` and `remove:` lines for a stale one. Every session
+runs as the owner's uid, so the popup narrows the channel rather than sealing it.
 
 Review mode is human-only. It refuses when CREW_WORKER_ID or CREW_ROLE_ID is
 set, or when stdin or stdout is not a terminal. --auto refuses in a worker or
