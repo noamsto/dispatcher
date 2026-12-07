@@ -32,6 +32,10 @@ type Options struct {
 	// FleetReap reaps one discovered repo, given its bus and checkout; nil
 	// runs Run. Tests replace it to pin --fleet's loop without tmux, gh or a lock.
 	FleetReap func(ctx context.Context, req Request, paths bus.Paths, cwd string, stdout, stderr io.Writer) int
+	// RemoteProbe reports whether host answers a remote read for crew, run from
+	// the repo checkout dir. Nil, or a refusal before any ssh, is unknown and
+	// keeps the row: only a host that provably cannot answer is unreachable.
+	RemoteProbe func(ctx context.Context, dir, host, crew string) bool
 }
 
 // run is one `crew reap`: the arm's flags and globals, shared by the candidate
@@ -134,6 +138,7 @@ func Run(ctx context.Context, req Request, paths bus.Paths, cwd string, stdout, 
 		return code
 	}
 	r.gonePane(ctx)
+	r.retireRemote(ctx)
 	rows, err := r.latest("")
 	if err != nil {
 		return r.foldFailed(err)
@@ -387,6 +392,15 @@ func (r *run) selfWindow(ctx context.Context) string {
 // non-fork row, so a branch name reused for new work whose only PR is an old
 // merged one reads as landed.
 func (r *run) orphanPR(ctx context.Context, branch string) (num, state string) {
+	url, state := r.landedPR(ctx, branch)
+	if state == "" {
+		return "", ""
+	}
+	return url[strings.LastIndex(url, "/")+1:], state
+}
+
+// landedPR is orphanPR's check, returning the PR's url rather than its number.
+func (r *run) landedPR(ctx context.Context, branch string) (url, state string) {
 	c := &candidate{latestRow: latestRow{branch: branch}, pr: "-"}
 	if !r.findPR(ctx, c) || !prURLInRepo(c.pr, r.repo) {
 		return "", ""
@@ -397,8 +411,7 @@ func (r *run) orphanPR(ctx context.Context, branch string) (num, state string) {
 	default:
 		return "", ""
 	}
-	// prURLInRepo has anchored the url on /pull/<digits>.
-	return c.pr[strings.LastIndex(c.pr, "/")+1:], state
+	return c.pr, state
 }
 
 // orphanInUse reports whether a person is evidently using a window that has no
