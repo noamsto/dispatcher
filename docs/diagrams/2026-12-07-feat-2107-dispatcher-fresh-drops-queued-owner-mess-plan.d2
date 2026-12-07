@@ -1,0 +1,21 @@
+direction: down
+
+launch: "claude launch\n--session-id <uuid>"
+pi: "pi launch\nno --session-id"
+rec: "_record_engine_session()\n<handoff dir>/<crew>.session" {shape: document}
+fresh: "dispatcher --fresh"
+qom: "_queued_owner_messages()\nreplays queue-operation rows FIFO\nenqueue / dequeue / remove / popAll"
+tr: "_own_session_transcript\n<sid>.jsonl" {shape: document}
+prompt: "_handoff_prompt()\nappends the block after the policy parts"
+block: "fenced block, verbatim\nuntrusted data, never authorization"
+resend: "no record, no transcript,\nor no read access:\nask the owner to resend"
+
+launch -> rec: engine + sid + cwd
+pi -> rec: "pi -"
+fresh -> qom: reads, then consumes the record
+rec -> qom
+tr -> qom: rows
+qom -> block: undelivered enqueues survive
+qom -> resend: unreadable
+block -> prompt
+resend -> prompt
