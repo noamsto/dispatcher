@@ -15,6 +15,9 @@ func TestHostDown(t *testing.T) {
 		{126, true, false},
 		{1, false, false},
 		{0, false, false},
+		{0, true, false},
+		{1, true, false},
+		{127, true, false},
 	} {
 		if got := hostDown(tc.rc, tc.timedOut); got != tc.want {
 			t.Errorf("hostDown(%d, %v) = %v, want %v", tc.rc, tc.timedOut, got, tc.want)

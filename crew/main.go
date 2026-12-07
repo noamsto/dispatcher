@@ -2123,11 +2123,13 @@ func remoteProbe(e env) func(ctx context.Context, dir, host, crew string) bool {
 	}
 }
 
-// hostDown reads a remote call's status: ssh's own 255, or a deadline that cut
-// ssh off. Status 2 (refused before ssh) and 126 (ssh never started, the
-// context already over) are local, whatever the clock says.
+// hostDown reads a remote call's status: only ssh's own 255, or a deadline that
+// killed ssh (137), says the host is down; every other status — a refusal
+// before ssh (2), ssh that never started (126), a missing ssh (127), or one
+// that answered 0 or 1 as the deadline expired — is local, whatever the clock
+// says.
 func hostDown(rc int, timedOut bool) bool {
-	return rc == 255 || (timedOut && rc != exitRemoteUsage && rc != 126)
+	return rc == 255 || (timedOut && rc == 137)
 }
 
 // cleanupOptions is `crew cleanup`'s production wiring: reap's probes, the
