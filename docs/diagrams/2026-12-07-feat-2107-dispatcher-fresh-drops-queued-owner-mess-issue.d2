@@ -1,0 +1,17 @@
+direction: down
+
+owner: "owner types into the pane\nwhile the session is busy"
+cc: "Claude Code\n~/.claude/projects/<slug>/<sid>.jsonl\nqueue-operation: enqueue" {shape: document}
+old: "dispatcher session\nfinishing its handoff"
+queue: "enqueue with no dequeue/remove\nthe message is never dequeued" {shape: document}
+fresh: "dispatcher --fresh\n(or --relaunch)"
+prompt: "_handoff_prompt()\nnote, roster, policy — never the queue"
+new: "new session's first prompt"
+lost: "message never delivered\nand the owner is not told"
+
+owner -> cc: queued
+cc -> queue: session ends first
+old -> fresh: ends
+fresh -> prompt: builds
+prompt -> new: carries
+queue -> lost: unread
