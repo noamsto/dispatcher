@@ -1558,7 +1558,7 @@ _queued_owner_messages() {
   local resend=" The previous session's transcript could not be read, so owner messages it had queued but not yet received are unknown: ask the owner to resend anything they sent just before the handoff."
   # Consumed once read: a handoff may only pick up the session that preceded it,
   # and a record nobody read falls through to the ask-the-owner line.
-  if [ -f "$rec" ] && [ ! -L "$rec" ]; then { read -r engine sid; read -r cwd_p; read -r cwd_l; } <"$rec" || true; rm -f -- "$rec"; fi
+  if [ -f "$rec" ] && [ ! -L "$rec" ]; then { read -r engine sid; read -r cwd_p; read -r cwd_l; } <"$rec" || true; rm -f -- "$rec" || true; fi
   case "$engine" in
   pi) return 0 ;;
   claude) ;;
@@ -1593,11 +1593,7 @@ _queued_owner_messages() {
     printf '%s' "$resend"
     return 0
   fi
-  if [ -n "$out" ]; then
-    echo "dispatcher: owner messages the previous session never received are carried into the handoff prompt" >&2
-  elif ! grep -q 'queue-operation' -- "$transcript"; then
-    echo "dispatcher: the previous claude session's transcript holds no queue-operation rows — either the owner queued nothing or Claude Code changed its row format" >&2
-  fi
+  [ -z "$out" ] || echo "dispatcher: owner messages the previous session never received are carried into the handoff prompt" >&2
   printf '%s' "$out"
 }
 
