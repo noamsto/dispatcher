@@ -1323,3 +1323,59 @@ func TestFleetEventsYieldToOtherPanels(t *testing.T) {
 		t.Errorf("100x30: focused events panel not drawn:\n%s", out)
 	}
 }
+
+// The who column is sized once per panel: when the widest sender → recipient
+// label overflows its quarter of the panel, the panel draws senders alone and
+// the freed cells go to the message text.
+func TestFleetEventsSenderOnlyWhenArrowsOverflow(t *testing.T) {
+	asciiProfile(t)
+	text := func(v fleetView, marker string) int {
+		for _, l := range strings.Split(stripped(v.View(120, 40)), "\n") {
+			if i := strings.Index(l, marker); i >= 0 {
+				return ansi.StringWidth(l[:i])
+			}
+		}
+		t.Fatalf("event text %q not visible", marker)
+		return 0
+	}
+	short := []vm.EventRow{
+		{TS: 1_000_000 - 30, Sender: "coral·1", ToName: "dispatcher", Text: "textone", Crew: "c1", Repo: "alpha"},
+		{TS: 1_000_000 - 60, Sender: "lime·2", Text: "texttwo", Crew: "c1", Repo: "alpha"},
+	}
+	fit := fleetFixtureView(eventsFleet(short))
+	fit.st.focus = fpEvents
+	out := stripped(fit.View(240, 40))
+	if !strings.Contains(out, "coral·1 → dispatcher") {
+		t.Fatalf("a label that fits keeps its arrow:\n%s", out)
+	}
+
+	long := append([]vm.EventRow(nil), short...)
+	long = append(long, vm.EventRow{TS: 1_000_000 - 90, Sender: "worker-with-a-long-codename·99", ToName: "dispatcher", Text: "textthree", Crew: "c1", Repo: "alpha"})
+	over := fleetFixtureView(eventsFleet(long))
+	over.st.focus = fpEvents
+	out = stripped(over.View(120, 40))
+	if strings.Contains(out, "coral·1 →") || strings.Contains(out, "→ dispatcher") {
+		t.Errorf("an overflowing panel must draw no arrows:\n%s", out)
+	}
+	for _, name := range []string{"coral·1", "lime·2", "worker-wit"} {
+		if !strings.Contains(out, name) {
+			t.Errorf("sender %q missing:\n%s", name, out)
+		}
+	}
+	if a, b := text(over, "textone"), text(over, "textthree"); a != b {
+		t.Errorf("text columns differ: %d vs %d", a, b)
+	}
+}
+
+// A long sender with no recipient does not strip arrows that fit.
+func TestFleetEventsLongPlainSenderKeepsFittingArrows(t *testing.T) {
+	asciiProfile(t)
+	v := fleetFixtureView(eventsFleet([]vm.EventRow{
+		{TS: 1_000_000 - 30, Sender: "a·1", ToName: "dispatcher", Text: "textone", Crew: "c1", Repo: "alpha"},
+		{TS: 1_000_000 - 60, Sender: "overseer@a-very-long-hostname-indeed", Text: "texttwo", Crew: "c1", Repo: "alpha"},
+	}))
+	v.st.focus = fpEvents
+	if out := stripped(v.View(240, 40)); !strings.Contains(out, "a·1 → dispatcher") {
+		t.Errorf("fitting arrow row lost its arrow:\n%s", out)
+	}
+}

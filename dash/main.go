@@ -625,7 +625,7 @@ func (fc *fleetCollector) stream(ctx context.Context, nowSec int64, emit func(vi
 		acc.Pending = view.FleetPending{}
 	}
 	acc.SuperCrew = ""
-	if cfg.Super && cfg.CrewIDSource == "env" {
+	if cfg.SuperCrew() {
 		acc.SuperCrew = cfg.CrewID
 	}
 	fc.keeps.mu.Lock()
