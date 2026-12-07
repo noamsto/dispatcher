@@ -394,6 +394,7 @@ func TestRefusals(t *testing.T) {
 	delete(f.env, "CREW_ROLE_ID")
 
 	f.tty = false
+	f.env["CREW_ID"] = "c1"
 	if rc := f.run(Request{}); rc != 1 || !strings.Contains(f.stderr.String(), "must both be a terminal") {
 		t.Fatalf("non-tty: rc=%d %q", rc, f.stderr.String())
 	}

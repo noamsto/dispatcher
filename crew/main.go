@@ -50,6 +50,7 @@ import (
 	"github.com/noamsto/dispatcher/crew/internal/notes"
 	"github.com/noamsto/dispatcher/crew/internal/nudge"
 	"github.com/noamsto/dispatcher/crew/internal/overseer"
+	"github.com/noamsto/dispatcher/crew/internal/ownerprompt"
 	"github.com/noamsto/dispatcher/crew/internal/peer"
 	"github.com/noamsto/dispatcher/crew/internal/piagentdir"
 	"github.com/noamsto/dispatcher/crew/internal/policy"
@@ -914,7 +915,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, e env) in
 		co := cleanupOptions(ctx, e)
 		co.Style = style.Detect(os.Getenv, stdout)
 		return cleanup.Run(ctx, cleanup.Request{
-			Fleet: c.Fleet, List: c.List, JSON: c.JSON, PruneArchive: c.PruneArchive, Auto: c.Auto, DryRun: c.DryRun, Repo: str(c.Repo), OlderThan: str(c.OlderThan),
+			Fleet: c.Fleet, List: c.List, JSON: c.JSON, PruneArchive: c.PruneArchive, Auto: c.Auto, Ask: c.Ask, DryRun: c.DryRun, Repo: str(c.Repo), OlderThan: str(c.OlderThan),
 		}, cwd, stdout, stderr, co)
 	case "index":
 		// rebuild is machine-wide, so it runs before Locate and outside any
@@ -2140,6 +2141,7 @@ func cleanupOptions(ctx context.Context, e env) cleanup.Options {
 		Stdin:       e.stdin,
 		Interactive: func() bool { return bus.IsTerminal(0) && bus.IsTerminal(1) },
 		Settings:    readCleanupSettings,
+		Popup:       ownerprompt.Options{Tmux: tmux.Exec{}, Start: ownerprompt.StartDetached},
 	}
 }
 

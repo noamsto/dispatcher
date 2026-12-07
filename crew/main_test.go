@@ -1902,6 +1902,11 @@ var preLocateRefusalRows = []struct {
 	{"cleanup auto with json", []string{"cleanup", "--auto", "--json"}, wantCleanupUsage, 1},
 	{"cleanup auto with prune", []string{"cleanup", "--auto", "--prune-archive"}, wantCleanupUsage, 1},
 	{"cleanup auto with repo", []string{"cleanup", "--auto", "--repo", "x"}, wantCleanupUsage, 1},
+	{"cleanup ask with list", []string{"cleanup", "--ask", "--list"}, wantCleanupUsage, 1},
+	{"cleanup ask with json", []string{"cleanup", "--ask", "--json"}, wantCleanupUsage, 1},
+	{"cleanup ask with prune", []string{"cleanup", "--ask", "--prune-archive"}, wantCleanupUsage, 1},
+	{"cleanup ask with auto", []string{"cleanup", "--ask", "--auto"}, wantCleanupUsage, 1},
+	{"cleanup ask with dry-run", []string{"cleanup", "--ask", "--dry-run"}, wantCleanupUsage, 1},
 	{"cleanup auto bad age", []string{"cleanup", "--auto", "--older-than", "soon"}, "crew: cleanup: --older-than \"soon\": want a number and h, d or w (30d)", 1},
 	{"cleanup prune with list", []string{"cleanup", "--prune-archive", "--list"}, wantCleanupUsage, 1},
 	{"cleanup prune with fleet", []string{"cleanup", "--prune-archive", "--fleet"}, wantCleanupUsage, 1},
@@ -1986,7 +1991,7 @@ const (
 	wantDecideUsage      = `usage: crew decide "<text>"`
 	wantDecisionsUsage   = "usage: crew decisions [--json] [--since <ms|duration> | --all]"
 	wantSpecLintUsage    = "usage: crew spec-lint <file> [--issue N]... [--no-host-checks]"
-	wantCleanupUsage     = "usage: crew cleanup [--fleet] [--repo DIR] [--list] [--json] | --prune-archive [--older-than AGE] | --auto [--fleet] [--older-than AGE] [--dry-run]"
+	wantCleanupUsage     = "usage: crew cleanup [--fleet] [--repo DIR] [--list] [--json] | --prune-archive [--older-than AGE] | --auto [--fleet] [--older-than AGE] [--dry-run] | --ask [--fleet | --repo DIR]"
 	wantFollowupsUsage   = "usage: crew followups <PR> (--entries FILE [--apply] [--tracker github|linear] | --draft [--crew ID])"
 	guardUsage           = "crew-go: git-guard: usage: crew-go git-guard check|check-cwd|init|commondir|pairs|union|show-url|show-key|show-pair|canon …"
 )

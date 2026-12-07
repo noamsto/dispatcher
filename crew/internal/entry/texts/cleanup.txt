@@ -1,6 +1,7 @@
 usage: crew cleanup [--fleet | --repo DIR] [--list] [--json]
        crew cleanup --prune-archive [--older-than AGE]
        crew cleanup --auto [--fleet] [--older-than AGE] [--dry-run]
+       crew cleanup --ask [--fleet | --repo DIR]
 
 Review, one worktree at a time, the finished worker worktrees `crew reap`
 keeps and flags "stale: needs human cleanup" (kept for uncommitted changes,
@@ -15,6 +16,7 @@ reason, issue and PR state, the uncommitted files, the unpushed commits and the
 diffstat. Type a key and Enter:
 
   r   Remove: save a recovery bundle, then remove the worktree and local branch
+  a   All: list the remaining items and what each would lose (uncommitted files, unpushed commits, issue state); type yes to remove them all, the same way as r
   k   Keep: snooze for 14 days; neither `crew cleanup` nor reap's stale report
       raises it again before then
   d   Show the full uncommitted diff in $PAGER, default `less -R` (untracked files included)
@@ -42,6 +44,7 @@ at its admin dir, or it holds an embedded git repository.
   --repo DIR        Use the repo at DIR instead of the current one
   --list            Print the items and exit; read-only, no keys
   --json            Print one {"items":[...]} document and exit; read-only
+  --ask             Open this review on the owner's attached tmux client (a popup) and return; never answers it
   --prune-archive   Delete archives older than --older-than; human-only
   --older-than AGE  With --prune-archive: a number and h, d or w (default 30d).
                     With --auto: the grace period (default cleanup.autoAfterDays, 14d)
@@ -70,10 +73,21 @@ rest still run; the exit is 1 if any did. cleanup.auto=false turns --auto off.
 To restore: `git fetch <archive>/commits.bundle refs/heads/<branch>:refs/heads/<branch>`,
 `git switch <branch>`, then `git apply <archive>/uncommitted.patch`.
 
+`--ask` gathers the items read-only and, if there are any, opens `crew cleanup`
+(review mode, `--fleet` or `--repo <main checkout>`) in a tmux `display-popup`
+on the owner's most recently active attached client, then returns without
+waiting for the review. The popup waits a second, discards typed-ahead input and
+asks for Enter before the first item. It never reads stdin and never removes anything, so a dispatcher,
+worker or role session may run it but only the owner's keystrokes in the popup
+answer. When no popup could be shown (no tmux server, no attached client, or tmux
+showed none) it says why and prints each item's branch and reason, plus reap's
+`stale:`, `inspect:` and `remove:` lines for a stale one. Every session
+runs as the owner's uid, so the popup narrows the channel rather than sealing it.
+
 Review mode is human-only. It refuses when CREW_WORKER_ID or CREW_ROLE_ID is
 set, or when stdin or stdout is not a terminal. --auto refuses in a worker or
 role session too but runs without a terminal. --list and --json only read, so
-workers and dispatchers may run them.
+workers and dispatchers may run them. So may --ask, which only opens the popup.
 
   crew cleanup --list --json
   crew cleanup --fleet

@@ -1,0 +1,18 @@
+direction: down
+consider: "reap.consider\n(candidate.go)"
+gates: "landed gates" {
+  direction: down
+  pr: "prGate: tip past PR head?\nmerge-base --is-ancestor"
+  pushed: "pushedGate: git cherry\nper-commit patch ids"
+}
+keep: "keepHuman → classTipPast /\nclassUnpushed (stale.go)" {style.stroke: "#c0392b"}
+lines: "reap prints stale:\ninspect: / remove: lines"
+dispatcher: "dispatcher relays lines\n(DISPATCHER_PROTOCOL.md)"
+owner: "owner pastes git commands\nin own terminal" {style.stroke: "#c0392b"}
+cleanup: "crew cleanup review\n(TTY only, unused by agents)"
+consider -> gates.pr
+consider -> gates.pushed
+gates.pr -> keep: "squash merge: ids differ"
+gates.pushed -> keep: "squash folds commits"
+keep -> lines -> dispatcher -> owner
+owner -> cleanup: "or, if they know it" {style.stroke-dash: 3}
