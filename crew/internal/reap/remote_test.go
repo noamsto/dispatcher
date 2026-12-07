@@ -141,6 +141,16 @@ func TestRemoteOldPRKeepsReusedBranch(t *testing.T) {
 	}
 }
 
+func TestRemoteUnreadableClosedAtKeeps(t *testing.T) {
+	f := remoteFx(t, "MERGED")
+	f.ghFail["pr view "+prURL+" --json closedAt --jq .closedAt"] = true
+	var probes int
+	f.remoteReap(Request{}, false, &probes)
+	if probes != 0 || len(f.reapKindRows()) != 0 {
+		t.Fatalf("probes=%d rows=%v", probes, f.appended)
+	}
+}
+
 func TestRemoteAppendFailureReported(t *testing.T) {
 	f := remoteFx(t, "MERGED")
 	f.appendErr = errors.New("disk full")

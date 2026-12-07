@@ -2116,8 +2116,15 @@ func remoteProbe(e env) func(ctx context.Context, dir, host, crew string) bool {
 		ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 		defer cancel()
 		rc := remoteAs(ctx, e, dir, crew)(host, []string{"crew", "roster", "--live", "--", crew}, io.Discard, io.Discard)
-		return rc != 255 && (ctx.Err() == nil || rc == exitRemoteUsage)
+		return !hostDown(rc, ctx.Err() != nil)
 	}
+}
+
+// hostDown reads a remote call's status: ssh's own 255, or a deadline that cut
+// ssh off. Status 2 (refused before ssh) and 126 (ssh never started, the
+// context already over) are local, whatever the clock says.
+func hostDown(rc int, timedOut bool) bool {
+	return rc == 255 || (timedOut && rc != exitRemoteUsage && rc != 126)
 }
 
 // cleanupOptions is `crew cleanup`'s production wiring: reap's probes, the
