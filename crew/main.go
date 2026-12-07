@@ -94,6 +94,9 @@ const (
 	exitRemoteUsage = 2
 	// exitRefused is a crew the resolver refuses (archived, index-only).
 	exitRefused = 3
+	// exitDeadlineKill is a child the probe's own deadline killed: 128+SIGKILL,
+	// the status remote.reportStatus gives exec.CommandContext's default Cancel.
+	exitDeadlineKill = 137
 )
 
 // isHelpFlag is the two spellings crew.sh's help preamble matched.
@@ -2112,9 +2115,9 @@ func reapOptions(ctx context.Context, e env) reap.Options {
 }
 
 // remoteProbe is reap's host check: the read `crew roster` makes of a remote
-// worker's host. Only ssh's own 255 or no answer in time says the host is
-// down; any other status, a refusal before ssh included (even one that hit
-// the deadline), is not proof.
+// worker's host. Only ssh's own 255, or this call's deadline killing ssh
+// (hostDown's exitDeadlineKill), says the host is down; any other status, a
+// refusal before ssh included (even one that hit the deadline), is not proof.
 func remoteProbe(e env) func(ctx context.Context, dir, host, crew string) bool {
 	return func(ctx context.Context, dir, host, crew string) bool {
 		ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
@@ -2124,11 +2127,13 @@ func remoteProbe(e env) func(ctx context.Context, dir, host, crew string) bool {
 	}
 }
 
-// hostDown reads a remote call's status: ssh's own 255, or a deadline that cut
-// ssh off. Status 2 (refused before ssh) and 126 (ssh never started, the
-// context already over) are local, whatever the clock says.
+// hostDown reads a remote call's status: only ssh's own 255, or a deadline that
+// killed ssh (exitDeadlineKill), says the host is down; every other status — a
+// refusal before ssh (2), ssh that never started (126), a missing ssh (127), or
+// one that answered 0 or 1 as the deadline expired — is local, whatever the
+// clock says.
 func hostDown(rc int, timedOut bool) bool {
-	return rc == 255 || (timedOut && rc != exitRemoteUsage && rc != 126)
+	return rc == 255 || (timedOut && rc == exitDeadlineKill)
 }
 
 // cleanupOptions is `crew cleanup`'s production wiring: reap's probes, the
