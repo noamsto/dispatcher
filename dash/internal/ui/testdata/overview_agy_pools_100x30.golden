@@ -5,24 +5,24 @@
 │ 4 ✗ c2     crew stream lane is dead                                                now → inspect │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────╯
 ╭ CHECKLISTS ────── 0 of 13 done · ↓1 ─╮╭ AGENTS ─── 17 agents · ↓1 ─╮╭ MONITORS ───── 11 watched ─╮
-│ ● otter standard                 AC —││ ● otter sonnet standard    ││ WATCHDOG ──────────────────│
+│ ● otter standard                 AC —││ ● otter 🧠 sonnet standard ││ WATCHDOG ──────────────────│
 │   ●─●─◉─○─○─○ executing · 18m        ││   roles ● pla ✗ rev   sub ●││ otter      ▁▁▁█▄ ok now    │
-│ ● heron standard               AC 5/5││ ● heron sonnet standard    ││ heron      ▁▁▁▁▁ ok 10m    │
+│ ● heron standard               AC 5/5││ ● heron 🧠 sonnet standard ││ heron      ▁▁▁▁▁ ok 10m    │
 │   ●─●─●─●─●─● PR open                ││   roles —                  ││ feat/c     ▁▁▁▁▁ ok 5m     │
-│ ● feat/c standard                AC —││ ● feat/c sonnet standard   ││ feat/d     ▁▁▁▁▁ prompt 3m │
+│ ● feat/c standard                AC —││ ● feat/c 🧠 sonnet standard││ feat/d     ▁▁▁▁▁ prompt 3m │
 │   ◉─○─○─○─○─○ blocked: which schema …││   roles ✗ spe              ││ feat/e     ▁▁▁▁▁ stall 4m  │
-│ ● feat/d standard                AC —││ ● feat/d sonnet standard   ││ feat/f     ▁▁▁▁▁ runaway 2m│
+│ ● feat/d standard                AC —││ ● feat/d 🧠 sonnet standard││ feat/f     ▁▁▁▁▁ runaway 2m│
 │   ○─○─○─○─○─○ blocked: prompt: permi…││   roles —                  ││ feat/r@ha… ····· ok 7m     │
-│ ● feat/e standard                AC —││ ● feat/e sonnet standard   ││ feat/j     █▁▁▁▁ ok now    │
+│ ● feat/e standard                AC —││ ● feat/e 🧠 sonnet standard││ feat/j     █▁▁▁▁ ok now    │
 │   ○─○─○─○─○─○ blocked: quiet: no out…││   roles —                  ││ feat/p@mbp ····· ok        │
-│ ● feat/f standard                AC —││ ● feat/f sonnet standard   ││ feat/q@nuc ····· ?         │
+│ ● feat/f standard                AC —││ ● feat/f 🧠 sonnet standard││ feat/q@nuc ····· ?         │
 │   ○─○─○─○─○─○ blocked: runaway: 900 …││   roles —                  ││ @halo      ····· ?         │
-│ ● feat/r@halo deep               AC —││ ● feat/r@halo gpt-5 deep   ││ PR CHECKS ─────────────────│
+│ ● feat/r@halo deep               AC —││ ● feat/r@halo 🤖 gpt-5 deep││ PR CHECKS ─────────────────│
 │   ?                                  ││   roles ?                  ││ #12 ● checks ● merge 10m   │
-│ ● feat/j standard                AC —││ ● feat/j sonnet standard   ││ BUDGET ────────────────────│
-│   ●─-─◉─○─○─○ executing · 4m         ││   roles —                  ││ agy gemini 7d   █░░░  36% ↓│
-│ ● feat/p@mbp ?                   AC —││ ● feat/p@mbp ? ?           ││ agy gemini 5h   ░░░░   8%  │
-│   ?                                  ││   roles ?                  ││ agy claude/… 7d ██░░  50% ↑│
+│ ● feat/j standard                AC —││ ● feat/j 🧠 sonnet standard││ BUDGET ────────────────────│
+│   ●─-─◉─○─○─○ executing · 4m         ││   roles —                  ││ 🛸 agy gemi… 7d █░░░  36% ↓│
+│ ● feat/p@mbp ?                   AC —││ ● feat/p@mbp ? ?           ││ 🛸 agy gemi… 5h ░░░░   8%  │
+│   ?                                  ││   roles ?                  ││ 🛸 agy clau… 7d ██░░  50% ↑│
 │ ○ feat/q@nuc ?                   AC —││ ○ feat/q@nuc ? ?           ││                            │
 │   ?                                  ││   roles ?                  ││                            │
 │ ○ @halo ?                        AC —││ ○ @halo ? ?                ││                            │

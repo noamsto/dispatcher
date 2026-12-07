@@ -10,21 +10,21 @@
 │ 9 ! feat/f runaway: 900 tool calls in 10m       2m → peek    │
 ╰──────────────────────────────────────────────────────────────╯
 ╭ AGENTS ───────────────────────────────────── 17 agents · ↓2 ─╮
-│ ● otter sonnet                                               │
+│ ● otter 🧠 sonnet                                            │
 │   roles ● pla ✗ rev   sub ●1                                 │
-│ ● heron sonnet                                               │
+│ ● heron 🧠 sonnet                                            │
 │   roles —                                                    │
-│ ● feat/c sonnet                                              │
+│ ● feat/c 🧠 sonnet                                           │
 │   roles ✗ spe                                                │
-│ ● feat/d sonnet                                              │
+│ ● feat/d 🧠 sonnet                                           │
 │   roles —                                                    │
-│ ● feat/e sonnet                                              │
+│ ● feat/e 🧠 sonnet                                           │
 │   roles —                                                    │
-│ ● feat/f sonnet                                              │
+│ ● feat/f 🧠 sonnet                                           │
 │   roles —                                                    │
-│ ● feat/r@halo gpt-5                                          │
+│ ● feat/r@halo 🤖 gpt-5                                       │
 │   roles ?                                                    │
-│ ● feat/j sonnet                                              │
+│ ● feat/j 🧠 sonnet                                           │
 │   roles —                                                    │
 │ ● feat/p@mbp ?                                               │
 │   roles ?                                                    │
@@ -71,8 +71,8 @@
 │ PR CHECKS ───────────────────────────────────────────────────│
 │ #12 ● checks ● merge 10m                                     │
 │ BUDGET ──────────────────────────────────────────────────────│
-│ claude subscription 5h ██░░░░░░░░░░░░░░░░░░  10%             │
-│ claude subscription 7d ████████████░░░░░░░░  62% ↑           │
+│ 🧠 claude sub 5h       ██░░░░░░░░░░░░░░░░░░  10%             │
+│ 🧠 claude sub 7d       ████████████░░░░░░░░  62% ↑           │
 ╰──────────────────────────────────────────────────────────────╯
 ╭ RECENT EVENTS ───────────────────────────── 19 events · ↓17 ─╮
 │   1m c1 otter                working execute                 │

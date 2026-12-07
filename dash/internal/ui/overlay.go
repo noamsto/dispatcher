@@ -136,7 +136,7 @@ func detailLines(ov vm.OverviewView, wi, iw int) []string {
 	var out []string
 	out = append(out,
 		" "+fg(glyphColor(w.State)).Render(stateGlyph(w.State))+" "+codenameStyle(w.Tmux, fg(colText).Bold(true)).Render(cleanText(workerLabel(w)))+
-			fg(colDim).Render(cleanText("  "+w.Branch+"  "+ovStr(w.Tier, "?")+"  "+ovStr(w.Engine, "?")+"/"+ovStr(w.Model, "?")+"  "))+
+			fg(colDim).Render(cleanText("  "+w.Branch+"  "+ovStr(w.Tier, "?")+"  "+ovEngine(w.Engine)+"/"+ovStr(w.Model, "?")+"  "))+
 			fg(glyphColor(w.State)).Render(cleanText(w.State)))
 	if d := ovStr(w.Detail, ""); d != "" {
 		out = append(out, "   "+fg(colDim).Render(cleanText(d)))
@@ -175,7 +175,7 @@ func detailLines(ov vm.OverviewView, wi, iw int) []string {
 		if a.Crew != w.Crew || a.Branch != w.Branch {
 			continue
 		}
-		out = append(out, "   lead "+cleanText(ovStr(a.Lead.Model, ovStr(a.Lead.Engine, "?"))+" "+ovStr(a.Lead.Tier, "?")+" "+a.Lead.State))
+		out = append(out, "   lead "+cleanText(ovEngineIcon(a.Lead.Engine)+ovStr(a.Lead.Model, ovStr(a.Lead.Engine, "?"))+" "+ovStr(a.Lead.Tier, "?")+" "+a.Lead.State))
 		if a.Roles == nil {
 			out = append(out, "   roles ?")
 		}

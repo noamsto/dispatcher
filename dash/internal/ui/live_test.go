@@ -272,6 +272,9 @@ func TestLiveHoldShown(t *testing.T) {
 	if !strings.Contains(out, "hold h1") {
 		t.Fatalf("expected a hold line for h1:\n%s", out)
 	}
+	if !strings.Contains(out, "hold h1: 🧠 claude 7d") {
+		t.Fatalf("hold line missing engine icon:\n%s", out)
+	}
 }
 
 func TestLiveAttentionLine(t *testing.T) {
@@ -843,7 +846,7 @@ func TestLiveTierColumnFullAt200(t *testing.T) {
 		},
 	}
 	out := testLiveView(snap, allLoaded, liveDeps{}, fixedLiveNow(t)).View(200, 24)
-	if want := "standard/pi/openrouter/deepseek/deepseek-v4.1-flash"; !strings.Contains(out, want) {
+	if want := "standard/🥧 pi/openrouter/deepseek/deepseek-v4.1-flash"; !strings.Contains(out, want) {
 		t.Errorf("tier/engine/model truncated at 200, want %q:\n%s", want, out)
 	}
 }

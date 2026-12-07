@@ -11,6 +11,7 @@ import (
 	"github.com/muesli/termenv"
 
 	"github.com/noamsto/dispatcher/dash/internal/data"
+	"github.com/noamsto/dispatcher/dash/internal/engines"
 	vm "github.com/noamsto/dispatcher/dash/internal/view"
 )
 
@@ -378,5 +379,20 @@ func TestCardLinesPhaseRendering(t *testing.T) {
 	gotDetail := renderLine2(unknownDetail, 40)
 	if !strings.Contains(gotDetail, "? working · migrating") || strings.Contains(gotDetail, "○─○─○─○─○─○") {
 		t.Errorf("unknown with-detail line2 = %q, want '? working · migrating' and no empty track", gotDetail)
+	}
+}
+
+func TestBudgetBarIconOnlyForEngineLabel(t *testing.T) {
+	sub := vm.BudgetRow{Label: "claude subscription 5h", Engine: "claude", UsedPct: 10}
+	if got := ansi.Strip(budgetBar(sub, newSpans(70, nil), 70)); !strings.HasPrefix(strings.TrimSpace(got), engines.Icon("claude")) {
+		t.Errorf("engine-labelled row lost its icon: %q", got)
+	}
+	api := vm.BudgetRow{Label: "claude api-key", Engine: "pi", UsedPct: 10}
+	got := ansi.Strip(budgetBar(api, newSpans(70, nil), 70))
+	if icon := engines.Icon("pi"); icon != "" && strings.Contains(got, icon) {
+		t.Errorf("api-key row shows the pi icon: %q", got)
+	}
+	if !strings.Contains(got, "claude api-key") {
+		t.Errorf("label missing: %q", got)
 	}
 }

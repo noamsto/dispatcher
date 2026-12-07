@@ -324,7 +324,11 @@ func budgetColHeader(cols budgetCols, w int) string {
 	nameCell := padRight(truncateLine("WINDOW", cols.nameW), cols.nameW)
 	barCell := ""
 	if cols.showBar {
-		barCell = padRight(truncateLine("USAGE", cols.barW), cols.barW)
+		head := "USAGE"
+		if long := "USAGE  ┿/┼ even pace"; cols.barW >= ansi.StringWidth(long) {
+			head = long
+		}
+		barCell = padRight(truncateLine(head, cols.barW), cols.barW)
 	}
 	usedCell := rightAlignCell("USED", cols.usedW)
 	paceHead := "VS PACE"
@@ -362,11 +366,7 @@ func (v budgetView) tableView(w, h int) string {
 		} else {
 			fetchedSpan = fg(colDim).Render(fetched)
 		}
-		legend := " · ┿/┼ even pace"
-		if long := " · ┿/┼ even pace · ahead = faster than time passes"; ansi.StringWidth(fetchedSpan+long) <= w {
-			legend = long
-		}
-		pinned = append(pinned, truncateLine(fetchedSpan+fg(colDim).Render(legend), w))
+		pinned = append(pinned, truncateLine(fetchedSpan, w))
 	}
 	for _, warn := range v.warnings {
 		pinned = append(pinned, wrapStyledLines("", "", "warning: "+cleanText(warn), w, warnStyle)...)
@@ -375,18 +375,36 @@ func (v budgetView) tableView(w, h int) string {
 		return strings.Join(pinned, "\n")
 	}
 
-	cols := budgetLayout(w)
-	pinned = append(pinned, budgetColHeader(cols, w))
+	cols := budgetLayout(max0(w - boxChrome(w)))
+	// The header sits inside the box interior: border + pad.
+	pinned = append(pinned, truncateLine(strings.Repeat(" ", boxChrome(w)/2)+budgetColHeader(cols, max0(w-boxChrome(w))), w))
 
 	var body []string
 	cursorLine := -1
 	var off, catalog []string
+	piOn := v.engineOn("pi")
+	// Both budgets are pi-billed (engines.pi.anthropic / .gemini): they live in
+	// pi's box, or in boxes of their own when pi is off.
+	var piExtra []string
+	var standalone [][]string
+	iw := max0(w - boxChrome(w))
+	for _, d := range v.directBudgets(cols, iw) {
+		if piOn {
+			piExtra = append(piExtra, d.lines()...)
+			continue
+		}
+		standalone = append(standalone, boxGroup(d.title, d.rows, w))
+	}
 	for _, e := range budgetEngineOrder {
 		if !v.engineOn(e) {
 			off = append(off, e)
 			continue
 		}
-		lines, cur := v.engineLines(e, v.report.Engines[e], cols, w)
+		var extra []string
+		if e == "pi" {
+			extra = piExtra
+		}
+		lines, cur := v.engineLines(e, v.report.Engines[e], cols, extra, w)
 		if cur >= 0 && cursorLine < 0 {
 			cursorLine = len(body) + cur
 		}
@@ -396,15 +414,15 @@ func (v budgetView) tableView(w, h int) string {
 			catalog = piPriceLines(v.report.PiPrices, w)
 		}
 	}
-	// Both budgets are pi-billed (engines.pi.anthropic / .gemini).
-	if c := v.report.AnthropicCredit; c != nil && v.engineOn("pi") {
-		body = append(body, anthropicCreditLines(c, cols, w)...)
-	}
-	if g := v.report.GeminiBudget; g != nil && v.engineOn("pi") {
-		body = append(body, geminiBudgetLines(g, cols, w)...)
+	for _, box := range standalone {
+		body = append(body, box...)
 	}
 	if len(off) > 0 {
-		body = append(body, truncateLine(fg(colDim).Render("not enabled here: "+strings.Join(off, " · ")), w))
+		labels := make([]string, len(off))
+		for i, e := range off {
+			labels[i] = engineLabel(e)
+		}
+		body = append(body, truncateLine(fg(colDim).Render("not enabled here: "+strings.Join(labels, " · ")), w))
 	}
 
 	// Last, so a short frame clips the catalog before any budget alert.
@@ -439,31 +457,35 @@ func groupRule(heading string, w int) string {
 	return lead + head + " " + rule.Render(strings.Repeat("─", w-used-1))
 }
 
-func (v budgetView) engineLines(e string, eb *data.EngineBudget, cols budgetCols, w int) ([]string, int) {
+// engineLines is one engine's box: cols are laid out for the box interior and
+// extra rows (pi-billed budgets) end it. The cursor offset counts the top edge.
+func (v budgetView) engineLines(e string, eb *data.EngineBudget, cols budgetCols, extra []string, w int) ([]string, int) {
+	iw := max0(w - boxChrome(w))
+	title := headerStyle.Render(engineLabel(e))
 	if eb == nil {
-		return []string{groupRule(headerStyle.Render(e)+"  "+fg(colDim).Render("no budget data"), w)}, -1
+		title += "  " + fg(colDim).Render("no budget data")
+		return boxGroup(title, extra, w), -1
 	}
-	heading := headerStyle.Render(e)
 	if eb.Source == "openrouter_key" {
-		heading += "  " + fg(colDim).Render("openrouter")
+		title += "  " + fg(colDim).Render("openrouter")
 	}
 	if eb.PlanType != nil {
 		if pt := cleanText(*eb.PlanType); pt != "" {
-			heading += "  " + fg(colPurple).Render("["+pt+"]")
+			title += "  " + fg(colPurple).Render("["+pt+"]")
 		}
 	}
 	if eb.CreditsCover != nil && *eb.CreditsCover {
-		heading += "  " + fg(colDim).Render("[credits cover]")
+		title += "  " + fg(colDim).Render("[credits cover]")
 	}
 	reason, limited := eb.LimitReachedReason()
 	if limited {
-		heading += "  " + fg(budgetStateColor(stateDanger)).Bold(true).Render("LIMIT REACHED")
+		title += "  " + fg(budgetStateColor(stateDanger)).Bold(true).Render("LIMIT REACHED")
 	}
-	out := []string{groupRule(heading, w)}
+	var out []string
 
 	cursorLine := -1
 	if eb.Unlimited {
-		out = append(out, truncateLine(fg(colDim).Render("  unlimited"), w))
+		out = append(out, truncateLine(fg(colDim).Render("  unlimited"), iw))
 	} else {
 		var curRef winRef
 		hasCur := v.cursor >= 0 && v.cursor < len(v.sel)
@@ -473,28 +495,60 @@ func (v budgetView) engineLines(e string, eb *data.EngineBudget, cols budgetCols
 		for i, win := range eb.Windows {
 			selected := hasCur && curRef.engine == e && curRef.idx == i
 			if selected {
-				cursorLine = len(out)
+				cursorLine = len(out) + 1
 			}
-			out = append(out, v.windowLine(e, win, selected, limited, cols, w))
+			out = append(out, v.windowLine(e, win, selected, limited, cols, iw))
 			// Advice shows only when there is something to do; the full text
 			// stays in the detail view.
 			if st := windowState(win, limited); win.Verdict != nil && st != stateOK {
 				if advice := plainAdvice(cleanText(*win.Verdict)); advice != "" {
-					out = append(out, wrapStyledLines("    → ", "      ", advice, w, fg(budgetStateColor(st)))...)
+					out = append(out, wrapStyledLines("    → ", "      ", advice, iw, fg(budgetStateColor(st)))...)
 				}
 			}
 		}
 	}
 
 	if eb.Source == "openrouter_key" {
-		out = append(out, openRouterLines(eb, w)...)
+		out = append(out, openRouterLines(eb, iw)...)
 	}
 	if limited {
 		if r := cleanText(reason); r != "" {
-			out = append(out, wrapStyledLines("    ", "    ", "limit reached: "+r, w, fg(budgetStateColor(stateDanger)))...)
+			out = append(out, wrapStyledLines("    ", "    ", "limit reached: "+r, iw, fg(budgetStateColor(stateDanger)))...)
 		}
 	}
-	return out, cursorLine
+	return boxGroup(title, append(out, extra...), w), cursorLine
+}
+
+// boxChrome is the width the box border and padding take from w: a box needs
+// room for a border and a pad on each side plus a usable interior.
+func boxChrome(w int) int {
+	if w < minBoxW {
+		return 0
+	}
+	return 4
+}
+
+const minBoxW = 16
+
+// boxGroup draws inner inside a rounded border of outer width w with title
+// notched into the top edge; every line is exactly w wide. Narrower than
+// minBoxW it degrades to a groupRule over the unframed rows.
+func boxGroup(title string, inner []string, w int) []string {
+	if w < minBoxW {
+		return append([]string{groupRule(title, w)}, inner...)
+	}
+	edge := fg(colBorderOff)
+	iw := w - 4
+	head := truncateLine(title, w-6)
+	fill := max0(w - 5 - ansi.StringWidth(head))
+	out := make([]string, 0, len(inner)+2)
+	out = append(out, edge.Render("╭─ ")+head+edge.Render(" "+strings.Repeat("─", fill)+"╮"))
+	side := edge.Render("│")
+	for _, l := range inner {
+		l = padRight(truncateLine(l, iw), iw)
+		out = append(out, side+" "+l+" "+side)
+	}
+	return append(out, edge.Render("╰"+strings.Repeat("─", w-2)+"╯"))
 }
 
 // advicePhrases rewrites refresh-budget's lever wording, which is written for
@@ -627,7 +681,29 @@ func (v budgetView) windowLine(engine string, win data.Window, selected, limited
 	return truncateLine(joinBudgetRow(prefix, name, bar, usedCell, paceCell, resetsCell, cols), w)
 }
 
-func directBudgetLines(label, subtitle, rowName string, badge string, usedPct, spent, budget, remaining float64, exhausted bool, resetsTxt string, cols budgetCols, w int) []string {
+// directBudget is a pi-billed spend budget: a title, then its rows.
+type directBudget struct {
+	title string
+	rows  []string
+}
+
+// lines is the budget as a sub-section of another box.
+func (d directBudget) lines() []string {
+	return append([]string{d.title}, d.rows...)
+}
+
+func (v budgetView) directBudgets(cols budgetCols, w int) []directBudget {
+	var out []directBudget
+	if c := v.report.AnthropicCredit; c != nil {
+		out = append(out, anthropicCreditLines(c, cols, w))
+	}
+	if g := v.report.GeminiBudget; g != nil {
+		out = append(out, geminiBudgetLines(g, cols, w))
+	}
+	return out
+}
+
+func directBudgetLines(label, subtitle, rowName string, badge string, usedPct, spent, budget, remaining float64, exhausted bool, resetsTxt string, cols budgetCols, w int) directBudget {
 	heading := headerStyle.Render(label) + "  " + fg(colDim).Render(subtitle)
 	if badge != "" {
 		heading += "  " + fg(budgetStateColor(stateDanger)).Bold(true).Render(badge)
@@ -652,33 +728,29 @@ func directBudgetLines(label, subtitle, rowName string, badge string, usedPct, s
 	if exhausted {
 		detailStyle = fg(budgetStateColor(stateDanger))
 	}
-	out := []string{truncateLine(heading, w), row}
-	return append(out, wrapStyledLines("    ", "    ", detail, w, detailStyle)...)
+	return directBudget{heading, append([]string{row}, wrapStyledLines("    ", "    ", detail, w, detailStyle)...)}
 }
 
-func anthropicCreditLines(c *data.AnthropicCredit, cols budgetCols, w int) []string {
+func anthropicCreditLines(c *data.AnthropicCredit, cols budgetCols, w int) directBudget {
 	if c.Exhausted() {
 		state := "exhausted"
 		if c.Expired {
 			state = "expired"
 		}
-		return wrapStyledLines(headerStyle.Render(data.LabelAnthropicKey)+"  ", "    ",
-			state+" · $"+usd(max(c.RemainingUSD, 0))+" of $"+usd(c.BalanceUSD)+" left", w, fg(colDim))
+		return directBudget{headerStyle.Render(data.LabelAnthropicKey), wrapStyledLines("    ", "    ",
+			state+" · $"+usd(max(c.RemainingUSD, 0))+" of $"+usd(c.BalanceUSD)+" left", w, fg(colDim))}
 	}
 	var badge string
 	resetsTxt := "—"
-	switch {
-	case c.Expired:
+	if c.Expired {
 		badge = "EXPIRED"
 		resetsTxt = "expired"
-	case c.Exhausted():
-		badge = "EXHAUSTED"
 	}
 	return directBudgetLines(data.LabelAnthropicKey, "prepaid credit", "credit", badge,
 		c.UsedPct, c.SpentUSD, c.BalanceUSD, c.RemainingUSD, c.Exhausted(), resetsTxt, cols, w)
 }
 
-func geminiBudgetLines(g *data.GeminiBudget, cols budgetCols, w int) []string {
+func geminiBudgetLines(g *data.GeminiBudget, cols budgetCols, w int) directBudget {
 	var badge string
 	if g.Exhausted() {
 		badge = "EXHAUSTED"
@@ -708,7 +780,7 @@ func (v budgetView) detailView(w int) string {
 	if win.Verdict != nil {
 		verdict = cleanText(*win.Verdict)
 	}
-	header := headerStyle.Render(ref.engine + " " + cleanText(data.WindowDisplayName(win)))
+	header := headerStyle.Render(engineLabel(ref.engine) + " " + cleanText(data.WindowDisplayName(win)))
 	// This is the one place the dashboard deliberately wraps instead of
 	// clipping, since it is the verdict's own full-text detail; ansi.Wrap is
 	// display-width-aware and hard-breaks a word longer than w — len()
@@ -721,7 +793,7 @@ func (v budgetView) detailView(w int) string {
 			lines = append(lines, prices...)
 		}
 	}
-	lines = append(lines, "", "esc back")
+	lines = append(lines, "", "ahead = faster than time passes", "esc back")
 	return strings.Join(lines, "\n")
 }
 
