@@ -926,3 +926,30 @@ func TestBudgetEnabledBoxesBeatStaleDisabledReadings(t *testing.T) {
 		t.Fatalf("enabled pi box scrolled off behind disabled boxes:\n%s", out)
 	}
 }
+
+func TestBudgetBottomPinKeepsTrailingPiAlertsVisible(t *testing.T) {
+	asciiProfile(t)
+	snap := withAllEnginesEnabled(loadSnapshot(t))
+	adv := ptrStr("binding window; holdable: wait past the reset")
+	snap.Budget.Report = &data.BudgetReport{
+		FetchedEpoch: snap.Now - 600,
+		Engines: map[string]*data.EngineBudget{
+			"claude": {
+				Source: "oauth_usage",
+				Windows: []data.Window{
+					{Key: "7d", UsedPct: 96, ResetsInS: ptrI64(3600), Verdict: adv},
+					{Key: "5h", UsedPct: 90, ResetsInS: ptrI64(600), Verdict: adv},
+				},
+			},
+		},
+		AnthropicCredit: &data.AnthropicCredit{BalanceUSD: 162.95, SpentUSD: 188.18, RemainingUSD: 0, UsedPct: 115.5},
+		GeminiBudget:    &data.GeminiBudget{TargetUSD: 40, SpentUSD: 46, RemainingUSD: 0, UsedPct: 115},
+	}
+	nv, _ := testBudgetViewHost(snap, allLoaded).Update(keyRune('G'))
+	out := ansi.Strip(nv.(budgetView).View(80, 14))
+	for _, want := range []string{"exhausted · $0.00 of $162.95 left", "EXHAUSTED", "›"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("%q not visible after G at 80x14:\n%s", want, out)
+		}
+	}
+}

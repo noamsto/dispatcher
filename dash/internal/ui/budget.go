@@ -61,8 +61,9 @@ func (v *budgetView) rebuildSel() {
 	for _, e := range budgetEngineOrder {
 		eb := v.report.Engines[e]
 		if !v.engineOn(e) || eb == nil || eb.Unlimited {
-			// disabled engines collapse into one line and unlimited ones render
-			// no window rows, so none of their windows are selectable
+			// disabled engines' rows are read-only (their box is tagged "off
+			// here") and unlimited ones render no window rows, so none of their
+			// windows are selectable
 			continue
 		}
 		for i := range eb.Windows {
@@ -410,7 +411,7 @@ func (v budgetView) tableView(w, h int) string {
 			order = append(order, e)
 		}
 	}
-	boxStart, boxEnd := -1, -1
+	boxStart, boxEnd, enabledEnd := -1, -1, 0
 	for _, e := range order {
 		eb := v.report.Engines[e]
 		var extra []string
@@ -423,6 +424,9 @@ func (v budgetView) tableView(w, h int) string {
 			boxStart, boxEnd = len(body), len(body)+len(lines)
 		}
 		body = append(body, lines...)
+		if v.engineOn(e) {
+			enabledEnd = len(body)
+		}
 		// With no window to open, the detail view can't show pi's catalog.
 		if e == "pi" && piOn && (eb == nil || len(eb.Windows) == 0 || eb.Unlimited) {
 			catalog = piPriceLines(v.report.PiPrices, w)
@@ -442,13 +446,15 @@ func (v budgetView) tableView(w, h int) string {
 		}
 		var off int
 		if len(v.sel) > 0 && v.cursor == len(v.sel)-1 {
-			off = min(cursorLine, max0(len(body)-bodyH))
+			// Pin to the end of the enabled boxes (trailing pi-billed alerts)
+			// without scrolling the cursor row or its box title away.
+			off = clamp(max0(enabledEnd-bodyH), boxEnd-bodyH, cursorLine)
 		} else {
 			off = windowOffset(cursorLine, len(body), bodyH)
-		}
-		// Keep the selected engine's whole box, title included, in view when it fits.
-		if boxStart >= 0 && boxEnd-boxStart <= bodyH {
-			off = clamp(off, boxEnd-bodyH, boxStart)
+			// Keep the selected engine's whole box, title included, in view when it fits.
+			if boxStart >= 0 && boxEnd-boxStart <= bodyH {
+				off = clamp(off, boxEnd-bodyH, boxStart)
+			}
 		}
 		body = body[off:min(len(body), off+bodyH)]
 	}
