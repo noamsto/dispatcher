@@ -53,10 +53,10 @@ func TestBudgetCursorStaysVisibleInTallPiBox(t *testing.T) {
 func TestBudgetBottomPinKeepsTitleAndAlertsAtFitHeight(t *testing.T) {
 	asciiProfile(t)
 	nv, _ := testBudgetViewHost(claudePinSnapshot(t), allLoaded).Update(keyRune('G'))
-	out := ansi.Strip(nv.(budgetView).View(80, 21))
+	out := ansi.Strip(nv.(budgetView).View(80, 19))
 	for _, want := range []string{"╭─ " + engineLabel("claude"), "7d", "EXHAUSTED", "›"} {
 		if !strings.Contains(out, want) {
-			t.Fatalf("%q not visible after G at 80x21:\n%s", want, out)
+			t.Fatalf("%q not visible after G at 80x19:\n%s", want, out)
 		}
 	}
 }

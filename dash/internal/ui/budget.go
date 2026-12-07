@@ -447,10 +447,11 @@ func (v budgetView) tableView(w, h int) string {
 		var off int
 		if len(v.sel) > 0 && v.cursor == len(v.sel)-1 {
 			// Pin to the end of the last enabled box with content (trailing
-			// pi-billed alerts; empty boxes don't count). The cursor row always
-			// wins; the box title stays visible only while the pinned alerts fit
-			// with it, otherwise the alerts beat the title.
-			off = clamp(max0(enabledEnd-bodyH), min(boxEnd-bodyH, cursorLine), cursorLine)
+			// pi-billed alerts; engines with no reading don't count). The cursor
+			// box always counts toward enabledEnd, so capping at cursorLine keeps
+			// the cursor row visible. The box title stays visible only while the
+			// pinned alerts fit with it, otherwise the alerts beat the title.
+			off = min(max0(enabledEnd-bodyH), cursorLine)
 		} else {
 			off = windowOffset(cursorLine, len(body), bodyH)
 			// Keep the selected engine's whole box, title included, in view when it fits.
