@@ -828,10 +828,12 @@ _pi_agent_setup() {
   printf -v q_pi_ext '%q' "$pi_subagent_ext"
 }
 
-# _takeover_pi_bin — print the real pi binary. The PATH `pi` is a wrapper that
-# injects the worker flags and, under CREW_WORKER_ID, a compiled alternative; a
-# human's TUI needs neither, so the binary it execs is named by its one
-# `bin=/…/bin/pi` line.
+# _takeover_pi_bin — print the stock pi binary. The PATH `pi` is a wrapper that
+# injects the worker flags and execs Pi-Bolt (its `bin=` line names pi-bolt and
+# is skipped here; today only outside CREW_WORKER_ID, so a human's own launch);
+# a human's TUI needs neither, so this returns the stock binary named by the
+# wrapper's one other `bin=/…/bin/pi` line. A wrapper whose only `bin=` is
+# Pi-Bolt is refused, not taken over.
 _takeover_pi_bin() {
   local pi_path line found="" n=0
   pi_path="$(command -v pi)" || {

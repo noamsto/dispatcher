@@ -4937,7 +4937,7 @@ _takeover_script_cmd() {
   cmd="$(_takeover_script_cmd "$output")"
   [[ $cmd == *" PI_CODING_AGENT_DIR="* ]]
   [[ $cmd == *" $REAL_PI  --name iris --model openrouter/deepseek/deepseek-v4-flash --thinking medium --session-id $_takeover_sid "* ]]
-  [[ $cmd != *pi-bolt* ]]
+  [[ $cmd != *"$BATS_TEST_TMPDIR/pi-bolt"* ]]
   [[ $cmd != *CREW_WORKER_ID=* ]]
   [[ $cmd != *CREW_ID=* ]]
   [[ $cmd != *"--continue"* ]]

@@ -1,0 +1,15 @@
+direction: down
+
+wrapper: "pi wrapper (PATH)" {
+  worker: "column-0 bin= (stock pi or pi-bolt)"
+}
+drift: "dispatch.sh: leading X.Y.Z of both forms" {style.stroke: green}
+contract: "pi-subagent-contract.sh: column-0 bin=, libexec/pi then libexec/pi-bolt, else exit 2" {style.stroke: green}
+takeover: "_takeover_pi_bin: comment matches code" {style.stroke: green}
+tests: "bats: fake wrappers in both layouts, X.Y.Z both forms" {style.stroke: green}
+
+wrapper.worker -> drift: "pi --version"
+wrapper.worker -> contract
+wrapper.worker -> takeover
+drift -> tests
+contract -> tests
