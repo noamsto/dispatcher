@@ -362,7 +362,7 @@ func (v budgetView) tableView(w, h int) string {
 		} else {
 			fetchedSpan = fg(colDim).Render(fetched)
 		}
-		legend := " · ┿ even pace"
+		legend := " · ┿/┼ even pace"
 		if long := " · ┿/┼ even pace · ahead = faster than time passes"; ansi.StringWidth(fetchedSpan+long) <= w {
 			legend = long
 		}
@@ -380,7 +380,7 @@ func (v budgetView) tableView(w, h int) string {
 
 	var body []string
 	cursorLine := -1
-	var off []string
+	var off, catalog []string
 	for _, e := range budgetEngineOrder {
 		if !v.engineOn(e) {
 			off = append(off, e)
@@ -393,9 +393,7 @@ func (v budgetView) tableView(w, h int) string {
 		body = append(body, lines...)
 		// With no window to open, the detail view can't show pi's catalog.
 		if eb := v.report.Engines[e]; e == "pi" && (eb == nil || len(eb.Windows) == 0 || eb.Unlimited) {
-			for _, l := range piPriceLines(v.report.PiPrices, w-2) {
-				body = append(body, "  "+l)
-			}
+			catalog = piPriceLines(v.report.PiPrices, w)
 		}
 	}
 	// Both budgets are pi-billed (engines.pi.anthropic / .gemini).
@@ -408,6 +406,9 @@ func (v budgetView) tableView(w, h int) string {
 	if len(off) > 0 {
 		body = append(body, truncateLine(fg(colDim).Render("not enabled here: "+strings.Join(off, " · ")), w))
 	}
+
+	// Last, so a short frame clips the catalog before any budget alert.
+	body = append(body, catalog...)
 
 	bodyH := max0(h - len(pinned))
 	if len(body) > bodyH {

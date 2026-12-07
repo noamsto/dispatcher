@@ -1,0 +1,10 @@
+direction: down
+cache: "refresh-budget cache (engines, windows, anthropic_credit)"
+build: "view.BuildBudget\nBudgetView{Report}"
+render: "ui/budget.go\ntableView"
+cache -> build
+build -> render
+render.rows: "engineLines + windowLine\nbar with │ cut into the fill\nPACE = +29 (unitless)\nlabels: subscription 7d / openrouter / gemini 7d"
+render.all: "renders all 5 engines\n(no enabled-engine input)"
+render.prices: "piPriceLines on the main table\n(empty PROVIDER, dash rows)"
+render.advice: "verdict text as-is\n'real budget: ... burn class'"

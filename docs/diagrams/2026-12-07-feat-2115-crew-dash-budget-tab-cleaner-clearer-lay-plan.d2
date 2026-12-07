@@ -1,0 +1,12 @@
+direction: down
+settings: "settings rows\n(top-level engines row)"
+enabled: "data.EnabledEngines" {style.stroke: "#2a9d8f"}
+build: "view.BuildBudget\nBudgetView{Report, Enabled}" {style.stroke: "#2a9d8f"}
+render: "ui/budget.go" {
+  rows: "windowLine: continuous bar, ┿/┼ tick,\n'29 ahead' / '7 behind' (compact +N when narrow),\ncadence-only labels"
+  off: "'not enabled here: codex · cursor' (not selectable)"
+  advice: "plainAdvice, only when ahead/danger"
+  credit: "exhausted credit = one dim line"
+  detail: "detailView (enter) holds pi price table;\ninline fallback if pi has no window"
+}
+settings -> enabled -> build -> render

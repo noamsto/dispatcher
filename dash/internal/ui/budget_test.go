@@ -710,9 +710,13 @@ func TestBudgetReviewFollowUps(t *testing.T) {
 	t.Run("pi catalog shown inline when pi has no window", func(t *testing.T) {
 		snap := loadSnapshot(t)
 		snap.Budget.Report.PiPrices = []data.PiPrice{{ID: "openrouter/deepseek/v4", In: ptrF64(0.05), Out: ptrF64(0.48)}}
+		snap.Budget.Report.AnthropicCredit = &data.AnthropicCredit{BalanceUSD: 50, SpentUSD: 50}
 		out := testBudgetView(snap, allLoaded).View(120, 40)
 		if !strings.Contains(out, "prices ($/M tokens)") {
 			t.Fatalf("catalog unreachable without a pi window:\n%s", out)
+		}
+		if strings.Index(out, "prices (") < strings.Index(out, data.LabelAnthropicKey) {
+			t.Fatalf("catalog above the budget alerts:\n%s", out)
 		}
 	})
 	t.Run("pi-billed budgets hide with pi disabled", func(t *testing.T) {
@@ -738,7 +742,7 @@ func TestBudgetReviewFollowUps(t *testing.T) {
 		snap := loadSnapshot(t)
 		snap.Budget.Report.FetchedEpoch = snap.Now - 3*86400
 		out := testBudgetView(snap, allLoaded).View(70, 24)
-		if strings.Contains(strings.SplitN(out, "\n", 3)[1], "…") {
+		if strings.Contains(strings.SplitN(out, "\n", 2)[0], "…") {
 			t.Errorf("legend truncated:\n%s", out)
 		}
 		out = testBudgetView(loadSnapshot(t), allLoaded).View(120, 24)
