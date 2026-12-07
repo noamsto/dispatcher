@@ -110,7 +110,7 @@ bundle (`info.json`, plus `uncommitted.patch` and `commits.bundle` when there is
 anything to save) under
 `${XDG_DATA_HOME:-~/.local/share}/crew/cleanup-archive/<repo>/<branch, / as ->-<ts>/`, then removes the worktree and
 branch behind reap's git-config baseline checks; `k` snoozes it for 14 days in cleanup
-and in reap's stale report. `--fleet` covers every repo, `--list`/`--json` are read-only
+and in reap's stale report; `a` removes every remaining item after one yes; `crew cleanup --ask` opens the review in a popup on the owner's attached tmux client and is open to any session, since only the owner answers it. `--fleet` covers every repo, `--list`/`--json` are read-only
 and open to workers and dispatchers, and `--prune-archive [--older-than 30d]` drops old bundles. It
 refuses when `CREW_WORKER_ID` or `CREW_ROLE_ID` is set or there is no terminal.
 

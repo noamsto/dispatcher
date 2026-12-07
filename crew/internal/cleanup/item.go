@@ -48,7 +48,9 @@ type Item struct {
 	tmux  string
 	paths bus.Paths
 	cwd   string
-	tip   string
+	// inspect and remove are reap's printed commands for a stale keep, for --ask's no-popup fallback.
+	inspect, remove string
+	tip             string
 	// unverifiedClaims counts issue claims gh cannot check.
 	unverifiedClaims int
 	// callerCwd is where the user ran the command; reap changes the process's.
@@ -90,6 +92,7 @@ func (o Options) item(ctx context.Context, p bus.Paths, cwd string, c reap.Candi
 		tip:  o.branchTip(ctx, p, c.Branch),
 		Repo: p.Common, Branch: c.Branch, Codename: c.Codename, Reason: c.StaleReason,
 		tmux: c.Tmux, Stale: c.Stale, Worktree: c.Worktree, State: c.State, paths: p, cwd: cwd, unverifiedClaims: c.UnverifiedClaims,
+		inspect: c.Inspect, remove: c.Remove,
 	}
 	if !c.Stale && snooze.Active(p.Dir, c.Branch, it.snoozeKey(), o.now()) {
 		return nil

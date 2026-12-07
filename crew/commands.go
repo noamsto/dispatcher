@@ -810,6 +810,7 @@ type cleanupCmd struct {
 	JSON         bool    `name:"json"`
 	PruneArchive bool    `name:"prune-archive"`
 	Auto         bool    `name:"auto"`
+	Ask          bool    `name:"ask"`
 	DryRun       bool    `name:"dry-run"`
 	Repo         *string `name:"repo"`
 	OlderThan    *string `name:"older-than"`
@@ -1786,7 +1787,8 @@ func validate(sub string, r *root) *refusal {
 		c := r.Cleanup
 		if given(c.Repo) || given(c.OlderThan) || (c.Fleet && c.Repo != nil) || (!c.PruneArchive && !c.Auto && c.OlderThan != nil) ||
 			(c.DryRun && !c.Auto) || (c.Auto && (c.PruneArchive || c.Repo != nil || c.List || c.JSON)) ||
-			(c.PruneArchive && (c.Fleet || c.Repo != nil || c.List || c.JSON)) {
+			(c.PruneArchive && (c.Fleet || c.Repo != nil || c.List || c.JSON)) ||
+			(c.Ask && (c.List || c.JSON || c.PruneArchive || c.Auto || c.DryRun || c.OlderThan != nil)) {
 			return fail(cleanup.Usage)
 		}
 		if c.OlderThan != nil {

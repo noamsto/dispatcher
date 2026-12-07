@@ -57,7 +57,12 @@ an open issue; a no-PR worker with unpushed commits or no default ref; or a tip 
 the head of a landed PR) and is stale prints
 a stale:, inspect: and remove: line, and a non-dry run posts a `stale` bus row
 that `crew roster` surfaces as needs_cleanup. --json adds stale, stale_reason,
-worktree, inspect and remove to that keep. Reap never removes it. A finished
+worktree, inspect and remove to that keep. Reap never removes it; stale trees go
+to the owner with `crew cleanup --ask`. A kept branch whose tip is past its merged
+or closed PR, or whose commits are on no remote, is reclaimed like a merged PR
+when its content is already on the origin default branch (merging it there would
+change nothing: a squash merge), labelled `content on main via squash`; its local
+branch is deleted when its PR is merged or closed or its issue is closed. A finished
 session whose worktree is already gone is retired (`would retire` under
 --dry-run).
 A remote worker (dispatched with --host) whose host cannot answer a remote read, once

@@ -21,13 +21,15 @@ import (
 	"unicode"
 
 	"github.com/noamsto/dispatcher/crew/internal/bus"
+	"github.com/noamsto/dispatcher/crew/internal/entry"
+	"github.com/noamsto/dispatcher/crew/internal/ownerprompt"
 	"github.com/noamsto/dispatcher/crew/internal/reap"
 	"github.com/noamsto/dispatcher/crew/internal/snooze"
 	"github.com/noamsto/dispatcher/crew/internal/style"
 )
 
 // Usage is the one-line usage the refusals quote.
-const Usage = "usage: crew cleanup [--fleet] [--repo DIR] [--list] [--json] | --prune-archive [--older-than AGE] | --auto [--fleet] [--older-than AGE] [--dry-run]"
+const Usage = "usage: crew cleanup [--fleet] [--repo DIR] [--list] [--json] | --prune-archive [--older-than AGE] | --auto [--fleet] [--older-than AGE] [--dry-run] | --ask [--fleet | --repo DIR]"
 
 // DefaultOlderThan is --prune-archive's default age.
 const DefaultOlderThan = "30d"
@@ -35,7 +37,7 @@ const DefaultOlderThan = "30d"
 // Request is `crew cleanup`'s parsed flags.
 type Request struct {
 	Fleet, List, JSON, PruneArchive bool
-	Auto, DryRun                    bool
+	Auto, DryRun, Ask               bool
 	Repo, OlderThan                 string
 }
 
@@ -54,6 +56,10 @@ type Options struct {
 	Settings func(ctx context.Context) (Settings, error)
 	// Style colours and wraps --list and review output; the zero value is plain.
 	Style style.Style
+	// Popup opens --ask's review on the owner's tmux client.
+	Popup ownerprompt.Options
+	// Entry is the crew entrypoint the popup re-enters; nil is entry.CrewEntry.
+	Entry func() string
 }
 
 func (o Options) now() time.Time {
@@ -66,10 +72,11 @@ func (o Options) now() time.Time {
 func say(w io.Writer, format string, a ...any) { _, _ = fmt.Fprintf(w, format, a...) }
 
 // refusal is why this call may not run, "" when it may. Only the read-only
-// --list/--json are open to workers, roles and pipes; --auto runs unattended
-// but never from a worker or role.
+// --list/--json and --ask (which opens the owner's popup, never answers it) are
+// open to workers, roles and pipes; --auto runs unattended but never from a
+// worker or role.
 func (o Options) refusal(req Request) string {
-	if req.List || req.JSON {
+	if req.List || req.JSON || req.Ask {
 		return ""
 	}
 	for _, v := range []string{"CREW_WORKER_ID", "CREW_ROLE_ID"} {
@@ -105,6 +112,12 @@ func Run(ctx context.Context, req Request, cwd string, stdout, stderr io.Writer,
 	if code != 0 {
 		return code
 	}
+	if req.Ask {
+		// --ask removes nothing, so a caller inside a worker tree must still see it.
+		for _, p := range buses {
+			cwds[p.Common] = filepath.Dir(p.Common)
+		}
+	}
 	items, code := o.gather(ctx, buses, cwds, cwd, stderr)
 	if code != 0 {
 		return code
@@ -114,6 +127,8 @@ func Run(ctx context.Context, req Request, cwd string, stdout, stderr io.Writer,
 	})
 
 	switch {
+	case req.Ask:
+		return o.ask(ctx, req, buses, items, stdout)
 	case req.JSON:
 		if items == nil {
 			items = []*Item{}
@@ -179,7 +194,7 @@ walk:
 		it.render(stdout, o.Style, fmt.Sprintf("[%d/%d] ", i+1, len(items)))
 		for {
 			k := func(c string) string { return o.Style.Teal("[" + c + "]") }
-			say(stdout, "  %semove  %seep %dd  %siff  %skip  %suit > ", k("r"), k("k"), int(snooze.Default/(24*time.Hour)), k("d"), k("s"), k("q"))
+			say(stdout, "  %semove  %sll  %seep %dd  %siff  %skip  %suit > ", k("r"), k("a"), k("k"), int(snooze.Default/(24*time.Hour)), k("d"), k("s"), k("q"))
 			line, err := in.ReadString('\n')
 			key := firstKey(line)
 			if err != nil && key == 0 {
@@ -189,17 +204,24 @@ walk:
 			}
 			switch key {
 			case 'r':
-				dir, err := o.remove(ctx, it, stderr)
-				if err == nil {
+				if o.removeAndReport(ctx, it, stdout, stderr) {
 					removed++
-					say(stdout, "removed %s — recovery bundle: %s\n", it.Branch, dir)
-					break
+				} else {
+					failed++
 				}
-				failed++
-				say(stderr, "crew cleanup: %s: %v\n", it.Branch, err)
-				if dir != "" {
-					say(stdout, "recovery bundle: %s\n", dir)
+			case 'a':
+				rest := items[i:]
+				if !o.confirmAll(in, rest, stdout) {
+					continue
 				}
+				for _, it := range rest {
+					if o.removeAndReport(ctx, it, stdout, stderr) {
+						removed++
+					} else {
+						failed++
+					}
+				}
+				break walk
 			case 'k':
 				now := o.now()
 				if err := snooze.Set(it.paths.Dir, it.Branch, it.snoozeKey(), now, now.Add(snooze.Default)); err != nil {
@@ -221,7 +243,7 @@ walk:
 				left = len(items) - i
 				break walk
 			default:
-				say(stdout, "  r, k, d, s or q\n")
+				say(stdout, "  r, a, k, d, s or q\n")
 				continue
 			}
 			break
@@ -239,6 +261,78 @@ walk:
 		return 1
 	}
 	return 0
+}
+
+// removeAndReport removes it through o.remove and says what happened.
+func (o Options) removeAndReport(ctx context.Context, it *Item, stdout, stderr io.Writer) bool {
+	dir, err := o.remove(ctx, it, stderr)
+	if err == nil {
+		say(stdout, "removed %s — recovery bundle: %s\n", it.Branch, dir)
+		return true
+	}
+	say(stderr, "crew cleanup: %s: %v\n", it.Branch, err)
+	if dir != "" {
+		say(stdout, "recovery bundle: %s\n", dir)
+	}
+	return false
+}
+
+// confirmAll lists what removing every item in rest would lose and reports
+// whether the owner typed yes.
+func (o Options) confirmAll(in *bufio.Reader, rest []*Item, stdout io.Writer) bool {
+	say(stdout, "\n")
+	for _, it := range rest {
+		issues := make([]string, len(it.Issues))
+		for i, r := range it.Issues {
+			issues[i] = "issue " + r.Ref + " " + r.State
+		}
+		say(stdout, "  %s: %d uncommitted, %d unpushed, %s\n", plain(it.Branch), len(it.Status), len(it.Unpushed), cmp.Or(strings.Join(issues, ", "), "no issue"))
+	}
+	say(stdout, "remove all %d? type yes > ", len(rest))
+	line, _ := in.ReadString('\n')
+	if strings.TrimSpace(line) == "yes" {
+		return true
+	}
+	say(stdout, "\n")
+	return false
+}
+
+// ask opens the review on the owner's tmux client and returns without waiting;
+// the owner's keystrokes in the popup are the only answer. Without a popup it
+// prints what reap printed, for the caller to relay.
+func (o Options) ask(ctx context.Context, req Request, buses []bus.Paths, items []*Item, stdout io.Writer) int {
+	if len(items) == 0 {
+		say(stdout, "crew cleanup: nothing to review\n")
+		return 0
+	}
+	argv, dir := o.askCommand(req, filepath.Dir(buses[0].Common))
+	client, err := ownerprompt.Open(ctx, o.Popup, ownerprompt.Prompt{Title: "crew cleanup", Dir: dir, Argv: argv})
+	if err == nil {
+		say(stdout, "crew cleanup: asked the owner on tmux client %s — %d worktree(s) to review; the answer is theirs, in the popup\n", client, len(items))
+		return 0
+	}
+	say(stdout, "crew cleanup: no popup — %v; run `crew cleanup` in your own terminal, or these lines:\n", err)
+	for _, it := range items {
+		if !it.Stale {
+			say(stdout, "%s: %s\n", plain(it.Branch), plain(it.Reason))
+			continue
+		}
+		say(stdout, "%s:\n  stale: needs human cleanup — %s\n  inspect: %s\n  remove:  %s\n", plain(it.Branch), plain(it.Reason), plain(it.inspect), plain(it.remove))
+	}
+	return 0
+}
+
+// askCommand is the review the popup runs and the directory it starts in: the
+// main checkout, or $HOME across the fleet.
+func (o Options) askCommand(req Request, main string) ([]string, string) {
+	entryFn := o.Entry
+	if entryFn == nil {
+		entryFn = func() string { return entry.CrewEntry(o.Getenv, exec.LookPath) }
+	}
+	if req.Fleet {
+		return []string{entryFn(), "cleanup", "--fleet"}, o.Getenv("HOME")
+	}
+	return []string{entryFn(), "cleanup", "--repo", main}, main
 }
 
 func firstKey(line string) rune {

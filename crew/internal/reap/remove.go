@@ -391,18 +391,24 @@ type reapedBody struct {
 // local tip is exactly the merged PR head — commits past the merge would be
 // orphaned. A CLOSED PR's branch may hold work worth reviving, and --discard
 // keeps it: its patch applies to that branch's tip. A migrated branch goes
-// while its tip is still the mark's, which its gate found on origin.
+// while its tip is still the mark's, which its gate found on origin. A
+// content-landed branch of a PR or closed-issue candidate goes while its tip
+// is still the one checked.
 func (r *run) deleteBranch(ctx context.Context, c *candidate) {
 	ref := "refs/heads/" + c.branch
 	migrated := c.mode == "migrated"
-	if r.discard != "" || !migrated && (c.mode != "pr" || c.prState != "MERGED") {
+	landed := c.landedTip != "" && (c.mode == "pr" || c.mode == "issue")
+	if r.discard != "" || !migrated && !landed && (c.mode != "pr" || c.prState != "MERGED") {
 		return
 	}
 	if _, err := r.p.Git.Run(ctx, "", "show-ref", "--verify", "--quiet", ref); err != nil {
 		return
 	}
 	want, what := c.rel.Tip, "the migrate mark's tip"
-	if !migrated {
+	switch {
+	case landed:
+		want, what = c.landedTip, "the checked tip"
+	case !migrated:
 		what = "the merged PR head"
 		want, _ = r.p.Gh.Run(ctx, "pr", "view", c.pr, "--json", "headRefOid", "--jq", ".headRefOid")
 	}
