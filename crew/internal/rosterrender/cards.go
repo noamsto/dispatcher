@@ -26,12 +26,15 @@ func (o Options) stampCards(ctx context.Context, cdir, crew string, fold *busFol
 	want := map[string]map[string]string{}
 	var summaryRows []tmuxcards.Row
 	for _, row := range fold.rows {
-		// A row the roster does not draw is a dead worker: it counts nowhere.
-		if !fold.live.Drawn(row) {
-			continue
-		}
 		r := cardRow(row, crew)
-		summaryRows = append(summaryRows, r)
+		// A row the roster does not draw is a dead worker: it counts nowhere in
+		// the dispatcher's summary.
+		if fold.live.Drawn(row) {
+			summaryRows = append(summaryRows, r)
+		}
+		// Its window can still be open — a worker that said done is not drawn but
+		// stands there with its card. A window that is gone is left to Sync, which
+		// unsets what it stamped when the window was last wanted.
 		win, ok := leads[r.Branch]
 		if !ok || !r.Local {
 			continue

@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/noamsto/dispatcher/crew/internal/bus"
+	"github.com/noamsto/dispatcher/crew/internal/git/gittest"
 	"github.com/noamsto/dispatcher/crew/internal/roster"
 	"github.com/noamsto/dispatcher/crew/internal/tmux/tmuxtest"
 	"github.com/noamsto/dispatcher/crew/internal/tmuxcards"
@@ -107,6 +108,123 @@ func TestStampCardsWritesLeadWindowAndDispatcherSummary(t *testing.T) {
 	}
 	if got := setOptionCalls(tm.Calls()[before:]); len(got) != 0 {
 		t.Fatalf("an unchanged bus wrote %q", got)
+	}
+}
+
+// doneWorkerTmux answers the tmux reads for a finished worker whose window is
+// still open: a live window for feat/a and one for feat/done, the dispatcher
+// pane in a third.
+func doneWorkerTmux(args []string) (string, error) {
+	if args[0] == "set-option" {
+		return "", nil
+	}
+	switch strings.Join(args, " ") {
+	case "list-windows -a -F #{window_id}\t#{window_index}\t#{session_id}":
+		return "@5\t1\t$1\n@6\t2\t$1\n@7\t3\t$1", nil
+	case "list-windows -a -F #{@crew_branch}":
+		return "feat/a\nfeat/done", nil
+	case "show-options -wqv -t @5 @crew_branch":
+		return "feat/a", nil
+	case "show-options -wqv -t @5 @crew_id":
+		return "c1", nil
+	case "show-options -wqv -t @7 @crew_branch":
+		return "feat/done", nil
+	case "show-options -wqv -t @7 @crew_id":
+		return "c1", nil
+	case "show-options -wqv -t @6 @crew_branch", "show-options -wqv -t @6 @crew_id":
+		return "", nil
+	case "list-panes -a -F #{window_id}\t#{pane_id}\t#{pane_index}":
+		return "@6\t%7\t0\n@5\t%8\t0\n@7\t%9\t0", nil
+	}
+	return "", tmuxtest.ErrNoServer
+}
+
+// TestStampCardsKeepsAFinishedWorkerOnItsLiveWindow pins #2135: a worker that
+// said done while its worktree is gone is a row the roster no longer draws, but
+// its window still stands and still carries its card.
+func TestStampCardsKeepsAFinishedWorkerOnItsLiveWindow(t *testing.T) {
+	dir := t.TempDir()
+	crewDir := filepath.Join(dir, "crew")
+	if err := os.MkdirAll(crewDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	const crew = "c1"
+	events := []map[string]any{
+		{"ts": 1791359900000, "crew_id": crew, "kind": "dispatch", "branch": "feat/done",
+			"tier": "standard", "model": "claude/opus-4.5"},
+		{"ts": 1791359999000, "crew_id": crew, "from": "worker:feat/a#s1", "kind": "status",
+			"body": map[string]any{"state": "working", "detail": "execute"}},
+		{"ts": 1791359998000, "crew_id": crew, "from": "worker:feat/done#s2", "kind": "status",
+			"body": map[string]any{"state": "done", "detail": "follow-ups: untracked"}},
+	}
+	var raw strings.Builder
+	for _, ev := range events {
+		b, err := json.Marshal(ev)
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw.Write(b)
+		raw.WriteByte('\n')
+	}
+	logPath := filepath.Join(crewDir, "events.jsonl")
+	if err := os.WriteFile(logPath, []byte(raw.String()), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(crewDir, "pane"), []byte("%7\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	paths := bus.Paths{Common: dir, Dir: crewDir, Log: logPath}
+
+	tm := &tmuxtest.Fake{Func: doneWorkerTmux}
+	// No worktree stands for either branch, so the finished row is not drawn.
+	o := Options{
+		Stderr: io.Discard,
+		Probes: Probes{Tmux: tm},
+		Git:    &gittest.Fake{Func: func(string, []string) (string, error) { return "", nil }},
+	}
+	const now = 1791360000.0
+	fold := foldBus(t, o, paths, crew, now)
+
+	var doneRow, workingRow map[string]any
+	for _, row := range fold.rows {
+		switch row["branch"] {
+		case "feat/done":
+			doneRow = row
+		case "feat/a":
+			workingRow = row
+		}
+	}
+	if s, _ := doneRow["state"].(string); s != "done" {
+		t.Fatalf("no done row for feat/done: %v", doneRow)
+	}
+	if fold.live.Drawn(doneRow) {
+		t.Fatal("the fixture draws the finished row, so it pins nothing")
+	}
+	if !fold.live.Drawn(workingRow) {
+		t.Fatal("the fixture does not draw the working row")
+	}
+
+	w := tmuxcards.NewWriter()
+	if err := o.stampCards(context.Background(), crewDir, crew, fold, now, w); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{
+		"set-option -wu -t @5 @crew_ac",
+		"set-option -wu -t @5 @crew_alert",
+		"set-option -wu -t @5 @crew_model_short",
+		"set-option -w -t @5 @crew_phase execute",
+		"set-option -w -t @5 @crew_phase_step 3/6",
+		"set-option -wu -t @5 @crew_tier",
+		"set-option -w -t @6 @crew_summary 1 agents",
+		"set-option -wu -t @7 @crew_ac",
+		"set-option -wu -t @7 @crew_alert",
+		"set-option -w -t @7 @crew_model_short opus",
+		"set-option -w -t @7 @crew_phase done",
+		"set-option -wu -t @7 @crew_phase_step",
+		"set-option -w -t @7 @crew_tier std",
+	}
+	if got := setOptionCalls(tm.Calls()); !slices.Equal(got, want) {
+		t.Fatalf("finished worker:\n got %q\nwant %q", got, want)
 	}
 }
 
