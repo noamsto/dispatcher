@@ -3328,7 +3328,7 @@ local_holder_tmux() {
 if [ "$1" = list-panes ] && [ "$2" = -a ] && [[ $* == *@crew_model* ]]; then
   printf '%s\n' "$*" >>"$STUB_LOG"
   for ((i = 0; i < ${HOLDERS:-1}; i++)); do
-    printf 'lemonade/Qwen3.8-Flash-Next-MTP\x1fpi\x1fslate%s\x1ffeat/1-x\x1f\x1f4242\x1f\x1f%s\n' "${i#0}" "${HOLDER_DIR:-}"
+    printf 'lemonade/Qwen3.8-Flash-Next-MTP\x1fpi\x1fslate%s\x1f%s\x1f\x1f4242\x1f\x1f%s\n' "${i#0}" "${HOLDER_BRANCH-feat/1-x}" "${HOLDER_DIR:-}"
   done
   exit 0
 fi
@@ -17456,6 +17456,15 @@ local_holder_bus() {
   DISPATCH_PRECHECK=1 run run_dispatch trivial "$LOCAL_ID" --agent pi --effort medium --crew-id c1 "t"
   [ "$status" -eq 1 ]
   [[ "$output" == *"has no free slot (1/1 in use: slate (feat/1-x lead))"* ]]
+}
+
+@test "local lane: a holder with a crew dir but no branch stamp still holds its slot" {
+  local_lane_fixture
+  local_holder_tmux
+  local_holder_bus working
+  HOLDER_BRANCH= DISPATCH_PRECHECK=1 run run_dispatch trivial "$LOCAL_ID" --agent pi --effort medium --crew-id c1 "t"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"has no free slot (1/1 in use: slate (? lead))"* ]]
 }
 
 @test "chrome: the worker refusal still wins in a --host remote dispatch" {

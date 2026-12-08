@@ -403,8 +403,8 @@ looped on one command for about 98 minutes and never committed, so
   pi's OpenRouter budget gates skip a local target: the lead costs no
   OpenRouter spend, and its `subagent` agents run on the lead's own model
   (the roster's OpenRouter pin is swapped out), or on `reviewModel` for
-  reviewers and critics; an OpenRouter `reviewModel` does spend, and these
-  gates don't check it.
+  reviewers and critics; an OpenRouter `reviewModel` does spend, so dispatch
+  gates it with the same stops (the refusal names role `reviewModel`).
 - **Probe.** Before scaffolding, `dispatch` fetches `<baseUrl>/models` (5s) and
   refuses when the endpoint is `unreachable`, `returned an HTTP error` (4xx/5xx,
   e.g. a wrong `baseUrl` path), or `did not list '<model>'`.
