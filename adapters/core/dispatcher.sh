@@ -552,9 +552,11 @@ _owner_auto_start() {
 }
 
 # One reader for integer settings: a raw jq -r value can arrive as 2E+5, a 0,
-# or a 1.5 from a resolver that did not validate it; every site that hands a
-# setting to an engine flag goes through here. Unset means "keep the default"
-# and prints nothing; anything else must be a positive integer.
+# or a 1.5 from a resolver that did not validate it; every site that reads a
+# setting as an integer goes through here. `raw` must be a value the caller saw
+# present: an empty or non-numeric one exits 1, so a call site whose setting is
+# absent must guard (`[ -z "$x" ] ||` before calling) to keep its default. A
+# value that normalises to digits is printed; anything else is a refusal.
 _int_setting() { # name raw source
   local name=$1 raw=$2 source=$3 out
   out=$(jq -rn --arg r "$raw" '
@@ -1085,6 +1087,17 @@ else
   [ -z "$_ac_raw" ] || ac=$(_int_setting autoCompact "$_ac_raw" "orchestratorDefaults.$agent") || exit 1
 fi
 
+# handoffWarnTokens: read and validated here, before the crew is registered and
+# before the launch record is written, so a bad value refuses the launch instead
+# of leaving a registered crew with a dead dispatcher pid and a live record. It
+# is validated for every engine, not only claude: the value is exported to the
+# prompt hook rather than passed as an engine flag, and no launch should ship a
+# setting the reader refuses. The claude branch below clamps it to the window.
+warn_setting=""
+if _warn_raw=$(jq -r '.handoffWarnTokens // empty' <<<"$settings") && [ -n "$_warn_raw" ]; then
+  warn_setting=$(_int_setting handoffWarnTokens "$_warn_raw" settings) || exit 1
+fi
+
 # Manual handoff: no launcher session to end, so the previous dispatcher must
 # already be gone. Never adopts or mints: a handoff names its crew.
 handoff_dir=""
@@ -1486,17 +1499,17 @@ if [ "$registers" = 1 ]; then
     export DISPATCHER_HANDOFF_CREW="$CREW_ID"
     if [ "$agent" = claude ]; then
       # The reminder must fire before compaction: keep it at most 75% of the
-      # window. `auto` is Claude Code's 400K default window. The reader below is
+      # window. `auto` is Claude Code's 400K default window. `warn_setting` was
+      # already read and validated before the register above: the reader is
       # fatal on a value that is not a positive integer, and on one jq can only
-      # print in exponent form (no engine reads 1e+18 as a token count), rather
-      # than clamping it silently; an in-range value above the clamp is still
-      # clamped, so the reminder never fires late.
-      warn_raw=$(jq -r '.handoffWarnTokens // empty' <<<"$settings")
+      # print in exponent form (no engine reads 1e+18 as a token count), so the
+      # launch was refused there rather than clamping it silently. An in-range
+      # value above the clamp is still clamped here, so the reminder never fires
+      # late.
       win=$ac
       [[ $win =~ ^[1-9][0-9]{0,17}$ ]] || win=400000
       clamp=$((win * 3 / 4))
-      warn_tokens=$clamp
-      [ -z "$warn_raw" ] || warn_tokens=$(_int_setting handoffWarnTokens "$warn_raw" settings) || exit 1
+      warn_tokens=${warn_setting:-$clamp}
       if ((warn_tokens > clamp)); then
         echo "dispatcher: handoffWarnTokens $warn_tokens is above 75% of the $win-token auto-compact window; warning at $clamp instead" >&2
         warn_tokens=$clamp

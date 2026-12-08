@@ -8,12 +8,14 @@ site1: "dispatcher.sh\norch_default() / ac="
 site2: "dispatcher.sh\n_settings_default()"
 site3: "dispatcher.sh\nhandoffWarnTokens read"
 flag: "claude --autocompact 200000\nauto | record | relaunch argv"
+flag2: "DISPATCHER_HANDOFF_WARN_TOKENS"
 layer -> cfg
 cfg -> read: "when validated"
 layer -> read: "when not" {style.stroke-dash: 3}
 read -> jq: "normalise"
 jq -> bad: "invalid"
 jq -> site1: "digits"
-site1 -> site2: "ac"
+read -> site2
+read -> site3
 site2 -> flag
-site3 -> flag
+site3 -> flag2
