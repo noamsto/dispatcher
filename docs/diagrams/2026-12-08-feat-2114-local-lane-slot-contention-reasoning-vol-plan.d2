@@ -1,0 +1,11 @@
+direction: down
+slot: "_local_holders\n(changed)" { style.stroke: "#d97706" }
+bus: "events.jsonl\n_chrome_released (moved to lib)" { style.stroke: "#d97706" }
+cap: "local_slot_cap" { }
+env: "_local_review_env\nDISPATCHER_PI_REVIEW_MODEL (new)" { style.stroke: "#d97706" }
+lane: "lane.ts laneChoice (changed)\nreviewers -> reviewModel" { style.stroke: "#d97706" }
+gate: "budget_stop for OpenRouter\nreviewModel (new)" { style.stroke: "#d97706" }
+slot -> bus: skip done/failed branches
+slot -> cap
+env -> lane
+gate -> env
