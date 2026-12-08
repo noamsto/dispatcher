@@ -1,0 +1,19 @@
+direction: down
+layer: "settings layer / resolver\n(validating or not)"
+cfg: "dispatch-config.sh\ncheck_model_shapes"
+read: "_int_setting name raw source" {style: {fill: "#e8f5e9"; stroke: "#2e7d32"}}
+jq: "jq tonumber, floor, tostring\nthen ^[0-9]+\$" {style: {fill: "#e8f5e9"; stroke: "#2e7d32"}}
+bad: "dispatcher: <name> from <source>\nmust be a positive integer, got <raw>\nexit 1" {style: {fill: "#fdecea"; stroke: "#c62828"}}
+site1: "dispatcher.sh\norch_default() / ac="
+site2: "dispatcher.sh\n_settings_default()"
+site3: "dispatcher.sh\nhandoffWarnTokens read"
+flag: "claude --autocompact 200000\nauto | record | relaunch argv"
+layer -> cfg
+cfg -> read: "when validated"
+layer -> read: "when not" {style.stroke-dash: 3}
+read -> jq: "normalise"
+jq -> bad: "invalid"
+jq -> site1: "digits"
+site1 -> site2: "ac"
+site2 -> flag
+site3 -> flag

@@ -551,6 +551,23 @@ _owner_auto_start() {
   jq -e '.overseer.autoStart == true' <<<"$owner_settings" >/dev/null 2>&1
 }
 
+# One reader for integer settings: a raw jq -r value can arrive as 2E+5, a 0,
+# or a 1.5 from a resolver that did not validate it; every site that hands a
+# setting to an engine flag goes through here. Unset means "keep the default"
+# and prints nothing; anything else must be a positive integer.
+_int_setting() { # name raw source
+  local name=$1 raw=$2 source=$3 out
+  out=$(jq -rn --arg r "$raw" '
+    ($r | tonumber?) as $n
+    | if ($n | type) == "number" and $n > 0 and $n == ($n | floor)
+      then ($n | floor | tostring) else empty end') || out=""
+  if [ -z "$out" ] || ! [[ $out =~ ^[0-9]+$ ]]; then
+    echo "dispatcher: $name from $source must be a positive integer, got $raw" >&2
+    exit 1
+  fi
+  printf '%s\n' "$out"
+}
+
 # _crew_super_marker <crew-dir> — print the launch folder a super agent left in
 # its crew dir, and succeed only for a regular file holding an absolute path. It
 # outlives the launch record, which a deregister removes. Worker-writable, so
@@ -698,11 +715,13 @@ if [ -n "$relaunch_id" ]; then
     # `dispatcher` with no flags would resolve them.
     rec_agent=$(jq -r '.dispatcherAgent // "claude"' <<<"$owner_settings")
     _settings_default() { # key fallback
-      jq -r --arg a "$rec_agent" --arg k "$1" --arg d "$2" '.orchestratorDefaults[$a][$k] // $d | if type == "number" then floor | tostring else tostring end' <<<"$owner_settings"
+      jq -r --arg a "$rec_agent" --arg k "$1" --arg d "$2" '.orchestratorDefaults[$a][$k] // $d | tostring' <<<"$owner_settings"
     }
     rec_model=$(_settings_default model '')
     rec_effort=$(_settings_default effort '')
-    rec_autocompact=$(_settings_default autoCompact auto)
+    rec_autocompact=$(_settings_default autoCompact '')
+    rec_autocompact=$([ -z "$rec_autocompact" ] || _int_setting autoCompact "$rec_autocompact" "orchestratorDefaults.$rec_agent") || exit 1
+    rec_autocompact=${rec_autocompact:-auto}
     if [ -z "$rec_model" ]; then
       echo "dispatcher: --relaunch: crew $CREW_ID has no launch record and orchestratorDefaults.$rec_agent.model is unset — relaunch by hand with $by_hand" >&2
       exit 1
@@ -1020,9 +1039,7 @@ fi
 # Orchestrator model/effort defaults are data (defaults.json →
 # "orchestratorDefaults"), so a ladder bump edits defaults.json and not this
 # launcher. --model/--effort still override per launch.
-# jq prints 2e5 as 2E+5, which the integer checks below reject, so numbers are
-# printed as plain digits.
-orch_default() { jq -r --arg a "$agent" --arg k "$1" '.orchestratorDefaults[$a][$k] // empty | if type == "number" then floor | tostring else . end' <<<"$settings"; }
+orch_default() { jq -r --arg a "$agent" --arg k "$1" '.orchestratorDefaults[$a][$k] // empty | tostring' <<<"$settings"; }
 
 # Engine gate. Enabled (this machine's roster) and available (CLI installed).
 # Unset $DISPATCH_ENGINES means every engine. engine_enabled and engine_cli are
@@ -1058,7 +1075,15 @@ fi
 
 # Auto-compact window: orchestratorDefaults.<engine>.autoCompact, or the
 # --autocompact flag. `auto` keeps the engine default (no knob passed).
-ac="${autocompact:-$(orch_default autoCompact)}"
+ac=auto
+if [ -n "$autocompact" ]; then
+  ac=$autocompact
+else
+  # A bare assignment: a jq failure on a malformed $settings exits here (it
+  # already exited at the settings read).
+  _ac_raw=$(jq -r --arg a "$agent" '.orchestratorDefaults[$a].autoCompact // empty' <<<"$settings")
+  [ -z "$_ac_raw" ] || ac=$(_int_setting autoCompact "$_ac_raw" "orchestratorDefaults.$agent") || exit 1
+fi
 
 # Manual handoff: no launcher session to end, so the previous dispatcher must
 # already be gone. Never adopts or mints: a handoff names its crew.
@@ -1461,14 +1486,17 @@ if [ "$registers" = 1 ]; then
     export DISPATCHER_HANDOFF_CREW="$CREW_ID"
     if [ "$agent" = claude ]; then
       # The reminder must fire before compaction: keep it at most 75% of the
-      # window. `auto` is Claude Code's 400K default window.
-      # Huge integers overflow bash arithmetic; an unparseable value takes the
-      # clamp, so the reminder never fires late.
-      warn_tokens=$(jq -r '.handoffWarnTokens | if type == "number" then floor | tostring else . end' <<<"$settings")
+      # window. `auto` is Claude Code's 400K default window. The reader below is
+      # fatal on a value that is not a positive integer, and on one jq can only
+      # print in exponent form (no engine reads 1e+18 as a token count), rather
+      # than clamping it silently; an in-range value above the clamp is still
+      # clamped, so the reminder never fires late.
+      warn_raw=$(jq -r '.handoffWarnTokens // empty' <<<"$settings")
       win=$ac
       [[ $win =~ ^[1-9][0-9]{0,17}$ ]] || win=400000
       clamp=$((win * 3 / 4))
-      [[ $warn_tokens =~ ^[1-9][0-9]{0,17}$ ]] || warn_tokens=$clamp
+      warn_tokens=$clamp
+      [ -z "$warn_raw" ] || warn_tokens=$(_int_setting handoffWarnTokens "$warn_raw" settings) || exit 1
       if ((warn_tokens > clamp)); then
         echo "dispatcher: handoffWarnTokens $warn_tokens is above 75% of the $win-token auto-compact window; warning at $clamp instead" >&2
         warn_tokens=$clamp

@@ -1,0 +1,18 @@
+direction: down
+layer: "settings layer\n(user / locked / env)"
+cfg: "dispatch-config.sh\ncheck_model_shapes"
+site1: "dispatcher.sh\norch_default()"
+site2: "dispatcher.sh\n_settings_default()"
+site3: "dispatcher.sh\nhandoffWarnTokens read"
+ac: "ac=\${autocompact:-...}\nno range check"
+flag: "claude --autocompact 0\n(unchanged, invalid)"
+flag2: "DISPATCHER_HANDOFF_WARN_TOKENS"
+layer -> cfg: "autoCompact > 0, integral"
+cfg -> site1: "validated keys only"
+layer -> site1: "a layer it did not validate" {style.stroke-dash: 3}
+site1 -> site2
+site1 -> ac
+site2 -> ac
+ac -> flag
+site3 -> flag2
+site3 -> flag2: "huge value\nclamped silently" {style.stroke-dash: 3}

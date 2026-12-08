@@ -455,21 +455,34 @@ EOF
 }
 
 @test "the settings layer overrides the auto-compact window" {
-  mkdir -p "$XDG_CONFIG_HOME/dispatcher"
-  printf '{"orchestratorDefaults":{"claude":{"model":"opus","autoCompact":250000}}}\n' \
-    >"$XDG_CONFIG_HOME/dispatcher/settings.json"
+  _fake_settings '{"orchestratorDefaults":{"claude":{"model":"opus","autoCompact":250000}}}'
   CREW_ID=c1 run_launcher
   run grep -F -- '--autocompact 250000' "$STUB_LOG"
   [ "$status" -eq 0 ]
 }
 
 @test "an exponent-form autoCompact setting reaches the claude launch as digits" {
-  mkdir -p "$XDG_CONFIG_HOME/dispatcher"
-  printf '{"orchestratorDefaults":{"claude":{"model":"opus","autoCompact":2e5}}}\n' \
-    >"$XDG_CONFIG_HOME/dispatcher/settings.json"
+  _fake_settings '{"orchestratorDefaults":{"claude":{"model":"opus","autoCompact":2e5}}}'
   CREW_ID=c1 run_launcher
   run grep -F -- '--autocompact 200000' "$STUB_LOG"
   [ "$status" -eq 0 ]
+}
+
+# The settings resolver seam: a resolver that does not validate can hand the
+# launcher a 0, a -5 or a 1.5, and no engine flag accepts those.
+_bad_autocompact_row() { # raw
+  _fake_settings "{\"orchestratorDefaults\":{\"claude\":{\"model\":\"opus\",\"autoCompact\":$1}}}"
+  CREW_ID=c1 run --separate-stderr run_launcher
+  [ "$status" -eq 1 ]
+  [[ "$stderr" == *"autoCompact from orchestratorDefaults.claude must be a positive integer, got $1"* ]]
+}
+
+@test "a non-positive or fractional autoCompact setting is refused at launch" {
+  begin_rows
+  keep_row zero _bad_autocompact_row 0
+  keep_row negative _bad_autocompact_row -5
+  keep_row fractional _bad_autocompact_row 1.5
+  finish_rows 3
 }
 
 @test "an exponent-form handoffWarnTokens is honoured as an integer" {
@@ -479,6 +492,34 @@ EOF
   CREW_ID=c1 run run_launcher
   [[ "$output" != *"instead"* ]]
   grep -qx 'claude WARN=200000' "$STUB_LOG"
+}
+
+_bad_warn_row() { # raw
+  _handoff_setup
+  _warn_stub
+  _fake_settings "{\"handoffWarnTokens\":$1}"
+  CREW_ID=c1 run --separate-stderr run_launcher
+  [ "$status" -eq 1 ]
+  [[ "$stderr" == *"handoffWarnTokens from settings must be a positive integer"* ]]
+}
+
+@test "a non-positive or fractional handoffWarnTokens setting is refused at launch" {
+  begin_rows
+  keep_row zero _bad_warn_row 0
+  keep_row negative _bad_warn_row -5
+  keep_row fractional _bad_warn_row 1.5
+  finish_rows 3
+}
+
+@test "a handoffWarnTokens jq cannot print as digits is refused at launch" {
+  # jq prints 1e18 as 1E+18, so the reader cannot normalise it to digits; the
+  # row names the setting only, since the raw form is jq's to choose.
+  _handoff_setup
+  _warn_stub
+  _fake_settings '{"handoffWarnTokens":1e18}'
+  CREW_ID=c1 run --separate-stderr run_launcher
+  [ "$status" -eq 1 ]
+  [[ "$stderr" == *"handoffWarnTokens from settings must be a positive integer"* ]]
 }
 
 @test "the claude dispatcher launch adds --chrome only when dispatcherChrome is on" {
@@ -2830,6 +2871,20 @@ _auto_start_on='{"overseer":{"autoStart":true},"orchestratorDefaults":{"claude":
   rm "$C1/launch"
   _relaunch_refuses "dispatcher: --relaunch: crew c1 has no launch record and orchestratorDefaults.claude.model is unset — relaunch by hand with --agent/--model"
   [ ! -e "$C1/relaunch" ]
+}
+
+_bad_default_autocompact_row() { # raw
+  _relaunch_setup
+  _fake_settings "{\"overseer\":{\"autoStart\":true},\"orchestratorDefaults\":{\"claude\":{\"model\":\"opus\",\"autoCompact\":$1}}}"
+  rm "$C1/launch"
+  _relaunch_refuses "autoCompact from orchestratorDefaults.claude must be a positive integer, got $1"
+}
+
+@test "1687: --relaunch refuses a fractional or non-positive autoCompact default" {
+  begin_rows
+  keep_row fractional _bad_default_autocompact_row 1.5
+  keep_row zero _bad_default_autocompact_row 0
+  finish_rows 2
 }
 
 _invalid_record_row() { # record message
