@@ -192,7 +192,7 @@ func TestStampCardsKeepsAFinishedWorkerOnItsLiveWindow(t *testing.T) {
 	paths := bus.Paths{Common: dir, Dir: crewDir, Log: logPath}
 
 	tm := &tmuxtest.Fake{Func: doneWorkerTmux}
-	// No worktree stands for either branch, so the finished row is not drawn.
+	// No worktree stands for any branch, so the finished row is not drawn.
 	o := Options{
 		Stderr: io.Discard,
 		Probes: Probes{Tmux: tm},
@@ -264,11 +264,6 @@ func TestStampCardsKeepsAFinishedWorkerOnItsLiveWindow(t *testing.T) {
 	if got := setOptionCalls(tm.Calls()); !slices.Equal(got, want) {
 		t.Fatalf("finished worker:\n got %q\nwant %q", got, want)
 	}
-	for _, call := range setOptionCalls(tm.Calls()) {
-		if strings.Contains(call, "@8") {
-			t.Fatalf("a reaped worker's live window was stamped: %q", call)
-		}
-	}
 }
 
 // TestStampCardsKeepsTheCardWhenTheRowStopsBeingDrawn pins the reported sequence
@@ -337,7 +332,7 @@ func TestStampCardsKeepsTheCardWhenTheRowStopsBeingDrawn(t *testing.T) {
 		t.Fatalf("no %q in %q", phase, got)
 	}
 
-	// The worktree is reaped, so the row stops being drawn. The same writer must
+	// The worktree is gone, so the row stops being drawn; the same writer must
 	// leave the card on the window that still stands.
 	gone := Options{
 		Stderr: io.Discard,

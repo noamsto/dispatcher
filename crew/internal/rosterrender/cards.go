@@ -33,11 +33,10 @@ func (o Options) stampCards(ctx context.Context, cdir, crew string, fold *busFol
 		if drawn {
 			summaryRows = append(summaryRows, r)
 		}
-		// Its window can still be open: a worker that said done is not drawn and
-		// still stands there with its card. Only a state the card words as its own
-		// phase keeps one — for any other state the phase is the last stage the
-		// worker reached, which on an exited, migrated or reaped window would read
-		// as a live worker mid-dash.
+		// Its window can still be open, and only a state the card words as its own
+		// phase keeps one: for any other state the phase is the last stage the worker
+		// reached, so an exited, migrated or reaped window would read as a live
+		// worker mid-dash.
 		if !drawn && !tmuxcards.WordsOwnPhase(r.State) {
 			continue
 		}

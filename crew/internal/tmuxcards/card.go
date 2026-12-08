@@ -62,11 +62,11 @@ func (d *Digest) phaseOf(k key, state, detail string) (string, string) {
 	return PhaseNames[idx], fmt.Sprintf("%d/%d", idx+1, len(PhaseNames))
 }
 
-// WordsOwnPhase reports the states the card words as its own phase, with no step:
-// a finished worker's card says `done`, not the stage it last reached.
-// `rosterrender.stampCards` reads this same list to decide which of its cuts an
-// undrawn worker's card survives — a state added here gains a phase word and a
-// card that outlives its row's liveness, so the two readings change together.
+// WordsOwnPhase reports whether the card words state as its own phase, with no
+// step: a finished worker's card says `done`, not the stage it last reached.
+// `rosterrender.stampCards` asks it which cuts an undrawn worker's card survives,
+// so a state added here gains both a phase word and a card that outlives its
+// row's liveness.
 func WordsOwnPhase(state string) bool { return slices.Contains(terminalCardStates, state) }
 
 var terminalCardStates = []string{"pr_open", "done", "failed"}
