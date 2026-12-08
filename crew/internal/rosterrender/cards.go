@@ -4,7 +4,6 @@ import (
 	"context"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 
 	"github.com/noamsto/dispatcher/crew/internal/tmuxcards"
@@ -39,7 +38,7 @@ func (o Options) stampCards(ctx context.Context, cdir, crew string, fold *busFol
 		// phase keeps one — for any other state the phase is the last stage the
 		// worker reached, which on an exited, migrated or reaped window would read
 		// as a live worker mid-dash.
-		if !drawn && !slices.Contains(tmuxcards.TerminalCardStates, r.State) {
+		if !drawn && !tmuxcards.WordsOwnPhase(r.State) {
 			continue
 		}
 		win, ok := leads[r.Branch]

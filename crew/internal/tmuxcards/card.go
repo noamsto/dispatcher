@@ -52,7 +52,7 @@ func (d *Digest) CardOf(r Row) Card {
 // phaseOf is the phase the card shows: the terminal state for a finished worker,
 // else the current stage with its 1-based step. An empty phase is unset.
 func (d *Digest) phaseOf(k key, state, detail string) (string, string) {
-	if slices.Contains(TerminalCardStates, state) {
+	if WordsOwnPhase(state) {
 		return state, ""
 	}
 	idx := slices.Index(PhaseNames, d.lastStage(k, state, detail))
@@ -62,9 +62,14 @@ func (d *Digest) phaseOf(k key, state, detail string) (string, string) {
 	return PhaseNames[idx], fmt.Sprintf("%d/%d", idx+1, len(PhaseNames))
 }
 
-// TerminalCardStates are the row states the card words as its own phase, with no
-// step: a finished worker's card says `done`, not the stage it last reached.
-var TerminalCardStates = []string{"pr_open", "done", "failed"}
+// WordsOwnPhase reports the states the card words as its own phase, with no step:
+// a finished worker's card says `done`, not the stage it last reached.
+// `rosterrender.stampCards` reads this same list to decide which of its cuts an
+// undrawn worker's card survives — a state added here gains a phase word and a
+// card that outlives its row's liveness, so the two readings change together.
+func WordsOwnPhase(state string) bool { return slices.Contains(terminalCardStates, state) }
+
+var terminalCardStates = []string{"pr_open", "done", "failed"}
 
 // lastStage is the dash's current stage: the newest stage mark, else the stage
 // the detail names, else the newest subagent or role stage, whichever ran later.

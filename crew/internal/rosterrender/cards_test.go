@@ -112,17 +112,17 @@ func TestStampCardsWritesLeadWindowAndDispatcherSummary(t *testing.T) {
 }
 
 // doneWorkerTmux answers the tmux reads for a finished worker whose window is
-// still open: a live window for feat/a, one for feat/done and one for the reaped
-// feat/reaped, the dispatcher pane in a fourth.
+// still open: a live window for feat/a, one for feat/done, one for the reaped
+// feat/reaped, one for the failed feat/failed, the dispatcher pane in a fifth.
 func doneWorkerTmux(args []string) (string, error) {
 	if args[0] == "set-option" {
 		return "", nil
 	}
 	switch strings.Join(args, " ") {
 	case "list-windows -a -F #{window_id}\t#{window_index}\t#{session_id}":
-		return "@5\t1\t$1\n@6\t2\t$1\n@7\t3\t$1\n@8\t4\t$1", nil
+		return "@5\t1\t$1\n@6\t2\t$1\n@7\t3\t$1\n@8\t4\t$1\n@9\t5\t$1", nil
 	case "list-windows -a -F #{@crew_branch}":
-		return "feat/a\nfeat/done\nfeat/reaped", nil
+		return "feat/a\nfeat/done\nfeat/reaped\nfeat/failed", nil
 	case "show-options -wqv -t @5 @crew_branch":
 		return "feat/a", nil
 	case "show-options -wqv -t @5 @crew_id":
@@ -135,10 +135,14 @@ func doneWorkerTmux(args []string) (string, error) {
 		return "feat/reaped", nil
 	case "show-options -wqv -t @8 @crew_id":
 		return "c1", nil
+	case "show-options -wqv -t @9 @crew_branch":
+		return "feat/failed", nil
+	case "show-options -wqv -t @9 @crew_id":
+		return "c1", nil
 	case "show-options -wqv -t @6 @crew_branch", "show-options -wqv -t @6 @crew_id":
 		return "", nil
 	case "list-panes -a -F #{window_id}\t#{pane_id}\t#{pane_index}":
-		return "@6\t%7\t0\n@5\t%8\t0\n@7\t%9\t0\n@8\t%10\t0", nil
+		return "@6\t%7\t0\n@5\t%8\t0\n@7\t%9\t0\n@8\t%10\t0\n@9\t%11\t0", nil
 	}
 	return "", tmuxtest.ErrNoServer
 }
@@ -160,6 +164,12 @@ func TestStampCardsKeepsAFinishedWorkerOnItsLiveWindow(t *testing.T) {
 			"body": map[string]any{"state": "working", "detail": "execute"}},
 		{"ts": 1791359998000, "crew_id": crew, "from": "worker:feat/done#s2", "kind": "status",
 			"body": map[string]any{"state": "done", "detail": "follow-ups: untracked"}},
+		{"ts": 1791359899000, "crew_id": crew, "kind": "dispatch", "branch": "feat/failed",
+			"tier": "trivial", "model": "claude/haiku-4.5"},
+		{"ts": 1791359996500, "crew_id": crew, "from": "worker:feat/failed#s4", "kind": "status",
+			"body": map[string]any{"state": "failed", "detail": "gate thrash"}},
+		{"ts": 1791359996000, "crew_id": crew, "from": "worker:feat/reaped#s3", "kind": "status",
+			"body": map[string]any{"state": "working", "detail": "execute"}},
 		{"ts": 1791359997000, "crew_id": crew, "from": "worker:feat/reaped#s3", "kind": "status",
 			"body": map[string]any{"state": "reaped", "detail": "PR #999 MERGED"}},
 	}
@@ -191,13 +201,15 @@ func TestStampCardsKeepsAFinishedWorkerOnItsLiveWindow(t *testing.T) {
 	const now = 1791360000.0
 	fold := foldBus(t, o, paths, crew, now)
 
-	var doneRow, workingRow, reapedRow map[string]any
+	var doneRow, workingRow, reapedRow, failedRow map[string]any
 	for _, row := range fold.rows {
 		switch row["branch"] {
 		case "feat/done":
 			doneRow = row
 		case "feat/a":
 			workingRow = row
+		case "feat/failed":
+			failedRow = row
 		case "feat/reaped":
 			reapedRow = row
 		}
@@ -216,6 +228,12 @@ func TestStampCardsKeepsAFinishedWorkerOnItsLiveWindow(t *testing.T) {
 	}
 	if fold.live.Drawn(reapedRow) {
 		t.Fatal("the fixture draws the reaped row, so it pins nothing")
+	}
+	if s, _ := failedRow["state"].(string); s != "failed" {
+		t.Fatalf("no failed row for feat/failed: %v", failedRow)
+	}
+	if fold.live.Drawn(failedRow) {
+		t.Fatal("the fixture draws the failed row, so it pins nothing")
 	}
 
 	w := tmuxcards.NewWriter()
@@ -236,6 +254,12 @@ func TestStampCardsKeepsAFinishedWorkerOnItsLiveWindow(t *testing.T) {
 		"set-option -w -t @7 @crew_phase done",
 		"set-option -wu -t @7 @crew_phase_step",
 		"set-option -w -t @7 @crew_tier std",
+		"set-option -wu -t @9 @crew_ac",
+		"set-option -wu -t @9 @crew_alert",
+		"set-option -w -t @9 @crew_model_short haiku",
+		"set-option -w -t @9 @crew_phase failed",
+		"set-option -wu -t @9 @crew_phase_step",
+		"set-option -w -t @9 @crew_tier triv",
 	}
 	if got := setOptionCalls(tm.Calls()); !slices.Equal(got, want) {
 		t.Fatalf("finished worker:\n got %q\nwant %q", got, want)
@@ -320,8 +344,18 @@ func TestStampCardsKeepsTheCardWhenTheRowStopsBeingDrawn(t *testing.T) {
 		Probes: Probes{Tmux: tm},
 		Git:    &gittest.Fake{Func: func(string, []string) (string, error) { return "", nil }},
 	}
+	fold2 := foldBus(t, gone, paths, crew, now)
+	var row2 map[string]any
+	for _, row := range fold2.rows {
+		if row["branch"] == "feat/done" {
+			row2 = row
+		}
+	}
+	if fold2.live.Drawn(row2) {
+		t.Fatal("the second pass still draws the row, so it pins nothing")
+	}
 	before := len(tm.Calls())
-	if err := gone.stampCards(context.Background(), crewDir, crew, foldBus(t, gone, paths, crew, now), now, w); err != nil {
+	if err := gone.stampCards(context.Background(), crewDir, crew, fold2, now, w); err != nil {
 		t.Fatal(err)
 	}
 	for _, call := range setOptionCalls(tm.Calls()[before:]) {
