@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/noamsto/dispatcher/crew/internal/tmuxcards"
@@ -27,14 +28,20 @@ func (o Options) stampCards(ctx context.Context, cdir, crew string, fold *busFol
 	var summaryRows []tmuxcards.Row
 	for _, row := range fold.rows {
 		r := cardRow(row, crew)
+		drawn := fold.live.Drawn(row)
 		// A row the roster does not draw is a dead worker: it counts nowhere in
 		// the dispatcher's summary.
-		if fold.live.Drawn(row) {
+		if drawn {
 			summaryRows = append(summaryRows, r)
 		}
-		// Its window can still be open — a worker that said done is not drawn but
-		// stands there with its card. A window that is gone is left to Sync, which
-		// unsets what it stamped when the window was last wanted.
+		// Its window can still be open: a worker that said done is not drawn and
+		// still stands there with its card. Only a state the card words as its own
+		// phase keeps one — for any other state the phase is the last stage the
+		// worker reached, which on an exited, migrated or reaped window would read
+		// as a live worker mid-dash.
+		if !drawn && !slices.Contains(tmuxcards.TerminalCardStates, r.State) {
+			continue
+		}
 		win, ok := leads[r.Branch]
 		if !ok || !r.Local {
 			continue
