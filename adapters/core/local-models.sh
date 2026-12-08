@@ -37,17 +37,44 @@ _pane_runs_engine() {
   crew engine-cmd "$1" "$2" "$3" >/dev/null 2>&1
 }
 
+# _chrome_released <events.jsonl> — the branches whose last row among worker
+# status rows, dispatch rows and resume rows (file order) is a worker status of
+# done or failed, one per line. A re-dispatch writes its dispatch row before the
+# new lead posts any status. Unreadable file: no output.
+_chrome_released() {
+  [ -r "$1" ] || return 0
+  jq -nrR 'reduce (inputs | fromjson? | objects) as $r ({};
+      if $r.kind == "status" and (($r.from // "") | startswith("worker:")) then
+        .[$r.from | ltrimstr("worker:") | sub("#[^#]*$"; "")] = ((($r.body? // {}) | (.state? // "")) | IN("done", "failed"))
+      elif ($r.kind == "dispatch" or $r.kind == "resume") and ($r.branch? | type) == "string" then
+        .[$r.branch] = false
+      else . end)
+    | to_entries[] | select(.value) | .key' "$1" 2>/dev/null || true
+}
+
 # _local_holders <id> — one `<name> (<branch> <role>)` line per live tmux pane
 # holding the id's slot: @crew_model equals the id and the pane still runs an
-# engine (_pane_runs_engine). No tmux server yields no lines, status 0. Fields
-# are \x1f-separated, not tab: tab is IFS whitespace, so `read` would collapse
-# an empty @crew_role.
+# engine (_pane_runs_engine). A pane whose branch's done or failed worker status
+# in its crew bus (@crew_dir) is newer than the branch's latest dispatch or
+# resume row is skipped (_chrome_released): the worker said it finished, so the
+# slot is free even while the window lingers. No crew dir or an unreadable bus
+# still counts. No tmux server yields no lines, status 0. Fields are
+# \x1f-separated, not tab: tab is IFS whitespace, so `read` would collapse an
+# empty @crew_role.
 _local_holders() {
-  local model cmd name branch role pid sup
-  { tmux list-panes -a -F '#{@crew_model}'$'\x1f''#{pane_current_command}'$'\x1f''#{@crew_name}'$'\x1f''#{@crew_branch}'$'\x1f''#{@crew_role}'$'\x1f''#{pane_pid}'$'\x1f''#{@crew_sup}' 2>/dev/null || true; } |
-    while IFS=$'\x1f' read -r model cmd name branch role pid sup; do
+  local model cmd name branch role pid sup cdir finished
+  local -A finished_by_dir=()
+  { tmux list-panes -a -F '#{@crew_model}'$'\x1f''#{pane_current_command}'$'\x1f''#{@crew_name}'$'\x1f''#{@crew_branch}'$'\x1f''#{@crew_role}'$'\x1f''#{pane_pid}'$'\x1f''#{@crew_sup}'$'\x1f''#{@crew_dir}' 2>/dev/null || true; } |
+    while IFS=$'\x1f' read -r model cmd name branch role pid sup cdir; do
       [ "$model" = "$1" ] || continue
       _pane_runs_engine "$cmd" "$pid" "$sup" || continue
+      if [ -n "$cdir" ]; then
+        if [ -z "${finished_by_dir[$cdir]+x}" ]; then
+          finished_by_dir[$cdir]="$(_chrome_released "$cdir/events.jsonl")"
+        fi
+        finished="${finished_by_dir[$cdir]}"
+        case $'\n'"$finished"$'\n' in *$'\n'"$branch"$'\n'*) continue ;; esac
+      fi
       printf '%s (%s %s)\n' "${name:-?}" "${branch:-?}" "${role:-lead}"
     done
   return 0
@@ -91,6 +118,16 @@ _local_thinking() {
 _pi_subagent_lane_env() {
   case "$1" in openrouter/*) return 0 ;; esac
   printf 'DISPATCHER_PI_SUBAGENT_MODEL=%q ' "$1"
+}
+
+# _local_review_env <settings-json> <lead-model> — the env prefix that sends a
+# local pi lead's reviewer and critic subagents to the entry's reviewModel (a
+# pi model id, thinking suffix included) instead of the local model. Empty when
+# the entry sets none.
+_local_review_env() {
+  local m
+  m="$(jq -r --arg id "$2" '.localModels[$id].reviewModel // empty' <<<"$1")"
+  [ -z "$m" ] || printf 'DISPATCHER_PI_REVIEW_MODEL=%q ' "$m"
 }
 
 # _local_pi_models_json <settings-json> — print pi's models.json document for

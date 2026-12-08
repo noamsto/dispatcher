@@ -163,7 +163,7 @@ c_local_models() {
   fixture
   dispatcher_settings '{"localModels": {
   "lemonade/Big": {"baseUrl": "http://halo.test:13305/v1", "contextWindow": 131072, "maxTokens": 65536},
-  "lemonade/R": {"baseUrl": "http://halo.test:13305/v1", "contextWindow": 4096, "reasoning": true, "thinkingFormat": "qwen-chat-template", "thinkingLevelMap": {"minimal": null}, "samplingParams": {"temperature": 0.6}, "samplingParamsByThinkingLevel": {"off": {"temperature": 0.7}}, "effortThinking": {"low": "off"}},
+  "lemonade/R": {"baseUrl": "http://halo.test:13305/v1", "contextWindow": 4096, "reasoning": true, "thinkingFormat": "qwen-chat-template", "thinkingLevelMap": {"minimal": null}, "samplingParams": {"temperature": 0.6}, "samplingParamsByThinkingLevel": {"off": {"temperature": 0.7}}, "effortThinking": {"low": "off"}, "reviewModel": "openrouter/@preset/ds-flash-1017:max"},
   "other/Plain": {"baseUrl": "http://other.test:1/v1", "contextWindow": 2048}
 }}'
   seed

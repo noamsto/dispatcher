@@ -2282,6 +2282,24 @@ _assert_refused_unlaunched() { # <field> <marker>
   grep -q -- '--name iris --model openrouter/@preset/ds-flash-1017 --thinking medium' <(launch_log)
 }
 
+@test "resume: a local pi lead gets its reviewModel and effortThinking, as dispatch launches it" {
+  setup_worker_wt
+  local id=lemonade/Qwen3.8-Flash-Next-MTP
+  mkdir -p "$XDG_CONFIG_HOME/dispatcher"
+  printf '{"localModels":{"%s":{"baseUrl":"http://halo.test:13305/v1","contextWindow":131072,"effortThinking":{"medium":"off"},"reviewModel":"openrouter/@preset/ds-flash-1017:max"}}}\n' "$id" \
+    >"$XDG_CONFIG_HOME/dispatcher/settings.json"
+  printf '#!/usr/bin/env bash\nprintf "%%s\\n" "{\"data\":[{\"id\":\"Qwen3.8-Flash-Next-MTP\"}]}"\n' >"$STUB_DIR/curl"
+  chmod +x "$STUB_DIR/curl"
+  sed -i -e 's/^engine: claude/engine: pi/' -e "s|^model: sonnet|model: $id|" "$WT/WORKER_TASK.md"
+  stub_tmux_with_pane_at_wt '@4' '%8' iris
+  cd "$WT"
+  run run_resume --ignore-map
+  [ "$status" -eq 0 ]
+  line="$(grep -F 'pi --continue' <(launch_log))"
+  [[ "$line" == *"DISPATCHER_PI_REVIEW_MODEL=openrouter/@preset/ds-flash-1017:max pi --continue"* ]]
+  [[ "$line" == *"--model $id --thinking off "* ]]
+}
+
 bus_log() { printf '%s/.git/crew/events.jsonl' "$TEST_REPO"; }
 
 UUID_RE='[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'

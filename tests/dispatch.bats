@@ -3301,7 +3301,7 @@ cursor_grok_json() { # <pct> <resets_in|null>
 # entry plus a curl stub standing in for its endpoint — no test may reach a real
 # one. local_holder_tmux wraps whatever tmux stub is in place (call it after the
 # stub it wraps) so the holder scan sees $HOLDERS (default 1) live pi panes on
-# the id. local_lane_fixture's optional argument is extra entry fields, e.g.
+# the id (HOLDER_DIR, when set, is their @crew_dir). local_lane_fixture's optional argument is extra entry fields, e.g.
 # ',"maxConcurrent":2'.
 local_lane_fixture() {
   LOCAL_ID=lemonade/Qwen3.8-Flash-Next-MTP
@@ -3328,7 +3328,7 @@ local_holder_tmux() {
 if [ "$1" = list-panes ] && [ "$2" = -a ] && [[ $* == *@crew_model* ]]; then
   printf '%s\n' "$*" >>"$STUB_LOG"
   for ((i = 0; i < ${HOLDERS:-1}; i++)); do
-    printf 'lemonade/Qwen3.8-Flash-Next-MTP\x1fpi\x1fslate%s\x1ffeat/1-x\x1f\x1f4242\x1f\n' "${i#0}"
+    printf 'lemonade/Qwen3.8-Flash-Next-MTP\x1fpi\x1fslate%s\x1ffeat/1-x\x1f\x1f4242\x1f\x1f%s\n' "${i#0}" "${HOLDER_DIR:-}"
   done
   exit 0
 fi
@@ -3777,6 +3777,25 @@ EOF
   [ "$status" -eq 0 ]
 }
 
+@test "local lane: reviewModel exports DISPATCHER_PI_REVIEW_MODEL on the pi lead launch" {
+  stub_launch_bins
+  local_lane_fixture ',"reviewModel":"openrouter/@preset/ds-flash-1017:max"'
+  run run_dispatch trivial "$LOCAL_ID" --agent pi --effort low --crew-id c1 42 "t"
+  [ "$status" -eq 0 ]
+  run grep -F -- "DISPATCHER_PI_REVIEW_MODEL=openrouter/@preset/ds-flash-1017:max pi --name" <(launch_log)
+  [ "$status" -eq 0 ]
+}
+
+@test "local lane: no reviewModel leaves DISPATCHER_PI_REVIEW_MODEL off the launch" {
+  stub_launch_bins
+  local_lane_fixture
+  run run_dispatch trivial "$LOCAL_ID" --agent pi --effort low --crew-id c1 42 "t"
+  [ "$status" -eq 0 ]
+  lead_line=$(grep -F -- " pi --name" <(launch_log))
+  [[ "$lead_line" == *"DISPATCHER_PI_SUBAGENT_MODEL=$LOCAL_ID "* ]]
+  [[ "$lead_line" != *DISPATCHER_PI_REVIEW_MODEL* ]]
+}
+
 @test "local lane: a local role pane takes effortThinking too" {
   stub_launch_bins
   local_lane_fixture ',"effortThinking":{"low":"off"}'
@@ -3809,7 +3828,7 @@ EOF
   local_holder_tmux
   DISPATCH_PRECHECK=1 run run_dispatch trivial "$LOCAL_ID" --agent pi --effort medium --crew-id c1 "t"
   [ "$status" -eq 1 ]
-  [[ "$output" == *"dispatch: local model '$LOCAL_ID' has no free slot (1/1 in use: slate (feat/1-x lead)) — wait for it to finish (a finished worker holds its slot until \`crew reap\` closes its window), pick a hosted pi model, or pass --ignore-budget"* ]]
+  [[ "$output" == *"dispatch: local model '$LOCAL_ID' has no free slot (1/1 in use: slate (feat/1-x lead)) — wait for it to finish (a worker that posted done or failed no longer holds it), pick a hosted pi model, or pass --ignore-budget"* ]]
 
   DISPATCH_PRECHECK=1 run run_dispatch trivial "$LOCAL_ID" --agent pi --effort medium --ignore-budget --crew-id c1 "t"
   [ "$status" -eq 0 ]
@@ -17377,6 +17396,55 @@ EOF
     run run_dispatch standard sonnet --agent claude --effort medium --no-grid --crew-id c1 --chrome "t"
   [ "$status" -eq 0 ]
   grep -q '@crew_chrome' "$STUB_LOG"
+}
+
+# local_holder_bus <status-state>... — a crew dir whose bus carries one worker
+# status row per state for the holder branch, exported as HOLDER_DIR.
+local_holder_bus() {
+  local dir="$BATS_TEST_TMPDIR/crews/b/crew" state n=0
+  mkdir -p "$dir"
+  for state in "$@"; do
+    n=$((n + 1))
+    printf '{"kind":"status","from":"worker:feat/1-x#s1-1","ts":%d,"body":{"state":"%s"}}\n' "$n" "$state" >>"$dir/events.jsonl"
+  done
+  export HOLDER_DIR="$dir"
+}
+
+@test "local lane: a holder whose newest status is done or failed frees its slot" {
+  local_lane_fixture
+  local_holder_tmux
+  local state
+  for state in done failed; do
+    rm -rf "$BATS_TEST_TMPDIR/crews"
+    local_holder_bus working "$state"
+    DISPATCH_PRECHECK=1 run run_dispatch trivial "$LOCAL_ID" --agent pi --effort medium --crew-id c1 "t"
+    [ "$status" -eq 0 ] || return 1
+  done
+}
+
+@test "local lane: a working holder, or one re-dispatched after done, still holds its slot" {
+  local_lane_fixture
+  local_holder_tmux
+  local_holder_bus working
+  DISPATCH_PRECHECK=1 run run_dispatch trivial "$LOCAL_ID" --agent pi --effort medium --crew-id c1 "t"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"has no free slot (1/1 in use: slate (feat/1-x lead))"* ]]
+
+  rm -rf "$BATS_TEST_TMPDIR/crews"
+  local_holder_bus done
+  printf '{"kind":"dispatch","branch":"feat/1-x","ts":9}\n' >>"$HOLDER_DIR/events.jsonl"
+  DISPATCH_PRECHECK=1 run run_dispatch trivial "$LOCAL_ID" --agent pi --effort medium --crew-id c1 "t"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"has no free slot (1/1 in use: slate (feat/1-x lead))"* ]]
+}
+
+@test "local lane: a holder with a crew dir but no bus file still holds its slot" {
+  local_lane_fixture
+  local_holder_tmux
+  local_holder_bus
+  DISPATCH_PRECHECK=1 run run_dispatch trivial "$LOCAL_ID" --agent pi --effort medium --crew-id c1 "t"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"has no free slot (1/1 in use: slate (feat/1-x lead))"* ]]
 }
 
 @test "chrome: the worker refusal still wins in a --host remote dispatch" {

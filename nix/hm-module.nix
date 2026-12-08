@@ -460,6 +460,12 @@ in {
             example = {low = "off";};
             description = "Dispatch `--effort` rung to the pi thinking level launched; unlisted rungs map unchanged.";
           };
+          reviewModel = lib.mkOption {
+            type = lib.types.nullOr (lib.types.strMatching "[A-Za-z0-9][A-Za-z0-9._/@:-]*");
+            default = null;
+            example = "openrouter/@preset/ds-flash-1017:max";
+            description = "pi model id the pi reviewer and critic subagents of a lead on this model run on instead of the local model, thinking suffix included. Unset keeps them on the lead's model.";
+          };
         };
       }));
       default = null;

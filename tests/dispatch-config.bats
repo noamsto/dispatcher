@@ -1134,6 +1134,10 @@ ROWS
 {"lemonade/q":{$ok,"effortThinking":{"low":false}}}|lemonade/q.effortThinking
 {"lemonade/q":{$ok,"effortThinking":{"ultra":"off"}}}|lemonade/q.effortThinking
 {"lemonade/q":{$ok,"effortThinking":{"low":"off; id"}}}|lemonade/q.effortThinking
+{"lemonade/q":{$ok,"reviewModel":7}}|lemonade/q.reviewModel
+{"lemonade/q":{$ok,"reviewModel":""}}|lemonade/q.reviewModel
+{"lemonade/q":{$ok,"reviewModel":"openrouter/x y"}}|lemonade/q.reviewModel
+{"lemonade/q":{$ok,"reviewModel":"openrouter/x;id"}}|lemonade/q.reviewModel
 {"lemonade/q":{"baseUrl":"ftp://x","contextWindow":8192}}|lemonade/q.baseUrl
 {"lemonade/q":{"baseUrl":"http://h:1/v1/","contextWindow":8192}}|lemonade/q.baseUrl
 {"lemonade/q":{"baseUrl":"http://h:1/v1"}}|lemonade/q.contextWindow
@@ -1152,7 +1156,7 @@ ROWS
 {"lemonade/a":{$ok},"lemonade/b":{"baseUrl":"http://other:1/v1","contextWindow":8192}}|lemonade/b
 []|localModels
 EOF
-  finish_rows 36
+  finish_rows 40
 }
 
 # #842 lane profiles: the settings half of the feature is a name plus optional

@@ -873,7 +873,7 @@ _l9_engine_line() {
     prompt_arg=" '$prompt'"
   fi
   if [ "$agent" = pi ]; then
-    launch_cmd="GIT_EDITOR=true GIT_SEQUENCE_EDITOR=: $(worker_browser_env "$branch" "$wt_path" "$agent_browser_worker_config")${tmux_env}${ids}PI_CODING_AGENT_DIR=$quoted_pi_dir $(_pi_subagent_lane_env "$model")$sup$pi_bin $cont --name $q_agent_name --model $q_model --thinking $q_effort$sid_flag --append-system-prompt $PROTOCOL_DIR/WORKER_PROTOCOL.pi.md --no-approve -e $q_pi_ext$(pi_skill_args "$wt_path")$mcp_args$prompt_arg"
+    launch_cmd="GIT_EDITOR=true GIT_SEQUENCE_EDITOR=: $(worker_browser_env "$branch" "$wt_path" "$agent_browser_worker_config")${tmux_env}${ids}PI_CODING_AGENT_DIR=$quoted_pi_dir $(_pi_subagent_lane_env "$model")$(_local_review_env "$settings" "$model")$sup$pi_bin $cont --name $q_agent_name --model $q_model --thinking $(_local_thinking "$settings" "$model" "$effort")$sid_flag --append-system-prompt $PROTOCOL_DIR/WORKER_PROTOCOL.pi.md --no-approve -e $q_pi_ext$(pi_skill_args "$wt_path")$mcp_args$prompt_arg"
     return 0
   fi
   if [ "$with_ids" = 1 ] && [ -n "$advisor" ]; then

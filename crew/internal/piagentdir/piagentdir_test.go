@@ -845,11 +845,11 @@ func TestReasoningFieldsPassthrough(t *testing.T) {
       "lemonade/R":{"baseUrl":"http://halo.test:13305/v1","contextWindow":4096,"reasoning":true,
         "thinkingFormat":"qwen-chat-template","thinkingLevelMap":{"minimal":null},
         "samplingParams":{"temperature":0.6},"samplingParamsByThinkingLevel":{"off":{"temperature":0.7}},
-        "effortThinking":{"low":"off"}},
+        "effortThinking":{"low":"off"},"reviewModel":"openrouter/@preset/ds-flash-1017:max"},
       "lemonade/P":{"baseUrl":"http://halo.test:13305/v1","contextWindow":2048}}}`)
 	f.ok(t)
 	// Only the fields pi reads: `thinkingFormat` under `compat`, and nothing
-	// else — effortThinking is a dispatcher-side mapping.
+	// else — effortThinking and reviewModel are dispatcher-side settings.
 	sameJSON(t, read(t, f.dir+"/models.json"), `{"providers":{"lemonade":{
       "baseUrl":"http://halo.test:13305/v1","api":"openai-completions","apiKey":"lemonade","models":[
         {"id":"P","contextWindow":2048},
