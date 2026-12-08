@@ -1089,14 +1089,18 @@ fi
 
 # handoffWarnTokens: read and validated here, before the crew is registered and
 # before the launch record is written, so a bad value refuses the launch instead
-# of leaving a registered crew with a dead dispatcher pid and a live record. It
-# is validated for every engine, not only claude: the value is exported to the
-# prompt hook rather than passed as an engine flag, and no launch should ship a
-# setting the reader refuses. The claude branch below clamps it to the window.
+# of leaving a registered crew with a dead dispatcher pid and a live record.
+# Validated for every engine, not only claude: no launch ships a setting the
+# reader refuses; only claude's hook consumes it (the other engines unset it
+# below), but a refused value refuses the launch everywhere. The claude branch
+# below clamps an in-range value to the window.
 warn_setting=""
-if _warn_raw=$(jq -r '.handoffWarnTokens // empty' <<<"$settings") && [ -n "$_warn_raw" ]; then
-  warn_setting=$(_int_setting handoffWarnTokens "$_warn_raw" settings) || exit 1
-fi
+# A bare assignment: a jq failure is the settings read failing, not "unset".
+_warn_raw=$(jq -r '.handoffWarnTokens // empty' <<<"$settings") || {
+  echo "dispatcher: settings could not be read for handoffWarnTokens" >&2
+  exit 1
+}
+[ -z "$_warn_raw" ] || warn_setting=$(_int_setting handoffWarnTokens "$_warn_raw" settings) || exit 1
 
 # Manual handoff: no launcher session to end, so the previous dispatcher must
 # already be gone. Never adopts or mints: a handoff names its crew.

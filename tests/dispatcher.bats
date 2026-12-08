@@ -494,21 +494,30 @@ _bad_autocompact_row() { # raw
   grep -qx 'claude WARN=200000' "$STUB_LOG"
 }
 
-_bad_warn_row() { # raw
+_bad_warn_row() { # raw args...
+  local raw=$1
+  shift
   _handoff_setup
   _warn_stub
-  _fake_settings "{\"handoffWarnTokens\":$1}"
-  CREW_ID=c1 run --separate-stderr run_launcher
+  _fake_settings "{\"handoffWarnTokens\":$raw}"
+  # The refusal fires before `crew new`/`crew register` and before the launch,
+  # so an empty log means nothing was minted, registered or launched.
+  : >"$STUB_LOG"
+  CREW_ID=c1 run --separate-stderr run_launcher "$@"
   [ "$status" -eq 1 ]
   [[ "$stderr" == *"handoffWarnTokens from settings must be a positive integer"* ]]
+  [ ! -s "$STUB_LOG" ]
 }
 
 @test "a non-positive or fractional handoffWarnTokens setting is refused at launch" {
+  # Validated for every engine, so codex and pi refuse the value too.
   begin_rows
   keep_row zero _bad_warn_row 0
   keep_row negative _bad_warn_row -5
   keep_row fractional _bad_warn_row 1.5
-  finish_rows 3
+  keep_row codex _bad_warn_row 0 --agent codex
+  keep_row pi _bad_warn_row 0 --agent pi
+  finish_rows 5
 }
 
 @test "a handoffWarnTokens jq cannot print as digits is refused at launch" {
