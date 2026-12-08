@@ -4831,6 +4831,14 @@ fi
 
 # Codex/cursor/pi absolute-limit gate, lead and (#636) role targets.
 if [ -z "$local_entry" ] && ! { [ "$agent" = pi ] && _pi_direct_id "$model"; }; then absolute_limit_stop "$agent" "" "$model"; fi
+# A local lead's reviewModel is hosted spend the lead gates above skip.
+if [ -n "$local_entry" ] && [ "$agent" = pi ]; then
+  local_review_model="$(jq -r '.reviewModel // empty' <<<"$local_entry")"
+  if [ -n "$local_review_model" ] && ! _pi_direct_id "$local_review_model"; then
+    budget_stop pi reviewModel "$local_review_model"
+    absolute_limit_stop pi reviewModel "$local_review_model"
+  fi
+fi
 
 # Role grid. Resolve the topology before scaffolding so a bad spec can't leave a
 # half-built grid. `--roles` is explicit and wins; `--grid` derives the topology

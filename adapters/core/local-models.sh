@@ -68,7 +68,7 @@ _local_holders() {
     while IFS=$'\x1f' read -r model cmd name branch role pid sup cdir; do
       [ "$model" = "$1" ] || continue
       _pane_runs_engine "$cmd" "$pid" "$sup" || continue
-      if [ -n "$cdir" ]; then
+      if [ -n "$cdir" ] && [ -n "$branch" ]; then
         if [ -z "${finished_by_dir[$cdir]+x}" ]; then
           finished_by_dir[$cdir]="$(_chrome_released "$cdir/events.jsonl")"
         fi

@@ -3877,6 +3877,17 @@ EOF
   [[ "$output" == *"role 'plan-critic' (pi) quota exhausted"* ]]
 }
 
+@test "local lane: an OpenRouter reviewModel is budget-gated for the local lead" {
+  local_lane_fixture ',"reviewModel":"openrouter/@preset/ds-flash-1017:max"'
+  budget_json_at pi 97 3600
+  DISPATCH_PRECHECK=1 run run_dispatch trivial "$LOCAL_ID" --agent pi --effort medium --crew-id c1 "t"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"role 'reviewModel' (pi) quota exhausted"* ]]
+
+  DISPATCH_PRECHECK=1 run run_dispatch trivial "$LOCAL_ID" --agent pi --effort medium --ignore-budget --crew-id c1 "t"
+  [ "$status" -eq 0 ]
+}
+
 @test "local lane: an explicit role on the lead's local id shares its slot" {
   local_lane_fixture
   DISPATCH_PRECHECK=1 run run_dispatch standard "$LOCAL_ID" --agent pi --effort medium \

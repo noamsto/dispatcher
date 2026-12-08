@@ -4,7 +4,7 @@ import { existsSync, readdirSync } from "node:fs";
 import { isReviewAgent, laneChoice } from "./lane.ts";
 
 const PINNED = "openrouter/@preset/ds-flash-1017:max";
-const REVIEW = "openrouter/@preset/ds-flash-1017:max";
+const REVIEW = "anthropic/claude-sonnet-5-5:high";
 const lane = (model: string) => ({ DISPATCHER_PI_SUBAGENT_MODEL: model });
 const choose = (pinned: string | undefined, env: Record<string, string | undefined>) => laneChoice("execute", pinned, env);
 

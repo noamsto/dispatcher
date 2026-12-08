@@ -683,6 +683,7 @@ printf '%s\n' "$base" "$user" "$locked" "$env_layer" | jq -n --argjson show_orig
             ($v | select(has("effortThinking") and ((.effortThinking | type == "object" and all(.[]; IN("off", "minimal", "low", "medium", "high", "xhigh", "max"))) | not)) | [$p + ["effortThinking"], "an object of pi thinking levels (off, minimal, low, medium, high, xhigh or max)"]),
             ($v | select(has("effortThinking") and (.effortThinking | type == "object") and ((.effortThinking | keys - ["low", "medium", "high", "xhigh", "max"] | length) > 0)) | [$p + ["effortThinking"], "keyed by low, medium, high, xhigh or max"]),
             ($v | select(has("reviewModel") and ((.reviewModel | type == "string" and test("^[A-Za-z0-9][A-Za-z0-9._/@:-]*$")) | not)) | [$p + ["reviewModel"], "a pi model id (letters, digits, \".\", \"_\", \"-\", \"/\", \"@\" and \":\")"]),
+            ($v | select((.reviewModel? | type == "string") and (.reviewModel as $rm | $all | has($rm | sub(":[^:/]*$"; "")))) | [$p + ["reviewModel"], "a hosted model, not another localModels id"]),
             ($prov | select(IN($reserved[])) | [$p, "a provider outside the hosted pi ladder (\($prov) is reserved for it)"]),
             ([$all | to_entries[] | select(.key | split("/")[0] | ascii_downcase == $prov)][0].value.baseUrl as $first
               | select($first != $v.baseUrl) | [$p + ["baseUrl"], "the same URL as the other \($prov) entries"])

@@ -375,8 +375,8 @@ so `--effort` never reaches it and a Qwen chat template thinks at full depth:
 - `reviewModel` (string, a pi model id such as
   `openrouter/@preset/ds-flash-1017:max`): the model a local lead's reviewer
   and critic subagents (`*-reviewer`, `plan-critic`, `spec-critic`, `refuter`)
-  use instead of the local model, at the thinking level its id carries. Execute
-  subagents stay on the local model. Unset, they all run on the local model at
+  use instead of the local model, at the thinking level its id carries. Every
+  other subagent (`execute*`, `test-runner`) stays on the local model. Unset, they all run on the local model at
   the lead's thinking level. It reaches the lead as
   `DISPATCHER_PI_REVIEW_MODEL`, never `models.json`; the hosted model bills its
   own lane and keeps review off the local slot's decode time.
@@ -403,7 +403,8 @@ looped on one command for about 98 minutes and never committed, so
   pi's OpenRouter budget gates skip a local target: the lead costs no
   OpenRouter spend, and its `subagent` agents run on the lead's own model
   (the roster's OpenRouter pin is swapped out), or on `reviewModel` for
-  reviewers and critics.
+  reviewers and critics; an OpenRouter `reviewModel` does spend, and these
+  gates don't check it.
 - **Probe.** Before scaffolding, `dispatch` fetches `<baseUrl>/models` (5s) and
   refuses when the endpoint is `unreachable`, `returned an HTTP error` (4xx/5xx,
   e.g. a wrong `baseUrl` path), or `did not list '<model>'`.
@@ -414,8 +415,10 @@ looped on one command for about 98 minutes and never committed, so
   pick a hosted pi model, or pass --ignore-budget``. A pane whose branch's
   newest worker status is `done` or `failed` is not counted even while its
   engine still runs; a later dispatch or resume row for the branch counts it
-  again. `maxConcurrent` defaults to `1` per id, so a local lead's subagents run
-  inside its own slot and never queue behind another lead's. `--ignore-budget` bypasses
+  again. `maxConcurrent` defaults to `1` per id, so two local leads never share
+  an id's slot. A lead's subagents are not counted: a parallel `subagent` call
+  can send up to 4 concurrent requests to the endpoint, so leave server slots
+  spare for them. `--ignore-budget` bypasses
   it with a stderr notice. The check is not a lock: two simultaneous dispatches
   can both pass it.
 - **Roles.** A local lead's role panes with no explicit model default to hosted
