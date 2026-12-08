@@ -1,0 +1,24 @@
+direction: down
+
+rows: "roster.Fold rows\none per branch"
+drawn: "roster.Liveness.Drawn\nthe diagram's cut"
+stamp: "rosterrender.stampCards"
+leads: "leadWindows: leads[branch]\nthe worker's window is open"
+want: "want[window] = CardOf(row)"
+sum: "Summary(summaryRows)\nthe dispatcher window"
+sync: "tmuxcards.Writer.Sync\nnot wanted + alive -> unset"
+card: "window card\nmodel · tier · phase"
+gone: "done row is not drawn:\nits window drops out of want" {style.stroke: red}
+lost: "Sync unsets @crew_phase,\n@crew_tier, @crew_model_short" {style.stroke: red}
+
+rows -> stamp
+drawn -> stamp: "skip the row"
+stamp -> sum: "counts live workers"
+stamp -> want: "only drawn rows"
+leads -> want
+want -> sync
+sync -> card
+drawn -> gone
+gone -> lost {style.stroke: red}
+lost -> leads: "card erased\non a live window" {style.stroke: red}
+rows -> drawn

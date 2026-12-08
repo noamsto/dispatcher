@@ -26,12 +26,20 @@ func (o Options) stampCards(ctx context.Context, cdir, crew string, fold *busFol
 	want := map[string]map[string]string{}
 	var summaryRows []tmuxcards.Row
 	for _, row := range fold.rows {
-		// A row the roster does not draw is a dead worker: it counts nowhere.
-		if !fold.live.Drawn(row) {
+		r := cardRow(row, crew)
+		drawn := fold.live.Drawn(row)
+		// A row the roster does not draw is a dead worker: it counts nowhere in
+		// the dispatcher's summary.
+		if drawn {
+			summaryRows = append(summaryRows, r)
+		}
+		// Its window can still be open, and only a state the card words as its own
+		// phase keeps one: for any other state the phase is the last stage the worker
+		// reached, so an exited, migrated or reaped window would read as a live
+		// worker mid-dash.
+		if !drawn && !tmuxcards.WordsOwnPhase(r.State) {
 			continue
 		}
-		r := cardRow(row, crew)
-		summaryRows = append(summaryRows, r)
 		win, ok := leads[r.Branch]
 		if !ok || !r.Local {
 			continue
