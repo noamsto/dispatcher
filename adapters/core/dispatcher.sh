@@ -551,12 +551,10 @@ _owner_auto_start() {
   jq -e '.overseer.autoStart == true' <<<"$owner_settings" >/dev/null 2>&1
 }
 
-# One reader for integer settings: a raw jq -r value can arrive as 2E+5, a 0,
-# or a 1.5 from a resolver that did not validate it; every site that reads a
-# setting as an integer goes through here. `raw` must be a value the caller saw
-# present: an empty or non-numeric one exits 1, so a call site whose setting is
-# absent must guard (`[ -z "$x" ] ||` before calling) to keep its default. A
-# value that normalises to digits is printed; anything else is a refusal.
+# One reader for integer settings, so no site re-derives the rule: the value
+# must be a positive integer that prints as plain digits (`2E+5` becomes
+# `200000`). `raw` must be one the caller saw present — an empty one exits 1
+# too, so a site whose setting is absent guards before calling.
 _int_setting() { # name raw source
   local name=$1 raw=$2 source=$3 out
   out=$(jq -rn --arg r "$raw" '
@@ -1087,15 +1085,9 @@ else
   [ -z "$_ac_raw" ] || ac=$(_int_setting autoCompact "$_ac_raw" "orchestratorDefaults.$agent") || exit 1
 fi
 
-# handoffWarnTokens: read and validated here, before the crew is registered and
-# before the launch record is written, so a bad value refuses the launch instead
-# of leaving a registered crew with a dead dispatcher pid and a live record.
-# Validated for every engine, not only claude: no launch ships a setting the
-# reader refuses; only claude's hook consumes it (the other engines unset it
-# below), but a refused value refuses the launch everywhere. The claude branch
-# below clamps an in-range value to the window.
+# Read before the crew is registered: a refused value must leave no crew
+# registered on a dead pid.
 warn_setting=""
-# A bare assignment: a jq failure is the settings read failing, not "unset".
 _warn_raw=$(jq -r '.handoffWarnTokens // empty' <<<"$settings") || {
   echo "dispatcher: settings could not be read for handoffWarnTokens" >&2
   exit 1
@@ -1503,13 +1495,8 @@ if [ "$registers" = 1 ]; then
     export DISPATCHER_HANDOFF_CREW="$CREW_ID"
     if [ "$agent" = claude ]; then
       # The reminder must fire before compaction: keep it at most 75% of the
-      # window. `auto` is Claude Code's 400K default window. `warn_setting` was
-      # already read and validated before the register above: the reader is
-      # fatal on a value that is not a positive integer, and on one jq can only
-      # print in exponent form (no engine reads 1e+18 as a token count), so the
-      # launch was refused there rather than clamping it silently. An in-range
-      # value above the clamp is still clamped here, so the reminder never fires
-      # late.
+      # window. `auto` is Claude Code's 400K default window, and huge integers
+      # overflow bash arithmetic, so an unreadable one takes the clamp.
       win=$ac
       [[ $win =~ ^[1-9][0-9]{0,17}$ ]] || win=400000
       clamp=$((win * 3 / 4))
