@@ -15,7 +15,8 @@ layer -> read: "when not" {style.stroke-dash: 3}
 read -> jq: "normalise"
 jq -> bad: "invalid"
 jq -> site1: "digits"
-read -> site2
-read -> site3
-site2 -> flag
+jq -> site2: "digits"
+jq -> site3: "digits"
+site1 -> flag: "ac"
+site2 -> flag: "relaunch without a record"
 site3 -> flag2
