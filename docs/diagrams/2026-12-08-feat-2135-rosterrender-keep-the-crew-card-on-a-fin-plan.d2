@@ -1,0 +1,21 @@
+direction: down
+
+rows: "roster.Fold rows"
+stamp: "rosterrender.stampCards\nchanged: Drawn no longer gates want" {style.stroke-width: 3}
+sum: "Summary(summaryRows)\nstill Drawn-only"
+keep: "drawn, or WordsOwnPhase(state)\nchanged: exported from tmuxcards" {style.stroke-width: 3}
+leads: "leads[branch]\nthe window still stands"
+want: "want[window]"
+sync: "tmuxcards.Writer.Sync"
+card: "card keeps its phase:\ndone / failed, no step"
+plain: "reaped, exited, migrated:\nno phase word -> plain card" {style.stroke: red}
+
+rows -> stamp
+stamp -> sum
+stamp -> keep: "undrawn row"
+keep -> want: "keep the card"
+leads -> want
+want -> sync
+sync -> card
+keep -> plain: "no phase word" {style.stroke: red}
+plain -> sync: "not wanted -> unset, as before" {style.stroke: red}
