@@ -2134,6 +2134,16 @@ EOF
   [[ "$output" != *"local: lemonade/Idle 0/1 in use ("* ]]
 }
 
+@test "local slots: a pane whose worker posted done is not counted" {
+  write_local_models_settings
+  local dir="$BATS_TEST_TMPDIR/crew"
+  mkdir -p "$dir"
+  printf '{"kind":"status","from":"worker:feat/1-x#s1-1","ts":1,"body":{"state":"done"}}\n' >"$dir/events.jsonl"
+  SHIM_TMUX_PANES=$'lemonade/Qwen3.8-Flash-Next-MTP\x1fpi\x1fslate\x1ffeat/1-x\x1f\x1f4242\x1f\x1f'"$dir" run bash "$SCRIPT"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"local: lemonade/Qwen3.8-Flash-Next-MTP 0/2 in use"* ]]
+}
+
 @test "local slots: no localModels prints no local line" {
   run bash "$SCRIPT"
   [ "$status" -eq 0 ]

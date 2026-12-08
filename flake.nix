@@ -480,6 +480,8 @@
               # Every .ts in the dir, so a test added next to outcome.test.ts is run
               # rather than silently skipped — same reason as the typecheck's cp glob.
               cp ${./adapters/pi/extensions/subagent}/*.ts "$work/"
+              # lane.test.ts classifies every roster agent by file name
+              cp -r ${./adapters/pi/agents} "$work/agents"
               printf '{"type":"module"}\n' >"$work/package.json"
               cd "$work"
               # --test-force-exit: a leaked child holds its stdio pipe open, which would

@@ -367,7 +367,19 @@ so `--effort` never reaches it and a Qwen chat template thinks at full depth:
   (objects, passed through to pi).
 - `effortThinking`: dispatch `--effort` rung (`low` … `max`) to the pi
   `--thinking` level launched, for a local lead and a local role; unlisted
-  rungs map unchanged. The effort on the bus stays the dispatch effort.
+  rungs map unchanged. The effort on the bus stays the dispatch effort. The
+  lead's native subagents (execute steps, and reviewers or critics while
+  `reviewModel` is unset) run at the lead's mapped level, so one mapping sets the
+  thinking default for the lead and its execute subagents; a resumed lead takes
+  it too.
+- `reviewModel` (string, a pi model id such as
+  `openrouter/@preset/ds-flash-1017:max`): the model a local lead's reviewer
+  and critic subagents (`*-reviewer`, `plan-critic`, `spec-critic`, `refuter`)
+  use instead of the local model, at the thinking level its id carries. Every
+  other subagent (`execute*`, `test-runner`) stays on the local model. Unset, they all run on the local model at
+  the lead's thinking level. It reaches the lead as
+  `DISPATCHER_PI_REVIEW_MODEL`, never `models.json`; the hosted model bills its
+  own lane and keeps review off the local slot's decode time.
 
 `maxTokens` (positive integer) is the model's per-response output cap, written
 into `models.json`; omitted, pi's own default of 16,384 applies. Thinking tokens
@@ -389,17 +401,24 @@ looped on one command for about 98 minutes and never committed, so
 - **Gate.** `dispatch --agent pi --model <id>` admits a local id only at the
   entry's `tiers`; `--ignore-map` overrides. Every other id is gated as before.
   pi's OpenRouter budget gates skip a local target: the lead costs no
-  OpenRouter spend, but its standard/deep `subagent` agents run on pi's hosted
-  standard class default and do.
+  OpenRouter spend, and its `subagent` agents run on the lead's own model
+  (the roster's OpenRouter pin is swapped out), or on `reviewModel` for
+  reviewers and critics; an OpenRouter `reviewModel` does spend, so dispatch
+  gates it with the same stops (the refusal names role `reviewModel`).
 - **Probe.** Before scaffolding, `dispatch` fetches `<baseUrl>/models` (5s) and
   refuses when the endpoint is `unreachable`, `returned an HTTP error` (4xx/5xx,
   e.g. a wrong `baseUrl` path), or `did not list '<model>'`.
 - **Cap.** `dispatch` counts the live lead and role panes stamped `@crew_model`
   = the id whose engine runs, and refuses past `maxConcurrent`:
   ``dispatch: local model '<id>' has no free slot (1/1 in use: <holders>) — wait
-  for it to finish (a finished worker holds its slot until `crew reap` closes
-  its window), pick a hosted pi model, or pass --ignore-budget``. A finished pi
-  worker's pane keeps holding its slot until reaped. `--ignore-budget` bypasses
+  for it to finish (a worker that posted done or failed no longer holds it),
+  pick a hosted pi model, or pass --ignore-budget``. A pane whose branch's
+  newest worker status is `done` or `failed` is not counted even while its
+  engine still runs; a later dispatch or resume row for the branch counts it
+  again. `maxConcurrent` defaults to `1` per id, so two local leads never share
+  an id's slot. A lead's subagents are not counted: a parallel `subagent` call
+  can send up to 4 concurrent requests to the endpoint, so leave server slots
+  spare for them. `--ignore-budget` bypasses
   it with a stderr notice. The check is not a lock: two simultaneous dispatches
   can both pass it.
 - **Roles.** A local lead's role panes with no explicit model default to hosted

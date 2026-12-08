@@ -1630,24 +1630,9 @@ local_slot_cap() {
       who="${who%, }"
     fi
     [ -z "$target" ] || target="role '$target' (pi) "
-    echo "dispatch: ${target}local model '$id' has no free slot ($in_use/$max in use: $who) — wait for it to finish (a finished worker holds its slot until \`crew reap\` closes its window), pick a hosted pi model, or pass --ignore-budget" >&2
+    echo "dispatch: ${target}local model '$id' has no free slot ($in_use/$max in use: $who) — wait for it to finish (a worker that posted done or failed no longer holds it), pick a hosted pi model, or pass --ignore-budget" >&2
     exit 1
   done
-}
-
-# _chrome_released <events.jsonl> — the branches whose last row among worker
-# status rows, dispatch rows and resume rows (file order) is a worker status of
-# done or failed, one per line. A re-dispatch writes its dispatch row before the
-# new lead posts any status. Unreadable file: no output.
-_chrome_released() {
-  [ -r "$1" ] || return 0
-  jq -nrR 'reduce (inputs | fromjson? | objects) as $r ({};
-      if $r.kind == "status" and (($r.from // "") | startswith("worker:")) then
-        .[$r.from | ltrimstr("worker:") | sub("#[^#]*$"; "")] = ((($r.body? // {}) | (.state? // "")) | IN("done", "failed"))
-      elif ($r.kind == "dispatch" or $r.kind == "resume") and ($r.branch? | type) == "string" then
-        .[$r.branch] = false
-      else . end)
-    | to_entries[] | select(.value) | .key' "$1" 2>/dev/null || true
 }
 
 # _chrome_holders — one `<name> (<branch>)` line per live lead pane holding
@@ -4846,6 +4831,14 @@ fi
 
 # Codex/cursor/pi absolute-limit gate, lead and (#636) role targets.
 if [ -z "$local_entry" ] && ! { [ "$agent" = pi ] && _pi_direct_id "$model"; }; then absolute_limit_stop "$agent" "" "$model"; fi
+# A local lead's reviewModel is hosted spend the lead gates above skip.
+if [ -n "$local_entry" ] && [ "$agent" = pi ]; then
+  local_review_model="$(jq -r '.reviewModel // empty' <<<"$local_entry")"
+  if [ -n "$local_review_model" ] && ! _pi_direct_id "$local_review_model"; then
+    budget_stop pi reviewModel "$local_review_model"
+    absolute_limit_stop pi reviewModel "$local_review_model"
+  fi
+fi
 
 # Role grid. Resolve the topology before scaffolding so a bad spec can't leave a
 # half-built grid. `--roles` is explicit and wins; `--grid` derives the topology
@@ -7124,7 +7117,7 @@ elif [ "$agent" = pi ]; then
   else
     lead_prompt_arg=" $quoted_prompt"
   fi
-  launch_cmd="${git_env}$(worker_browser_env "$branch" "$wt_path" "$agent_browser_worker_config")${tmux_env}PI_CODING_AGENT_DIR=$quoted_dir $(_pi_subagent_lane_env "$model")${fresh_prefix}${sup_prefix}pi --name $q_agent_name --model $model --thinking $(_local_thinking "$settings" "$model" "$effort")$lead_sid_args --append-system-prompt $PROTOCOL_DIR/WORKER_PROTOCOL.pi.md --no-approve -e $q_pi_ext$(pi_skill_args "$wt_path")$mcp_args$lead_prompt_arg"
+  launch_cmd="${git_env}$(worker_browser_env "$branch" "$wt_path" "$agent_browser_worker_config")${tmux_env}PI_CODING_AGENT_DIR=$quoted_dir $(_pi_subagent_lane_env "$model")$(_local_review_env "$settings" "$model")${fresh_prefix}${sup_prefix}pi --name $q_agent_name --model $model --thinking $(_local_thinking "$settings" "$model" "$effort")$lead_sid_args --append-system-prompt $PROTOCOL_DIR/WORKER_PROTOCOL.pi.md --no-approve -e $q_pi_ext$(pi_skill_args "$wt_path")$mcp_args$lead_prompt_arg"
 else
   prompt="Read WORKER_TASK.md and run it end-to-end.${first_action_note}${push_mandate}${plan_note}${resume_note}${grid_note}${protocol_note}${owner_note}${migrate_note}"
   if [ "$engine_context" = resumed ]; then
