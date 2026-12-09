@@ -172,13 +172,26 @@ func (s *server) send(req Request, p peer.Placement) Reply {
 	if p.Err != nil || p.Descendant {
 		origin = "child"
 	}
-	return s.sendAs(origin, req.Text, req.Wait)
+	return s.sendAs(origin, req.Text, req.Wait, p.Descendant)
 }
 
-func (s *server) sendAs(origin, text string, wait bool) Reply {
+// sendAs delivers text. origin child is both a descendant and a place
+// error. During a quota or auth hold only a descendant is answered OK
+// without sending; a place error is refused. cli clears the hold and sends.
+func (s *server) sendAs(origin, text string, wait bool, descendant bool) Reply {
 	run, err := s.running()
 	if err != nil {
 		return refused("send: " + err.Error())
+	}
+	proceed, gen := true, uint64(0)
+	if s.fault != nil {
+		proceed, gen = s.fault.allowSend(origin)
+	}
+	if !proceed {
+		if descendant {
+			return Reply{OK: true, Origin: "child"}
+		}
+		return refused("send: quota or auth hold")
 	}
 	delivered := "between-turn"
 	if turnOpen(run) {
@@ -187,6 +200,9 @@ func (s *server) sendAs(origin, text string, wait bool) Reply {
 	mark := run.Mark()
 	if err := run.Send(text); err != nil {
 		return refused("send: " + err.Error())
+	}
+	if s.fault != nil {
+		s.fault.finishSend(gen)
 	}
 	_ = s.journal.Row("send", s.sessionID(), "", map[string]any{"origin": origin, "delivered": delivered})
 	rep := Reply{OK: true, Delivered: delivered, Origin: origin}

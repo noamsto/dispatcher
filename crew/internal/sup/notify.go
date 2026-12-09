@@ -172,6 +172,7 @@ func (n *notifier) restamp(ctx context.Context) bool {
 			n.msg(ctx, fmt.Sprintf("takeover: %s still open in %s after ~2h; ask the human to close the TUI",
 				n.worker, n.holdWindow))
 		}
+		n.journalHold()
 		return true
 	}
 	open := n.table.open()
@@ -193,6 +194,7 @@ func (n *notifier) setHold(ctx context.Context, detail, window string, takeover 
 	n.mu.Lock()
 	n.hold, n.holdWindow, n.holdTakeover, n.holdCycle, n.holdMsgSent = detail, window, takeover, 0, false
 	n.post(ctx, "blocked", holdDetail(detail, 0), false)
+	n.journalHold()
 	n.mu.Unlock()
 	n.changed()
 }
@@ -217,6 +219,14 @@ func (n *notifier) clearHold(ctx context.Context) {
 	n.post(ctx, "working", detail, false)
 	n.mu.Unlock()
 	n.changed()
+}
+
+// journalHold records a quota or auth hold so a live supervisor is not treated
+// as dead while it stays paused. Take-over and resume-failure holds do not.
+func (n *notifier) journalHold() {
+	if strings.HasPrefix(n.hold, "quota:") || strings.HasPrefix(n.hold, "auth:") {
+		n.row("hold", map[string]any{"detail": n.hold})
+	}
 }
 
 // holdDetail is base with the cycle suffix, clipped like detail.

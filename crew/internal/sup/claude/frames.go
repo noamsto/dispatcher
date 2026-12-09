@@ -25,8 +25,11 @@ type frame struct {
 	Result        string `json:"result"`
 	ErrorStatus   any    `json:"error_status"`
 	Error         string `json:"error"`
+	RetryDelayMS  int64  `json:"retry_delay_ms"`
 	RateLimitInfo struct {
-		Status string `json:"status"`
+		Status        string `json:"status"`
+		RateLimitType string `json:"rateLimitType"`
+		ResetsAt      int64  `json:"resetsAt"`
 	} `json:"rate_limit_info"`
 }
 
@@ -91,6 +94,11 @@ func Decode(line []byte, at time.Time) ([]event.Event, error) {
 		case "api_retry":
 			ev := mk(event.KindRetry)
 			ev.Text = fmt.Sprintf("error_status=%v error=%s", f.ErrorStatus, f.Error)
+			ev.Fault = &event.Fault{
+				Status: statusCode(f.ErrorStatus),
+				Delay:  time.Duration(f.RetryDelayMS) * time.Millisecond,
+				Text:   f.Error,
+			}
 			return []event.Event{ev}, nil
 		}
 	case "rate_limit_event":
@@ -99,6 +107,16 @@ func Decode(line []byte, at time.Time) ([]event.Event, error) {
 		}
 		ev := mk(event.KindRetry)
 		ev.Text = "rate_limit status=" + f.RateLimitInfo.Status
+		ev.Fault = &event.Fault{
+			RateType: f.RateLimitInfo.RateLimitType,
+			Act:      true,
+			Text:     f.RateLimitInfo.Status,
+		}
+		// Unix(0, 0) is not a zero Time, so a missing reset must stay unset
+		// and let a later fault merge a real one.
+		if f.RateLimitInfo.ResetsAt > 0 {
+			ev.Fault.Reset = time.Unix(f.RateLimitInfo.ResetsAt, 0).UTC()
+		}
 		return []event.Event{ev}, nil
 	case "assistant":
 		return decodeAssistant(f.Message.Content, mk), nil
@@ -108,6 +126,9 @@ func Decode(line []byte, at time.Time) ([]event.Event, error) {
 		ev := mk(event.KindTurnEnd)
 		ev.Text = f.Result
 		ev.IsError = f.IsError || (f.Subtype != "" && f.Subtype != "success")
+		if ev.IsError {
+			ev.Fault = &event.Fault{Text: f.Result, Act: true}
+		}
 		return []event.Event{ev}, nil
 	case "control_request":
 		ev, ok, err := decodeControlRequest(f, mk)
@@ -201,6 +222,15 @@ func decodeControlRequest(f frame, mk func(event.Kind) event.Event) (event.Event
 	ev := mk(event.KindPermission)
 	ev.Tool, ev.ToolUseID, ev.Detail, ev.Req = req.Tool, cr.ToolUseID, req.Detail, &req
 	return ev, true, nil
+}
+
+// statusCode reads error_status. encoding/json stores a JSON number in any as float64.
+func statusCode(v any) int {
+	n, ok := v.(float64)
+	if !ok {
+		return 0
+	}
+	return int(n)
 }
 
 func class(tool string) event.Class {

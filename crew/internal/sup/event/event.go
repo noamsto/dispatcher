@@ -29,6 +29,17 @@ const (
 	KindUnknownRequest Kind = "unknown_request"
 )
 
+// Fault is an optional classification carried by an event. A nil Fault means
+// the event carries no fault.
+type Fault struct {
+	Status   int
+	Reset    time.Time
+	Delay    time.Duration
+	Text     string
+	RateType string
+	Act      bool
+}
+
 type Event struct {
 	Kind      Kind
 	At        time.Time
@@ -39,6 +50,7 @@ type Event struct {
 	IsError   bool
 	SessionID string   // Init
 	Req       *Request // Permission only
+	Fault     *Fault   // nil means the event carries no fault
 	Raw       json.RawMessage
 }
 

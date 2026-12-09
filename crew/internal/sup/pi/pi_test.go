@@ -464,24 +464,38 @@ func TestTurnEndError(t *testing.T) {
 	retryFail := `{"type":"auto_retry_end","success":false,"finalError":"gave up"}`
 	abortEnd := `{"type":"message_end","message":{"role":"assistant","stopReason":"aborted","content":[]}}`
 
-	if te := lastTurnEnd(t, decodeLines(t, start, errEnd, settled)); !te.IsError || te.Text != "429 rate limited" {
+	if te := lastTurnEnd(t, decodeLines(t, start, errEnd, settled)); !te.IsError || te.Text != "429 rate limited" || te.Fault == nil || !te.Fault.Act || te.Fault.Text != "429 rate limited" {
 		t.Errorf("error run = %+v", te)
 	}
-	if te := lastTurnEnd(t, decodeLines(t, start, retryFail, settled)); !te.IsError || te.Text != "gave up" {
+	retryEvs := decodeLines(t, start, retryFail, settled)
+	if te := lastTurnEnd(t, retryEvs); !te.IsError || te.Text != "gave up" || te.Fault == nil || !te.Fault.Act || te.Fault.Text != "gave up" {
 		t.Errorf("retry-failed run = %+v", te)
 	}
-	if te := lastTurnEnd(t, decodeLines(t, start, abortEnd, `{"type":"agent_settled","aborted":true}`)); !te.IsError || te.Text != "aborted" {
+	var sawRetryErr bool
+	for _, e := range retryEvs {
+		if e.Kind != event.KindError {
+			continue
+		}
+		sawRetryErr = true
+		if e.Fault != nil {
+			t.Errorf("auto_retry_end KindError fault = %+v", e.Fault)
+		}
+	}
+	if !sawRetryErr {
+		t.Error("auto_retry_end emitted no KindError")
+	}
+	if te := lastTurnEnd(t, decodeLines(t, start, abortEnd, `{"type":"agent_settled","aborted":true}`)); !te.IsError || te.Text != "aborted" || te.Fault != nil {
 		t.Errorf("aborted run = %+v", te)
 	}
-	if te := lastTurnEnd(t, decodeLines(t, start, `{"type":"agent_settled","aborted":true}`)); !te.IsError {
+	if te := lastTurnEnd(t, decodeLines(t, start, `{"type":"agent_settled","aborted":true}`)); !te.IsError || te.Fault != nil {
 		t.Errorf("aborted flag only = %+v", te)
 	}
-	if te := lastTurnEnd(t, decodeLines(t, start, settled)); te.IsError || te.Text != "" {
+	if te := lastTurnEnd(t, decodeLines(t, start, settled)); te.IsError || te.Text != "" || te.Fault != nil {
 		t.Errorf("clean run = %+v", te)
 	}
 	// The error clears on the next agent_start.
 	evs := decodeLines(t, start, errEnd, settled, start, settled)
-	if te := lastTurnEnd(t, evs); te.IsError {
+	if te := lastTurnEnd(t, evs); te.IsError || te.Fault != nil {
 		t.Errorf("run after error = %+v", te)
 	}
 }

@@ -103,6 +103,9 @@ type Config struct {
 	deliverClock  func() time.Time                 // test seam; nil is time.Now
 	parentPID     func() int                       // test seam; nil is os.Getppid
 	deliverTicker func(time.Duration) (<-chan time.Time, func())
+	// faultTimer arms one continue retry. Nil becomes time.NewTimer in Serve.
+	// Production calls it only when a retry is armed.
+	faultTimer func(time.Duration) (<-chan time.Time, func())
 }
 
 // listener is the accept side of the control socket.
@@ -151,6 +154,7 @@ type server struct {
 	childCtx  context.Context
 	stopHB    func()
 	notify    *notifier // nil unless a lead with a poster
+	fault     *faultActor
 	stopNote  func()
 	stopDeliv func()
 
@@ -222,6 +226,12 @@ func (c Config) Serve(ctx context.Context) error {
 		c.deliverTicker = func(d time.Duration) (<-chan time.Time, func()) {
 			tk := time.NewTicker(d)
 			return tk.C, tk.Stop
+		}
+	}
+	if c.faultTimer == nil {
+		c.faultTimer = func(d time.Duration) (<-chan time.Time, func()) {
+			tm := time.NewTimer(d)
+			return tm.C, func() { tm.Stop() }
 		}
 	}
 	key, err := WorkerKey(c.Worker)
@@ -346,6 +356,19 @@ func (s *server) serve(ctx context.Context) error {
 	s.childCtx = childCtx
 	startReaper(childCtx, s.waitsOn)
 
+	// launch's tap starts inside start and enqueues from the first event.
+	s.fault = newFaultActor(
+		s.cfg.Engine,
+		time.Now,
+		s.cfg.faultTimer,
+		s.faultSend,
+		s.faultHold,
+		s.faultClear,
+		s.faultHoldDetail,
+	)
+	if testServer != nil {
+		testServer(s)
+	}
 	if err := s.start(); err != nil {
 		return errors.Join(err, s.teardown(stopCause{reason: "start failed: " + err.Error(), grace: s.cfg.Grace}))
 	}
@@ -555,7 +578,7 @@ func (s *server) launch(sid string, resume bool, by launchCause) (*Run, error) {
 	}
 	run := &Run{
 		Name:    s.cfg.Engine,
-		Engine:  &tap{Engine: eng, ch: make(chan event.Event), seen: s.sessionSeen, sid: s.sessionID},
+		Engine:  &tap{Engine: eng, ch: make(chan event.Event), seen: s.sessionSeen, sid: s.sessionID, fault: s.fault},
 		Policy:  s.cfg.Policy,
 		Journal: s.journal,
 		Budget:  s.cfg.Budget,
@@ -580,9 +603,10 @@ func (s *server) launch(sid string, resume bool, by launchCause) (*Run, error) {
 // supervisor's validated id, never the child's raw report.
 type tap struct {
 	event.Engine
-	ch   chan event.Event
-	seen func(string)
-	sid  func() string
+	ch    chan event.Event
+	seen  func(string)
+	sid   func() string
+	fault *faultActor
 }
 
 func (t *tap) SessionID() string { return t.sid() }
@@ -599,6 +623,7 @@ func (t *tap) Start(ctx context.Context) error {
 			if ev.Kind == event.KindInit && ev.SessionID != "" {
 				t.seen(ev.SessionID)
 			}
+			t.fault.enqueue(ev)
 			t.ch <- ev
 		}
 	}()
@@ -606,6 +631,47 @@ func (t *tap) Start(ctx context.Context) error {
 }
 
 func (t *tap) Events() <-chan event.Event { return t.ch }
+
+// testServer, when set, sees the server once its fault actor exists.
+var testServer func(*server)
+
+// faultSend delivers a continue to the run that is live when it is called.
+// The run does not exist yet when the actor is constructed. A run that is
+// not live is an error and is not journaled.
+func (s *server) faultSend(text string) error {
+	s.mu.Lock()
+	run := s.run
+	stopping := s.stopping
+	state := s.state
+	s.mu.Unlock()
+	if run == nil || stopping || state != stateRunning {
+		return errors.New("not running")
+	}
+	if err := run.Send(text); err != nil {
+		s.row("error", map[string]any{"text": "fault send: " + err.Error()})
+		return err
+	}
+	return nil
+}
+
+func (s *server) faultHold(detail string) {
+	s.notify.setHold(context.Background(), detail, "", false)
+}
+
+func (s *server) faultClear() {
+	s.notify.clearHold(context.Background())
+}
+
+func (s *server) faultHoldDetail() string {
+	n := s.notify
+	if n == nil {
+		return ""
+	}
+	n.mu.Lock()
+	d := n.hold
+	n.mu.Unlock()
+	return d
+}
 
 // watch tears down when run's child exits without pause or teardown asking,
 // except that an armed child that left a restart marker relaunches at the

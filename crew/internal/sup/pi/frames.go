@@ -82,7 +82,8 @@ type decoder struct {
 	text      strings.Builder
 	streaming bool
 	sessionID string
-	errText   string // error of the current run, reported at agent_settled
+	errText   string       // error of the current run, reported at agent_settled
+	fault     *event.Fault // real errorMessage or finalError, held until agent_settled
 }
 
 func (d *decoder) decode(raw []byte, now time.Time) effect {
@@ -99,6 +100,7 @@ func (d *decoder) decode(raw []byte, now time.Time) effect {
 		t := true
 		eff.streaming = &t
 		d.errText = ""
+		d.fault = nil
 		if !d.streaming {
 			eff.events = append(eff.events, ev(event.KindTurnStart))
 		}
@@ -112,6 +114,14 @@ func (d *decoder) decode(raw []byte, now time.Time) effect {
 		e.IsError, e.Text = d.errText != "" || f.Aborted, d.errText
 		if f.Aborted && e.Text == "" {
 			e.Text = "aborted"
+		}
+		// errText may be only the "aborted" fallback. Act for a stored
+		// errorMessage or finalError, not because errText is non-empty.
+		if d.fault != nil {
+			fault := *d.fault
+			fault.Act = true
+			e.Fault = &fault
+			d.fault = nil
 		}
 		eff.events = append(eff.events, e)
 	case "message_update":
@@ -140,6 +150,7 @@ func (d *decoder) decode(raw []byte, now time.Time) effect {
 			e := ev(event.KindError)
 			e.IsError, e.Text = true, f.FinalError
 			d.errText = f.FinalError
+			d.fault = &event.Fault{Text: f.FinalError}
 			eff.events = append(eff.events, e)
 		}
 	case "extension_error":
@@ -202,6 +213,7 @@ func (d *decoder) messageEnd(f frame, ev func(event.Kind) event.Event) []event.E
 		e := ev(event.KindError)
 		e.IsError, e.Text = true, m.ErrorMessage
 		d.errText = m.ErrorMessage
+		d.fault = &event.Fault{Text: m.ErrorMessage}
 		out = append(out, e)
 	case "aborted":
 		if d.errText == "" {

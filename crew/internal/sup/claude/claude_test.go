@@ -227,23 +227,35 @@ func TestDecode(t *testing.T) {
 			if !strings.Contains(evs[0].Text, "429") {
 				t.Errorf("text %q", evs[0].Text)
 			}
+			f := evs[0].Fault
+			if f == nil || f.Status != 429 || f.Delay != time.Second || !strings.Contains(f.Text, "rate_limit") || f.Act {
+				t.Errorf("fault %+v", f)
+			}
 		}},
 		{"rate_limit_allowed", func(t *testing.T, evs []event.Event) {
 			if len(evs) != 0 {
 				t.Errorf("want ignored, got %+v", evs)
 			}
 		}},
-		{"rate_limit_rejected", func(t *testing.T, evs []event.Event) { one(t, evs, event.KindRetry) }},
+		{"rate_limit_rejected", func(t *testing.T, evs []event.Event) {
+			one(t, evs, event.KindRetry)
+			f := evs[0].Fault
+			wantReset := time.Unix(1790000000, 0).UTC()
+			if f == nil || !f.Act || f.RateType != "five_hour" || !f.Reset.Equal(wantReset) || f.Text != "rejected" {
+				t.Errorf("fault %+v", f)
+			}
+		}},
 		{"result_ok", func(t *testing.T, evs []event.Event) {
 			one(t, evs, event.KindTurnEnd)
-			if evs[0].IsError || evs[0].Text != "all done" {
+			if evs[0].IsError || evs[0].Text != "all done" || evs[0].Fault != nil {
 				t.Errorf("%+v", evs[0])
 			}
 		}},
 		{"result_err", func(t *testing.T, evs []event.Event) {
 			one(t, evs, event.KindTurnEnd)
-			if !evs[0].IsError {
-				t.Errorf("want IsError")
+			f := evs[0].Fault
+			if !evs[0].IsError || f == nil || !f.Act || f.Text != "boom" {
+				t.Errorf("ev %+v fault %+v", evs[0], f)
 			}
 		}},
 		{"control_response", func(t *testing.T, evs []event.Event) {
@@ -254,6 +266,19 @@ func TestDecode(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.file, func(t *testing.T) { tc.check(t, decodeFile(t, tc.file)) })
+	}
+}
+
+func TestRateLimitResetZero(t *testing.T) {
+	line := []byte(`{"type":"rate_limit_event","rate_limit_info":{"status":"rejected","rateLimitType":"five_hour","resetsAt":0}}`)
+	evs, err := Decode(line, time.Unix(0, 0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	one(t, evs, event.KindRetry)
+	f := evs[0].Fault
+	if f == nil || !f.Reset.IsZero() {
+		t.Fatalf("Reset = %v, want zero", f.Reset)
 	}
 }
 

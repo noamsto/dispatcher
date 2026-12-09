@@ -750,6 +750,99 @@ func TestHoldRestampAndMsg(t *testing.T) {
 	}
 }
 
+func TestNotifyHoldJournal(t *testing.T) {
+	type rec struct {
+		kind, detail string
+		at           time.Time
+	}
+	watch := func(x *notifyFixture) (*sync.Mutex, *[]rec) {
+		var mu sync.Mutex
+		rows := []rec{}
+		x.n.row = func(kind string, fields map[string]any) {
+			detail, _ := fields["detail"].(string)
+			mu.Lock()
+			rows = append(rows, rec{kind, detail, x.now})
+			mu.Unlock()
+		}
+		return &mu, &rows
+	}
+	run := func(t *testing.T, x *notifyFixture) (context.Context, func()) {
+		t.Helper()
+		ctx, cancel := context.WithCancel(t.Context())
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			x.n.run(ctx)
+		}()
+		return ctx, func() {
+			cancel()
+			<-done
+		}
+	}
+
+	t.Run("auth", func(t *testing.T) {
+		const detail = "auth: claude: expired"
+		x := newNotifyFixture(t)
+		mu, rows := watch(x)
+		ft := &fakeTicker{c: make(chan time.Time)}
+		x.n.ticker = ft.start
+		ctx, stop := run(t, x)
+		defer stop()
+
+		heldAt := x.now
+		x.n.setHold(ctx, detail, "", false)
+		mu.Lock()
+		if len(*rows) != 1 || (*rows)[0].kind != "hold" || (*rows)[0].detail != detail {
+			t.Fatalf("setHold journal %+v", *rows)
+		}
+		mu.Unlock()
+		eventually(t, "ticker started", func() bool { r, _ := ft.state(); return r })
+
+		end := heldAt.Add(2 * 1800 * time.Second)
+		for x.now.Before(end) {
+			x.now = x.now.Add(DefaultRestamp)
+			ft.c <- x.now
+		}
+		eventually(t, "hold within 1800s of end", func() bool {
+			mu.Lock()
+			defer mu.Unlock()
+			for _, row := range *rows {
+				if row.kind != "hold" || row.detail != detail {
+					continue
+				}
+				if row.at.Before(end.Add(-1800*time.Second)) || row.at.After(end.Add(1800*time.Second)) {
+					continue
+				}
+				return true
+			}
+			return false
+		})
+	})
+
+	t.Run("takeover", func(t *testing.T) {
+		x := newNotifyFixture(t)
+		mu, rows := watch(x)
+		ft := &fakeTicker{c: make(chan time.Time)}
+		x.n.ticker = ft.start
+		ctx, stop := run(t, x)
+		defer stop()
+
+		x.n.setHold(ctx, "takeover: x", "", false)
+		eventually(t, "ticker started", func() bool { r, _ := ft.state(); return r })
+		n := len(x.p.posted())
+		x.now = x.now.Add(DefaultRestamp)
+		ft.c <- x.now
+		eventually(t, "tick posted", func() bool { return len(x.p.posted()) > n })
+		mu.Lock()
+		defer mu.Unlock()
+		for _, row := range *rows {
+			if row.kind == "hold" {
+				t.Fatalf("takeover journaled %+v", *rows)
+			}
+		}
+	})
+}
+
 func TestHoldDetailClipped(t *testing.T) {
 	base := strings.Repeat("x", 2*detailMax)
 	for _, cycle := range []int{0, 3, restampCycles} {
