@@ -1,0 +1,11 @@
+direction: down
+launch: "dispatcher.sh launch / --fresh\nafter export CREW_ID" {style.stroke: green}
+stamp: "NEW: set-window-option + set-option -p\n@crew_id = CREW_ID" {style.stroke: green}
+trap: "NEW: EXIT traps clear both stamps" {style.stroke: green}
+tcd: "tmux-crew-dash -> crew dash\npaneScope"
+win: "window @crew_id set -> Source window"
+out: "scoped to the dispatcher's crew"
+launch -> stamp -> win
+launch -> trap
+tcd -> win: "1. read"
+win -> out

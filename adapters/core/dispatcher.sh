@@ -1399,6 +1399,15 @@ if [ "$overseer" = 0 ]; then
   : "${CREW_ID:=$(crew new)}"
   export CREW_ID
   echo "crew id: $CREW_ID"
+  # `crew dash` in a sibling pane reads the scope from these options. The early
+  # trap replaces the super @crew_role one above, so it clears that too.
+  if [ -n "${TMUX:-}" ] && [ -n "${TMUX_PANE:-}" ]; then
+    tmux set-window-option -t "$TMUX_PANE" @crew_id "$CREW_ID"
+    tmux set-option -p -t "$TMUX_PANE" @crew_id "$CREW_ID"
+    trap '[ "$super" = 0 ] || tmux set-option -pu -t "$TMUX_PANE" @crew_role 2>/dev/null || true
+      tmux set-window-option -u -t "$TMUX_PANE" @crew_id 2>/dev/null || true
+      tmux set-option -pu -t "$TMUX_PANE" @crew_id 2>/dev/null || true' EXIT
+  fi
 fi
 
 # Outside a repo only a non-overseer layout-2 crew registers.
@@ -1747,7 +1756,9 @@ if [ -n "${TMUX:-}" ] && [ -n "${TMUX_PANE:-}" ] && [ "$overseer" = 0 ]; then
   fi
   trap '[ -z "${super_tmp:-}" ] || rm -rf -- "$super_tmp"
     [ "$super" = 0 ] || tmux set-option -pu -t "$TMUX_PANE" @crew_role 2>/dev/null || true
-    [ -n "${remux_keep:-}" ] || remux_clear "$TMUX_PANE"; _close_crew_dash_children "$TMUX_PANE"' EXIT
+    [ -n "${remux_keep:-}" ] || remux_clear "$TMUX_PANE"; _close_crew_dash_children "$TMUX_PANE"
+    tmux set-window-option -u -t "$TMUX_PANE" @crew_id 2>/dev/null || true
+    tmux set-option -pu -t "$TMUX_PANE" @crew_id 2>/dev/null || true' EXIT
 elif [ "$super" = 1 ]; then
   trap '[ -z "${super_tmp:-}" ] || rm -rf -- "$super_tmp"' EXIT
 fi
