@@ -3682,8 +3682,10 @@ _sup_run() {
 }
 
 @test "_sup_session_id_any refuses ids no registered engine takes" {
-  _sup_run _sup_session_id_any sess_ABC.123
+  _sup_run _sup_session_id_any .hidden
   [ "$status" -ne 0 ]
+  _sup_run _sup_session_id_any sess_ABC.123
+  [ "$status" -eq 0 ]
   _sup_run _sup_session_id_any 0f339409-4709-45ef-84a9-95c22b0bf549
   [ "$status" -eq 0 ]
 }
@@ -3691,5 +3693,5 @@ _sup_run() {
 @test "_sup_engine_list names the registered engines" {
   _sup_run _sup_engine_list
   [ "$status" -eq 0 ]
-  [ "$output" = "claude and pi" ]
+  [ "$output" = "claude, grok and pi" ]
 }

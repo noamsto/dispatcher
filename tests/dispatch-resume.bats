@@ -5020,7 +5020,7 @@ _takeover_script_cmd() {
 
 @test "takeover-line refuses a missing or non-UUID --session-id, and --session-id alone" {
   _takeover_fixture
-  run --separate-stderr run_resume --takeover-line feat/7-a-thing --session-id not-a-uuid
+  run --separate-stderr run_resume --takeover-line feat/7-a-thing --session-id 'not a uuid'
   [ "$status" -eq 1 ]
   [[ $stderr == *"needs --session-id"* ]]
   run --separate-stderr run_resume --takeover-line feat/7-a-thing --session-id "${_takeover_sid^^}"
