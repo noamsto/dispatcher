@@ -3534,6 +3534,20 @@ EOF
   [[ "$output" == *"no worker matches 'feat/other'"* ]]
 }
 
+@test "target: --crew and CREW_ID reach crew resolve-target" {
+  setup_worker_wt
+  seed_dispatch_row feat/7-a-thing iris "$(uname -n)"
+  cd "$WT"
+  : >"$STUB_LOG"
+  run run_resume feat/7-a-thing --crew c1 --print
+  [ "$status" -eq 0 ]
+  grep -qxF 'resolve-target feat/7-a-thing --crew c1' "$STUB_LOG"
+  : >"$STUB_LOG"
+  CREW_ID=c1 run run_resume feat/7-a-thing --print
+  [ "$status" -eq 0 ]
+  grep -qxF 'resolve-target feat/7-a-thing --crew c1' "$STUB_LOG"
+}
+
 @test "resume from a worker worktree refuses a commondir planted in the main git dir before any launch (#993)" {
   setup_worker_wt
   before="$(cksum "$WT/WORKER_TASK.md")"

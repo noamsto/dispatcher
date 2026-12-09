@@ -132,16 +132,25 @@ type Request struct {
 // Run is the `resolve-target` arm.
 func Run(req Request, paths bus.Paths, stdout, stderr io.Writer) int {
 	crew, target := req.Crew, req.Target
-	log := paths.Log
+	var logRows []any
 	if crew != "" {
 		c, err := paths.Crew(crew)
 		if err != nil {
 			say(stderr, "crew: resolve-target: invalid crew id %s\n", crew)
 			return exitFailure
 		}
-		log = c.Log
+		logRows = Rows(c.Log)
+		if c.Layout == 2 {
+			logRows = thisRepo(logRows, crew, c, paths)
+		}
+	} else {
+		logRows = Rows(paths.Log)
+		// Layout-2 crews keep their own logs; the ones that dispatched into this
+		// repo resolve like the repo log. Every log is read line by line, so a
+		// torn line in any of them hides only itself.
+		logRows = append(logRows, repoCrewDocs(paths)...)
 	}
-	rows := Resolve(Rows(log), target, crew)
+	rows := Resolve(logRows, target, crew)
 	switch len(rows) {
 	case 0:
 		say(stderr, "crew: resolve-target: no worker matches '%s'\n", target)
@@ -160,4 +169,53 @@ func Run(req Request, paths bus.Paths, stdout, stderr io.Writer) int {
 			target, strings.ReplaceAll(strings.Join(branches, ","), ",", ", "))
 		return exitAmbiguous
 	}
+}
+
+// thisRepo keeps the rows of a layout-2 crew's log that belong to the repo in
+// paths: that crew spans repos, and a target must not match another repo's
+// worker. Outside a repo, or on a repo tag error, every row stays.
+func thisRepo(rows []any, crew string, c bus.Crew, paths bus.Paths) []any {
+	if paths.Common == "" {
+		return rows
+	}
+	tag, err := bus.RepoTag(paths.Common)
+	if err != nil {
+		return rows
+	}
+	return crewDocs(c.Log, crew, tag)
+}
+
+// repoCrewDocs is the rows of every indexed layout-2 crew that belong to the
+// repo in paths; none outside a repo or without a state root.
+func repoCrewDocs(paths bus.Paths) []any {
+	if paths.State == "" || paths.Common == "" {
+		return nil
+	}
+	tag, err := bus.RepoTag(paths.Common)
+	if err != nil {
+		return nil
+	}
+	var out []any
+	for _, id := range bus.IndexCrews(paths.State, tag) {
+		c, err := paths.Crew(id)
+		if err != nil || c.Layout != 2 {
+			continue
+		}
+		out = append(out, crewDocs(c.Log, id, tag)...)
+	}
+	return out
+}
+
+// crewDocs is one crew log's rows for the repo tagged tag, decoded line by line.
+func crewDocs(log, crew, tag string) []any {
+	data, err := os.ReadFile(log)
+	if err != nil {
+		return nil
+	}
+	kept, _ := bus.CrewRepoRows(bus.EventsFromLines(strings.Split(string(data), "\n")), crew, tag)
+	docs := make([]any, 0, len(kept))
+	for _, ev := range kept {
+		docs = append(docs, ev.Doc)
+	}
+	return docs
 }
