@@ -1,0 +1,15 @@
+direction: down
+collect: "_ri_collect\nls-tree --name-only .claude/rules"
+lookup: "_ri_lookup / _ri_walk\nls-tree <tree> -- <entry name>"
+git: "_ri_git\ngit --literal-pathspecs (new)" {style.stroke: green}
+literal: "each rule name resolves\nto its own entry" {style.stroke: green}
+build: "_csp_build\nsha256 match"
+touch: "touch -c -- file && [ -s file ]\n(never creates)" {style.stroke: green}
+reuse: "reuse 0400 file"
+rebuild: "gone or empty: write tmp,\nchmod 0400, mv" {style.stroke: green}
+collect -> lookup
+lookup -> git
+git -> literal
+build -> touch
+touch -> reuse: "present"
+touch -> rebuild: "missing"
