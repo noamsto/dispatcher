@@ -200,7 +200,7 @@ func TestFramesBusyHeadless(t *testing.T) {
 			sleeps := 0
 			tm := &tmuxtest.Fake{}
 			p := Probes{Tmux: tm, Sleep: func(time.Duration) { sleeps++ }, supStatus: supReplies(&asked, tc.replies...)}
-			why, busy := framesBusy(context.Background(), p, occ)
+			why, busy := framesBusy(context.Background(), p, occ, false)
 			if why != tc.why || busy != tc.busy {
 				t.Fatalf("framesBusy = %q, %v; want %q, %v", why, busy, tc.why, tc.busy)
 			}
