@@ -161,7 +161,8 @@ func wordAt(s, needle string, after bool) bool {
 	}
 }
 
-// flagNameAt is wordAt with after set and the left edge of leftEdge.
+// flagNameAt is wordAt with after set, the left edge of leftEdge and endsAt's
+// `$` right edge.
 func flagNameAt(s, needle string) bool {
 	for i := 0; ; {
 		j := strings.Index(s[i:], needle)
@@ -169,7 +170,7 @@ func flagNameAt(s, needle string) bool {
 			return false
 		}
 		start, end := i+j, i+j+len(needle)
-		if leftEdge(s, start) && (end == len(s) || boundary(s[end])) {
+		if leftEdge(s, start) && rightEdge(s, end) {
 			return true
 		}
 		i = start + 1
@@ -192,8 +193,15 @@ func endsAt(s, needle string) bool {
 	}
 }
 
+// rightEdge reports whether the name ending at end is followed by the string's
+// edge, a boundary or a `$` that starts a quote or expansion.
+func rightEdge(s string, end int) bool {
+	return end == len(s) || boundary(s[end]) || s[end] == '$'
+}
+
 // leftEdge reports whether the name starting at start has a boundary (or the
-// string's edge) before it, or is glued to a short flag as in `cp -t.grok`.
+// string's edge) before it, or is glued to a short flag as in `cp -t.grok` or
+// to a `$var` that may expand to nothing.
 func leftEdge(s string, start int) bool {
 	if start == 0 || boundary(s[start-1]) {
 		return true
@@ -202,13 +210,17 @@ func leftEdge(s string, start int) bool {
 	for k >= 0 && s[k] >= 'a' && s[k] <= 'z' {
 		k--
 	}
-	return k < start-1 && k >= 0 && s[k] == '-' && (k == 0 || boundary(s[k-1]))
+	if k == start-1 || k < 0 {
+		return false
+	}
+	return s[k] == '$' || (s[k] == '-' && (k == 0 || boundary(s[k-1])))
 }
 
 // relativeAgents reports whether s names `.agents` where the word's prefix can
 // reach the worktree's own config; the cwd is the worktree, and only an exact
-// home anchor, an absolute path or a plain nested source dir is someone else's.
-func relativeAgents(s string) bool {
+// home anchor, an absolute path elsewhere or a plain nested source dir is
+// someone else's.
+func (p *Policy) relativeAgents(s string) bool {
 	const name = ".agents"
 	for i := 0; ; {
 		j := strings.Index(s[i:], name)
@@ -217,7 +229,7 @@ func relativeAgents(s string) bool {
 		}
 		start, end := i+j, i+j+len(name)
 		i = start + 1
-		if !leftEdge(s, start) || (end < len(s) && !boundary(s[end])) {
+		if !leftEdge(s, start) || !rightEdge(s, end) {
 			continue
 		}
 		pre := ""
@@ -228,21 +240,33 @@ func relativeAgents(s string) bool {
 			}
 			pre = strings.NewReplacer(`"`, "", `'`, "").Replace(s[w:start])
 		}
+		// The rev in `main:dir/` is not part of the path.
+		rel := pre[strings.LastIndex(pre, ":")+1:]
 		switch {
 		case pre == "~/" || pre == "$home/" || pre == "${home}/":
-		case strings.HasPrefix(pre, "/"):
-		case plainNestedDir(pre):
+		case strings.HasPrefix(pre, "/") && !p.absReachesWork(pre):
+		case plainNestedDir(rel):
 		default:
 			return true
 		}
 	}
 }
 
+// absReachesWork reports whether the absolute prefix can name the worktree's
+// own dir: `..` and /proc hide the target, and path.Clean undoes `//` and `/./`.
+func (p *Policy) absReachesWork(pre string) bool {
+	if hasDotDot(pre) || strings.HasPrefix(pre, "/proc/") {
+		return true
+	}
+	c := path.Clean(pre)
+	return c == strings.ToLower(p.work) || c == strings.ToLower(p.lexWork)
+}
+
 // plainNestedDir reports whether pre is a literal relative source dir below the
-// cwd; anything with an expansion, quote residue, a bare `.` prefix or a flag
-// prefix such as `-t./` is not.
+// cwd; anything with an expansion, quote residue, a bare `.` prefix, a leading
+// `/` or a flag prefix such as `-t./` is not.
 func plainNestedDir(pre string) bool {
-	if strings.HasPrefix(pre, "-") {
+	if strings.HasPrefix(pre, "-") || strings.HasPrefix(pre, "/") {
 		return false
 	}
 	for _, r := range pre {
@@ -297,7 +321,7 @@ func (p *Policy) piBashLexical(cmd string) (string, bool) {
 			return "pi bash names a protected target: " + n, true
 		}
 	}
-	if relativeAgents(s) {
+	if p.relativeAgents(s) {
 		return "pi bash names a protected target: .agents", true
 	}
 	if wordAt(s, ".git/", false) {
