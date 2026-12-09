@@ -28,6 +28,7 @@ import (
 	"github.com/noamsto/dispatcher/crew/internal/bus"
 	"github.com/noamsto/dispatcher/crew/internal/proc/proctest"
 	"github.com/noamsto/dispatcher/crew/internal/sup/approver"
+	"github.com/noamsto/dispatcher/crew/internal/sup/capability"
 	"github.com/noamsto/dispatcher/crew/internal/sup/event"
 	"github.com/noamsto/dispatcher/crew/internal/sup/lock"
 	"github.com/noamsto/dispatcher/crew/internal/sup/peer"
@@ -1109,6 +1110,66 @@ func TestChildSessionIDMustBeUUID(t *testing.T) {
 	h.fork(t, 1, forkedID)
 	if s := h.session(t); s.SessionID != forkedID {
 		t.Fatalf("session.json session = %q after a valid fork", s.SessionID)
+	}
+}
+
+// serverMinted makes the harness engine server-minted: it launches with no
+// session id and launch i reports ids[i].
+func serverMinted(ids ...string) func(*Config) {
+	return func(c *Config) {
+		c.Caps = capability.Engine{Name: "acp-test", SessionIDSource: capability.ServerMinted}
+		c.Opts.SessionID = ""
+		base := c.Factory
+		var n atomic.Int32
+		c.Factory = func(o event.Options) (event.Engine, error) {
+			eng, err := base(o)
+			if err != nil {
+				return nil, err
+			}
+			eng.(*fakeEngine).setSession(ids[n.Add(1)-1])
+			return eng, nil
+		}
+	}
+}
+
+func TestSessionSeenServerMinted(t *testing.T) {
+	h := startHarness(t, serverMinted("sess_A"))
+	f := h.fake(0)
+	f.setSession("sess_ABC.123")
+	f.emit(event.Event{Kind: event.KindInit, SessionID: "sess_ABC.123"})
+	eventually(t, "new id persisted", func() bool { return h.session(t).SessionID == "sess_ABC.123" })
+	const bad = "bad id/.."
+	f.setSession(bad)
+	f.emit(event.Event{Kind: event.KindInit, SessionID: bad})
+	eventually(t, "rejection row", func() bool { return len(h.rows(t, "error")) == 1 })
+	if rows := h.rows(t, "error"); rows[0]["text"] != "child session id is not a session id, kept the last one: "+bad {
+		t.Fatalf("error rows = %v", rows)
+	}
+	if s := h.session(t); s.SessionID != "sess_ABC.123" {
+		t.Fatalf("session.json session = %q, want the last good id", s.SessionID)
+	}
+}
+
+func TestStartServerMintedFillsSessionID(t *testing.T) {
+	h := startHarness(t, serverMinted("sess_X"))
+	if o := h.opt(0); o.SessionID != "" {
+		t.Errorf("launched with session %q, want none", o.SessionID)
+	}
+	if s := h.session(t); s.SessionID != "sess_X" || s.LaunchSessionID != "sess_X" {
+		t.Errorf("session.json session %q launch %q, want sess_X for both", s.SessionID, s.LaunchSessionID)
+	}
+	if got := h.poster.starts(); len(got) != 1 || !strings.HasPrefix(got[0], "sup: start fake sess_X pid ") {
+		t.Errorf("start rows %q, want the engine-reported id", got)
+	}
+}
+
+func TestStartServerMintedNoSessionIDFails(t *testing.T) {
+	h := newHarness(t, serverMinted(""))
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	err := h.cfg.Serve(ctx)
+	if err == nil || !strings.Contains(err.Error(), "session id") {
+		t.Fatalf("Serve = %v, want a start error naming the missing session id", err)
 	}
 }
 

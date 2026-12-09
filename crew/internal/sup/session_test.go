@@ -120,6 +120,18 @@ func TestSessionDropsUppercaseSessionID(t *testing.T) {
 	}
 }
 
+func TestSessionDropsUnregisteredEngine(t *testing.T) {
+	fx := newSessionFx(t)
+	fx.writeSession(t, `{"engine":"agy","session_id":"`+sessionTestSID+`"}`)
+	m := fx.report(t, SessionRequest{})
+	if _, ok := m["engine"]; ok {
+		t.Fatalf("report %v keeps an unregistered engine", m)
+	}
+	if _, ok := m["session_id"]; ok {
+		t.Fatalf("report %v keeps an unregistered engine's session id", m)
+	}
+}
+
 func TestSessionValidFields(t *testing.T) {
 	fx := newSessionFx(t)
 	hash := strings.Repeat("ab", 32)

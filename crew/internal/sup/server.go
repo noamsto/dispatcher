@@ -22,6 +22,7 @@ import (
 	"github.com/noamsto/dispatcher/crew/internal/bus"
 	"github.com/noamsto/dispatcher/crew/internal/proc"
 	"github.com/noamsto/dispatcher/crew/internal/sup/approver"
+	"github.com/noamsto/dispatcher/crew/internal/sup/capability"
 	"github.com/noamsto/dispatcher/crew/internal/sup/event"
 	"github.com/noamsto/dispatcher/crew/internal/sup/lock"
 	"github.com/noamsto/dispatcher/crew/internal/sup/peer"
@@ -65,11 +66,12 @@ type Config struct {
 	Crew       bus.Crew
 	Worker     string // worker:<branch>[#s<n>] or role:<branch>:<role>
 	Engine     string
-	Opts       event.Options // the first launch; Inherit is replaced by session.lock
-	PromptFile string        // sent as the first user message when set
-	Policy     Policy        // nil denies every request
-	Gate       *GateCheck    // verified before every child launch when set
-	Poster     Poster        // nil posts nothing
+	Caps       capability.Engine // zero Name selects Engine's registry entry; unregistered is pre-minted
+	Opts       event.Options     // the first launch; Inherit is replaced by session.lock
+	PromptFile string            // sent as the first user message when set
+	Policy     Policy            // nil denies every request
+	Gate       *GateCheck        // verified before every child launch when set
+	Poster     Poster            // nil posts nothing
 	Factory    func(event.Options) (event.Engine, error)
 	Peers      peer.Source
 	Proc       proc.Table
@@ -208,6 +210,10 @@ func (c Config) Serve(ctx context.Context) error {
 	}
 	if c.deliverClock == nil {
 		c.deliverClock = time.Now
+	}
+	if c.Caps.Name == "" {
+		// RunRun and policy.New gate the engine; the test harnesses' fake runs unregistered.
+		c.Caps, _ = capability.Lookup(c.Engine)
 	}
 	if c.parentPID == nil {
 		c.parentPID = os.Getppid
@@ -412,6 +418,9 @@ func (s *server) start() error {
 	if err != nil {
 		return err
 	}
+	if err := s.fillSessionID(run); err != nil {
+		return err
+	}
 	if s.cfg.PromptFile != "" {
 		b, err := os.ReadFile(s.cfg.PromptFile)
 		if err != nil {
@@ -454,6 +463,24 @@ func (s *server) start() error {
 	})
 	s.notify.start(s.childCtx, s.cfg.Engine, s.sessionID(), s.self, s.sess.Sup.Host, prev)
 	return nil
+}
+
+// fillSessionID takes a server-minted session's id from the child, which
+// reports it once Start returns; the tap may already have recorded it.
+func (s *server) fillSessionID(run *Run) error {
+	if s.sessionID() == "" {
+		s.sessionSeen(run.Engine.(*tap).childSessionID())
+	}
+	s.sessMu.Lock()
+	defer s.sessMu.Unlock()
+	if s.sess.SessionID == "" {
+		return errors.New("child reported no valid session id")
+	}
+	if s.sess.LaunchSessionID != "" {
+		return nil
+	}
+	s.sess.LaunchSessionID = s.sess.SessionID
+	return WriteSession(s.dir, s.sess)
 }
 
 // stampPane points the pane's @crew_sup at sup.json, so pane checks see the
@@ -559,6 +586,8 @@ type tap struct {
 }
 
 func (t *tap) SessionID() string { return t.sid() }
+
+func (t *tap) childSessionID() string { return t.Engine.SessionID() }
 
 func (t *tap) Start(ctx context.Context) error {
 	if err := t.Engine.Start(ctx); err != nil {
@@ -682,7 +711,14 @@ func (s *server) freshSeam(run *Run) {
 	if stage == "review" {
 		text = s.cfg.Seams.ReviewText
 	}
-	sid := newSessionUUID()
+	var sid string
+	switch s.cfg.Caps.SessionIDSource {
+	case capability.PreMinted:
+		sid = newSessionUUID()
+	case capability.ServerMinted:
+	}
+	// Taken before launch: the tap may record the new child's id before launch returns.
+	prev := s.sessionID()
 	s.mu.Lock()
 	s.seamsDone = append(s.seamsDone, stage)
 	s.mu.Unlock()
@@ -691,6 +727,15 @@ func (s *server) freshSeam(run *Run) {
 		s.row("error", map[string]any{"text": "relaunch: " + err.Error()})
 		s.requestStop(exited)
 		return
+	}
+	if sid == "" {
+		sid = next.Engine.(*tap).childSessionID()
+		if why := s.relaunchRefusal(prev, sid); why != "" {
+			s.row("error", map[string]any{"text": "relaunch: " + why})
+			s.requestStop(stopCause{reason: "relaunch: " + why})
+			return
+		}
+		s.sessionSeen(sid)
 	}
 	if err := s.persistSeam(sid); err != nil {
 		s.row("error", map[string]any{"text": "session.json: " + err.Error()})
@@ -706,6 +751,20 @@ func (s *server) freshSeam(run *Run) {
 	}
 }
 
+// relaunchRefusal is why a server-minted relaunch's child id cannot be the
+// fresh session; "" takes it.
+func (s *server) relaunchRefusal(prev, sid string) string {
+	switch {
+	case sid == "":
+		return "child reported no session id"
+	case !s.cfg.Caps.ValidSessionID(sid):
+		return "child session id is not " + s.cfg.Caps.SessionIDShape() + ": " + clip(sid)
+	case sid == prev:
+		return "child kept the last session id " + clip(sid)
+	}
+	return ""
+}
+
 // post runs f against the poster within postTimeout and journals its error; a
 // nil poster posts nothing.
 func (s *server) post(what string, f func(context.Context, Poster) error) {
@@ -719,7 +778,7 @@ func (s *server) post(what string, f func(context.Context, Poster) error) {
 	}
 }
 
-// newSessionUUID is a random (v4) session id in the shape sessionUUID accepts.
+// newSessionUUID is a random (v4) session id in the pre-minted shape.
 func newSessionUUID() string {
 	var b [16]byte
 	_, _ = rand.Read(b[:]) // crypto/rand.Read never fails
@@ -737,7 +796,7 @@ func (s *server) requestStop(c stopCause) {
 	})
 }
 
-// sessionSeen takes a new child-reported session id only in the UUID shape
+// sessionSeen takes a new child-reported session id only in the engine's shape
 // RunRun accepts: it becomes the value of --resume or --session-id.
 func (s *server) sessionSeen(id string) {
 	s.sessMu.Lock()
@@ -745,9 +804,9 @@ func (s *server) sessionSeen(id string) {
 		s.sessMu.Unlock()
 		return
 	}
-	if !sessionUUID.MatchString(id) {
+	if !s.cfg.Caps.ValidSessionID(id) {
 		s.sessMu.Unlock()
-		s.row("error", map[string]any{"text": "child session id is not a UUID, kept the last one: " + clip(id)})
+		s.row("error", map[string]any{"text": "child session id is not " + s.cfg.Caps.SessionIDShape() + ", kept the last one: " + clip(id)})
 		return
 	}
 	s.sess.SessionID = id

@@ -15,6 +15,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/noamsto/dispatcher/crew/internal/sup/capability"
 )
 
 const (
@@ -1064,6 +1066,32 @@ func TestTakeoverWrapperNoSocketPrintsRecovery(t *testing.T) {
 	for _, want := range []string{"no socket", "crew sup resume " + clientWorker, "dispatch resume feat/x"} {
 		if !strings.Contains(string(out), want) {
 			t.Errorf("output lacks %q: %q", want, out)
+		}
+	}
+}
+
+func TestReadTakeoverSessionID(t *testing.T) {
+	claude, _ := capability.Lookup("claude")
+	server := capability.Engine{Name: "acp-test", SessionIDSource: capability.ServerMinted}
+	for _, c := range []struct {
+		name string
+		caps capability.Engine
+		id   string
+		ok   bool
+	}{
+		{"claude uuid", claude, takeoverSID, true},
+		{"claude server id", claude, "sess_1", false},
+		{"server-minted id", server, "sess_ABC.123", true},
+		{"server-minted traversal", server, "../x", false},
+		{"server-minted empty", server, "", false},
+	} {
+		dir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(dir, SessionFile), fmt.Appendf(nil, `{"session_id":%q}`, c.id), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		got, err := readTakeoverSessionID(dir, c.caps)
+		if c.ok && (err != nil || got != c.id) || !c.ok && err == nil {
+			t.Errorf("%s: readTakeoverSessionID = %q, %v", c.name, got, err)
 		}
 	}
 }
