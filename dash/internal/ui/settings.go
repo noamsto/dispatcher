@@ -1050,7 +1050,11 @@ func (v settingsView) control(r knobRow, selected bool, room int) string {
 	case selected && v.editing:
 		in := v.input
 		in.Width = max(room-1, 1)
-		in.SetCursor(in.Position()) // rescroll for the new width
+		// CursorStart first: SetCursor only rescrolls when the cursor leaves the
+		// old window, which a narrower width does not guarantee.
+		p := in.Position()
+		in.CursorStart()
+		in.SetCursor(p)
 		return in.View()
 	case r.knob.kind == knobBool:
 		if string(bytes.TrimSpace(r.row.Value)) == "true" {
@@ -1111,7 +1115,13 @@ func (g settingsGeom) label(r knobRow) string {
 	if g.labelW < 2 {
 		return truncateLine(name, g.labelW)
 	}
-	return ansi.TruncateLeft(name, ansi.StringWidth(name)-g.labelW+1, "…")
+	cut := ansi.StringWidth(name) - g.labelW + 1
+	out := ansi.TruncateLeft(name, cut, "…")
+	if ansi.StringWidth(out) > g.labelW {
+		// a cut inside a double-width grapheme keeps the whole grapheme.
+		out = ansi.TruncateLeft(name, cut+1, "…")
+	}
+	return out
 }
 
 func (v settingsView) formRow(g settingsGeom, r knobRow, selected bool) string {

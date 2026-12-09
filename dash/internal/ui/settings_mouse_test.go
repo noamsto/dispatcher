@@ -316,3 +316,59 @@ func TestSettingsEditFollowsResize(t *testing.T) {
 		t.Fatalf("tail clipped after resize:\n%s", out)
 	}
 }
+
+func TestSettingsLabelNeverExceedsColumnWithEmojiEngines(t *testing.T) {
+	asciiProfile(t)
+	h := newKnobHarness(t, "", nil)
+	h.drawn(100, 30)
+	g := h.v.layout(100, 30)
+	checked := 0
+	for _, r := range h.v.rows {
+		name := r.displayName()
+		if ansi.StringWidth(name) == len(name) {
+			continue
+		}
+		for w := 2; w <= ansi.StringWidth(name); w++ {
+			g.labelW = w
+			if got := ansi.StringWidth(g.label(r)); got > w {
+				t.Fatalf("labelW=%d %q drew %q (%d cells)", w, name, g.label(r), got)
+			}
+			checked++
+		}
+		if r.knob.kind != knobBool {
+			continue
+		}
+		for w := 4; w < ansi.StringWidth(name); w++ {
+			g.labelW = w
+			out := ansi.Strip(h.v.formRow(g, r, false))
+			i := strings.LastIndexAny(out, "[")
+			if i < 0 {
+				t.Fatalf("labelW=%d %q: no checkbox in %q", w, name, out)
+			}
+			if got, want := ansi.StringWidth(out[:i]), 2+w+2; got != want {
+				t.Fatalf("labelW=%d %q: checkbox at cell %d, want %d", w, name, got, want)
+			}
+		}
+	}
+	if checked == 0 {
+		t.Fatal("no emoji rows")
+	}
+}
+
+func TestSettingsEditCursorVisibleAfterNarrowing(t *testing.T) {
+	asciiProfile(t)
+	h := newKnobHarness(t, "", nil)
+	h.v.cursor = rowOf(t, h.v, "orchestratorDefaults.claude.model")
+	h.drawn(120, 14)
+	h.press(keyType(tea.KeyEnter))
+	h.v.input.SetValue(strings.Repeat("abcdefghi", 6) + "TAIL")
+	h.v.input.CursorEnd()
+	h.drawn(120, 14)
+	h.press(keyType(tea.KeyLeft), keyType(tea.KeyLeft), keyType(tea.KeyLeft))
+	pos := h.v.input.Position()
+	out := ansi.Strip(h.drawn(70, 14))
+	near := h.v.input.Value()[pos-2 : pos]
+	if !strings.Contains(out, near) {
+		t.Fatalf("text at cursor %q not visible:\n%s", near, out)
+	}
+}
