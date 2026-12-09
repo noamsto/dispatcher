@@ -1206,11 +1206,11 @@ recorded_branched_from() {
 # dispatcher-owned bare repo only after its bytes hash to its id, and all later
 # parsing reads that private copy (no second read of the shared store).
 
-# _ri_git <priv> <git args…> — git on the private repo: no replace refs, no hooks.
+# _ri_git <priv> <git args…> — git on the private repo: no replace refs, no hooks, literal pathspecs.
 _ri_git() {
   local priv="$1"
   shift
-  GIT_NO_REPLACE_OBJECTS=1 git --git-dir="$priv" -c core.hooksPath=/dev/null "$@"
+  GIT_NO_REPLACE_OBJECTS=1 git --git-dir="$priv" --literal-pathspecs -c core.hooksPath=/dev/null "$@"
 }
 
 # _ri_import <priv> <common> <type> <oid> <path> — copy the object into <priv>
@@ -1366,9 +1366,9 @@ _csp_build() {
     rm -f -- "$tmp"
     return 1
   fi
-  if [ -f "$file" ] && have="$(sha256sum -- "$file" 2>/dev/null)" && [ "${have%% *}" = "$sum" ]; then
+  if [ -f "$file" ] && have="$(sha256sum -- "$file" 2>/dev/null)" && [ "${have%% *}" = "$sum" ] &&
+    touch -c -- "$file" 2>/dev/null && [ -s "$file" ]; then
     rm -f -- "$tmp"
-    touch -- "$file" 2>/dev/null || true
   else
     chmod 0400 "$tmp" || {
       rm -f -- "$tmp"

@@ -5163,7 +5163,7 @@ _ri_commit() {
   for f in "$@"; do
     mkdir -p "$TEST_REPO/$(dirname "$f")"
     printf 'text of %s\n' "$f" >"$TEST_REPO/$f"
-    git -C "$TEST_REPO" add -- "$f"
+    git -C "$TEST_REPO" --literal-pathspecs add -- "$f"
   done
   git -C "$TEST_REPO" commit -q -m "repo instructions"
   git -C "$TEST_REPO" rev-parse HEAD
@@ -5352,6 +5352,34 @@ _ri_old() { touch -d "$2 days ago" -- "$1"; }
   _ri_resume
   [ "$ri" = "$first" ]
   [ "$(find "$TEST_REPO/.git/crew/launch" -name '*instructions.*' | wc -l)" -eq 1 ]
+}
+
+@test "headless resume claude: rule names with pathspec magic load literally" {
+  base="$(_ri_commit '.claude/rules/:(top)zz.md' .claude/rules/zz.md '.claude/rules/:!a.md' '.claude/rules/:(glob)*.md')"
+  _headless_fixture "{\"branched_from\":\"$base\"}"
+  _ri_resume
+  _ri_expect_file "$ri" "$base" '.claude/rules/:!a.md' '.claude/rules/:(glob)*.md' '.claude/rules/:(top)zz.md' .claude/rules/zz.md
+}
+
+@test "headless resume claude: a reused file removed before its touch is rebuilt 0400 with the full text" {
+  base="$(_ri_commit CLAUDE.md)"
+  _headless_fixture "{\"branched_from\":\"$base\"}"
+  _ri_resume
+  real="$(type -P touch)"
+  cat >"$STUB_DIR/touch" <<WRAP
+#!/bin/bash
+for a in "\$@"; do
+  case "\$a" in
+  */launch/instructions.*) echo "\$a" >>"$BATS_TEST_TMPDIR/touch-fired" && rm -f -- "\$a" ;;
+  esac
+done
+exec $real "\$@"
+WRAP
+  chmod +x "$STUB_DIR/touch"
+  _ri_resume
+  [ -s "$BATS_TEST_TMPDIR/touch-fired" ]
+  [ -s "$ri" ]
+  _ri_expect_file "$ri" "$base" CLAUDE.md
 }
 
 @test "headless resume claude: no recorded branched_from notes it on stderr and keeps the protocol path" {
