@@ -154,11 +154,9 @@ func (a *faultActor) enqueueFire(gen uint64) {
 }
 
 // allowSend reports whether an external send may proceed, and the timer
-// generation observed before it. cli clears a quota or auth hold first.
+// generation to pass to finishSend. cli clears a quota or auth hold first.
 // bus and child do not, and do not send while one is set. With no such hold
-// the remembered fault and the timer stay: a mid-turn send must not drop a
-// stored 429 before turn end. finishSend cancels the timer after Send
-// returns nil, and only if this generation is still current.
+// the remembered fault and the timer stay until finishSend.
 func (a *faultActor) allowSend(origin string) (bool, uint64) {
 	a.mu.Lock()
 	gen := a.timerGen
@@ -178,9 +176,8 @@ func (a *faultActor) allowSend(origin string) (bool, uint64) {
 	return true, gen
 }
 
-// finishSend cancels a continue still on gen. Send's own KindTurnEnd arms
-// under a newer generation, which this leaves running. A failed Send does
-// not call this, so the timer and the remembered fault stay.
+// finishSend cancels a continue still on gen. A KindTurnEnd during Send
+// arms under a newer generation, and this leaves that timer running.
 func (a *faultActor) finishSend(gen uint64) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -270,7 +267,6 @@ func (a *faultActor) onFireLocked(gen uint64) bool {
 	// Cancel bumps timerGen before closing done, so a fire that already
 	// won the select does not send. A fire that passes these checks sends
 	// after mu is released, even if gen or the hold changes in between.
-	// The episode is counted only after that send returns nil.
 	if gen != a.timerGen || a.heldLocked() {
 		return false
 	}
@@ -296,8 +292,7 @@ func (a *faultActor) holdIfFree(action turnerr.Action) string {
 	if a.holdDetail() != "" {
 		return ""
 	}
-	// Class is the engine RateType and Detail copies it raw. Scrub the
-	// line that will be posted, not only the reason.
+	// Class is untrusted engine text and is part of the posted line.
 	return scrubText(a.scrub, turnerr.Detail(a.engine, action))
 }
 

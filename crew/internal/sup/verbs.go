@@ -175,10 +175,9 @@ func (s *server) send(req Request, p peer.Placement) Reply {
 	return s.sendAs(origin, req.Text, req.Wait, p.Descendant)
 }
 
-// sendAs delivers text. descendant is a peer in the engine tree: during a
-// quota or auth hold it is answered OK and not sent. A place error keeps
-// origin child for the journal, and is refused while a hold is set, same
-// as bus. cli clears the hold and sends.
+// sendAs delivers text. origin child is both a descendant and a place
+// error. During a quota or auth hold only a descendant is answered OK
+// without sending; a place error is refused. cli clears the hold and sends.
 func (s *server) sendAs(origin, text string, wait bool, descendant bool) Reply {
 	run, err := s.running()
 	if err != nil {

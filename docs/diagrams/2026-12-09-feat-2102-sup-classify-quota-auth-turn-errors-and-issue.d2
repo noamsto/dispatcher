@@ -1,0 +1,22 @@
+direction: down
+
+frames: claude/frames.go and pi/frames.go {
+  api_retry and rate_limit_event
+  result is_error
+  auto_retry_end and agent_settled
+}
+
+events: KindRetry plus unclassified text
+
+pump: Run.pump records the event
+
+watch: stall-watch --sup {
+  frameDetect returns immediately
+  d1 quota and d9 continue stay off
+}
+
+idle: worker sits between turns {
+  no bounded continue
+  no quota block
+  no auth block
+}

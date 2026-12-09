@@ -606,10 +606,9 @@ func (t *tap) Events() <-chan event.Event { return t.ch }
 // testServer, when set, sees the server once its fault actor exists.
 var testServer func(*server)
 
-// faultSend delivers a continue line to the run that is live when it is
-// called. That run does not exist when the actor is constructed. A run that
-// is missing, stopping, or not running is an error and is not journaled.
-// A Send error is journaled once, without the continue line.
+// faultSend delivers a continue to the run that is live when it is called.
+// The run does not exist yet when the actor is constructed. A run that is
+// not live is an error and is not journaled.
 func (s *server) faultSend(text string) error {
 	s.mu.Lock()
 	run := s.run
