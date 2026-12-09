@@ -2,7 +2,9 @@ package policy
 
 import (
 	"fmt"
+	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/noamsto/dispatcher/crew/internal/sup/capability"
@@ -159,6 +161,22 @@ func wordAt(s, needle string, after bool) bool {
 	}
 }
 
+// flagNameAt is wordAt with after set, the left edge of leftEdge and endsAt's
+// `$` right edge.
+func flagNameAt(s, needle string) bool {
+	for i := 0; ; {
+		j := strings.Index(s[i:], needle)
+		if j < 0 {
+			return false
+		}
+		start, end := i+j, i+j+len(needle)
+		if leftEdge(s, start) && rightEdge(s, end) {
+			return true
+		}
+		i = start + 1
+	}
+}
+
 // endsAt reports whether needle occurs in s ending at the string's edge, a
 // boundary, or a `$` that starts a quote or expansion, whatever precedes it.
 func endsAt(s, needle string) bool {
@@ -173,6 +191,107 @@ func endsAt(s, needle string) bool {
 		}
 		i += j + 1
 	}
+}
+
+// rightEdge reports whether the name ending at end is followed by the string's
+// edge, a boundary or a `$` that starts a quote or expansion.
+func rightEdge(s string, end int) bool {
+	return end == len(s) || boundary(s[end]) || s[end] == '$'
+}
+
+// leftEdge reports whether the name starting at start has a boundary (or the
+// string's edge) before it, or is glued to a short flag as in `cp -t.grok` or
+// to a `$var` that may expand to nothing.
+func leftEdge(s string, start int) bool {
+	if start == 0 || boundary(s[start-1]) {
+		return true
+	}
+	k := start - 1
+	for k >= 0 && (s[k] >= 'a' && s[k] <= 'z' || s[k] >= '0' && s[k] <= '9' || s[k] == '_') {
+		k--
+	}
+	if k >= 0 && k < start-1 && s[k] == '$' {
+		return true
+	}
+	if start >= 2 && s[start-2] == '$' && strings.ContainsRune("@*#?$!-", rune(s[start-1])) {
+		return true
+	}
+	k = start - 1
+	for k >= 0 && s[k] >= 'a' && s[k] <= 'z' {
+		k--
+	}
+	if k == start-1 || k < 0 {
+		return false
+	}
+	return s[k] == '-' && (k == 0 || boundary(s[k-1]))
+}
+
+// relativeAgents reports whether s names `.agents` where the word's prefix can
+// reach the worktree's own config; the cwd is the worktree, and only an exact
+// home anchor, an absolute path elsewhere or a plain nested source dir is
+// someone else's.
+func (p *Policy) relativeAgents(s string) bool {
+	const name = ".agents"
+	for i := 0; ; {
+		j := strings.Index(s[i:], name)
+		if j < 0 {
+			return false
+		}
+		start, end := i+j, i+j+len(name)
+		i = start + 1
+		if !leftEdge(s, start) || !rightEdge(s, end) {
+			continue
+		}
+		pre := ""
+		if start == 0 || boundary(s[start-1]) {
+			w := start
+			for w > 0 && !strings.ContainsRune(" \t\n;|&<>=", rune(s[w-1])) {
+				w--
+			}
+			pre = strings.NewReplacer(`"`, "", `'`, "").Replace(s[w:start])
+		}
+		// The rev in `main:dir/` is not part of the path.
+		rel := pre[strings.LastIndex(pre, ":")+1:]
+		switch {
+		case pre == "~/" || pre == "$home/" || pre == "${home}/":
+		case strings.HasPrefix(pre, "/") && !p.absReachesWork(pre):
+		case plainNestedDir(rel):
+		default:
+			return true
+		}
+	}
+}
+
+// absReachesWork reports whether the absolute prefix can name the worktree's
+// own dir: `..`, /proc and any expansion or glob hide the target, and
+// path.Clean undoes `//` and `/./`.
+func (p *Policy) absReachesWork(pre string) bool {
+	if hasDotDot(pre) || strings.ContainsAny(pre, "$*?[]{}\\`~(),") {
+		return true
+	}
+	c := path.Clean(pre)
+	return c == "/proc" || strings.HasPrefix(c, "/proc/") ||
+		c == strings.ToLower(p.work) || c == strings.ToLower(p.lexWork)
+}
+
+// plainNestedDir reports whether pre is a literal relative source dir below the
+// cwd; anything with an expansion, quote residue, a bare `.` prefix, a leading
+// `/` or a flag prefix such as `-t./` is not.
+func plainNestedDir(pre string) bool {
+	if strings.HasPrefix(pre, "-") || strings.HasPrefix(pre, "/") {
+		return false
+	}
+	for _, r := range pre {
+		letter, digit := r >= 'a' && r <= 'z', r >= '0' && r <= '9'
+		if !letter && !digit && !strings.ContainsRune("_./-", r) {
+			return false
+		}
+	}
+	return !hasDotDot(pre) && path.Clean(pre) != "."
+}
+
+func hasDotDot(p string) bool {
+	return slices.Contains(strings.Split(p, "/"), "..")
 }
 
 // piBashLexical returns why a pi bash command names a protected target. It is
@@ -208,6 +327,14 @@ func (p *Policy) piBashLexical(cmd string) (string, bool) {
 	}
 	if wordAt(s, ".pi", true) {
 		return "pi bash names a protected target: .pi", true
+	}
+	for _, n := range []string{".gemini", ".cursor", ".grok"} {
+		if flagNameAt(s, n) {
+			return "pi bash names a protected target: " + n, true
+		}
+	}
+	if p.relativeAgents(s) {
+		return "pi bash names a protected target: .agents", true
 	}
 	if wordAt(s, ".git/", false) {
 		return "pi bash names a protected target: .git/", true
