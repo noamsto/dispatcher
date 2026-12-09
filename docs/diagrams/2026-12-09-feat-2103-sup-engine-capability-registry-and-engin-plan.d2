@@ -1,0 +1,39 @@
+direction: down
+
+reg: "crew/internal/sup/capability (new leaf)" {
+  direction: down
+  entries: "Engine entries: claude, pi\nSessionIDSource, BashTool, Takeover,\nGate, AskResult, ProtectedDirs" {style.stroke: "#27ae60"}
+  pol: "Policy schema\nTools, FileTools, PathKeys, GuardTools,\nbaselines, grants" {style.stroke: "#27ae60"}
+  ids: "ValidSessionID\npre_minted UUID | server_minted shape" {style.stroke: "#27ae60"}
+  prot: "WorktreeProtected()\n+ .gemini .cursor .grok .agents" {style.stroke: "#27ae60"}
+}
+
+sup: "crew/internal/sup" {
+  direction: down
+  bind: "capabilities.go\nname -> factory, args" {style.stroke: "#27ae60"}
+  cli: "cli.go RunRun\nengineFor + sessionUsage\n--session optional if server_minted"
+  srv: "server.go start / freshSeam / sessionSeen\ntap.childSessionID()"
+  rest: "takeover.go, session.go,\nawait.go, parity.go"
+}
+
+policy: "crew/internal/sup/policy" {
+  direction: down
+  dec: "New: Lookup or error\ndecide, resolve, guardevent,\nsession read p.schema"
+  protect: "protectedWrite iterates\nWorktreeProtected()"
+}
+
+shell: "adapters/core/launcher-common.sh" {
+  direction: down
+  mirror: "_sup_engines + session regexes\n_sup_session_id_ok, _sup_headless_engine" {style.stroke: "#27ae60"}
+  sites: "dispatch.sh, dispatch-resume.sh,\ndispatch-migrate.sh call sites"
+}
+
+drift: "shell_drift_test.go\nGo registry == shell mirror" {style.stroke: "#27ae60"}
+
+reg -> sup.bind
+reg -> policy.dec
+reg.prot -> policy.protect
+reg.ids -> sup.srv
+shell.mirror -> shell.sites
+drift -> reg
+drift -> shell.mirror
