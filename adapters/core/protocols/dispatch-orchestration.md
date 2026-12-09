@@ -277,8 +277,10 @@ and refusal text `expected` in `adapters/core/defaults.json` (plus
   mirrors codex's: when `${XDG_DATA_HOME:-~/.local/share}/crew/cursor-models-cache.json`
   is readable, at most 24h old (a catalog moves at the cadence of releases, not
   quota's hourly churn) and holds a non-empty `.models` array, a
-  **non-bracketed** id must also appear in it; an absent, stale or unusable
-  cache is skipped, never fatal. **Bracketed ids are exempt**: their
+  **non-bracketed** id must appear in it, or, when the id ends in
+  `-(low|medium|high|xhigh|max)` with an optional `-fast`, that base must; an
+  id whose full form and base are both absent is still rejected; an absent,
+  stale or unusable cache is skipped, never fatal. **Bracketed ids are exempt**: their
   pre-bracket base is not itself an invocable slug (cursor resolves the
   effort-suffixed slug from `effort=`). `refresh-models` builds the cache
   (`cursor-agent --list-models`; by hand or at dispatcher session start, no

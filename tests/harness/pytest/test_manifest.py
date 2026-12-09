@@ -49,8 +49,32 @@ Tip: use --model <id>
 """
 
 
+GROK_MODELS = """You are logged in with cursor.com.
+
+Default model: grok-4.7
+
+Available models:
+  - default
+  * grok-4.7 (default)
+  - grok-4.6
+  - composer-2.5
+  - claude-opus-5-5
+  - gemini-4-neon
+  - gpt-6.2-sol
+"""
+
+
 def prepare_cursor(h):
-    h.stub("cursor-agent", 'printf \'%s\\n\' "$*" >>"$STUB_LOG"\n[[ -z "${SHIM_CURSOR_FAIL:-}" ]] || exit 1\ncat <<\'EOF\'\n' + MODELS + "EOF\n")
+    h.stub(
+        "cursor-agent",
+        "printf '%s\\n' \"$*\" >>\"$STUB_LOG\"\n"
+        '[[ -z "${SHIM_CURSOR_FAIL:-}" ]] || exit 1\n'
+        'if [[ "${SHIM_CURSOR_FORMAT:-}" == grok ]]; then\n'
+        "cat <<'EOF'\n" + GROK_MODELS + "EOF\n"
+        "  exit 0\n"
+        "fi\n"
+        "cat <<'EOF'\n" + MODELS + "EOF\n",
+    )
     h.env["HOME"] = str(h.tmp_path / "home")
     Path(h.env["HOME"]).mkdir()
     # Only the tools the script needs, so a real claude/pi/codex/curl on the
@@ -188,6 +212,24 @@ def refresh_models(h, case_id):
         expect("rm-cursor-fail-1", result.returncode == 0)
         expect("rm-cursor-fail-2", "cursor-agent --list-models failed" in output(result))
         expect("rm-cursor-fail-3", "cursor" not in cat)
+        return
+
+    if "grok-cli-list" in case_id:
+        result = h.run("adapters/core/refresh-models.sh", env={"SHIM_CURSOR_FORMAT": "grok"})
+        data = json.loads(cache.read_text())
+        slugs = [model["slug"] for model in data["models"]]
+        cat = json.loads((cache.parent / "model-catalog.json").read_text())
+        expect("rm-grok-status", result.returncode == 0)
+        expect(
+            "rm-grok-cache-slugs",
+            slugs == ["grok-4.7", "grok-4.6", "composer-2.5", "claude-opus-5-5", "gemini-4-neon", "gpt-6.2-sol"],
+        )
+        expect("rm-grok-no-blank", not [slug for slug in slugs if slug in ("", " ", "default", "auto")])
+        expect(
+            "rm-grok-catalog-ids",
+            [model["id"] for model in cat["cursor"]["models"]]
+            == ["claude-opus-5-5", "composer-2.5", "gemini-4-neon", "gpt-6.2-sol", "grok-4.6", "grok-4.7"],
+        )
         return
 
     result = h.run("adapters/core/refresh-models.sh")

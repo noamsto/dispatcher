@@ -4432,16 +4432,21 @@ model_gate() {
       # from the bracket's effort= param, and cursor's live catalog only lists
       # the effort-suffixed forms (claude-opus-5-high, not bare claude-opus-5)
       # — so cursor_base there isn't itself an invocable id. A non-bracketed
-      # id is checked verbatim, since cursor_base then equals the whole
-      # $model, exactly what the live catalog lists.
+      # id is admitted when the catalog lists it, or when it ends in an effort
+      # rung (low|medium|high|xhigh|max, optional -fast) and the catalog lists
+      # that stem. A lone -fast is not a rung and is left on the id.
       if [ -z "$cursor_params" ]; then
+        cursor_stem=""
+        if [[ $cursor_base =~ ^(.+)-(low|medium|high|xhigh|max)(-fast)?$ ]]; then
+          cursor_stem="${BASH_REMATCH[1]}"
+        fi
         cursor_cache="${XDG_DATA_HOME:-$HOME/.local/share}/crew/cursor-models-cache.json"
         # 24h, not the budget gate's 2h: a model catalog moves at the cadence
         # of new releases (days-to-weeks), not quota's hour-to-hour churn — a
         # 2h bound would leave this degraded almost all the time between
         # manual refresh-models runs.
         if jq -e --argjson now "$(date +%s)" '($now - .fetched_epoch) < 86400 and ([.models[]?|.slug?|strings]|length > 0)' "$cursor_cache" >/dev/null 2>&1 &&
-          ! jq -e --arg m "$cursor_base" '[.models[]?|.slug?|strings]|index($m)' "$cursor_cache" >/dev/null; then
+          ! jq -e --arg m "$cursor_base" --arg stem "$cursor_stem" '[.models[]?|.slug?|strings] as $ids | (($ids | index($m)) != null) or ($stem != "" and (($ids | index($stem)) != null))' "$cursor_cache" >/dev/null; then
           known="$(jq -r '[.models[]?|.slug?|strings|gsub("[[:cntrl:]]";"")]|join(", ")' "$cursor_cache")"
           echo "dispatch: model '$model' is not in this account's cursor model list ($cursor_cache: $known). If it is genuinely new, run refresh-models to update the cache, or set DISPATCH_SKIP_MODEL_CHECK=$model. See dispatch-orchestration.md \"Model gate\"." >&2
           exit 1

@@ -5299,6 +5299,39 @@ _pinned_store_bin() {
   [[ "$output" == *"DISPATCH_SKIP_MODEL_CHECK"* ]]
 }
 
+# Fresh cache whose slugs are base ids only. Membership still checks the full
+# id, so an effort suffix of a listed base is rejected until the gate admits it.
+_write_base_only_cursor_cache() {
+  mkdir -p "$XDG_DATA_HOME/crew"
+  jq -n --argjson epoch "$(date +%s)" \
+    '{fetched_at: "t", fetched_epoch: $epoch, models: [{slug:"grok-4.7"},{slug:"composer-2.5"},{slug:"gpt-6.2-sol"}]}' \
+    >"$XDG_DATA_HOME/crew/cursor-models-cache.json"
+}
+
+@test "the cursor cache admits an effort suffix when its base id is listed" {
+  stub_launch_bins
+  _write_base_only_cursor_cache
+  DISPATCH_PROFILE=work run run_dispatch standard grok-4.7-low --agent cursor --effort low --ignore-map --crew-id c1 42 "title"
+  [ "$status" -eq 0 ]
+  grep -q 'send-keys' "$STUB_LOG"
+}
+
+@test "the cursor cache admits an effort-and-fast suffix when its base id is listed" {
+  stub_launch_bins
+  _write_base_only_cursor_cache
+  DISPATCH_PROFILE=work run run_dispatch standard grok-4.7-low-fast --agent cursor --effort low --ignore-map --crew-id c2 43 "fast"
+  [ "$status" -eq 0 ]
+  grep -q 'send-keys' "$STUB_LOG"
+}
+
+@test "the cursor cache rejects an effort suffix whose base id is absent" {
+  _write_base_only_cursor_cache
+  DISPATCH_PROFILE=work run run_dispatch standard grok-9.9-low --agent cursor --effort low --ignore-map --crew-id c1 42 "title"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"grok-9.9-low"* ]]
+  [[ "$output" == *"not in this account's cursor model list"* ]]
+}
+
 @test "the cursor cache admits a slug it holds" {
   stub_launch_bins
   write_cursor_models_cache "$(date +%s)"
