@@ -32,7 +32,7 @@ func (a *awaits) observe(engine string, ev event.Event) {
 	case event.KindTurnEnd, event.KindExit:
 		clear(a.open)
 	case event.KindInit, event.KindTurnStart, event.KindText, event.KindPermission,
-		event.KindRetry, event.KindError, event.KindUnknownRequest:
+		event.KindRetry, event.KindError, event.KindUnknownRequest, event.KindBlocked:
 	}
 }
 

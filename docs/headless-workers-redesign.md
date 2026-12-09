@@ -294,6 +294,16 @@ topologies run the native interfaces: claude stream-json with `--permission-prom
 gate extension (K3, K4). The spike's ACP adapter (`spikes/headless-supervisor/internal/acp/acp.go:227` is one of F4's sites)
 is not ported in P1; it stays the reference for a third-party engine with no native structured interface (3.6, section 7).
 
+First-party native ACP differs from third-party wrappers. `agy acp --stdio` and `grok agent stdio` are the engines' own
+structured interfaces; `claude-agent-acp` and `pi-bolt` are wrappers around engines whose native interface is already
+used. Native ACP is therefore not an adapter in the spike's sense, and P3.5 ports a shared client
+(`crew/internal/sup/acp`) for it. `docs/verification/2026-12-09-acp-v6-agy-grok.md` (V6) found that neither binary routes
+every tool through `session/request_permission` and that a reject ends the turn without a reason. The mitigation is a
+follow-up prompt that tells the engine the call was denied and why, plus a breaker that holds the worker after three
+denies in a row. grok is forced to ask: `--permission-mode default`, `GROK_AUTO_PERMISSION_MODE=false`, its
+approval-inheritance variables set false and `_meta` `autoMode` and `yoloMode` false. agy is refused, because it cannot
+gate file edits.
+
 ## 3. Recommendation
 
 ### 3.1 Decision

@@ -1,19 +1,24 @@
 usage: crew sup <run|status|send|interrupt|show|respond|approver|pause|resume|stop> ...
 
-Supervise one headless engine child (claude or pi) and talk to its supervisor.
+Supervise one headless engine child (claude, grok or pi) and talk to its supervisor.
 run holds the foreground until teardown; every other verb calls the running
 supervisor of <worker> over its control socket and prints the reply. Every
 permission request is denied by default (see --policy) and journalled.
 <worker> is a full or session-free worker id; --crew picks the crew when the
 caller's context does not name it.
 
-  run        --crew <id> --worker <id> --engine claude|pi --work <dir>
+  run        --crew <id> --worker <id> --engine claude|grok|pi --work <dir>
              --session <id> [--resume] [--prompt-file <f>] -- <argv>...
-             (--session is required for claude and pi, which take a pre-minted UUID)
+             (--session is required for claude and pi, which take a pre-minted UUID;
+             grok mints its own session id, so pass --session only with --resume)
              The engine argv follows --, flags included, verbatim. The supervisor
              sets -p/--print, the stream-json flags, --verbose, --permission-prompt-tool,
              --session-id and --resume (claude), and --mode and --session-id (pi) itself,
-             and refuses an argv that already carries one.
+             and refuses an argv that already carries one. grok runs over ACP
+             (grok agent stdio) and is forced to ask for every tool call; agy
+             is registered but refused: agy acp cannot gate file edits (V6 saw
+             a write outside the session cwd without a permission request).
+             See docs/verification/2026-12-09-acp-v6-agy-grok.md.
              [--policy deny-all|tool] picks who decides requests: deny-all
              (the default) denies every one; tool decides them by the tool
              policy and escalates the rest. tool needs --branch <b>, the
@@ -24,7 +29,10 @@ caller's context does not name it.
   status     <worker>: the supervisor's state; awaiting is true while the
              child sits in a crew await; approver is the fingerprint of the
              approval key it pinned at start, or none
-  send       <worker> <text> [--wait]: type a message to the child
+  send       <worker> <text> [--wait]: type a message to the child. --wait
+             returns at the first turn end, which may be before the follow-up
+             turn of an ACP deny (below) has started. A successful send also
+             clears a permission: hold
   interrupt  <worker>: interrupt the child's turn
   show       <worker> <req>: one pending request, with its digest and the
              supervisor's approver line; refused for the child and its
@@ -44,6 +52,11 @@ caller's context does not name it.
   pause      <worker>: hold decisions
   resume     <worker>: release a pause
   stop       <worker> [--drain] [--grace <duration>]: tear the supervisor down
+
+Under ACP (grok) a deny carries no reason, so after one the supervisor sends the
+engine a single follow-up prompt saying the call was denied and why. Three denies
+in a row cancel the turn and hold the worker with a permission: line; the next
+successful crew sup send clears the hold.
 
 An allow verdict needs a human: pass the digest from show; the CLI prints the
 full input on /dev/tty and asks for the approval passphrase (echo off), then

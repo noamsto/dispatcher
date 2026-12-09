@@ -210,7 +210,7 @@ func (a *faultActor) handleLocked(w faultWork) (send bool, hold string, clear bo
 		hold, clear = a.onTurnEndLocked(w.ev)
 	case event.KindInit, event.KindTurnStart, event.KindText,
 		event.KindToolStart, event.KindToolResult, event.KindPermission,
-		event.KindError, event.KindExit, event.KindUnknownRequest:
+		event.KindError, event.KindExit, event.KindUnknownRequest, event.KindBlocked:
 	}
 	return false, hold, clear
 }

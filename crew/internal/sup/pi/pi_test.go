@@ -371,7 +371,7 @@ func TestFakeChildRoundTrip(t *testing.T) {
 					if err := eng.Close(); err != nil {
 						t.Fatal(err)
 					}
-				case event.KindTurnStart, event.KindToolStart, event.KindToolResult, event.KindRetry, event.KindError, event.KindExit, event.KindUnknownRequest:
+				case event.KindTurnStart, event.KindToolStart, event.KindToolResult, event.KindRetry, event.KindError, event.KindExit, event.KindUnknownRequest, event.KindBlocked:
 				}
 			}
 			want := "allow"
