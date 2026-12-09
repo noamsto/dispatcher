@@ -1,0 +1,23 @@
+direction: down
+
+timer: "reap trigger on the macOS host\n(dispatch / crew stream / relay / launchd timer)"
+gone: "reap.gonePane\ncrew/internal/reap/gonepane.go"
+sig1: "stampedIn(list-windows)"
+sig2: "enginePanes(list-panes)"
+sig3: "stallWatching()"
+cwds: "proc.OS.Cwds()\nreads /proc only"
+darwin: "macOS: no /proc\n=> always nil => never vetoes" {style.stroke: red}
+exited: "bus row: exited (source reap)"
+watch: "stall-watch run()\nreturns 0 on any exited" {style.stroke: red}
+dispatch: "dispatch.sh\nwire_side=remote: no roster-render" {style.stroke: red}
+cards: "tmuxcards options\n@crew_model_short/tier/phase never written" {style.stroke: red}
+
+timer -> gone
+gone -> sig1
+gone -> sig2
+gone -> sig3
+sig3 -> cwds
+cwds -> darwin
+gone -> exited: "all three false"
+exited -> watch: "watcher dies"
+dispatch -> cards: "no writer on the host"
