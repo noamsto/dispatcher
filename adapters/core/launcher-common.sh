@@ -869,6 +869,17 @@ _ensure_roster_render() {
   return 0
 }
 
+# _ensure_card_writer <crew_id> — start the cards-only roster daemon on the
+# remote side of a --host launch: it stamps the worker window cards the
+# controller's mirror reads, with no diagram, pane or open. Never fails the
+# dispatch.
+_ensure_card_writer() {
+  local err rc=0
+  err=$(CREW_ID="$1" crew roster-render --crew "$1" --cards-only --detach 2>&1 >/dev/null) || rc=$?
+  [ "$rc" -eq 0 ] || echo "dispatcher: roster-render: ${err:-exit $rc}" >&2
+  return 0
+}
+
 # _ensure_crew_dash <pane or empty> — open (or focus) the crew dash beside the
 # dispatcher pane: its side panel under dashPlacement side, else a float. Never
 # fails the dispatch: tmux-crew-dash de-duplicates, and --detached keeps focus

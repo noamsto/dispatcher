@@ -4237,7 +4237,11 @@ EOF
   grep -qx 'set-environment -t =crew-c1 -u CREW_WORKER_ID' "$STUB_LOG"
   grep -qx 'set-environment -t =crew-c1 -u CREW_ID' "$STUB_LOG"
   grep -qx 'dispatcher_pane: ' "$TEST_REPO/.dispatch-wt/feat-42-remote-worker/WORKER_TASK.md"
-  run ! grep -qE '^(new-window|resize-window)|^roster-render' "$STUB_LOG"
+  wait_for_log '^roster-render --crew c1 --cards-only --detach$'
+  wait_for_log '^stall-watch worker:'
+  run ! grep -E 'roster-render' <(grep -v -- '--cards-only --detach$' "$STUB_LOG")
+  run ! grep -E 'roster-render.*--pane' "$STUB_LOG"
+  run ! grep -qE '^(new-window|resize-window)' "$STUB_LOG"
 }
 
 @test "1588: dispatch on the remote side pin-clears the lead pane and stamps no relaunch" {

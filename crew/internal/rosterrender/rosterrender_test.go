@@ -171,6 +171,23 @@ func TestCheckIsTheArmInItsOrder(t *testing.T) {
 					t.Error("--no-open not recorded")
 				}
 			}},
+		{name: "cards-only", req: Request{Crew: "c1", CardsOnly: true},
+			check: func(t *testing.T, c call) {
+				if !c.cardsOnly {
+					t.Error("--cards-only not recorded")
+				}
+			}},
+		{name: "cards-only detached", req: Request{Crew: "c1", CardsOnly: true, Detach: true},
+			check: func(t *testing.T, c call) {
+				if !c.cardsOnly || !c.detach {
+					t.Errorf("call = %+v", c)
+				}
+			}},
+		{name: "cards-only with once", req: Request{Crew: "c1", CardsOnly: true, Once: true}, msg: errCardsOnly, code: exitUsage},
+		{name: "cards-only with pane", req: Request{Crew: "c1", CardsOnly: true, Pane: "%1"}, msg: errCardsOnly, code: exitUsage},
+		{name: "cards-only with no-open", req: Request{Crew: "c1", CardsOnly: true, NoOpen: true}, msg: errCardsOnly, code: exitUsage},
+		{name: "cards-only with map", req: Request{Crew: "c1", CardsOnly: true, Map: true, Px: "100x100", Out: "x.png"},
+			msg: fmt.Sprintf(errMapConflict, "--cards-only"), code: exitUsage},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			c, msg, code := check(tc.req)

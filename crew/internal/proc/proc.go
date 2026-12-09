@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
+	"time"
 
 	"github.com/noamsto/dispatcher/crew/internal/ascii"
 )
@@ -197,17 +198,25 @@ func (OS) Parent(pid int) (int, bool) {
 	return n, err == nil && n > 0
 }
 
+// procRoot and lsofCwds are seams for tests.
+var (
+	procRoot = "/proc"
+	lsofCwds = runLsofCwds
+)
+
 // Cwds is `_reap_procs`: CREW_REAP_PROC_CMD under `bash -c` with stderr
-// dropped, else the /proc/[0-9]*/cwd readlinks. A cwd holding a tab or newline
-// is skipped: a worker can create one to forge a pid for reap to SIGTERM.
+// dropped, else the /proc/[0-9]*/cwd readlinks, else (macOS has no /proc)
+// lsof. A cwd holding a tab or newline is skipped: a worker can create one to
+// forge a pid for reap to SIGTERM.
 func (OS) Cwds(ctx context.Context) []Cwd {
 	if c := os.Getenv("CREW_REAP_PROC_CMD"); c != "" {
 		out, _ := exec.CommandContext(ctx, "bash", "-c", c).Output()
 		return parseCwds(string(out))
 	}
-	entries, err := os.ReadDir("/proc")
+	entries, err := os.ReadDir(procRoot)
 	if err != nil {
-		return nil
+		out, _ := lsofCwds(ctx)
+		return parseLsofCwds(out)
 	}
 	var cwds []Cwd
 	for _, e := range entries {
@@ -215,11 +224,53 @@ func (OS) Cwds(ctx context.Context) []Cwd {
 		if err != nil {
 			continue
 		}
-		dir, err := os.Readlink("/proc/" + e.Name() + "/cwd")
+		dir, err := os.Readlink(procRoot + "/" + e.Name() + "/cwd")
 		if err != nil || !representable(dir) {
 			continue
 		}
 		cwds = append(cwds, Cwd{pid, dir})
+	}
+	return cwds
+}
+
+// runLsofCwds lists every process's cwd. lsof exits 1 when it skips other-uid
+// processes yet still prints the rest, so the exit status is ignored; the
+// deadline keeps a stuck lsof from holding the reap lock.
+func runLsofCwds(ctx context.Context) ([]byte, error) {
+	bin, err := exec.LookPath("lsof")
+	if err != nil {
+		bin = "/usr/sbin/lsof"
+	}
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	out, _ := exec.CommandContext(ctx, bin, "-nP", "-d", "cwd", "-F0pn").Output()
+	return out, nil
+}
+
+// parseLsofCwds reads `lsof -F0pn` output: NUL-terminated fields, each
+// preceded by the NL that ends the previous line. A name is the bytes between
+// NULs, so a newline inside it cannot start a forged `p` field.
+func parseLsofCwds(out []byte) []Cwd {
+	var cwds []Cwd
+	pid := 0
+	for f := range strings.SplitSeq(string(out), "\x00") {
+		f = strings.TrimPrefix(f, "\n")
+		if f == "" {
+			continue
+		}
+		switch f[0] {
+		case 'p':
+			n, err := strconv.Atoi(f[1:])
+			if err != nil {
+				n = 0
+			}
+			pid = n
+		case 'n':
+			if pid > 0 && representable(f[1:]) {
+				cwds = append(cwds, Cwd{pid, f[1:]})
+			}
+			pid = 0
+		}
 	}
 	return cwds
 }

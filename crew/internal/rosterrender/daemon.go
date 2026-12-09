@@ -47,12 +47,15 @@ func (o Options) daemon(ctx context.Context, paths bus.Paths, cdir string, c cal
 	// Deferred after the lock release, so it runs first: the diagram leaves the
 	// carousel with the crew it showed. A deregistered crew has no lock left at all,
 	// and only a different renderer's pid means the diagram is someone else's now.
-	diagram := target(paths.Common, c.crew, o.RosterDir, o.Clock.Now)
-	defer func() {
-		if h := lock.Holder(ld); h == owner || h == "" {
-			retire(diagram)
-		}
-	}()
+	// A cards-only daemon drew nothing, so it has nothing to retire.
+	if !c.cardsOnly {
+		diagram := target(paths.Common, c.crew, o.RosterDir, o.Clock.Now)
+		defer func() {
+			if h := lock.Holder(ld); h == owner || h == "" {
+				retire(diagram)
+			}
+		}()
+	}
 
 	// The arm's `trap 'exit 0' INT TERM`, armed only now so a refused start stays a
 	// silent no-op rather than a signal-driven exit.
@@ -101,7 +104,16 @@ func (o Options) daemon(ctx context.Context, paths bus.Paths, cdir string, c cal
 		if newSig != sig || now-lastBuild >= rebuildBackstop {
 			// A failed pass keeps the last live count rather than reading as
 			// drained: one malformed line must not retire the renderer.
-			got, fold, err := passOrient(ctx, o, paths, cdir, c.crew, c.noOpen, roles, orient)
+			var (
+				got  int64
+				fold *busFold
+				err  error
+			)
+			if c.cardsOnly {
+				got, fold, err = o.cardsPass(ctx, paths, c.crew, roles)
+			} else {
+				got, fold, err = passOrient(ctx, o, paths, cdir, c.crew, c.noOpen, roles, orient)
+			}
 			if err == nil {
 				live = got
 				if err := o.stampCards(ctx, cdir, c.crew, fold, float64(o.wallSec()), cards); err != nil {

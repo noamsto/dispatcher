@@ -7233,6 +7233,11 @@ if _recorded_pid_live "$rr_pid" "$rr_cdir/pid" &&
   [ "$rr_pane" != "$(cat "$rr_cdir/pane" 2>/dev/null || true)" ]; then
   rr_pane=""
 fi
-# A remote-mode worker's roster diagram belongs to its dispatcher's host.
-[ "$wire_side" = remote ] || _ensure_roster_render "$crew_id" "$rr_pane"
+# A remote-mode worker's roster diagram belongs to its dispatcher's host;
+# only the cards stay local.
+if [ "$wire_side" = remote ]; then
+  _ensure_card_writer "$crew_id"
+else
+  _ensure_roster_render "$crew_id" "$rr_pane"
+fi
 [ "$wire_side" = remote ] || _ensure_crew_dash "$rr_pane"

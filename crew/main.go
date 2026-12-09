@@ -1340,7 +1340,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, e env) in
 		req := rosterrender.Request{
 			Crew: str(rr.Crew), Pane: str(rr.Pane), Interval: str(rr.Interval), Quiet: str(rr.Quiet), Legend: str(rr.Legend),
 			Orientation: str(rr.Orientation),
-			NoOpen:      rr.NoOpen, Once: rr.Once, Detach: rr.Detach,
+			NoOpen:      rr.NoOpen, Once: rr.Once, Detach: rr.Detach, CardsOnly: rr.CardsOnly,
 			Map: rr.Map, Px: str(rr.Px), Select: str(rr.Select), SelectRepo: str(rr.SelectRepo), Out: str(rr.Out),
 			Zoom: str(rr.Zoom), Center: str(rr.Center), Frames: str(rr.Frames),
 		}

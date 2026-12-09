@@ -295,6 +295,7 @@ type rosterRenderCmd struct {
 	Legend      *string `name:"legend"`
 	Orientation *string `name:"orientation"`
 	NoOpen      bool    `name:"no-open"`
+	CardsOnly   bool    `name:"cards-only"`
 	Once        bool    `name:"once"`
 	Detach      bool    `name:"detach"`
 	Map         bool    `name:"map"`

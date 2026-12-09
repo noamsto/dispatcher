@@ -3435,7 +3435,11 @@ EOF
   DISPATCH_TMUX_SESSION=crew-c1 run run_resume
   [ "$status" -eq 0 ]
   grep -qE '^new-session -d -s crew-c1 -c .* -n feat-7-a-thing -P' "$STUB_LOG"
-  run ! grep -qE '^(new-window|resize-window)|^roster-render' "$STUB_LOG"
+  wait_for_log 'roster-render --crew [^ ]+ --cards-only --detach$'
+  wait_for_log 'stall-watch worker:'
+  run ! grep -E 'roster-render' <(grep -v -- '--cards-only --detach$' "$STUB_LOG")
+  run ! grep -E 'roster-render.*--pane' "$STUB_LOG"
+  run ! grep -qE '^(new-window|resize-window)' "$STUB_LOG"
 }
 
 @test "remote mode: the client that starts the crew session's server carries no CREW_ or DISPATCH_ var" {

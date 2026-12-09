@@ -1,6 +1,7 @@
 package proc
 
 import (
+	"context"
 	"os"
 	"os/exec"
 	"slices"
@@ -296,5 +297,44 @@ func TestOSAliveThreadID(t *testing.T) {
 	}
 	if (OS{}).Alive(cmd.Process.Pid) {
 		t.Error("Alive(reaped pid) = true; want false")
+	}
+}
+
+const lsofReal = "p105\x00\nfcwd\x00n/\x00\np470\x00\nfcwd\x00n/Users/dev/work/app\x00\n"
+
+func TestCwdsFallsBackToLsof(t *testing.T) {
+	t.Setenv("CREW_REAP_PROC_CMD", "")
+	oldRoot, oldLsof := procRoot, lsofCwds
+	t.Cleanup(func() { procRoot, lsofCwds = oldRoot, oldLsof })
+	procRoot = t.TempDir() + "/missing"
+	lsofCwds = func(context.Context) ([]byte, error) { return []byte(lsofReal), nil }
+	got := OS{}.Cwds(context.Background())
+	want := []Cwd{{105, "/"}, {470, "/Users/dev/work/app"}}
+	if !slices.Equal(got, want) {
+		t.Errorf("Cwds = %v, want %v", got, want)
+	}
+}
+
+func TestParseLsofCwds(t *testing.T) {
+	for name, tc := range map[string]struct {
+		in   string
+		want []Cwd
+	}{
+		"real": {lsofReal, []Cwd{{105, "/"}, {470, "/Users/dev/work/app"}}},
+		"forged pid in dirname": {
+			"p7\x00\nfcwd\x00n/tmp/x\np1\x00\n",
+			nil,
+		},
+		"forged pid in dirname, process kept by later field": {
+			"p7\x00\nfcwd\x00n/tmp/x\np1\nfcwd\nn/y\x00\n",
+			nil,
+		},
+		"tab dir skipped": {"p5\x00\nfcwd\x00n/a\tb\x00\np6\x00\nfcwd\x00n/ok\x00\n", []Cwd{{6, "/ok"}}},
+		"no n field":      {"p5\x00\np6\x00\nfcwd\x00n/ok\x00\n", []Cwd{{6, "/ok"}}},
+		"empty":           {"", nil},
+	} {
+		if got := parseLsofCwds([]byte(tc.in)); !slices.Equal(got, tc.want) {
+			t.Errorf("%s: parseLsofCwds = %v, want %v", name, got, tc.want)
+		}
 	}
 }

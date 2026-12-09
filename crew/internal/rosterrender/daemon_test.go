@@ -928,3 +928,102 @@ func TestDaemonRedrawsWhenAeyePaneOrientationChanges(t *testing.T) {
 		t.Errorf("second tick did not redraw as landscape 1120px canvas:\n%s", draws[1][:min(len(draws[1]), 200)])
 	}
 }
+
+// TestCardsOnlyDaemonStampsTheCardAndDrawsNothing is the card writer a visiting
+// crew's host runs: the window card of a worker whose window is stamped for the
+// crew is set from the bus, while no diagram is drawn, recorded, published or
+// retired.
+func TestCardsOnlyDaemonStampsTheCardAndDrawsNothing(t *testing.T) {
+	l := newLoop(t)
+	state := t.TempDir()
+	if err := bus.CreateMeta(state, bus.Meta{ID: "c1", Created: 1, HomeHost: "h", CreatedBy: "register"}); err != nil {
+		t.Fatal(err)
+	}
+	l.paths = bus.StatePaths(state)
+	cdir := bus.StoreDir(state, "c1")
+	rows := []string{
+		dispatchEvent("feat/a", 1791360000000, "sage", "green", "colour28", "Alpha task", "standard", "claude", "sonnet"),
+		statusEvent("worker:feat/a#s1", 1791360060000, "working", "execute", "", ""),
+	}
+	if err := os.WriteFile(filepath.Join(cdir, "events.jsonl"), []byte(strings.Join(rows, "\n")+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// A recorded pane, so a full renderer would publish beside it.
+	if err := os.WriteFile(filepath.Join(cdir, "pane"), []byte("%7\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// A diagram already on the carousel: a cards-only exit must leave it alone.
+	diagram := l.diagramPath()
+	if err := os.MkdirAll(filepath.Dir(diagram), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(diagram, []byte("kept"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	tm := &tmuxtest.Fake{Func: cardTmux}
+	l.opts.Probes.Tmux = tm
+	l.opts.Probes.Sleep = func(context.Context, time.Duration) error { return context.Canceled }
+
+	if code, stderr := l.start(Request{Quiet: "5", CardsOnly: true}); code != exitOK {
+		t.Fatalf("exit=%d stderr=%s", code, stderr)
+	}
+
+	got := strings.Join(setOptionCalls(tm.Calls()), "\n")
+	for _, want := range []string{
+		"set-option -w -t @5 @crew_model_short sonnet",
+		"set-option -w -t @5 @crew_tier std",
+		"set-option -w -t @5 @crew_phase execute",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("missing %q in:\n%s", want, got)
+		}
+	}
+	if raw, err := os.ReadFile(diagram); err != nil || string(raw) != "kept" {
+		t.Errorf("the carousel's diagram = %q, %v; a cards-only daemon drew or retired it", raw, err)
+	}
+	for _, f := range []string{fileDrawn, fileSlots, filePublished, fileOpened} {
+		if _, err := os.Stat(filepath.Join(cdir, f)); err == nil {
+			t.Errorf("a cards-only daemon recorded %s", f)
+		}
+	}
+	if log := l.publishLog(); log != "" {
+		t.Errorf("a cards-only daemon published: %s", log)
+	}
+}
+
+// TestCardsOnlyArgvSurvivesTheDetachAndTheHop pins that every restart of the
+// daemon keeps it cards-only.
+func TestCardsOnlyArgvSurvivesTheDetachAndTheHop(t *testing.T) {
+	l := newLoop(t)
+	l.seed(t)
+	self := filepath.Join(t.TempDir(), "crew")
+	if err := os.WriteFile(self, []byte("#!/usr/bin/env bash\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	l.opts.Self = self
+	if code, stderr := l.start(Request{Detach: true, CardsOnly: true}); code != exitOK {
+		t.Fatalf("code = %d, stderr %q", code, stderr)
+	}
+	if len(l.spawns) != 1 || !strings.HasSuffix(strings.Join(l.spawns[0], " "), "roster-render --crew c1 --interval 2 --quiet 1800 --cards-only") {
+		t.Fatalf("spawns = %v", l.spawns)
+	}
+
+	newer := filepath.Join(t.TempDir(), "crew-newer")
+	if err := os.WriteFile(newer, []byte("#!/usr/bin/env bash\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	l.opts.Probes.InstalledCrew = func(string) string { return mustReal(t, newer) }
+	if code, stderr := l.start(Request{Quiet: "5", CardsOnly: true}); code != exitOK {
+		t.Fatalf("code = %d, stderr %q", code, stderr)
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if len(l.hops) == 0 {
+		t.Fatal("no hop")
+	}
+	want := mustReal(t, newer) + " roster-render --crew c1 --interval 2 --quiet 5 --cards-only"
+	if got := strings.Join(l.hops[0].argv, " "); got != want {
+		t.Errorf("hop argv = %q, want %q", got, want)
+	}
+}

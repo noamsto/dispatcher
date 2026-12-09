@@ -41,7 +41,7 @@ func HomedHere(paths bus.Paths, m bus.Meta) bool {
 type RepoVerdict int
 
 const (
-	// RepoUnknown is no cwd entry for the pid (macOS, a vanished process) or a
+	// RepoUnknown is no cwd entry for the pid (a vanished process) or a
 	// cwd that is no git repo: no evidence either way.
 	RepoUnknown RepoVerdict = iota
 	RepoHere
@@ -132,8 +132,8 @@ func NewHomes(ctx context.Context, paths bus.Paths, o Options) *Homes {
 // `register ok`, `adopt ok` or `adopt forced` line for it — only a dispatcher
 // in its own repo writes those; a cross-repo re-attach logs `reattach` — or
 // when its recorded pid is live and that process's cwd resolves to this repo.
-// Anything else is foreign. Where Cwds is unavailable (macOS) the cwd test
-// never matches, so nothing is wrongly claimed.
+// Anything else is foreign. Where Cwds returns no entry for the pid the cwd
+// test never matches, so nothing is wrongly claimed.
 //
 // A layout-2 crew answers from its meta.json alone (homedAt).
 func (h *Homes) IsHome(id string) bool {
