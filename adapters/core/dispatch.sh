@@ -6269,13 +6269,10 @@ row_base_oid=""
 if [ "$switch_mode" = create ] && [ -n "$base_flag" ]; then
   row_base_oid="$create_base_oid"
 fi
-# branched_from: the commit a create branched from, which this dispatch fetched
-# and pinned itself. Only the create row records it (row_branched_from): it is
-# the dispatcher's own record of the commit it cut the branch from, and the
-# newest create row for the branch wins on a re-dispatch or resume. A headless
-# claude lead reads the repo's instructions from it, so nothing the worker
-# writes (its branch, HEAD, .git config or a file) feeds it. Rows are not
-# authenticated against a same-uid raw write to the log.
+# branched_from: the commit a create fetched and cut the branch from, recorded
+# only on the create row. A headless claude lead reads the repo's instructions
+# from it, so nothing the worker writes (its branch, HEAD, .git config or a
+# file) may feed it.
 row_branched_from=""
 if [ "$switch_mode" = create ]; then
   branched_from="$create_base_oid"

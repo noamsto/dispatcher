@@ -1117,11 +1117,8 @@ headless_claude_args() {
 
 # recorded_branched_from <log> <branch> <repo> — print the branched_from commit
 # of the newest dispatch row for <branch> and <repo> in <log> that carries one
-# (hex-validated), or nothing. Only the create dispatch writes it: the
-# dispatcher's own record of the commit it fetched and cut the branch from, so
-# a branch name reused after deletion gets a newer create row that wins. Reap
-# rows do not matter. Rows are not authenticated against a same-uid raw write
-# to the log.
+# (hex-validated), or nothing. Only a create dispatch writes it. Rows are not
+# authenticated against a same-uid raw write to the log.
 recorded_branched_from() {
   [ -f "$1" ] || return 0
   jq -nrR --arg b "$2" --arg r "$3" '[inputs | fromjson? | objects | select(.kind == "dispatch" and .branch == $b and ((.repo // $r) == $r)) | .branched_from | strings | select(test("^([0-9a-f]{40}|[0-9a-f]{64})$"))] | last // empty' "$1" 2>/dev/null || true
