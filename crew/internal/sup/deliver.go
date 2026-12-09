@@ -69,7 +69,7 @@ func (s *server) deliver(req unread.Request, sent int64) int64 {
 	if s.fault != nil && s.fault.quotaAuthHeld() {
 		return sent
 	}
-	if rep := s.sendAs("bus", supctl.InboxLine, false); !rep.OK {
+	if rep := s.sendAs("bus", supctl.InboxLine, false, false); !rep.OK {
 		s.row("error", map[string]any{"text": "deliver: " + rep.Error})
 		return sent
 	}

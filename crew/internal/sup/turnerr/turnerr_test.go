@@ -120,6 +120,55 @@ func TestClassify(t *testing.T) {
 			t.Errorf("Kind = %q, want %q", got.Kind, None)
 		}
 	})
+
+	t.Run("429 rate limited", func(t *testing.T) {
+		got := Classify(event.Fault{Text: "429 rate limited"}, 0, now)
+		if got.Kind != Retry {
+			t.Errorf("Kind = %q, want %q", got.Kind, Retry)
+		}
+	})
+
+	t.Run("429 colon", func(t *testing.T) {
+		got := Classify(event.Fault{Text: "429: slow down"}, 0, now)
+		if got.Kind != Retry {
+			t.Errorf("Kind = %q, want %q", got.Kind, Retry)
+		}
+	})
+
+	t.Run("503 Service Unavailable", func(t *testing.T) {
+		got := Classify(event.Fault{Text: "503 Service Unavailable"}, 0, now)
+		if got.Kind != Retry {
+			t.Errorf("Kind = %q, want %q", got.Kind, Retry)
+		}
+	})
+
+	t.Run("rate limit mixed case", func(t *testing.T) {
+		got := Classify(event.Fault{Text: "Rate_Limit"}, 0, now)
+		if got.Kind != Retry {
+			t.Errorf("Kind = %q, want %q", got.Kind, Retry)
+		}
+	})
+
+	t.Run("overloaded mixed case", func(t *testing.T) {
+		got := Classify(event.Fault{Text: "Overloaded"}, 0, now)
+		if got.Kind != Retry {
+			t.Errorf("Kind = %q, want %q", got.Kind, Retry)
+		}
+	})
+
+	t.Run("429 later in the line", func(t *testing.T) {
+		got := Classify(event.Fault{Text: "see 429 later"}, 0, now)
+		if got.Kind != None {
+			t.Errorf("Kind = %q, want %q", got.Kind, None)
+		}
+	})
+
+	t.Run("429 credit balance stays quota", func(t *testing.T) {
+		got := Classify(event.Fault{Text: "429 credit balance"}, 0, now)
+		if got.Kind != Quota || got.Class != "credit" {
+			t.Errorf("Kind = %q Class = %q, want quota credit", got.Kind, got.Class)
+		}
+	})
 }
 
 func TestDetail(t *testing.T) {

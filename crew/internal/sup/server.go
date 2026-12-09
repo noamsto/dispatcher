@@ -360,6 +360,9 @@ func (s *server) serve(ctx context.Context) error {
 		s.faultClear,
 		s.faultHoldDetail,
 	)
+	if testServer != nil {
+		testServer(s)
+	}
 	if err := s.start(); err != nil {
 		return errors.Join(err, s.teardown(stopCause{reason: "start failed: " + err.Error(), grace: s.cfg.Grace}))
 	}
@@ -600,17 +603,27 @@ func (t *tap) Start(ctx context.Context) error {
 
 func (t *tap) Events() <-chan event.Event { return t.ch }
 
+// testServer, when set, sees the server once its fault actor exists.
+var testServer func(*server)
+
 // faultSend delivers a continue line to the run that is live when it is
-// called. That run does not exist when the actor is constructed.
-func (s *server) faultSend(text string) {
+// called. That run does not exist when the actor is constructed. A run that
+// is missing, stopping, or not running is an error and is not journaled.
+// A Send error is journaled once, without the continue line.
+func (s *server) faultSend(text string) error {
 	s.mu.Lock()
 	run := s.run
-	ok := run != nil && !s.stopping && s.state == stateRunning
+	stopping := s.stopping
+	state := s.state
 	s.mu.Unlock()
-	if !ok {
-		return
+	if run == nil || stopping || state != stateRunning {
+		return errors.New("not running")
 	}
-	_ = run.Send(text)
+	if err := run.Send(text); err != nil {
+		s.row("error", map[string]any{"text": "fault send: " + err.Error()})
+		return err
+	}
+	return nil
 }
 
 func (s *server) faultHold(detail string) {

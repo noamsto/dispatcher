@@ -172,18 +172,24 @@ func (s *server) send(req Request, p peer.Placement) Reply {
 	if p.Err != nil || p.Descendant {
 		origin = "child"
 	}
-	return s.sendAs(origin, req.Text, req.Wait)
+	return s.sendAs(origin, req.Text, req.Wait, p.Descendant)
 }
 
-func (s *server) sendAs(origin, text string, wait bool) Reply {
+// sendAs delivers text. descendant is a peer in the engine tree: during a
+// quota or auth hold it is answered OK and not sent. A place error keeps
+// origin child for the journal, and is refused while a hold is set, same
+// as bus. cli clears the hold and sends.
+func (s *server) sendAs(origin, text string, wait bool, descendant bool) Reply {
 	run, err := s.running()
 	if err != nil {
 		return refused("send: " + err.Error())
 	}
-	// cli clears a quota or auth hold and sends. A child is answered OK and
-	// does not reach the engine. bus is refused; deliver returns before this.
-	if s.fault != nil && !s.fault.allowSend(origin) {
-		if origin == "child" {
+	proceed, gen := true, uint64(0)
+	if s.fault != nil {
+		proceed, gen = s.fault.allowSend(origin)
+	}
+	if !proceed {
+		if descendant {
 			return Reply{OK: true, Origin: "child"}
 		}
 		return refused("send: quota or auth hold")
@@ -195,6 +201,9 @@ func (s *server) sendAs(origin, text string, wait bool) Reply {
 	mark := run.Mark()
 	if err := run.Send(text); err != nil {
 		return refused("send: " + err.Error())
+	}
+	if s.fault != nil {
+		s.fault.finishSend(gen)
 	}
 	_ = s.journal.Row("send", s.sessionID(), "", map[string]any{"origin": origin, "delivered": delivered})
 	rep := Reply{OK: true, Delivered: delivered, Origin: origin}

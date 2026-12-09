@@ -269,6 +269,19 @@ func TestDecode(t *testing.T) {
 	}
 }
 
+func TestRateLimitResetZero(t *testing.T) {
+	line := []byte(`{"type":"rate_limit_event","rate_limit_info":{"status":"rejected","rateLimitType":"five_hour","resetsAt":0}}`)
+	evs, err := Decode(line, time.Unix(0, 0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	one(t, evs, event.KindRetry)
+	f := evs[0].Fault
+	if f == nil || !f.Reset.IsZero() {
+		t.Fatalf("Reset = %v, want zero", f.Reset)
+	}
+}
+
 func TestArgs(t *testing.T) {
 	owned := []string{"-p", "--print", "--input-format", "--output-format", "--verbose", "--permission-prompt-tool",
 		"--session-id", "--resume", "-r", "--continue", "-c"}

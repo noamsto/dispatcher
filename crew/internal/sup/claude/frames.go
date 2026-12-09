@@ -108,10 +108,14 @@ func Decode(line []byte, at time.Time) ([]event.Event, error) {
 		ev := mk(event.KindRetry)
 		ev.Text = "rate_limit status=" + f.RateLimitInfo.Status
 		ev.Fault = &event.Fault{
-			Reset:    time.Unix(f.RateLimitInfo.ResetsAt, 0).UTC(),
 			RateType: f.RateLimitInfo.RateLimitType,
 			Act:      true,
 			Text:     f.RateLimitInfo.Status,
+		}
+		// Unix(0, 0) is not a zero Time, so a missing reset must stay unset
+		// and let a later fault merge a real one.
+		if f.RateLimitInfo.ResetsAt > 0 {
+			ev.Fault.Reset = time.Unix(f.RateLimitInfo.ResetsAt, 0).UTC()
 		}
 		return []event.Event{ev}, nil
 	case "assistant":

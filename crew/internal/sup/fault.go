@@ -35,12 +35,13 @@ type faultActor struct {
 	remembered *event.Fault
 	acted      bool
 	timerGen   uint64
+	delay      time.Duration // last armed continue; a failed send re-arms it
 	stopTimer  func()
 
 	engine     string
 	now        func() time.Time
 	timer      func(time.Duration) (<-chan time.Time, func())
-	send       func(string)
+	send       func(string) error
 	hold       func(string)
 	clear      func()
 	holdDetail func() string
@@ -54,7 +55,7 @@ func newFaultActor(
 	engine string,
 	now func() time.Time,
 	timer func(time.Duration) (<-chan time.Time, func()),
-	send func(string),
+	send func(string) error,
 	hold func(string),
 	clear func(),
 	holdDetail func() string,
@@ -96,13 +97,28 @@ func (a *faultActor) drain() {
 		a.q[0] = faultWork{}
 		a.q = a.q[1:]
 		// send re-enters enqueue: Run.Send emits KindTurnEnd and the tap
-		// queues it. Decide under mu, and send only after releasing it.
-		send := a.handleLocked(w)
+		// queues it. hold and clear block in the notifier for postTimeout,
+		// and the tap waits on mu, so all three run after releasing it.
+		send, hold, clear := a.handleLocked(w)
 		a.mu.Unlock()
+		if hold != "" {
+			a.hold(hold)
+		}
+		if clear {
+			a.clear()
+		}
+		var err error
 		if send {
-			a.send(continueLine)
+			err = a.send(continueLine)
 		}
 		a.mu.Lock()
+		if send {
+			if err != nil {
+				a.armLocked(a.delay)
+			} else {
+				a.episodes++
+			}
+		}
 		a.handled++
 		a.mu.Unlock()
 	}
@@ -137,24 +153,41 @@ func (a *faultActor) enqueueFire(gen uint64) {
 	a.push(faultWork{fire: true, gen: gen})
 }
 
-// allowSend reports whether an external send may proceed. cli clears a quota
-// or auth hold first. bus and child do not, and do not send while one is set.
-func (a *faultActor) allowSend(origin string) bool {
+// allowSend reports whether an external send may proceed, and the timer
+// generation observed before it. cli clears a quota or auth hold first.
+// bus and child do not, and do not send while one is set. With no such hold
+// the remembered fault and the timer stay: a mid-turn send must not drop a
+// stored 429 before turn end. finishSend cancels the timer after Send
+// returns nil, and only if this generation is still current.
+func (a *faultActor) allowSend(origin string) (bool, uint64) {
 	a.mu.Lock()
-	defer a.mu.Unlock()
-	if a.heldLocked() {
-		if origin != "cli" {
-			return false
-		}
-		a.clear()
-		a.episodes = 0
-		a.remembered = nil
-		a.cancelTimerLocked()
-		return true
+	gen := a.timerGen
+	if !a.heldLocked() {
+		a.mu.Unlock()
+		return true, gen
 	}
+	if origin != "cli" {
+		a.mu.Unlock()
+		return false, gen
+	}
+	a.episodes = 0
 	a.remembered = nil
 	a.cancelTimerLocked()
-	return true
+	a.mu.Unlock()
+	a.clear()
+	return true, gen
+}
+
+// finishSend cancels a continue still on gen. Send's own KindTurnEnd arms
+// under a newer generation, which this leaves running. A failed Send does
+// not call this, so the timer and the remembered fault stay.
+func (a *faultActor) finishSend(gen uint64) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.timerGen != gen {
+		return
+	}
+	a.cancelTimerLocked()
 }
 
 // quotaAuthHeld reports whether the current hold detail is a quota or auth hold.
@@ -169,83 +202,82 @@ func (a *faultActor) heldLocked() bool {
 	return strings.HasPrefix(d, "quota:") || strings.HasPrefix(d, "auth:")
 }
 
-func (a *faultActor) handleLocked(w faultWork) bool {
+func (a *faultActor) handleLocked(w faultWork) (send bool, hold string, clear bool) {
 	if w.fire {
-		return a.onFireLocked(w.gen)
+		return a.onFireLocked(w.gen), "", false
 	}
 	switch w.ev.Kind {
 	case event.KindRetry:
-		a.onRetryLocked(w.ev)
+		hold = a.onRetryLocked(w.ev)
 	case event.KindTurnEnd:
-		a.onTurnEndLocked(w.ev)
+		hold, clear = a.onTurnEndLocked(w.ev)
 	case event.KindInit, event.KindTurnStart, event.KindText,
 		event.KindToolStart, event.KindToolResult, event.KindPermission,
 		event.KindError, event.KindExit, event.KindUnknownRequest:
 	}
-	return false
+	return false, hold, clear
 }
 
-func (a *faultActor) onRetryLocked(ev event.Event) {
+func (a *faultActor) onRetryLocked(ev event.Event) string {
 	if ev.Fault == nil {
-		return
+		return ""
 	}
 	if !ev.Fault.Act {
 		f := *ev.Fault
 		a.remembered = &f
-		return
+		return ""
 	}
 	// This turn already took its one action. A later Act event is ignored.
 	if a.acted {
-		return
+		return ""
 	}
 	// A rejected rate-limit is decided now. Drop the remembered fault
 	// without merging it, and cancel a continue armed earlier.
 	a.remembered = nil
 	a.cancelTimerLocked()
-	a.applyLocked(*ev.Fault)
+	return a.applyLocked(*ev.Fault)
 }
 
-func (a *faultActor) onTurnEndLocked(ev event.Event) {
+func (a *faultActor) onTurnEndLocked(ev event.Event) (string, bool) {
 	// Cancel only a timer armed by an earlier decision. A timer armed
 	// below is a different stopTimer and survives this call.
 	a.cancelTimerLocked()
 	if !ev.IsError {
 		a.remembered = nil
 		a.acted = false
-		if a.heldLocked() {
-			a.clear()
-		}
+		clear := a.heldLocked()
 		a.episodes = 0
-		return
+		return "", clear
 	}
 	if a.acted {
 		a.remembered = nil
 		a.acted = false
-		return
+		return "", false
 	}
 	if ev.Fault == nil || !ev.Fault.Act {
 		a.remembered = nil
-		return
+		return "", false
 	}
 	fault := mergeFault(a.remembered, *ev.Fault)
 	a.remembered = nil
-	a.applyLocked(fault)
+	hold := a.applyLocked(fault)
 	// KindTurnEnd closes the turn. The next event starts a new one.
 	a.acted = false
+	return hold, false
 }
 
 func (a *faultActor) onFireLocked(gen uint64) bool {
 	// Cancel bumps timerGen before closing done, so a fire that already
 	// won the select does not send. A fire that passes these checks sends
 	// after mu is released, even if gen or the hold changes in between.
+	// The episode is counted only after that send returns nil.
 	if gen != a.timerGen || a.heldLocked() {
 		return false
 	}
-	a.episodes++
 	return true
 }
 
-func (a *faultActor) applyLocked(fault event.Fault) {
+func (a *faultActor) applyLocked(fault event.Fault) string {
 	now := a.now()
 	action := turnerr.Classify(fault, a.episodes, now)
 	switch action.Kind {
@@ -254,17 +286,19 @@ func (a *faultActor) applyLocked(fault event.Fault) {
 		a.armLocked(retryDelay(now, action, fault))
 	case turnerr.Quota, turnerr.Auth:
 		a.acted = true
-		a.holdIfFree(action)
+		return a.holdIfFree(action)
 	case turnerr.None:
 	}
+	return ""
 }
 
-func (a *faultActor) holdIfFree(action turnerr.Action) {
+func (a *faultActor) holdIfFree(action turnerr.Action) string {
 	if a.holdDetail() != "" {
-		return
+		return ""
 	}
-	action.Reason = scrubText(a.scrub, action.Reason)
-	a.hold(turnerr.Detail(a.engine, action))
+	// Class is the engine RateType and Detail copies it raw. Scrub the
+	// line that will be posted, not only the reason.
+	return scrubText(a.scrub, turnerr.Detail(a.engine, action))
 }
 
 // armLocked starts one continue timer. The factory is called only here.
@@ -272,6 +306,7 @@ func (a *faultActor) holdIfFree(action turnerr.Action) {
 // and the channel stays open so a non-blocking send takes the default
 // once the goroutine has left.
 func (a *faultActor) armLocked(d time.Duration) {
+	a.delay = d
 	a.cancelTimerLocked()
 	ch, cancel := a.timer(d)
 	done := make(chan struct{})

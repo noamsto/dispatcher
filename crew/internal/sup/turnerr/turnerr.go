@@ -3,6 +3,7 @@ package turnerr
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -117,7 +118,28 @@ func retryable(fault event.Fault) bool {
 	if fault.Status != 0 {
 		return false
 	}
-	return strings.Contains(fault.Text, "rate_limit") || strings.Contains(fault.Text, "overloaded")
+	if leadingRetryStatus(fault.Text) {
+		return true
+	}
+	lower := strings.ToLower(fault.Text)
+	return strings.Contains(lower, "rate_limit") || strings.Contains(lower, "overloaded")
+}
+
+// leadingRetryStatus reports a 429 or 500-599 that starts the text. The three
+// digits are a prefix, then the end, a space, or a colon. A 429 later in the
+// line does not match.
+func leadingRetryStatus(text string) bool {
+	if len(text) < 3 {
+		return false
+	}
+	if len(text) > 3 && text[3] != ' ' && text[3] != ':' {
+		return false
+	}
+	n, err := strconv.Atoi(text[:3])
+	if err != nil {
+		return false
+	}
+	return n == 429 || (n >= 500 && n <= 599)
 }
 
 func containsAny(lower string, phrases []string) bool {

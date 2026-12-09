@@ -1,6 +1,7 @@
 package sup
 
 import (
+	"errors"
 	"slices"
 	"strings"
 	"sync"
@@ -8,6 +9,7 @@ import (
 	"time"
 
 	"github.com/noamsto/dispatcher/crew/internal/sup/event"
+	"github.com/noamsto/dispatcher/crew/internal/sup/peer"
 	"github.com/noamsto/dispatcher/crew/internal/sup/transcript"
 	"github.com/noamsto/dispatcher/crew/internal/sup/turnerr"
 	"github.com/noamsto/dispatcher/crew/internal/supctl"
@@ -68,10 +70,11 @@ func (r *faultRec) factory(d time.Duration) (<-chan time.Time, func()) {
 	}
 }
 
-func (r *faultRec) send(text string) {
+func (r *faultRec) send(text string) error {
 	r.mu.Lock()
 	r.sent = append(r.sent, text)
 	r.mu.Unlock()
+	return nil
 }
 
 func (r *faultRec) hold(detail string) {
@@ -348,19 +351,21 @@ func TestFaultUnit(t *testing.T) {
 		if !strings.HasPrefix(rec.current(), "auth:") {
 			t.Fatalf("detail = %q, want an auth hold", rec.current())
 		}
-		if a.allowSend("bus") || a.allowSend("child") {
+		bus, _ := a.allowSend("bus")
+		child, _ := a.allowSend("child")
+		if bus || child {
 			t.Fatal("bus and child sent while an auth hold was set")
 		}
 		if rec.clearCount() != 0 {
 			t.Fatalf("clears = %d, want 0", rec.clearCount())
 		}
-		if !a.allowSend("cli") {
+		if ok, _ := a.allowSend("cli"); !ok {
 			t.Fatal("cli did not clear the auth hold")
 		}
 		if rec.clearCount() != 1 {
 			t.Fatalf("clears = %d, want 1", rec.clearCount())
 		}
-		if !a.allowSend("bus") {
+		if ok, _ := a.allowSend("bus"); !ok {
 			t.Fatal("bus did not send after the hold was cleared")
 		}
 	})
@@ -382,6 +387,27 @@ func TestFaultUnit(t *testing.T) {
 			if got := a.quotaAuthHeld(); got != tc.want {
 				t.Errorf("quotaAuthHeld(%q) = %v, want %v", tc.detail, got, tc.want)
 			}
+		}
+	})
+
+	t.Run("class token is scrubbed", func(t *testing.T) {
+		const prefix = "sk-ant-"
+		body := strings.Repeat("a", 20)
+		a, rec := newFaultUnit(t)
+		enqueueFault(t, a, event.Event{
+			Kind: event.KindRetry,
+			Fault: &event.Fault{
+				Act:      true,
+				RateType: prefix + body,
+				Text:     "rejected",
+			},
+		})
+		holds := rec.holdDetails()
+		if len(holds) != 1 {
+			t.Fatalf("holds = %#v, want one", holds)
+		}
+		if strings.Contains(holds[0], prefix) || strings.Contains(holds[0], body) {
+			t.Fatalf("hold %q still has the token", holds[0])
 		}
 	})
 }
@@ -492,6 +518,35 @@ func TestFaultOriginChild(t *testing.T) {
 	}
 	if !strings.HasPrefix(h.newestStatus(), "blocked quota:") {
 		t.Fatalf("newest status = %q, want the quota hold to remain", h.newestStatus())
+	}
+}
+
+func TestFaultPlaceErrorDuringHold(t *testing.T) {
+	ready := make(chan *server, 1)
+	testServer = func(s *server) { ready <- s }
+	t.Cleanup(func() { testServer = nil })
+	h := newHarness(t, func(c *Config) {
+		c.Engine = "claude"
+	})
+	h.start(t)
+	var srv *server
+	select {
+	case srv = <-ready:
+	default:
+		t.Fatal("server was not constructed")
+	}
+	emitFiveHour(h)
+	waitFiveHour(t, h)
+	const prompt = "start-changed-prompt"
+	rep := srv.send(Request{Text: prompt}, peer.Placement{
+		Err:        errors.New("start changed"),
+		Descendant: false,
+	})
+	if rep.OK || !strings.Contains(rep.Error, "quota or auth hold") {
+		t.Fatalf("reply = %+v, want a quota or auth refusal", rep)
+	}
+	if slices.Contains(h.fake(0).sentTexts(), prompt) {
+		t.Fatalf("sent %#v, want no place-error prompt", h.fake(0).sentTexts())
 	}
 }
 
