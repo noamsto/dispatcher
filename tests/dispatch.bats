@@ -20230,7 +20230,7 @@ headless_refusal() {
   local spec
   for spec in codex:gpt-5.6-terra cursor:composer-2.5; do
     DISPATCH_PROFILE=personal DISPATCH_ENGINES="claude codex cursor pi" \
-      headless_refusal "--headless supports claude, grok and pi only" standard "${spec#*:}" --agent "${spec%%:*}" --effort medium --no-grid --crew-id c1 --headless 42 "t" || return 1
+      headless_refusal "--headless supports claude and pi only" standard "${spec#*:}" --agent "${spec%%:*}" --effort medium --no-grid --crew-id c1 --headless 42 "t" || return 1
   done
 }
 
@@ -20264,9 +20264,9 @@ headless_refusal() {
   _fs_launcher
   export DISPATCH_PRECHECK=1
   DISPATCH_PROFILE=personal DISPATCH_ENGINES="claude codex cursor pi" \
-    headless_refusal "--headless supports claude, grok and pi only" standard gpt-5.6-terra --agent codex --effort medium --no-grid --crew-id c1 --headless 42 "t" || return 1
+    headless_refusal "--headless supports claude and pi only" standard gpt-5.6-terra --agent codex --effort medium --no-grid --crew-id c1 --headless 42 "t" || return 1
   DISPATCH_PROFILE=personal DISPATCH_ENGINES="claude codex cursor pi" \
-    headless_refusal "--headless supports claude, grok and pi only" standard composer-2.5 --agent cursor --effort medium --no-grid --crew-id c1 --headless 42 "t" || return 1
+    headless_refusal "--headless supports claude and pi only" standard composer-2.5 --agent cursor --effort medium --no-grid --crew-id c1 --headless 42 "t" || return 1
   # --host is refused under DISPATCH_PRECHECK on its own, never for --headless.
   run --separate-stderr run_dispatch standard sonnet --agent claude --effort medium --no-grid --crew-id c1 --host h1 --headless 42 "t"
   [ "$status" -eq 1 ]
@@ -21424,7 +21424,7 @@ ROWS
   [ "$output" = 0 ]
 
   DISPATCH_PROFILE=personal DISPATCH_ENGINES="agy" \
-    headless_refusal "--headless supports claude, grok and pi only" standard gemini-4-neon-medium --agent agy --effort medium --no-grid --crew-id c1 --headless 42 "t"
+    headless_refusal "--headless supports claude and pi only" standard gemini-4-neon-medium --agent agy --effort medium --no-grid --crew-id c1 --headless 42 "t"
 }
 
 @test "agy: agy_trust_settings and agy_trust_args normalize, deduplicate symlinks, and reject empty input" {

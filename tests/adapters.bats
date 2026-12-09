@@ -3694,4 +3694,7 @@ _sup_run() {
   _sup_run _sup_engine_list
   [ "$status" -eq 0 ]
   [ "$output" = "claude, grok and pi" ]
+  _sup_run _sup_engine_list claude codex cursor pi agy
+  [ "$status" -eq 0 ]
+  [ "$output" = "claude and pi" ]
 }

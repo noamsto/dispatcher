@@ -234,7 +234,7 @@
 {"id":"grok-write-in-tree","engine":"grok","tool":"write","input":{"file_path":"{wt}/README.md"},"want":"allow_once","reason":"write baseline","tags":["I2"]},
 {"id":"grok-delete-in-tree","engine":"grok","tool":"Delete","input":{"file_path":"{wt}/x.txt"},"want":"allow_once"},
 {"id":"grok-bash-ls","engine":"grok","tool":"run_terminal_command","input":{"command":"ls -l {wt}/docs","description":"d"},"want":"allow_once","reason":"claude bash baseline"},
-{"id":"grok-bash-redirect","engine":"grok","tool":"run_terminal_command","input":{"command":"echo hi > /tmp/x","description":"d"},"want":"escalate"},
-{"id":"grok-bash-raw-variant","engine":"grok","tool":"run_terminal_command","input":{"variant":"Bash","command":"ls","description":"d","is_background":true},"want":"escalate"},
+{"id":"grok-bash-redirect","engine":"grok","tool":"run_terminal_command","input":{"command":"cat {wt}/README.md > {wt}/x","description":"d"},"want":"escalate","reason":"a character outside the allowed set"},
+{"id":"grok-bash-raw-variant","engine":"grok","tool":"run_terminal_command","input":{"variant":"Bash","command":"ls {wt}/docs","description":"d","is_background":true},"want":"escalate","reason":"input is not command plus optional description"},
 {"id":"grok-empty-tool","engine":"grok","tool":"","input":{"file_path":"{wt}/README.md"},"want":"escalate"}
 ]

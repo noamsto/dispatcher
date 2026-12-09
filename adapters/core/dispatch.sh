@@ -4220,7 +4220,7 @@ fi
 # worker, and the TUI-reading or unverified flags stay off it.
 if [ -n "$headless" ]; then
   if ! _sup_headless_engine "$agent"; then
-    echo "dispatch: --headless supports $(_sup_engine_list) only; $agent stays on the pane lane" >&2
+    echo "dispatch: --headless supports $(_sup_engine_list claude codex cursor pi agy) only; $agent stays on the pane lane" >&2
     exit 1
   fi
   if [ -n "${DISPATCH_MIGRATE_DIR:-}" ]; then

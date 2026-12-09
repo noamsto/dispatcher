@@ -15,9 +15,13 @@ caller's context does not name it.
              sets -p/--print, the stream-json flags, --verbose, --permission-prompt-tool,
              --session-id and --resume (claude), and --mode and --session-id (pi) itself,
              and refuses an argv that already carries one. grok runs over ACP
-             (grok agent stdio) and is forced to ask for every tool call; agy
-             is registered but refused: agy acp cannot gate file edits (V6 saw
-             a write outside the session cwd without a permission request).
+             (grok agent stdio) and is forced into ask mode (every edit, shell
+             redirect, rm and delete asks), but its read-only tools, read-only
+             shell builtins, mkdir/touch and any call an allow rule in
+             ~/.claude/settings.json covers still run unasked and never reach
+             policy; agy is registered but refused: agy acp cannot gate file
+             edits (V6 saw a write outside the session cwd without a
+             permission request).
              See docs/verification/2026-12-09-acp-v6-agy-grok.md.
              [--policy deny-all|tool] picks who decides requests: deny-all
              (the default) denies every one; tool decides them by the tool

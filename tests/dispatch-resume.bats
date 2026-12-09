@@ -5023,8 +5023,12 @@ _takeover_script_cmd() {
   run --separate-stderr run_resume --takeover-line feat/7-a-thing --session-id 'not a uuid'
   [ "$status" -eq 1 ]
   [[ $stderr == *"needs --session-id"* ]]
+  run --separate-stderr run_resume --takeover-line feat/7-a-thing --session-id not-a-uuid
+  [ "$status" -eq 1 ]
+  [[ $stderr == *"is not a claude session id"* ]]
   run --separate-stderr run_resume --takeover-line feat/7-a-thing --session-id "${_takeover_sid^^}"
   [ "$status" -eq 1 ]
+  [[ $stderr == *"is not a claude session id"* ]]
   run --separate-stderr run_resume --takeover-line feat/7-a-thing
   [ "$status" -eq 1 ]
   run --separate-stderr run_resume --session-id "$_takeover_sid"

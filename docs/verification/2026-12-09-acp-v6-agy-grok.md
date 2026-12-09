@@ -4,7 +4,7 @@ Phase 3.5 of headless workers (#2104) adds a shared ACP v1 client to `crew sup`.
 both first-party ACP binaries that the client was built against. A Python driver spawned each binary in a throwaway
 directory, sent newline-delimited JSON-RPC 2.0 on stdin, logged every frame, and answered `session/request_permission` with
 the `reject_once` option. The trimmed transcripts are in [`acp-v6/`](acp-v6/): one JSON object per line, `dir` is `out`
-(client to agent) or `in`, scratch paths are rewritten to `/work/…`, `/outside/…` and `/scratch/…`, thought chunks,
+(client to agent) or `in`, scratch paths are rewritten to `/work/…`, `/outside/…` and `/scratch/…`, grok's hostname and agent id are replaced by `<host>` and `<agent-id>`, thought chunks,
 `usage_update` and grok's `_x.ai/*` notifications are dropped, and runs of `agent_message_chunk` are merged into one frame.
 
 Binaries: `agy` 1.5.25 (`agy acp --stdio --disable-telemetry --process-per-session`) and `grok` 2.0.15 unified
@@ -33,7 +33,9 @@ default` did not prevent the seeding. With `GROK_AUTO_PERMISSION_MODE=false` in 
   [`grok-loop.jsonl`](acp-v6/grok-loop.jsonl), `touch made-by-shell.txt` in [`grok-mutate.jsonl`](acp-v6/grok-mutate.jsonl)),
   and any call an `allow` rule in the owner's `~/.claude/settings.json` covers. Grok merges those rules into its own and has
   no switch that stops the import (its `[compat.claude]` cells cover skills, rules, agents, MCP and hooks, not permissions).
-  Out-of-worktree reads are the same residual as pi's `ReadAnywhere` baseline; `touch` can create an empty file or bump a
+  Unlike pi, whose `Gate: true` turns every read into a permission request judged by policy and the secret-read guard,
+  grok's unasked reads and allow-rule calls reach neither policy nor the guard (whether grok runs Claude `PreToolUse` hooks
+  for its own tool names is unverified); `touch` can create an empty file or bump a
   timestamp without policy seeing it (grok's own docs say a protected target such as `.git/hooks` still prompts).
 - **Every mutating call V6 tried in ask mode did ask:** a shell redirect (`echo hi > redirected.txt`), `rm -f`, the `Delete`
   tool, `search_replace` and `write` each sent `session/request_permission`
@@ -68,9 +70,8 @@ response has no field for a reason, and another model or version may loop.
   `toolCallId`.
 - An agent may send notifications before it answers `initialize`; the client must not treat the first frame as the answer.
 - `session/resume` may omit `sessionId`; the client keeps the requested id.
-- The model and effort are applied with `session/set_config_option` after `session/new` or `session/resume`. agy takes the
-  base model (`gemini-4-neon`) and `thought_level`; grok takes `model` and `reasoning_effort` (it also accepts `-m` and
-  `--reasoning-effort` on its command line).
+- agy gets `session/set_config_option` with the base model (`gemini-4-neon`) and `thought_level` after `session/new` or
+  `session/resume`; the grok adapter passes `-m`/`--model` and `--reasoning-effort` on argv instead (`Config` is nil).
 - The grok binary reads many inherited permission and config variables: a `strings` scan of 2.0.15 finds `GROK_HOME`,
   `GROK_CONFIG`, `GROK_CONFIG_PATH`, `GROK_DEFAULT_SELECTED_PERMISSION`, `GROK_REMEMBER_TOOL_APPROVALS`,
   `GROK_WORKTREE_INHERITS_MAIN_APPROVALS`, `GROK_SANDBOX_AUTO_ALLOW_BASH`, `GROK_AUTH_PROVIDER_COMMAND` and `CURSOR_*`

@@ -126,7 +126,7 @@ SP10	crew/internal/sup/capability/capability.go	[]string{".claude"}	1	[]string{"
 SP11	crew/internal/sup/policy/decide.go	if !t.OK {	2	if false {	crew/internal/sup/policy/decide_test.go	^TestDecideOrder$	want escalate containing "unresolvable"
 SP12	crew/internal/sup/policy/decide.go	if done {	2	if false && done {	crew/internal/sup/policy/decide_test.go	^TestRecheckLinkSwap$	want protected
 SP13	crew/internal/sup/policy/adddir.go	shUnder(p, c) || shUnder(c, p)	1	false && shUnder(p, c) || false && shUnder(c, p)	crew/internal/sup/policy/adddir_test.go	^TestAddDirOK$	inside crew dir: AddDirOK(
-HL1	adapters/core/dispatch.sh	if ! _sup_headless_engine "$agent"; then	1	if false; then	tests/dispatch.bats	^headless: --headless is refused for codex and cursor	want '--headless supports claude, grok and pi only' in:
+HL1	adapters/core/dispatch.sh	if ! _sup_headless_engine "$agent"; then	1	if false; then	tests/dispatch.bats	^headless: --headless is refused for codex and cursor	want '--headless supports claude and pi only' in:
 HL4	adapters/core/dispatch.sh	if [ -n "${DISPATCH_MIGRATE_DIR:-}" ]; then	1	if false; then	tests/dispatch.bats	^headless: --headless is refused for a migrated worker	want 'migrated worker' in:
 HL5	adapters/core/dispatch.sh	if [ -n "$code_mode" ]; then	2	if false; then	tests/dispatch.bats	^headless: --headless is refused with --code-mode	want 'cannot combine with --code-mode' in:
 HL6	adapters/core/dispatch.sh	if [ -n "$advisor" ]; then	1	if false; then	tests/dispatch.bats	^headless: --headless is refused with --advisor	want 'cannot combine with --advisor' in:
