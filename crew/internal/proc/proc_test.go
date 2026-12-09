@@ -315,6 +315,19 @@ func TestCwdsFallsBackToLsof(t *testing.T) {
 	}
 }
 
+func TestCwdsDropsTimedOutLsof(t *testing.T) {
+	t.Setenv("CREW_REAP_PROC_CMD", "")
+	oldRoot, oldLsof := procRoot, lsofCwds
+	t.Cleanup(func() { procRoot, lsofCwds = oldRoot, oldLsof })
+	procRoot = t.TempDir() + "/missing"
+	lsofCwds = func(context.Context) ([]byte, error) {
+		return []byte("p5\x00\nfcwd\x00n/work/a\x00\n"), context.DeadlineExceeded
+	}
+	if got := (OS{}).Cwds(context.Background()); got != nil {
+		t.Errorf("Cwds = %v, want nil for a timed-out listing", got)
+	}
+}
+
 func TestParseLsofCwds(t *testing.T) {
 	for name, tc := range map[string]struct {
 		in   string
@@ -332,6 +345,11 @@ func TestParseLsofCwds(t *testing.T) {
 		"tab dir skipped": {"p5\x00\nfcwd\x00n/a\tb\x00\np6\x00\nfcwd\x00n/ok\x00\n", []Cwd{{6, "/ok"}}},
 		"no n field":      {"p5\x00\np6\x00\nfcwd\x00n/ok\x00\n", []Cwd{{6, "/ok"}}},
 		"empty":           {"", nil},
+		"truncated final n field": {
+			"p5\x00\nfcwd\x00n/work/a\x00\np6\x00\nfcwd\x00n/work/ab/x",
+			[]Cwd{{5, "/work/a"}},
+		},
+		"no NUL at all": {"p5", nil},
 	} {
 		if got := parseLsofCwds([]byte(tc.in)); !slices.Equal(got, tc.want) {
 			t.Errorf("%s: parseLsofCwds = %v, want %v", name, got, tc.want)

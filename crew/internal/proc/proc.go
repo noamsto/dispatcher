@@ -2,6 +2,7 @@
 package proc
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"os"
@@ -215,7 +216,10 @@ func (OS) Cwds(ctx context.Context) []Cwd {
 	}
 	entries, err := os.ReadDir(procRoot)
 	if err != nil {
-		out, _ := lsofCwds(ctx)
+		out, err := lsofCwds(ctx)
+		if err != nil {
+			return nil
+		}
 		return parseLsofCwds(out)
 	}
 	var cwds []Cwd
@@ -234,8 +238,10 @@ func (OS) Cwds(ctx context.Context) []Cwd {
 }
 
 // runLsofCwds lists every process's cwd. lsof exits 1 when it skips other-uid
-// processes yet still prints the rest, so the exit status is ignored; the
-// deadline keeps a stuck lsof from holding the reap lock.
+// processes yet still prints the rest, so the exit status is ignored. The
+// deadline keeps a stuck lsof from holding the reap lock; its partial output
+// is cut at an arbitrary byte, so a cancelled run returns no listing. -b
+// keeps lsof from blocking in kernel calls on a dead mount.
 func runLsofCwds(ctx context.Context) ([]byte, error) {
 	bin, err := exec.LookPath("lsof")
 	if err != nil {
@@ -243,17 +249,25 @@ func runLsofCwds(ctx context.Context) ([]byte, error) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	out, _ := exec.CommandContext(ctx, bin, "-nP", "-d", "cwd", "-F0pn").Output()
+	out, _ := exec.CommandContext(ctx, bin, "-b", "-nP", "-d", "cwd", "-F0pn").Output()
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	return out, nil
 }
 
 // parseLsofCwds reads `lsof -F0pn` output: NUL-terminated fields, each
 // preceded by the NL that ends the previous line. A name is the bytes between
-// NULs, so a newline inside it cannot start a forged `p` field.
+// NULs, so a newline inside it cannot start a forged `p` field. Every real
+// field ends in a NUL, so bytes after the last one are truncated output.
 func parseLsofCwds(out []byte) []Cwd {
+	end := bytes.LastIndexByte(out, 0)
+	if end < 0 {
+		return nil
+	}
 	var cwds []Cwd
 	pid := 0
-	for f := range strings.SplitSeq(string(out), "\x00") {
+	for f := range strings.SplitSeq(string(out[:end]), "\x00") {
 		f = strings.TrimPrefix(f, "\n")
 		if f == "" {
 			continue

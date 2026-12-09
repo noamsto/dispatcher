@@ -7389,6 +7389,26 @@ EOF
   wait_for_log 'roster-render --crew c1 --detach$'
 }
 
+@test "roster-render: a failing remote card writer warns on stderr and the dispatch continues" {
+  stub_launch_bins
+  _remote_mode_tmux
+  cat >"$STUB_DIR/crew" <<'EOF'
+#!/usr/bin/env bash
+printf '%s\n' "CREW_ID=$CREW_ID $*" >>"$STUB_LOG"
+case "$1" in
+identity) printf '%s\n' '{"name":"iris","color":"blue","tmux":"colour33"}' ;;
+roster-render) echo "crew: roster-render: renderer exited early: exit status 3: boom" >&2; exit 1 ;;
+esac
+exit 0
+EOF
+  chmod +x "$STUB_DIR/crew"
+  TMUX_PANE=%7 DISPATCH_TMUX_SESSION=crew-c1 \
+    run --separate-stderr run_dispatch standard sonnet --effort medium --crew-id c1 42 "remote worker"
+  [ "$status" -eq 0 ]
+  [[ "$stderr" == *"dispatcher: roster-render: crew: roster-render: renderer exited early: exit status 3: boom"* ]]
+  wait_for_log 'roster-render --crew c1 --cards-only --detach$'
+}
+
 @test "roster-render: a failing detach warns on stderr and the dispatch continues" {
   stub_launch_bins
   _grid_tmux_stub
