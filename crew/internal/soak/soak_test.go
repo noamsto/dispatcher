@@ -13,6 +13,7 @@ import (
 
 	"github.com/noamsto/dispatcher/crew/internal/bus"
 	"github.com/noamsto/dispatcher/crew/internal/clock"
+	"github.com/noamsto/dispatcher/crew/internal/drift"
 )
 
 // lowered keeps the fixtures small; TestDefaultThresholds runs the real ones.
@@ -370,9 +371,10 @@ func TestCrewNarrowing(t *testing.T) {
 }
 
 func TestDocJQMatchesProgram(t *testing.T) {
-	raw, err := os.ReadFile("../../../docs/headless-workers-redesign.md")
+	const doc = "../../../docs/headless-workers-redesign.md"
+	raw, err := os.ReadFile(doc)
 	if err != nil {
-		t.Fatal(err)
+		drift.Missing(t, doc, err)
 	}
 	_, sec, ok := strings.Cut(string(raw), "### 5.3 Soak criteria")
 	if !ok {
