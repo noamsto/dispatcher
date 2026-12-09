@@ -207,13 +207,23 @@ func leftEdge(s string, start int) bool {
 		return true
 	}
 	k := start - 1
+	for k >= 0 && (s[k] >= 'a' && s[k] <= 'z' || s[k] >= '0' && s[k] <= '9' || s[k] == '_') {
+		k--
+	}
+	if k >= 0 && k < start-1 && s[k] == '$' {
+		return true
+	}
+	if start >= 2 && s[start-2] == '$' && strings.ContainsRune("@*#?$!-", rune(s[start-1])) {
+		return true
+	}
+	k = start - 1
 	for k >= 0 && s[k] >= 'a' && s[k] <= 'z' {
 		k--
 	}
 	if k == start-1 || k < 0 {
 		return false
 	}
-	return s[k] == '$' || (s[k] == '-' && (k == 0 || boundary(s[k-1])))
+	return s[k] == '-' && (k == 0 || boundary(s[k-1]))
 }
 
 // relativeAgents reports whether s names `.agents` where the word's prefix can
@@ -253,13 +263,15 @@ func (p *Policy) relativeAgents(s string) bool {
 }
 
 // absReachesWork reports whether the absolute prefix can name the worktree's
-// own dir: `..` and /proc hide the target, and path.Clean undoes `//` and `/./`.
+// own dir: `..`, /proc and any expansion or glob hide the target, and
+// path.Clean undoes `//` and `/./`.
 func (p *Policy) absReachesWork(pre string) bool {
-	if hasDotDot(pre) || strings.HasPrefix(pre, "/proc/") {
+	if hasDotDot(pre) || strings.ContainsAny(pre, "$*?[]{}\\`~(),") {
 		return true
 	}
 	c := path.Clean(pre)
-	return c == strings.ToLower(p.work) || c == strings.ToLower(p.lexWork)
+	return c == "/proc" || strings.HasPrefix(c, "/proc/") ||
+		c == strings.ToLower(p.work) || c == strings.ToLower(p.lexWork)
 }
 
 // plainNestedDir reports whether pre is a literal relative source dir below the
