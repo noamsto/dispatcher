@@ -204,6 +204,7 @@ func (s *server) sendAs(origin, text string, wait bool, descendant bool) Reply {
 	if s.fault != nil {
 		s.fault.finishSend(gen)
 	}
+	s.notify.clearHoldIf(s.childCtx, "permission:")
 	_ = s.journal.Row("send", s.sessionID(), "", map[string]any{"origin": origin, "delivered": delivered})
 	rep := Reply{OK: true, Delivered: delivered, Origin: origin}
 	if !wait {

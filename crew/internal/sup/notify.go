@@ -199,6 +199,43 @@ func (n *notifier) setHold(ctx context.Context, detail, window string, takeover 
 	n.changed()
 }
 
+// setHoldIfFree is setHold unless a hold is already set, which it keeps: it
+// reports whether it set one.
+func (n *notifier) setHoldIfFree(ctx context.Context, detail string) bool {
+	if n == nil {
+		return false
+	}
+	n.mu.Lock()
+	if n.hold != "" {
+		n.mu.Unlock()
+		return false
+	}
+	n.hold, n.holdWindow, n.holdTakeover, n.holdCycle, n.holdMsgSent = detail, "", false, 0, false
+	n.post(ctx, "blocked", holdDetail(detail, 0), false)
+	n.journalHold()
+	n.mu.Unlock()
+	n.changed()
+	return true
+}
+
+// clearHoldIf releases the hold only when its detail starts with prefix, so a
+// quota hold survives a send that answers a permission hold.
+func (n *notifier) clearHoldIf(ctx context.Context, prefix string) {
+	if n == nil {
+		return
+	}
+	n.mu.Lock()
+	if !strings.HasPrefix(n.hold, prefix) {
+		n.mu.Unlock()
+		return
+	}
+	n.hold, n.holdWindow, n.holdTakeover, n.holdCycle, n.holdMsgSent = "", "", false, 0, false
+	n.last = ""
+	n.post(ctx, "working", "sup: resumed", false)
+	n.mu.Unlock()
+	n.changed()
+}
+
 // clearHold releases the hold, if any, with a working row; the loop then keeps
 // its ticker only for open requests.
 func (n *notifier) clearHold(ctx context.Context) {

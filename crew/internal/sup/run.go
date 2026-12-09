@@ -25,6 +25,7 @@ const DefaultBudget = 24 * 300 * time.Second
 const (
 	ReasonBudget      = event.ReasonBudget
 	ReasonChildGone   = event.ReasonChildGone
+	ReasonDenyBreak   = "deny circuit breaker"
 	ReasonInterrupted = event.ReasonInterrupted
 	ReasonPaused      = event.ReasonPaused
 	ReasonStopping    = event.ReasonStopping

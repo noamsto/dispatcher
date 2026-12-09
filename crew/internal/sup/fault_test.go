@@ -764,3 +764,34 @@ func TestFaultResume(t *testing.T) {
 		return fx.h.newestStatus() == "working sup: resumed"
 	})
 }
+
+const denyBreakText = "permission: grok denied 3 tool calls in a row; turn cancelled"
+
+func TestDenyBreakHold(t *testing.T) {
+	h := startHarness(t, func(c *Config) { c.Policy = escalateAll })
+	h.ok(t, Request{Verb: "send", Text: "ask"})
+	eventually(t, "pending", func() bool { return len(h.call(t, Request{Verb: "status"}).Pending) == 1 })
+	h.fake(0).emit(event.Event{Kind: event.KindBlocked, Text: denyBreakText})
+	eventually(t, "deny_break hold", func() bool { return h.newestStatus() == "blocked "+denyBreakText })
+	if rows := h.rows(t, "deny_break"); len(rows) != 1 || rows[0]["text"] != denyBreakText {
+		t.Fatalf("deny_break rows = %v", rows)
+	}
+	rows := h.rows(t, "expired")
+	if len(rows) != 1 || rows[0]["reason"] != ReasonDenyBreak {
+		t.Fatalf("expired rows = %v, want one with reason %q", rows, ReasonDenyBreak)
+	}
+	h.ok(t, Request{Verb: "send", Text: "continue"})
+	eventually(t, "hold cleared", func() bool { return h.newestStatus() == "working sup: resumed" })
+}
+
+func TestDenyBreakKeepsQuotaHold(t *testing.T) {
+	h := newHarness(t, func(c *Config) { c.Engine = "claude" })
+	h.start(t)
+	emitFiveHour(h)
+	waitFiveHour(t, h)
+	h.fake(0).emit(event.Event{Kind: event.KindBlocked, Text: denyBreakText})
+	eventually(t, "deny_break row", func() bool { return len(h.rows(t, "deny_break")) == 1 })
+	if got := h.newestStatus(); !strings.HasPrefix(got, "blocked quota: claude five_hour:") {
+		t.Fatalf("newest status = %q, want the quota hold to remain", got)
+	}
+}
