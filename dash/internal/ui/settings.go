@@ -478,6 +478,7 @@ func (v settingsView) change() (view, tea.Cmd) {
 		return v.startWrite(r, raw)
 	}
 	v.editing = true
+	v.fitInput()
 	v.input.SetValue("")
 	if !isNull(r.row.Value) {
 		if r.knob.kind == knobString {
@@ -611,6 +612,7 @@ func (v settingsView) handleInput(msg tea.KeyMsg) (view, tea.Cmd) {
 		return v.startWrite(r, val)
 	}
 	var cmd tea.Cmd
+	v.fitInput()
 	v.input, cmd = v.input.Update(msg)
 	return v, cmd
 }
@@ -703,19 +705,21 @@ func ensureUserFile(file string) error {
 	return os.WriteFile(file, []byte("{}\n"), 0o644)
 }
 
+// editorDone re-enables mouse reporting on every path: bubbletea turns it off
+// around the editor and does not restore it.
 func (v settingsView) editorDone(msg editorDoneMsg) (view, tea.Cmd) {
 	if msg.effective {
 		_ = os.Remove(msg.tmp)
 		if msg.err != nil {
-			return v, statusCmd("editor: "+msg.err.Error(), true)
+			return v, tea.Batch(tea.EnableMouseCellMotion, statusCmd("editor: "+msg.err.Error(), true))
 		}
-		return v, nil
+		return v, tea.EnableMouseCellMotion
 	}
 	if msg.err != nil {
-		return v, tea.Batch(statusCmd("editor: "+msg.err.Error(), true), requestSettings)
+		return v, tea.Batch(tea.EnableMouseCellMotion, statusCmd("editor: "+msg.err.Error(), true), requestSettings)
 	}
 	deps := v.deps
-	return v, func() tea.Msg {
+	return v, tea.Batch(tea.EnableMouseCellMotion, func() tea.Msg {
 		if _, stderr, err := deps.runner.Run(deps.ctx, deps.bin); err != nil {
 			return settingsWriteMsg{
 				text: "dispatch-config: " + data.FailureLine(stderr, err) + " — your edits are kept; e reopens it",
@@ -723,7 +727,7 @@ func (v settingsView) editorDone(msg editorDoneMsg) (view, tea.Cmd) {
 			}
 		}
 		return settingsWriteMsg{text: "settings saved"}
-	}
+	})
 }
 
 // viewEffective is v: the merged document in a read-only temp copy.
@@ -793,7 +797,7 @@ func (v settingsView) View(w, h int) string {
 
 	g := v.layout(w, h)
 	if g.stripY >= 0 {
-		lines = append(lines, v.stripLine(g, w))
+		lines = append(lines, v.stripLine(g))
 	}
 	form := v.formLines(g)
 	for y := range g.bodyH {
@@ -880,8 +884,9 @@ type settingsGeom struct {
 	sel          int
 	sidebar      bool
 	sideW        int
-	stripY       int // -1 without the narrow section strip
-	strip        [][2]int
+	stripY       int      // -1 without the narrow section strip
+	strip        [][2]int // per section: [x0,x1) on the strip, {-1,-2} when scrolled out
+	sideOff      int      // first section drawn in the sidebar
 	bodyY, bodyH int
 	formX, formW int
 	labelW       int
@@ -908,21 +913,26 @@ func (v settingsView) layout(w, h int) settingsGeom {
 	} else {
 		g.stripY = g.bodyY
 		g.bodyY++
-		x := 0
-		for _, s := range g.secs {
-			end := x + ansi.StringWidth(s.name)
-			g.strip = append(g.strip, [2]int{x, end})
-			x = end + 1
-		}
+		g.strip = stripSpans(g.secs, g.sel, w)
 	}
 	g.bodyH = max0(h - g.bodyY)
 	g.formW = max0(w - g.formX)
+	if g.sidebar {
+		g.sideOff = windowOffset(g.sel, len(g.secs), g.bodyH)
+	}
 
 	sec := g.secs[g.sel]
+	ctlW, badgeW := 16, 0
 	for i := sec.first; i < sec.first+sec.n; i++ {
-		g.labelW = max(g.labelW, ansi.StringWidth(v.rows[i].displayName()))
+		r := v.rows[i]
+		g.labelW = max(g.labelW, ansi.StringWidth(r.displayName()))
+		badgeW = max(badgeW, ansi.StringWidth(rowBadge(r)))
+		for _, c := range r.knob.choices {
+			ctlW = max(ctlW, ansi.StringWidth(c)+4)
+		}
 	}
-	g.labelW = min(g.labelW, max(g.formW*3/5, 8))
+	// the value column is sized first; the label takes what is left.
+	g.labelW = max0(min(g.labelW, g.formW-2-2-ctlW-badgeW-1))
 
 	roomy := g.bodyH >= 2*sec.n
 	helpBelowCursor := !roomy && sec.n < g.bodyH
@@ -939,20 +949,57 @@ func (v settingsView) layout(w, h int) settingsGeom {
 	return g
 }
 
-func (v settingsView) stripLine(g settingsGeom, w int) string {
-	parts := make([]string, len(g.secs))
+// stripSpans places the sections on a w-wide strip starting at the first
+// section that keeps the selected one inside [0,w); earlier ones scroll out.
+func stripSpans(secs []settingsSection, sel, w int) [][2]int {
+	spans := make([][2]int, len(secs))
+	for first := 0; first <= sel; first++ {
+		x := 0
+		fits := true
+		for i := range spans {
+			spans[i] = [2]int{-1, -2}
+			if i < first {
+				continue
+			}
+			end := x + ansi.StringWidth(secs[i].name)
+			if i == sel && end > w && first < sel {
+				fits = false
+				break
+			}
+			if x < w {
+				spans[i] = [2]int{x, min(end, w)}
+			}
+			x = end + 1
+		}
+		if fits {
+			break
+		}
+	}
+	return spans
+}
+
+func (v settingsView) stripLine(g settingsGeom) string {
+	var b strings.Builder
+	x := 0
 	for i, s := range g.secs {
+		sp := g.strip[i]
+		if sp[0] < 0 {
+			continue
+		}
 		st := tabInactiveStyle
 		if i == g.sel {
 			st = tabActiveStyle
 		}
-		parts[i] = st.Render(truncateLine(s.name, w))
+		b.WriteString(strings.Repeat(" ", sp[0]-x))
+		b.WriteString(st.Render(truncateLine(s.name, sp[1]-sp[0])))
+		x = sp[1]
 	}
-	return strings.Join(parts, " ")
+	return b.String()
 }
 
 // sidebarCell is sidebar row y (relative to the body), exactly sideW cells.
 func (v settingsView) sidebarCell(g settingsGeom, y int) string {
+	y += g.sideOff
 	if y >= len(g.secs) {
 		return strings.Repeat(" ", g.sideW)
 	}
@@ -1009,16 +1056,46 @@ func (v settingsView) control(r knobRow, selected bool) string {
 	return value
 }
 
+func rowBadge(r knobRow) string {
+	badge := badgeText(r.row.Origin)
+	if r.row.Origin != "base" {
+		badge += " ●"
+	}
+	return badge
+}
+
+// ctlRoom is how many cells of a row's control column survive alignRight.
+func (g settingsGeom) ctlRoom(r knobRow) int {
+	w := max0(g.formW - 2)
+	badge := rowBadge(r)
+	room := w - min(ansi.StringWidth(badge), w)
+	if badge != "" {
+		room--
+	}
+	return max0(room - g.labelW - 2)
+}
+
+// fitInput sizes the text input to its control column, one cell short for
+// the cursor, so a long value scrolls instead of being cut by alignRight.
+func (v *settingsView) fitInput() {
+	if v.size.w == 0 {
+		return
+	}
+	r, ok := v.cur()
+	if !ok {
+		return
+	}
+	g := v.layout(v.size.w, v.size.h)
+	v.input.Width = max(g.ctlRoom(r)-1, 1)
+}
+
 func (v settingsView) formRow(g settingsGeom, r knobRow, selected bool) string {
 	prefix := "  "
 	if selected {
 		prefix = cursorStyle.Render("›") + " "
 	}
 	label := padRight(truncateLine(r.displayName(), g.labelW), g.labelW)
-	badge := badgeText(r.row.Origin)
-	if r.row.Origin != "base" {
-		badge += " ●"
-	}
+	badge := rowBadge(r)
 	left, badgeOut := alignRight(label+"  "+v.control(r, selected), badge, max0(g.formW-2))
 	if selected && v.editing {
 		return prefix + left + badgeStyle(r.row.Origin).Render(badgeOut)
@@ -1071,14 +1148,14 @@ func (g settingsGeom) overSections(x, y int) bool {
 // sectionAt is the section under (x, y).
 func (g settingsGeom) sectionAt(x, y int) (int, bool) {
 	if g.sidebar {
-		i := y - g.bodyY
-		return i, x < g.sideW && i >= 0 && i < len(g.secs)
+		i := y - g.bodyY + g.sideOff
+		return i, y >= g.bodyY && x < g.sideW && i >= 0 && i < len(g.secs)
 	}
 	if y != g.stripY {
 		return 0, false
 	}
 	for i, span := range g.strip {
-		if x >= span[0] && x <= span[1] {
+		if x >= span[0] && x <= span[1] && x < g.formW+g.formX {
 			return i, true
 		}
 	}
@@ -1097,7 +1174,8 @@ func (v settingsView) clickRow(g settingsGeom, x, y int) (view, tea.Cmd) {
 		}
 		v.cursor = span.idx
 		ctlX := g.formX + 2 + g.labelW + 2
-		if y == span.y && v.rows[span.idx].knob.kind == knobBool && x >= ctlX && x < ctlX+3 {
+		drawn := min(3, g.ctlRoom(v.rows[span.idx]))
+		if y == span.y && v.rows[span.idx].knob.kind == knobBool && x >= ctlX && x < ctlX+drawn {
 			return v.change()
 		}
 		return v, nil

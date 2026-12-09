@@ -178,8 +178,9 @@ func (v *runsView) handleMouse(msg tea.MouseMsg) {
 			return
 		}
 		bodyH := max0(h/2 - 2)
-		row := msg.Y - 2 + windowOffset(v.ratingsCursor, len(v.ratings), bodyH)
-		if msg.Y >= 2 && row < len(v.ratings) {
+		i := msg.Y - 2
+		row := i + windowOffset(v.ratingsCursor, len(v.ratings), bodyH)
+		if i >= 0 && i < bodyH && row < len(v.ratings) {
 			v.focus, v.ratingsCursor = 0, row
 		}
 		return
@@ -188,8 +189,9 @@ func (v *runsView) handleMouse(msg tea.MouseMsg) {
 		return
 	}
 	bodyH := max0(h - h/2 - 1)
-	row := msg.Y - topLen - 1 + windowOffset(v.rowsCursor, len(v.rows), bodyH)
-	if msg.Y > topLen && row < len(v.rows) {
+	i := msg.Y - topLen - 1
+	row := i + windowOffset(v.rowsCursor, len(v.rows), bodyH)
+	if i >= 0 && i < bodyH && row < len(v.rows) {
 		v.focus, v.rowsCursor = 1, row
 	}
 }

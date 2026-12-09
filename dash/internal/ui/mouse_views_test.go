@@ -167,3 +167,13 @@ func TestMouseViewsEnableMouse(t *testing.T) {
 		}
 	}
 }
+
+func TestMouseViewsClickRunsBlankBelowWindow(t *testing.T) {
+	// 40 rows overflow the 11-line rows window; the blank lines under it
+	// must not select a row that is scrolled off screen.
+	var v view = mouseRunsView(t, 3, 40)
+	v, _ = v.Update(mouseClick(22))
+	if rv := v.(runsView); rv.focus == 1 || rv.rowsCursor != 0 {
+		t.Fatalf("blank click: focus/cursor = %d/%d", rv.focus, rv.rowsCursor)
+	}
+}
