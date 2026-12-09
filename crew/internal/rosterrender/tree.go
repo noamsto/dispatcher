@@ -2,6 +2,7 @@ package rosterrender
 
 import (
 	"cmp"
+	"math"
 	"slices"
 	"strings"
 )
@@ -201,7 +202,8 @@ func markMotion(t *tree) {
 			n.pulse = true
 			pulse++
 		}
-		age := t.now - n.p.ts/1000
+		// t.now is whole wall seconds, so the ts is floored to match.
+		age := t.now - math.Floor(n.p.ts/1000)
 		if n.p.class != classDone && age >= 0 && age < glowSeconds && glow < maxAnimated {
 			n.glow = true
 			glow++

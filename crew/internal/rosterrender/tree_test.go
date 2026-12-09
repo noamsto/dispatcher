@@ -81,3 +81,22 @@ func TestBuildTreeCapsAndCounts(t *testing.T) {
 		t.Errorf("folded = %d, want 4", tr.folded)
 	}
 }
+
+func TestGlowSameSecond(t *testing.T) {
+	const now = 1791360000.0
+	inSecond := worker("feat/1-in", "working")
+	inSecond.ts = now*1000 + 400
+	future := worker("feat/2-future", "working")
+	future.ts = (now + 1) * 1000
+	tr, _ := buildTree([]planet{inSecond, future}, nil, nil, newSlotState(), legend{}, now)
+	glow := map[string]bool{}
+	for _, n := range tr.workers() {
+		glow[n.p.branch] = n.glow
+	}
+	if !glow["feat/1-in"] {
+		t.Error("a worker active 400 ms into the current wall second does not glow")
+	}
+	if glow["feat/2-future"] {
+		t.Error("a worker a whole second in the future glows")
+	}
+}
