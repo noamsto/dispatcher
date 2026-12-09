@@ -32,6 +32,7 @@ Roster and reporting:
   report          Per-run dispatch table for a crew
   rate            Sweep the bus into the ratings store, or report it
   retro           Roll up the retro notes runs posted
+  soak            Judge the headless soak criteria per engine
   dash            Terminal dashboard over the bus
 
 Identity and crews:

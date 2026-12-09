@@ -1480,84 +1480,151 @@ control.
 | escalation rate       | claude: headless escalations per session at most the pane lane's `prompt: permission` episodes per session over the same window; pi: at most 0.2 per session; no escalated class that runs unattended on the pane lane (V2) | Q5, 3.4's queries |
 | take-over round trips | at least 5 per engine; every take-over handed back or closed by a human's choice; every `takeover: resume failed` resolved                                                                                                  | Q6                |
 
-```sh
-# Q1: sessions per engine and lane, by each session's last state (dispatched or resumed)
-jq -cs '
-  (map(select(.kind == "dispatch" or .kind == "resume"))
-    | map({key: .worker_id, value: {engine, lane: (.lane // "pane")}}) | from_entries) as $d
-  | map(select(.kind == "status" and $d[.from] != null)) | group_by(.from)
-  | map($d[.[0].from] + {last: (max_by(.ts).body.state)})
-  | group_by([.engine, .lane, .last]) | map(.[0] + {runs: length}) | .[]' "$log"
+`crew soak` runs the queries below, embedded as `crew/internal/soak/soak.jq` (the text here is that file), over each crew's
+log and sums the per-engine counts. Without `--crew` it reads every crew on the host with a row at or after `--since`;
+it never reads a row before `--since`. The query names map onto the program's fields:
 
-# Q2a: watchdog unread episodes on headless sessions (d6's report stays on under --sup)
-jq -s '
-  (map(select((.kind == "dispatch" or .kind == "resume") and .lane == "headless") | .worker_id)) as $h
-  | map(select(.kind == "status" and (.from | IN($h[])) and .body.source == "watchdog"
-      and ((.body.detail // "") | startswith("unread:")))) | length' "$log"
+- **Q1** is the session set and `runs`: dispatch and resume rows, chained by `prev_worker_id` so a resumed session counts
+  once (a resume whose prev predates `--since` heads its own chain), and a session ends in its last status row's state.
+  `remote` is a dispatch `host` other than the local host, `migrated` a `migrated_from` dispatch, `resumed` a resume
+  whose next `sup: start` carries `prev ... gone` or whose prev's last state is not terminal, `fresh_runs` a dispatch
+  carrying `fresh_seams:true`.
+- **Q2a** is `unread`, **Q2b** is `q2b`, **Q3** is `locks` (the engine comes from the offending start row).
+- **Q4a** is `q4a`: watchdog and `sup` blocks on headless sessions with no known prefix. `unknown-request:` is excluded
+  (it is the exempt prefix) and counted as `unknown_requests`. **Q4b** is `q4b`, with no `source == "sup"` filter,
+  because the stall watcher posts `dead: supervisor gone`.
+- **Q5** is `escalations`, unique per request id, with the pane lane's `prompt: permission` episodes (`pane_prompts`,
+  one per run of consecutive watchdog rows) over pane sessions (`pane_sessions`) as the claude bound.
+- **Q6** is `takeovers`, `failed_takeovers` and `open_takeovers`, per chained session.
 
-# Q2b: dispatcher msgs newer than the session's last own row (candidates, checked against the journal)
-jq -cs '
-  (map(select((.kind == "dispatch" or .kind == "resume") and .lane == "headless") | .worker_id)) as $h | . as $all
-  | $h[] as $w
-  | ([$all[] | select(.from == $w) | .ts] | max // 0) as $last
-  | [$all[] | select(.kind == "msg" and (.from | startswith("dispatcher:"))
-      and (.to == $w or .to == ($w | sub("#s[^#]*$"; ""))) and .ts > $last)]
-  | select(length > 0) | {session: $w, unanswered: length}' "$log"
+```jq
+# One crew's rows in, per-engine counts out. $since is epoch ms, $local the
+# short host name. Rows are never assumed well-formed: body, from and detail may
+# be missing or the wrong type, and a status row's `from` can be null.
+def body: if (.body | type) == "object" then .body else {} end;
+def str: if type == "string" then . else "" end;
+def detail: body.detail | str;
+def state: body.state | str;
+def src: body.source | str;
+def cap($re): [capture($re)] | first;
+def terminal: IN("pr_open", "done", "failed", "exited", "reaped", "migrated");
+def known: ["permission:", "question:", "takeover:", "quota:", "auth:", "load:", "budget:", "unknown-request:"];
+def base: sub("#s[^#]*$"; "");
+def last_state: sort_by(.ts) | (last // {}) | state;
 
-# Q3: lock violations: a second supervisor started for a worker key before the first ended
-# (pid@host is crew sup's own; a start row naming the open supervisor as prev, ended or gone, closes it)
-jq -rs '
-  map(select(.kind == "status" and ((.from // "") | startswith("worker:") or startswith("role:"))))
-  | group_by(.from | sub("#s[^#]*$"; "")) | .[]
-  | reduce sort_by(.ts)[] as $r ({open: null, bad: []};
-      if $r.body.source == "sup" and (($r.body.detail // "") | startswith("sup: start")) then
-        ($r.body.detail | capture("pid (?<p>[0-9]+@[^ ]+)").p) as $p
-        | (($r.body.detail | capture(" prev (?<q>[0-9]+@[^ ]+) (ended|gone)").q) // null) as $prev
-        | (if .open != null and .open != $p and .open != $prev
-           then .bad += ["\($r.from) \($p) while \(.open)"] else . end)
-        | .open = $p
-      elif ($r.body.state | IN("done", "failed", "exited", "reaped", "migrated")) then .open = null
-      else . end)
-  | .bad[]' "$log"
+map(select(type == "object" and (.ts | type) == "number" and .ts >= $since)) as $rows
 
-# Q4a: watchdog and supervisor blocks on headless sessions with no known prefix
-jq -rs '
-  (map(select((.kind == "dispatch" or .kind == "resume") and .lane == "headless") | .worker_id)) as $h
-  | map(select(.kind == "status" and .body.state == "blocked" and (.from | IN($h[]))
-      and (.body.source | IN("watchdog", "sup"))))
-  | map(select((.body.detail // "") as $d
-      | ["permission:", "question:", "takeover:", "quota:", "auth:", "load:", "budget:"]
-      | any(. as $p | $d | startswith($p)) | not))
-  | .[] | [.from, .body.source, .body.detail] | @tsv' "$log"
+# Sessions: dispatch and resume rows, chained by prev_worker_id so a resumed
+# session is one. A resume whose prev is not in the window heads its own chain.
+| ($rows | map(select((.kind == "dispatch" or .kind == "resume")
+    and (.worker_id | type) == "string" and .worker_id != "")) | sort_by(.ts)) as $disp
+| (reduce $disp[] as $r ({};
+    if has($r.worker_id) then .
+    else .[$r.worker_id] = (if $r.kind == "resume" and ($r.prev_worker_id | type) == "string" and has($r.prev_worker_id)
+      then .[$r.prev_worker_id] else $r.worker_id end) end)) as $head
+| ($rows | map(select(.kind == "status" and (.from | type) == "string"))) as $status
+| (reduce $status[] as $s ({}; .[$s.from] += [$s])) as $by_from
+| ($rows | map(select((.from | type) == "string")) | reduce .[] as $r ({}; .[$r.from] = ([.[$r.from], $r.ts] | map(select(. != null)) | max))) as $last_ts
+| ($rows | map(select(.kind == "msg" and ((.from | str) | startswith("dispatcher:")) and (.to | type) == "string"))) as $msgs
 
-# Q4b: supervisors that died without exited
-jq -r 'select(.kind == "status" and .body.state == "failed"
-  and ((.body.detail // "") | startswith("dead: supervisor gone"))) | [.ts, .from] | @tsv' "$log"
+| ($disp | group_by($head[.worker_id]) | map(sort_by(.ts)) | map(
+    . as $rows_
+    | map(.worker_id) | unique as $members
+    | ($members | map(base) | unique) as $bases
+    | ([$members[] | $by_from[.] // [] | .[]] | sort_by(.ts)) as $srows
+    | ($rows_ | last) as $last
+    | ($srows | last_state) as $ls
+    | ($members | map($last_ts[.]) | map(select(. != null)) | max // 0) as $own
+    | {
+        engine: ($last.engine | str | if . == "" then "unknown" else . end),
+        lane: ($last.lane | str | if . == "" then "pane" else . end),
+        host: ($rows_[0].host | str),
+        migrated: any($rows_[]; (.migrated_from | str) != ""),
+        fresh: any($rows_[]; .fresh_seams == true),
+        last: $ls,
+        resumed: any($rows_[] | select(.kind == "resume");
+            (($by_from[.worker_id] // []) | any(.[]; src == "sup" and (detail | test("^sup: start .* prev [^ ]+ gone"))))
+            or ((.prev_worker_id | type) == "string" and (($by_from[.prev_worker_id] // []) | length) > 0
+                and (($by_from[.prev_worker_id] | last_state) | terminal | not))),
+        q2b: any($msgs[]; .ts > $own and (.to | IN($members[], $bases[]))),
+        unread: ($srows | map(select(src == "watchdog" and (detail | startswith("unread:")))) | length),
+        q4a: ($srows | map(select(state == "blocked" and (src == "watchdog" or src == "sup")
+            and (detail as $d | known | any(. as $p | $d | startswith($p)) | not))) | length),
+        unknown: ($srows | map(select(state == "blocked" and (src == "watchdog" or src == "sup")
+            and (detail | startswith("unknown-request:")))) | unique_by([.from, detail]) | length),
+        q4b: ($srows | map(select(state == "failed" and (detail | startswith("dead: supervisor gone")))) | length),
+        escalations: ($srows | map(select(src == "sup" and state == "blocked" and (detail | test("^(permission|question):")))
+            | {from, id: ((detail | cap("\\[req (?<id>[0-9a-f]{8})\\]").id) // detail)}) | unique | length),
+        pane_prompts: ([range(0; $srows | length) as $i
+            | $srows[$i] | select(src == "watchdog" and state == "blocked" and (detail | startswith("prompt: permission"))
+                and ($i == 0 or ($srows[$i - 1] | (src == "watchdog" and state == "blocked" and (detail | startswith("prompt: permission"))) | not)))]
+            | length),
+        takeover: ($srows | map(select(src == "sup")) | reduce .[] as $r ({trips: 0, failed: 0, open: false};
+            if ($r | state) == "blocked" and ($r | detail | startswith("takeover:")) then
+              .open = true | if ($r | detail | contains("resume failed")) then .failed += 1 else . end
+            elif .open and ($r | state) == "working" then .trips += 1 | .open = false
+            else . end))
+      })) as $sessions
 
-# Q5: headless escalations per engine (one per request id; divide by Q1's headless sessions)
-jq -cs '
-  (map(select((.kind == "dispatch" or .kind == "resume") and .lane == "headless"))
-    | map({key: .worker_id, value: .engine}) | from_entries) as $e
-  | map(select(.kind == "status" and .body.source == "sup" and .body.state == "blocked" and $e[.from] != null
-      and ((.body.detail // "") | test("^(permission|question):"))))
-  | map({engine: $e[.from], from, id: (.body.detail | capture("\\[req (?<id>[0-9a-f]{8})\\]").id)})
-  | unique_by([.from, .id]) | group_by(.engine) | map({engine: .[0].engine, escalations: length}) | .[]' "$log"
+# Q3: a second supervisor started for a worker key before the first ended.
+| ($rows | map(select(.kind == "status" and ((.from | str) | (startswith("worker:") or startswith("role:")))))
+    | group_by(.from | base) | map(
+      reduce sort_by(.ts)[] as $r ({open: null, bad: []};
+        if ($r | src) == "sup" and ($r | detail | startswith("sup: start")) then
+          ($r | detail) as $d
+          | (($d | cap("pid (?<p>[0-9]+@[^ ]+)").p) // null) as $p
+          | (($d | cap(" prev (?<q>[0-9]+@[^ ]+) (ended|gone)").q) // null) as $prev
+          | (($d | cap("^sup: start (?<e>[^ ]+)").e) // "unknown") as $e
+          | (if .open != null and .open != $p and .open != $prev then .bad += [$e] else . end)
+          | .open = $p
+        elif ($r | state | IN("done", "failed", "exited", "reaped", "migrated")) then .open = null
+        else . end) | .bad[]) | group_by(.) | map({engine: .[0], n: length})) as $locks
 
-# Q6: take-over round trips per session (a takeover: block followed by a supervisor working row)
-jq -cs '
-  map(select(.kind == "status" and .body.source == "sup")) | group_by(.from) | .[]
-  | reduce sort_by(.ts)[] as $r ({from: .[0].from, trips: 0, failed: 0, open: false};
-      if $r.body.state == "blocked" and (($r.body.detail // "") | startswith("takeover:")) then
-        .open = true | if ($r.body.detail | contains("resume failed")) then .failed += 1 else . end
-      elif .open and $r.body.state == "working" then .trips += 1 | .open = false
-      else . end)' "$log"
+| ($sessions | map(.engine) + ($locks | map(.engine)) | unique) as $engines
+| {
+    engines: ($engines | map(. as $e | {key: $e, value: (
+        ($sessions | map(select(.engine == $e and .lane == "headless"))) as $h
+        | ($h | map(select(.last | IN("pr_open", "done", "failed")))) as $runs
+        | ($sessions | map(select(.engine == $e and .lane != "headless"))) as $pane
+        | {
+            sessions: ($h | length),
+            runs: ($runs | length),
+            remote: ($runs | map(select(.host != "" and .host != $local)) | length),
+            migrated: ($runs | map(select(.migrated)) | length),
+            resumed: ($runs | map(select(.resumed)) | length),
+            fresh_sessions: ($h | map(select(.fresh)) | length),
+            fresh_runs: ($runs | map(select(.fresh)) | length),
+            unread: ($h | map(.unread) | add // 0),
+            q2b: ($h | map(select(.q2b)) | length),
+            locks: ($locks | map(select(.engine == $e) | .n) | add // 0),
+            q4a: ($h | map(.q4a) | add // 0),
+            q4b: ($h | map(.q4b) | add // 0),
+            unknown_requests: ($h | map(.unknown) | add // 0),
+            escalations: ($h | map(.escalations) | add // 0),
+            takeovers: ($h | map(.takeover.trips) | add // 0),
+            failed_takeovers: ($h | map(.takeover.failed) | add // 0),
+            open_takeovers: ($h | map(select(.takeover.open)) | length),
+            pane_sessions: ($pane | length),
+            pane_prompts: ($pane | map(.pane_prompts) | add // 0)
+          })}) | from_entries),
+    role_rows: ($rows | map(select(.kind == "status" and ((.from | str) | startswith("role:")))) | length)
+  }
 ```
 
-The queries were checked against a synthetic log of the row shapes above (the dispatch row's top-level `worker_id`,
+Values P5 used, `crew soak`'s defaults (`DefaultThresholds`, echoed in every report): 14 days; 40 runs; 3 remote, 3
+migrated, 3 resumed; 5 fresh-seam runs, judged only for an engine that has a fresh-seam dispatch in the window (or with
+`--seams-on`); 5 take-over round trips; pi at most 0.2 escalations per headless session. A criterion reads `pass`, `fail`,
+`insufficient` (counts not reached; a zero-tolerance criterion with zero hits also reads this until the run counts are
+met) or `needs-human` (a nonzero Q2b, `unknown-request:`, `dead: supervisor gone`, `takeover: resume failed` or open
+take-over count only a person can clear). An engine is `flip-ready: yes` only when every criterion passes. `crew soak`
+reports and never flips a default.
+
+The queries were checked against fixture logs of the row shapes above (the dispatch row's top-level `worker_id`,
 `engine` and `branch`, `adapters/core/dispatch.sh:5427`, and the resume row's,
 `adapters/core/dispatch-resume.sh:1251-1252`; the status body's `state` and `detail`,
-`crew/internal/status/status.go:152-158`), not against a live crew. Q2b matches branch-only targets to every session of
-the branch, so it lists candidates; each is checked against the session's journal before it counts.
+`crew/internal/status/status.go:152-158`) and run against the live crews' logs, where a `from`, `body` or `detail` of
+another type must not error. Q2b matches branch-only targets to every session of the branch, so it lists candidates;
+each is checked against the session's journal before it counts.
 
 ### 5.4 Deletion schedule
 

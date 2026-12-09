@@ -1,0 +1,3 @@
+{"ts":1796000000000,"crew_id":"A","kind":"dispatch","branch":"b","worker_id":"worker:b/z#s8","engine":"claude","lane":"headless","host":"halo"}
+{"ts":1796000001000,"crew_id":"A","from":"worker:b/z#s8","to":"dispatcher:A","kind":"status","body":{"state":"done","detail":"","source":"worker"}}
+{"ts":1796000001500,"crew_id":"A","from":"worker:b/z#s8","to":"dispatcher:A","kind":"status","body":{"state":"blocked","detail":"unread: stale","source":"watchdog"}}
