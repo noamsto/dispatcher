@@ -187,15 +187,17 @@ func (a *autosweepCLI) holdLock() int {
 // awaitLog waits until the async sweep log has want matches of re. The log
 // does not depend on the store, so it also works for a sweep that fails or is
 // skipped before writing one; and "done rc=" is printed after the lock is
-// released, so a match means the child has finished its sweep.
-func (a *autosweepCLI) awaitLog(re string, want int) {
+// released, so a match means the child has finished its sweep. It returns the
+// snapshot that matched: the child's trim truncates and rewrites the log in
+// place, so a later re-read can land on an empty file.
+func (a *autosweepCLI) awaitLog(re string, want int) []byte {
 	a.t.Helper()
 	rx := regexp.MustCompile(re)
 	deadline := time.Now().Add(asyncLimit)
 	for {
 		data, _ := os.ReadFile(a.autosweepLog())
 		if len(rx.FindAll(data, -1)) >= want {
-			return
+			return data
 		}
 		if time.Now().After(deadline) {
 			a.t.Fatalf("autosweep.log never had %d match(es) of %q:\n%s", want, re, data)
@@ -438,12 +440,8 @@ func TestAutosweepFailingAsyncSweepIsLoggedWithItsExitCode(t *testing.T) {
 		t.Fatal(err)
 	}
 	a.reapOK("1")
-	a.awaitLog(`Z done rc=`, 1)
-	a.awaitLog(`start pid=[0-9]+ repo=`, 1)
-	data, err := os.ReadFile(a.autosweepLog())
-	if err != nil {
-		t.Fatal(err)
-	}
+	data := a.awaitLog(`Z done rc=`, 1)
+	wantContains(t, "autosweep.log", string(data), "start pid=")
 	if strings.Contains(string(data), "Z done rc=0") {
 		t.Errorf("a failing sweep logged rc=0:\n%s", data)
 	}
@@ -483,21 +481,22 @@ func TestAutosweepAsyncLogIsTrimmedToItsLast200Lines(t *testing.T) {
 	}
 	a.reapOK("1")
 	a.awaitLog(`Z done rc=0`, 1)
-	// The trim is the child's last write; give it a beat to land.
+	// The trim is the child's last write and truncates before it writes, so
+	// poll for the exact final state: an empty or partial read is not it.
 	deadline := time.Now().Add(asyncLimit)
 	var lines []string
 	for {
 		data, _ := os.ReadFile(a.autosweepLog())
 		lines = strings.Split(strings.TrimSuffix(string(data), "\n"), "\n")
-		if len(lines) <= 200 || time.Now().After(deadline) {
+		if len(lines) == 200 && strings.Contains(string(data), "Z done rc=0") {
 			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("log has %d lines, want 200 ending in the done line", len(lines))
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
-	if len(lines) != 200 {
-		t.Fatalf("log has %d lines, want 200", len(lines))
-	}
-	if !strings.Contains(strings.Join(lines, "\n"), "done rc=0") {
+	if !strings.Contains(strings.Join(lines, "\n"), "Z done rc=0") {
 		t.Error("the trimmed log lost the done line")
 	}
 	if lines[0] == "1" || strings.Contains("\n"+strings.Join(lines, "\n")+"\n", "\n1\n") {
@@ -568,7 +567,6 @@ func TestAutosweepFailingPriorsImportDoesNotChangeReapsExitStatus(t *testing.T) 
 	a := newAutosweepCLI(t)
 	a.fakePriors("echo boom >&2; exit 3")
 	a.reapOK("1")
-	a.awaitLog(`priors import done rc=3`, 1)
-	data, _ := os.ReadFile(a.autosweepLog())
+	data := a.awaitLog(`priors import done rc=3`, 1)
 	wantContains(t, "autosweep.log", string(data), "boom")
 }
