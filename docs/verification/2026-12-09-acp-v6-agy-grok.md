@@ -75,8 +75,10 @@ response has no field for a reason, and another model or version may loop.
   `GROK_CONFIG`, `GROK_CONFIG_PATH`, `GROK_DEFAULT_SELECTED_PERMISSION`, `GROK_REMEMBER_TOOL_APPROVALS`,
   `GROK_WORKTREE_INHERITS_MAIN_APPROVALS`, `GROK_SANDBOX_AUTO_ALLOW_BASH`, `GROK_AUTH_PROVIDER_COMMAND` and `CURSOR_*`
   among others. The child environment therefore drops every inherited `GROK_*`, `CURSOR_*` and `XAI_*` variable except
-  `XAI_API_KEY`, `GROK_AUTH` and `GROK_AUTH_PATH`, and sets `GROK_AUTO_PERMISSION_MODE=false`, so no inherited route can
-  turn always-approve or auto mode back on; `session/new` and `session/resume` send
+  `XAI_API_KEY`, `GROK_AUTH` and `GROK_AUTH_PATH`, and sets `GROK_AUTO_PERMISSION_MODE=false`,
+  `GROK_WORKTREE_INHERITS_MAIN_APPROVALS=false` (grok's default lets a worktree use the main checkout's saved "always
+  allow" answers) and `GROK_REMEMBER_TOOL_APPROVALS=false`, so no inherited variable can turn always-approve or auto mode
+  back on. grok's own config files and saved grants for the worktree itself are not covered by this; `session/new` and `session/resume` send
   `_meta: {yoloMode: false, autoMode: false}`; the adapter puts `--permission-mode default` first and accepts only model and
   effort flags in the worker's argv, so `--always-approve`, `--yolo` and a second `--permission-mode` are refused.
 - agy is refused at `crew sup` start until it can gate file edits.
