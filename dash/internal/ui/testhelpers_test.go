@@ -2,7 +2,9 @@ package ui
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -148,15 +150,33 @@ func flattenCmd(cmd tea.Cmd) []tea.Msg {
 		return nil
 	}
 	msg := cmd()
-	batch, ok := msg.(tea.BatchMsg)
-	if !ok {
+	cmds := subCmds(msg)
+	if cmds == nil {
 		return []tea.Msg{msg}
 	}
 	var out []tea.Msg
-	for _, c := range batch {
+	for _, c := range cmds {
 		out = append(out, flattenCmd(c)...)
 	}
 	return out
+}
+
+// subCmds is the Cmds a Batch or Sequence message carries, nil for any
+// other message. tea.sequenceMsg is unexported: a tab switch from a view
+// that disables the mouse on leave sequences that before the enter.
+func subCmds(msg tea.Msg) []tea.Cmd {
+	if batch, ok := msg.(tea.BatchMsg); ok {
+		return batch
+	}
+	rv := reflect.ValueOf(msg)
+	if rv.Kind() != reflect.Slice || fmt.Sprintf("%T", msg) != "tea.sequenceMsg" {
+		return nil
+	}
+	cmds := make([]tea.Cmd, rv.Len())
+	for i := range cmds {
+		cmds[i], _ = rv.Index(i).Interface().(tea.Cmd)
+	}
+	return cmds
 }
 
 func sized(m Model, w, h int) Model {

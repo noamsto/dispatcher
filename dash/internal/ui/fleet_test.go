@@ -54,8 +54,8 @@ func flattenFleet(cmd tea.Cmd) []tea.Msg {
 	go func() { done <- cmd() }()
 	select {
 	case msg := <-done:
-		if batch, ok := msg.(tea.BatchMsg); ok {
-			for _, c := range batch {
+		if cmds := subCmds(msg); cmds != nil {
+			for _, c := range cmds {
 				out = append(out, flattenFleet(c)...)
 			}
 			return out

@@ -88,10 +88,14 @@ type runsView struct {
 	detailCursor int // index into the open row's Notes
 
 	ratingsLoaded, retroLoaded bool
+
+	// size is the last drawn size, shared by every copy of the view, for
+	// click hit-testing.
+	size *ovSize
 }
 
 func newRunsView(rv vm.RunsView) runsView {
-	var v runsView
+	v := runsView{size: &ovSize{}}
 	v.load(rv)
 	return v
 }
@@ -137,6 +141,12 @@ func (v runsView) Update(msg tea.Msg) (view, tea.Cmd) {
 		v.load(msg.runs)
 		return v, nil
 
+	case tea.MouseMsg:
+		if !v.detail {
+			v.handleMouse(msg)
+		}
+		return v, nil
+
 	case tea.KeyMsg:
 		if v.detail {
 			return v.handleDetailKey(msg)
@@ -144,6 +154,44 @@ func (v runsView) Update(msg tea.Msg) (view, tea.Cmd) {
 		return v.handleKey(msg)
 	}
 	return v, nil
+}
+
+func (v runsView) enter(data.Selection) (view, tea.Cmd) { return v, tea.EnableMouseCellMotion }
+
+func (v runsView) leave() (view, tea.Cmd) { return v, tea.DisableMouse }
+
+// handleMouse maps a click to a row of the pane under it. The ratings pane
+// is as short as its rows, so the rows pane starts after the lines actually
+// drawn, not at h/2.
+func (v *runsView) handleMouse(msg tea.MouseMsg) {
+	if d := wheelDelta(msg); d != 0 {
+		v.moveCursor(d)
+		return
+	}
+	if msg.Action != tea.MouseActionPress || msg.Button != tea.MouseButtonLeft {
+		return
+	}
+	w, h := v.size.w, v.size.h
+	topLen := len(v.ratingsLines(w, h/2))
+	if msg.Y < topLen {
+		if !v.ratingsLoaded || v.ratingsErr != nil {
+			return
+		}
+		bodyH := max0(h/2 - 2)
+		row := msg.Y - 2 + windowOffset(v.ratingsCursor, len(v.ratings), bodyH)
+		if msg.Y >= 2 && row < len(v.ratings) {
+			v.focus, v.ratingsCursor = 0, row
+		}
+		return
+	}
+	if !v.retroLoaded || v.retroErr != nil {
+		return
+	}
+	bodyH := max0(h - h/2 - 1)
+	row := msg.Y - topLen - 1 + windowOffset(v.rowsCursor, len(v.rows), bodyH)
+	if msg.Y > topLen && row < len(v.rows) {
+		v.focus, v.rowsCursor = 1, row
+	}
 }
 
 func (v runsView) handleKey(msg tea.KeyMsg) (view, tea.Cmd) {
@@ -263,6 +311,7 @@ func (v runsView) Selection() data.Selection {
 func (v runsView) Capturing() bool { return false }
 
 func (v runsView) View(w, h int) string {
+	*v.size = ovSize{w, h}
 	if v.detail {
 		return strings.Join(normalizeFrame(v.detailView(w, h), h, w), "\n")
 	}

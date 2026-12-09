@@ -18,6 +18,7 @@ import (
 	"github.com/charmbracelet/bubbles/key"
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/noamsto/dispatcher/dash/internal/data"
@@ -58,6 +59,8 @@ type knob struct {
 	min     float64
 	choices []string
 	def     string // enum value dispatch assumes when unset
+	section string // sidebar group; a section's knobs are contiguous in quickKnobs
+	help    string // one line shown under the row
 }
 
 func kpath(s ...string) []string { return s }
@@ -67,25 +70,26 @@ var (
 	agents  = engines.Labels()
 )
 
-// quickKnobs is the whole Settings tab; adding a knob is one line.
+// quickKnobs is the whole Settings tab; adding a knob is one line. Sections
+// appear in the sidebar in first-appearance order.
 var quickKnobs = []knob{
-	{path: kpath("fleetBudget"), kind: knobInt, min: 1},
-	{path: kpath("profile"), kind: knobEnum, choices: []string{"personal", "work"}, def: "personal"},
-	{path: kpath("dispatcherAgent"), kind: knobEnum, choices: agents, def: "claude"},
-	{path: kpath("enabledEngines", "*"), kind: knobBool},
-	{path: kpath("freshSeams"), kind: knobBool},
-	{path: kpath("dispatcherChrome"), kind: knobBool},
-	{path: kpath("dashTailscale"), kind: knobBool},
-	{path: kpath("dashAutoOpen"), kind: knobBool},
-	{path: kpath("dashPlacement"), kind: knobEnum, choices: []string{"side", "float"}, def: "side"},
-	{path: kpath("rosterDiagram", "autoOpen"), kind: knobBool},
-	{path: kpath("overseer", "autoRelaunch"), kind: knobBool},
-	{path: kpath("overseer", "autoStart"), kind: knobBool},
-	{path: kpath("overseer", "acceptTrust"), kind: knobBool},
-	{path: kpath("openrouter", "monthlyUsd"), kind: knobNumber, min: 0},
-	{path: kpath("gemini", "monthlyUsd"), kind: knobNumber, min: 0},
-	{path: kpath("orchestratorDefaults", "*", "model"), kind: knobString},
-	{path: kpath("orchestratorDefaults", "*", "effort"), kind: knobEnum, choices: efforts},
+	{path: kpath("dispatcherAgent"), kind: knobEnum, choices: agents, def: "claude", section: "Engines", help: "Engine the dispatcher session itself runs on"},
+	{path: kpath("enabledEngines", "*"), kind: knobBool, section: "Engines", help: "Whether workers may be launched on this engine"},
+	{path: kpath("fleetBudget"), kind: knobInt, min: 1, section: "Budget", help: "Most workers the fleet runs at once"},
+	{path: kpath("openrouter", "monthlyUsd"), kind: knobNumber, min: 0, section: "Budget", help: "Monthly OpenRouter spend cap in USD"},
+	{path: kpath("gemini", "monthlyUsd"), kind: knobNumber, min: 0, section: "Budget", help: "Monthly Gemini spend cap in USD"},
+	{path: kpath("orchestratorDefaults", "*", "model"), kind: knobString, section: "Models", help: "Model the orchestrator launches on this engine"},
+	{path: kpath("orchestratorDefaults", "*", "effort"), kind: knobEnum, choices: efforts, section: "Models", help: "Reasoning effort the orchestrator requests"},
+	{path: kpath("dashTailscale"), kind: knobBool, section: "Dash", help: "Serve the dashboard over the tailnet"},
+	{path: kpath("dashAutoOpen"), kind: knobBool, section: "Dash", help: "Open the dashboard when a session starts"},
+	{path: kpath("dashPlacement"), kind: knobEnum, choices: []string{"side", "float"}, def: "side", section: "Dash", help: "Where the dashboard pane opens"},
+	{path: kpath("rosterDiagram", "autoOpen"), kind: knobBool, section: "Dash", help: "Open the roster diagram automatically"},
+	{path: kpath("overseer", "autoRelaunch"), kind: knobBool, section: "Notifications", help: "Relaunch the overseer when it exits"},
+	{path: kpath("overseer", "autoStart"), kind: knobBool, section: "Notifications", help: "Start the overseer with the dispatcher"},
+	{path: kpath("overseer", "acceptTrust"), kind: knobBool, section: "Notifications", help: "Accept the trust prompt for the overseer"},
+	{path: kpath("profile"), kind: knobEnum, choices: []string{"personal", "work"}, def: "personal", section: "General", help: "Settings profile this host runs under"},
+	{path: kpath("freshSeams"), kind: knobBool, section: "General", help: "Start each seam in a fresh session"},
+	{path: kpath("dispatcherChrome"), kind: knobBool, section: "General", help: "Show the dispatcher chrome in its window"},
 }
 
 // knobRow is a knob expanded to one concrete path with its resolved row.
@@ -265,10 +269,14 @@ type settingsView struct {
 	input   textinput.Model
 	editing bool
 	busy    bool
+
+	// size is the body size of the last View, shared by every copy of the
+	// view, so mouse hit-testing sees the layout that was drawn.
+	size *ovSize
 }
 
 func newSettingsView(sv vm.SettingsView, deps settingsDeps) settingsView {
-	v := settingsView{deps: deps, input: textinput.New()}
+	v := settingsView{deps: deps, input: textinput.New(), size: &ovSize{}}
 	v.input.Prompt = ""
 	v.input.CharLimit = 128
 	v.load(sv)
@@ -329,6 +337,9 @@ func (v settingsView) Update(msg tea.Msg) (view, tea.Cmd) {
 			return editorDoneMsg{effective: true, tmp: msg.path, err: err}
 		})
 
+	case tea.MouseMsg:
+		return v.handleMouse(msg)
+
 	case tea.KeyMsg:
 		if v.editing {
 			return v.handleInput(msg)
@@ -336,6 +347,14 @@ func (v settingsView) Update(msg tea.Msg) (view, tea.Cmd) {
 		return v.handleKey(msg)
 	}
 	return v, nil
+}
+
+func (v settingsView) enter(data.Selection) (view, tea.Cmd) {
+	return v, tea.EnableMouseCellMotion
+}
+
+func (v settingsView) leave() (view, tea.Cmd) {
+	return v, tea.DisableMouse
 }
 
 // patch shows a written value at once, before the reload lands. The rows are
@@ -372,6 +391,10 @@ func (v settingsView) handleKey(msg tea.KeyMsg) (view, tea.Cmd) {
 		v.cursor = 0
 	case "G":
 		v.cursor = clamp(last, 0, last)
+	case "h", "left":
+		v.moveSection(-1)
+	case "l", "right":
+		v.moveSection(1)
 	case " ", "space", "enter":
 		return v.change()
 	case "+", "=":
@@ -734,11 +757,13 @@ func (v settingsView) Keys() []key.Binding {
 	}
 	return []key.Binding{
 		key.NewBinding(key.WithKeys("j", "k"), key.WithHelp("j/k", "move")),
+		key.NewBinding(key.WithKeys("h", "l"), key.WithHelp("h/l", "section")),
 		key.NewBinding(key.WithKeys(" ", "enter"), key.WithHelp("space", "change")),
 		key.NewBinding(key.WithKeys("+", "-"), key.WithHelp("+/-", "adjust")),
 		key.NewBinding(key.WithKeys("x"), key.WithHelp("x", "reset")),
 		key.NewBinding(key.WithKeys("e"), key.WithHelp("e", "edit file")),
 		key.NewBinding(key.WithKeys("v"), key.WithHelp("v", "view all")),
+		key.NewBinding(key.WithKeys("click"), key.WithHelp("click/wheel", "mouse")),
 	}
 }
 
@@ -755,10 +780,8 @@ func (v settingsView) Capturing() bool {
 }
 
 func (v settingsView) View(w, h int) string {
-	var lines []string
-	lines = append(lines, v.headerLines(w)...)
-
-	bodyH := max0(h - len(lines))
+	*v.size = ovSize{w, h}
+	lines := v.headerLines(w)
 	if !v.loaded {
 		lines = append(lines, loadingLine(srcSettings, w))
 		return strings.Join(normalizeFrame(strings.Join(lines, "\n"), h, w), "\n")
@@ -768,7 +791,21 @@ func (v settingsView) View(w, h int) string {
 		return strings.Join(normalizeFrame(strings.Join(lines, "\n"), h, w), "\n")
 	}
 
-	lines = append(lines, v.knobLines(bodyH, w)...)
+	g := v.layout(w, h)
+	if g.stripY >= 0 {
+		lines = append(lines, v.stripLine(g, w))
+	}
+	form := v.formLines(g)
+	for y := range g.bodyH {
+		line := ""
+		if y < len(form) {
+			line = form[y]
+		}
+		if g.sidebar {
+			line = v.sidebarCell(g, y) + "│" + line
+		}
+		lines = append(lines, line)
+	}
 	return strings.Join(normalizeFrame(strings.Join(lines, "\n"), h, w), "\n")
 }
 
@@ -795,49 +832,275 @@ func (v settingsView) headerLines(w int) []string {
 	return out
 }
 
-func (v settingsView) knobLines(bodyH, w int) []string {
-	if bodyH <= 0 {
-		return nil
-	}
-	nameW := 0
-	for _, r := range v.rows {
-		nameW = max(nameW, ansi.StringWidth(r.displayName()))
-	}
-	total := len(v.rows)
-	offset := 0
-	if total > bodyH {
-		offset = clamp(v.cursor-bodyH/2, 0, total-bodyH)
-	}
-	end := min(offset+bodyH, total)
-	out := make([]string, 0, end-offset)
-	for i := offset; i < end; i++ {
-		out = append(out, v.renderKnob(v.rows[i], i == v.cursor, nameW, w))
+// settingsSection is a run of consecutive rows sharing a knob section.
+type settingsSection struct {
+	name     string
+	first, n int
+}
+
+func (v settingsView) sections() []settingsSection {
+	var out []settingsSection
+	for i, r := range v.rows {
+		if n := len(out); n > 0 && out[n-1].name == r.knob.section {
+			out[n-1].n++
+			continue
+		}
+		out = append(out, settingsSection{name: r.knob.section, first: i, n: 1})
 	}
 	return out
 }
 
-func (v settingsView) renderKnob(r knobRow, selected bool, nameW, w int) string {
-	prefix := "  "
-	if selected {
-		prefix = cursorStyle.Render("›") + " "
+// selectedSection is the index of the section holding the cursor row.
+func selectedSection(secs []settingsSection, cursor int) int {
+	for i, s := range secs {
+		if cursor < s.first+s.n {
+			return i
+		}
 	}
-	name := padRight(r.displayName(), nameW)
-	input := selected && v.editing
+	return max(len(secs)-1, 0)
+}
+
+// moveSection puts the cursor on the first row of the section d away.
+func (v *settingsView) moveSection(d int) {
+	secs := v.sections()
+	if len(secs) == 0 {
+		return
+	}
+	v.cursor = secs[clamp(selectedSection(secs, v.cursor)+d, 0, len(secs)-1)].first
+}
+
+// settingsRowSpan is one form row's place in the form: its row index, first
+// line y (frame coordinates) and line count (label line plus help line).
+type settingsRowSpan struct{ idx, y, lines int }
+
+// settingsGeom is the drawn Settings layout, shared by View and the mouse
+// handler so a click lands on what was painted.
+type settingsGeom struct {
+	secs         []settingsSection
+	sel          int
+	sidebar      bool
+	sideW        int
+	stripY       int // -1 without the narrow section strip
+	strip        [][2]int
+	bodyY, bodyH int
+	formX, formW int
+	labelW       int
+	rows         []settingsRowSpan
+}
+
+const settingsSidebarMinW = 60
+
+func (v settingsView) layout(w, h int) settingsGeom {
+	g := settingsGeom{secs: v.sections(), stripY: -1}
+	g.sel = selectedSection(g.secs, v.cursor)
+	g.bodyY = len(v.headerLines(w))
+	if len(g.secs) == 0 {
+		return g
+	}
+	if w >= settingsSidebarMinW {
+		g.sidebar = true
+		widest := 0
+		for _, s := range g.secs {
+			widest = max(widest, ansi.StringWidth(s.name))
+		}
+		g.sideW = min(widest+4, w/3)
+		g.formX = g.sideW + 1
+	} else {
+		g.stripY = g.bodyY
+		g.bodyY++
+		x := 0
+		for _, s := range g.secs {
+			end := x + ansi.StringWidth(s.name)
+			g.strip = append(g.strip, [2]int{x, end})
+			x = end + 1
+		}
+	}
+	g.bodyH = max0(h - g.bodyY)
+	g.formW = max0(w - g.formX)
+
+	sec := g.secs[g.sel]
+	for i := sec.first; i < sec.first+sec.n; i++ {
+		g.labelW = max(g.labelW, ansi.StringWidth(v.rows[i].displayName()))
+	}
+	g.labelW = min(g.labelW, max(g.formW*3/5, 8))
+
+	roomy := g.bodyH >= 2*sec.n
+	helpBelowCursor := !roomy && sec.n < g.bodyH
+	offset := windowOffset(v.cursor-sec.first, sec.n, g.bodyH)
+	y := g.bodyY
+	for i := offset; i < sec.n && y < g.bodyY+g.bodyH; i++ {
+		span := settingsRowSpan{idx: sec.first + i, y: y, lines: 1}
+		if roomy || (helpBelowCursor && sec.first+i == v.cursor) {
+			span.lines = 2
+		}
+		g.rows = append(g.rows, span)
+		y += span.lines
+	}
+	return g
+}
+
+func (v settingsView) stripLine(g settingsGeom, w int) string {
+	parts := make([]string, len(g.secs))
+	for i, s := range g.secs {
+		st := tabInactiveStyle
+		if i == g.sel {
+			st = tabActiveStyle
+		}
+		parts[i] = st.Render(truncateLine(s.name, w))
+	}
+	return strings.Join(parts, " ")
+}
+
+// sidebarCell is sidebar row y (relative to the body), exactly sideW cells.
+func (v settingsView) sidebarCell(g settingsGeom, y int) string {
+	if y >= len(g.secs) {
+		return strings.Repeat(" ", g.sideW)
+	}
+	name := truncateLine(g.secs[y].name, max0(g.sideW-2))
+	if y == g.sel {
+		return padRight(cursorStyle.Render("›")+" "+cursorStyle.Render(name), g.sideW)
+	}
+	return padRight("  "+name, g.sideW)
+}
+
+var helpStyle = lipgloss.NewStyle().Faint(true)
+
+func rowLocked(r knobRow) bool { return r.row.Origin == "locked" || r.row.LockedOnly }
+
+// formLines paints the form rows into the body area, one string per body
+// line.
+func (v settingsView) formLines(g settingsGeom) []string {
+	out := make([]string, g.bodyH)
+	for _, span := range g.rows {
+		r := v.rows[span.idx]
+		selected := span.idx == v.cursor
+		out[span.y-g.bodyY] = v.formRow(g, r, selected)
+		if span.lines < 2 {
+			continue
+		}
+		help := r.knob.help
+		if rowLocked(r) {
+			help = "set in nix-config"
+		}
+		out[span.y-g.bodyY+1] = "    " + helpStyle.Render(truncateLine(help, max0(g.formW-4)))
+	}
+	return out
+}
+
+// control is the row's value as an input: a checkbox, an enum picker, or the
+// plain value (the text input while it is being edited).
+func (v settingsView) control(r knobRow, selected bool) string {
+	switch {
+	case selected && v.editing:
+		return v.input.View()
+	case r.knob.kind == knobBool:
+		if string(bytes.TrimSpace(r.row.Value)) == "true" {
+			return "[x]"
+		}
+		return "[ ]"
+	}
 	value := displayValue(r.row.Value)
 	if slices.Equal(r.knob.path, kpath("dispatcherAgent")) {
 		value = engineLabel(value)
 	}
-	if input {
-		value = v.input.View()
+	if r.knob.kind == knobEnum {
+		return "‹ " + value + " ›"
 	}
+	return value
+}
+
+func (v settingsView) formRow(g settingsGeom, r knobRow, selected bool) string {
+	prefix := "  "
+	if selected {
+		prefix = cursorStyle.Render("›") + " "
+	}
+	label := padRight(truncateLine(r.displayName(), g.labelW), g.labelW)
 	badge := badgeText(r.row.Origin)
-	leftOut, badgeOut := alignRight(name+"  "+value, badge, max0(w-2))
-	if input {
-		return prefix + leftOut + badgeStyle(r.row.Origin).Render(badgeOut)
+	if r.row.Origin != "base" {
+		badge += " ●"
+	}
+	left, badgeOut := alignRight(label+"  "+v.control(r, selected), badge, max0(g.formW-2))
+	if selected && v.editing {
+		return prefix + left + badgeStyle(r.row.Origin).Render(badgeOut)
 	}
 	st := leafStyle
-	if r.row.Origin == "locked" {
-		st = badgeLockedStyle
+	if rowLocked(r) {
+		st = helpStyle
 	}
-	return prefix + st.Render(leftOut) + badgeStyle(r.row.Origin).Render(badgeOut)
+	return prefix + st.Render(left) + badgeStyle(r.row.Origin).Render(badgeOut)
+}
+
+func (v settingsView) handleMouse(msg tea.MouseMsg) (view, tea.Cmd) {
+	if v.editing || !v.loaded || v.err != nil || v.busy || msg.Action != tea.MouseActionPress {
+		return v, nil
+	}
+	g := v.layout(v.size.w, v.size.h)
+	if len(g.secs) == 0 {
+		return v, nil
+	}
+	last := len(v.rows) - 1
+	switch msg.Button {
+	case tea.MouseButtonWheelUp, tea.MouseButtonWheelDown:
+		d := 1
+		if msg.Button == tea.MouseButtonWheelUp {
+			d = -1
+		}
+		if g.overSections(msg.X, msg.Y) {
+			v.moveSection(d)
+		} else {
+			v.cursor = clamp(v.cursor+d, 0, last)
+		}
+	case tea.MouseButtonLeft:
+		if i, ok := g.sectionAt(msg.X, msg.Y); ok {
+			v.cursor = g.secs[i].first
+			return v, nil
+		}
+		return v.clickRow(g, msg.X, msg.Y)
+	}
+	return v, nil
+}
+
+// overSections reports whether (x, y) is on the sidebar or the section strip.
+func (g settingsGeom) overSections(x, y int) bool {
+	if g.sidebar {
+		return x < g.sideW && y >= g.bodyY
+	}
+	return y == g.stripY
+}
+
+// sectionAt is the section under (x, y).
+func (g settingsGeom) sectionAt(x, y int) (int, bool) {
+	if g.sidebar {
+		i := y - g.bodyY
+		return i, x < g.sideW && i >= 0 && i < len(g.secs)
+	}
+	if y != g.stripY {
+		return 0, false
+	}
+	for i, span := range g.strip {
+		if x >= span[0] && x <= span[1] {
+			return i, true
+		}
+	}
+	return 0, false
+}
+
+// clickRow selects the form row under (x, y); a click on a bool's checkbox
+// also toggles it, through the same write path as space.
+func (v settingsView) clickRow(g settingsGeom, x, y int) (view, tea.Cmd) {
+	if x < g.formX {
+		return v, nil
+	}
+	for _, span := range g.rows {
+		if y < span.y || y >= span.y+span.lines {
+			continue
+		}
+		v.cursor = span.idx
+		ctlX := g.formX + 2 + g.labelW + 2
+		if y == span.y && v.rows[span.idx].knob.kind == knobBool && x >= ctlX && x < ctlX+3 {
+			return v.change()
+		}
+		return v, nil
+	}
+	return v, nil
 }

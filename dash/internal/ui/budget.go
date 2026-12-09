@@ -91,6 +91,12 @@ func (v budgetView) Update(msg tea.Msg) (view, tea.Cmd) {
 		v.load(msg.budget)
 		return v, nil
 
+	case tea.MouseMsg:
+		if d := wheelDelta(msg); d != 0 && !v.detail {
+			v.cursor = clamp(v.cursor+d, 0, len(v.sel)-1)
+		}
+		return v, nil
+
 	case tea.KeyMsg:
 		if v.detail {
 			switch msg.String() {
@@ -116,6 +122,10 @@ func (v budgetView) Update(msg tea.Msg) (view, tea.Cmd) {
 	}
 	return v, nil
 }
+
+func (v budgetView) enter(data.Selection) (view, tea.Cmd) { return v, tea.EnableMouseCellMotion }
+
+func (v budgetView) leave() (view, tea.Cmd) { return v, tea.DisableMouse }
 
 func (v budgetView) Keys() []key.Binding {
 	return []key.Binding{

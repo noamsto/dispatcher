@@ -585,6 +585,7 @@ func TestFooterShowsInputKeysWhileSettingsNumberInputOpen(t *testing.T) {
 	asciiProfile(t)
 	m := sized(testModel(loadFullSnapshot(t)), 80, 24)
 	m.active = settingsTab
+	m = send(m, keyRune('j')) // first row is an enum; fleetBudget is the number input
 	m = send(m, keyType(tea.KeyEnter))
 	foot := footerOf(m)
 	for _, want := range []string{"enter apply", "esc cancel"} {
