@@ -3,6 +3,7 @@ package ui
 import (
 	"fmt"
 	"math"
+	"path/filepath"
 	"sort"
 	"strings"
 
@@ -88,10 +89,14 @@ type runsView struct {
 	detailCursor int // index into the open row's Notes
 
 	ratingsLoaded, retroLoaded bool
+
+	// size is the last drawn size, shared by every copy of the view, for
+	// click hit-testing.
+	size *ovSize
 }
 
 func newRunsView(rv vm.RunsView) runsView {
-	var v runsView
+	v := runsView{size: &ovSize{}}
 	v.load(rv)
 	return v
 }
@@ -137,6 +142,12 @@ func (v runsView) Update(msg tea.Msg) (view, tea.Cmd) {
 		v.load(msg.runs)
 		return v, nil
 
+	case tea.MouseMsg:
+		if !v.detail {
+			v.handleMouse(msg)
+		}
+		return v, nil
+
 	case tea.KeyMsg:
 		if v.detail {
 			return v.handleDetailKey(msg)
@@ -144,6 +155,46 @@ func (v runsView) Update(msg tea.Msg) (view, tea.Cmd) {
 		return v.handleKey(msg)
 	}
 	return v, nil
+}
+
+func (v runsView) enter(data.Selection) (view, tea.Cmd) { return v, tea.EnableMouseCellMotion }
+
+func (v runsView) leave() (view, tea.Cmd) { return v, tea.DisableMouse }
+
+// handleMouse maps a click to a row of the pane under it. The ratings pane
+// is as short as its rows, so the rows pane starts after the lines actually
+// drawn, not at h/2.
+func (v *runsView) handleMouse(msg tea.MouseMsg) {
+	if d := wheelDelta(msg); d != 0 {
+		v.moveCursor(d)
+		return
+	}
+	if msg.Action != tea.MouseActionPress || msg.Button != tea.MouseButtonLeft {
+		return
+	}
+	w, h := v.size.w, v.size.h
+	topLen := len(v.ratingsLines(w, h/2))
+	if msg.Y < topLen {
+		if !v.ratingsLoaded || v.ratingsErr != nil {
+			return
+		}
+		bodyH := max0(h/2 - 2)
+		i := msg.Y - 2
+		row := i + windowOffset(v.ratingsCursor, len(v.ratings), bodyH)
+		if i >= 0 && i < bodyH && row < len(v.ratings) {
+			v.focus, v.ratingsCursor = 0, row
+		}
+		return
+	}
+	if !v.retroLoaded || v.retroErr != nil {
+		return
+	}
+	bodyH := max0(h - h/2 - 1)
+	i := msg.Y - topLen - 1
+	row := i + windowOffset(v.rowsCursor, len(v.rows), bodyH)
+	if i >= 0 && i < bodyH && row < len(v.rows) {
+		v.focus, v.rowsCursor = 1, row
+	}
 }
 
 func (v runsView) handleKey(msg tea.KeyMsg) (view, tea.Cmd) {
@@ -263,6 +314,7 @@ func (v runsView) Selection() data.Selection {
 func (v runsView) Capturing() bool { return false }
 
 func (v runsView) View(w, h int) string {
+	*v.size = ovSize{w, h}
 	if v.detail {
 		return strings.Join(normalizeFrame(v.detailView(w, h), h, w), "\n")
 	}
@@ -352,14 +404,46 @@ func (v runsView) rowsLines(w, h int) []string {
 	if end > total {
 		end = total
 	}
+	var labels []string
+	labelW := 0
+	if distinctRepos(v.rows) > 1 {
+		labels = make([]string, len(v.rows))
+		for i, r := range v.rows {
+			if r.Repo != nil {
+				labels[i] = ansi.Truncate(cleanText(filepath.Base(*r.Repo)), repoLabelMax, "…")
+			}
+			labelW = max(labelW, ansi.StringWidth(labels[i]))
+		}
+	}
 	for i := offset; i < end; i++ {
 		prefix := "  "
 		if v.focus == 1 && i == v.rowsCursor {
 			prefix = cursorStyle.Render("›") + " "
 		}
-		out = append(out, truncateLine(prefix+rowLine(v.rows[i]), w))
+		line := rowLine(v.rows[i])
+		if labels != nil {
+			pad := strings.Repeat(" ", labelW-ansi.StringWidth(labels[i]))
+			line = fg(colDim).Render(labels[i]+pad) + "  " + line
+		}
+		out = append(out, truncateLine(prefix+line, w))
 	}
 	return out
+}
+
+// repoLabelMax caps the repo column so a long name cannot push the branch off
+// a narrow pane.
+const repoLabelMax = 16
+
+// distinctRepos counts the distinct non-nil repo labels across rows; the repo
+// column only earns its width when a crew spans more than one.
+func distinctRepos(rows []data.RetroRow) int {
+	seen := map[string]struct{}{}
+	for _, r := range rows {
+		if r.Repo != nil {
+			seen[*r.Repo] = struct{}{}
+		}
+	}
+	return len(seen)
 }
 
 // rowLine renders one retro row: a run row is "branch tier/engine/model

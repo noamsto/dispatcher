@@ -355,6 +355,10 @@ func (v boardView) Update(msg tea.Msg) (view, tea.Cmd) {
 		v.fit()
 	case snapshotMsg:
 		v.load(msg.roster)
+	case tea.MouseMsg:
+		if d := wheelDelta(msg); d != 0 {
+			v.moveTo(v.cursor + d)
+		}
 	case tea.KeyMsg:
 		if cmd, ok := v.actionUI.handleKey(msg); ok {
 			return v, cmd
@@ -363,6 +367,10 @@ func (v boardView) Update(msg tea.Msg) (view, tea.Cmd) {
 	}
 	return v, nil
 }
+
+func (v boardView) enter(data.Selection) (view, tea.Cmd) { return v, tea.EnableMouseCellMotion }
+
+func (v boardView) leave() (view, tea.Cmd) { return v, tea.DisableMouse }
 
 func (v boardView) handleKey(msg tea.KeyMsg) (view, tea.Cmd) {
 	switch msg.String() {

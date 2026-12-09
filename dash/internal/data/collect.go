@@ -201,7 +201,7 @@ func nonNil(s []string) []string {
 func CollectRetro(ctx context.Context, r Runner, cfg Config) RunsSection {
 	var sec RunsSection
 
-	retroRes := runSource(ctx, r, cfg.Crew[0], crewArgs(cfg, "retro", "--report", "--json"), true)
+	retroRes := runSource(ctx, r, cfg.Crew[0], crewArgs(cfg, crewScopeArgs(cfg, "retro", "--report", "--json")...), true)
 	sec.RetroError = retroRes.Error
 	if retroRes.Error == nil {
 		var rr RetroReport
@@ -230,7 +230,7 @@ func CollectRetro(ctx context.Context, r Runner, cfg Config) RunsSection {
 // CollectRatings fills only RunsSection.Ratings/RatingsGroups/RatingsError.
 func CollectRatings(ctx context.Context, r Runner, cfg Config) RunsSection {
 	var sec RunsSection
-	rateRes := runSource(ctx, r, cfg.Crew[0], crewArgs(cfg, "rate", "--report", "--json"), false)
+	rateRes := runSource(ctx, r, cfg.Crew[0], crewArgs(cfg, crewScopeArgs(cfg, "rate", "--report", "--json")...), false)
 	sec.RatingsError = rateRes.Error
 	sec.Ratings = rateRes.Data
 	sec.decodeRatings()
@@ -690,4 +690,14 @@ func parseCrewRows(out []byte) []crewRow {
 		rows = append(rows, crewRow{id: fields[0], workers: workers, alive: fields[5]})
 	}
 	return rows
+}
+
+// crewScopeArgs appends --crew <id> when the dash is scoped to a crew: a
+// layout-2 crew has no home repo, so the report verbs need the id to resolve
+// its log and repos outside a git checkout.
+func crewScopeArgs(cfg Config, args ...string) []string {
+	if cfg.CrewID == "" {
+		return args
+	}
+	return append(args, "--crew", cfg.CrewID)
 }

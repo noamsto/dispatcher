@@ -18,15 +18,15 @@ import (
 
 // Row indexes of the fixture's knob list.
 const (
-	rowFleetBudget     = 0
-	rowProfile         = 1 // locked in the fixture
-	rowDispatcherAgent = 2
-	rowFreshSeams      = 3
-	rowAutoOpen        = 8
-	rowMonthlyUsd      = 12
-	rowGeminiUsd       = 13
-	rowClaudeModel     = 14
-	rowClaudeEff       = 18
+	rowDispatcherAgent = 0
+	rowFleetBudget     = 1
+	rowMonthlyUsd      = 2
+	rowGeminiUsd       = 3
+	rowClaudeModel     = 4
+	rowClaudeEff       = 8
+	rowAutoOpen        = 14
+	rowProfile         = 18 // locked in the fixture
+	rowFreshSeams      = 19
 )
 
 type knobHarness struct {

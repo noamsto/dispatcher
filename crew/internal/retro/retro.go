@@ -49,7 +49,7 @@ const (
 // The --draft refusals, one line each like Usage.
 const (
 	DraftUsage      = "crew: retro --draft takes no --report/--json"
-	CrewUsage       = "crew: retro --crew/--all need --draft"
+	CrewUsage       = "crew: retro --crew needs --draft or --report; --all needs --draft"
 	CrewNeededUsage = "crew: retro --draft needs --crew ID or CREW_ID"
 )
 
@@ -124,7 +124,7 @@ func (r Request) refusal() string {
 		return SweepUsage
 	case r.Draft && (r.Report || r.JSON):
 		return DraftUsage
-	case !r.Draft && (r.Crew != "" || r.All):
+	case !r.Draft && (r.All || r.Crew != "" && !r.Report):
 		return CrewUsage
 	case r.JSON && !r.Report:
 		return Usage
@@ -143,7 +143,7 @@ func Run(req Request, paths bus.Paths, stdout, stderr io.Writer, o Options) int 
 		return exitFailure
 	}
 	crew := req.Crew
-	if crew == "" {
+	if crew == "" && req.Draft {
 		crew = o.CrewID()
 	}
 	if req.Draft && crew == "" {
@@ -154,13 +154,19 @@ func Run(req Request, paths bus.Paths, stdout, stderr io.Writer, o Options) int 
 	report, jsonOut := req.Report, req.JSON
 
 	log := paths.Log
-	if req.Draft {
+	sharedLog := false
+	if req.Draft || crew != "" {
 		c, err := paths.Crew(crew)
-		if err != nil {
+		if err != nil && req.Draft {
 			say(stderr, "crew: retro: invalid crew id %s\n", crew)
 			return exitFailure
 		}
+		if err != nil {
+			say(stderr, "crew: retro: %v\n", err)
+			return exitFailure
+		}
 		log = c.Log
+		sharedLog = c.Layout == 1
 	}
 
 	// `jq -s` has no torn-tail tolerance: a break anywhere costs every row, so
@@ -192,9 +198,13 @@ func Run(req Request, paths bus.Paths, stdout, stderr io.Writer, o Options) int 
 		return code
 	}
 
-	docs := make([]any, len(events))
-	for i, ev := range events {
-		docs[i] = ev.Doc
+	// A layout-1 crew's log is the repo's, shared with every other crew in it.
+	docs := make([]any, 0, len(events))
+	for _, ev := range events {
+		if sharedLog && crew != "" && ev.CrewID != crew {
+			continue
+		}
+		docs = append(docs, ev.Doc)
 	}
 	out, err := jqrun.RunAny(program, docs, 0, map[string]any{
 		"want_report": report,
@@ -202,7 +212,7 @@ func Run(req Request, paths bus.Paths, stdout, stderr io.Writer, o Options) int 
 		"want_notes":  false,
 	}, jqrun.WithStringFunc("_invisible_drop", invisible.Drop))
 	if err != nil {
-		say(stderr, "crew: retro: %s: %v\n", paths.Log, err)
+		say(stderr, "crew: retro: %s: %v\n", log, err)
 		return exitType
 	}
 

@@ -213,6 +213,8 @@ func modelStats(rows []any) (map[string]map[string]any, error) {
 		"current_repo": "",
 		"pooled":       true,
 		"cohort":       false,
+		"crew":         false,
+		"repos":        []any{},
 	})
 	if err != nil {
 		return nil, err

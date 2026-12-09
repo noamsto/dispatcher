@@ -655,10 +655,10 @@ func TestRetroJSONRowsAreOneRunRowAndOneDispatcherRow(t *testing.T) {
 	}
 	for i, want := range []string{
 		`{"kind":"run","crew":"c1","branch":"feat/rows","engine":"claude","model":"sonnet",
-		  "tier":"standard","outcome":"done","t0":1000,
+		  "tier":"standard","outcome":"done","repo":null,"t0":1000,
 		  "notes":[{"seam":"execute","tag":"gate_thrash","detail":"circled build"}]}`,
 		`{"kind":"dispatcher","crew":"c1","branch":"dispatcher:c1",
-		  "engine":"—","model":"—","tier":"—","outcome":"—","t0":5000,
+		  "engine":"—","model":"—","tier":"—","outcome":"—","repo":null,"t0":5000,
 		  "notes":[
 		    {"seam":"drained","tag":"misrouted","detail":"trivial, but the diff touched auth"},
 		    {"seam":"drained","tag":"session_summary","detail":"one worker, one thrash"}]}`,
@@ -732,7 +732,7 @@ func anyStrings(t *testing.T, v any) []string {
 // The --draft refusals, one line each like retroUsage's.
 const (
 	retroDraftPair   = "crew: retro --draft takes no --report/--json"
-	retroDraftOnly   = "crew: retro --crew/--all need --draft"
+	retroDraftOnly   = "crew: retro --crew needs --draft or --report; --all needs --draft"
 	retroDraftNoCrew = "crew: retro --draft needs --crew ID or CREW_ID"
 )
 

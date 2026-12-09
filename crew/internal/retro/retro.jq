@@ -57,6 +57,8 @@
             else ($cell + (" " * $p)) end
         ] | join("  ");
     # The branch an event's `from` belongs to: "worker:<branch>#<session>".
+    # A dispatch row's `repo` is a git common dir; name the checkout like policy.RepoLabel.
+    def repo_label: if type == "string" and . != "" then sub("/\\.git$"; "") else null end;
     def runkey: (.from // "") | ltrimstr("worker:") | sub("#[^#]*$"; "");
 
     # Unlike every other tag here, "plan_required_unaudited" is not authored by
@@ -126,7 +128,7 @@
                             and ((.to // "") | startswith("retro:"))
                             and ((.from // "") | startswith("worker:"))))
                | sort_by(.ts) | map(.body | body_obj) | map(select(. != null))) as $seam
-        | { branch: $b, crew: ($d.crew_id // null), engine: ($d.engine // "—"), model: ($d.model // "—"),
+        | { branch: $b, crew: ($d.crew_id // null), repo: ($d.repo | repo_label), engine: ($d.engine // "—"), model: ($d.model // "—"),
             tier: ($d.tier // "—"),
             # Type-guarded for the same reason as body_obj: a status whose body
             # is not an object, or whose state is not a scalar, must cost this
@@ -145,7 +147,7 @@
                          and ((.from // "") | startswith("dispatcher:"))))
             | group_by(.to)
             | map({ branch: ("dispatcher:" + (.[0].to | ltrimstr("retro:"))),
-                    crew: (.[0].to | ltrimstr("retro:")),
+                    crew: (.[0].to | ltrimstr("retro:")), repo: null,
                     engine: "—", model: "—", tier: "—", outcome: "—",
                     t0: (map(.ts) | min), is_run: false,
                     notes: (sort_by(.ts)
@@ -196,7 +198,7 @@
         { tags: $sorted, unknown: $unknown,
           rows: ($rows | map({
               kind: (if .is_run then "run" else "dispatcher" end),
-              crew, branch, engine, model, tier, outcome, t0,
+              crew, repo, branch, engine, model, tier, outcome, t0,
               notes: (.notes | map({seam, tag, detail}))
             })) }
       elif $want_report then

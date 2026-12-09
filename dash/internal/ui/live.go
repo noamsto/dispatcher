@@ -268,6 +268,12 @@ func (v liveView) Update(msg tea.Msg) (view, tea.Cmd) {
 		v.detailCursor = max0(len(msg.events) - 1)
 		return v, nil
 
+	case tea.MouseMsg:
+		if d := wheelDelta(msg); d != 0 && !v.detail {
+			v.moveTo(v.cursor + d)
+		}
+		return v, nil
+
 	case tea.KeyMsg:
 		if v.detail {
 			return v.handleDetailKey(msg)
@@ -279,6 +285,10 @@ func (v liveView) Update(msg tea.Msg) (view, tea.Cmd) {
 	}
 	return v, nil
 }
+
+func (v liveView) enter(data.Selection) (view, tea.Cmd) { return v, tea.EnableMouseCellMotion }
+
+func (v liveView) leave() (view, tea.Cmd) { return v, tea.DisableMouse }
 
 func (v liveView) handleKey(msg tea.KeyMsg) (view, tea.Cmd) {
 	switch msg.String() {

@@ -223,8 +223,10 @@ type RetroReport struct {
 }
 
 type RetroRow struct {
-	Kind    string  `json:"kind"`
-	Crew    *string `json:"crew"`
+	Kind string  `json:"kind"`
+	Crew *string `json:"crew"`
+	// Repo labels the run's repo; null on dispatcher rows and older crew builds.
+	Repo    *string `json:"repo"`
 	Branch  string  `json:"branch"`
 	Engine  string  `json:"engine"`
 	Model   string  `json:"model"`

@@ -94,7 +94,7 @@ func ReleaseWindows(ctx context.Context, d Deps, branch, session, state string, 
 		d.keep(branch, "human present: "+why)
 		return 3, nil
 	}
-	if why, ok := framesBusy(ctx, d.P, occ); ok {
+	if why, ok := framesBusy(ctx, d.P, occ, false); ok {
 		d.keep(branch, "pane busy: "+why)
 		return 3, nil
 	}
@@ -246,8 +246,9 @@ func releaseGap() time.Duration {
 // one gap apart: claude and pi panes must pass their idle check on both with identical
 // text; other engines have no idle signature, so they need an unchanged frame
 // and no prompt; a headless supervisor's status must say idle on both. An
-// unreadable pane keeps.
-func framesBusy(ctx context.Context, p Probes, occ []Occupant) (string, bool) {
+// unreadable pane keeps. terminal drops the finished-turn marker requirement of
+// a claude frame, for a caller whose worker is known finished.
+func framesBusy(ctx context.Context, p Probes, occ []Occupant, terminal bool) (string, bool) {
 	var panes, cmds, stamps, plain, colored []string
 	for _, o := range occ {
 		for _, pc := range o.Panes {
@@ -289,7 +290,11 @@ func framesBusy(ctx context.Context, p Probes, occ []Occupant) (string, bool) {
 			return pane + " is still changing", true
 		}
 		if engine == "claude" {
-			if why, idle := frame.PaneIdleReason(plain[i], colored[i], false); !idle {
+			idleReason := frame.PaneIdleReason
+			if terminal {
+				idleReason = frame.TerminalPaneIdleReason
+			}
+			if why, idle := idleReason(plain[i], colored[i], false); !idle {
 				return pane + " is not idle (" + why + ")", true
 			}
 		} else if engine == "pi" {

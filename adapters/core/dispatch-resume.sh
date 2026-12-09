@@ -26,7 +26,7 @@ _resume_help() {
 usage: dispatch resume [<target>] [--agent E] [--model M] [--effort E]
                      [--mcp P] [--chrome] [--fresh] [--pane] [--print] [--rearm-roles]
                      [--exec] [--ignore-budget] [--ignore-map] [extra prompt...]
-       dispatch resume --takeover-line <branch> --session-id <uuid>
+       dispatch resume --takeover-line <branch> --session-id <uuid> [--crew ID]
 
 Relaunch the worker whose worktree you are standing in, continuing its own
 engine session, and re-run only the gates this command names.
@@ -60,6 +60,7 @@ engine session, and re-run only the gates this command names.
                       refuses --exec, --print, --fresh, --chrome, --rearm-roles,
                       --ignore-budget, --agent, --model, --effort)
   --session-id UUID   The engine session --takeover-line continues
+  --crew ID           Look the target up in this crew's log (default: $CREW_ID, else the repo's crews)
   [extra prompt...]   Words appended to the carried task body for this run
 
   cd .dispatch-wt/feat-42-fix-the-roster-column && dispatch resume
@@ -183,7 +184,12 @@ _resolve_target_worktree() {
   # #633: a worker's own .git must not pick the row, and so the host.
   _wt_trusted_cwd "$(git rev-parse --path-format=absolute --git-common-dir)" || exit 1
   err="$(mktemp)"
-  row="$(crew resolve-target "$target" 2>"$err")" || rc=$?
+  row="$(crew resolve-target "$target" ${_lookup_crew:+--crew "$_lookup_crew"} 2>"$err")" || rc=$?
+  # $CREW_ID alone must not hide another crew's worker: retry unscoped.
+  if [ "$rc" -eq 1 ] && [ -z "$crew_flag" ] && [ -n "$_lookup_crew" ]; then
+    rc=0
+    row="$(crew resolve-target "$target" 2>"$err")" || rc=$?
+  fi
   if [ "$rc" -ne 0 ]; then
     row="$(cat "$err")"
     rm -f "$err"
@@ -275,6 +281,7 @@ chrome=""
 pane_flag=""
 takeover_line=""
 session_id=""
+crew_flag=""
 extra=""
 target=""
 positional=()
@@ -364,6 +371,14 @@ while [ $# -gt 0 ]; do
     }
     shift 2
     ;;
+  --crew)
+    crew_flag="${2:-}"
+    [ -n "$crew_flag" ] || {
+      usage
+      exit 1
+    }
+    shift 2
+    ;;
   -*)
     usage
     exit 1
@@ -431,13 +446,19 @@ fi
 if [ "${#positional[@]}" -gt 0 ] && _r_common="$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)"; then
   _wt_cfg_commondir "$_r_common" || exit 1
 fi
+# The crew narrows the lookup only: the record and crew-dir checks still decide.
+_lookup_crew="${crew_flag:-${CREW_ID:-}}"
 if [ "${#positional[@]}" -gt 0 ]; then
   _first="${positional[0]}"
   if [[ $_first =~ ^#?[0-9]+$ || $_first =~ ^[A-Za-z]+-[0-9]+$ || $_first == */* || $_first == worker:* ]]; then
     target="$_first"
   else
     _rc=0
-    crew resolve-target "$_first" >/dev/null 2>&1 || _rc=$?
+    crew resolve-target "$_first" ${_lookup_crew:+--crew "$_lookup_crew"} >/dev/null 2>&1 || _rc=$?
+    if [ "$_rc" -eq 1 ] && [ -z "$crew_flag" ] && [ -n "$_lookup_crew" ]; then
+      _rc=0
+      crew resolve-target "$_first" >/dev/null 2>&1 || _rc=$?
+    fi
     [ "$_rc" -eq 1 ] || target="$_first"
   fi
   if [ -n "$target" ]; then

@@ -1,4 +1,4 @@
-usage: crew rate [--report [--pooled] [--json]] [--advise <engine> <tier> [--json]]
+usage: crew rate [--report [--pooled | --crew ID] [--json]] [--advise <engine> <tier> [--json]]
                  [--sweep-all [--root DIR]...]
 
 Sweep a repo's bus into the global ratings store, or render that store.
@@ -13,6 +13,10 @@ Sweep a repo's bus into the global ratings store, or render that store.
               shipped model map does not admit for that engine and tier are
               marked
   --pooled    Pool the tiers into one row per engine and model
+  --crew      With --report: the rollup of the repos a crew dispatched into
+              instead of this one's; runs outside a repo for a layout-2 crew,
+              defaulting there to $CREW_ID. A layout-1 crew reports its own
+              repo's rollup; run it from that repo.
   --json      Machine-readable report or advice
   --sweep-all Walk every repo instead of this one — the one command with no use
               for the caller's own, so it runs outside a repo
@@ -25,4 +29,5 @@ propose-only. --sweep-all never runs the check. The text --report ends with a
 `Class trials` section, pooled across repos; --json is unchanged.
 
   crew rate --report --json
+  crew rate --report --crew c1
   crew rate --advise claude standard

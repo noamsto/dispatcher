@@ -27,6 +27,7 @@ import (
 	"github.com/noamsto/dispatcher/crew/internal/remote"
 	"github.com/noamsto/dispatcher/crew/internal/resolve"
 	"github.com/noamsto/dispatcher/crew/internal/retro"
+	"github.com/noamsto/dispatcher/crew/internal/soak"
 	"github.com/noamsto/dispatcher/crew/internal/speclint"
 	"github.com/noamsto/dispatcher/crew/internal/stack"
 	"github.com/noamsto/dispatcher/crew/internal/where"
@@ -139,6 +140,14 @@ type retroCmd struct {
 	Apply  *string `name:"apply-digest"`
 }
 
+type soakCmd struct {
+	Since   string   `name:"since"`
+	Crew    []string `name:"crew"`
+	Engine  []string `name:"engine"`
+	SeamsOn bool     `name:"seams-on"`
+	JSON    bool     `name:"json"`
+}
+
 // rateCmd.Root keeps every value whole (`sep:"none"`, so a comma stays in the
 // path) and binds an empty one, which validate refuses.
 type rateCmd struct {
@@ -148,6 +157,7 @@ type rateCmd struct {
 	SweepAll bool       `name:"sweep-all"`
 	Root     []*string  `name:"root" sep:"none"`
 	Advise   bool       `name:"advise"`
+	Crew     *string    `name:"crew"`
 	Cohort   cohortFlag `name:"cohort"`
 	Args     []string   `arg:"" optional:""`
 }
@@ -1206,6 +1216,7 @@ var wordings = map[string]wording{
 	"roster": plain("roster"),
 	"report": plain("report"),
 	"retro":  {all: retro.Usage, code: exitFailure},
+	"soak":   {all: soak.Usage, code: exitFailure},
 	"rate":   {all: rate.Usage, code: exitFailure},
 	"fleet":  {all: fleet.Usage, code: exitFailure},
 	// fleet load answers 3 for a refusal, so its grammar errors stay 1.

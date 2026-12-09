@@ -1,0 +1,2 @@
+{"ts":1796100100000,"crew_id":"B","kind":"dispatch","branch":"b","worker_id":"worker:b/n1#s9","engine":"pi","lane":"headless","host":"halo"}
+{"ts":1796100101000,"crew_id":"B","from":"worker:b/n1#s9","to":"dispatcher:A","kind":"status","body":{"state":"done","detail":"","source":"worker"}}

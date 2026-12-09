@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -449,6 +450,7 @@ var (
         }
       ],
       "outcome": "stuck",
+      "repo": null,
       "t0": 1000,
       "tier": "standard"
     },
@@ -471,6 +473,7 @@ var (
         }
       ],
       "outcome": "failed",
+      "repo": null,
       "t0": 5000,
       "tier": "standard"
     },
@@ -488,6 +491,7 @@ var (
         }
       ],
       "outcome": "done",
+      "repo": null,
       "t0": 1000,
       "tier": "standard"
     },
@@ -510,6 +514,7 @@ var (
         }
       ],
       "outcome": "failed",
+      "repo": null,
       "t0": 1000,
       "tier": "standard"
     },
@@ -527,6 +532,7 @@ var (
         }
       ],
       "outcome": "—",
+      "repo": null,
       "t0": 6000,
       "tier": "—"
     },
@@ -544,6 +550,7 @@ var (
         }
       ],
       "outcome": "—",
+      "repo": null,
       "t0": 6000,
       "tier": "—"
     }
@@ -652,6 +659,7 @@ var (
         }
       ],
       "outcome": "failed",
+      "repo": null,
       "t0": 1000,
       "tier": "standard"
     }
@@ -694,6 +702,7 @@ var (
         }
       ],
       "outcome": "—",
+      "repo": null,
       "t0": 1100,
       "tier": "—"
     }
@@ -741,5 +750,65 @@ func TestDraftRefusesInvalidCrewID(t *testing.T) {
 	out, errb, code := run(t, oneRun, Request{Draft: true, Crew: "../x"})
 	if code != 1 || out != "" || errb != "crew: retro: invalid crew id ../x\n" {
 		t.Errorf("got exit %d, stdout %q, stderr %q", code, out, errb)
+	}
+}
+
+func TestReportJSONRowsNameTheDispatchedRepo(t *testing.T) {
+	events := `{"ts":1000,"crew_id":"c1","kind":"dispatch","branch":"feat/a","repo":"/w/alpha/.git","engine":"claude","model":"sonnet","tier":"standard"}` + "\n" +
+		`{"ts":1100,"crew_id":"c1","kind":"dispatch","branch":"feat/b","engine":"claude","model":"sonnet","tier":"standard"}` + "\n" +
+		`{"ts":1200,"crew_id":"c1","kind":"msg","from":"worker:feat/a#s1","to":"retro:c1","body":"{\"seam\":\"execute\",\"tag\":\"other\",\"detail\":\"a\"}"}` + "\n" +
+		`{"ts":1300,"crew_id":"c1","kind":"msg","from":"worker:feat/b#s1","to":"retro:c1","body":"{\"seam\":\"execute\",\"tag\":\"other\",\"detail\":\"b\"}"}` + "\n" +
+		`{"ts":1400,"crew_id":"c1","kind":"msg","from":"dispatcher:c1","to":"retro:c1","body":"{\"seam\":\"drained\",\"tag\":\"other\",\"detail\":\"d\"}"}` + "\n"
+	out, errb, code := run(t, events, Request{Report: true, JSON: true})
+	if code != 0 {
+		t.Fatalf("exit %d, stderr: %s", code, errb)
+	}
+	var got struct {
+		Rows []struct {
+			Branch string  `json:"branch"`
+			Repo   *string `json:"repo"`
+		} `json:"rows"`
+	}
+	if err := json.Unmarshal([]byte(out), &got); err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{"feat/a": "/w/alpha", "feat/b": "", "dispatcher:c1": ""}
+	if len(got.Rows) != len(want) {
+		t.Fatalf("rows = %+v", got.Rows)
+	}
+	for _, r := range got.Rows {
+		w := want[r.Branch]
+		if (w == "") != (r.Repo == nil) || r.Repo != nil && *r.Repo != w {
+			t.Errorf("%s repo = %v, want %q (empty is null)", r.Branch, r.Repo, w)
+		}
+	}
+}
+
+func TestReportCrewScopesALayout1SharedLog(t *testing.T) {
+	events := `{"ts":1000,"crew_id":"c1","kind":"dispatch","branch":"feat/a","engine":"claude","model":"sonnet","tier":"standard"}` + "\n" +
+		`{"ts":1100,"crew_id":"c2","kind":"dispatch","branch":"feat/b","engine":"claude","model":"sonnet","tier":"standard"}` + "\n" +
+		`{"ts":1200,"crew_id":"c1","kind":"msg","from":"worker:feat/a#s1","to":"retro:c1","body":"{\"seam\":\"execute\",\"tag\":\"other\",\"detail\":\"a\"}"}` + "\n" +
+		`{"ts":1300,"crew_id":"c2","kind":"msg","from":"worker:feat/b#s1","to":"retro:c2","body":"{\"seam\":\"execute\",\"tag\":\"other\",\"detail\":\"b\"}"}` + "\n" +
+		`{"ts":1400,"crew_id":"c1","kind":"msg","from":"dispatcher:c1","to":"retro:c1","body":"{\"seam\":\"drained\",\"tag\":\"other\",\"detail\":\"d1\"}"}` + "\n" +
+		`{"ts":1500,"crew_id":"c2","kind":"msg","from":"dispatcher:c2","to":"retro:c2","body":"{\"seam\":\"drained\",\"tag\":\"other\",\"detail\":\"d2\"}"}` + "\n"
+	out, errb, code := run(t, events, Request{Report: true, JSON: true, Crew: "c1"})
+	if code != 0 {
+		t.Fatalf("exit %d, stderr: %s", code, errb)
+	}
+	var got struct {
+		Rows []struct {
+			Branch string `json:"branch"`
+		} `json:"rows"`
+	}
+	if err := json.Unmarshal([]byte(out), &got); err != nil {
+		t.Fatal(err)
+	}
+	var branches []string
+	for _, r := range got.Rows {
+		branches = append(branches, r.Branch)
+	}
+	slices.Sort(branches)
+	if want := []string{"dispatcher:c1", "feat/a"}; !slices.Equal(branches, want) {
+		t.Errorf("branches = %v, want %v", branches, want)
 	}
 }

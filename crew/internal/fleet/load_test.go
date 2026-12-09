@@ -69,7 +69,12 @@ func (f *loadFixture) loadavg(s string) {
 
 // pane adds one list-panes row.
 func (f *loadFixture) pane(cmd, name, branch, role, path string) {
-	f.panes = append(f.panes, strings.Join([]string{cmd, name, branch, role, path, "0", ""}, "\x1f"))
+	f.paneIn(cmd, name, branch, role, path, "")
+}
+
+// paneIn is pane with the window's @crew_dir stamp.
+func (f *loadFixture) paneIn(cmd, name, branch, role, path, crewDir string) {
+	f.panes = append(f.panes, strings.Join([]string{cmd, name, branch, role, path, "0", "", crewDir}, "\x1f"))
 }
 
 // worktree makes a directory whose WORKER_TASK.md carries tier ("" writes none).
@@ -214,6 +219,25 @@ func TestLoadFinishedLeadsCountZero(t *testing.T) {
 	}
 	if doc.Leads[0].Repo != "repo" {
 		t.Errorf("repo %q", doc.Leads[0].Repo)
+	}
+}
+
+// A finished worker whose directory outlived its worktree weighs nothing: its
+// bus is read through the window's @crew_dir stamp. An unfinished one still weighs.
+func TestLoadFinishedLeadWithoutWorktreeCountsZero(t *testing.T) {
+	f := newLoadFixture(t)
+	repo := f.repo("repo", "deep",
+		`{"ts":1,"kind":"status","from":"worker:feat/amber-x#s1","body":{"state":"done"}}`,
+		`{"ts":2,"kind":"status","from":"worker:feat/birch-x#s2","body":{"state":"working"}}`,
+	)
+	crewDir := filepath.Join(repo, ".git", "crew")
+	husk := f.worktree("husk-amber", "deep")
+	husk2 := f.worktree("husk-birch", "deep")
+	f.paneIn("claude", "amber", "feat/amber-x", "", husk, crewDir)
+	f.paneIn("claude", "birch", "feat/birch-x", "", husk2, crewDir)
+	doc, _, _, _ := f.load(LoadRequest{Budget: new(20)})
+	if len(doc.Leads) != 1 || doc.Leads[0].Name != "birch" || doc.Weight != 3 {
+		t.Errorf("leads %+v weight %d, want only birch at 3", doc.Leads, doc.Weight)
 	}
 }
 

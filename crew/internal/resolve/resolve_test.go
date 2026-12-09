@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/noamsto/dispatcher/crew/internal/bus"
 )
@@ -342,5 +343,55 @@ func TestInvalidUTF8TargetMatchesRepairedBranch(t *testing.T) {
 	out, _, code := tr.run(t, "feat/\xff")
 	if code != 0 || out != "feat/\ufffd\tsage\th1\tc1\n" {
 		t.Errorf("code %d, out %q", code, out)
+	}
+}
+
+// A layout-2 crew that dispatched into this repo keeps its rows in its own log;
+// without --crew they still resolve, and --crew keeps narrowing to one crew.
+func TestResolvesLayout2CrewWithoutCrewFlag(t *testing.T) {
+	tr := setup(t)
+	state := t.TempDir()
+	tr.paths = tr.paths.WithState(state)
+	tag, err := bus.RepoTag(tr.paths.Common)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := bus.CreateMeta(state, bus.Meta{ID: "super1", Created: 1, HomeHost: "box", CreatedBy: "register"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := bus.IndexAdd(state, tag, "repo", "super1", time.UnixMilli(1)); err != nil {
+		t.Fatal(err)
+	}
+	row := fmt.Sprintf(`{"ts":5,"crew_id":"super1","kind":"dispatch","branch":"feat/2169-x","name":"orchid","host":"halo","repo":%q}`, tag)
+	if err := os.WriteFile(bus.StoreDir(state, "super1")+"/events.jsonl", []byte(row+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// A torn line before the dispatch row, in the crew log itself.
+	if err := os.WriteFile(bus.StoreDir(state, "super1")+"/events.jsonl", []byte("{\"torn\":\n"+row+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	other := `{"ts":6,"crew_id":"super1","kind":"dispatch","branch":"feat/elsewhere","name":"iris","host":"h","repo":"/some/other/repo"}`
+	f, err := os.OpenFile(bus.StoreDir(state, "super1")+"/events.jsonl", os.O_APPEND|os.O_WRONLY, 0o644)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.WriteString(other + "\n"); err != nil {
+		t.Fatal(err)
+	}
+	_ = f.Close()
+	// A torn line mid-log must not hide the crew's rows.
+	tr.write(t, `{"ts":1,"crew_id":"c1","kind":"dispatch","branch":"feat/legacy","name":"sage"}`, `{"torn":`)
+
+	for _, args := range [][]string{{"feat/2169-x"}, {"orchid"}, {"feat/2169-x", "--crew", "super1"}} {
+		out, errOut, code := tr.run(t, args...)
+		if code != 0 || out != "feat/2169-x\torchid\thalo\tsuper1\n" {
+			t.Errorf("%v: code %d, stdout %q, stderr %q", args, code, out, errOut)
+		}
+	}
+	if _, _, code := tr.run(t, "feat/elsewhere", "--crew", "super1"); code != 1 {
+		t.Errorf("another repo's worker matched: code %d", code)
+	}
+	if out, _, code := tr.run(t, "feat/legacy"); code != 0 || out != "feat/legacy\tsage\t\tc1\n" {
+		t.Errorf("repo-log worker lost: code %d, stdout %q", code, out)
 	}
 }

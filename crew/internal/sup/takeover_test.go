@@ -287,7 +287,7 @@ func TestTakeoverHostileSessionJSON(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("code %d stderr %q", code, stderr)
 	}
-	want := "resume --takeover-line feat/x --session-id " + takeoverSID + "\n"
+	want := "resume --takeover-line feat/x --session-id " + takeoverSID + " --crew c1" + "\n"
 	if got := readFileOr(t, fx.dispatchLog); got != want {
 		t.Fatalf("dispatch argv %q, want %q", got, want)
 	}

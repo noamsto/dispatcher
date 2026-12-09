@@ -119,7 +119,7 @@ type LoadDoc struct {
 	load1Text string // Load1 as the host printed it
 }
 
-const paneFormat = "#{pane_current_command}\x1f#{@crew_name}\x1f#{@crew_branch}\x1f#{@crew_role}\x1f#{pane_current_path}\x1f#{pane_pid}\x1f#{@crew_sup}"
+const paneFormat = "#{pane_current_command}\x1f#{@crew_name}\x1f#{@crew_branch}\x1f#{@crew_role}\x1f#{pane_current_path}\x1f#{pane_pid}\x1f#{@crew_sup}\x1f#{@crew_dir}"
 
 // pane is one `list-panes -a` row that is a lead's: stamped with a branch and
 // no role, or role `lead`.
@@ -127,21 +127,26 @@ type pane struct {
 	cmd, name, branch, path string
 	pid                     int
 	stamp                   string
+	crewDir                 string
 }
 
 func leadPanes(ctx context.Context, c tmux.Client) []pane {
 	var panes []pane
 	for line := range strings.SplitSeq(tmux.Output(ctx, c, "list-panes", "-a", "-F", paneFormat), "\n") {
 		f := strings.Split(line, "\x1f")
-		// Rows from before the pane pid and stamp were appended carry neither.
+		// Rows from before the pane pid and stamp, or the crew dir, were appended
+		// carry neither.
 		if len(f) == 5 {
 			f = append(f, "", "")
 		}
-		if len(f) != 7 || f[2] == "" || (f[3] != "" && f[3] != "lead") {
+		if len(f) == 7 {
+			f = append(f, "")
+		}
+		if len(f) != 8 || f[2] == "" || (f[3] != "" && f[3] != "lead") {
 			continue
 		}
 		pid, _ := strconv.Atoi(f[5]) // 0 never names a supervisor's parent
-		panes = append(panes, pane{cmd: f[0], name: f[1], branch: f[2], path: f[4], pid: pid, stamp: f[6]})
+		panes = append(panes, pane{cmd: f[0], name: f[1], branch: f[2], path: f[4], pid: pid, stamp: f[6], crewDir: f[7]})
 	}
 	return panes
 }
@@ -185,8 +190,8 @@ func cleanText(s string) string {
 // finishedBranches are the branches whose newest worker status row, in file
 // order, is terminal. A body that is not an object has no state, which still
 // replaces an earlier row. An unreadable bus finishes nothing.
-func finishedBranches(common string) map[string]bool {
-	events, _ := bus.ReadEventsTolerant(bus.PathsFor(common).Log)
+func finishedBranches(log string) map[string]bool {
+	events, _ := bus.ReadEventsTolerant(log)
 	newest := map[string]string{}
 	for _, e := range events {
 		from, ok := strings.CutPrefix(e.From, "worker:")
@@ -229,11 +234,18 @@ func scanLeads(ctx context.Context, o LoadOptions) (leads []Lead, owned map[stri
 			root = p.path
 		}
 		common := git.Output(ctx, o.Git, p.path, "rev-parse", "--path-format=absolute", "--git-common-dir")
-		if common != "" {
-			if _, ok := finished[common]; !ok {
-				finished[common] = finishedBranches(common)
+		// A pane whose directory is no longer a worktree (merged, unregistered,
+		// the husk left behind) reads its bus from the crew dir the window is
+		// stamped with.
+		busCommon := common
+		if common == "" && filepath.Base(p.crewDir) == "crew" {
+			busCommon = filepath.Dir(p.crewDir)
+		}
+		if busCommon != "" {
+			if _, ok := finished[busCommon]; !ok {
+				finished[busCommon] = finishedBranches(bus.PathsFor(busCommon).Log)
 			}
-			if finished[common][p.branch] {
+			if finished[busCommon][p.branch] {
 				continue
 			}
 		}
