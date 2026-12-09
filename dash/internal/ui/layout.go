@@ -3,6 +3,7 @@ package ui
 import (
 	"strings"
 
+	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/x/ansi"
 )
 
@@ -151,4 +152,18 @@ func alignRight(left, badge string, w int) (leftOut, badgeOut string) {
 		leftOut += " "
 	}
 	return leftOut, badgeOut
+}
+
+// wheelDelta is the cursor step of a wheel press, 0 for any other mouse event.
+func wheelDelta(msg tea.MouseMsg) int {
+	if msg.Action != tea.MouseActionPress {
+		return 0
+	}
+	switch msg.Button {
+	case tea.MouseButtonWheelUp:
+		return -1
+	case tea.MouseButtonWheelDown:
+		return 1
+	}
+	return 0
 }

@@ -947,8 +947,8 @@ func TestMapTransmitsAlternatingIDsAndDeletesOnLeave(t *testing.T) {
 	if want := kitty.Delete(mapBase+1, false) + kitty.Delete(mapBase+2, false); tail != want {
 		t.Fatalf("leaving wrote %q, want deletes of both ids", tail)
 	}
-	if got := r.count("tea.disableMouseMsg"); got != 1 {
-		t.Fatalf("%d mouse disables, want 1", got)
+	if got := r.count("tea.disableMouseMsg"); got != 2 { // Live's leave on the way in, the Map's on the way out
+		t.Fatalf("%d mouse disables, want 2", got)
 	}
 	if strings.Contains(m.View(), placeholder) {
 		t.Fatalf("placeholders remain after leaving")
