@@ -35,6 +35,7 @@ import (
 	"github.com/noamsto/dispatcher/crew/internal/rereview"
 	"github.com/noamsto/dispatcher/crew/internal/sender"
 	"github.com/noamsto/dispatcher/crew/internal/sessions"
+	"github.com/noamsto/dispatcher/crew/internal/status"
 	"github.com/noamsto/dispatcher/crew/internal/unread"
 )
 
@@ -51,8 +52,8 @@ type Options struct {
 	Dir string
 	// Reply posts the release to the merged PR's worker.
 	Reply reply.Options
-	// Policy loads the standing policy --policy names; nil refuses every name.
-	Policy func(name string) (policy.Record, error)
+	// Policy resolves the grant --policy names; nil refuses every name.
+	Policy func(name string) (policy.Grant, error)
 	// Mergeable paces the re-reads of a mergeable state GitHub is still computing;
 	// the zero value refuses on the first UNKNOWN.
 	Mergeable MergeableWait
@@ -180,15 +181,17 @@ func Run(ctx context.Context, req Request, paths bus.Paths, stdout, stderr io.Wr
 		log = c.Log
 	}
 	var provenance string
+	var grant policy.Grant
 	if req.Policy != "" {
 		if req.NoLedger || req.AllowNoCI {
 			return refuse("--policy never waives a gate: drop --no-ledger/--allow-no-ci, or merge on the human's own approval")
 		}
-		rec, err := loadPolicy(req.Policy, o)
+		g, err := loadPolicy(req.Policy, o)
 		if err != nil {
 			return refuse("standing policy '%s' is not in force: %s", plain(req.Policy), plain(err.Error()))
 		}
-		provenance = fmt.Sprintf("'%s' set by %s@%s at %s: \"%s\"", plain(rec.Name), plain(rec.By), plain(rec.Host), plain(rec.At), plain(rec.Text))
+		grant = g
+		provenance = plain(grant.Provenance)
 	}
 	var report []string
 	var opened *statusRow
@@ -212,6 +215,11 @@ func Run(ctx context.Context, req Request, paths bus.Paths, stdout, stderr io.Wr
 		return refuse("PR is %s; have the worker rebase and resolve conflicts", strings.ToLower(p.Mergeable))
 	}
 	pass("pr: open, ready, mergeable")
+	if grant.Preset {
+		if code := checkEscalated(ctx, req.PR, o, refuse, pass); code != 0 {
+			return code
+		}
+	}
 
 	if len(p.Rollup) == 0 && !req.AllowNoCI {
 		return refuse("head has no checks; pass --allow-no-ci if this repo has no CI")
@@ -282,13 +290,18 @@ func Run(ctx context.Context, req Request, paths bus.Paths, stdout, stderr io.Wr
 		pass("ledger: skipped (--no-ledger)")
 	} else {
 		var code int
-		if opened, code = checkLedger(ctx, req, p.URL, lines, paths, o, refuse, pass); code != 0 {
+		if opened, code = checkLedger(ctx, req, grant.Preset, p.URL, lines, paths, o, refuse, pass); code != 0 {
 			return code
 		}
 	}
 
 	if code := checkUnread(lines, events, req, p.URL, paths, refuse, pass); code != 0 {
 		return code
+	}
+	if grant.Preset {
+		if code := checkReopened(lines, events, *opened, p.URL, refuse, pass); code != 0 {
+			return code
+		}
 	}
 
 	var audit waiverAudit
@@ -704,6 +717,85 @@ func readPR(ctx context.Context, number string, o Options, refuse func(string, .
 	return p, 0
 }
 
+// checkEscalated refuses a PR whose body has an exact `## Escalated` line: the
+// critics' unresolved escalations, so the design was not accepted as is. It is
+// its own call so the shared readPR query stays as it is.
+func checkEscalated(ctx context.Context, number string, o Options, refuse func(string, ...any) int, pass func(string, ...any)) int {
+	out, err := o.GH.Run(ctx, "pr", "view", number, "--json", "body")
+	if err != nil {
+		if code, limited := refuseRateLimit(ctx, err, o, refuse); limited {
+			return code
+		}
+		return refuse("could not read the PR body: %v", err)
+	}
+	var v struct {
+		Body string `json:"body"`
+	}
+	if err := json.Unmarshal([]byte(out), &v); err != nil {
+		return refuse("unreadable gh pr view body output: %v", err)
+	}
+	for line := range strings.SplitSeq(v.Body, "\n") {
+		if strings.TrimRight(line, "\r ") == "## Escalated" {
+			return refuse("PR #%s has an ## Escalated section — the owner decides", number)
+		}
+	}
+	pass("pr body: no ## Escalated section")
+	return 0
+}
+
+// checkReopened refuses when the branch's newest session, in any crew, is not
+// where the pr_open row left it: a re-dispatch that has not opened this PR
+// again, or a session whose latest status is past pr_open/done.
+func checkReopened(lines []string, events []bus.Event, opened statusRow, url string, refuse func(string, ...any) int, pass func(string, ...any)) int {
+	branch := strings.TrimPrefix(opened.From, "worker:")
+	if i := strings.LastIndex(branch, "#s"); i >= 0 {
+		branch = branch[:i]
+	}
+	docs := make([]any, len(events))
+	for i, ev := range events {
+		docs[i] = ev.Doc
+	}
+	folded, err := sessions.Fold(docs, branch, "", float64(time.Now().Unix()))
+	if err != nil {
+		return refuse("could not fold the sessions of %s: %s", plain(branch), plain(err.Error()))
+	}
+	rows, _ := folded.([]any)
+	var newest map[string]any
+	if len(rows) > 0 {
+		newest, _ = rows[len(rows)-1].(map[string]any)
+	}
+	session, _ := newest["worker_id"].(string)
+	state, _ := newest["state"].(string)
+	if state == "" {
+		state = "dispatched"
+	}
+	if session != opened.From {
+		hint := ""
+		if crew, ok := prOpenCrew(lines, url, session); ok {
+			hint = fmt.Sprintf("; its pr_open is under crew %s, so merge with --crew %s or without --crew", plain(crew), plain(crew))
+		}
+		return refuse("%s was re-dispatched (session %s, newest status %s) — wait for its pr_open%s", plain(branch), plain(session), plain(state), hint)
+	}
+	if state != "pr_open" && state != "done" {
+		return refuse("%s re-opened its pipeline (newest status %s) — wait for its pr_open", plain(session), plain(state))
+	}
+	pass("pipeline: %s is at %s", plain(session), plain(state))
+	return 0
+}
+
+// prOpenCrew is the crew of session's newest pr_open for url; false when it
+// posted none.
+func prOpenCrew(lines []string, url, session string) (string, bool) {
+	crew, found := "", false
+	for _, line := range lines {
+		var r statusRow
+		if json.Unmarshal([]byte(line), &r) == nil && r.Kind == "status" && r.Body.State == "pr_open" && r.Body.PRURL == url && r.From == session {
+			crew, found = r.CrewID, true
+		}
+	}
+	return crew, found
+}
+
 // refuseRateLimit refuses naming the rate limit when err is one; limited is
 // false for any other failure.
 func refuseRateLimit(ctx context.Context, err error, o Options, refuse func(string, ...any) int) (code int, limited bool) {
@@ -715,17 +807,13 @@ func refuseRateLimit(ctx context.Context, err error, o Options, refuse func(stri
 	return refuse("%s; wait until then before retrying", gh.RateLimitMessage(reset, known, time.Now())), true
 }
 
-// loadPolicy reads the named policy through the injected loader, so a missing
+// loadPolicy resolves the named grant through the injected loader, so a missing
 // or refused one is never taken for in force.
-func loadPolicy(name string, o Options) (policy.Record, error) {
+func loadPolicy(name string, o Options) (policy.Grant, error) {
 	if o.Policy == nil {
-		return policy.Record{}, errors.New("no policy loader")
+		return policy.Grant{}, errors.New("no policy loader")
 	}
-	rec, err := o.Policy(name)
-	if errors.Is(err, policy.ErrMissing) {
-		return policy.Record{}, fmt.Errorf("no standing policy '%s' in this repo", name)
-	}
-	return rec, err
+	return o.Policy(name)
 }
 
 // neverStarted reports whether the Actions job behind a failed check run never
@@ -939,7 +1027,7 @@ func excerpt(body any) string {
 
 // checkLedger re-runs the pr_open gate on the newest pr_open row for this PR
 // and returns that row.
-func checkLedger(ctx context.Context, req Request, url string, lines []string, paths bus.Paths, o Options, refuse func(string, ...any) int, pass func(string, ...any)) (*statusRow, int) {
+func checkLedger(ctx context.Context, req Request, preset bool, url string, lines []string, paths bus.Paths, o Options, refuse func(string, ...any) int, pass func(string, ...any)) (*statusRow, int) {
 	found := newestPROpen(lines, url, req.Crew)
 	if found == nil {
 		return nil, refuse("no pr_open ledger on this bus for %s; check --crew, or pass --no-ledger for a PR no worker opened", url)
@@ -952,6 +1040,9 @@ func checkLedger(ctx context.Context, req Request, url string, lines []string, p
 	}
 	if doc.unreadable {
 		in.TaskDocErr = true
+	}
+	if preset && doc.text == "" {
+		return nil, refuse("cannot read the task doc of %s, so its review gate cannot be re-checked — the owner decides", plain(found.From))
 	}
 	in.TaskDoc = doc.text
 	if doc.kind != "" && doc.kind != "implement" {
@@ -966,13 +1057,22 @@ func checkLedger(ctx context.Context, req Request, url string, lines []string, p
 			return nil, refuse("the re-review gate of %s no longer passes: %s", found.From, msg)
 		}
 	}
+	if preset && (doc.tier == "standard" || doc.tier == "deep") {
+		posted, err := status.ReviewSeamPosted(lines, found.CrewID, found.From, doc.engine)
+		if err != nil {
+			return nil, refuse("the review gate of %s could not be re-checked: %s", plain(found.From), plain(err.Error()))
+		}
+		if !posted {
+			return nil, refuse("the review gate of %s no longer passes — no live review seam on the bus (a later reviewer reject or a re-request cancelled it)", plain(found.From))
+		}
+	}
 	pass("ledger: %s validates", found.From)
 	return found, 0
 }
 
 type doc struct {
-	text, kind, tier string
-	unreadable       bool
+	text, kind, tier, engine string
+	unreadable               bool
 }
 
 // taskDoc is the WORKER_TASK.md of the worker's branch when its worktree still
@@ -1016,7 +1116,7 @@ func taskDoc(ctx context.Context, from string, paths bus.Paths, o Options) (doc,
 		return doc{unreadable: true}, nil
 	}
 	text := string(b)
-	return doc{text: text, kind: ledger.HeaderField(text, "kind"), tier: ledger.HeaderField(text, "tier")}, nil
+	return doc{text: text, kind: ledger.HeaderField(text, "kind"), tier: ledger.HeaderField(text, "tier"), engine: ledger.HeaderField(text, "engine")}, nil
 }
 
 func say(w io.Writer, format string, args ...any) { _, _ = fmt.Fprintf(w, format, args...) }

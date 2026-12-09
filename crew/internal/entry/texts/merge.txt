@@ -41,8 +41,17 @@ with exit 1 and one line naming it:
                  row); also the crew a waiver is recorded under (default:
                  the caller's crew, else the PR's pr_open row's; none refuses)
   --policy       Merge under this standing policy (crew policy): it must be in
-                 force, else merge refuses before any GitHub call. The report
-                 and the worker's release msg name it. It refuses --waive-check
+                 force, else merge refuses before any GitHub call. A catalog
+                 preset that is attached, on by default, detached, expired or
+                 refused decides alone: it must be in force and grant merge,
+                 and merge also refuses a PR body with an `## Escalated`
+                 section, a worker that re-opened its pipeline or was
+                 re-dispatched, a review seam that no longer passes, and a
+                 task doc it cannot read. Otherwise (a name outside the
+                 catalog, or a preset with no record and no default) a
+                 free-text policy of that name works as before, without those
+                 checks. The report and the worker's release msg name it. It
+                 refuses --waive-check
   --repo <path>  Run as if the caller stood in <path>: the bus, its standing
                  policy and the git it resolves all come from that repo's work
                  tree, so a cross-repo dispatcher need not cd. Refuses a path

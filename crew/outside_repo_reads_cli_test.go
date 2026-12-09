@@ -268,6 +268,30 @@ func TestPolicyListOutsideRepo(t *testing.T) {
 			}
 		})
 	})
+	t.Run("presets in json", func(t *testing.T) {
+		stubs := t.TempDir()
+		writeStub(t, stubs, "config", "#!/bin/sh\necho '{\"policy\":{\"defaults\":[\"merge-on-green\"]}}'\n")
+		t.Setenv("DISPATCH_CONFIG_BIN", filepath.Join(stubs, "config"))
+		if out, errOut, code := o.run("policy", "detach", "follow-ups", "--repo", filepath.Dir(o.common)); code != 0 {
+			t.Fatalf("detach: code %d stdout %q stderr %q", code, out, errOut)
+		}
+		out, errOut, code := o.run("policy", "list", "--crew", "c2", "--json")
+		var elems []map[string]any
+		if code != 0 || errOut != "" || json.Unmarshal([]byte(out), &elems) != nil {
+			t.Fatalf("code %d stdout %q stderr %q", code, out, errOut)
+		}
+		got := map[string]string{}
+		for _, el := range elems {
+			kind, _ := el["kind"].(string)
+			src, _ := el["source"].(string)
+			name, _ := el["name"].(string)
+			got[kind+"/"+name] = src
+		}
+		want := map[string]string{"text/night": "", "preset/follow-ups": "detached", "preset/merge-on-green": "default"}
+		if len(got) != len(want) || got["text/night"] != "" || got["preset/follow-ups"] != "detached" || got["preset/merge-on-green"] != "default" {
+			t.Errorf("elements %v, want %v", got, want)
+		}
+	})
 	t.Run("another crew's dispatch rows are ignored", func(t *testing.T) {
 		out, errOut, code := o.run("policy", "list", "--crew", "c4")
 		if code != 0 || errOut != "" || out != "no standing policy in this repo\n" {

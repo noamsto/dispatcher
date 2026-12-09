@@ -1,0 +1,34 @@
+direction: down
+
+owner: "owner terminal\ncrew policy attach (owner gate)" {shape: person}
+anyone: "any session / crew dash\ncrew policy detach (open)"
+
+settings: "owner settings\ndispatch-config policy.defaults\n(user file / locked HM layer; set|unset refuse policy.*)" {style.stroke: "#2a7"}
+
+store: "policy store <repo-id>/" {
+  direction: down
+  text: "<name>.json\nfree-text (legacy)"
+  presets: "presets/<preset>.json\nattached | detached, until, prior" {style.stroke: "#2a7"}
+}
+
+catalog: "preset.go Catalog\nmerge-on-green, follow-ups (attachable)\nidle-pickup, night, auto-deploy (schema only)" {style.stroke: "#2a7"}
+
+resolve: "Resolve / ResolveMerge\nattached > detached > expired(prior) > default > absent → legacy" {style.stroke: "#2a7"}
+
+merge: "crew merge --policy <name>" {
+  direction: down
+  grant: "preset grants merge?" {style.stroke: "#2a7"}
+  limits: "preset limits:\n## Escalated, pipeline reopened,\nreview seam recheck (status.ReviewSeamPosted)" {style.stroke: "#2a7"}
+  gates: "existing gates: CI green, ledger, re-review"
+}
+
+list: "crew policy list --json\nkind: text | preset" {style.stroke: "#2a7"}
+
+owner -> store.presets: attach
+anyone -> store.presets: tombstone
+catalog -> resolve
+settings -> resolve: defaults
+store -> resolve
+resolve -> merge.grant
+merge.grant -> merge.limits -> merge.gates
+resolve -> list

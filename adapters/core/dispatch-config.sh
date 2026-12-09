@@ -53,6 +53,11 @@
 # status; cleanup.archiveDays (non-negative integer, default 365; 0 keeps
 # archives forever) is the age after which --auto prunes recovery bundles.
 # They are honoured from every layer and have no env var.
+# policy.defaults (array of preset names matching ^[a-z0-9][a-z0-9-]{0,31}$,
+# default ["follow-ups"]) names the standing-policy presets every repo holds
+# unless it detached them. It is honoured from every layer, has no env var, and
+# the mutating verbs refuse it: edit the user file or use the home-manager option
+# programs.dispatcher.policy.defaults. `crew` checks the names against its catalog.
 # pi.workerTools (non-empty array of non-empty strings, default read, bash,
 # edit, write, grep, find, ls, codemode) is the `defaultTools` list
 # `crew pi-agent-dir` seeds into the pi worker dir's settings.json. It is
@@ -455,6 +460,9 @@ if [[ -n $subcmd ]]; then
   if [[ -z $sub_path || $sub_path == .* || $sub_path == *. || $sub_path == *..* ]]; then
     die "invalid settings path: $sub_path"
   fi
+  if [[ $sub_path == policy || $sub_path == policy.* ]]; then
+    die "policy.* changes what agents may do; edit $user_file yourself, or set programs.dispatcher.policy.defaults"
+  fi
   cur='{}'
   if [[ -e $user_file ]]; then
     cur=$(layer "$user_file")
@@ -796,6 +804,8 @@ printf '%s\n' "$base" "$user" "$locked" "$env_layer" | jq -n --argjson show_orig
   | need(["cleanup", "auto"]; "a boolean"; type == "boolean")
   | need(["cleanup", "autoAfterDays"]; "a positive integer (days)"; pos_int)
   | need(["cleanup", "archiveDays"]; "a non-negative integer (days)"; type == "number" and . == floor and . >= 0)
+  | need(["policy"]; "an object"; type == "object")
+  | need(["policy", "defaults"]; "an array of preset names"; type == "array" and all(.[]; type == "string" and test("\\A[a-z0-9][a-z0-9-]{0,31}\\z")))
   | need(["pi"]; "an object"; type == "object")
   | need(["pi", "workerTools"]; "a non-empty array of non-empty strings"; type == "array" and length > 0 and all(.[]; type == "string" and length > 0))
   | need(["crewGc"]; "an object"; type == "object")

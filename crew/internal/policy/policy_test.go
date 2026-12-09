@@ -22,6 +22,9 @@ type env struct {
 	common string
 	vars   map[string]string
 	o      Options
+	// defaults and defaultsErr are what o.Defaults returns.
+	defaults    []string
+	defaultsErr error
 }
 
 // setup is a repo common dir and Options whose every probe is fake, with the
@@ -47,6 +50,7 @@ func setup(t *testing.T) *env {
 		Now:      func() time.Time { return time.Date(2026, 11, 19, 1, 2, 3, 0, time.UTC) },
 		UID:      os.Getuid,
 		Stdin:    strings.NewReader("yes\n"),
+		Defaults: func() ([]string, error) { return e.defaults, e.defaultsErr },
 		Sender: sender.Probes{
 			Tmux: &tmuxtest.Fake{Out: map[string]string{"list-panes": ""}},
 			Proc: proctest.New(nil, map[int]int{os.Getpid(): 200, 200: 100, 100: 1}),
