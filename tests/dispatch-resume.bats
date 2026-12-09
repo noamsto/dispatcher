@@ -5361,6 +5361,14 @@ _ri_old() { touch -d "$2 days ago" -- "$1"; }
   _ri_expect_file "$ri" "$base" '.claude/rules/:!a.md' '.claude/rules/:(glob)*.md' '.claude/rules/:(top)zz.md' .claude/rules/zz.md
 }
 
+@test "headless resume claude: an exported glob or icase pathspec setting does not drop the rules" {
+  base="$(_ri_commit CLAUDE.md .claude/rules/a.md)"
+  _headless_fixture "{\"branched_from\":\"$base\"}"
+  export GIT_ICASE_PATHSPECS=1 GIT_GLOB_PATHSPECS=1
+  _ri_resume
+  _ri_expect_file "$ri" "$base" CLAUDE.md .claude/rules/a.md
+}
+
 @test "headless resume claude: a reused file removed before its touch is rebuilt 0400 with the full text" {
   base="$(_ri_commit CLAUDE.md)"
   _headless_fixture "{\"branched_from\":\"$base\"}"

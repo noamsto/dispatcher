@@ -1210,7 +1210,7 @@ recorded_branched_from() {
 _ri_git() {
   local priv="$1"
   shift
-  GIT_NO_REPLACE_OBJECTS=1 git --git-dir="$priv" --literal-pathspecs -c core.hooksPath=/dev/null "$@"
+  GIT_NO_REPLACE_OBJECTS=1 env -u GIT_GLOB_PATHSPECS -u GIT_NOGLOB_PATHSPECS -u GIT_ICASE_PATHSPECS git --git-dir="$priv" --literal-pathspecs -c core.hooksPath=/dev/null "$@"
 }
 
 # _ri_import <priv> <common> <type> <oid> <path> — copy the object into <priv>
