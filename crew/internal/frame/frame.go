@@ -553,6 +553,10 @@ func piBlock(lines []string, end int) []string {
 	return lines[start:end]
 }
 
+// NoMarkerReason is PaneIdleReason's keep reason for a frame that is idle but
+// shows no finished-turn marker.
+const NoMarkerReason = "no finished-turn marker above the input box"
+
 // PaneIdleReason is _pane_idle_reason with engine fixed to claude: idle, or
 // the keep reason it prints.
 func PaneIdleReason(plain, colored string, skipBg bool) (reason string, idle bool) {
@@ -600,7 +604,7 @@ func paneIdleReason(plain, colored string, skipBg, needMarker bool) (reason stri
 		return "", true
 	}
 	if _, above, _ := BoxRows(plain, FirstRowClaude); !anyMatch(above, reDone) && !doneBehindPostTurn(plain) && !clearHintAboveBox(plain) {
-		return "no finished-turn marker above the input box", false
+		return NoMarkerReason, false
 	}
 	return "", true
 }

@@ -449,9 +449,16 @@ func (r *run) landedPRWhy(ctx context.Context, branch string) (url, state, why s
 // markerBuried reports a window whose panes are all claude frames that fail the
 // ordinary idle check only for want of a visible finished-turn marker: idle
 // compaction buried it, so recent output there is no sign of a person. Any other
-// pane (another engine, or a marker still showing) leaves the grace in force.
-func (r *run) markerBuried(ctx context.Context, occ Occupant) bool {
-	if len(occ.Panes) == 0 {
+// pane (another engine, a shell split, a marker still showing, or any other
+// reason the frame is not idle) leaves the grace in force.
+func (r *run) markerBuried(ctx context.Context, occ Occupant, panes string) bool {
+	total := 0
+	for row := range strings.SplitSeq(panes, "\n") {
+		if fields(row, 5)[0] == occ.Window {
+			total++
+		}
+	}
+	if len(occ.Panes) == 0 || total != len(occ.Panes) {
 		return false
 	}
 	for _, pc := range occ.Panes {
@@ -459,7 +466,7 @@ func (r *run) markerBuried(ctx context.Context, occ Occupant) bool {
 			return false
 		}
 		plain, colored := capture(ctx, r.p, pc.Pane, false), capture(ctx, r.p, pc.Pane, true)
-		if _, idle := frame.PaneIdleReason(plain, colored, false); idle {
+		if why, idle := frame.PaneIdleReason(plain, colored, false); idle || why != frame.NoMarkerReason {
 			return false
 		}
 	}
@@ -484,7 +491,7 @@ func (r *run) orphanInUse(ctx context.Context, wid string) (string, bool) {
 	if why, busy := framesBusy(ctx, r.p, []Occupant{occ}, true); busy {
 		return "pane busy: " + why, true
 	}
-	if r.markerBuried(ctx, occ) {
+	if r.markerBuried(ctx, occ, panes) {
 		return "", false
 	}
 	if why, ok := windowsInUse(ctx, r.p, []string{wid}, r.grace()); ok {

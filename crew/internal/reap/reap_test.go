@@ -989,3 +989,20 @@ func TestOrphanWindowIdleWithMarkerRecentOutputKept(t *testing.T) {
 	}
 	f.wantKept("output within the grace: @9 had activity within the grace")
 }
+
+// A shell split beside the claude pane may be the person's recent output: the
+// grace keeps the window.
+func TestOrphanWindowShellSplitRecentOutputKept(t *testing.T) {
+	f := newFx(t)
+	f.mergedOrphan()
+	f.tmux[orphanPanes] = "@9\t%2\tclaude\n@9\t%3\tzsh"
+	text := idleOrphanFrame("  -- INSERT -- ⏵⏵ auto mode on")
+	f.tmux["capture-pane -p -t %2"] = text
+	f.tmux["capture-pane -e -p -t %2"] = text
+	f.tmux["list-windows -a -F #{window_id}\t#{window_active}\t#{session_attached}\t#{window_activity}"] =
+		fmt.Sprintf("@9\t0\t0\t%d", nowUnix-5)
+	if rc := f.reap(f.main, Request{}); rc != 0 {
+		t.Fatalf("rc=%d stderr=%q", rc, f.stderr.String())
+	}
+	f.wantKept("output within the grace: @9 had activity within the grace")
+}
