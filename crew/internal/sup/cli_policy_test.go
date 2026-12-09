@@ -193,3 +193,35 @@ func TestGrantRootsFromConfig(t *testing.T) {
 		t.Fatalf("missing resolver: roots %q err %v, want an error and none", got, err)
 	}
 }
+
+func TestRunRefusesRefusedEngine(t *testing.T) {
+	fx := newE2E(t)
+	code, errs := runPolicy(t, fx, func(r *RunRequest, _ *RunOptions) {
+		r.Engine, r.Argv = "agy", []string{"agy"}
+	})
+	want := "crew: sup run: agy: refused: agy acp cannot gate file edits (V6 saw a write outside the session cwd without a permission request)\n"
+	if code != exitRefused || errs != want {
+		t.Fatalf("exit %d stderr %q, want exit %d stderr %q", code, errs, exitRefused, want)
+	}
+}
+
+func TestRunRefusesGrok(t *testing.T) {
+	fx := newE2E(t)
+	code, errs := runPolicy(t, fx, func(r *RunRequest, _ *RunOptions) {
+		r.Engine, r.Argv = "grok", []string{"grok"}
+	})
+	want := "crew: sup run: grok: refused: grok runs reads anywhere and calls covered by imported Claude allow rules without asking, so crew policy and the secret-read guard never see them\n"
+	if code != exitRefused || errs != want {
+		t.Fatalf("exit %d stderr %q, want exit %d stderr %q", code, errs, exitRefused, want)
+	}
+}
+
+func TestRunUnknownEngineListsStartable(t *testing.T) {
+	fx := newE2E(t)
+	code, errs := runPolicy(t, fx, func(r *RunRequest, _ *RunOptions) {
+		r.Engine, r.Argv = "nope", []string{"nope"}
+	})
+	if code != exitUsage || !strings.Contains(errs, "claude or pi") || strings.Contains(errs, "agy") || strings.Contains(errs, "grok") {
+		t.Fatalf("exit %d stderr %q, want exit %d listing claude or pi without agy or grok", code, errs, exitUsage)
+	}
+}

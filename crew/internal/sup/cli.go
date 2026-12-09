@@ -117,8 +117,12 @@ func RunRun(ctx context.Context, req RunRequest, stdout, stderr io.Writer, o Run
 	}
 	caps, engine, ok := engineFor(req.Engine)
 	if !ok {
-		say(stderr, "crew: sup run: --engine must be %s (got %q)\n", strings.Join(capability.Names(), " or "), req.Engine)
+		say(stderr, "crew: sup run: --engine must be %s (got %q)\n", strings.Join(capability.Startable(), " or "), req.Engine)
 		return exitUsage
+	}
+	if caps.Refused != "" {
+		say(stderr, "crew: sup run: %s: refused: %s\n", caps.Name, caps.Refused)
+		return exitRefused
 	}
 	if msg := sessionUsage(caps, req.Session, req.Resume); msg != "" {
 		say(stderr, "crew: sup run: %s\n", msg)

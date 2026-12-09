@@ -27,6 +27,18 @@ const (
 	KindExit       Kind = "exit"
 	// KindUnknownRequest reports an engine request the adapter cannot serve.
 	KindUnknownRequest Kind = "unknown_request"
+	// KindBlocked reports an adapter paused the turn and needs a human; Text
+	// is the hold line.
+	KindBlocked Kind = "blocked"
+)
+
+// Deny reasons for requests the supervisor answers itself.
+const (
+	ReasonBudget      = "no answer within the escalation budget"
+	ReasonChildGone   = "child gone"
+	ReasonInterrupted = "supervisor interrupted"
+	ReasonPaused      = "supervisor paused"
+	ReasonStopping    = "supervisor stopping"
 )
 
 // Fault is an optional classification carried by an event. A nil Fault means

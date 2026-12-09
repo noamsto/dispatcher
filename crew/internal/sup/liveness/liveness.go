@@ -76,7 +76,7 @@ func (m *Monitor) Observe(ev event.Event) {
 		m.open = false
 		m.exited = true
 		clear(m.tools)
-	case event.KindInit, event.KindText, event.KindPermission, event.KindRetry, event.KindError, event.KindUnknownRequest:
+	case event.KindInit, event.KindText, event.KindPermission, event.KindRetry, event.KindError, event.KindUnknownRequest, event.KindBlocked:
 	}
 }
 

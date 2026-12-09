@@ -443,17 +443,26 @@ _sup_session_id_any() {
   return 1
 }
 
-# _sup_engine_list — print the registered engine names as "a, b and c".
+# _sup_engine_list [name...] — print the registered engine names as
+# "a, b and c"; with arguments, only the registered engines among them.
 _sup_engine_list() {
-  local out="" e i=0 n=${#_sup_engines[@]}
+  local out="" e name i=0 n=0 names=()
   for e in "${_sup_engines[@]}"; do
+    name=${e%%:*}
+    if (($# > 0)); then
+      case " $* " in *" $name "*) ;; *) continue ;; esac
+    fi
+    names+=("$name")
+  done
+  n=${#names[@]}
+  for name in "${names[@]}"; do
     i=$((i + 1))
     if ((i == 1)); then
-      out="${e%%:*}"
+      out="$name"
     elif ((i == n)); then
-      out+=" and ${e%%:*}"
+      out+=" and $name"
     else
-      out+=", ${e%%:*}"
+      out+=", $name"
     fi
   done
   printf '%s\n' "$out"

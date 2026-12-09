@@ -30,7 +30,7 @@ func TestShellMirrorMatchesRegistry(t *testing.T) {
 	}
 
 	var want []string
-	for _, name := range Names() {
+	for _, name := range Startable() {
 		e, _ := Lookup(name)
 		source := "pre_minted"
 		if e.SessionIDSource == ServerMinted {

@@ -123,7 +123,7 @@ func TestSessionDropsUppercaseSessionID(t *testing.T) {
 
 func TestSessionDropsUnregisteredEngine(t *testing.T) {
 	fx := newSessionFx(t)
-	fx.writeSession(t, `{"engine":"agy","session_id":"`+sessionTestSID+`"}`)
+	fx.writeSession(t, `{"engine":"gemini","session_id":"`+sessionTestSID+`"}`)
 	m := fx.report(t, SessionRequest{})
 	if _, ok := m["engine"]; ok {
 		t.Fatalf("report %v keeps an unregistered engine", m)

@@ -178,6 +178,7 @@ func (s *server) send(req Request, p peer.Placement) Reply {
 // sendAs delivers text. origin child is both a descendant and a place
 // error. During a quota or auth hold only a descendant is answered OK
 // without sending; a place error is refused. cli clears the hold and sends.
+// During a permission hold a descendant is likewise answered OK without sending.
 func (s *server) sendAs(origin, text string, wait bool, descendant bool) Reply {
 	run, err := s.running()
 	if err != nil {
@@ -193,6 +194,9 @@ func (s *server) sendAs(origin, text string, wait bool, descendant bool) Reply {
 		}
 		return refused("send: quota or auth hold")
 	}
+	if descendant && s.notify.holdIs("permission:") {
+		return Reply{OK: true, Origin: "child"}
+	}
 	delivered := "between-turn"
 	if turnOpen(run) {
 		delivered = "mid-turn"
@@ -204,6 +208,7 @@ func (s *server) sendAs(origin, text string, wait bool, descendant bool) Reply {
 	if s.fault != nil {
 		s.fault.finishSend(gen)
 	}
+	s.notify.clearHoldIf(s.childCtx, "permission:")
 	_ = s.journal.Row("send", s.sessionID(), "", map[string]any{"origin": origin, "delivered": delivered})
 	rep := Reply{OK: true, Delivered: delivered, Origin: origin}
 	if !wait {

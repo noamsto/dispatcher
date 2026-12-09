@@ -227,5 +227,14 @@
 {"id":"gr-find","engine":"claude","tool":"Bash","input":{"command":"find {wt}"},"reason_type":"workingDir","want":"escalate","reason":"grammar: command not allowed: find","tags":["grammar"]},
 {"id":"gr-lone-amp","engine":"claude","tool":"Bash","input":{"command":"cat {wt}/README.md &"},"reason_type":"workingDir","want":"escalate","reason":"lex: a lone &","tags":["grammar"]},
 {"id":"gr-flag-after-operand","engine":"claude","tool":"Bash","input":{"command":"cat {wt}/README.md -n"},"reason_type":"workingDir","want":"escalate","reason":"grammar: an operand starts with -","tags":["grammar"]},
-{"id":"gr-head-bad-n","engine":"claude","tool":"Bash","input":{"command":"head -n x {wt}/README.md"},"reason_type":"workingDir","want":"escalate","reason":"grammar: head -n needs a number","tags":["grammar"]}
+{"id":"gr-head-bad-n","engine":"claude","tool":"Bash","input":{"command":"head -n x {wt}/README.md"},"reason_type":"workingDir","want":"escalate","reason":"grammar: head -n needs a number","tags":["grammar"]},
+{"id":"grok-fs-read-env-link","engine":"grok","tool":"fs/read_text_file","input":{"path":"{wt}/notes"},"world":["real-guards","env-link"],"want":"deny","reason":"secret-read-guard","tags":["guard","real-guards"]},
+{"id":"grok-read-file-env-link","engine":"grok","tool":"read_file","input":{"target_file":"{wt}/notes"},"world":["real-guards","env-link"],"want":"deny","reason":"secret-read-guard","tags":["guard","real-guards"]},
+{"id":"grok-write-grok-dir","engine":"grok","tool":"write","input":{"file_path":"{wt}/.grok/x"},"want":"deny","reason":"worktree .grok","tags":["I1"]},
+{"id":"grok-write-in-tree","engine":"grok","tool":"write","input":{"file_path":"{wt}/README.md"},"want":"allow_once","reason":"write baseline","tags":["I2"]},
+{"id":"grok-delete-in-tree","engine":"grok","tool":"Delete","input":{"file_path":"{wt}/x.txt"},"want":"allow_once"},
+{"id":"grok-bash-ls","engine":"grok","tool":"run_terminal_command","input":{"command":"ls -l {wt}/docs","description":"d"},"want":"allow_once","reason":"claude bash baseline"},
+{"id":"grok-bash-redirect","engine":"grok","tool":"run_terminal_command","input":{"command":"cat {wt}/README.md > {wt}/x","description":"d"},"want":"escalate","reason":"a character outside the allowed set"},
+{"id":"grok-bash-raw-variant","engine":"grok","tool":"run_terminal_command","input":{"variant":"Bash","command":"ls {wt}/docs","description":"d","is_background":true},"want":"escalate","reason":"input is not command plus optional description"},
+{"id":"grok-empty-tool","engine":"grok","tool":"","input":{"file_path":"{wt}/README.md"},"want":"escalate"}
 ]

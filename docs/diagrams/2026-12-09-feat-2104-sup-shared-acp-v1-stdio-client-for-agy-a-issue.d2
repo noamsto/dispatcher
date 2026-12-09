@@ -1,0 +1,33 @@
+direction: down
+
+cli: "crew sup run --engine X\n(sup/cli.go)" {shape: rectangle}
+engineFor: "engineFor\n(sup/capabilities.go)\nregistry ∩ bindings" {shape: diamond}
+
+registry: "capability registry\n(capability/capability.go)" {
+  claude: "claude\nPreMinted"
+  pi: "pi\nPreMinted"
+}
+
+adapters: "engine adapters" {
+  direction: down
+  claude: "claude.New\nstream-json"
+  pi: "pi.New\n--mode rpc + gate"
+}
+
+missing: "no ACP transport:\nagy acp --stdio\ngrok agent stdio\nunreachable" {
+  style.stroke-dash: 4
+  style.font-color: "#b00020"
+}
+
+server: "server.start → fillSessionID\n(sup/server.go)"
+policy: "policy.Decide\n(sup/policy)"
+shell: "_sup_engines mirror\n(launcher-common.sh)"
+
+cli -> engineFor
+engineFor -> registry
+engineFor -> adapters.claude
+engineFor -> adapters.pi
+engineFor -> missing: "unknown engine" {style.stroke-dash: 4}
+adapters -> server
+server -> policy: "KindPermission"
+registry -> shell: "drift test"

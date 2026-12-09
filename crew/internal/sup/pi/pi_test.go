@@ -371,7 +371,7 @@ func TestFakeChildRoundTrip(t *testing.T) {
 					if err := eng.Close(); err != nil {
 						t.Fatal(err)
 					}
-				case event.KindTurnStart, event.KindToolStart, event.KindToolResult, event.KindRetry, event.KindError, event.KindExit, event.KindUnknownRequest:
+				case event.KindTurnStart, event.KindToolStart, event.KindToolResult, event.KindRetry, event.KindError, event.KindExit, event.KindUnknownRequest, event.KindBlocked:
 				}
 			}
 			want := "allow"
@@ -431,7 +431,7 @@ func TestNonGateRequestCancelled(t *testing.T) {
 			}
 		case event.KindPermission:
 			t.Errorf("non-gate request surfaced as permission: %+v", ev)
-		case event.KindTurnStart, event.KindToolStart, event.KindToolResult, event.KindRetry, event.KindError, event.KindExit:
+		case event.KindTurnStart, event.KindToolStart, event.KindToolResult, event.KindRetry, event.KindError, event.KindExit, event.KindBlocked:
 		}
 	}
 	if !unknown || final != "cancelled=true" {

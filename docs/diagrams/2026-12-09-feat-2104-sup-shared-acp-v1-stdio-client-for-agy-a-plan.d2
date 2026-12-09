@@ -1,0 +1,46 @@
+direction: down
+
+cli: "crew sup run --engine X\n(sup/cli.go)"
+engineFor: "engineFor + Refused check" {shape: diamond}
+refused: "exitRefused\nagy: cannot gate file edits\ngrok: unasked calls skip policy" {style.font-color: "#b00020"}
+
+registry: "capability registry" {
+  claude: "claude"
+  pi: "pi"
+  grok: "grok\nRefused\nrun_terminal_command"
+  agy: "agy\nRefused"
+}
+
+adapters: "bound adapters (tests only)" {
+  grok: "grok.New\nargv --permission-mode default\nenv GROK_AUTO_PERMISSION_MODE=false\n_meta autoMode:false"
+  agy: "agy.New\nset_config_option model, thought_level"
+}
+acp: "acp client (sup/acp)" {
+  direction: down
+  wire: "JSON-RPC 2.0\n8 MiB line cap\nmalformed → skip"
+  fs: "fs/read_text_file\ncontained + ask\nwrite/terminal → -32601"
+  perm: "request_permission\nallow_once / reject_once only"
+  breaker: "≤2 deny follow-ups per send\n3 denies in a row → cancel\nKindBlocked permission:"
+  wire -> perm
+  wire -> fs
+  perm -> breaker
+}
+child: "hostile fake agent\n(acp tests)" {shape: cylinder}
+
+server: "server tap"
+policy: "policy.Decide\n(grok rows in cases.json)"
+hold: "setHoldIfFree(permission:)\njournal deny_break\nExpireAll"
+send: "cli send clears the hold\ndescendant send: not delivered"
+shell: "_sup_engines: claude, pi"
+
+cli -> engineFor
+engineFor -> registry
+engineFor -> refused: "agy, grok"
+adapters -> acp
+acp.wire <-> child: "stdio"
+acp -> server: "events"
+server -> policy: "KindPermission"
+policy -> acp.perm: "Respond"
+server -> hold: "KindBlocked"
+hold -> send {style.stroke-dash: 4}
+registry -> shell: "drift test (Startable)"

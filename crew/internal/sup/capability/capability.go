@@ -120,7 +120,10 @@ type Engine struct {
 	Takeover        bool
 	Gate            bool
 	AskResult       AskResult
-	Policy          Policy
+	// Refused: non-empty means the engine is registered but `crew sup run`
+	// refuses it, with this reason.
+	Refused string
+	Policy  Policy
 }
 
 const (
@@ -156,6 +159,35 @@ func (e Engine) SessionIDShape() string {
 }
 
 var registry = map[string]Engine{
+	"agy": {
+		Name:            "agy",
+		SessionIDSource: ServerMinted,
+		SupportsSteer:   false,
+		CancelMode:      CancelInterrupt,
+		BashTool:        "run_command",
+		ProtectedDirs:   []string{".gemini"},
+		Takeover:        false,
+		Gate:            false,
+		AskResult:       AskPlain,
+		Refused:         "agy acp cannot gate file edits (V6 saw a write outside the session cwd without a permission request)",
+		Policy: Policy{
+			Tools: map[string]ToolKind{
+				"run_command": ToolBash,
+				"write_file":  ToolWrite, "edit_file": ToolWrite,
+				"read_file": ToolRead,
+			},
+			FileTools:      map[string]bool{"write_file": false, "edit_file": false, "read_file": false},
+			PathKeys:       []string{"Path", "path"},
+			GuardTools:     map[string]string{"run_command": "Bash", "read_file": "Read"},
+			GrepOutputMode: false,
+			Spelling:       SpellHome,
+			ReasonTypes:    false,
+			ReadBaseline:   ReadRoots,
+			BashBaseline:   BashGrammar,
+			MCPAllow:       false,
+			SessionGrants:  GrantsOnce,
+		},
+	},
 	"claude": {
 		Name:            "claude",
 		SessionIDSource: PreMinted,
@@ -186,6 +218,43 @@ var registry = map[string]Engine{
 			BashBaseline:   BashGrammar,
 			MCPAllow:       false,
 			SessionGrants:  GrantsEngine,
+		},
+	},
+	"grok": {
+		Name:            "grok",
+		SessionIDSource: ServerMinted,
+		SupportsSteer:   false,
+		CancelMode:      CancelInterrupt,
+		BashTool:        "run_terminal_command",
+		ProtectedDirs:   []string{".grok"},
+		Takeover:        false,
+		Gate:            false,
+		AskResult:       AskPlain,
+		Refused:         "grok runs reads anywhere and calls covered by imported Claude allow rules without asking, so crew policy and the secret-read guard never see them",
+		Policy: Policy{
+			Tools: map[string]ToolKind{
+				"run_terminal_command": ToolBash,
+				"write":                ToolWrite, "search_replace": ToolWrite, "Delete": ToolWrite,
+				"read_file": ToolRead, "list_dir": ToolRead, "glob": ToolRead, "grep": ToolRead,
+				"fs/read_text_file": ToolRead,
+			},
+			FileTools: map[string]bool{
+				"read_file": false, "write": false, "search_replace": false, "Delete": false, "fs/read_text_file": false,
+				"list_dir": true, "glob": true, "grep": true,
+			},
+			PathKeys: []string{"file_path", "path", "target_file", "target_directory"},
+			GuardTools: map[string]string{
+				"run_terminal_command": "Bash",
+				"read_file":            "Read", "list_dir": "Read", "fs/read_text_file": "Read",
+				"grep": "Grep", "glob": "Glob",
+			},
+			GrepOutputMode: false,
+			Spelling:       SpellHome,
+			ReasonTypes:    false,
+			ReadBaseline:   ReadRoots,
+			BashBaseline:   BashGrammar,
+			MCPAllow:       false,
+			SessionGrants:  GrantsOnce,
 		},
 	},
 	"pi": {
@@ -237,9 +306,22 @@ func Names() []string {
 	return names
 }
 
+// Startable returns the names of the registered engines `crew sup run` will
+// start (none of them Refused), sorted, in a fresh slice.
+func Startable() []string {
+	names := make([]string, 0, len(registry))
+	for n, e := range registry {
+		if e.Refused == "" {
+			names = append(names, n)
+		}
+	}
+	sort.Strings(names)
+	return names
+}
+
 // A supervised worker must not plant another engine's hooks or config, even
 // for engines with no registry entry.
-var unregisteredConfig = []string{".gemini", ".cursor", ".grok"}
+var unregisteredConfig = []string{".cursor"}
 
 // WorktreeProtected returns the worktree-relative names a supervised worker
 // may not write, sorted and deduplicated.

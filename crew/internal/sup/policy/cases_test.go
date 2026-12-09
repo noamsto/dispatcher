@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/noamsto/dispatcher/crew/internal/sup/capability"
 	"github.com/noamsto/dispatcher/crew/internal/sup/event"
 )
 
@@ -207,7 +208,7 @@ func lintCases(t *testing.T, rows []caseRow, raw []byte) {
 		if !slices.Contains(caseWants, r.Want) {
 			t.Errorf("%s: want %q not in %v", r.ID, r.Want, caseWants)
 		}
-		if r.Engine != "claude" && r.Engine != "pi" {
+		if !slices.Contains(capability.Names(), r.Engine) {
 			t.Errorf("%s: engine %q", r.ID, r.Engine)
 		}
 		if !slices.Contains(r.Tags, "grammar") {

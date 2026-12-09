@@ -23,11 +23,12 @@ const DefaultBudget = 24 * 300 * time.Second
 
 // Deny reasons for requests the supervisor answers itself.
 const (
-	ReasonBudget      = "no answer within the escalation budget"
-	ReasonChildGone   = "child gone"
-	ReasonInterrupted = "supervisor interrupted"
-	ReasonPaused      = "supervisor paused"
-	ReasonStopping    = "supervisor stopping"
+	ReasonBudget      = event.ReasonBudget
+	ReasonChildGone   = event.ReasonChildGone
+	ReasonDenyBreak   = "deny circuit breaker"
+	ReasonInterrupted = event.ReasonInterrupted
+	ReasonPaused      = event.ReasonPaused
+	ReasonStopping    = event.ReasonStopping
 )
 
 // clipBytes bounds text and tool payloads in journal rows.

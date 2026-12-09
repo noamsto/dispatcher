@@ -7,13 +7,24 @@ import (
 )
 
 func TestNames(t *testing.T) {
-	if got, want := Names(), []string{"claude", "pi"}; !slices.Equal(got, want) {
+	if got, want := Names(), []string{"agy", "claude", "grok", "pi"}; !slices.Equal(got, want) {
 		t.Fatalf("Names() = %v, want %v", got, want)
 	}
 	got := Names()
 	got[0] = "mutated"
-	if Names()[0] != "claude" {
+	if Names()[0] != "agy" {
 		t.Fatal("Names() returned the registry's own slice")
+	}
+}
+
+func TestStartable(t *testing.T) {
+	if got, want := Startable(), []string{"claude", "pi"}; !slices.Equal(got, want) {
+		t.Fatalf("Startable() = %v, want %v", got, want)
+	}
+	got := Startable()
+	got[0] = "mutated"
+	if Startable()[0] != "claude" {
+		t.Fatal("Startable() returned a shared slice")
 	}
 }
 
@@ -33,8 +44,38 @@ func TestLookup(t *testing.T) {
 	if pi.BashTool != "bash" || !pi.Gate || pi.AskResult != AskPlain || pi.SessionIDSource != PreMinted {
 		t.Errorf("pi = %+v", pi)
 	}
-	if _, ok := Lookup("agy"); ok {
-		t.Error("agy must not be registered")
+	if claude.Refused != "" || pi.Refused != "" {
+		t.Errorf("claude and pi must not be refused: %q %q", claude.Refused, pi.Refused)
+	}
+	grok, ok := Lookup("grok")
+	if !ok {
+		t.Fatal("grok not registered")
+	}
+	if grok.SessionIDSource != ServerMinted || grok.BashTool != "run_terminal_command" || grok.Takeover ||
+		grok.Gate || grok.AskResult != AskPlain || !strings.Contains(grok.Refused, "secret-read guard") || grok.Policy.SessionGrants != GrantsOnce {
+		t.Errorf("grok = %+v", grok)
+	}
+	for tool, want := range map[string]ToolKind{"Delete": ToolWrite, "list_dir": ToolRead, "fs/read_text_file": ToolRead} {
+		if got := grok.Policy.Tools[tool]; got != want {
+			t.Errorf("grok Tools[%q] = %v, want %v", tool, got, want)
+		}
+	}
+	for tool, want := range map[string]string{"grep": "Grep", "glob": "Glob"} {
+		if got := grok.Policy.GuardTools[tool]; got != want {
+			t.Errorf("grok GuardTools[%q] = %q, want %q", tool, got, want)
+		}
+	}
+	agy, ok := Lookup("agy")
+	if !ok {
+		t.Fatal("agy not registered")
+	}
+	if agy.SessionIDSource != ServerMinted || !strings.Contains(agy.Refused, "cannot gate file edits") || agy.Takeover {
+		t.Errorf("agy = %+v", agy)
+	}
+	for tool, want := range map[string]string{"run_command": "Bash", "read_file": "Read"} {
+		if got := agy.Policy.GuardTools[tool]; got != want {
+			t.Errorf("agy GuardTools[%q] = %q, want %q", tool, got, want)
+		}
 	}
 }
 

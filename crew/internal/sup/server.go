@@ -578,7 +578,7 @@ func (s *server) launch(sid string, resume bool, by launchCause) (*Run, error) {
 	}
 	run := &Run{
 		Name:    s.cfg.Engine,
-		Engine:  &tap{Engine: eng, ch: make(chan event.Event), seen: s.sessionSeen, sid: s.sessionID, fault: s.fault},
+		Engine:  &tap{Engine: eng, ch: make(chan event.Event), seen: s.sessionSeen, sid: s.sessionID, fault: s.fault, blocked: s.denyBreak},
 		Policy:  s.cfg.Policy,
 		Journal: s.journal,
 		Budget:  s.cfg.Budget,
@@ -607,6 +607,8 @@ type tap struct {
 	seen  func(string)
 	sid   func() string
 	fault *faultActor
+	// blocked runs off the tap's goroutine: the hold's bus post can be slow.
+	blocked func(string)
 }
 
 func (t *tap) SessionID() string { return t.sid() }
@@ -624,6 +626,9 @@ func (t *tap) Start(ctx context.Context) error {
 				t.seen(ev.SessionID)
 			}
 			t.fault.enqueue(ev)
+			if ev.Kind == event.KindBlocked {
+				go t.blocked(ev.Text)
+			}
 			t.ch <- ev
 		}
 	}()
@@ -652,6 +657,20 @@ func (s *server) faultSend(text string) error {
 		return err
 	}
 	return nil
+}
+
+// denyBreak journals an adapter's circuit-breaker hold, denies the live run's
+// pending escalations and holds the worker unless another hold stands.
+func (s *server) denyBreak(text string) {
+	text = scrubText(s.scrub, text)
+	s.row("deny_break", map[string]any{"text": text})
+	s.mu.Lock()
+	run := s.run
+	s.mu.Unlock()
+	if run != nil {
+		run.ExpireAll(ReasonDenyBreak)
+	}
+	s.notify.setHoldIfFree(s.childCtx, text)
 }
 
 func (s *server) faultHold(detail string) {

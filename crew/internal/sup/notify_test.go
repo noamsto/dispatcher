@@ -96,6 +96,26 @@ type notifyFixture struct {
 	table *escalations
 	t0    time.Time
 	now   time.Time
+	clock sync.Mutex // guards now: the notifier's goroutine reads it
+}
+
+func (x *notifyFixture) at() time.Time {
+	x.clock.Lock()
+	defer x.clock.Unlock()
+	return x.now
+}
+
+func (x *notifyFixture) set(t time.Time) {
+	x.clock.Lock()
+	defer x.clock.Unlock()
+	x.now = t
+}
+
+func (x *notifyFixture) advance(d time.Duration) time.Time {
+	x.clock.Lock()
+	defer x.clock.Unlock()
+	x.now = x.now.Add(d)
+	return x.now
 }
 
 func newNotifyFixture(t *testing.T) *notifyFixture {
@@ -106,7 +126,7 @@ func newNotifyFixture(t *testing.T) *notifyFixture {
 	if x.n == nil {
 		t.Fatal("no notifier for a lead")
 	}
-	x.n.now = func() time.Time { return x.now }
+	x.n.now = func() time.Time { return x.at() }
 	return x
 }
 
@@ -362,9 +382,9 @@ func TestNotifyPendingCycleAndClear(t *testing.T) {
 	x.n.update(ctx)
 	x.wantRows(t, blocked("permission: Bash make … [req a1] (+1 pending)"))
 
-	x.now = x.t0.Add(300 * time.Second)
+	x.set(x.t0.Add(300 * time.Second))
 	x.n.restamp(ctx)
-	x.now = x.t0.Add(100 * time.Hour)
+	x.set(x.t0.Add(100 * time.Hour))
 	x.n.restamp(ctx)
 	rows := x.p.posted()
 	if len(rows) != 3 ||
@@ -406,7 +426,7 @@ func TestNotifyClipKeepsSuffixes(t *testing.T) {
 	x := newNotifyFixture(t)
 	x.add("a1", bashReq(strings.Repeat("x", 300)), 0)
 	x.add("b2", bashReq("y"), time.Second)
-	x.now = x.t0.Add(600 * time.Second)
+	x.set(x.t0.Add(600 * time.Second))
 	x.n.restamp(t.Context())
 	d := x.p.posted()[0].detail
 	if utf8.RuneCountInString(d) != detailMax || !strings.HasSuffix(d, "… [req a1] (+1 pending) (cycle 2 of 24)") {
@@ -483,8 +503,8 @@ func TestNotifyLoopRestampsWhileOpen(t *testing.T) {
 		t.Fatalf("ticker every %s", ft.every)
 	}
 
-	x.now = x.t0.Add(DefaultRestamp)
-	ft.c <- x.now
+	x.set(x.t0.Add(DefaultRestamp))
+	ft.c <- x.at()
 	eventually(t, "restamp row", nposted(2))
 	if r := x.p.posted()[1]; !r.restamp || !strings.HasSuffix(r.detail, " (cycle 1 of 24)") {
 		t.Fatalf("restamp %+v", r)
@@ -527,7 +547,7 @@ func TestNotifyLoopRetriesFailedWorking(t *testing.T) {
 	x.n.changed()
 	eventually(t, "working attempted", func() bool { x.p.mu.Lock(); defer x.p.mu.Unlock(); return x.p.fail == 0 })
 	select {
-	case ft.c <- x.now:
+	case ft.c <- x.at():
 	case <-time.After(2 * time.Second):
 		t.Fatal("the ticker stopped with the working post failed")
 	}
@@ -691,7 +711,7 @@ func TestHoldRestampAndMsg(t *testing.T) {
 	nposted := func(n int) func() bool { return func() bool { return len(x.p.posted()) == n } }
 	tick := func(n int) {
 		t.Helper()
-		ft.c <- x.now
+		ft.c <- x.at()
 		eventually(t, fmt.Sprintf("row %d", n), nposted(n))
 	}
 
@@ -761,7 +781,7 @@ func TestNotifyHoldJournal(t *testing.T) {
 		x.n.row = func(kind string, fields map[string]any) {
 			detail, _ := fields["detail"].(string)
 			mu.Lock()
-			rows = append(rows, rec{kind, detail, x.now})
+			rows = append(rows, rec{kind, detail, x.at()})
 			mu.Unlock()
 		}
 		return &mu, &rows
@@ -789,7 +809,7 @@ func TestNotifyHoldJournal(t *testing.T) {
 		ctx, stop := run(t, x)
 		defer stop()
 
-		heldAt := x.now
+		heldAt := x.at()
 		x.n.setHold(ctx, detail, "", false)
 		mu.Lock()
 		if len(*rows) != 1 || (*rows)[0].kind != "hold" || (*rows)[0].detail != detail {
@@ -799,9 +819,8 @@ func TestNotifyHoldJournal(t *testing.T) {
 		eventually(t, "ticker started", func() bool { r, _ := ft.state(); return r })
 
 		end := heldAt.Add(2 * 1800 * time.Second)
-		for x.now.Before(end) {
-			x.now = x.now.Add(DefaultRestamp)
-			ft.c <- x.now
+		for x.at().Before(end) {
+			ft.c <- x.advance(DefaultRestamp)
 		}
 		eventually(t, "hold within 1800s of end", func() bool {
 			mu.Lock()
@@ -830,8 +849,7 @@ func TestNotifyHoldJournal(t *testing.T) {
 		x.n.setHold(ctx, "takeover: x", "", false)
 		eventually(t, "ticker started", func() bool { r, _ := ft.state(); return r })
 		n := len(x.p.posted())
-		x.now = x.now.Add(DefaultRestamp)
-		ft.c <- x.now
+		ft.c <- x.advance(DefaultRestamp)
 		eventually(t, "tick posted", func() bool { return len(x.p.posted()) > n })
 		mu.Lock()
 		defer mu.Unlock()
@@ -850,4 +868,20 @@ func TestHoldDetailClipped(t *testing.T) {
 			t.Fatalf("cycle %d: %d runes", cycle, utf8.RuneCountInString(got))
 		}
 	}
+}
+
+func TestSetHoldIfFree(t *testing.T) {
+	ctx := context.Background()
+	x := newNotifyFixture(t)
+	if !x.n.setHoldIfFree(ctx, "permission: grok denied 3 tool calls in a row") {
+		t.Fatal("setHoldIfFree = false with no hold set")
+	}
+	x.wantRows(t, postedRow{"blocked", "permission: grok denied 3 tool calls in a row", supSource, false})
+
+	y := newNotifyFixture(t)
+	y.n.setHold(ctx, "quota: claude five_hour: rejected", "", false)
+	if y.n.setHoldIfFree(ctx, "permission: denied") {
+		t.Fatal("setHoldIfFree = true over a quota hold")
+	}
+	y.wantRows(t, postedRow{"blocked", "quota: claude five_hour: rejected", supSource, false})
 }
