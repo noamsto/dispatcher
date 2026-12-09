@@ -20366,6 +20366,8 @@ _ri_launch() {
   [ "$ri_file" != "$proto" ]
   [[ "$ri_file" == "$(_fs_crew_dir)/launch/instructions."* ]]
   [[ "$ri_file" != "$TEST_REPO/.dispatch-wt/"* && "$ri_file" != *"/artifacts/"* ]]
+  [[ "${ri_file##*/instructions.}" =~ ^[0-9a-f]{64}$ ]]
+  [ "$(sha256sum <"$ri_file" | cut -d' ' -f1)" = "${ri_file##*/instructions.}" ]
   [ "$(stat -c %a "$ri_file")" = 400 ]
   [ "$(stat -c %a "$(_fs_crew_dir)/launch")" = 700 ]
   head -c "$(stat -c %s "$proto")" "$ri_file" | cmp - "$proto"

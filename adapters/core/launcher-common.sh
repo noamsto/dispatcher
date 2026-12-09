@@ -1115,32 +1115,38 @@ headless_claude_args() {
   done
 }
 
-# recorded_branched_from <log> <branch> — print the branched_from commit of
-# the first dispatch row for <branch> in <log> after the branch's last reap row
-# (all rows when it was never reaped), or nothing. The record is the
-# dispatcher's own; the first row of the branch's current lifecycle wins, so a
-# later appended row cannot replace it. Rows are not authenticated against a
-# same-uid raw write to the log.
+# recorded_branched_from <log> <branch> <repo> — print the branched_from commit
+# of the newest dispatch row for <branch> and <repo> in <log> that carries one
+# (hex-validated), or nothing. Only the create dispatch writes it: the
+# dispatcher's own record of the commit it fetched and cut the branch from, so
+# a branch name reused after deletion gets a newer create row that wins. Reap
+# rows do not matter. Rows are not authenticated against a same-uid raw write
+# to the log.
 recorded_branched_from() {
   [ -f "$1" ] || return 0
-  jq -nrR --arg b "$2" '[inputs | fromjson? | objects | select(.branch == $b and (.kind == "dispatch" or .kind == "reap"))] | (to_entries | map(select(.value.kind == "reap") | .key) | last // -1) as $r | [.[$r + 1:][] | select(.kind == "dispatch") | .branched_from | strings | select(test("^([0-9a-f]{40}|[0-9a-f]{64})$"))] | first // empty' "$1" 2>/dev/null || true
+  jq -nrR --arg b "$2" --arg r "$3" '[inputs | fromjson? | objects | select(.kind == "dispatch" and .branch == $b and ((.repo // $r) == $r)) | .branched_from | strings | select(test("^([0-9a-f]{40}|[0-9a-f]{64})$"))] | last // empty' "$1" 2>/dev/null || true
 }
+
+# _git_pristine <common> <git args…> — _wt_git_common with refs/replace/*
+# ignored: the worker writes the shared common dir, so a planted replace ref
+# must not change what a blob read returns.
+_git_pristine() { GIT_NO_REPLACE_OBJECTS=1 _wt_git_common "$@"; }
 
 # _tree_file_oid <base> <path> — print the blob id of the regular file at
 # <path> in <base>'s tree, following one in-repo symlink (CLAUDE.md ->
 # AGENTS.md); print nothing when there is none.
 _tree_file_oid() {
   local common="${crew_dir%/crew}" mode type oid target dir resolved
-  read -r mode type oid _ < <(_wt_git_common "$common" ls-tree "$1" -- "$2" 2>/dev/null) || return 0
+  read -r mode type oid _ < <(_git_pristine "$common" ls-tree "$1" -- "$2" 2>/dev/null) || return 0
   [ "$type" = blob ] || return 0
   if [ "$mode" = 120000 ]; then
-    target="$(_wt_git_common "$common" cat-file blob "$oid")" || return 0
+    target="$(_git_pristine "$common" cat-file blob "$oid")" || return 0
     [[ $target != /* ]] || return 0
     dir="${2%/*}"
     [ "$dir" != "$2" ] || dir=""
     resolved="$(realpath -m -- "/r/${dir:+$dir/}$target")"
     [[ $resolved == /r/?* ]] || return 0
-    read -r mode type oid _ < <(_wt_git_common "$common" ls-tree "$1" -- "${resolved#/r/}" 2>/dev/null) || return 0
+    read -r mode type oid _ < <(_git_pristine "$common" ls-tree "$1" -- "${resolved#/r/}" 2>/dev/null) || return 0
     [ "$type" = blob ] || return 0
   fi
   case $mode in 100644 | 100755) printf '%s\n' "$oid" ;; esac
@@ -1150,20 +1156,21 @@ _tree_file_oid() {
 # --append-system-prompt-file for a headless claude lead. claude keeps only the
 # last such flag, so when <base> holds CLAUDE.md, .claude/CLAUDE.md or
 # .claude/rules/*.md (sorted) the file is the worker protocol followed by those
-# files as of <base>: a per-launch 0400 file in the dispatcher-owned launch dir,
-# never granted to the worker, read from the commit and never the worktree.
+# files as of <base>: a content-addressed 0400 file (instructions.<sha256>, never
+# swept: a live lead's re-exec argv names it) in the dispatcher-owned launch
+# dir, never granted to the worker, read from the commit and never the worktree.
 # Otherwise it is the plain protocol path; an empty <base> also notes that on
 # stderr.
 claude_system_prompt_file() {
   local -n _sp="$1"
-  local base="$2" common="${crew_dir%/crew}" _dir="$crew_dir/launch" file path oid
+  local base="$2" common="${crew_dir%/crew}" _dir="$crew_dir/launch" file tmp sum have path oid
   local -a oids=()
   _sp="$PROTOCOL_DIR/WORKER_PROTOCOL.claude.md"
   if [ -z "$base" ]; then
     echo "dispatch: no recorded branched_from for $branch — the headless claude lead runs without the repo's CLAUDE.md and rules" >&2
     return 0
   fi
-  if ! _wt_git_common "$common" cat-file -e "$base^{commit}" 2>/dev/null; then
+  if ! _git_pristine "$common" cat-file -e "$base^{commit}" 2>/dev/null; then
     echo "claude_system_prompt_file: $base is not a commit in $common" >&2
     return 1
   fi
@@ -1175,20 +1182,32 @@ claude_system_prompt_file() {
     [[ $path == *.md ]] || continue
     oid="$(_tree_file_oid "$base" ".claude/rules/$path")"
     [ -z "$oid" ] || oids+=("$oid")
-  done < <(_wt_git_common "$common" ls-tree -z --name-only "$base:.claude/rules" 2>/dev/null | LC_ALL=C sort -z)
+  done < <(_git_pristine "$common" ls-tree -z --name-only "$base:.claude/rules" 2>/dev/null | LC_ALL=C sort -z)
   [ "${#oids[@]}" -gt 0 ] || return 0
   _launch_dir_ready
-  find "$_dir" -type f -name 'instructions.*' -mtime +7 -delete 2>/dev/null || true
-  file="$(umask 077 && mktemp "$_dir/instructions.XXXXXX")" || return 1
+  tmp="$(umask 077 && mktemp "$_dir/.instructions.XXXXXX")" || return 1
   {
     cat -- "$PROTOCOL_DIR/WORKER_PROTOCOL.claude.md" &&
       printf '\n\n# Repository instructions\n\nRead from the commit this branch was cut from (%s).\n\n' "$base"
-  } >"$file" || return 1
+  } >"$tmp" || { rm -f -- "$tmp"; return 1; }
   for oid in "${oids[@]}"; do
-    _wt_git_common "$common" cat-file blob "$oid" >>"$file" || return 1
-    printf '\n' >>"$file" || return 1
+    _git_pristine "$common" cat-file blob "$oid" >>"$tmp" || { rm -f -- "$tmp"; return 1; }
+    printf '\n' >>"$tmp" || { rm -f -- "$tmp"; return 1; }
   done
-  chmod 0400 "$file" || return 1
+  sum="$(sha256sum -- "$tmp")" || { rm -f -- "$tmp"; return 1; }
+  sum="${sum%% *}"
+  file="$_dir/instructions.$sum"
+  if [ -L "$file" ] || { [ -e "$file" ] && [ ! -f "$file" ]; }; then
+    echo "claude_system_prompt_file: $file is not a regular file" >&2
+    rm -f -- "$tmp"
+    return 1
+  fi
+  if [ -f "$file" ] && have="$(sha256sum -- "$file" 2>/dev/null)" && [ "${have%% *}" = "$sum" ]; then
+    rm -f -- "$tmp"
+  else
+    chmod 0400 "$tmp" || { rm -f -- "$tmp"; return 1; }
+    mv -f -- "$tmp" "$file" || { rm -f -- "$tmp"; return 1; }
+  fi
   shell_quote _sp "$file"
 }
 

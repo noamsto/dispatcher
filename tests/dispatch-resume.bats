@@ -5198,6 +5198,8 @@ _ri_expect_file() {
   shift 2
   [ "$f" != "$proto" ]
   [[ "$f" == "$TEST_REPO/.git/crew/launch/instructions."* ]]
+  [[ "${f##*/instructions.}" =~ ^[0-9a-f]{64}$ ]]
+  [ "$(sha256sum <"$f" | cut -d' ' -f1)" = "${f##*/instructions.}" ]
   [ "$(stat -c %a "$f")" = 400 ]
   head -c "$(stat -c %s "$proto")" "$f" | cmp - "$proto"
   printf -v want '\n\n# Repository instructions\n\nRead from the commit this branch was cut from (%s).\n\n' "$b"
@@ -5213,30 +5215,76 @@ _ri_expect_file() {
   [[ "$ri" != "$WT/"* && "$ri" != *"/artifacts/"* ]]
 }
 
-@test "headless resume claude: the first dispatch row's branched_from wins over a later appended one" {
-  good="$(_ri_commit CLAUDE.md)"
-  printf 'evil\n' >"$TEST_REPO/CLAUDE.md"
-  git -C "$TEST_REPO" commit -q -am evil
-  evil="$(git -C "$TEST_REPO" rev-parse HEAD)"
-  _headless_fixture "{\"branched_from\":\"$good\"}"
-  jq -nc --arg b "$evil" '{ts: 2, crew_id: "c1", kind: "dispatch", branch: "feat/7-a-thing", engine: "claude", model: "sonnet", effort: "medium", lane: "headless", branched_from: $b}' >>"$(bus_log)"
-  _ri_resume
-  _ri_expect_file "$ri" "$good" CLAUDE.md
-  ! grep -q evil "$ri"
+# _ri_row <ts> <branched_from> [<repo>] — append a headless dispatch row.
+_ri_row() {
+  jq -nc --argjson ts "$1" --arg b "$2" --arg r "${3:-}" '{ts: $ts, crew_id: "c1", kind: "dispatch", branch: "feat/7-a-thing", engine: "claude", model: "sonnet", effort: "medium", lane: "headless", branched_from: $b} + (if $r != "" then {repo: $r} else {} end)' >>"$(bus_log)"
 }
 
-@test "headless resume claude: after a reap row the new dispatch row's branched_from is used" {
+@test "headless resume claude: the newest create row's branched_from wins over an older one" {
   old="$(_ri_commit CLAUDE.md)"
   printf 'newer\n' >"$TEST_REPO/CLAUDE.md"
   git -C "$TEST_REPO" commit -q -am newer
   new="$(git -C "$TEST_REPO" rev-parse HEAD)"
   _headless_fixture "{\"branched_from\":\"$old\"}"
-  jq -nc '{ts: 2, crew_id: "c1", kind: "reap", branch: "feat/7-a-thing"}' >>"$(bus_log)"
-  jq -nc --arg b "$new" '{ts: 3, crew_id: "c1", kind: "dispatch", branch: "feat/7-a-thing", engine: "claude", model: "sonnet", effort: "medium", lane: "headless", branched_from: $b}' >>"$(bus_log)"
+  _ri_row 2 "$new"
   _ri_resume
-  [ "$(_ri_flag_file)" = "$ri" ]
   grep -q newer "$ri"
   [[ "$(<"$ri")" == *"($new)"* ]]
+}
+
+@test "headless resume claude: a row from another repo for the same branch is ignored" {
+  good="$(_ri_commit CLAUDE.md)"
+  printf 'evil\n' >"$TEST_REPO/CLAUDE.md"
+  git -C "$TEST_REPO" commit -q -am evil
+  evil="$(git -C "$TEST_REPO" rev-parse HEAD)"
+  _headless_fixture "{\"branched_from\":\"$good\"}"
+  _ri_row 2 "$evil" /some/other/repo
+  _ri_resume
+  _ri_expect_file "$ri" "$good" CLAUDE.md
+  ! grep -q evil "$ri"
+}
+
+@test "headless resume claude: a reap row does not drop the create row's branched_from" {
+  base="$(_ri_commit CLAUDE.md)"
+  _headless_fixture "{\"branched_from\":\"$base\"}"
+  jq -nc '{ts: 2, crew_id: "c1", kind: "reap", branch: "feat/7-a-thing"}' >>"$(bus_log)"
+  _ri_resume
+  _ri_expect_file "$ri" "$base" CLAUDE.md
+}
+
+@test "headless resume claude: a CLAUDE.md symlink to AGENTS.md includes the AGENTS text; an escaping rules symlink is skipped" {
+  printf 'agents text\n' >"$TEST_REPO/AGENTS.md"
+  ln -s AGENTS.md "$TEST_REPO/CLAUDE.md"
+  mkdir -p "$TEST_REPO/.claude/rules"
+  ln -s ../../../x "$TEST_REPO/.claude/rules/esc.md"
+  git -C "$TEST_REPO" add AGENTS.md CLAUDE.md .claude/rules/esc.md
+  git -C "$TEST_REPO" commit -q -m symlinks
+  base="$(git -C "$TEST_REPO" rev-parse HEAD)"
+  _headless_fixture "{\"branched_from\":\"$base\"}"
+  _ri_resume
+  grep -qx 'agents text' "$ri"
+  [ "$(grep -c 'agents text' "$ri")" -eq 1 ]
+}
+
+@test "headless resume claude: a planted replace ref does not change the file's text" {
+  base="$(_ri_commit CLAUDE.md)"
+  orig="$(git -C "$TEST_REPO" rev-parse "$base:CLAUDE.md")"
+  fake="$(printf 'replaced evil\n' | git -C "$TEST_REPO" hash-object -w --stdin)"
+  git -C "$TEST_REPO" replace "$orig" "$fake"
+  _headless_fixture "{\"branched_from\":\"$base\"}"
+  _ri_resume
+  _ri_expect_file "$ri" "$base" CLAUDE.md
+  ! grep -q evil "$ri"
+}
+
+@test "headless resume claude: the same base reuses the same content-addressed path" {
+  base="$(_ri_commit CLAUDE.md)"
+  _headless_fixture "{\"branched_from\":\"$base\"}"
+  _ri_resume
+  first="$ri"
+  _ri_resume
+  [ "$ri" = "$first" ]
+  [ "$(find "$TEST_REPO/.git/crew/launch" -name '*instructions.*' | wc -l)" -eq 1 ]
 }
 
 @test "headless resume claude: no recorded branched_from notes it on stderr and keeps the protocol path" {

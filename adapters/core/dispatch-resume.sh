@@ -882,7 +882,7 @@ _l9_engine_line() {
   fi
   if [ -n "$sup" ]; then
     headless_claude_args headless_args "$wt_path"
-    claude_system_prompt_file system_prompt_file "$(recorded_branched_from "$crew_log" "$branch")" || return 1
+    claude_system_prompt_file system_prompt_file "$(recorded_branched_from "$crew_log" "$branch" "$(_crew_repo)")" || return 1
   fi
   # Re-passing --append-system-prompt-file matters on a continue: it forces
   # --system-prompt-snapshot off, so the worker protocol is applied fresh rather

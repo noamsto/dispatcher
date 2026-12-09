@@ -6270,16 +6270,18 @@ if [ "$switch_mode" = create ] && [ -n "$base_flag" ]; then
   row_base_oid="$create_base_oid"
 fi
 # branched_from: the commit a create branched from, which this dispatch fetched
-# and pinned itself; a re-dispatch carries the branch's first row of this
-# lifecycle forward, so a later appended row cannot replace it. A headless
+# and pinned itself. Only the create row records it (row_branched_from): it is
+# the dispatcher's own record of the commit it cut the branch from, and the
+# newest create row for the branch wins on a re-dispatch or resume. A headless
 # claude lead reads the repo's instructions from it, so nothing the worker
-# writes (its branch, HEAD, .git config or a file) feeds it. The rows are the
-# dispatcher's own record, not authenticated against a same-uid raw write to
-# the log.
+# writes (its branch, HEAD, .git config or a file) feeds it. Rows are not
+# authenticated against a same-uid raw write to the log.
+row_branched_from=""
 if [ "$switch_mode" = create ]; then
   branched_from="$create_base_oid"
+  row_branched_from="$branched_from"
 else
-  branched_from="$(recorded_branched_from "$crew_log" "$branch")"
+  branched_from="$(recorded_branched_from "$crew_log" "$branch" "$(_crew_repo)")"
 fi
 cohort="$agent/$tier/plan=$plan_val,spec_clean=${spec_clean:-false},profile=${task_profile:-none},advisor=${advisor:-none}"
 # The row keeps the typed @auto for the opt-out audit; the gates read the class.
@@ -6298,7 +6300,7 @@ line=$(jq -nc --arg crew "$crew_id" --arg branch "$branch" --arg session "$sessi
   --arg plan "$plan_val" --argjson resume "$([ "$switch_mode" = resume ] && echo true || echo false)" \
   --argjson ident "$ident" \
   --arg escalated_from "$escalated_from_event" \
-  --arg base "$base_ref" --arg base_oid "$row_base_oid" --arg branched_from "$branched_from" \
+  --arg base "$base_ref" --arg base_oid "$row_base_oid" --arg branched_from "$row_branched_from" \
   --argjson owner_auth "$([ -n "$owner_auth" ] && echo true || echo false)" \
   --argjson also_closes "$(jq -nc '$ARGS.positional | map(tonumber? // .)' --args ${also_closes[@]+"${also_closes[@]}"})" \
   --argjson also_closes_explicit "$also_closes_explicit_empty" \
