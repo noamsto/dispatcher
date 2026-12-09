@@ -405,3 +405,70 @@ func TestRunsRowFieldsInjectionAreCleaned(t *testing.T) {
 	v = nv.(runsView)
 	requireNoControl(t, v.View(160, 40))
 }
+
+func TestRunsRepoColumnOnlyWhenMultipleRepos(t *testing.T) {
+	str := func(s string) *string { return &s }
+	snapWith := func(repos ...*string) data.Snapshot {
+		snap := loadFullSnapshot(t)
+		snap.Runs.Retro = &data.RetroReport{}
+		for i, r := range repos {
+			snap.Runs.Retro.Rows = append(snap.Runs.Retro.Rows, data.RetroRow{
+				Kind: "run", Repo: r, Branch: "br" + string(rune('a'+i)), T0: int64(100 - i),
+			})
+		}
+		return snap
+	}
+	render := func(snap data.Snapshot, w int) []string {
+		lines := testRunsView(snap, allLoaded).rowsLines(w, 10)
+		for i := range lines {
+			lines[i] = ansi.Strip(lines[i])
+		}
+		return lines[1:] // drop the title
+	}
+
+	two := strings.Join(render(snapWith(str("/w/alpha"), str("/w/beta")), 100), "\n")
+	for _, want := range []string{"alpha", "beta"} {
+		if !strings.Contains(two, want) {
+			t.Errorf("two repos: output lacks %q:\n%s", want, two)
+		}
+	}
+	if strings.Contains(two, "/w/") {
+		t.Errorf("two repos: label is not the base name:\n%s", two)
+	}
+	for name, snap := range map[string]data.Snapshot{
+		"one repo": snapWith(str("/w/alpha"), str("/w/alpha")),
+		"no repo":  snapWith(nil, nil),
+		"single":   snapWith(str("/w/alpha")),
+	} {
+		if out := strings.Join(render(snap, 100), "\n"); strings.Contains(out, "alpha") {
+			t.Errorf("%s: repo column shown:\n%s", name, out)
+		}
+	}
+
+	t.Run("long path keeps the branch visible", func(t *testing.T) {
+		long := str("/very/long/absolute/path/to/a-repository-with-a-long-name")
+		for _, l := range render(snapWith(long, str("/w/beta")), 60) {
+			if !strings.Contains(l, "br") {
+				t.Errorf("branch cut off: %q", l)
+			}
+			if ansi.StringWidth(l) > 60 {
+				t.Errorf("line wider than 60: %q", l)
+			}
+		}
+	})
+
+	t.Run("mixed nil and non-nil rows align", func(t *testing.T) {
+		lines := render(snapWith(str("/w/alpha"), nil, str("/w/beta")), 100)
+		if len(lines) != 3 {
+			t.Fatalf("lines = %q", lines)
+		}
+		col := -1
+		for _, l := range lines {
+			at := strings.Index(l, "br")
+			if col >= 0 && at != col {
+				t.Errorf("branch column %d vs %d in %q", at, col, lines)
+			}
+			col = at
+		}
+	})
+}

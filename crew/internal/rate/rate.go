@@ -84,6 +84,9 @@ type Options struct {
 	// RouteReport returns the lines appended to the text --report after
 	// TrialReport's; nil adds none.
 	RouteReport func(rows []any) []string
+	// CrewRepos is the git common dir of each repo the named crew worked in, for
+	// `--report --crew`; nil is no repos.
+	CrewRepos func(crew string) ([]string, error)
 	// Style colours the text --report and --advise; the zero Style leaves them
 	// byte-identical.
 	Style style.Style
@@ -138,6 +141,8 @@ type Request struct {
 	// the engine and the tier.
 	Advise bool
 	Args   []string
+	// Crew scopes --report to the repos the named layout-2 crew dispatched into.
+	Crew string
 	// Cohort adds the cohort grouping level to --report; with --advise it asks
 	// for the CohortFilter's rows only.
 	Cohort       bool
@@ -149,6 +154,8 @@ type Request struct {
 // cannot use. It is the whole line to print; empty is no refusal.
 func (r Request) refusal() string {
 	switch {
+	case r.Crew != "" && (!r.Report || r.Pooled || r.SweepAll || r.Advise):
+		return "crew: rate --crew takes only --report [--json]"
 	case len(r.Roots) > 0 && !r.SweepAll:
 		return "crew: rate --root needs --sweep-all"
 	case r.Advise:
@@ -215,7 +222,18 @@ func report(fl Request, cwd string, stdout, stderr io.Writer, o Options) int {
 	list := readStore(store)
 
 	currentRepo := ""
-	if !fl.Pooled {
+	repos := []any{}
+	switch {
+	case fl.Crew != "":
+		slugs, err := crewSlugs(fl.Crew, o)
+		if err != nil {
+			say(stderr, "crew: rate: %v\n", err)
+			return exitFailure
+		}
+		for _, s := range slugs {
+			repos = append(repos, s)
+		}
+	case !fl.Pooled:
 		currentRepo = currentRepoScope(o.Git, cwd)
 	}
 	out, err := jqrun.RunAny(program, list, 0, map[string]any{
@@ -223,6 +241,8 @@ func report(fl Request, cwd string, stdout, stderr io.Writer, o Options) int {
 		"current_repo": currentRepo,
 		"pooled":       fl.Pooled,
 		"cohort":       fl.Cohort,
+		"crew":         fl.Crew != "",
+		"repos":        repos,
 	})
 	if err != nil {
 		say(stderr, "crew: rate: %s: %v\n", store, err)
@@ -251,6 +271,35 @@ func report(fl Request, cwd string, stdout, stderr io.Writer, o Options) int {
 	}
 	say(stdout, "%s\n", s)
 	return 0
+}
+
+// crewSlugs is the store label of each repo the crew worked in, the way the
+// sweep labelled them, first-seen and without repeats.
+func crewSlugs(crew string, o Options) ([]string, error) {
+	if o.CrewRepos == nil {
+		return nil, nil
+	}
+	commons, err := o.CrewRepos(crew)
+	if err != nil {
+		return nil, err
+	}
+	var slugs []string
+	for _, common := range commons {
+		dir := common
+		if filepath.Base(common) == ".git" {
+			dir = filepath.Dir(common)
+		}
+		slug := currentRepoScope(o.Git, dir)
+		// A repo gone from disk answers nothing; its rows kept the directory
+		// name an origin-less sweep stored.
+		if slug == unknownRepo {
+			slug = filepath.Base(dir)
+		}
+		if !slices.Contains(slugs, slug) {
+			slugs = append(slugs, slug)
+		}
+	}
+	return slugs, nil
 }
 
 // readStore is the deduped ratings store; a missing, empty or unparseable store
@@ -299,6 +348,8 @@ func storePath(override string, lookupEnv func(string) string) string {
 	return filepath.Join(base, "crew", "ratings.jsonl")
 }
 
+const unknownRepo = "unknown-repo"
+
 // currentRepoScope is the arm's fallback chain: the origin slug, else the
 // toplevel directory's basename, else "unknown-repo". Both git probes are
 // local-only, so scoped mode still touches no network.
@@ -309,7 +360,7 @@ func currentRepoScope(c git.Client, cwd string) string {
 	}
 	toplevel := git.Output(ctx, c, "", "-C", cwd, "rev-parse", "--show-toplevel")
 	if toplevel == "" {
-		toplevel = "unknown-repo"
+		toplevel = unknownRepo
 	}
 	return filepath.Base(toplevel)
 }
