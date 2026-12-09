@@ -1,0 +1,9 @@
+direction: down
+dash: "dash Runs view\n(cwd = folder of repos)"
+col: "data.CollectRatings / CollectRetro\ncollect.go"
+cli: "crew rate|retro --report --json"
+loc: "main.go bus.Locate(cwd)"
+err: "crew: not in a git repo" {style.stroke: red}
+crew2: "layout-2 crew\nlog in state root, no home repo"
+dash -> col -> cli -> loc -> err
+crew2 -> loc: "never consulted" {style.stroke-dash: 3}

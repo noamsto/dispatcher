@@ -1,0 +1,13 @@
+direction: down
+col: "CollectRatings / CollectRetro\n+ --crew <cfg.CrewID> (new)" {style.stroke: green}
+cli: "crew rate|retro --report --json --crew"
+read: "readCrew + stateOnly (extended)" {style.stroke: green}
+log: "crew log: dispatch rows (repo)\nbus.StatePaths(state).Crew(id)"
+rate: "rate: filter ratings store by\nrepo slugs of dispatched repos (new)" {style.stroke: green}
+retro: "retro: fold crew log;\nrows carry repo (new)" {style.stroke: green}
+ui: "Runs view: repo column when >1 repo (new)" {style.stroke: green}
+col -> cli -> read -> log
+log -> rate
+log -> retro
+rate -> ui
+retro -> ui
