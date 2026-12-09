@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"path/filepath"
 	"strings"
+
+	"github.com/noamsto/dispatcher/crew/internal/sup/capability"
 )
 
 // spellings returns path cleaned and, when it resolves, its physical form.
@@ -90,7 +92,7 @@ func (p *Policy) protectedWrite(path string) (string, bool) {
 		return "approver file", true
 	}
 	for _, wt := range []string{p.work, p.lexWork} {
-		for _, name := range []string{".claude", ".mcp.json", ".pi", ".git"} {
+		for _, name := range capability.WorktreeProtected() {
 			if underFold(path, filepath.Join(wt, name)) {
 				return "worktree " + name, true
 			}

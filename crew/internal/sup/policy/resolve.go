@@ -10,6 +10,7 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/noamsto/dispatcher/crew/internal/sup/capability"
 	"github.com/noamsto/dispatcher/crew/internal/sup/event"
 )
 
@@ -21,27 +22,10 @@ type Target struct {
 	OK       bool
 }
 
-// fileTools maps each engine's file tools to whether a missing path defaults
-// to Work, as the engine itself does.
-var fileTools = map[string]map[string]bool{
-	"claude": {
-		"Read": false, "Write": false, "Edit": false, "MultiEdit": false, "NotebookEdit": false,
-		"Grep": true, "Glob": true,
-	},
-	"pi": {
-		"read": true, "write": false, "edit": false, "ls": true, "grep": true, "find": true,
-	},
-}
-
-var pathKeys = map[string][]string{
-	"claude": {"file_path", "notebook_path", "path"},
-	"pi":     {"path"},
-}
-
 // targets collects every path r names, deduplicated by lexical form. Non-file
 // tools name none.
 func (p *Policy) targets(r *event.Request) []Target {
-	defaultWork, ok := fileTools[r.Engine][r.Tool]
+	defaultWork, ok := p.schema.FileTools[r.Tool]
 	if !ok {
 		return nil
 	}
@@ -54,7 +38,7 @@ func (p *Policy) targets(r *event.Request) []Target {
 		seen[t.Lexical] = true
 		out = append(out, t)
 	}
-	paths, valid := inputPaths(r.Input, pathKeys[r.Engine])
+	paths, valid := inputPaths(r.Input, p.schema.PathKeys)
 	switch {
 	case !valid:
 		add(Target{})
@@ -67,7 +51,7 @@ func (p *Policy) targets(r *event.Request) []Target {
 		if s == "" {
 			continue
 		}
-		for _, t := range p.normalize(r.Engine, s) {
+		for _, t := range p.normalize(s) {
 			add(t)
 		}
 	}
@@ -104,10 +88,10 @@ func inputPaths(input json.RawMessage, keys []string) (paths []string, valid boo
 // pi's path.resolve (and possibly claude's) collapses it before the open.
 // The raw string and the engine's own spelling of it are judged alike, so
 // whichever one the engine opens, the strictest verdict holds.
-func (p *Policy) normalize(engine, s string) []Target {
+func (p *Policy) normalize(s string) []Target {
 	spelled := []string{s}
-	switch engine {
-	case "pi":
+	switch p.schema.Spelling {
+	case capability.SpellPi:
 		spelled = nil
 		for _, raw := range []string{s, trimJS(s)} {
 			ps, ok := p.piSpelling(raw)
@@ -116,7 +100,7 @@ func (p *Policy) normalize(engine, s string) []Target {
 			}
 			spelled = append(spelled, ps)
 		}
-	case "claude":
+	case capability.SpellHome:
 		spelled = append(spelled, p.expandHome(trimJS(s)))
 	}
 	var ts []Target

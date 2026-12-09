@@ -7,31 +7,18 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/noamsto/dispatcher/crew/internal/sup/capability"
 	"github.com/noamsto/dispatcher/crew/internal/sup/event"
 )
 
 // guardTool maps a request to the claude tool name the guards judge it as,
-// "" for a kind no guard covers.
-func guardTool(r *event.Request) (string, error) {
-	switch r.Engine {
-	case "claude":
-		switch r.Tool {
-		case "Bash", "Read", "Grep", "Glob":
-			return r.Tool, nil
-		}
-	case "pi":
-		switch r.Tool {
-		case "bash":
-			return "Bash", nil
-		case "read", "ls", "find":
-			return "Read", nil
-		case "grep":
-			return "Grep", nil
-		}
-	default:
-		return "", fmt.Errorf("unknown engine %q", r.Engine)
+// "" for a kind no guard covers, and returns its engine's schema.
+func guardTool(r *event.Request) (string, capability.Policy, error) {
+	e, ok := capability.Lookup(r.Engine)
+	if !ok {
+		return "", capability.Policy{}, fmt.Errorf("unknown engine %q", r.Engine)
 	}
-	return "", nil
+	return e.Policy.GuardTools[r.Tool], e.Policy, nil
 }
 
 // GuardEvents translates r into the claude PreToolUse events the guards read.
@@ -39,7 +26,7 @@ func guardTool(r *event.Request) (string, error) {
 // matches the path string and never resolves links. A guarded kind whose input
 // cannot be translated is an error: both guards pass an empty value silently.
 func GuardEvents(r *event.Request, spellings []string, work string) (events [][]byte, guarded bool, err error) {
-	tool, err := guardTool(r)
+	tool, schema, err := guardTool(r)
 	if err != nil {
 		return nil, true, err
 	}
@@ -74,7 +61,7 @@ func GuardEvents(r *event.Request, spellings []string, work string) (events [][]
 	switch tool {
 	case "Grep":
 		keys := []string{"pattern", "glob"}
-		if r.Engine == "claude" {
+		if schema.GrepOutputMode {
 			keys = append(keys, "output_mode")
 		} else {
 			// pi grep always prints matching lines; claude's default mode lists files.
@@ -198,7 +185,7 @@ func (p *Policy) runGuards(ctx context.Context, r *event.Request, spellings []st
 	// Only the engine child inherits CREW_SUP=1; the guards judge its calls.
 	env = append(env, "CREW_WORKER_ID="+p.c.WorkerID, "CREW_SUP=1")
 	hooks := []Hook{{Name: secretGuardName, Script: g.SecretRead, Bash: g.Bash, Env: env, Timeout: g.Timeout}}
-	if tool, _ := guardTool(r); tool == "Bash" {
+	if tool, _, _ := guardTool(r); tool == "Bash" {
 		// The tmux guard exits 0 before judging anything without a worker id.
 		if p.c.WorkerID == "" {
 			return true, tmuxGuardName + ": no worker id"

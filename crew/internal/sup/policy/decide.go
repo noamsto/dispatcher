@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/noamsto/dispatcher/crew/internal/sup/capability"
 	"github.com/noamsto/dispatcher/crew/internal/sup/event"
 )
 
@@ -28,41 +29,24 @@ var knownReasonTypes = map[string]bool{"workingDir": true}
 // walks the granted tree. A var so tests can expire it.
 var decideTimeout = 30 * time.Second
 
-type kind int
+type kind = capability.ToolKind
 
 const (
-	kindUnknown kind = iota
-	kindRead
-	kindWrite
-	kindBash
-	kindWeb
-	kindMCP
+	kindUnknown = capability.ToolUnknown
+	kindRead    = capability.ToolRead
+	kindWrite   = capability.ToolWrite
+	kindBash    = capability.ToolBash
+	kindWeb     = capability.ToolWeb
+	kindMCP     = capability.ToolMCP
 )
 
-var toolKinds = map[string]map[string]kind{
-	"claude": {
-		"Write": kindWrite, "Edit": kindWrite, "MultiEdit": kindWrite, "NotebookEdit": kindWrite,
-		"Read": kindRead, "Grep": kindRead, "Glob": kindRead,
-		"Bash":     kindBash,
-		"WebFetch": kindWeb, "WebSearch": kindWeb,
-	},
-	"pi": {
-		"write": kindWrite, "edit": kindWrite,
-		"read": kindRead, "ls": kindRead, "grep": kindRead, "find": kindRead,
-		"bash":          kindBash,
-		"fetch_content": kindWeb, "web_search": kindWeb,
-	},
-}
-
-func toolKind(engine, tool string) kind {
-	kinds, ok := toolKinds[engine]
-	if !ok {
-		return kindUnknown
-	}
-	if k, ok := kinds[tool]; ok {
+// toolKind classifies tool by schema. The mcp__ prefix counts only for an
+// engine with a tool table, so a zero schema escalates everything.
+func toolKind(schema capability.Policy, tool string) kind {
+	if k, ok := schema.Tools[tool]; ok {
 		return k
 	}
-	if strings.HasPrefix(tool, "mcp__") {
+	if schema.Tools != nil && strings.HasPrefix(tool, "mcp__") {
 		return kindMCP
 	}
 	return kindUnknown
@@ -95,7 +79,7 @@ func (p *Policy) Decide(r *event.Request) Outcome {
 	if r.Class != event.ClassPermission {
 		return escalate("unknown class %q", r.Class)
 	}
-	k := toolKind(r.Engine, r.Tool)
+	k := toolKind(p.schema, r.Tool)
 	if k == kindUnknown {
 		return escalate("unknown tool %q", r.Tool)
 	}
@@ -113,7 +97,7 @@ func (p *Policy) decide(ctx context.Context, r *event.Request, k kind) Outcome {
 	if done {
 		return out
 	}
-	if r.Engine == "claude" && !knownReasonTypes[r.DecisionReasonType] {
+	if p.schema.ReasonTypes && !knownReasonTypes[r.DecisionReasonType] {
 		return escalate("claude: classifier ask (decision_reason_type %q)", r.DecisionReasonType)
 	}
 	switch k {
@@ -122,14 +106,16 @@ func (p *Policy) decide(ctx context.Context, r *event.Request, k kind) Outcome {
 	case kindWrite:
 		return p.writeBaseline(ctx, r, ts)
 	case kindBash:
-		if r.Engine == "pi" {
+		switch p.schema.BashBaseline {
+		case capability.BashLexical:
 			return allow("pi bash baseline")
+		case capability.BashGrammar:
+			return p.claudeBash(ctx, r)
 		}
-		return p.claudeBash(ctx, r)
 	case kindWeb:
 		return escalate("web baseline: %s escalates", r.Tool)
 	case kindMCP:
-		if r.Engine == "pi" {
+		if p.schema.MCPAllow {
 			return allow("pi mcp baseline: %s", r.Tool)
 		}
 		return escalate("claude mcp baseline: %s escalates", r.Tool)
@@ -156,7 +142,7 @@ func (p *Policy) screen(ctx context.Context, r *event.Request, k kind) (ts []Tar
 			}
 		}
 	}
-	if k == kindBash && r.Engine == "pi" {
+	if k == kindBash && p.schema.BashBaseline == capability.BashLexical {
 		cmd, err := bashCommand(r)
 		if err != nil {
 			return ts, Outcome{Verdict: verdictDeny, Reason: "pi bash: " + err.Error()}, true
@@ -230,8 +216,10 @@ func targetsTouched(ts []Target) []string {
 }
 
 func (p *Policy) readBaseline(ctx context.Context, r *event.Request, ts []Target) Outcome {
-	if r.Engine == "pi" {
+	switch p.schema.ReadBaseline {
+	case capability.ReadAnywhere:
 		return allow("pi read baseline: %s", describe(ts[0]))
+	case capability.ReadRoots:
 	}
 	roots, err := p.roots(ctx, targetsTouched(ts))
 	if err != nil {
@@ -254,7 +242,7 @@ func (p *Policy) writeBaseline(ctx context.Context, r *event.Request, ts []Targe
 		if underCanon(t.Resolved, roots, false) {
 			continue
 		}
-		if r.Engine == "pi" && p.writeGranted(t.Resolved) {
+		if p.schema.SessionGrants == capability.GrantsWriteDirs && p.writeGranted(t.Resolved) {
 			continue
 		}
 		return escalate("write baseline: not under a writable root: %s", describe(t))
@@ -304,12 +292,15 @@ func (p *Policy) Recheck(r *event.Request, d event.Decision) error {
 	if d.Verdict != allowOnce && d.Verdict != allowSession {
 		return nil
 	}
+	if r.Engine != p.c.Engine {
+		return errors.New("engine mismatch")
+	}
 	if r.Class != event.ClassPermission {
 		return nil
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), decideTimeout)
 	defer cancel()
-	_, out, done := p.screen(ctx, r, toolKind(r.Engine, r.Tool))
+	_, out, done := p.screen(ctx, r, toolKind(p.schema, r.Tool))
 	if done {
 		return errors.New(out.Reason)
 	}
