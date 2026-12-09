@@ -68,6 +68,11 @@ func markShots(t *tree, nowMS float64) (redrawAt int64) {
 			{shotPhase, n.p.ev.phase}, {shotBlocked, n.p.ev.blocked}, {shotPROpen, n.p.ev.prOpen},
 			{shotFailed, n.p.ev.failed}, {shotDone, n.p.ev.done}, {shotMerged, n.p.ev.merged},
 		} {
+			// The roster fold puts a falsely exited live worker back to a live
+			// class; its card does not rest dimmed, so it must not fade or flash.
+			if (e.kind == shotDone || e.kind == shotFailed) && n.p.class != classDone {
+				continue
+			}
 			if age := (nowMS - e.ts) / 1000; e.ts > 0 && age >= 0 && age < oneShotSeconds {
 				mine = append(mine, candidate{n, e.kind, e.ts})
 			}

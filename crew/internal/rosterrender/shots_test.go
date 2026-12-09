@@ -7,8 +7,14 @@ import (
 
 const shotNowMS = fixtureNow * 1000
 
+// shotWorker rests in the class the events imply: a done or failed event
+// plays only on a card that resolved to done.
 func shotWorker(branch string, ev eventTimes) planet {
-	p := crewWorker(branch, branch, "working", agoMs(30))
+	state := "working"
+	if ev.done > 0 || ev.failed > 0 {
+		state = "done"
+	}
+	p := crewWorker(branch, branch, state, agoMs(30))
 	p.ev = ev
 	return p
 }
@@ -198,5 +204,31 @@ func TestMarkShotsRedrawAtKinds(t *testing.T) {
 	tr, _ := buildFixture([]planet{shotWorker("feat/1-a", ev)}, nil, nil)
 	if got, want := markShots(&tr, shotNowMS), int64(shotNowMS-300+1800); got != want {
 		t.Errorf("redrawAt = %d, want %d", got, want)
+	}
+}
+
+func TestMarkShotsDoneAndFailedNeedADoneClass(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		ev   eventTimes
+	}{
+		{"failed", eventTimes{failed: shotNowMS - 300}},
+		{"done", eventTimes{done: shotNowMS - 300}},
+		{"failed over a launch", eventTimes{launch: shotNowMS - 900, failed: shotNowMS - 300}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := crewWorker("feat/1-a", "feat/1-a", "working", agoMs(30))
+			p.ev = tc.ev
+			tr, _ := buildFixture([]planet{p}, nil, nil)
+			markShots(&tr, shotNowMS)
+			for _, s := range shotsOf(tr)["feat/1-a"] {
+				if s.kind == shotFailed || s.kind == shotDone {
+					t.Errorf("a working card plays %v", s)
+				}
+			}
+			if tc.ev.launch > 0 && len(shotsOf(tr)["feat/1-a"]) != 1 {
+				t.Errorf("shots = %v, want the launch alone", shotsOf(tr))
+			}
+		})
 	}
 }

@@ -6,8 +6,8 @@ import (
 	"github.com/noamsto/dispatcher/crew/internal/bus"
 )
 
-// eventTimes is the latest bus event of each kind that drives a one-shot
-// animation, per branch, in real-clock ms; 0 is none.
+// eventTimes is the last bus event, in log order, of each kind that drives a
+// one-shot animation, per branch, in real-clock ms; 0 is none.
 type eventTimes struct {
 	launch, msgIn, msgOut                        float64
 	phase, blocked, prOpen, failed, done, merged float64
@@ -15,7 +15,9 @@ type eventTimes struct {
 
 // branchEvents folds the crew's launches (dispatch, resume), the messages
 // between a worker and the dispatcher, a worker's status changes and its PR's
-// merge into the latest time of each kind per branch. Messages and statuses to
+// merge into the time of the last row of each kind per branch. The last row
+// wins, not the greatest stamp, so one row with a future or non-finite ts cannot
+// silence its kind for as long as it stays in the log. Messages and statuses to
 // or from a role pane, metrics, retro or review are not a worker's own traffic
 // and are left out.
 func branchEvents(evs []bus.Event, crew string) map[string]eventTimes {
@@ -32,17 +34,17 @@ func branchEvents(evs []bus.Event, crew string) map[string]eventTimes {
 		case bus.KindDispatch, bus.KindResume:
 			if ev.Branch != "" {
 				e := out[ev.Branch]
-				e.launch = max(e.launch, ts)
+				e.launch = ts
 				out[ev.Branch] = e
 			}
 		case bus.KindMsg:
 			if branch, ok := workerAddr(ev.To); ok && strings.HasPrefix(ev.From, "dispatcher:") {
 				e := out[branch]
-				e.msgIn = max(e.msgIn, ts)
+				e.msgIn = ts
 				out[branch] = e
 			} else if branch, ok := workerAddr(ev.From); ok && strings.HasPrefix(ev.To, "dispatcher:") {
 				e := out[branch]
-				e.msgOut = max(e.msgOut, ts)
+				e.msgOut = ts
 				out[branch] = e
 			}
 		case bus.KindStatus:
@@ -59,17 +61,17 @@ func branchEvents(evs []bus.Event, crew string) map[string]eventTimes {
 			switch state {
 			case "blocked":
 				if restamp, _ := body["restamp"].(bool); !restamp {
-					e.blocked = max(e.blocked, ts)
+					e.blocked = ts
 				}
 			case "pr_open":
-				e.prOpen = max(e.prOpen, ts)
+				e.prOpen = ts
 			case "failed", "exited":
-				e.failed = max(e.failed, ts)
+				e.failed = ts
 			case "done", "reaped", "migrated":
-				e.done = max(e.done, ts)
+				e.done = ts
 			default:
 				if !seen || prev != cur {
-					e.phase = max(e.phase, ts)
+					e.phase = ts
 				}
 			}
 			out[branch] = e
@@ -80,7 +82,7 @@ func branchEvents(evs []bus.Event, crew string) map[string]eventTimes {
 			worker, _ := body["worker"].(string)
 			if branch, ok := workerAddr(worker); ok {
 				e := out[branch]
-				e.merged = max(e.merged, ts)
+				e.merged = ts
 				out[branch] = e
 			}
 		// No animation: listed so the exhaustive linter sees every kind handled.

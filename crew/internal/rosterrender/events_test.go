@@ -32,7 +32,7 @@ func branchEventsOf(lines ...string) map[string]eventTimes {
 	return branchEvents(bus.EventsFromLines(lines), "c1")
 }
 
-func TestBranchEventsLatestPerKind(t *testing.T) {
+func TestBranchEventsLastRowPerKind(t *testing.T) {
 	got := branchEventsOf(
 		busDoc(map[string]any{"ts": 3000, "crew_id": "c1", "kind": "resume", "branch": "feat/1-a", "session": "s9"}),
 		busDoc(map[string]any{"ts": 1000, "crew_id": "c1", "kind": "dispatch", "branch": "feat/1-a", "session": "s1"}),
@@ -42,7 +42,7 @@ func TestBranchEventsLatestPerKind(t *testing.T) {
 		msgRow(6000, "c1", "dispatcher:c1", "worker:feat/1-a#s9"),
 		msgRow(4000, "c1", "worker:feat/1-a#s9", "dispatcher:c1"),
 	)
-	want := map[string]eventTimes{"feat/1-a": {launch: 3000, msgIn: 6000, msgOut: 7000}}
+	want := map[string]eventTimes{"feat/1-a": {launch: 2000, msgIn: 6000, msgOut: 4000}}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("events = %+v, want %+v", got, want)
 	}
@@ -143,5 +143,34 @@ func TestModelCarriesStatusTimes(t *testing.T) {
 	ps, _ := buildPlanets(m, 1791360300)
 	if len(ps) != 1 || ps[0].ev.phase != 1791360100000 {
 		t.Fatalf("planets = %+v", ps)
+	}
+}
+
+func TestBranchEventsLastRowWinsOverAFutureStamp(t *testing.T) {
+	const w = "worker:feat/1-a#s1"
+	const far = 9_000_000_000_000_000
+	tests := []struct {
+		name string
+		rows []string
+		want eventTimes
+	}{
+		{"launch", []string{busDoc(map[string]any{"ts": far, "crew_id": "c1", "kind": "dispatch", "branch": "feat/1-a"}),
+			busDoc(map[string]any{"ts": 2000, "crew_id": "c1", "kind": "resume", "branch": "feat/1-a"})}, eventTimes{launch: 2000}},
+		{"msgIn", []string{msgRow(far, "c1", "dispatcher:c1", w), msgRow(2000, "c1", "dispatcher:c1", w)}, eventTimes{msgIn: 2000}},
+		{"msgOut", []string{msgRow(far, "c1", w, "dispatcher:c1"), msgRow(2000, "c1", w, "dispatcher:c1")}, eventTimes{msgOut: 2000}},
+		{"phase", []string{workerStatus(far, "working", "plan"), workerStatus(2000, "working", "execute")}, eventTimes{phase: 2000}},
+		{"blocked", []string{workerStatus(far, "blocked", "q"), workerStatus(2000, "blocked", "r")}, eventTimes{blocked: 2000}},
+		{"prOpen", []string{workerStatus(far, "pr_open", "#1"), workerStatus(2000, "pr_open", "#1")}, eventTimes{prOpen: 2000}},
+		{"failed", []string{workerStatus(far, "failed", "x"), workerStatus(2000, "exited", "x")}, eventTimes{failed: 2000}},
+		{"done", []string{workerStatus(far, "done", ""), workerStatus(2000, "reaped", "")}, eventTimes{done: 2000}},
+		{"merged", []string{prEventRow(far, "c1", "merged", w), prEventRow(2000, "c1", "merged", w)}, eventTimes{merged: 2000}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got := branchEventsOf(tc.rows...)["feat/1-a"]
+			if got != tc.want {
+				t.Fatalf("events = %+v, want %+v", got, tc.want)
+			}
+		})
 	}
 }

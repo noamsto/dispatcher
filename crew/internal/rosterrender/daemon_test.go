@@ -1072,6 +1072,41 @@ func TestPassReturnsWhenTheLastOneShotEnds(t *testing.T) {
 	}
 }
 
+func TestPassRetriesAFailedExpiryWrite(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		block func(t *testing.T, target string)
+	}{
+		{"target is a directory", func(t *testing.T, target string) {
+			if err := os.MkdirAll(target, 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{"parent is a file", func(t *testing.T, target string) {
+			if err := os.WriteFile(filepath.Dir(target), nil, 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			l := newLoop(t)
+			atMS := l.wallNow() * 1000
+			l.seedReply(t, atMS, 60_000)
+			if err := os.MkdirAll(l.cdir(), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			tc.block(t, l.diagramPath())
+			_, redrawAt, _, err := passOrient(context.Background(), l.opts, l.paths, l.cdir(), "c1", true, nil, orientAuto, true)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if redrawAt <= atMS {
+				t.Errorf("redrawAt = %d, want a retry after %d", redrawAt, atMS)
+			}
+		})
+	}
+}
+
 func TestOnceEmitsNoOneShot(t *testing.T) {
 	l := newLoop(t)
 	l.seedReply(t, l.wallNow()*1000, 300)
