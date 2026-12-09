@@ -180,6 +180,14 @@ func (s *server) sendAs(origin, text string, wait bool) Reply {
 	if err != nil {
 		return refused("send: " + err.Error())
 	}
+	// cli clears a quota or auth hold and sends. A child is answered OK and
+	// does not reach the engine. bus is refused; deliver returns before this.
+	if s.fault != nil && !s.fault.allowSend(origin) {
+		if origin == "child" {
+			return Reply{OK: true, Origin: "child"}
+		}
+		return refused("send: quota or auth hold")
+	}
 	delivered := "between-turn"
 	if turnOpen(run) {
 		delivered = "mid-turn"

@@ -64,6 +64,11 @@ func (s *server) deliver(req unread.Request, sent int64) int64 {
 	if err1 != nil || err2 != nil || age < s.cfg.Unread.Milliseconds() || newest <= sent {
 		return sent
 	}
+	// A quota or auth hold keeps this cursor. sendAs answering OK would mark
+	// the line delivered; a refusal would journal an error row.
+	if s.fault != nil && s.fault.quotaAuthHeld() {
+		return sent
+	}
 	if rep := s.sendAs("bus", supctl.InboxLine, false); !rep.OK {
 		s.row("error", map[string]any{"text": "deliver: " + rep.Error})
 		return sent
