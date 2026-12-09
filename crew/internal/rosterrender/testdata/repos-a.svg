@@ -83,8 +83,8 @@
 <rect x="217.18" y="535" width="22.32" height="19" rx="5" fill="#181825" stroke="#585b70" stroke-width="1"/>
 <text x="223.18" y="548" font-size="10.5" fill="#a6adc8">r1</text>
 </g>
-<path id="trail-2-in" d="M 36 284 L 36 454 L 210 454 L 210 476" fill="none" stroke="#f9e2af" stroke-width="3" stroke-linecap="round" stroke-dasharray="366" stroke-dashoffset="367" stroke-opacity="0">
-<animate attributeName="stroke-dashoffset" values="367;0;0" keyTimes="0;0.75;1" begin="-0.9s" dur="1.8s" repeatCount="1" fill="freeze"/>
+<path id="trail-2-in" d="M 36 284 L 36 454 L 210 454 L 210 476" fill="none" stroke="#f9e2af" stroke-width="3" stroke-linecap="round" stroke-dasharray="366 367" stroke-dashoffset="365" stroke-opacity="0">
+<animate attributeName="stroke-dashoffset" values="365;0;0" keyTimes="0;0.75;1" begin="-0.9s" dur="1.8s" repeatCount="1" fill="freeze"/>
 <animate attributeName="stroke-opacity" values="0.8;0.8;0" keyTimes="0;0.75;1" begin="-0.9s" dur="1.8s" repeatCount="1" fill="freeze"/>
 </path>
 <circle id="dot-2-in" cx="210" cy="476" r="4" fill="#f9e2af" opacity="0">

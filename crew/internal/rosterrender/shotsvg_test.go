@@ -211,14 +211,14 @@ func TestMessageTrailLeadsTheDot(t *testing.T) {
 			}
 			d.WriteString(op + fmtNum(p.x) + " " + fmtNum(p.y))
 		}
-		l, hidden := fmtNum(total), fmtNum(total+1)
+		l, gap, hidden := fmtNum(total), fmtNum(total+1), fmtNum(total-1)
 		trail, ok := elementByID(t, svg, "trail-"+tc.suffix)
 		if !ok {
 			t.Fatalf("no trail-%s", tc.suffix)
 		}
 		if trail.XMLName.Local != "path" || trail.attr("d") != d.String() || trail.attr("fill") != "none" ||
 			trail.attr("stroke") != tc.fill || trail.attr("stroke-width") != "3" || trail.attr("stroke-linecap") != "round" ||
-			trail.attr("stroke-dasharray") != l || trail.attr("stroke-dashoffset") != hidden || trail.attr("stroke-opacity") != "0" {
+			trail.attr("stroke-dasharray") != l+" "+gap || trail.attr("stroke-dashoffset") != hidden || trail.attr("stroke-opacity") != "0" {
 			t.Errorf("trail-%s at rest: %v (want d %q, length %s)", tc.suffix, trail, d.String(), l)
 		}
 		off, op := animateOf(trail, "stroke-dashoffset"), animateOf(trail, "stroke-opacity")
@@ -479,7 +479,7 @@ func restsAtItsEnd(t *testing.T, sa shotAnim) {
 		return
 	}
 	attr := sa.a.attr("attributeName")
-	if attr == "stroke-dashoffset" {
+	if attr == "stroke-dashoffset" && strings.HasPrefix(sa.parent.attr("id"), "trail-") {
 		return // the trail rests hidden by stroke-opacity, which is checked
 	}
 	plain := 1.0

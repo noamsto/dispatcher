@@ -223,8 +223,8 @@
 <rect x="44" y="1044" width="50.34" height="16" rx="8" fill="#cba6f7"/>
 <text x="50" y="1056" font-size="10.5" fill="#1e1e2e" font-weight="700">@strata</text>
 </g>
-<path id="trail-1-in" d="M 260 172 L 16 172 L 16 236 L 560 236 L 560 258" fill="none" stroke="#f9e2af" stroke-width="3" stroke-linecap="round" stroke-dasharray="874" stroke-dashoffset="875" stroke-opacity="0">
-<animate attributeName="stroke-dashoffset" values="875;0;0" keyTimes="0;0.75;1" begin="-1.2s" dur="1.8s" repeatCount="1" fill="freeze"/>
+<path id="trail-1-in" d="M 260 172 L 16 172 L 16 236 L 560 236 L 560 258" fill="none" stroke="#f9e2af" stroke-width="3" stroke-linecap="round" stroke-dasharray="874 875" stroke-dashoffset="873" stroke-opacity="0">
+<animate attributeName="stroke-dashoffset" values="873;0;0" keyTimes="0;0.75;1" begin="-1.2s" dur="1.8s" repeatCount="1" fill="freeze"/>
 <animate attributeName="stroke-opacity" values="0.8;0.8;0" keyTimes="0;0.75;1" begin="-1.2s" dur="1.8s" repeatCount="1" fill="freeze"/>
 </path>
 <circle id="dot-1-in" cx="560" cy="258" r="4" fill="#f9e2af" opacity="0">
@@ -232,8 +232,8 @@
 <animate attributeName="cy" values="172;172;236;236;258;258" keyTimes="0;0.2094;0.2643;0.7311;0.75;1" begin="-1.2s" dur="1.8s" repeatCount="1" fill="freeze"/>
 <animate attributeName="opacity" values="1;1;0" keyTimes="0;0.75;1" begin="-1.2s" dur="1.8s" repeatCount="1" fill="freeze"/>
 </circle>
-<path id="trail-5-out" d="M 352 744 L 352 700" fill="none" stroke="#a6e3a1" stroke-width="3" stroke-linecap="round" stroke-dasharray="44" stroke-dashoffset="45" stroke-opacity="0">
-<animate attributeName="stroke-dashoffset" values="45;0;0" keyTimes="0;0.75;1" begin="-0.6s" dur="1.8s" repeatCount="1" fill="freeze"/>
+<path id="trail-5-out" d="M 352 744 L 352 700" fill="none" stroke="#a6e3a1" stroke-width="3" stroke-linecap="round" stroke-dasharray="44 45" stroke-dashoffset="43" stroke-opacity="0">
+<animate attributeName="stroke-dashoffset" values="43;0;0" keyTimes="0;0.75;1" begin="-0.6s" dur="1.8s" repeatCount="1" fill="freeze"/>
 <animate attributeName="stroke-opacity" values="0.8;0.8;0" keyTimes="0;0.75;1" begin="-0.6s" dur="1.8s" repeatCount="1" fill="freeze"/>
 </path>
 <circle id="dot-5-out" cx="352" cy="700" r="4" fill="#a6e3a1" opacity="0">

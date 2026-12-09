@@ -193,9 +193,11 @@ func writeDot(s *strings.Builder, id, fill string, route []point, age float64) {
 	xs, ys, kts = append(xs, fmtNum(end.x)), append(ys, fmtNum(end.y)), append(kts, "1")
 	keyTimes := strings.Join(kts, ";")
 	// The viewer samples only a few frames per run; the trail grows behind the
-	// dot so each frame shows the travel so far. The hidden offset is one past
-	// the dash length because resvg refuses to dash when the two are equal.
-	length, hidden := fmtNum(total), fmtNum(total+1)
+	// dot so each frame shows the travel so far. The gap is one past the length
+	// so the next dash never wraps onto the end of the path. The hidden offset
+	// leaves a 1 px dash at the start, under the dot: resvg warns "path dashing
+	// failed" when nothing at all would be drawn.
+	length, gap, hidden := fmtNum(total), fmtNum(total+1), fmtNum(total-1)
 	var d strings.Builder
 	for i, p := range route {
 		op := " L "
@@ -204,8 +206,8 @@ func writeDot(s *strings.Builder, id, fill string, route []point, age float64) {
 		}
 		d.WriteString(op + fmtNum(p.x) + " " + fmtNum(p.y))
 	}
-	element(s, "path", fmt.Sprintf(`id="trail-%s" d="%s" fill="none" stroke="%s" stroke-width="%d" stroke-linecap="round" stroke-dasharray="%s" stroke-dashoffset="%s" stroke-opacity="0"`,
-		strings.TrimPrefix(id, "dot-"), d.String(), fill, trailWidth, length, hidden),
+	element(s, "path", fmt.Sprintf(`id="trail-%s" d="%s" fill="none" stroke="%s" stroke-width="%d" stroke-linecap="round" stroke-dasharray="%s %s" stroke-dashoffset="%s" stroke-opacity="0"`,
+		strings.TrimPrefix(id, "dot-"), d.String(), fill, trailWidth, length, gap, hidden),
 		oneShot("stroke-dashoffset", hidden+";0;0", "0;"+dotHoldAt+";1", age),
 		oneShot("stroke-opacity", fmtNum(trailPeak)+";"+fmtNum(trailPeak)+";0", "0;"+dotHoldAt+";1", age))
 	element(s, "circle", fmt.Sprintf(`id="%s" cx="%s" cy="%s" r="%d" fill="%s" opacity="0"`, id, fmtNum(end.x), fmtNum(end.y), dotRadius, fill),

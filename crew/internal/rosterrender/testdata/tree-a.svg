@@ -90,8 +90,8 @@
 <text x="356" y="610" font-size="11.5" fill="#7f849c" text-anchor="end">round 1</text>
 <text x="44" y="610" font-size="11.5" fill="#7f849c">awaiting merge</text>
 </g>
-<path id="trail-2-in" d="M 260 172 L 16 172 L 16 492 L 200 492 L 200 514" fill="none" stroke="#f9e2af" stroke-width="3" stroke-linecap="round" stroke-dasharray="770" stroke-dashoffset="771" stroke-opacity="0">
-<animate attributeName="stroke-dashoffset" values="771;0;0" keyTimes="0;0.75;1" begin="-0.9s" dur="1.8s" repeatCount="1" fill="freeze"/>
+<path id="trail-2-in" d="M 260 172 L 16 172 L 16 492 L 200 492 L 200 514" fill="none" stroke="#f9e2af" stroke-width="3" stroke-linecap="round" stroke-dasharray="770 771" stroke-dashoffset="769" stroke-opacity="0">
+<animate attributeName="stroke-dashoffset" values="769;0;0" keyTimes="0;0.75;1" begin="-0.9s" dur="1.8s" repeatCount="1" fill="freeze"/>
 <animate attributeName="stroke-opacity" values="0.8;0.8;0" keyTimes="0;0.75;1" begin="-0.9s" dur="1.8s" repeatCount="1" fill="freeze"/>
 </path>
 <circle id="dot-2-in" cx="200" cy="514" r="4" fill="#f9e2af" opacity="0">
