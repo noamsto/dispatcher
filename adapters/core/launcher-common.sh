@@ -394,7 +394,7 @@ _record_lead_session() {
 }
 
 # Mirrors crew/internal/sup/capability; its shell drift test guards these three values.
-_sup_engines=(claude:pre_minted grok:server_minted pi:pre_minted)
+_sup_engines=(claude:pre_minted pi:pre_minted)
 _sup_pre_minted_re='^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
 _sup_server_minted_re='^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$'
 

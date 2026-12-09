@@ -18,7 +18,7 @@ func TestNames(t *testing.T) {
 }
 
 func TestStartable(t *testing.T) {
-	if got, want := Startable(), []string{"claude", "grok", "pi"}; !slices.Equal(got, want) {
+	if got, want := Startable(), []string{"claude", "pi"}; !slices.Equal(got, want) {
 		t.Fatalf("Startable() = %v, want %v", got, want)
 	}
 	got := Startable()
@@ -52,7 +52,7 @@ func TestLookup(t *testing.T) {
 		t.Fatal("grok not registered")
 	}
 	if grok.SessionIDSource != ServerMinted || grok.BashTool != "run_terminal_command" || grok.Takeover ||
-		grok.Gate || grok.AskResult != AskPlain || grok.Refused != "" || grok.Policy.SessionGrants != GrantsOnce {
+		grok.Gate || grok.AskResult != AskPlain || !strings.Contains(grok.Refused, "secret-read guard") || grok.Policy.SessionGrants != GrantsOnce {
 		t.Errorf("grok = %+v", grok)
 	}
 	for tool, want := range map[string]ToolKind{"Delete": ToolWrite, "list_dir": ToolRead, "fs/read_text_file": ToolRead} {

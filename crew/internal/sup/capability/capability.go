@@ -230,6 +230,7 @@ var registry = map[string]Engine{
 		Takeover:        false,
 		Gate:            false,
 		AskResult:       AskPlain,
+		Refused:         "grok runs reads anywhere and calls covered by imported Claude allow rules without asking, so crew policy and the secret-read guard never see them",
 		Policy: Policy{
 			Tools: map[string]ToolKind{
 				"run_terminal_command": ToolBash,

@@ -15,7 +15,7 @@ Binaries: `agy` 1.5.25 (`agy acp --stdio --disable-telemetry --process-per-sessi
 
 Both binaries speak ACP v1 as claimed. Every method the client needs answered as the specification describes.
 
-**Neither binary routes every tool through `session/request_permission`.** That is the finding that shapes the adapters:
+**Neither binary routes every tool through `session/request_permission`.** That is the finding that shapes the adapters, and both are refused at `crew sup` start:
 
 - **agy never asks before a file edit.** In mode `default`, the strictest it offers, `write_file` and `edit_file` ran
   without a permission request, inside the session cwd and outside it: agy wrote `/outside/…/escaped.txt`
@@ -27,7 +27,7 @@ Both binaries speak ACP v1 as claimed. Every method the client needs answered as
   echo, the read and the write all ran unasked ([`grok-basic-auto.jsonl`](acp-v6/grok-basic-auto.jsonl)). `--permission-mode
 default` did not prevent the seeding. With `GROK_AUTO_PERMISSION_MODE=false` in the child environment the session stays in
   ask mode and every edit asks ([`grok-ask-mode.jsonl`](acp-v6/grok-ask-mode.jsonl),
-  [`grok-escape.jsonl`](acp-v6/grok-escape.jsonl)). The grok adapter always sets that variable.
+  [`grok-escape.jsonl`](acp-v6/grok-escape.jsonl)). The grok adapter always sets that variable, but see the next point: ask mode alone does not make grok safe to start.
 - **grok still runs some calls unasked in ask mode:** read-only tools (`read_file`, `list_dir`, `grep`, `glob`) anywhere on
   disk, its built-in read-only shell commands plus bare `mkdir` and `touch` (`date` ran unasked in
   [`grok-loop.jsonl`](acp-v6/grok-loop.jsonl), `touch made-by-shell.txt` in [`grok-mutate.jsonl`](acp-v6/grok-mutate.jsonl)),
@@ -37,6 +37,8 @@ default` did not prevent the seeding. With `GROK_AUTO_PERMISSION_MODE=false` in 
   grok's unasked reads and allow-rule calls reach neither policy nor the guard (whether grok runs Claude `PreToolUse` hooks
   for its own tool names is unverified); `touch` can create an empty file or bump a
   timestamp without policy seeing it (grok's own docs say a protected target such as `.git/hooks` still prompts).
+  Because of this residual, the grok adapter is registered but `crew sup` refuses to start it: grok runs reads anywhere
+  and calls covered by imported Claude allow rules without asking, so crew policy and the secret-read guard never see them.
 - **Every mutating call V6 tried in ask mode did ask:** a shell redirect (`echo hi > redirected.txt`), `rm -f`, the `Delete`
   tool, `search_replace` and `write` each sent `session/request_permission`
   ([`grok-mutate.jsonl`](acp-v6/grok-mutate.jsonl), [`grok-escape.jsonl`](acp-v6/grok-escape.jsonl)). The bash request's
@@ -83,3 +85,5 @@ response has no field for a reason, and another model or version may loop.
   `_meta: {yoloMode: false, autoMode: false}`; the adapter puts `--permission-mode default` first and accepts only model and
   effort flags in the worker's argv, so `--always-approve`, `--yolo` and a second `--permission-mode` are refused.
 - agy is refused at `crew sup` start until it can gate file edits.
+- grok is refused at `crew sup` start until its unasked calls can reach policy; the follow-up is to route every tool
+  through grok's blocking `pre_tool_use` hook.

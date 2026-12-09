@@ -300,9 +300,11 @@ used. Native ACP is therefore not an adapter in the spike's sense, and P3.5 port
 (`crew/internal/sup/acp`) for it. `docs/verification/2026-12-09-acp-v6-agy-grok.md` (V6) found that neither binary routes
 every tool through `session/request_permission` and that a reject ends the turn without a reason. The mitigation is a
 follow-up prompt that tells the engine the call was denied and why, plus a breaker that holds the worker after three
-denies in a row. grok is forced to ask: `--permission-mode default`, `GROK_AUTO_PERMISSION_MODE=false`, its
-approval-inheritance variables set false and `_meta` `autoMode` and `yoloMode` false. agy is refused, because it cannot
-gate file edits.
+denies in a row. The grok adapter forces ask mode (`--permission-mode default`, `GROK_AUTO_PERMISSION_MODE=false`, its
+approval-inheritance variables set false and `_meta` `autoMode` and `yoloMode` false), but grok is refused at start: it
+runs reads anywhere and calls covered by imported Claude allow rules without asking, so crew policy and the secret-read
+guard never see them. The follow-up is to route every tool through grok's blocking `pre_tool_use` hook. agy is refused
+because it cannot gate file edits.
 
 ## 3. Recommendation
 
