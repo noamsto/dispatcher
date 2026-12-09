@@ -1,2 +1,3 @@
+{"ts":1796100060000,"crew_id":"A","from":"worker:b/c1#s1","to":"dispatcher:A","kind":"status","body":{"state":"blocked","detail":"takeover: %7 since 2026-12-01T09:59Z","source":"sup"}}
 {"ts":1796100070000,"crew_id":"A","from":"worker:b/c1#s1","to":"dispatcher:A","kind":"status","body":{"state":"blocked","detail":"takeover: TUI could not take session.lock; paused since 2026-12-01T10:00Z","source":"sup"}}
 {"ts":1796100072000,"crew_id":"A","from":"worker:b/c1#s1","to":"dispatcher:A","kind":"status","body":{"state":"working","detail":"sup: resumed after takeover","source":"sup"}}

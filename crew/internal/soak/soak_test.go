@@ -234,6 +234,10 @@ func TestShortRunsHidePendingHuman(t *testing.T) {
 	if c.FlipReady || c.PendingHuman {
 		t.Errorf("an insufficient criterion means not pending human: flip %v pending %v\n%s", c.FlipReady, c.PendingHuman, text)
 	}
+	v := verdicts(c)
+	if v["lost-directives"] != "needs-human" || v["run-counts"] != "insufficient" {
+		t.Errorf("lost-directives %q run-counts %q\n%s", v["lost-directives"], v["run-counts"], text)
+	}
 }
 
 // layoutOne is a repo bus: crews A and B share the one repo log.

@@ -1501,7 +1501,7 @@ before `--since`. The query names map onto the program's fields:
 - **Q5** is `escalations`, unique per request id, with the pane lane's `prompt: permission` episodes (`pane_prompts`,
   one per run of consecutive watchdog rows) over pane sessions (`pane_sessions`) as the claude bound.
 - **Q6** is `takeovers`, `failed_takeovers` and `open_takeovers`, per chained session. A hold opens on a `sup` blocked
-  `takeover: <window> since ...` row (not `takeover: refused`, `takeover: pause failed` or `takeover: TUI could not take session.lock`, which hand nothing off) and closes, as one round trip,
+  `takeover: <window> since ...` row (not `takeover: refused`, `takeover: pause failed` or `takeover: TUI could not take session.lock`, which open none; the last also cancels an open hold, with no round trip) and closes, as one round trip,
   on a `sup` working row starting `sup: resumed after takeover`; `takeover: resume failed ... (cycle N of 24)` restamps
   count one failure per hold; a fresh `takeover: <window> since ...` row while a hold is open starts a new failure count.
 
@@ -1521,6 +1521,7 @@ def base: sub("#s[^#]*$"; "");
 def last_state: sort_by(.ts) | (last // {}) | state;
 # A takeover: row that opens a hold: not a refusal, a failed pause or a TUI
 # that never got the session (no hand-off happened, so no round trip follows).
+# The TUI row also cancels the hold the take-over opened.
 def hold: startswith("takeover:") and (startswith("takeover: refused") or startswith("takeover: pause failed") or startswith("takeover: TUI could not take") | not);
 
 map(select(type == "object" and (.ts | type) == "number" and .ts >= $since
@@ -1577,6 +1578,8 @@ map(select(type == "object" and (.ts | type) == "number" and .ts >= $since
               .open = true
               | if ($r | detail | contains("resume failed")) then (if .ep_failed then . else .failed += 1 | .ep_failed = true end)
                 else .ep_failed = false end
+            elif ($r | state) == "blocked" and ($r | detail | startswith("takeover: TUI could not take")) then
+              .open = false | .ep_failed = false
             elif .open and ($r | state) == "working" and ($r | detail | startswith("sup: resumed after takeover")) then
               .trips += 1 | .open = false | .ep_failed = false
             else . end))

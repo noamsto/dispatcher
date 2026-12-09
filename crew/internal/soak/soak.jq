@@ -13,6 +13,7 @@ def base: sub("#s[^#]*$"; "");
 def last_state: sort_by(.ts) | (last // {}) | state;
 # A takeover: row that opens a hold: not a refusal, a failed pause or a TUI
 # that never got the session (no hand-off happened, so no round trip follows).
+# The TUI row also cancels the hold the take-over opened.
 def hold: startswith("takeover:") and (startswith("takeover: refused") or startswith("takeover: pause failed") or startswith("takeover: TUI could not take") | not);
 
 map(select(type == "object" and (.ts | type) == "number" and .ts >= $since
@@ -69,6 +70,8 @@ map(select(type == "object" and (.ts | type) == "number" and .ts >= $since
               .open = true
               | if ($r | detail | contains("resume failed")) then (if .ep_failed then . else .failed += 1 | .ep_failed = true end)
                 else .ep_failed = false end
+            elif ($r | state) == "blocked" and ($r | detail | startswith("takeover: TUI could not take")) then
+              .open = false | .ep_failed = false
             elif .open and ($r | state) == "working" and ($r | detail | startswith("sup: resumed after takeover")) then
               .trips += 1 | .open = false | .ep_failed = false
             else . end))
