@@ -71,8 +71,12 @@ response has no field for a reason, and another model or version may loop.
 - The model and effort are applied with `session/set_config_option` after `session/new` or `session/resume`. agy takes the
   base model (`gemini-4-neon`) and `thought_level`; grok takes `model` and `reasoning_effort` (it also accepts `-m` and
   `--reasoning-effort` on its command line).
-- The grok child environment sets `GROK_AUTO_PERMISSION_MODE=false` and drops `GROK_CONFIG` and `GROK_CONFIG_PATH`, so an
-  inherited overlay cannot turn always-approve or auto mode back on; `session/new` and `session/resume` send
+- The grok binary reads many inherited permission and config variables: a `strings` scan of 2.0.15 finds `GROK_HOME`,
+  `GROK_CONFIG`, `GROK_CONFIG_PATH`, `GROK_DEFAULT_SELECTED_PERMISSION`, `GROK_REMEMBER_TOOL_APPROVALS`,
+  `GROK_WORKTREE_INHERITS_MAIN_APPROVALS`, `GROK_SANDBOX_AUTO_ALLOW_BASH`, `GROK_AUTH_PROVIDER_COMMAND` and `CURSOR_*`
+  among others. The child environment therefore drops every inherited `GROK_*`, `CURSOR_*` and `XAI_*` variable except
+  `XAI_API_KEY`, `GROK_AUTH` and `GROK_AUTH_PATH`, and sets `GROK_AUTO_PERMISSION_MODE=false`, so no inherited route can
+  turn always-approve or auto mode back on; `session/new` and `session/resume` send
   `_meta: {yoloMode: false, autoMode: false}`; the adapter puts `--permission-mode default` first and accepts only model and
   effort flags in the worker's argv, so `--always-approve`, `--yolo` and a second `--permission-mode` are refused.
 - agy is refused at `crew sup` start until it can gate file edits.
