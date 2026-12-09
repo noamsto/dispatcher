@@ -285,7 +285,7 @@ func RunTakeover(ctx context.Context, req TakeoverRequest, stdout, stderr io.Wri
 		if err != nil {
 			return err
 		}
-		script, err := takeoverLine(ctx, o.Dispatch, work, branch, sid)
+		script, err := takeoverLine(ctx, o.Dispatch, work, branch, sid, crewID)
 		if err != nil {
 			return err
 		}
@@ -414,8 +414,8 @@ func readTakeoverSessionID(dir string, caps capability.Engine) (string, error) {
 }
 
 // takeoverLine asks dispatch for the TUI launch script and returns its path.
-func takeoverLine(ctx context.Context, dispatch []string, work, branch, sid string) (string, error) {
-	args := append(append([]string{}, dispatch[1:]...), "--takeover-line", branch, "--session-id", sid)
+func takeoverLine(ctx context.Context, dispatch []string, work, branch, sid, crewID string) (string, error) {
+	args := append(append([]string{}, dispatch[1:]...), "--takeover-line", branch, "--session-id", sid, "--crew", crewID)
 	var out, errb bytes.Buffer
 	cmd := exec.CommandContext(ctx, dispatch[0], args...)
 	cmd.Dir, cmd.Stdout, cmd.Stderr = work, &out, &errb

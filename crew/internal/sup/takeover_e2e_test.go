@@ -296,7 +296,7 @@ func TestTakeoverE2ERoundTrip(t *testing.T) {
 	if got := x.read("crew.log"); got != want {
 		t.Fatalf("crew argv %q, want %q", got, want)
 	}
-	if got := x.read("dispatch.log"); got != "--takeover-line feat/e2e --session-id "+e2eSession+"\n" {
+	if got := x.read("dispatch.log"); got != "--takeover-line feat/e2e --session-id "+e2eSession+" --crew "+e2eCrew+"\n" {
 		t.Fatalf("dispatch argv %q", got)
 	}
 	rows := x.journal(t, "pause")
