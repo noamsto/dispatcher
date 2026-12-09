@@ -1,0 +1,14 @@
+direction: down
+log: "crew log rows"
+soak: "crew soak" {
+  jq: "internal/soak/soak.jq\n(Q1..Q6, new)"
+  go: "internal/soak/soak.go\nsum crews, thresholds, verdicts (new)"
+  jq -> go
+}
+doc: "§5.3 embeds soak.jq (tested equal)"
+out: "per-engine table, flip-ready,\n--json"
+flip: "P5 flip decision (human)"
+log -> soak.jq
+soak.go -> out
+soak.jq -> doc: "TestDocJQMatchesProgram"
+out -> flip
