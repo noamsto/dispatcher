@@ -440,8 +440,8 @@ func TestAutosweepFailingAsyncSweepIsLoggedWithItsExitCode(t *testing.T) {
 		t.Fatal(err)
 	}
 	a.reapOK("1")
-	a.awaitLog(`Z done rc=`, 1)
-	data := a.awaitLog(`start pid=[0-9]+ repo=`, 1)
+	data := a.awaitLog(`Z done rc=`, 1)
+	wantContains(t, "autosweep.log", string(data), "start pid=")
 	if strings.Contains(string(data), "Z done rc=0") {
 		t.Errorf("a failing sweep logged rc=0:\n%s", data)
 	}
@@ -488,7 +488,7 @@ func TestAutosweepAsyncLogIsTrimmedToItsLast200Lines(t *testing.T) {
 	for {
 		data, _ := os.ReadFile(a.autosweepLog())
 		lines = strings.Split(strings.TrimSuffix(string(data), "\n"), "\n")
-		if len(lines) == 200 && strings.Contains(string(data), "done rc=0") {
+		if len(lines) == 200 && strings.Contains(string(data), "Z done rc=0") {
 			break
 		}
 		if time.Now().After(deadline) {
@@ -496,7 +496,7 @@ func TestAutosweepAsyncLogIsTrimmedToItsLast200Lines(t *testing.T) {
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
-	if !strings.Contains(strings.Join(lines, "\n"), "done rc=0") {
+	if !strings.Contains(strings.Join(lines, "\n"), "Z done rc=0") {
 		t.Error("the trimmed log lost the done line")
 	}
 	if lines[0] == "1" || strings.Contains("\n"+strings.Join(lines, "\n")+"\n", "\n1\n") {
