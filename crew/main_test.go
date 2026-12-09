@@ -2367,6 +2367,7 @@ func TestParseSpellingsAreIdentical(t *testing.T) {
 			[]string{"fleet", "stream", "--overseer=true", "--interval=1"}, false},
 		{"roster-render bools", []string{"roster-render", "--no-open", "--once", "--detach"},
 			[]string{"roster-render", "--no-open=true", "--once=true", "--detach=true"}, false},
+		{"roster-render --cards-only", []string{"roster-render", "--cards-only"}, []string{"roster-render", "--cards-only=true"}, false},
 		{"git-baseline --accept", []string{"git-baseline", "--accept"}, []string{"git-baseline", "--accept=true"}, false},
 		{"reap --idle", []string{"reap", "--idle", "5"}, []string{"reap", "--idle=5"}, false},
 		{"reap --stale-after", []string{"reap", "--stale-after", "60"}, []string{"reap", "--stale-after=60"}, false},

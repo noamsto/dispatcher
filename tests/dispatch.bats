@@ -4237,7 +4237,11 @@ EOF
   grep -qx 'set-environment -t =crew-c1 -u CREW_WORKER_ID' "$STUB_LOG"
   grep -qx 'set-environment -t =crew-c1 -u CREW_ID' "$STUB_LOG"
   grep -qx 'dispatcher_pane: ' "$TEST_REPO/.dispatch-wt/feat-42-remote-worker/WORKER_TASK.md"
-  run ! grep -qE '^(new-window|resize-window)|^roster-render' "$STUB_LOG"
+  wait_for_log '^roster-render --crew c1 --cards-only --detach$'
+  wait_for_log '^stall-watch worker:'
+  run ! grep -E 'roster-render' <(grep -v -- '--cards-only --detach$' "$STUB_LOG")
+  run ! grep -E 'roster-render.*--pane' "$STUB_LOG"
+  run ! grep -qE '^(new-window|resize-window)' "$STUB_LOG"
 }
 
 @test "1588: dispatch on the remote side pin-clears the lead pane and stamps no relaunch" {
@@ -7416,6 +7420,26 @@ EOF
   DISPATCH_PROFILE=personal run run_dispatch standard sonnet --effort medium --crew-id c1 42 "Do a thing"
   [ "$status" -eq 0 ]
   wait_for_log 'roster-render --crew c1 --detach$'
+}
+
+@test "roster-render: a failing remote card writer warns on stderr and the dispatch continues" {
+  stub_launch_bins
+  _remote_mode_tmux
+  cat >"$STUB_DIR/crew" <<'EOF'
+#!/usr/bin/env bash
+printf '%s\n' "CREW_ID=$CREW_ID $*" >>"$STUB_LOG"
+case "$1" in
+identity) printf '%s\n' '{"name":"iris","color":"blue","tmux":"colour33"}' ;;
+roster-render) echo "crew: roster-render: renderer exited early: exit status 3: boom" >&2; exit 1 ;;
+esac
+exit 0
+EOF
+  chmod +x "$STUB_DIR/crew"
+  TMUX_PANE=%7 DISPATCH_TMUX_SESSION=crew-c1 \
+    run --separate-stderr run_dispatch standard sonnet --effort medium --crew-id c1 42 "remote worker"
+  [ "$status" -eq 0 ]
+  [[ "$stderr" == *"dispatcher: roster-render: crew: roster-render: renderer exited early: exit status 3: boom"* ]]
+  wait_for_log 'roster-render --crew c1 --cards-only --detach$'
 }
 
 @test "roster-render: a failing detach warns on stderr and the dispatch continues" {

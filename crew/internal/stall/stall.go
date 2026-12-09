@@ -194,8 +194,34 @@ func (w *watch) run() error {
 			haveText = false
 			w.lastChange = w.o.Clock.Seconds()
 			continue
-		case "exited", "reaped", "migrated":
+		case "reaped", "migrated":
 			return exitCode(0)
+		case "exited":
+			if w.bus.source != "reap" {
+				return exitCode(0)
+			}
+			// A reap verdict on a pane that still answers is wrong: park, running
+			// no detector, until the worker's own next status resumes them.
+			_, alive := w.p.Sample(w.ctx)
+			if err := w.cancelled(); err != nil {
+				return err
+			}
+			if alive {
+				fails = 0
+			} else if fails++; fails >= 3 {
+				return exitCode(0)
+			}
+			if err := w.sleep(w.cfg.interval); err != nil {
+				return err
+			}
+			w.tick++
+			if w.tick%4 == 0 {
+				if err := w.refresh(); err != nil {
+					return err
+				}
+				w.busStale = false
+			}
+			continue
 		}
 
 		text, alive := w.p.Sample(w.ctx)

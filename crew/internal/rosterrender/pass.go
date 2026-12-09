@@ -221,6 +221,15 @@ func passOrient(ctx context.Context, o Options, paths bus.Paths, cdir, crew stri
 	return live, fr.cards, nil
 }
 
+// cardsPass is a pass that only reads: the crew's own bus folded and checked for
+// liveness, giving the live count and the fold the window cards come from. No
+// forge, diagram or carousel is touched.
+func (o Options) cardsPass(ctx context.Context, paths bus.Paths, crew string, roleRows []string) (int64, *busFold, error) {
+	windows := sync.OnceValue(func() map[string]bool { return roster.Windows(ctx, o.Probes.Tmux) })
+	res, fold, err := o.sourcePlanets(ctx, o.sources(ctx, paths, crew)[0], crew, float64(o.wallSec()), roleRows, windows)
+	return res.live, fold, err
+}
+
 // dropLegacyLegend removes the `.legend.svg` key an earlier build left beside the
 // diagram: the carousel watches that directory, so it would sit there frozen with
 // the counts it last drew. Only a regular file goes.

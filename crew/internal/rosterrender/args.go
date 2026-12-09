@@ -16,6 +16,7 @@ const (
 	errLegend       = "crew: --legend must be full, counts or none"
 	errCrewRequired = "crew: roster-render: --crew is required"
 	errOnceDetach   = "crew: roster-render: --once and --detach are mutually exclusive"
+	errCardsOnly    = "crew: roster-render: --cards-only draws nothing: it takes no --once, --pane or --no-open"
 	errCrewID       = "crew: invalid crew id — expected only letters, digits, '.', '_' and '-'"
 	errOrientation  = "crew: roster-render: --orientation must be auto, portrait or landscape"
 )
@@ -104,6 +105,7 @@ type call struct {
 	orientText   string
 	noOpen, once bool
 	detach       bool
+	cardsOnly    bool
 
 	mapMode      bool
 	pxW, pxH     int
@@ -121,7 +123,7 @@ type call struct {
 // string is a flag never passed: a given-empty one is refused before it gets here.
 type Request struct {
 	Crew, Pane, Interval, Quiet, Legend, Orientation string
-	NoOpen, Once, Detach                             bool
+	NoOpen, Once, Detach, CardsOnly                  bool
 	// Map is the one-shot map render: Px is WxH, Out the PNG's path and Select
 	// the branch to ring, narrowed to the repo lane SelectRepo when given.
 	Map                         bool
@@ -142,7 +144,7 @@ func check(r Request) (call, string, int) {
 		r.Zoom != "" || r.Center != "" || r.Frames != "" {
 		return call{}, errMapOnly, exitUsage
 	}
-	c := call{crew: r.Crew, pane: r.Pane, noOpen: r.NoOpen, once: r.Once, detach: r.Detach}
+	c := call{crew: r.Crew, pane: r.Pane, noOpen: r.NoOpen, once: r.Once, detach: r.Detach, cardsOnly: r.CardsOnly}
 	// The arm's initialisers: a flag the caller never passed still reaches the
 	// daemon with the default's own bytes.
 	intervalText, quietText := cmp.Or(r.Interval, strconv.Itoa(defaultInterval)), cmp.Or(r.Quiet, strconv.Itoa(defaultQuiet))
@@ -172,6 +174,9 @@ func check(r Request) (call, string, int) {
 	if c.once && c.detach {
 		return c, errOnceDetach, exitUsage
 	}
+	if c.cardsOnly && (c.once || c.pane != "" || c.noOpen) {
+		return c, errCardsOnly, exitUsage
+	}
 	// Last, like the arm's `case`, which is bus.ValidCrewID's inverse.
 	if !bus.ValidCrewID(c.crew) {
 		return c, errCrewID, exitUsage
@@ -194,7 +199,7 @@ func checkMap(r Request) (call, string, int) {
 		set  bool
 	}{
 		{"--once", r.Once}, {"--detach", r.Detach}, {"--pane", r.Pane != ""},
-		{"--no-open", r.NoOpen}, {"--interval", r.Interval != ""}, {"--quiet", r.Quiet != ""},
+		{"--no-open", r.NoOpen}, {"--cards-only", r.CardsOnly}, {"--interval", r.Interval != ""}, {"--quiet", r.Quiet != ""},
 		{"--legend", r.Legend != ""},
 	} {
 		if f.set {

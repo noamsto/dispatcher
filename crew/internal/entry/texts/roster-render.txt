@@ -1,4 +1,5 @@
 usage: crew roster-render --crew ID [--pane %N] [--no-open] [--once | --detach]
+                          [--cards-only]
                           [--interval S] [--quiet S] [--legend full|counts|none]
                           [--orientation auto|portrait|landscape]
        crew roster-render --map --crew ID --px WxH --out FILE [--select BRANCH]
@@ -12,6 +13,9 @@ it to the aeye carousel beside the recorded dispatcher pane.
                several repos gets one diagram per repo, named by the owner
   --pane       Dispatcher pane to publish beside
   --no-open    Render and record without opening the carousel
+  --cards-only Stamp the tmux window cards only, from the bus: draws, records
+               and publishes no diagram. Runs detached (--detach) or in the
+               foreground; refuses --once, --pane and --no-open
   --once       Render one frame and exit
   --detach     Record the pane, start the daemon detached, return
   --interval   Redraw interval (default 2)

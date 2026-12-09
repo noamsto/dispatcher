@@ -154,6 +154,9 @@ func Run(ctx context.Context, req Request, paths bus.Paths, o Options) int {
 	if c.noOpen {
 		daemon = append(daemon, "--no-open")
 	}
+	if c.cardsOnly {
+		daemon = append(daemon, "--cards-only")
+	}
 	if c.orientText != "" {
 		daemon = append(daemon, "--orientation", c.orient.String())
 	}

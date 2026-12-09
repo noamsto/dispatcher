@@ -1816,8 +1816,13 @@ _post_launch() {
   # shellcheck disable=SC2154 # set by write_launch_script's nameref (_launch)
   [ -z "$code_mode" ] || spawn_code_mode_watch "$worker_id" "$crew_id" "$pane" "$launch_line"
   [ -z "$code_mode_dropped" ] || spawn_code_mode_post "$worker_id" "$crew_id" off "$code_mode_dropped"
-  # A remote-mode worker's roster diagram belongs to its dispatcher's host.
-  [ "$wire_side" = remote ] || _ensure_roster_render "$crew_id" "$rr_pane"
+  # A remote-mode worker's roster diagram belongs to its dispatcher's host;
+  # only the cards stay local.
+  if [ "$wire_side" = remote ]; then
+    _ensure_card_writer "$crew_id"
+  else
+    _ensure_roster_render "$crew_id" "$rr_pane"
+  fi
   [ "$wire_side" = remote ] || _ensure_crew_dash "$rr_pane"
 
   # Resume re-stamps @crew_branch on whatever window it lands in, so only a window

@@ -1,0 +1,21 @@
+direction: down
+
+timer: "reap trigger on the macOS host\n(dispatch / crew stream / relay / launchd timer)"
+gone: "reap.gonePane\ncrew/internal/reap/gonepane.go"
+sig3: "stallWatching()"
+cwds: "proc.OS.Cwds()\ncrew/internal/proc/proc.go\n/proc, else lsof -nP -d cwd -F0pn" {style.stroke: green}
+parse: "parseLsofCwds\nNUL framing, complete records only" {style.stroke: green}
+veto: "live stall-watch vetoes the reap" {style.stroke: green}
+exited: "bus row: exited (source reap)"
+watch: "stall-watch run()\nreap exited + live pane: park,\nresume on the worker's next status" {style.stroke: green}
+dispatch: "dispatch.sh / dispatch-resume.sh\n_ensure_card_writer on remote side" {style.stroke: green}
+cards: "crew roster-render --cards-only --detach\nstamps @crew_model_short/tier/phase" {style.stroke: green}
+
+timer -> gone
+gone -> sig3
+sig3 -> cwds
+cwds -> parse
+sig3 -> veto
+gone -> exited: "any other false verdict"
+exited -> watch
+dispatch -> cards

@@ -328,3 +328,54 @@ func TestWatchRunWritesNoMsgEvents(t *testing.T) {
 		t.Errorf("the watchdog wrote a msg event:\n%s", data)
 	}
 }
+
+// A reap `exited` on a pane that still answers is the reap's mistake: the
+// watch parks until the worker's own next status resumes the detectors. Other
+// `exited` sources are the SessionEnd backstop and still end the watch.
+func TestWatchRunReapExited(t *testing.T) {
+	const exitedReap = `{"state":"exited","source":"reap"}`
+	t.Run("a live pane parks the watch and the worker's next status resumes the detectors", func(t *testing.T) {
+		var h *harness
+		// Rows land mid-run: the reap's verdict while sample 0 is taken, the
+		// worker's own working row while sample 5 is.
+		gone := func(n int) bool {
+			switch n {
+			case 0:
+				h.writeRows(h.status(leadID, 1000, exitedReap))
+			case 5:
+				h.writeRows(h.status(leadID, 6000, `{"state":"working"}`))
+			}
+			return false
+		}
+		s := watchScript{
+			// The pane changes once after the worker's row, then goes static: quiet:
+			// only fires for a pane that stood still since that row.
+			texts: append(repeat(frameText(t, "idle_box.txt"), 8), "the worker is back\n"), gone: gone,
+			req: Request{Target: leadID, Pane: ptr("%9"), Idle: ptr("6"), MaxLife: ptr("40")},
+			bus: func(hh *harness) []string { h = hh; return nil },
+		}
+		_, rows := watchRun(t, s)
+		assertRows(t, watchdogRows(rows), []string{leadID + "|blocked|quiet: pane unchanged for …"})
+	})
+	t.Run("an exited from another source ends the watch", func(t *testing.T) {
+		h, rows := watchRun(t, watchScript{
+			bus: seeded(leadID, 0, `{"state":"exited","source":"hook"}`),
+			req: Request{Target: leadID, Pane: ptr("%9")},
+		})
+		assertRows(t, watchdogRows(rows), nil)
+		if h.f.samples != 0 {
+			t.Errorf("samples %d, want 0: the watch kept running past exited", h.f.samples)
+		}
+	})
+	t.Run("a reap exited over a pane that stops answering ends after three failed samples", func(t *testing.T) {
+		h, rows := watchRun(t, watchScript{
+			bus:  seeded(leadID, 0, exitedReap),
+			gone: func(n int) bool { return n >= 1 && n <= 3 },
+			req:  Request{Target: leadID, Pane: ptr("%9"), MaxLife: ptr("40")},
+		})
+		assertRows(t, watchdogRows(rows), nil)
+		if h.f.samples != 4 {
+			t.Errorf("samples %d, want 4: one live, then the quorum of three failures", h.f.samples)
+		}
+	})
+}
