@@ -92,7 +92,11 @@
 <text x="111.98" y="330" font-size="10.5" fill="#a6adc8">claude</text>
 <rect x="156.16" y="317" width="46.66" height="19" rx="5" fill="#181825" stroke="#585b70" stroke-width="1"/>
 <text x="162.16" y="330" font-size="10.5" fill="#a6adc8">sonnet</text>
+<g id="slide-0">
+<animateTransform attributeName="transform" type="translate" values="24 0;0 0" begin="-0.5s" dur="1.8s" repeatCount="1" fill="freeze"/>
+<animate attributeName="opacity" values="0;1" begin="-0.5s" dur="1.8s" repeatCount="1" fill="freeze"/>
 <text x="44" y="354" font-size="11.5" fill="#7f849c">editing files</text>
+</g>
 </g>
 <rect x="60" y="372" width="274" height="22" rx="11" fill="#181825" stroke="#7f849c" stroke-width="1.2"/>
 <circle cx="71" cy="383" r="3" fill="#7f849c"/>
@@ -135,6 +139,7 @@
 <text x="404" y="504" font-size="11.5" fill="#7f849c">on #1806 · writing tests</text>
 <rect x="404" y="400" width="50.34" height="16" rx="8" fill="#cba6f7"/>
 <text x="410" y="412" font-size="10.5" fill="#1e1e2e" font-weight="700">@strata</text>
+<animateTransform attributeName="transform" type="translate" values="0 0;-6 0;6 0;0 0;0 0" begin="-0.7s" dur="1.8s" repeatCount="1" fill="freeze"/>
 </g>
 <g id="card-3">
 <rect x="32" y="544" width="336" height="106" rx="9" fill="#313244" stroke="#a6e3a1" stroke-width="4.5"/>
@@ -167,7 +172,9 @@
 <text x="404" y="640" font-size="11.5" fill="#7f849c">rebasing on main</text>
 </g>
 <g id="card-5">
-<rect x="32" y="680" width="336" height="106" rx="9" fill="#313244" stroke="#89b4fa" stroke-width="1.75"/>
+<rect x="32" y="680" width="336" height="106" rx="9" fill="#313244" stroke="#89b4fa" stroke-width="1.75">
+<animate attributeName="stroke-width" values="1.75;4.75;1.75;1.75" keyTimes="0;0.25;0.5;1" begin="-0.6s" dur="1.8s" repeatCount="1" fill="freeze"/>
+</rect>
 <rect x="26" y="674" width="348" height="118" rx="15" fill="none" stroke="#89b4fa" stroke-width="2" opacity="0.85">
 <animate attributeName="opacity" values="0.85;0.15;0.85" dur="1.8s" repeatCount="indefinite"/>
 </rect>
@@ -237,9 +244,12 @@
 <text x="505.2" y="888" font-size="10.5" fill="#a6adc8">haiku</text>
 <text x="716" y="912" font-size="11.5" fill="#7f849c" text-anchor="end">round 2</text>
 <text x="404" y="912" font-size="11.5" fill="#7f849c">merged</text>
+<animate attributeName="opacity" values="1;0.55" begin="-0.8s" dur="1.8s" repeatCount="1" fill="freeze"/>
 </g>
 <g id="card-9" opacity="0.55">
-<rect x="32" y="952" width="336" height="106" rx="9" fill="#313244" stroke="#d36a82" stroke-width="3" stroke-dasharray="6.6 4.4"/>
+<rect x="32" y="952" width="336" height="106" rx="9" fill="#313244" stroke="#d36a82" stroke-width="3" stroke-dasharray="6.6 4.4">
+<animate attributeName="stroke-width" values="3;6;3;3" keyTimes="0;0.25;0.5;1" begin="-0.9s" dur="1.8s" repeatCount="1" fill="freeze"/>
+</rect>
 <rect x="312.65" y="962" width="43.35" height="20" rx="6" fill="#181825" stroke="#7f849c" stroke-width="1.2"/>
 <text x="334.32" y="976" font-size="11" fill="#7f849c" text-anchor="middle" font-weight="700">failed</text>
 <circle cx="49" cy="971" r="5" fill="#7f849c"/>
@@ -257,6 +267,7 @@
 <text x="44" y="1048" font-size="11.5" fill="#7f849c">reading logs</text>
 <rect x="44" y="944" width="50.34" height="16" rx="8" fill="#cba6f7"/>
 <text x="50" y="956" font-size="10.5" fill="#1e1e2e" font-weight="700">@strata</text>
+<animate attributeName="opacity" values="1;0.55" begin="-0.9s" dur="1.8s" repeatCount="1" fill="freeze"/>
 </g>
 <rect x="60" y="1066" width="274" height="22" rx="11" fill="#181825" stroke="#7f849c" stroke-width="1.2"/>
 <circle cx="71" cy="1077" r="3" fill="#7f849c"/>
@@ -459,6 +470,21 @@
 <animate attributeName="cy" values="172;172;1130;1130;1152;1152" keyTimes="0;0.13;0.6403;0.7383;0.75;1" begin="-0.3s" dur="1.8s" repeatCount="1" fill="freeze"/>
 <animate attributeName="opacity" values="1;1;0" keyTimes="0;0.75;1" begin="-0.3s" dur="1.8s" repeatCount="1" fill="freeze"/>
 </circle>
+<rect id="ping-0" x="16" y="242" width="368" height="138" rx="9" fill="none" stroke="#a6e3a1" stroke-width="3" stroke-opacity="0">
+<animate attributeName="x" values="32;16" begin="-0.5s" dur="1.8s" repeatCount="1" fill="freeze"/>
+<animate attributeName="y" values="258;242" begin="-0.5s" dur="1.8s" repeatCount="1" fill="freeze"/>
+<animate attributeName="width" values="336;368" begin="-0.5s" dur="1.8s" repeatCount="1" fill="freeze"/>
+<animate attributeName="height" values="106;138" begin="-0.5s" dur="1.8s" repeatCount="1" fill="freeze"/>
+<animate attributeName="stroke-opacity" values="0.9;0" begin="-0.5s" dur="1.8s" repeatCount="1" fill="freeze"/>
+</rect>
+<g transform="translate(32 680)">
+<g id="check-5" opacity="0">
+<animateTransform attributeName="transform" type="scale" values="0;1.25;1;1" keyTimes="0;0.25;0.5;1" begin="-0.6s" dur="1.8s" repeatCount="1" fill="freeze"/>
+<animate attributeName="opacity" values="1;1;1;0" keyTimes="0;0.25;0.75;1" begin="-0.6s" dur="1.8s" repeatCount="1" fill="freeze"/>
+<circle r="11" fill="#89b4fa"/>
+<path d="M-5 0 L-1.5 3.5 L5 -3.5" stroke="#fff" stroke-width="2.4" fill="none"/>
+</g>
+</g>
 <g id="wait-0">
 <rect x="32" y="1964" width="336" height="70" rx="9" fill="#181825" stroke="#fab387" stroke-width="2" stroke-dasharray="6 4"/>
 <text x="44" y="1984" font-size="13.5" fill="#fab387" font-weight="700">held</text>

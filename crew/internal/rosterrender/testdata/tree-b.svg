@@ -163,9 +163,12 @@
 <rect x="499.2" y="653" width="40.02" height="19" rx="5" fill="#181825" stroke="#585b70" stroke-width="1"/>
 <text x="505.2" y="666" font-size="10.5" fill="#a6adc8">haiku</text>
 <text x="404" y="690" font-size="11.5" fill="#7f849c">merged</text>
+<animate attributeName="opacity" values="1;0.55" begin="-1s" dur="1.8s" repeatCount="1" fill="freeze"/>
 </g>
 <g id="card-7" opacity="0.55">
-<rect x="32" y="880" width="336" height="106" rx="9" fill="#313244" stroke="#d36a82" stroke-width="3" stroke-dasharray="6.6 4.4"/>
+<rect x="32" y="880" width="336" height="106" rx="9" fill="#313244" stroke="#d36a82" stroke-width="3" stroke-dasharray="6.6 4.4">
+<animate attributeName="stroke-width" values="3;6;3;3" keyTimes="0;0.25;0.5;1" begin="-0.5s" dur="1.8s" repeatCount="1" fill="freeze"/>
+</rect>
 <rect x="312.65" y="890" width="43.35" height="20" rx="6" fill="#181825" stroke="#7f849c" stroke-width="1.2"/>
 <text x="334.32" y="904" font-size="11" fill="#7f849c" text-anchor="middle" font-weight="700">failed</text>
 <circle cx="49" cy="899" r="5" fill="#7f849c"/>
@@ -181,6 +184,7 @@
 <text x="162.16" y="952" font-size="10.5" fill="#a6adc8">sonnet</text>
 <text x="356" y="976" font-size="11.5" fill="#7f849c" text-anchor="end">round 2</text>
 <text x="44" y="976" font-size="11.5" fill="#7f849c">tests red after rebase</text>
+<animate attributeName="opacity" values="1;0.55" begin="-0.5s" dur="1.8s" repeatCount="1" fill="freeze"/>
 </g>
 <g id="card-8">
 <rect x="392" y="880" width="336" height="106" rx="9" fill="#313244" stroke="#a6e3a1" stroke-width="4.5"/>
@@ -229,6 +233,14 @@
 <animate attributeName="cy" values="744;700;700" keyTimes="0;0.75;1" begin="-0.6s" dur="1.8s" repeatCount="1" fill="freeze"/>
 <animate attributeName="opacity" values="1;1;0" keyTimes="0;0.75;1" begin="-0.6s" dur="1.8s" repeatCount="1" fill="freeze"/>
 </circle>
+<g transform="translate(392 594)">
+<g id="check-6" opacity="0">
+<animateTransform attributeName="transform" type="scale" values="0;1.25;1;1" keyTimes="0;0.25;0.5;1" begin="-0.7s" dur="1.8s" repeatCount="1" fill="freeze"/>
+<animate attributeName="opacity" values="1;1;1;0" keyTimes="0;0.25;0.75;1" begin="-0.7s" dur="1.8s" repeatCount="1" fill="freeze"/>
+<circle r="11" fill="#6c7086"/>
+<path d="M-5 0 L-1.5 3.5 L5 -3.5" stroke="#fff" stroke-width="2.4" fill="none"/>
+</g>
+</g>
 <g id="wait-0">
 <rect x="32" y="1242" width="336" height="70" rx="9" fill="#181825" stroke="#fab387" stroke-width="2" stroke-dasharray="6 4"/>
 <text x="44" y="1262" font-size="13.5" fill="#fab387" font-weight="700">held</text>

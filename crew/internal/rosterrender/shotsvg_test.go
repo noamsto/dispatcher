@@ -1,6 +1,9 @@
 package rosterrender
 
 import (
+	"encoding/xml"
+	"errors"
+	"io"
 	"math"
 	"regexp"
 	"slices"
@@ -451,5 +454,75 @@ func TestShotPingOnCompactCard(t *testing.T) {
 	}
 	if strings.Contains(svg, `id="slide-`) {
 		t.Error("a compact card slides a detail row it does not have")
+	}
+}
+
+// smilBudget counts the SMIL elements and the encoding/xml tokens of svg,
+// tokens exactly as aeye's parseSVGDoc does (non-strict RawToken loop).
+func smilBudget(t *testing.T, svg string) (anims, tokens int) {
+	t.Helper()
+	for _, el := range []string{"<animate ", "<animateTransform ", "<set "} {
+		anims += strings.Count(svg, el)
+	}
+	dec := xml.NewDecoder(strings.NewReader(svg))
+	dec.Strict = false
+	for {
+		_, err := dec.RawToken()
+		if errors.Is(err, io.EOF) {
+			return anims, tokens
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		tokens++
+	}
+}
+
+// TestSMILBudget holds the worst drawn roster under aeye's smilMaxAnims (256)
+// and smilMaxTokens (20000) so the diagram keeps animating. The worst case is
+// maxPlanets workers in tree mode (roomy cards carry the most elements), the
+// newest maxAnimated working with flow and glow, maxAnimated blocked pulses,
+// and every kind of one-shot on maxAnimated roomy cards; node.shots is set
+// directly because the shared cap never yields that from a bus.
+func TestSMILBudget(t *testing.T) {
+	build := func(mode treeMode, withShots bool) string {
+		var ps []planet
+		for i := range maxPlanets {
+			state, age := "pr_open", 500.0+float64(i)
+			switch {
+			case i < maxAnimated:
+				state, age = "working", 1+float64(i)
+			case i < 2*maxAnimated:
+				state, age = "blocked", 1+float64(i)
+			}
+			ps = append(ps, crewWorker("feat/"+strconv.Itoa(100+i)+"-w", "w", state, agoMs(age)))
+		}
+		tr, _ := buildFixture(ps, nil, nil)
+		tr.mode = mode
+		if withShots {
+			var all []shot
+			for k := shotLaunch; k <= shotMerged; k++ {
+				all = append(all, shot{kind: k, age: 0.4})
+			}
+			for _, n := range tr.workers()[:maxAnimated] {
+				n.shots = all
+			}
+		}
+		return renderTreeSVG(tr, layoutTreeFor(tr, orientPortrait), headerInfo{crew: "c"}, selection{})
+	}
+	for _, c := range []struct {
+		name      string
+		mode      treeMode
+		withShots bool
+	}{
+		{"baseline tree", modeTree, false},
+		{"baseline repos", modeRepos, false},
+		{"worst case", modeTree, true},
+	} {
+		anims, tokens := smilBudget(t, build(c.mode, c.withShots))
+		t.Logf("%s: %d animates, %d tokens", c.name, anims, tokens)
+		if anims >= 256 || tokens >= 20000 {
+			t.Errorf("%s: %d animates (< 256), %d tokens (< 20000)", c.name, anims, tokens)
+		}
 	}
 }

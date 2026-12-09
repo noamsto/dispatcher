@@ -94,8 +94,9 @@ func fixtureA() (tree, legend) {
 	amber.ci, amber.rounds, amber.detail = "pass", 1, "awaiting merge"
 	jade := fixtureWorker(2, 1870, repoMain, labelMain, "fix watchdog prompt detection", "blocked", "trivial", "claude", "haiku")
 	jade.detail, jade.waiting = "needs permission: git push", true
-	cobalt.ev.launch = agoMs(0.4)
-	amber.ev.msgIn = agoMs(0.9)
+	cobalt.ev.launch, cobalt.ev.phase = agoMs(0.4), agoMs(0.7)
+	jade.ev.blocked = agoMs(0.6)
+	amber.ev.msgIn, amber.ev.prOpen = agoMs(0.9), agoMs(0.5)
 	return shotFixture(buildFixture([]planet{cobalt, amber, jade}, nil, nil))
 }
 
@@ -125,6 +126,8 @@ func fixtureB() (tree, legend) {
 	slate.host, slate.detail, slate.stale = "strata", "waiting for acceptance waiver", true
 	ruby.ev.msgOut = agoMs(0.6)
 	topaz.ev.msgIn = agoMs(1.2)
+	onyx.ev.failed = agoMs(0.5)
+	ivory.ev.done, ivory.ev.merged = agoMs(1.0), agoMs(0.7)
 	return shotFixture(buildFixture(
 		[]planet{cobalt, amber, jade, onyx, coral, indigo, ruby, topaz, ivory, slate},
 		[]queuedHold{{id: "h1", label: "1890", engine: "claude", window: "5h"}},
@@ -178,6 +181,16 @@ func fixtureC() (tree, legend) {
 		switch i {
 		case 2:
 			p.ev.launch = agoMs(0.4)
+		case 0:
+			p.ev.phase = agoMs(0.5)
+		case 1:
+			p.ev.prOpen = agoMs(0.6)
+		case 3:
+			p.ev.blocked = agoMs(0.7)
+		case 5:
+			p.ev.done = agoMs(0.8)
+		case 7:
+			p.ev.failed = agoMs(0.9)
 		case 4, 12:
 			p.ev.msgIn = agoMs(0.3)
 		}
