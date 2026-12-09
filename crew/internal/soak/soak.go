@@ -55,12 +55,11 @@ var DefaultThresholds = Thresholds{Days: 14, Runs: 40, Remote: 3, Migrated: 3, R
 
 // Request is `crew soak`'s flags.
 type Request struct {
-	Since     string
-	Crews     []string
-	Engines   []string
-	SeamsOn   bool
-	JSON      bool
-	LocalHost string // "" reads the machine's short host name
+	Since   string
+	Crews   []string
+	Engines []string
+	SeamsOn bool
+	JSON    bool
 }
 
 // Options is everything Run reads beyond the logs.
@@ -134,7 +133,6 @@ type Report struct {
 	Since      string                  `json:"since"`
 	Days       float64                 `json:"days"`
 	Crews      []string                `json:"crews"`
-	LocalHost  string                  `json:"local_host"`
 	Thresholds Thresholds              `json:"thresholds"`
 	RoleRows   int                     `json:"role_rows"`
 	Engines    map[string]EngineReport `json:"engines"`
@@ -171,10 +169,6 @@ func Run(req Request, paths bus.Paths, stdout, stderr io.Writer, o Options) int 
 	if len(engines) == 0 {
 		engines = []string{"claude", "pi"}
 	}
-	local := req.LocalHost
-	if local == "" {
-		local = shortHost()
-	}
 
 	ids, err := selectCrews(req.Crews, paths)
 	if err != nil {
@@ -187,7 +181,6 @@ func Run(req Request, paths bus.Paths, stdout, stderr io.Writer, o Options) int 
 		Since:      since,
 		Days:       math.Round(o.Clock.Now().Sub(at).Hours()/24*100) / 100,
 		Crews:      []string{},
-		LocalHost:  local,
 		Thresholds: o.Thresholds,
 		Engines:    map[string]EngineReport{},
 	}
@@ -222,7 +215,7 @@ func Run(req Request, paths bus.Paths, stdout, stderr io.Writer, o Options) int 
 		if c.Layout == 1 {
 			only = id
 		}
-		out, err := jqrun.RunAny(program, docs, 0, map[string]any{"since": sinceMs, "local": local, "crew": only})
+		out, err := jqrun.RunAny(program, docs, 0, map[string]any{"since": sinceMs, "crew": only})
 		if err != nil {
 			say(stderr, "crew: soak: %s: %v\n", c.Log, err)
 			return exitType
@@ -343,15 +336,6 @@ func knownCrews(paths bus.Paths) ([]string, error) {
 	return slices.Compact(ids), nil
 }
 
-func shortHost() string {
-	h, err := os.Hostname()
-	if err != nil {
-		return ""
-	}
-	h, _, _ = strings.Cut(h, ".")
-	return h
-}
-
 // judge applies the thresholds. Zero-tolerance criteria fail at the first hit
 // and pass only once the run-count criterion is met, since an empty window
 // proves nothing; needs-human is a nonzero count only a person can clear.
@@ -436,18 +420,19 @@ func judge(engine string, c Counts, days float64, th Thresholds, seamsOn bool) E
 		add("takeover-round-trips", pass, fmt.Sprintf("%d round trips", c.Takeovers))
 	}
 
-	ready, human, failed := true, false, false
+	ready, human, failed, lacking := true, false, false, false
 	for _, cr := range crit {
 		ready = ready && cr.Verdict == pass
 		human = human || cr.Verdict == needsHuman
 		failed = failed || cr.Verdict == fail
+		lacking = lacking || cr.Verdict == insufficient
 	}
-	return EngineReport{Counts: c, Criteria: crit, FlipReady: ready, PendingHuman: human && !failed}
+	return EngineReport{Counts: c, Criteria: crit, FlipReady: ready, PendingHuman: human && !failed && !lacking}
 }
 
 func render(w io.Writer, rep Report, engines []string) {
 	th := rep.Thresholds
-	say(w, "soak since %s: day %.1f of %g, %d crews, local host %s\n", rep.Since, rep.Days, th.Days, len(rep.Crews), rep.LocalHost)
+	say(w, "soak since %s: day %.1f of %g, %d crews\n", rep.Since, rep.Days, th.Days, len(rep.Crews))
 	say(w, "thresholds: runs>=%d remote>=%d migrated>=%d resumed>=%d fresh>=%d takeovers>=%d pi-escalations<=%.2f/session\n",
 		th.Runs, th.Remote, th.Migrated, th.Resumed, th.Fresh, th.Takeovers, th.PiEscalation)
 	for _, e := range engines {

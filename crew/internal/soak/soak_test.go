@@ -64,7 +64,6 @@ func run(t *testing.T, req Request, paths bus.Paths, th Thresholds) (Report, str
 	if req.Since == "" {
 		req.Since = "2026-12-01"
 	}
-	req.LocalHost = "halo"
 	var out, errb bytes.Buffer
 	code := Run(req, paths, &out, &errb, Options{Clock: fixedNow(t, "2026-12-03"), Thresholds: th})
 	var rep Report
@@ -182,6 +181,14 @@ func TestTakeoverEpisodes(t *testing.T) {
 	if c.Counts.OpenTakeovers != 0 || c.Counts.Takeovers != 1 {
 		t.Errorf("a refusal or failed pause opens nothing: %+v", c.Counts)
 	}
+	c = one(t, "pass.jsonl", "takeover-lockhold.jsonl")
+	if c.Counts.OpenTakeovers != 0 || c.Counts.Takeovers != 1 {
+		t.Errorf("a TUI that could not take the lock is no round trip: %+v", c.Counts)
+	}
+	c = one(t, "pass.jsonl", "takeover-reopen.jsonl")
+	if c.Counts.FailedTakeovers != 2 {
+		t.Errorf("a fresh take-over resets the episode's failed mark: %+v", c.Counts)
+	}
 	c = one(t, "pass.jsonl", "takeover-open.jsonl")
 	if c.Counts.OpenTakeovers != 1 || c.Counts.Takeovers != 1 {
 		t.Errorf("a sup: start row is not the hand-back: %+v", c.Counts)
@@ -218,6 +225,14 @@ func TestPendingHuman(t *testing.T) {
 	_, text, _ := run(t, Request{}, state(t, map[string][]string{"A": {"pass.jsonl", "q2b.jsonl"}}), lowered)
 	if !strings.Contains(text, "flip-ready: no (pending human review)") {
 		t.Errorf("text:\n%s", text)
+	}
+}
+
+func TestShortRunsHidePendingHuman(t *testing.T) {
+	rep, text, _ := run(t, Request{JSON: true}, state(t, map[string][]string{"A": {"pass.jsonl", "q2b.jsonl"}}), DefaultThresholds)
+	c := rep.Engines["claude"]
+	if c.FlipReady || c.PendingHuman {
+		t.Errorf("an insufficient criterion means not pending human: flip %v pending %v\n%s", c.FlipReady, c.PendingHuman, text)
 	}
 }
 
@@ -376,7 +391,7 @@ func TestDocJQMatchesProgram(t *testing.T) {
 func TestJSONShape(t *testing.T) {
 	var out, errb bytes.Buffer
 	paths := state(t, map[string][]string{"A": {"pass.jsonl"}})
-	code := Run(Request{Since: "2026-12-01", JSON: true, LocalHost: "halo"}, paths, &out, &errb, Options{Clock: fixedNow(t, "2026-12-03"), Thresholds: lowered})
+	code := Run(Request{Since: "2026-12-01", JSON: true}, paths, &out, &errb, Options{Clock: fixedNow(t, "2026-12-03"), Thresholds: lowered})
 	if code != 0 {
 		t.Fatalf("exit %d %s", code, errb.String())
 	}
@@ -384,13 +399,13 @@ func TestJSONShape(t *testing.T) {
 	if err := json.Unmarshal(out.Bytes(), &raw); err != nil {
 		t.Fatal(err)
 	}
-	for _, k := range []string{"since", "days", "crews", "local_host", "thresholds", "engines"} {
+	for _, k := range []string{"since", "days", "crews", "thresholds", "engines"} {
 		if _, ok := raw[k]; !ok {
 			t.Errorf("missing %q in %v", k, raw)
 		}
 	}
-	if raw["days"].(float64) != 2 || raw["local_host"] != "halo" {
-		t.Errorf("days/local_host = %v/%v", raw["days"], raw["local_host"])
+	if raw["days"].(float64) != 2 {
+		t.Errorf("days = %v", raw["days"])
 	}
 	eng := raw["engines"].(map[string]any)
 	if len(eng) != 2 {
@@ -465,7 +480,7 @@ func TestDefaultThresholds(t *testing.T) {
 		w := fmt.Sprintf("worker:b/n%d#s%d", i, i)
 		extra, host := "", "halo"
 		if i < 3 {
-			host = "far"
+			host, extra = "far", `,"remote":true`
 		}
 		if i >= 3 && i < 6 {
 			extra = `,"migrated_from":"worker:b/x#s0"`
@@ -490,7 +505,7 @@ func TestDefaultThresholds(t *testing.T) {
 	log = append(log, fmt.Sprintf(`{"ts":%d,"crew_id":"A","kind":"dispatch","branch":"b","worker_id":"worker:b/p#s0","engine":"claude","lane":"pane","host":"halo"}`, base))
 	paths := state(t, map[string][]string{"A": log})
 	var out, errb bytes.Buffer
-	code := Run(Request{Since: "2026-12-01", JSON: true, Engines: []string{"claude"}, LocalHost: "halo"}, paths, &out, &errb,
+	code := Run(Request{Since: "2026-12-01", JSON: true, Engines: []string{"claude"}}, paths, &out, &errb,
 		Options{Clock: fixedNow(t, "2026-12-16")})
 	if code != 0 {
 		t.Fatalf("exit %d %s", code, errb.String())

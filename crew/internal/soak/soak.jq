@@ -1,7 +1,6 @@
-# One crew's rows in, per-engine counts out. $since is epoch ms, $local the
-# short host name, $crew a crew id (null reads every row; set it for a log that
-# crews share). Rows are never assumed well-formed: body, from and detail may
-# be missing or the wrong type, and a status row's `from` can be null.
+# One crew's rows in, per-engine counts out. $since is epoch ms, $crew a crew id
+# (null reads every row; set it for a log that crews share). Rows are never
+# assumed well-formed: body, from and detail may be missing or the wrong type, and a status row's `from` can be null.
 def body: if (.body | type) == "object" then .body else {} end;
 def str: if type == "string" then . else "" end;
 def detail: body.detail | str;
@@ -12,8 +11,9 @@ def terminal: IN("pr_open", "done", "failed", "exited", "reaped", "migrated");
 def known: ["permission:", "question:", "takeover:", "quota:", "auth:", "load:", "budget:", "unknown-request:", "unread:"];
 def base: sub("#s[^#]*$"; "");
 def last_state: sort_by(.ts) | (last // {}) | state;
-# A takeover: row that opens a hold: not a refusal and not a failed pause.
-def hold: startswith("takeover:") and (startswith("takeover: refused") or startswith("takeover: pause failed") | not);
+# A takeover: row that opens a hold: not a refusal, a failed pause or a TUI
+# that never got the session (no hand-off happened, so no round trip follows).
+def hold: startswith("takeover:") and (startswith("takeover: refused") or startswith("takeover: pause failed") or startswith("takeover: TUI could not take") | not);
 
 map(select(type == "object" and (.ts | type) == "number" and .ts >= $since
     and ($crew == null or .crew_id == $crew))) as $rows
@@ -42,7 +42,7 @@ map(select(type == "object" and (.ts | type) == "number" and .ts >= $since
     | {
         engine: ($last.engine | str | if . == "" then "unknown" else . end),
         lane: ($last.lane | str | if . == "" then "pane" else . end),
-        remote: any($rows_[]; .kind == "dispatch" and (.remote == true or ((.host | str) != "" and (.host | str) != $local))),
+        remote: any($rows_[]; .kind == "dispatch" and .remote == true),
         ran: any($srows[]; src != "reap" and src != "watchdog" and (state | IN("pr_open", "done", "failed"))),
         migrated: any($rows_[]; (.migrated_from | str) != ""),
         fresh: any($rows_[]; .fresh_seams == true),
@@ -67,7 +67,8 @@ map(select(type == "object" and (.ts | type) == "number" and .ts >= $since
         takeover: ($srows | map(select(src == "sup")) | reduce .[] as $r ({trips: 0, failed: 0, open: false, ep_failed: false};
             if ($r | state) == "blocked" and ($r | detail | hold) then
               .open = true
-              | if ($r | detail | contains("resume failed")) and (.ep_failed | not) then .failed += 1 | .ep_failed = true else . end
+              | if ($r | detail | contains("resume failed")) then (if .ep_failed then . else .failed += 1 | .ep_failed = true end)
+                else .ep_failed = false end
             elif .open and ($r | state) == "working" and ($r | detail | startswith("sup: resumed after takeover")) then
               .trips += 1 | .open = false | .ep_failed = false
             else . end))
