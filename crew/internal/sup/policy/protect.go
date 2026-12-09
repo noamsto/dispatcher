@@ -175,6 +175,34 @@ func endsAt(s, needle string) bool {
 	}
 }
 
+// relativeAgents reports whether s names `.agents` in a shell word that is not
+// absolute or home-anchored. The cwd is the worktree, so a relative `.agents`
+// is the worktree's; a home-anchored one is the user's own skills dir.
+func relativeAgents(s string) bool {
+	const name = ".agents"
+	for i := 0; ; {
+		j := strings.Index(s[i:], name)
+		if j < 0 {
+			return false
+		}
+		start, end := i+j, i+j+len(name)
+		i = start + 1
+		if (start > 0 && !boundary(s[start-1])) || (end < len(s) && !boundary(s[end])) {
+			continue
+		}
+		w := start
+		for w > 0 && !strings.ContainsRune(" \t\n'\"=;|&()<>`", rune(s[w-1])) {
+			w--
+		}
+		word := s[w:]
+		if strings.HasPrefix(word, "/") || strings.HasPrefix(word, "~") ||
+			strings.HasPrefix(word, "$home") || strings.HasPrefix(word, "${home}") {
+			continue
+		}
+		return true
+	}
+}
+
 // piBashLexical returns why a pi bash command names a protected target. It is
 // a best-effort string match, not a boundary: a shell reaches any path the uid
 // can, however it is spelled.
@@ -208,6 +236,14 @@ func (p *Policy) piBashLexical(cmd string) (string, bool) {
 	}
 	if wordAt(s, ".pi", true) {
 		return "pi bash names a protected target: .pi", true
+	}
+	for _, n := range []string{".gemini", ".cursor", ".grok"} {
+		if wordAt(s, n, true) {
+			return "pi bash names a protected target: " + n, true
+		}
+	}
+	if relativeAgents(s) {
+		return "pi bash names a protected target: .agents", true
 	}
 	if wordAt(s, ".git/", false) {
 		return "pi bash names a protected target: .git/", true
