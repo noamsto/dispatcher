@@ -154,6 +154,7 @@ func Run(req Request, paths bus.Paths, stdout, stderr io.Writer, o Options) int 
 	report, jsonOut := req.Report, req.JSON
 
 	log := paths.Log
+	sharedLog := false
 	if req.Draft || crew != "" {
 		c, err := paths.Crew(crew)
 		if err != nil && req.Draft {
@@ -165,6 +166,7 @@ func Run(req Request, paths bus.Paths, stdout, stderr io.Writer, o Options) int 
 			return exitFailure
 		}
 		log = c.Log
+		sharedLog = c.Layout == 1
 	}
 
 	// `jq -s` has no torn-tail tolerance: a break anywhere costs every row, so
@@ -196,9 +198,13 @@ func Run(req Request, paths bus.Paths, stdout, stderr io.Writer, o Options) int 
 		return code
 	}
 
-	docs := make([]any, len(events))
-	for i, ev := range events {
-		docs[i] = ev.Doc
+	// A layout-1 crew's log is the repo's, shared with every other crew in it.
+	docs := make([]any, 0, len(events))
+	for _, ev := range events {
+		if sharedLog && crew != "" && ev.CrewID != crew {
+			continue
+		}
+		docs = append(docs, ev.Doc)
 	}
 	out, err := jqrun.RunAny(program, docs, 0, map[string]any{
 		"want_report": report,

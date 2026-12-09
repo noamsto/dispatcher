@@ -97,7 +97,7 @@ func runPolicyListOutside(ctx context.Context, req policy.Request, state, crew s
 		say(stderr, "crew: policy: %v\n", err)
 		return exitFailure
 	}
-	commons, err := dispatchedCommons(state, crew)
+	commons, err := dispatchedCommons(state, crew, false)
 	if err != nil {
 		say(stderr, "crew: policy: %v\n", err)
 		return exitFailure
@@ -106,8 +106,9 @@ func runPolicyListOutside(ctx context.Context, req policy.Request, state, crew s
 }
 
 // dispatchedCommons is the git common dir of each repo the crew's dispatch
-// rows name, in first-seen order. A repo that no longer resolves is skipped.
-func dispatchedCommons(state, crew string) ([]string, error) {
+// rows name, in first-seen order. A repo that no longer resolves is skipped, or
+// with keepGone kept under the path the row names.
+func dispatchedCommons(state, crew string, keepGone bool) ([]string, error) {
 	c, err := bus.StatePaths(state).Crew(crew)
 	if err != nil {
 		return nil, err
@@ -127,7 +128,13 @@ func dispatchedCommons(state, crew string) ([]string, error) {
 			continue
 		}
 		tag, err := bus.RepoTag(repo)
-		if err != nil || slices.Contains(commons, tag) {
+		if err != nil && !keepGone {
+			continue
+		}
+		if err != nil {
+			tag = repo
+		}
+		if slices.Contains(commons, tag) {
 			continue
 		}
 		commons = append(commons, tag)
@@ -138,7 +145,7 @@ func dispatchedCommons(state, crew string) ([]string, error) {
 // crewRepos is the git common dir of each repo a layout-2 crew worked in: the
 // ones its dispatch rows name, else its home repo, else none.
 func crewRepos(state, crew string) ([]string, error) {
-	commons, err := dispatchedCommons(state, crew)
+	commons, err := dispatchedCommons(state, crew, true)
 	if err != nil || len(commons) > 0 {
 		return commons, err
 	}

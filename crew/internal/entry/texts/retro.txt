@@ -8,14 +8,14 @@ writes to the tracker.
 
   (no flags)  One row per run: branch, engine, model, tier, outcome, tags
   --report    Aggregate rollup of tags across runs
-  --json      Machine-readable; only with --report
+  --json      Machine-readable; only with --report. Rows carry the repo of
+              each run, null for the dispatcher's
   --draft     Print one crew's session_summary note, ready to post: one segment
               per worker — codename, {tier,engine,model}, outcome, tags — plus
               any tag two or more of them carried
   --crew      Crew for --draft; default this checkout's, else $CREW_ID. With
-              --report: fold only that crew's log, outside a repo too for a
-              layout-2 crew (default there $CREW_ID); --json rows carry the
-              repo of each run, null for the dispatcher's
+              --report: fold only that crew's rows, outside a repo too for a
+              layout-2 crew (default there $CREW_ID)
   --all       --draft: every branch of the crew, not only the ones dispatched
               after its newest session_summary note
   --sweep     Plan the tracker writes for recurring findings; prints a digest

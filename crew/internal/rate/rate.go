@@ -289,7 +289,13 @@ func crewSlugs(crew string, o Options) ([]string, error) {
 		if filepath.Base(common) == ".git" {
 			dir = filepath.Dir(common)
 		}
-		if slug := currentRepoScope(o.Git, dir); !slices.Contains(slugs, slug) {
+		slug := currentRepoScope(o.Git, dir)
+		// A repo gone from disk answers nothing; its rows kept the directory
+		// name an origin-less sweep stored.
+		if slug == unknownRepo {
+			slug = filepath.Base(dir)
+		}
+		if !slices.Contains(slugs, slug) {
 			slugs = append(slugs, slug)
 		}
 	}
@@ -342,6 +348,8 @@ func storePath(override string, lookupEnv func(string) string) string {
 	return filepath.Join(base, "crew", "ratings.jsonl")
 }
 
+const unknownRepo = "unknown-repo"
+
 // currentRepoScope is the arm's fallback chain: the origin slug, else the
 // toplevel directory's basename, else "unknown-repo". Both git probes are
 // local-only, so scoped mode still touches no network.
@@ -352,7 +360,7 @@ func currentRepoScope(c git.Client, cwd string) string {
 	}
 	toplevel := git.Output(ctx, c, "", "-C", cwd, "rev-parse", "--show-toplevel")
 	if toplevel == "" {
-		toplevel = "unknown-repo"
+		toplevel = unknownRepo
 	}
 	return filepath.Base(toplevel)
 }

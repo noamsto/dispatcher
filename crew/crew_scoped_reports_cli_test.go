@@ -207,3 +207,30 @@ func TestRateReportCrewLayout1InsideRepoEqualsNoCrew(t *testing.T) {
 		}
 	}
 }
+
+func TestRateReportCrewKeepsADispatchedRepoThatNoLongerResolves(t *testing.T) {
+	c := newCrewReports(t)
+	gone := filepath.Join(t.TempDir(), "gonerepo")
+	log := fmt.Sprintf(`{"ts":1700000001000,"crew_id":"cd","kind":"dispatch","branch":"feat/a","repo":%q,"engine":"claude","model":"opus","tier":"deep"}`+"\n",
+		filepath.Join(gone, ".git"))
+	c.crew(t, "cd", nil, log)
+	row := `{"repo":"gonerepo","run_id":"x1","engine":"claude","model":"haiku","tier":"trivial","outcome":"merged","reached_pr":true,"time_to_pr_ms":600000,"pr_state":"MERGED","time_to_merge_ms":900000,"blocked_count":0,"swept_at":1}` + "\n"
+	store := filepath.Join(os.Getenv("XDG_DATA_HOME"), "crew", "ratings.jsonl")
+	f, err := os.OpenFile(store, os.O_APPEND|os.O_WRONLY, 0o644)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.WriteString(row); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+	out, errOut, code := c.run("rate", "--report", "--json", "--crew", "cd")
+	if code != 0 || errOut != "" {
+		t.Fatalf("code %d stderr %q", code, errOut)
+	}
+	if got := strings.Join(models(c.rateGroups(t, out)), ","); got != "haiku" {
+		t.Errorf("models %q, want the deleted repo's store row (haiku)", got)
+	}
+}
