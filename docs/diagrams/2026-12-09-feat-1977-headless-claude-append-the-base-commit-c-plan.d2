@@ -1,0 +1,13 @@
+direction: down
+row: "create dispatch row\nbranched_from (new)" {style.stroke: green}
+dispatch: "dispatch.sh\ncreate: create_base_oid\nre-dispatch: newest create row" {style.stroke: green}
+resume: "dispatch-resume.sh\nrecorded_branched_from (new)" {style.stroke: green}
+csp: "claude_system_prompt_file (new)\nverify each object into a private store" {style.stroke: green}
+file: "crew/launch/instructions.<sha256>\n0400: protocol + CLAUDE.md + rules" {style.stroke: green}
+argv: "claude argv\n--setting-sources user\n--append-system-prompt-file <file> (once)"
+dispatch -> row: "writes"
+row -> resume: "reads"
+dispatch -> csp
+resume -> csp
+csp -> file
+file -> argv
