@@ -12,7 +12,28 @@ const (
 	shotLaunch shotKind = iota
 	shotMsgIn
 	shotMsgOut
+	shotPhase
+	shotBlocked
+	shotPROpen
+	shotFailed
+	shotDone
+	shotMerged
 )
+
+// shotGroup names the element attribute a kind animates when two kinds cannot
+// both play on it: the card opacity (launch, done, failed) and the check badge
+// (prOpen, merged). Kinds with group 0 stack freely.
+func shotGroup(k shotKind) int {
+	switch k {
+	case shotLaunch, shotDone, shotFailed:
+		return 1
+	case shotPROpen, shotMerged:
+		return 2
+	case shotMsgIn, shotMsgOut, shotPhase, shotBlocked:
+		return 0
+	}
+	return 0
+}
 
 // shot is one live one-shot animation on a card.
 type shot struct {
@@ -25,7 +46,8 @@ const oneShotSeconds = 1.8
 // markShots sets node.shots on the drawn workers and returns the real-clock ms
 // at which the last marked one-shot ends, 0 when none is marked. Like
 // markMotion it skips stale workers and keeps the newest maxAnimated events,
-// ties by branch, repo and kind.
+// ties by branch, repo and kind. A worker's candidates that share a target
+// attribute keep only the newest, before the cap.
 func markShots(t *tree, nowMS float64) (redrawAt int64) {
 	type candidate struct {
 		n    *node
@@ -37,12 +59,28 @@ func markShots(t *tree, nowMS float64) (redrawAt int64) {
 		if n.p.stale {
 			continue
 		}
+		var mine []candidate
 		for _, e := range []struct {
 			kind shotKind
 			ts   float64
-		}{{shotLaunch, n.p.ev.launch}, {shotMsgIn, n.p.ev.msgIn}, {shotMsgOut, n.p.ev.msgOut}} {
+		}{
+			{shotLaunch, n.p.ev.launch}, {shotMsgIn, n.p.ev.msgIn}, {shotMsgOut, n.p.ev.msgOut},
+			{shotPhase, n.p.ev.phase}, {shotBlocked, n.p.ev.blocked}, {shotPROpen, n.p.ev.prOpen},
+			{shotFailed, n.p.ev.failed}, {shotDone, n.p.ev.done}, {shotMerged, n.p.ev.merged},
+		} {
 			if age := (nowMS - e.ts) / 1000; e.ts > 0 && age >= 0 && age < oneShotSeconds {
-				live = append(live, candidate{n, e.kind, e.ts})
+				mine = append(mine, candidate{n, e.kind, e.ts})
+			}
+		}
+		newest := map[int]float64{}
+		for _, c := range mine {
+			if g := shotGroup(c.kind); g != 0 {
+				newest[g] = max(newest[g], c.ts)
+			}
+		}
+		for _, c := range mine {
+			if g := shotGroup(c.kind); g == 0 || c.ts == newest[g] {
+				live = append(live, c)
 			}
 		}
 	}
