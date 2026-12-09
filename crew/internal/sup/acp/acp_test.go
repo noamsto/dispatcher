@@ -8,8 +8,11 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strconv"
 	"strings"
+	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -1100,4 +1103,170 @@ func TestBreakerFSReadEscapes(t *testing.T) {
 		refused(t, ls, id)
 	}
 	notInLog(t, log, "outside-the-worktree")
+}
+
+const grokFollowUpCap = "permission: grok kept making denied calls after 2 follow-ups; turn ended"
+
+func TestFollowUpCapOnAllowDeny(t *testing.T) {
+	eng, _, log := start(t, "allowdeny")
+	send(t, eng, "go")
+	var seen []event.Event
+	for i := range breakAfter {
+		if i > 0 {
+			followedUp(t, eng)
+		}
+		_, evs := respondNext(t, eng, event.Decision{Verdict: "allow_once"})
+		seen = append(seen, evs...)
+		_, evs = respondNext(t, eng, nope)
+		seen = append(seen, evs...)
+		_, evs = until(t, eng, event.KindTurnEnd)
+		seen = append(seen, evs...)
+	}
+	rest := finish(t, eng)
+	seen = append(seen, rest...)
+	if n := count(rest, event.KindTurnStart); n != 0 {
+		t.Errorf("turn starts after the capped follow-ups = %d, want 0", n)
+	}
+	var blocked []string
+	for _, ev := range seen {
+		if ev.Kind == event.KindBlocked {
+			blocked = append(blocked, ev.Text)
+		}
+	}
+	if !reflect.DeepEqual(blocked, []string{grokFollowUpCap}) {
+		t.Errorf("blocked = %q, want [%q]", blocked, grokFollowUpCap)
+	}
+	f := followUp("write", "nope")
+	if got, want := promptTexts(t, readLog(t, log)), []string{"go", f, f}; !reflect.DeepEqual(got, want) {
+		t.Errorf("prompts = %q, want %q", got, want)
+	}
+}
+
+func TestDenyThenAllowNoFollowUp(t *testing.T) {
+	eng, _, log := start(t, "rejectcontinue")
+	send(t, eng, "go")
+	respondNext(t, eng, nope)
+	for range rejectContinueAsks - 1 {
+		respondNext(t, eng, event.Decision{Verdict: "allow_once"})
+	}
+	until(t, eng, event.KindTurnEnd)
+	if n := count(finish(t, eng), event.KindTurnStart); n != 0 {
+		t.Errorf("turn starts after the turn = %d, want no follow-up", n)
+	}
+	if got := promptTexts(t, readLog(t, log)); !reflect.DeepEqual(got, []string{"go"}) {
+		t.Errorf("prompts = %q, want only the first", got)
+	}
+}
+
+type frameFunc func(dir string, frame json.RawMessage)
+
+func (f frameFunc) Log(dir string, frame json.RawMessage) { f(dir, frame) }
+
+func TestTurnEndPrecedesRacingSend(t *testing.T) {
+	const turns = 5000
+	var results atomic.Int32
+	var eng event.Engine
+	ready := make(chan struct{})
+	// Each prompt result, as it arrives, starts a Send that races the
+	// client's handling of it; a varying number of yields spreads the Sends
+	// across that handling.
+	eng, _, _ = start(t, "plain", func(_ *Flavor, o *event.Options) {
+		o.Frames = frameFunc(func(dir string, b json.RawMessage) {
+			if dir != "in" || !bytes.Contains(b, []byte(`"stopReason"`)) {
+				return
+			}
+			if n := results.Add(1); n < turns {
+				go func() {
+					<-ready
+					for range n % 16 {
+						runtime.Gosched()
+					}
+					_ = eng.Send("again")
+				}()
+			}
+		})
+	})
+	close(ready)
+	send(t, eng, "go")
+	open := false
+	for ends := 0; ends < turns; {
+		ev := next(t, eng)
+		if ev.Kind != event.KindTurnStart && ev.Kind != event.KindTurnEnd {
+			continue
+		}
+		if (ev.Kind == event.KindTurnStart) == open {
+			t.Fatalf("%s out of order after %d turn ends", ev.Kind, ends)
+		}
+		open = !open
+		if !open {
+			ends++
+		}
+	}
+	finish(t, eng)
+}
+
+func TestTextFlushedAtMaxText(t *testing.T) {
+	prev := maxText
+	maxText = 4
+	t.Cleanup(func() { maxText = prev })
+	eng, _, _ := start(t, "basic")
+	send(t, eng, "hi")
+	_, evs := until(t, eng, event.KindTurnEnd)
+	finish(t, eng)
+	var texts []string
+	for _, ev := range evs {
+		if ev.Kind == event.KindText {
+			texts = append(texts, ev.Text)
+		}
+	}
+	if want := []string{"hello ", "world"}; !reflect.DeepEqual(texts, want) {
+		t.Errorf("texts = %q, want %q", texts, want)
+	}
+}
+
+func TestPermissionBeforeSessionRefused(t *testing.T) {
+	eng, _, log := start(t, "early")
+	send(t, eng, "go")
+	_, evs := until(t, eng, event.KindTurnEnd)
+	evs = append(evs, finish(t, eng)...)
+	if n := count(evs, event.KindPermission); n != 0 {
+		t.Errorf("permission events = %d, want 0", n)
+	}
+	ls := readLog(t, log)
+	for _, id := range []string{"3", "4"} {
+		if code := refused(t, ls, id); code != codeInvalidParams {
+			t.Errorf("code for %s = %d, want %d", id, code, codeInvalidParams)
+		}
+	}
+}
+
+func TestFSReadFIFOSwapRefused(t *testing.T) {
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := filepath.Join(root, "f.txt")
+	if err := os.WriteFile(p, []byte("x\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r, err := contain(root, p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(p); err != nil {
+		t.Fatal(err)
+	}
+	if err := syscall.Mkfifo(p, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() { _, err := r.read(maxRead); done <- err }()
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Error("read of a swapped-in FIFO succeeded")
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("read blocked opening a swapped-in FIFO")
+	}
 }

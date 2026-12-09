@@ -115,7 +115,7 @@ const rejectContinueAsks = 5
 // scenarios and reports whether the scenario is one.
 func (f *fake) denyTurn() bool {
 	switch f.scenario {
-	case "rejectcancel", "rejectcontinue", "rejecterror":
+	case "rejectcancel", "rejectcontinue", "rejecterror", "allowdeny":
 		f.ask(allOptions)
 	case "noreject":
 		f.ask([]map[string]string{optAllowAlways, optAllowOnce, optRejectAlways})
@@ -133,16 +133,18 @@ func (f *fake) ask(options []map[string]string) {
 
 // denyAnswer plays the engine's reaction to the client's answer: an allow
 // ends the turn; a reject (or cancelled) ends it cancelled (grok), with a
-// JSON-RPC error, or fails only the call and asks again (agy).
+// JSON-RPC error, or fails only the call and asks again (agy). An allowdeny
+// turn asks twice whatever the answer, then ends end_turn.
 func (f *fake) denyAnswer(m fakeFrame) {
 	if string(m.ID) != string(f.permID) || f.prompt == nil {
 		return
 	}
 	allowed := strings.Contains(string(m.Result), `"`+optAllowOnce["optionId"]+`"`)
 	switch {
-	case f.scenario == "rejectcontinue" && f.asked < rejectContinueAsks:
+	case f.scenario == "rejectcontinue" && f.asked < rejectContinueAsks,
+		f.scenario == "allowdeny" && f.asked < 2:
 		f.ask(allOptions)
-	case allowed || f.scenario == "rejectcontinue":
+	case allowed || f.scenario == "rejectcontinue" || f.scenario == "allowdeny":
 		f.endPrompt("end_turn")
 	case f.scenario == "rejecterror":
 		f.fail(f.prompt, -32603, "permission rejected")
@@ -156,7 +158,7 @@ func (f *fake) denyAnswer(m fakeFrame) {
 func (f *fake) answer(m fakeFrame) {
 	id := m.ID
 	switch {
-	case f.scenario == "rejectcancel", f.scenario == "rejectcontinue", f.scenario == "rejecterror", f.scenario == "noreject":
+	case f.scenario == "rejectcancel", f.scenario == "rejectcontinue", f.scenario == "rejecterror", f.scenario == "noreject", f.scenario == "allowdeny":
 		f.denyAnswer(m)
 	case f.scenario == "cancel":
 	case f.scenario == "flood":
@@ -225,6 +227,16 @@ func (f *fake) handle(m fakeFrame) {
 		if f.scenario == "newerr" {
 			f.fail(m.ID, -32603, "no session for you")
 			return
+		}
+		if f.scenario == "early" {
+			// Asked before the client knows its session: an empty and a
+			// missing sessionId.
+			f.send(map[string]any{"id": 3, "method": "session/request_permission", "params": map[string]any{
+				"sessionId": "", "toolCall": f.writeCall("t3", "write"), "options": allOptions,
+			}})
+			f.send(map[string]any{"id": 4, "method": "session/request_permission", "params": map[string]any{
+				"toolCall": f.writeCall("t4", "write"), "options": allOptions,
+			}})
 		}
 		f.result(m.ID, map[string]any{"sessionId": "s-1"})
 	case "session/resume":

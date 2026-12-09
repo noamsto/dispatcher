@@ -43,8 +43,9 @@ func contain(root, path string) (*fsRead, error) {
 
 // read returns the requested lines. The file must still be the one contain
 // checked, so a swap after the check is refused rather than followed.
+// O_NONBLOCK keeps a FIFO swapped in from blocking the open.
 func (r *fsRead) read(limit int) (string, error) {
-	f, err := os.OpenFile(r.path, os.O_RDONLY|syscall.O_NOFOLLOW, 0)
+	f, err := os.OpenFile(r.path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
 	if err != nil {
 		return "", errors.New("cannot open the file")
 	}

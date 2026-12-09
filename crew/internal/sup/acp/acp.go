@@ -35,6 +35,7 @@ var (
 	handshake = 60 * time.Second
 	maxLine   = 8 << 20 // longest accepted frame
 	maxRead   = 4 << 20 // largest fs/read_text_file reply
+	maxText   = 1 << 20 // agent text buffered before it is flushed as a KindText
 )
 
 // ToolCall is the part of an ACP toolCall the client reads.
@@ -111,6 +112,7 @@ type engine struct {
 	turn      *turn // nil between turns
 	queue     []string
 	denies    int // consecutive deny outcomes
+	followUps int // deny follow-ups sent since the last Send
 	waitErr   error
 	stopOnce  sync.Once
 }
@@ -447,10 +449,19 @@ func (e *engine) handleUpdate(params json.RawMessage, raw []byte) {
 			Type string `json:"type"`
 			Text string `json:"text"`
 		}
-		if json.Unmarshal(head.Content, &c) == nil && c.Type == "text" {
-			e.mu.Lock()
-			e.text.WriteString(c.Text)
-			e.mu.Unlock()
+		if json.Unmarshal(head.Content, &c) != nil || c.Type != "text" {
+			return
+		}
+		e.mu.Lock()
+		e.text.WriteString(c.Text)
+		var full string
+		if e.text.Len() >= maxText {
+			full = e.text.String()
+			e.text.Reset()
+		}
+		e.mu.Unlock()
+		if full != "" {
+			e.emit(event.Event{Kind: event.KindText, Text: full})
 		}
 	case "tool_call", "tool_call_update":
 		var w toolCallWire
@@ -571,10 +582,14 @@ func (e *engine) readFile(m frame, raw []byte) {
 	})
 }
 
-// ownSession answers a request for any session but the client's with an
-// error, so it never reaches policy.
+// ownSession answers a request for any session but the client's, or one
+// sent before the client has a session, with an error, so it never reaches
+// policy.
 func (e *engine) ownSession(id json.RawMessage, sid, tool string) bool {
-	if sid == e.SessionID() {
+	e.mu.Lock()
+	ok := sid != "" && sid == e.sessionID
+	e.mu.Unlock()
+	if ok {
 		return true
 	}
 	e.refuse(tool, "unknown session", func() error {
@@ -719,6 +734,9 @@ func (e *engine) Respond(r *event.Request, d event.Decision) error {
 	var t trip
 	if allowed {
 		e.denies = 0
+		if e.turn != nil {
+			e.turn.lastDeny = nil
+		}
 	} else {
 		t = e.denyLocked(p.tool, reason)
 	}
@@ -748,7 +766,7 @@ func (e *engine) Send(text string) error {
 		e.mu.Unlock()
 		return errors.New("acp: no session")
 	}
-	e.denies = 0
+	e.denies, e.followUps = 0, 0
 	if e.turn != nil {
 		e.queue = append(e.queue, text)
 		e.mu.Unlock()
@@ -774,7 +792,9 @@ func (e *engine) startPrompt(text string) error {
 
 // promptDone ends the open turn and starts the next queued prompt, if any,
 // else the deny follow-up when the turn's last permission outcome was a
-// deny and the client did not cancel the turn.
+// deny and the client did not cancel the turn. Follow-ups stop after
+// breakAfter-1 per Send, with KindBlocked, so an engine alternating allowed
+// and denied calls cannot keep turns going without a human.
 func (e *engine) promptDone(res json.RawMessage, rerr *rpcError) {
 	e.flushText()
 	end := event.Event{Kind: event.KindTurnEnd, Raw: res}
@@ -789,24 +809,35 @@ func (e *engine) promptDone(res json.RawMessage, rerr *rpcError) {
 	}
 	e.mu.Lock()
 	t := e.turn
+	e.mu.Unlock()
+	// The turn end goes out while e.turn is still set, so a Send racing it
+	// queues instead of emitting its turn start first.
+	e.emit(end)
+	close(t.done)
+
+	e.mu.Lock()
 	e.perms = map[string]pending{}
 	var next string
-	more := true
+	more, blocked := true, false
 	switch {
 	case len(e.queue) > 0:
 		next, e.queue = e.queue[0], e.queue[1:]
-	case !t.clientCancelled && t.lastDeny != nil && e.denies < breakAfter:
+	case t.clientCancelled || t.lastDeny == nil || e.denies >= breakAfter:
+		more = false
+	case e.followUps < breakAfter-1:
+		e.followUps++
 		next = t.lastDeny.followUp()
 	default:
-		more = false
+		more, blocked = false, true
 	}
 	e.turn = nil
 	if more {
 		e.turn = &turn{done: make(chan struct{})}
 	}
 	e.mu.Unlock()
-	close(t.done)
-	e.emit(end)
+	if blocked {
+		e.emit(event.Event{Kind: event.KindBlocked, Text: fmt.Sprintf("permission: %s kept making denied calls after %d follow-ups; turn ended", e.f.Name, breakAfter-1)})
+	}
 	if more {
 		_ = e.startPrompt(next)
 	}
