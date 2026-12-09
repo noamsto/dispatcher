@@ -157,6 +157,7 @@ type rateCmd struct {
 	SweepAll bool       `name:"sweep-all"`
 	Root     []*string  `name:"root" sep:"none"`
 	Advise   bool       `name:"advise"`
+	Crew     *string    `name:"crew"`
 	Cohort   cohortFlag `name:"cohort"`
 	Args     []string   `arg:"" optional:""`
 }

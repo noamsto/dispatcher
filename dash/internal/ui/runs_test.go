@@ -405,3 +405,35 @@ func TestRunsRowFieldsInjectionAreCleaned(t *testing.T) {
 	v = nv.(runsView)
 	requireNoControl(t, v.View(160, 40))
 }
+
+func TestRunsRepoColumnOnlyWhenMultipleRepos(t *testing.T) {
+	str := func(s string) *string { return &s }
+	snapWith := func(repos ...*string) data.Snapshot {
+		snap := loadFullSnapshot(t)
+		snap.Runs.Retro = &data.RetroReport{}
+		for i, r := range repos {
+			snap.Runs.Retro.Rows = append(snap.Runs.Retro.Rows, data.RetroRow{
+				Kind: "run", Repo: r, Branch: "br" + string(rune('a'+i)), T0: int64(100 - i),
+			})
+		}
+		return snap
+	}
+	render := func(snap data.Snapshot) string {
+		return ansi.Strip(strings.Join(testRunsView(snap, allLoaded).rowsLines(100, 10), "\n"))
+	}
+
+	two := render(snapWith(str("alpha"), str("beta")))
+	for _, want := range []string{"alpha", "beta"} {
+		if !strings.Contains(two, want) {
+			t.Errorf("two repos: output lacks %q:\n%s", want, two)
+		}
+	}
+	for name, snap := range map[string]data.Snapshot{
+		"one repo": snapWith(str("alpha"), str("alpha")),
+		"no repo":  snapWith(nil, nil),
+	} {
+		if out := render(snap); strings.Contains(out, "alpha") {
+			t.Errorf("%s: repo column shown:\n%s", name, out)
+		}
+	}
+}

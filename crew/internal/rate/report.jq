@@ -1,7 +1,7 @@
 # The `rate --report` render fold from adapters/core/crew.sh (before the #890 Go
 # port), run through gojq by internal/jqrun. The slurped ratings array is `.` —
 # jqrun's input is the array itself, so the deduped store goes over as its
-# elements — and the flags arrive as $want_json/$current_repo/$pooled/$cohort,
+# elements — and the flags arrive as $want_json/$current_repo/$pooled/$cohort/$crew/$repos,
 # the arm's `--argjson`/`--arg` pair.
 #
 # Verbatim apart from the header and the optional cohort level: no jqrun patch is needed. The table branch
@@ -10,7 +10,11 @@
 # reads no `now`.
       . as $recs |
       # scoped mode intentionally drops rows with no/null .repo — an unlabeled row cannot be claimed to belong to "this repo".
-      (if $pooled then $recs else ($recs | map(select(.repo == $current_repo))) end) as $recs |
+      # $crew scopes to the labels in $repos instead: every repo the crew dispatched into, none when it named no repo.
+      (if $pooled then $recs
+       elif $crew then ($recs | map(select(.repo as $r | any($repos[]; . == $r))))
+       else ($recs | map(select(.repo == $current_repo))) end) as $recs |
+      (if $crew then (if ($repos | length) == 0 then "no repos" else ($repos | join(", ")) end) else $current_repo end) as $scope |
       def median:
         sort | length as $l
         | if $l == 0 then null
@@ -51,7 +55,7 @@
           | (if $r > 10 then (($sorted[0:10] | join(", ")) + ", and \($r - 10) more") else ($sorted | join(", ")) end) as $names
           | "Pooled over \($recs | length) runs from \($r) repo\(if $r == 1 then "" else "s" end): \($names)."
         else
-          "Scoped to \($current_repo): \($recs | length) runs."
+          "Scoped to \($scope): \($recs | length) runs."
         end;
 
       # Tier x effort cross-tab, computed from the same $recs as a second
@@ -250,7 +254,7 @@
               | if $left[$c] then ($cell + (" " * $pad)) else ((" " * $pad) + $cell) end
              ] | join("  ")) as $header_line
           | if ($groups | length) == 0 then
-              (if $pooled then $header_line else "\($current_repo): no runs swept for this repo yet" end)
+              (if $pooled then $header_line else "\($scope): no runs swept for this \(if $crew then "crew" else "repo" end) yet" end)
             else
               ($rows | map(
                   . as $row

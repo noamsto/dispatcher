@@ -1440,7 +1440,11 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, e env) in
 	// own rows.
 	if sub == "retro" {
 		c := parsed.typed.Retro
-		return retro.Run(retro.Request{Report: c.Report, JSON: c.JSON, Draft: c.Draft, All: c.All, Crew: str(c.Crew), Sweep: c.Sweep, Apply: c.Apply}, paths, stdout, stderr, retro.Options{
+		crew := str(c.Crew)
+		if id, reads := outsideCrew(parsed); !located && reads {
+			crew = id
+		}
+		return retro.Run(retro.Request{Report: c.Report, JSON: c.JSON, Draft: c.Draft, All: c.All, Crew: crew, Sweep: c.Sweep, Apply: c.Apply}, paths, stdout, stderr, retro.Options{
 			Ctx:    ctx,
 			GH:     gh.Exec{},
 			Clock:  clock.FromEnv(),
@@ -1460,7 +1464,18 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, e env) in
 
 	// rate's two repo-keyed modes: the sweep of this repo, and the store rollup.
 	if sub == "rate" {
-		return rate.Run(rateRequest(parsed.typed.Rate), paths, cwd, stdout, stderr, rate.Options{
+		req := rateRequest(parsed.typed.Rate)
+		if id, reads := outsideCrew(parsed); !located && reads {
+			req.Crew = id
+		}
+		// A layout-1 crew is its repo's: the located scope is its report.
+		if _, report := readCrew(parsed); report && req.Crew != "" {
+			if bc, err := paths.Crew(req.Crew); err == nil && bc.Layout == 1 {
+				req.Crew = ""
+			}
+		}
+		return rate.Run(req, paths, cwd, stdout, stderr, rate.Options{
+			CrewRepos:  func(crew string) ([]string, error) { return crewRepos(paths.State, crew) },
 			Style:      style.Detect(os.Getenv, stdout),
 			ClassCheck: func(rows []any, w io.Writer) { ratingsCheck(rows, classEnv(ctx, e, cwd, paths), w) },
 			ClassReport: func(rows []any) []string {
@@ -2232,7 +2247,7 @@ func rateRequest(c rateCmd) rate.Request {
 	for i, d := range c.Root {
 		roots[i] = *d
 	}
-	return rate.Request{Report: c.Report, JSON: c.JSON, Pooled: c.Pooled, SweepAll: c.SweepAll, Roots: roots, Advise: c.Advise, Args: c.Args, Cohort: c.Cohort.Set, CohortFilter: c.Cohort.Filter}
+	return rate.Request{Report: c.Report, JSON: c.JSON, Pooled: c.Pooled, SweepAll: c.SweepAll, Roots: roots, Advise: c.Advise, Crew: str(c.Crew), Args: c.Args, Cohort: c.Cohort.Set, CohortFilter: c.Cohort.Filter}
 }
 
 // fold runs the subcommand's fold over the read events, or maps the read or

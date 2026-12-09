@@ -29,6 +29,12 @@ func readCrew(p crewArgs) (id string, reads bool) {
 		return cmp.Or(str(t.Log.CrewFlag), t.Log.Crew), true
 	case p.sub == "inbox":
 		return cmp.Or(str(t.Inbox.CrewFlag), t.Inbox.Crew), true
+	case p.sub == "rate":
+		r := t.Rate
+		return str(r.Crew), r.Report && !r.Pooled && !r.SweepAll && !r.Advise
+	case p.sub == "retro":
+		r := t.Retro
+		return str(r.Crew), r.Report && !r.Draft && !r.Sweep && !r.All
 	case p.cmd == "policy list":
 		return str(t.Policy.List.CrewFlag), true
 	case p.cmd == "hold list":
@@ -127,6 +133,23 @@ func dispatchedCommons(state, crew string) ([]string, error) {
 		commons = append(commons, tag)
 	}
 	return commons, nil
+}
+
+// crewRepos is the git common dir of each repo a layout-2 crew worked in: the
+// ones its dispatch rows name, else its home repo, else none.
+func crewRepos(state, crew string) ([]string, error) {
+	commons, err := dispatchedCommons(state, crew)
+	if err != nil || len(commons) > 0 {
+		return commons, err
+	}
+	home, err := homePaths(state, crew)
+	if errors.Is(err, errNoHomeRepo) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return []string{home.Common}, nil
 }
 
 // policyListAll is `policy list` over several repos: one merged array for

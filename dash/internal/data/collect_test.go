@@ -906,3 +906,41 @@ func TestCollectRosterLayout1SkipsStampRepoWhere(t *testing.T) {
 		}
 	}
 }
+
+func TestRunsCollectorsScopeToCrew(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		crewID string
+		want   string
+	}{
+		{"scoped", "c2", " --crew c2"},
+		{"unscoped", "", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := &FakeRunner{Responses: map[string]FakeResponse{
+				"crew retro --report --json" + tc.want: {Stdout: []byte(`{"tags":[],"unknown":[],"rows":[]}`)},
+				"crew rate --report --json" + tc.want:  {Stdout: readTestdata(t, "rate_report.json")},
+			}}
+			cfg := baseConfig()
+			cfg.CrewID = tc.crewID
+			retro := CollectRetro(context.Background(), r, cfg)
+			ratings := CollectRatings(context.Background(), r, cfg)
+			if retro.RetroError != nil {
+				t.Errorf("RetroError = %q, want nil", *retro.RetroError)
+			}
+			if ratings.RatingsError != nil {
+				t.Errorf("RatingsError = %q, want nil", *ratings.RatingsError)
+			}
+		})
+	}
+}
+
+func TestRetroRowDecodesRepo(t *testing.T) {
+	r := allOKRunner(t)
+	r.Responses["crew retro --report --json"] = FakeResponse{Stdout: []byte(
+		`{"tags":[],"unknown":[],"rows":[{"kind":"run","repo":"proj","branch":"a"},{"kind":"dispatcher","repo":null}]}`)}
+	rows := CollectRetro(context.Background(), r, baseConfig()).Retro.Rows
+	if rows[0].Repo == nil || *rows[0].Repo != "proj" || rows[1].Repo != nil {
+		t.Errorf("repos = %v / %v, want proj / nil", rows[0].Repo, rows[1].Repo)
+	}
+}

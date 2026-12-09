@@ -352,14 +352,31 @@ func (v runsView) rowsLines(w, h int) []string {
 	if end > total {
 		end = total
 	}
+	multiRepo := distinctRepos(v.rows) > 1
 	for i := offset; i < end; i++ {
 		prefix := "  "
 		if v.focus == 1 && i == v.rowsCursor {
 			prefix = cursorStyle.Render("›") + " "
 		}
-		out = append(out, truncateLine(prefix+rowLine(v.rows[i]), w))
+		line := rowLine(v.rows[i])
+		if multiRepo && v.rows[i].Repo != nil {
+			line = fg(colDim).Render(cleanText(*v.rows[i].Repo)) + "  " + line
+		}
+		out = append(out, truncateLine(prefix+line, w))
 	}
 	return out
+}
+
+// distinctRepos counts the distinct non-nil repo labels across rows; the repo
+// column only earns its width when a crew spans more than one.
+func distinctRepos(rows []data.RetroRow) int {
+	seen := map[string]struct{}{}
+	for _, r := range rows {
+		if r.Repo != nil {
+			seen[*r.Repo] = struct{}{}
+		}
+	}
+	return len(seen)
 }
 
 // rowLine renders one retro row: a run row is "branch tier/engine/model
