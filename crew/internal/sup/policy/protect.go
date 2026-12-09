@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/noamsto/dispatcher/crew/internal/sup/capability"
@@ -238,8 +239,12 @@ func relativeAgents(s string) bool {
 }
 
 // plainNestedDir reports whether pre is a literal relative source dir below the
-// cwd; anything with an expansion, quote residue or a bare `.` prefix is not.
+// cwd; anything with an expansion, quote residue, a bare `.` prefix or a flag
+// prefix such as `-t./` is not.
 func plainNestedDir(pre string) bool {
+	if strings.HasPrefix(pre, "-") {
+		return false
+	}
 	for _, r := range pre {
 		letter, digit := r >= 'a' && r <= 'z', r >= '0' && r <= '9'
 		if !letter && !digit && !strings.ContainsRune("_./-", r) {
@@ -250,12 +255,7 @@ func plainNestedDir(pre string) bool {
 }
 
 func hasDotDot(p string) bool {
-	for _, seg := range strings.Split(p, "/") {
-		if seg == ".." {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(strings.Split(p, "/"), "..")
 }
 
 // piBashLexical returns why a pi bash command names a protected target. It is
