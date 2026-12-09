@@ -3,6 +3,7 @@ package rosterrender
 import (
 	"fmt"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -259,6 +260,91 @@ func TestOrientationLayoutMatrix(t *testing.T) {
 					t.Errorf("portrait ratio %g <= landscape ratio %g", ratios[orientPortrait], ratios[orientLandscape])
 				}
 			})
+		}
+	}
+}
+
+func TestCardRoutes(t *testing.T) {
+	cases := []struct {
+		name string
+		f    treeFixture
+		mode treeMode
+	}{
+		{"tree", treeFixtures[0], modeTree},
+		{"repos", treeFixtures[2], modeRepos},
+		{"tree-stacked", treeFixtures[1], modeTree},
+		{"repos-stacked", treeFixtures[1], modeRepos},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, tr, g := tc.f.renderAs(tc.mode, selection{})
+			stacked := map[*node]bool{}
+			for _, c := range g.cards {
+				for _, k := range c.n.kids {
+					stacked[k] = true
+				}
+			}
+			roots, kids := 0, 0
+			for i, c := range g.cards {
+				if stacked[c.n] {
+					kids++
+					ok := false
+					for _, s := range g.stacks {
+						if slices.Equal(c.route, []point{{s.x, s.y1}, {s.x, s.y2}}) {
+							ok = true
+						}
+					}
+					if !ok {
+						t.Errorf("stacked card %d route %v is no stack connector", i, c.route)
+					}
+					continue
+				}
+				roots++
+				checkRootRoute(t, tr.mode, g, i)
+			}
+			if roots == 0 || (tc.f.name == "b" && kids == 0) {
+				t.Errorf("%d root and %d stacked cards checked", roots, kids)
+			}
+		})
+	}
+}
+
+func checkRootRoute(t *testing.T, mode treeMode, g treeGeom, i int) {
+	t.Helper()
+	c := g.cards[i]
+	cx := c.r.x + c.r.w/2
+	bus := c.r.y - busRise
+	r := c.route
+	if len(r) < 4 {
+		t.Fatalf("card %d: route %v too short", i, r)
+	}
+	var row *rowGeom
+	for j := range g.rows {
+		if g.rows[j].bus == bus && g.rows[j].from == r[0] {
+			row = &g.rows[j]
+		}
+	}
+	if row == nil {
+		t.Fatalf("card %d: route starts at %v, no row with bus %g starts there", i, r[0], bus)
+	}
+	if mode == modeTree && r[0] != (point{g.disp.x, g.disp.y + g.disp.h/2}) {
+		t.Errorf("card %d: route starts at %v, not the dispatcher anchor", i, r[0])
+	}
+	trunk := r[0].x
+	if mode == modeTree {
+		trunk = 16
+	}
+	if last := r[len(r)-1]; last != (point{cx, c.r.y}) {
+		t.Errorf("card %d: route ends at %v, want %v", i, last, point{cx, c.r.y})
+	}
+	for j := 1; j < len(r); j++ {
+		if r[j].x != r[j-1].x && r[j].y != r[j-1].y {
+			t.Errorf("card %d: segment %v -> %v is not axis-parallel", i, r[j-1], r[j])
+		}
+	}
+	for _, want := range []point{{trunk, bus}, {cx, bus}} {
+		if !slices.Contains(r, want) {
+			t.Errorf("card %d: route %v misses %v", i, r, want)
 		}
 	}
 }

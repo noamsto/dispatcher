@@ -2,6 +2,7 @@ package rosterrender
 
 import (
 	"fmt"
+	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -30,8 +31,6 @@ const (
 	// 3.6s, not 3s: with the 0.9s and 1.8s loops the shared period stays at
 	// 3600ms, under smil.go's maxLoopMS, so the Map frames keep the crawl.
 	heldDur        = "3.6s"
-	flashDur       = "0.5s"
-	flashExtraPen  = 2.0
 	glowDur        = "1.8s"
 	waitingDash    = ` stroke-dasharray="6 4"`
 	waitingEdgeDsh = ` stroke-dasharray="5 4"`
@@ -61,12 +60,28 @@ func renderTreeSVG(t tree, g treeGeom, hdr headerInfo, sel selection) string {
 	if len(g.cards)+len(g.waits) > 0 {
 		writeDispatcher(&s, g.disp, len(g.cards), len(t.waiting))
 	}
+	var shotCards bool
+	rippleAge := math.Inf(1)
+	for _, c := range g.cards {
+		shotCards = shotCards || len(c.n.shots) > 0
+		if age, ok := shotAge(c.n.shots, shotLaunch); ok {
+			rippleAge = min(rippleAge, age)
+		}
+	}
+	if !math.IsInf(rippleAge, 1) {
+		writeRipple(&s, g.disp, rippleAge)
+	}
 	for i, c := range g.cards {
 		selected := sel.branch != "" && c.n.p.branch == sel.branch && (sel.repo == "" || c.n.p.repoLabel == sel.repo)
 		writeWorker(&s, i, c, selected, g.orient)
 	}
+	writeDots(&s, g)
+	writeBadges(&s, g)
 	for i, w := range g.waits {
 		writeWait(&s, i, w, t.mode == modeRepos)
+	}
+	if shotCards {
+		writeLoopKeeper(&s)
 	}
 	writeTreeHeader(&s, t, g.hdr, hdr, g.orient)
 	s.WriteString("</svg>\n")
@@ -212,8 +227,13 @@ func writeWorker(s *strings.Builder, idx int, c treeCardGeom, selected bool, ori
 	if c.n.pulse {
 		anims = append(anims, smil("stroke-opacity", fmt.Sprintf("1;%s;1", fmtNum(blockedMinOp)), blockedDur))
 	}
-	if c.n.flash {
-		anims = append(anims, smilRepeat("stroke-width", fmt.Sprintf("%s;%s;%s", fmtNum(pen), fmtNum(pen+flashExtraPen), fmtNum(pen)), flashDur, "3"))
+	// One flash for the younger of the two events that cause it.
+	flashAge, flash := shotAge(c.n.shots, shotPROpen)
+	if failedAge, ok := shotAge(c.n.shots, shotFailed); ok && (!flash || failedAge < flashAge) {
+		flashAge, flash = failedAge, true
+	}
+	if flash {
+		anims = append(anims, cardFlash(pen, flashAge))
 	}
 	element(s, "rect", rectAttrs(r, 9, colFill, col, pen, dash), anims...)
 	ring := func(out, pen float64, stroke, extra string, anims ...string) {
@@ -305,13 +325,37 @@ func writeWorker(s *strings.Builder, idx int, c treeCardGeom, selected bool, ori
 		if c.n.on != "" {
 			detail = strings.TrimSuffix(c.n.on+" · "+detail, " · ")
 		}
-		svgText(s, r.x+padX, r.y+ct.detailY, ct.detail, colDim, "", "", truncAt(detail, inner-roundW, ct.detail))
+		text := func() {
+			svgText(s, r.x+padX, r.y+ct.detailY, ct.detail, colDim, "", "", truncAt(detail, inner-roundW, ct.detail))
+		}
+		if age, ok := shotAge(c.n.shots, shotPhase); ok {
+			fmt.Fprintf(s, `<g id="slide-%d">`+"\n%s\n", idx, strings.Join(slideIn(age), "\n"))
+			text()
+			s.WriteString("</g>\n")
+		} else {
+			text()
+		}
 	}
 	if p.host != "" {
 		label := truncAt("@"+p.host, inner-12, 10.5)
 		w := textWidthAt(label, 10.5) + 12
 		element(s, "rect", rectAttrs(rect{r.x + padX, r.y - 8, w, 16}, 8, colWaiting, "", 0, ""))
 		svgText(s, r.x+padX+6, r.y+4, 10.5, colBG, "", "700", label)
+	}
+	if age, ok := shotAge(c.n.shots, shotLaunch); ok {
+		base := 1.0
+		if dim {
+			base = dimOpacity
+		}
+		s.WriteString(cardFade(fadeFrom, base, age) + "\n")
+	}
+	for _, k := range []shotKind{shotDone, shotFailed} {
+		if age, ok := shotAge(c.n.shots, k); ok {
+			s.WriteString(cardFade(1, dimOpacity, age) + "\n")
+		}
+	}
+	if age, ok := shotAge(c.n.shots, shotBlocked); ok {
+		s.WriteString(cardShake(age) + "\n")
 	}
 	s.WriteString("</g>\n")
 

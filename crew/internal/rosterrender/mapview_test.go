@@ -322,3 +322,26 @@ func TestMapViewFlagRefusals(t *testing.T) {
 		t.Errorf("valid view refused: %q %+v", msg, c)
 	}
 }
+
+func TestMapEmitsNoOneShot(t *testing.T) {
+	l := newLoop(t)
+	atMS := int64(1791361230000)
+	l.seedReply(t, atMS, 300)
+	l.opts.Clock.Now = func() time.Time { return time.UnixMilli(atMS) }
+	var mu sync.Mutex
+	var svgs []string
+	l.opts.Probes.Resvg = func(_ context.Context, svg []byte, _, _ int) ([]byte, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		svgs = append(svgs, string(svg))
+		return []byte("PNG"), nil
+	}
+	l.opts.Stdout = &bytes.Buffer{}
+	req := Request{Crew: l.crew, Map: true, Px: "300x200", Out: filepath.Join(t.TempDir(), "m.png")}
+	if code := Run(context.Background(), req, l.paths, l.opts); code != exitOK {
+		t.Fatalf("code %d: %s", code, l.opts.Stderr.(*bytes.Buffer))
+	}
+	if len(svgs) != 1 || strings.Contains(svgs[0], "begin=") {
+		t.Errorf("the map rendered %d svgs, want one with no one-shot", len(svgs))
+	}
+}

@@ -168,26 +168,31 @@ func (o Options) sourcePlanets(ctx context.Context, src source, crew string, now
 
 // pass is `_rr_pass <crew> <cdir> <no_open> [role_rows]`: one render. Draw the
 // tree when its svg changed, publish when written or when the
-// recorded pane is not the one last published to, and return the live count.
+// recorded pane is not the one last published to, and return the live count and
+// the real-clock ms at which the last one-shot animation drawn ends (0 when none).
+// Only a pass with shots set marks them.
 //
 // The reads that build the picture are fallible and return before anything is
 // written, so a malformed bus can never replace a good diagram. A refused `put`
 // stops the publish and still returns the count, because an error here would
 // freeze the daemon's quiet window.
 func pass(ctx context.Context, o Options, paths bus.Paths, cdir, crew string, noOpen bool, roleRows []string) (int64, error) {
-	live, _, err := passOrient(ctx, o, paths, cdir, crew, noOpen, roleRows, orientAuto)
+	live, _, _, err := passOrient(ctx, o, paths, cdir, crew, noOpen, roleRows, orientAuto, false)
 	return live, err
 }
 
 // passOrient draws one pass. It also returns the bus fold the frame was built
-// from, for the window cards.
-func passOrient(ctx context.Context, o Options, paths bus.Paths, cdir, crew string, noOpen bool, roleRows []string, orient orientation) (int64, *busFold, error) {
+// from, for the window cards, and the real-clock ms at which its last one-shot ends.
+func passOrient(ctx context.Context, o Options, paths bus.Paths, cdir, crew string, noOpen bool, roleRows []string, orient orientation, shots bool) (live, redrawAt int64, fold *busFold, err error) {
 	orient = resolveOrientation(ctx, o, cdir, orient)
 	fr, err := buildFrame(ctx, o, paths, cdir, crew, roleRows, true)
 	if err != nil {
-		return 0, nil, err
+		return 0, 0, nil, err
 	}
-	live := fr.live
+	live = fr.live
+	if shots {
+		redrawAt = markShots(&fr.b, float64(o.Clock.RealMS()))
+	}
 	svg := renderTreeSVG(fr.b, layoutTreeFor(fr.b, orient), headerInfo{crew: crew}, selection{})
 
 	t := target(paths.Common, crew, o.RosterDir, o.Clock.Now)
@@ -204,21 +209,28 @@ func passOrient(ctx context.Context, o Options, paths bus.Paths, cdir, crew stri
 		if pane != "" && pane != record(cdir, filePublished) {
 			publish(ctx, o.Probes, cdir, t, pane, noOpen)
 		}
-		return live, fr.cards, nil
+		return live, redrawAt, fr.cards, nil
+	}
+	// A failed write while the last drawn diagram still holds a one-shot retries
+	// in a second, so the effect does not replay on every viewer loop; otherwise
+	// there is nothing stranded and no retry.
+	retryAt := redrawAt
+	if shots && strings.Contains(string(prev), `begin="-`) {
+		retryAt = max(redrawAt, o.Clock.RealMS()+1000)
 	}
 	if err := os.MkdirAll(filepath.Dir(t), 0o755); err != nil {
-		return live, fr.cards, nil
+		return live, retryAt, fr.cards, nil
 	}
 	if put(t, svg, o.Stderr) != nil ||
 		put(filepath.Join(cdir, fileDrawn), svg, o.Stderr) != nil ||
 		saveSlots(filepath.Join(cdir, fileSlots), fr.slots, o.Stderr) != nil {
-		return live, fr.cards, nil
+		return live, retryAt, fr.cards, nil
 	}
 	dropLegacyLegend(t)
 	if pane != "" {
 		publish(ctx, o.Probes, cdir, t, pane, noOpen)
 	}
-	return live, fr.cards, nil
+	return live, redrawAt, fr.cards, nil
 }
 
 // cardsPass is a pass that only reads: the crew's own bus folded and checked for

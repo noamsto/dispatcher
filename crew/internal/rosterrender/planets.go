@@ -76,6 +76,7 @@ type planet struct {
 	stale     bool
 	ci        string // "", "pass", "pending", "fail" or "none"
 	rounds    int    // completed review-then-fix rounds
+	ev        eventTimes
 }
 
 // queuedHold is one outstanding hold: a task waiting on an engine quota window
@@ -119,6 +120,7 @@ func buildPlanets(m map[string]any, now float64) ([]planet, legend) {
 	var lg legend
 	moons := roleMoons(m["roles"])
 	rounds, _ := m["rounds"].(map[string]any)
+	events, _ := m["events"].(map[string]any)
 	holds, _ := m["holds"].([]any)
 	lg.holds = len(holds)
 	queued, _ := m["queued"].([]any)
@@ -187,6 +189,13 @@ func buildPlanets(m map[string]any, now float64) ([]planet, legend) {
 			}
 		}
 		p.rounds = int(number(rounds[branch]))
+		if ev, ok := events[branch].(map[string]any); ok {
+			p.ev = eventTimes{
+				launch: number(ev["launch"]), msgIn: number(ev["msg_in"]), msgOut: number(ev["msg_out"]),
+				phase: number(ev["phase"]), blocked: number(ev["blocked"]), prOpen: number(ev["pr_open"]),
+				failed: number(ev["failed"]), done: number(ev["done"]), merged: number(ev["merged"]),
+			}
+		}
 		if class != classDone && class != classPROpen {
 			p.moons = moons[branch]
 		}

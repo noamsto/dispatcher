@@ -137,6 +137,7 @@ type treeCardGeom struct {
 	r       rect
 	compact bool
 	chips   []chipGeom
+	route   []point // the connector path from its source to the card's top edge
 }
 
 type waitGeom struct {
@@ -148,6 +149,8 @@ type stackGeom struct {
 	x, y1, y2 float64
 	label     string
 }
+
+func (s stackGeom) route() []point { return []point{{s.x, s.y1}, {s.x, s.y2}} }
 
 type groupGeom struct {
 	r             rect
@@ -326,6 +329,14 @@ func (l *layouter) grid(units []unit, x0, y0, avail, cw, gapX, gapY float64, fro
 		for j, u := range row {
 			x := x0 + float64(j)*(cw+gapX)
 			e := u.place(x, y)
+			if e.card >= 0 {
+				cx := x + cw/2
+				route := []point{from}
+				if from.x != trunk {
+					route = append(route, point{trunk, from.y})
+				}
+				g.cards[e.card].route = append(route, point{trunk, bus}, point{cx, bus}, point{cx, y})
+			}
 			e.d = fmt.Sprintf("M%s,%s V%s", fmtNum(x+cw/2), fmtNum(bus), fmtNum(y))
 			g.edges = append(g.edges, e)
 		}
@@ -413,8 +424,9 @@ func (l *layouter) placeTree(n *node, x, y float64) int {
 		by += treeChipGap + float64(len(rs))*treeChipPitch
 	}
 	for _, k := range n.kids {
-		g.stacks = append(g.stacks, stackGeom{x + m.treeCardW - 16, y + m.treeCardH, by + treeStackGap, stackLabel(k)})
-		l.placeTree(k, x, by+treeStackGap)
+		s := stackGeom{x + m.treeCardW - 16, y + m.treeCardH, by + treeStackGap, stackLabel(k)}
+		g.stacks = append(g.stacks, s)
+		g.cards[l.placeTree(k, x, by+treeStackGap)].route = s.route()
 		by += treeStackGap + l.treeH(k)
 	}
 	return idx
@@ -472,8 +484,9 @@ func (l *layouter) placeCompact(n *node, x, y float64) int {
 		by += 6 + float64(len(rows))*compactChipPitch
 	}
 	for _, k := range n.kids {
-		g.stacks = append(g.stacks, stackGeom{x + m.compactCardW - 14, y + m.compactCardH, by + compactStackGap, stackLabel(k)})
-		l.placeCompact(k, x, by+compactStackGap)
+		s := stackGeom{x + m.compactCardW - 14, y + m.compactCardH, by + compactStackGap, stackLabel(k)}
+		g.stacks = append(g.stacks, s)
+		g.cards[l.placeCompact(k, x, by+compactStackGap)].route = s.route()
 		by += compactStackGap + l.compactH(k)
 	}
 	return idx

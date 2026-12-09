@@ -78,6 +78,10 @@
 <rect x="260" y="146" width="240" height="52" rx="10" fill="#313244" stroke="#f9e2af" stroke-width="3"/>
 <text x="380" y="168" font-size="16" fill="#f9e2af" text-anchor="middle" font-weight="700">dispatcher</text>
 <text x="380" y="187" font-size="12" fill="#a6adc8" text-anchor="middle">20 workers · 2 waiting</text>
+<rect id="ripple" x="256" y="142" width="248" height="60" rx="14" fill="none" stroke="#f9e2af" stroke-width="10" stroke-opacity="0">
+<animate attributeName="stroke-width" values="2;10" begin="-0.4s" dur="1.8s" repeatCount="1" fill="freeze"/>
+<animate attributeName="stroke-opacity" values="0.9;0" begin="-0.4s" dur="1.8s" repeatCount="1" fill="freeze"/>
+</rect>
 <g id="card-0">
 <rect x="48" y="308" width="324" height="88" rx="9" fill="#313244" stroke="#a6e3a1" stroke-width="3"/>
 <rect x="301.97" y="317" width="58.03" height="20" rx="6" fill="#181825" stroke="#a6e3a1" stroke-width="1.2"/>
@@ -113,6 +117,7 @@
 <text x="498.25" y="380" font-size="10.5" fill="#a6adc8">opus</text>
 <rect x="534.32" y="367" width="22.32" height="19" rx="5" fill="#181825" stroke="#585b70" stroke-width="1"/>
 <text x="540.32" y="380" font-size="10.5" fill="#a6adc8">r2</text>
+<animate attributeName="opacity" values="0.3;1" begin="-0.4s" dur="1.8s" repeatCount="1" fill="freeze"/>
 </g>
 <g id="card-2">
 <rect x="388" y="426" width="324" height="88" rx="9" fill="#313244" stroke="#f38ba8" stroke-width="3">
@@ -131,6 +136,7 @@
 <text x="494.57" y="498" font-size="10.5" fill="#a6adc8">qwen3.6</text>
 <rect x="400" y="418" width="50.34" height="16" rx="8" fill="#cba6f7"/>
 <text x="406" y="430" font-size="10.5" fill="#1e1e2e" font-weight="700">@strata</text>
+<animateTransform attributeName="transform" type="translate" values="0 0;-6 0;6 0;0 0;0 0" begin="-0.7s" dur="1.8s" repeatCount="1" fill="freeze"/>
 </g>
 <g id="card-3">
 <rect x="48" y="540" width="324" height="88" rx="9" fill="#313244" stroke="#a6e3a1" stroke-width="4.5"/>
@@ -162,7 +168,7 @@
 </g>
 <g id="card-5">
 <rect x="48" y="654" width="324" height="88" rx="9" fill="#313244" stroke="#89b4fa" stroke-width="1.75">
-<animate attributeName="stroke-width" values="1.75;3.75;1.75" dur="0.5s" repeatCount="3"/>
+<animate attributeName="stroke-width" values="1.75;4.75;1.75;1.75" keyTimes="0;0.25;0.5;1" begin="-0.6s" dur="1.8s" repeatCount="1" fill="freeze"/>
 </rect>
 <rect x="42" y="648" width="336" height="100" rx="15" fill="none" stroke="#89b4fa" stroke-width="2" opacity="0.85">
 <animate attributeName="opacity" values="0.85;0.15;0.85" dur="1.8s" repeatCount="indefinite"/>
@@ -233,10 +239,11 @@
 <text x="501.2" y="840" font-size="10.5" fill="#a6adc8">haiku</text>
 <rect x="540.22" y="827" width="22.32" height="19" rx="5" fill="#181825" stroke="#585b70" stroke-width="1"/>
 <text x="546.22" y="840" font-size="10.5" fill="#a6adc8">r2</text>
+<animate attributeName="opacity" values="1;0.55" begin="-0.8s" dur="1.8s" repeatCount="1" fill="freeze"/>
 </g>
 <g id="card-9" opacity="0.55">
 <rect x="48" y="882" width="324" height="88" rx="9" fill="#313244" stroke="#d36a82" stroke-width="3" stroke-dasharray="6.6 4.4">
-<animate attributeName="stroke-width" values="3;5;3" dur="0.5s" repeatCount="3"/>
+<animate attributeName="stroke-width" values="3;6;3;3" keyTimes="0;0.25;0.5;1" begin="-0.9s" dur="1.8s" repeatCount="1" fill="freeze"/>
 </rect>
 <rect x="316.65" y="891" width="43.35" height="20" rx="6" fill="#181825" stroke="#7f849c" stroke-width="1.2"/>
 <text x="338.32" y="905" font-size="11" fill="#7f849c" text-anchor="middle" font-weight="700">failed</text>
@@ -255,6 +262,7 @@
 <text x="214.33" y="954" font-size="10.5" fill="#a6adc8">r1</text>
 <rect x="60" y="874" width="50.34" height="16" rx="8" fill="#cba6f7"/>
 <text x="66" y="886" font-size="10.5" fill="#1e1e2e" font-weight="700">@strata</text>
+<animate attributeName="opacity" values="1;0.55" begin="-0.9s" dur="1.8s" repeatCount="1" fill="freeze"/>
 </g>
 <rect x="56" y="976" width="80.14" height="20" rx="10" fill="#181825" stroke="#7f849c" stroke-width="1.2"/>
 <circle cx="66" cy="986" r="3" fill="#7f849c"/>
@@ -444,6 +452,39 @@
 <rect x="60" y="1682" width="50.34" height="16" rx="8" fill="#cba6f7"/>
 <text x="66" y="1694" font-size="10.5" fill="#1e1e2e" font-weight="700">@strata</text>
 </g>
+<path id="trail-6-in" d="M 36 284 L 36 632 L 550 632 L 550 654" fill="none" stroke="#f9e2af" stroke-width="3" stroke-linecap="round" stroke-dasharray="884 885" stroke-dashoffset="883" stroke-opacity="0">
+<animate attributeName="stroke-dashoffset" values="883;0;0" keyTimes="0;0.75;1" begin="-0.3s" dur="1.8s" repeatCount="1" fill="freeze"/>
+<animate attributeName="stroke-opacity" values="0.8;0.8;0" keyTimes="0;0.75;1" begin="-0.3s" dur="1.8s" repeatCount="1" fill="freeze"/>
+</path>
+<circle id="dot-6-in" cx="550" cy="654" r="4" fill="#f9e2af" opacity="0">
+<animate attributeName="cx" values="36;36;550;550;550" keyTimes="0;0.2952;0.7313;0.75;1" begin="-0.3s" dur="1.8s" repeatCount="1" fill="freeze"/>
+<animate attributeName="cy" values="284;632;632;654;654" keyTimes="0;0.2952;0.7313;0.75;1" begin="-0.3s" dur="1.8s" repeatCount="1" fill="freeze"/>
+<animate attributeName="opacity" values="1;1;0" keyTimes="0;0.75;1" begin="-0.3s" dur="1.8s" repeatCount="1" fill="freeze"/>
+</circle>
+<path id="trail-11-in" d="M 36 1062 L 36 1064 L 550 1064 L 550 1086" fill="none" stroke="#f9e2af" stroke-width="3" stroke-linecap="round" stroke-dasharray="538 539" stroke-dashoffset="537" stroke-opacity="0">
+<animate attributeName="stroke-dashoffset" values="537;0;0" keyTimes="0;0.75;1" begin="-0.3s" dur="1.8s" repeatCount="1" fill="freeze"/>
+<animate attributeName="stroke-opacity" values="0.8;0.8;0" keyTimes="0;0.75;1" begin="-0.3s" dur="1.8s" repeatCount="1" fill="freeze"/>
+</path>
+<circle id="dot-11-in" cx="550" cy="1086" r="4" fill="#f9e2af" opacity="0">
+<animate attributeName="cx" values="36;36;550;550;550" keyTimes="0;0.0028;0.7193;0.75;1" begin="-0.3s" dur="1.8s" repeatCount="1" fill="freeze"/>
+<animate attributeName="cy" values="1062;1064;1064;1086;1086" keyTimes="0;0.0028;0.7193;0.75;1" begin="-0.3s" dur="1.8s" repeatCount="1" fill="freeze"/>
+<animate attributeName="opacity" values="1;1;0" keyTimes="0;0.75;1" begin="-0.3s" dur="1.8s" repeatCount="1" fill="freeze"/>
+</circle>
+<rect id="ping-0" x="32" y="292" width="356" height="120" rx="9" fill="none" stroke="#a6e3a1" stroke-width="3" stroke-opacity="0">
+<animate attributeName="x" values="48;32" begin="-0.5s" dur="1.8s" repeatCount="1" fill="freeze"/>
+<animate attributeName="y" values="308;292" begin="-0.5s" dur="1.8s" repeatCount="1" fill="freeze"/>
+<animate attributeName="width" values="324;356" begin="-0.5s" dur="1.8s" repeatCount="1" fill="freeze"/>
+<animate attributeName="height" values="88;120" begin="-0.5s" dur="1.8s" repeatCount="1" fill="freeze"/>
+<animate attributeName="stroke-opacity" values="0.9;0" begin="-0.5s" dur="1.8s" repeatCount="1" fill="freeze"/>
+</rect>
+<g transform="translate(48 654)">
+<g id="check-5" opacity="0">
+<animateTransform attributeName="transform" type="scale" values="0;1.25;1;1" keyTimes="0;0.25;0.5;1" begin="-0.6s" dur="1.8s" repeatCount="1" fill="freeze"/>
+<animate attributeName="opacity" values="1;1;1;0" keyTimes="0;0.25;0.75;1" begin="-0.6s" dur="1.8s" repeatCount="1" fill="freeze"/>
+<circle r="11" fill="#89b4fa"/>
+<path d="M-5 0 L-1.5 3.5 L5 -3.5" stroke="#fff" stroke-width="2.4" fill="none"/>
+</g>
+</g>
 <g id="wait-0">
 <rect x="48" y="1864" width="324" height="66" rx="9" fill="#181825" stroke="#fab387" stroke-width="2" stroke-dasharray="6 4"/>
 <text x="60" y="1884" font-size="13.5" fill="#fab387" font-weight="700">held</text>
@@ -458,6 +499,9 @@
 <text x="400" y="1904" font-size="14" fill="#cdd6f4">#1893</text>
 <text x="400" y="1921" font-size="11" fill="#a6adc8">dispatcher · after #1800</text>
 </g>
+<rect id="loop-keeper" x="0" y="0" width="1" height="1" fill="none" opacity="0">
+<animate attributeName="opacity" values="0;0" begin="0s" dur="3.6s" repeatCount="indefinite"/>
+</rect>
 <rect x="0" y="0" width="760" height="126" rx="0" fill="#313244"/>
 <text x="24" y="33" font-size="22" fill="#cdd6f4" font-weight="700">crew 1792528057-3929</text>
 <rect x="24" y="48" width="88.15" height="24" rx="12" fill="#181825" stroke="#a6e3a1" stroke-width="1.2"/>

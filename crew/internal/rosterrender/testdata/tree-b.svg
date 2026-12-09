@@ -163,9 +163,12 @@
 <rect x="499.2" y="653" width="40.02" height="19" rx="5" fill="#181825" stroke="#585b70" stroke-width="1"/>
 <text x="505.2" y="666" font-size="10.5" fill="#a6adc8">haiku</text>
 <text x="404" y="690" font-size="11.5" fill="#7f849c">merged</text>
+<animate attributeName="opacity" values="1;0.55" begin="-1s" dur="1.8s" repeatCount="1" fill="freeze"/>
 </g>
 <g id="card-7" opacity="0.55">
-<rect x="32" y="880" width="336" height="106" rx="9" fill="#313244" stroke="#d36a82" stroke-width="3" stroke-dasharray="6.6 4.4"/>
+<rect x="32" y="880" width="336" height="106" rx="9" fill="#313244" stroke="#d36a82" stroke-width="3" stroke-dasharray="6.6 4.4">
+<animate attributeName="stroke-width" values="3;6;3;3" keyTimes="0;0.25;0.5;1" begin="-0.5s" dur="1.8s" repeatCount="1" fill="freeze"/>
+</rect>
 <rect x="312.65" y="890" width="43.35" height="20" rx="6" fill="#181825" stroke="#7f849c" stroke-width="1.2"/>
 <text x="334.32" y="904" font-size="11" fill="#7f849c" text-anchor="middle" font-weight="700">failed</text>
 <circle cx="49" cy="899" r="5" fill="#7f849c"/>
@@ -181,6 +184,7 @@
 <text x="162.16" y="952" font-size="10.5" fill="#a6adc8">sonnet</text>
 <text x="356" y="976" font-size="11.5" fill="#7f849c" text-anchor="end">round 2</text>
 <text x="44" y="976" font-size="11.5" fill="#7f849c">tests red after rebase</text>
+<animate attributeName="opacity" values="1;0.55" begin="-0.5s" dur="1.8s" repeatCount="1" fill="freeze"/>
 </g>
 <g id="card-8">
 <rect x="392" y="880" width="336" height="106" rx="9" fill="#313244" stroke="#a6e3a1" stroke-width="4.5"/>
@@ -219,6 +223,32 @@
 <rect x="44" y="1044" width="50.34" height="16" rx="8" fill="#cba6f7"/>
 <text x="50" y="1056" font-size="10.5" fill="#1e1e2e" font-weight="700">@strata</text>
 </g>
+<path id="trail-1-in" d="M 260 172 L 16 172 L 16 236 L 560 236 L 560 258" fill="none" stroke="#f9e2af" stroke-width="3" stroke-linecap="round" stroke-dasharray="874 875" stroke-dashoffset="873" stroke-opacity="0">
+<animate attributeName="stroke-dashoffset" values="873;0;0" keyTimes="0;0.75;1" begin="-1.2s" dur="1.8s" repeatCount="1" fill="freeze"/>
+<animate attributeName="stroke-opacity" values="0.8;0.8;0" keyTimes="0;0.75;1" begin="-1.2s" dur="1.8s" repeatCount="1" fill="freeze"/>
+</path>
+<circle id="dot-1-in" cx="560" cy="258" r="4" fill="#f9e2af" opacity="0">
+<animate attributeName="cx" values="260;16;16;560;560;560" keyTimes="0;0.2094;0.2643;0.7311;0.75;1" begin="-1.2s" dur="1.8s" repeatCount="1" fill="freeze"/>
+<animate attributeName="cy" values="172;172;236;236;258;258" keyTimes="0;0.2094;0.2643;0.7311;0.75;1" begin="-1.2s" dur="1.8s" repeatCount="1" fill="freeze"/>
+<animate attributeName="opacity" values="1;1;0" keyTimes="0;0.75;1" begin="-1.2s" dur="1.8s" repeatCount="1" fill="freeze"/>
+</circle>
+<path id="trail-5-out" d="M 352 744 L 352 700" fill="none" stroke="#a6e3a1" stroke-width="3" stroke-linecap="round" stroke-dasharray="44 45" stroke-dashoffset="43" stroke-opacity="0">
+<animate attributeName="stroke-dashoffset" values="43;0;0" keyTimes="0;0.75;1" begin="-0.6s" dur="1.8s" repeatCount="1" fill="freeze"/>
+<animate attributeName="stroke-opacity" values="0.8;0.8;0" keyTimes="0;0.75;1" begin="-0.6s" dur="1.8s" repeatCount="1" fill="freeze"/>
+</path>
+<circle id="dot-5-out" cx="352" cy="700" r="4" fill="#a6e3a1" opacity="0">
+<animate attributeName="cx" values="352;352;352" keyTimes="0;0.75;1" begin="-0.6s" dur="1.8s" repeatCount="1" fill="freeze"/>
+<animate attributeName="cy" values="744;700;700" keyTimes="0;0.75;1" begin="-0.6s" dur="1.8s" repeatCount="1" fill="freeze"/>
+<animate attributeName="opacity" values="1;1;0" keyTimes="0;0.75;1" begin="-0.6s" dur="1.8s" repeatCount="1" fill="freeze"/>
+</circle>
+<g transform="translate(392 594)">
+<g id="check-6" opacity="0">
+<animateTransform attributeName="transform" type="scale" values="0;1.25;1;1" keyTimes="0;0.25;0.5;1" begin="-0.7s" dur="1.8s" repeatCount="1" fill="freeze"/>
+<animate attributeName="opacity" values="1;1;1;0" keyTimes="0;0.25;0.75;1" begin="-0.7s" dur="1.8s" repeatCount="1" fill="freeze"/>
+<circle r="11" fill="#6c7086"/>
+<path d="M-5 0 L-1.5 3.5 L5 -3.5" stroke="#fff" stroke-width="2.4" fill="none"/>
+</g>
+</g>
 <g id="wait-0">
 <rect x="32" y="1242" width="336" height="70" rx="9" fill="#181825" stroke="#fab387" stroke-width="2" stroke-dasharray="6 4"/>
 <text x="44" y="1262" font-size="13.5" fill="#fab387" font-weight="700">held</text>
@@ -240,6 +270,9 @@
 <text x="44" y="1382" font-size="14" fill="#cdd6f4">#1894</text>
 <text x="44" y="1399" font-size="11" fill="#a6adc8">waiting for a free slot</text>
 </g>
+<rect id="loop-keeper" x="0" y="0" width="1" height="1" fill="none" opacity="0">
+<animate attributeName="opacity" values="0;0" begin="0s" dur="3.6s" repeatCount="indefinite"/>
+</rect>
 <rect x="0" y="0" width="760" height="126" rx="0" fill="#313244"/>
 <text x="24" y="33" font-size="22" fill="#cdd6f4" font-weight="700">crew 1792528057-3929</text>
 <rect x="24" y="48" width="88.15" height="24" rx="12" fill="#181825" stroke="#a6e3a1" stroke-width="1.2"/>

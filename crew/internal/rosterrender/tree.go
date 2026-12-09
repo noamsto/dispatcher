@@ -2,6 +2,7 @@ package rosterrender
 
 import (
 	"cmp"
+	"math"
 	"slices"
 	"strings"
 )
@@ -22,9 +23,6 @@ const reposAbove = 12
 // glowSeconds is how long after its last activity a worker's card glows.
 const glowSeconds = 60.0
 
-// freshSeconds is how long a new pr_open or failed card flashes.
-const freshSeconds = 60.0
-
 // node is a drawn worker with the stacked workers built on its branch.
 type node struct {
 	p    planet
@@ -32,7 +30,7 @@ type node struct {
 	// on names the base worker of a stacked one: `on #N`.
 	on                string
 	flow, pulse, glow bool
-	flash             bool
+	shots             []shot
 }
 
 // waitNode is a queued hold or task, which has no worker yet.
@@ -185,8 +183,7 @@ func buildTree(ps []planet, holds []queuedHold, queued []queuedTask, prev slotSt
 // newest workers first, ties by branch and repo: the flow of working workers,
 // the pulse of blocked ones and the glow of those active in the last minute. A
 // stale worker is not live, so it never moves, and a finished one does not
-// glow. The fresh flash of a pr_open or failed card under freshSeconds old is
-// not capped, since it is finite.
+// glow.
 func markMotion(t *tree) {
 	ranked := t.workers()
 	slices.SortFunc(ranked, func(x, y *node) int {
@@ -205,10 +202,8 @@ func markMotion(t *tree) {
 			n.pulse = true
 			pulse++
 		}
-		age := t.now - n.p.ts/1000
-		if (n.p.class == classPROpen || n.p.state == "failed") && age >= 0 && age < freshSeconds {
-			n.flash = true
-		}
+		// t.now is whole wall seconds, so the ts is floored to match.
+		age := t.now - math.Floor(n.p.ts/1000)
 		if n.p.class != classDone && age >= 0 && age < glowSeconds && glow < maxAnimated {
 			n.glow = true
 			glow++
