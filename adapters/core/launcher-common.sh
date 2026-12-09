@@ -1163,8 +1163,14 @@ _ri_walk() {
     comp="${rest%%/*}"
     if [ "$comp" = "$rest" ]; then rest=""; else rest="${rest#*/}"; fi
     sub="${sub:+$sub/}$comp"
-    read -r mode type oid _ < <(_ri_git "$priv" ls-tree "$cur" -- "$comp" 2>/dev/null) || { _rw=""; return 0; }
-    [ "$type" = tree ] || { _rw=""; return 0; }
+    read -r mode type oid _ < <(_ri_git "$priv" ls-tree "$cur" -- "$comp" 2>/dev/null) || {
+      _rw=""
+      return 0
+    }
+    [ "$type" = tree ] || {
+      _rw=""
+      return 0
+    }
     _ri_import "$priv" "$common" tree "$oid" "$sub" || return 1
     cur="$oid"
   done
@@ -1258,12 +1264,24 @@ _csp_build() {
   {
     cat -- "$PROTOCOL_DIR/WORKER_PROTOCOL.claude.md" &&
       printf '\n\n# Repository instructions\n\nRead from the commit this branch was cut from (%s).\n\n' "$base"
-  } >"$tmp" || { rm -f -- "$tmp"; return 1; }
+  } >"$tmp" || {
+    rm -f -- "$tmp"
+    return 1
+  }
   for oid in "${oids[@]}"; do
-    _ri_git "$priv" cat-file blob "$oid" >>"$tmp" || { rm -f -- "$tmp"; return 1; }
-    printf '\n' >>"$tmp" || { rm -f -- "$tmp"; return 1; }
+    _ri_git "$priv" cat-file blob "$oid" >>"$tmp" || {
+      rm -f -- "$tmp"
+      return 1
+    }
+    printf '\n' >>"$tmp" || {
+      rm -f -- "$tmp"
+      return 1
+    }
   done
-  sum="$(sha256sum -- "$tmp")" || { rm -f -- "$tmp"; return 1; }
+  sum="$(sha256sum -- "$tmp")" || {
+    rm -f -- "$tmp"
+    return 1
+  }
   sum="${sum%% *}"
   file="$_dir/instructions.$sum"
   if [ -L "$file" ] || { [ -e "$file" ] && [ ! -f "$file" ]; }; then
@@ -1275,8 +1293,14 @@ _csp_build() {
     rm -f -- "$tmp"
     touch -- "$file" 2>/dev/null || true
   else
-    chmod 0400 "$tmp" || { rm -f -- "$tmp"; return 1; }
-    mv -f -- "$tmp" "$file" || { rm -f -- "$tmp"; return 1; }
+    chmod 0400 "$tmp" || {
+      rm -f -- "$tmp"
+      return 1
+    }
+    mv -f -- "$tmp" "$file" || {
+      rm -f -- "$tmp"
+      return 1
+    }
   fi
   shell_quote _sp "$file"
 }
