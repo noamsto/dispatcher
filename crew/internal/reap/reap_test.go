@@ -971,3 +971,21 @@ func TestOrphanWindowKeptForeignPR(t *testing.T) {
 		})
 	}
 }
+
+// A finished-turn marker still showing means the output may be a person's: the
+// grace keeps the window.
+func TestOrphanWindowIdleWithMarkerRecentOutputKept(t *testing.T) {
+	rule := strings.Repeat("─", 20)
+	f := newFx(t)
+	f.mergedOrphan()
+	f.tmux[orphanPanes] = "@9\t%2\tclaude"
+	text := strings.Join([]string{"✻ Churned for 3s · done 11:20 AM", rule + " rust ─", "❯ ", rule, "  -- INSERT --", "  mode"}, "\n")
+	f.tmux["capture-pane -p -t %2"] = text
+	f.tmux["capture-pane -e -p -t %2"] = text
+	f.tmux["list-windows -a -F #{window_id}\t#{window_active}\t#{session_attached}\t#{window_activity}"] =
+		fmt.Sprintf("@9\t0\t0\t%d", nowUnix-5)
+	if rc := f.reap(f.main, Request{}); rc != 0 {
+		t.Fatalf("rc=%d stderr=%q", rc, f.stderr.String())
+	}
+	f.wantKept("output within the grace: @9 had activity within the grace")
+}

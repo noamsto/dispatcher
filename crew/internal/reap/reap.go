@@ -12,6 +12,7 @@ import (
 
 	"github.com/noamsto/dispatcher/crew/internal/bus"
 	"github.com/noamsto/dispatcher/crew/internal/filekind"
+	"github.com/noamsto/dispatcher/crew/internal/frame"
 	"github.com/noamsto/dispatcher/crew/internal/gh"
 	"github.com/noamsto/dispatcher/crew/internal/git"
 	"github.com/noamsto/dispatcher/crew/internal/gitguard"
@@ -422,7 +423,7 @@ func (r *run) landedPR(ctx context.Context, branch string) (url, state string) {
 func (r *run) landedPRWhy(ctx context.Context, branch string) (url, state, why string) {
 	c := &candidate{latestRow: latestRow{branch: branch}, pr: "-"}
 	if !r.findPR(ctx, c) {
-		return "", "", "could not list PRs for the branch"
+		return "", "", c.why
 	}
 	if c.pr == "-" {
 		return "", "", "no PR found"
@@ -445,13 +446,32 @@ func (r *run) landedPRWhy(ctx context.Context, branch string) (url, state, why s
 	return c.pr, state, ""
 }
 
+// markerBuried reports a window whose panes are all claude frames that fail the
+// ordinary idle check only for want of a visible finished-turn marker: idle
+// compaction buried it, so recent output there is no sign of a person. Any other
+// pane (another engine, or a marker still showing) leaves the grace in force.
+func (r *run) markerBuried(ctx context.Context, occ Occupant) bool {
+	if len(occ.Panes) == 0 {
+		return false
+	}
+	for _, pc := range occ.Panes {
+		if pc.Stamp != "" || strings.TrimSuffix(strings.TrimPrefix(pc.Command, "."), "-wrapped") != "claude" {
+			return false
+		}
+		plain, colored := capture(ctx, r.p, pc.Pane, false), capture(ctx, r.p, pc.Pane, true)
+		if _, idle := frame.PaneIdleReason(plain, colored, false); idle {
+			return false
+		}
+	}
+	return true
+}
+
 // orphanInUse reports, with the guard that fired, whether a person is evidently
 // using a window that has no worktree: the active window of an attached client,
-// an engine pane that is not provably idle, or, for a window with no engine pane
-// to judge by, output within the grace. Callers have a MERGED or CLOSED PR, which
-// stands in for the finished-turn marker idle compaction buries, so a pane the
-// terminal frame check proves idle twice is idle however recent its output:
-// compaction output alone refreshes the window's activity. `humanPresent`'s
+// an engine pane that is not provably idle, or output within the grace. Callers
+// have a MERGED or CLOSED PR, which stands in for the finished-turn marker idle
+// compaction buries (`markerBuried`): compaction output alone refreshes the
+// window's activity, so only there is the grace waived. `humanPresent`'s
 // transcript check is the one release guard missing: it is keyed on the worktree
 // path, which is gone here.
 func (r *run) orphanInUse(ctx context.Context, wid string) (string, bool) {
@@ -464,7 +484,7 @@ func (r *run) orphanInUse(ctx context.Context, wid string) (string, bool) {
 	if why, busy := framesBusy(ctx, r.p, []Occupant{occ}, true); busy {
 		return "pane busy: " + why, true
 	}
-	if len(occ.Panes) > 0 {
+	if r.markerBuried(ctx, occ) {
 		return "", false
 	}
 	if why, ok := windowsInUse(ctx, r.p, []string{wid}, r.grace()); ok {
