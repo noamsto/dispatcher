@@ -1,8 +1,7 @@
 // Package agy drives `agy acp --stdio` through the shared ACP client. agy is
 // registered but `crew sup run` refuses it (capability.Engine.Refused):
 // docs/verification/2026-12-09-acp-v6-agy-grok.md (V6) saw agy edit a file
-// outside the session cwd without asking. The adapter exists so that refusal
-// is the only thing to lift.
+// outside the session cwd without asking.
 package agy
 
 import (

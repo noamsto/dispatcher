@@ -4,7 +4,9 @@
 // `--permission-mode default` on the argv, an environment that drops every
 // GROK_*, CURSOR_* and XAI_* variable outside the auth allowlist and pins the
 // approval switches off, and `_meta` with yoloMode and autoMode false on the
-// session (docs/verification/2026-12-09-acp-v6-agy-grok.md).
+// session (docs/verification/2026-12-09-acp-v6-agy-grok.md). Ask mode still
+// runs reads and calls covered by imported Claude allow rules unasked, so
+// `crew sup run` refuses grok (capability.Engine.Refused).
 package grok
 
 import (

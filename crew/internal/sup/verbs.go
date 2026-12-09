@@ -178,7 +178,7 @@ func (s *server) send(req Request, p peer.Placement) Reply {
 // sendAs delivers text. origin child is both a descendant and a place
 // error. During a quota or auth hold only a descendant is answered OK
 // without sending; a place error is refused. cli clears the hold and sends.
-// A permission hold is likewise kept against a descendant: only cli clears it.
+// During a permission hold a descendant is likewise answered OK without sending.
 func (s *server) sendAs(origin, text string, wait bool, descendant bool) Reply {
 	run, err := s.running()
 	if err != nil {
