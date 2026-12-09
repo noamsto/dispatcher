@@ -20329,6 +20329,66 @@ _hl_assert_supervised() {
   [[ "$watch" == *" --engine claude "* && "$watch" == *" --sup "* ]]
 }
 
+# _ri_seed <path>… — commit each path (content "text of <path>") on main and
+# push it, so the dispatcher's fetched base commit carries it.
+_ri_seed() {
+  local f
+  for f in "$@"; do
+    mkdir -p "$TEST_REPO/$(dirname "$f")"
+    printf 'text of %s\n' "$f" >"$TEST_REPO/$f"
+    git -C "$TEST_REPO" add -- "$f"
+  done
+  git -C "$TEST_REPO" commit -q -m "repo instructions"
+  git -C "$TEST_REPO" push -q origin main
+}
+
+# _ri_launch — dispatch a headless claude lead; sets ri_line (the launch line
+# without the send-keys Enter) and ri_file (the --append-system-prompt-file
+# path before the protocol one, empty when none).
+_ri_launch() {
+  run run_dispatch standard sonnet --agent claude --effort medium --no-grid --headless --crew-id c1 42 "headless launch"
+  [ "$status" -eq 0 ]
+  ri_line="$(grep -F -- 'crew sup run' <(launch_log))"
+  ri_line="${ri_line% Enter}"
+  ri_file=""
+  if [[ "$ri_line" == *"--append-system-prompt-file "*"--append-system-prompt-file "* ]]; then
+    ri_file="${ri_line#*--append-system-prompt-file }"
+    ri_file="${ri_file%% --append-system-prompt-file *}"
+    ri_file="${ri_file//\'/}"
+  fi
+}
+
+@test "headless launch: a claude lead loads CLAUDE.md and rules from the base commit into a 0400 file" {
+  stub_launch_bins
+  _ri_seed CLAUDE.md .claude/CLAUDE.md .claude/rules/b.md .claude/rules/a.md .claude/rules/skip.txt
+  base="$(git -C "$TEST_REPO" rev-parse origin/main)"
+  _ri_launch
+  [ -n "$ri_file" ]
+  [ "$(<"$ri_file")" = "$(printf 'text of CLAUDE.md\n\ntext of .claude/CLAUDE.md\n\ntext of .claude/rules/a.md\n\ntext of .claude/rules/b.md\n')" ]
+  [ "$(stat -c %a "$ri_file")" = 400 ]
+  [[ "$ri_file" == "$(_fs_crew_dir)/artifacts/feat/42-headless-launch/repo-instructions.md" ]]
+  [[ "$ri_file" != "$TEST_REPO/.dispatch-wt/"* ]]
+  [ "$(_fs_row .branched_from)" = "\"$base\"" ]
+}
+
+@test "headless launch: an absent instruction file is skipped, and none means no repo-instructions flag" {
+  stub_launch_bins
+  _ri_seed .claude/rules/only.md
+  _ri_launch
+  [ "$(<"$ri_file")" = "$(printf 'text of .claude/rules/only.md\n')" ]
+  git -C "$TEST_REPO" rm -q -r .claude
+  git -C "$TEST_REPO" commit -q -m "drop"
+  git -C "$TEST_REPO" push -q origin main
+  git -C "$TEST_REPO" worktree remove --force "$TEST_REPO/.dispatch-wt/feat-42-headless-launch"
+  git -C "$TEST_REPO" branch -q -D feat/42-headless-launch
+  rm -f "$(_fs_crew_dir)/artifacts/feat/42-headless-launch/repo-instructions.md"
+  : >"$STUB_LOG"
+  _ri_launch
+  [ -z "$ri_file" ]
+  [ "$(grep -o -- '--append-system-prompt-file' <<<"$ri_line" | wc -l)" -eq 1 ]
+  [ ! -e "$(_fs_crew_dir)/artifacts/feat/42-headless-launch/repo-instructions.md" ]
+}
+
 @test "headless launch: a pi lead runs under crew sup run keeping its env, extension and skills" {
   stub_launch_bins
   DISPATCH_PROFILE=personal run run_dispatch standard openrouter/deepseek/deepseek-v4-flash --agent pi --effort high --no-grid --headless --crew-id c1 42 "headless launch"

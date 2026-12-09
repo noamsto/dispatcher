@@ -6269,6 +6269,15 @@ row_base_oid=""
 if [ "$switch_mode" = create ] && [ -n "$base_flag" ]; then
   row_base_oid="$create_base_oid"
 fi
+# branched_from: the commit a create branched from, which this dispatch fetched
+# and pinned itself; a re-dispatch carries the earlier row's forward. A headless
+# claude lead reads the repo's instructions from it, so nothing the worker
+# writes (its branch, HEAD, .git config or a file) may feed it.
+if [ "$switch_mode" = create ]; then
+  branched_from="$create_base_oid"
+else
+  branched_from="$(recorded_branched_from "$crew_log" "$branch")"
+fi
 cohort="$agent/$tier/plan=$plan_val,spec_clean=${spec_clean:-false},profile=${task_profile:-none},advisor=${advisor:-none}"
 # The row keeps the typed @auto for the opt-out audit; the gates read the class.
 row_sigil="$model_sigil"
@@ -6286,7 +6295,7 @@ line=$(jq -nc --arg crew "$crew_id" --arg branch "$branch" --arg session "$sessi
   --arg plan "$plan_val" --argjson resume "$([ "$switch_mode" = resume ] && echo true || echo false)" \
   --argjson ident "$ident" \
   --arg escalated_from "$escalated_from_event" \
-  --arg base "$base_ref" --arg base_oid "$row_base_oid" \
+  --arg base "$base_ref" --arg base_oid "$row_base_oid" --arg branched_from "$branched_from" \
   --argjson owner_auth "$([ -n "$owner_auth" ] && echo true || echo false)" \
   --argjson also_closes "$(jq -nc '$ARGS.positional | map(tonumber? // .)' --args ${also_closes[@]+"${also_closes[@]}"})" \
   --argjson also_closes_explicit "$also_closes_explicit_empty" \
@@ -6304,6 +6313,7 @@ line=$(jq -nc --arg crew "$crew_id" --arg branch "$branch" --arg session "$sessi
   '{ts:(now*1000|floor), crew_id:$crew, kind:"dispatch", repo:$repo, branch:$branch, session:$session, worker_id:$worker, engine:$engine, model:$model, tier:$tier, effort:$effort, shape:$shape, task_kind:$task_kind, host:$host, title:$title, plan:$plan, resume:$resume, owner_auth:$owner_auth, engine_session:(if $engine_session == "" then null else $engine_session end), window_id:null} + $ident
    + if $escalated_from != "" then {escalated_from:$escalated_from} else {} end
    + if $base != "" then {base:$base, base_oid:(if $base_oid == "" then null else $base_oid end)} else {} end
+   + if $branched_from != "" then {branched_from:$branched_from} else {} end
    + if (($also_closes | length) > 0 or $also_closes_explicit) then {also_closes:$also_closes} else {} end
    + if $chrome then {chrome:true} else {} end
    + if $code_mode then {code_mode:true} else {} end
@@ -7040,7 +7050,8 @@ _headless_sup_prefix() {
 # first user message, so its argv carries neither (crew sup refuses
 # --session-id); --setting-sources user and the deny rules keep settings and
 # MCP config planted in the worktree out, and also drop the repo's CLAUDE.md,
-# rules and project skills for a headless claude lead.
+# rules and project skills for a headless claude lead; the CLAUDE.md files and
+# rules come back read from the branched_from commit (repo_instructions_args).
 fresh_prefix=""
 sup_prefix=""
 headless_args=""
@@ -7145,7 +7156,7 @@ else
   if [ -n "$headless" ]; then
     _headless_sup_prefix sup_prefix claude "$prompt" ""
     lead_sid_args=""
-    headless_claude_args headless_args "$wt_path"
+    headless_claude_args headless_args "$wt_path" "$branched_from" || exit 1
   elif [ "$fresh_seams" = true ]; then
     _fresh_seams_prefix fresh_prefix "$prompt" ""
     lead_sid_args=""

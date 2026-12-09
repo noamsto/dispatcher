@@ -863,7 +863,8 @@ _takeover_pi_bin() {
 # crew id in the env, so nothing in it reads as a worker, and no advisor.
 # <sid_flag> is a ready ` --session-id <id>` or empty; an empty <prompt> adds no
 # positional. A <sup> prefix (`crew sup run … -- `) goes right before the engine
-# binary, and a claude lead under it gets the headless deny args.
+# binary, and a claude lead under it gets the headless args (deny rules and the
+# repo instructions from the recorded branched_from commit).
 _l9_engine_line() {
   local with_ids="$1" cont="$2" sid_flag="$3" prompt="$4" pi_bin="${5:-pi}" sup="${6:-}" ids="" prompt_arg="" advisor_arg="" headless_args=""
   if [ "$with_ids" = 1 ]; then
@@ -879,7 +880,9 @@ _l9_engine_line() {
   if [ "$with_ids" = 1 ] && [ -n "$advisor" ]; then
     printf -v advisor_arg ' --advisor %q' "$advisor"
   fi
-  [ -z "$sup" ] || headless_claude_args headless_args "$wt_path"
+  if [ -n "$sup" ]; then
+    headless_claude_args headless_args "$wt_path" "$(recorded_branched_from "$crew_log" "$branch")" || return 1
+  fi
   # Re-passing --append-system-prompt-file matters on a continue: it forces
   # --system-prompt-snapshot off, so the worker protocol is applied fresh rather
   # than replayed from the conversation's recorded prompt.
@@ -1751,7 +1754,7 @@ elif [ "$lane" = headless ]; then
   fi
   _sup_prefix sup_prefix "$agent" "$lead_prompt" "$sup_resume"
   # shellcheck disable=SC2154 # sup_prefix is set by _sup_prefix's nameref
-  _l9_engine_line 1 "" "" "" "" "$sup_prefix"
+  _l9_engine_line 1 "" "" "" "" "$sup_prefix" || exit 1
 elif [ "$agent" = pi ]; then
   pi_sid=""
   [ -z "$lead_sid" ] || pi_sid=" --session-id $lead_sid"

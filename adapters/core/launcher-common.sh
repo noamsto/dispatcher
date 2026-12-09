@@ -1104,15 +1104,93 @@ _sup_fresh_args() {
   _sf=" --lead-launcher $_ql --crew-dir $_qd --note $_qn --execute-prompt-file $_qx --review-prompt-file $_qr"
 }
 
-# headless_claude_args <var> <wt_path> — the words a headless claude lead adds:
-# user-only settings plus deny rules for settings and MCP config in the worktree.
+# headless_claude_args <var> <wt_path> <base> — the words a headless claude lead
+# adds: user-only settings, deny rules for settings and MCP config in the
+# worktree, and the repo's instructions as of <base> (repo_instructions_args).
 headless_claude_args() {
   local -n _hc="$1"
-  local _rule
+  local _rule _ri
   _hc=" --setting-sources user --disallowedTools"
   for _rule in "Edit(/$2/.claude/**)" "Write(/$2/.claude/**)" "Edit(/$2/.mcp.json)" "Write(/$2/.mcp.json)"; do
     printf -v _hc '%s %q' "$_hc" "$_rule"
   done
+  repo_instructions_args _ri "$3" || return 1
+  _hc+="$_ri"
+}
+
+# recorded_branched_from <log> <branch> — print the newest branched_from commit
+# a dispatch row in <log> recorded for <branch>, or nothing. Only dispatch
+# writes those rows, so a worker cannot steer which commit its instructions
+# come from.
+recorded_branched_from() {
+  [ -f "$1" ] || return 0
+  jq -nrR --arg b "$2" '[inputs | fromjson? | objects | select(.kind == "dispatch" and .branch == $b) | .branched_from | strings | select(test("^([0-9a-f]{40}|[0-9a-f]{64})$"))] | last // empty' "$1" 2>/dev/null || true
+}
+
+# _tree_file_oid <base> <path> — print the blob id of the regular file at
+# <path> in <base>'s tree, following one in-repo symlink (CLAUDE.md ->
+# AGENTS.md); print nothing when there is none.
+_tree_file_oid() {
+  local common="${crew_dir%/crew}" mode type oid target dir resolved
+  read -r mode type oid _ < <(_wt_git_common "$common" ls-tree "$1" -- "$2" 2>/dev/null) || return 0
+  [ "$type" = blob ] || return 0
+  if [ "$mode" = 120000 ]; then
+    target="$(_wt_git_common "$common" cat-file blob "$oid")" || return 0
+    [[ $target != /* ]] || return 0
+    dir="${2%/*}"
+    [ "$dir" != "$2" ] || dir=""
+    resolved="$(realpath -m -- "/r/${dir:+$dir/}$target")"
+    [[ $resolved == /r/?* ]] || return 0
+    read -r mode type oid _ < <(_wt_git_common "$common" ls-tree "$1" -- "${resolved#/r/}" 2>/dev/null) || return 0
+    [ "$type" = blob ] || return 0
+  fi
+  case $mode in 100644 | 100755) printf '%s\n' "$oid" ;; esac
+}
+
+# repo_instructions_args <var> <base> — set <var> to
+# ` --append-system-prompt-file <file>`, <file> holding <base>'s CLAUDE.md,
+# .claude/CLAUDE.md and .claude/rules/*.md (sorted), each when present. Read
+# from the commit, never the worktree, into a fresh 0400 file renamed over the
+# old one, so an edit after branching (or a file planted there) never reaches
+# the lead. <var> stays empty when <base> is empty or holds none of them.
+repo_instructions_args() {
+  local -n _ria="$1"
+  local base="$2" common="${crew_dir%/crew}" dir="$crew_dir/artifacts/$branch" file tmp path oid bad q
+  local -a oids=()
+  _ria=""
+  [ -n "$base" ] || return 0
+  if ! _wt_git_common "$common" cat-file -e "$base^{commit}" 2>/dev/null; then
+    echo "repo_instructions_args: $base is not a commit in $common" >&2
+    return 1
+  fi
+  for path in CLAUDE.md .claude/CLAUDE.md; do
+    oid="$(_tree_file_oid "$base" "$path")"
+    [ -z "$oid" ] || oids+=("$oid")
+  done
+  while IFS= read -r -d '' path; do
+    [[ $path == *.md ]] || continue
+    oid="$(_tree_file_oid "$base" ".claude/rules/$path")"
+    [ -z "$oid" ] || oids+=("$oid")
+  done < <(_wt_git_common "$common" ls-tree -z --name-only "$base:.claude/rules" 2>/dev/null | LC_ALL=C sort -z)
+  [ "${#oids[@]}" -gt 0 ] || return 0
+  if bad="$(_artifacts_dir_bad "$branch")"; then
+    echo "repo_instructions_args: $bad is a symlink or not a directory — refusing to write the repo instructions" >&2
+    return 1
+  fi
+  mkdir -p -- "$dir"
+  file="$dir/repo-instructions.md"
+  tmp="$(mktemp "$dir/.repo-instructions.XXXXXX")"
+  for oid in "${oids[@]}"; do
+    _wt_git_common "$common" cat-file blob "$oid" >>"$tmp" || {
+      rm -f -- "$tmp"
+      return 1
+    }
+    printf '\n' >>"$tmp"
+  done
+  chmod 0400 "$tmp"
+  mv -f -- "$tmp" "$file"
+  shell_quote q "$file"
+  _ria=" --append-system-prompt-file $q"
 }
 
 # write_locked_launch_script <var> <cmd> <lockfile> — like write_launch_script,

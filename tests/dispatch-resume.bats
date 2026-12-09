@@ -5152,6 +5152,67 @@ _engine_argv_clean() {
   grep -qx "sup session --crew c1 --probe worker:feat/7-a-thing" "$STUB_LOG"
 }
 
+# _ri_commit <path>… — commit each path (content "text of <path>") on the
+# current branch and print the new commit id.
+_ri_commit() {
+  local f
+  for f in "$@"; do
+    mkdir -p "$TEST_REPO/$(dirname "$f")"
+    printf 'text of %s\n' "$f" >"$TEST_REPO/$f"
+    git -C "$TEST_REPO" add -- "$f"
+  done
+  git -C "$TEST_REPO" commit -q -m "repo instructions"
+  git -C "$TEST_REPO" rev-parse HEAD
+}
+
+# _ri_flag_file — the repo-instructions path in engine_part, empty when none.
+_ri_flag_file() {
+  local f="$engine_part"
+  [[ "$f" == *"--append-system-prompt-file "*"--append-system-prompt-file "* ]] || return 0
+  f="${f#*--append-system-prompt-file }"
+  f="${f%% --append-system-prompt-file *}"
+  printf '%s\n' "${f//\'/}"
+}
+
+@test "headless resume claude: the repo instructions come from the recorded branched_from, not the worktree" {
+  base="$(_ri_commit CLAUDE.md .claude/CLAUDE.md .claude/rules/b.md .claude/rules/a.md)"
+  _headless_fixture "{\"branched_from\":\"$base\"}"
+  printf 'planted\n' >"$WT/CLAUDE.md"
+  record_lead "claude $LEAD_ID"
+  claude_transcript "$LEAD_ID" 600
+  claude_transcript "$SUP_ID" 60
+  _sup_session claude "$SUP_ID"
+  run --separate-stderr run_resume
+  [ "$status" -eq 0 ]
+  _headless_line
+  ri="$(_ri_flag_file)"
+  [ -n "$ri" ]
+  [[ $engine_part == *" --append-system-prompt-file $DISPATCHER_PROTOCOL_DIR/WORKER_PROTOCOL.claude.md "* ]]
+  [ "$(<"$ri")" = "$(printf 'text of CLAUDE.md\n\ntext of .claude/CLAUDE.md\n\ntext of .claude/rules/a.md\n\ntext of .claude/rules/b.md\n')" ]
+  [ "$(stat -c %a "$ri")" = 400 ]
+}
+
+@test "headless resume claude: no recorded branched_from, or a base with none of the files, adds no repo-instructions flag" {
+  base="$(_ri_commit unrelated.txt)"
+  _headless_fixture
+  printf 'planted\n' >"$WT/CLAUDE.md"
+  record_lead "claude $LEAD_ID"
+  claude_transcript "$LEAD_ID" 600
+  claude_transcript "$SUP_ID" 60
+  _sup_session claude "$SUP_ID"
+  run --separate-stderr run_resume
+  [ "$status" -eq 0 ]
+  _headless_line
+  [ -z "$(_ri_flag_file)" ]
+  jq -c 'if .kind == "dispatch" then .branched_from = "'"$base"'" else . end' "$(bus_log)" >"$(bus_log).new"
+  mv "$(bus_log).new" "$(bus_log)"
+  : >"$STUB_LOG"
+  run --separate-stderr run_resume
+  [ "$status" -eq 0 ]
+  _headless_line
+  [ -z "$(_ri_flag_file)" ]
+}
+
 @test "headless resume pi: -- pi with no --session-id, crew sup run carries the session" {
   _headless_fixture
   _pi_headless "$SUP_ID"
