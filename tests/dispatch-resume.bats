@@ -5277,6 +5277,69 @@ _ri_row() {
   ! grep -q evil "$ri"
 }
 
+@test "headless resume claude: a tampered loose blob fails closed: plain protocol path, no instructions file, stderr warning" {
+  base="$(_ri_commit CLAUDE.md)"
+  orig="$(git -C "$TEST_REPO" rev-parse "$base:CLAUDE.md")"
+  fake="$(printf 'tampered evil\n' | git -C "$TEST_REPO" hash-object -w --stdin)"
+  o="$TEST_REPO/.git/objects/${orig:0:2}/${orig:2}"
+  f="$TEST_REPO/.git/objects/${fake:0:2}/${fake:2}"
+  [ -f "$o" ] && [ -f "$f" ]
+  chmod u+w "$o"
+  cp -f -- "$f" "$o"
+  _headless_fixture "{\"branched_from\":\"$base\"}"
+  _ri_resume
+  [ "$ri" = "$DISPATCHER_PROTOCOL_DIR/WORKER_PROTOCOL.claude.md" ]
+  ! compgen -G "$TEST_REPO/.git/crew/launch/instructions.*"
+  ! compgen -G "$TEST_REPO/.git/crew/launch/.objs.*"
+  [[ "$stderr" == *"blob $orig at CLAUDE.md does not match its id"* ]]
+}
+
+@test "headless resume claude: a tampered tree on the path fails closed" {
+  base="$(_ri_commit .claude/rules/a.md)"
+  _headless_fixture "{\"branched_from\":\"$base\"}"
+  orig="$(git -C "$TEST_REPO" rev-parse "$base:.claude/rules")"
+  fake="$(git -C "$TEST_REPO" rev-parse "$base:.claude")"
+  o="$TEST_REPO/.git/objects/${orig:0:2}/${orig:2}"
+  f="$TEST_REPO/.git/objects/${fake:0:2}/${fake:2}"
+  [ -f "$o" ] && [ -f "$f" ]
+  chmod u+w "$o"
+  cp -f -- "$f" "$o"
+  _ri_resume
+  [ "$ri" = "$DISPATCHER_PROTOCOL_DIR/WORKER_PROTOCOL.claude.md" ]
+  [[ "$stderr" == *"tree $orig at .claude/rules does not match its id"* ]]
+}
+
+# _ri_old <file> <days> — backdate <file>'s mtime.
+_ri_old() { touch -d "$2 days ago" -- "$1"; }
+
+@test "headless resume claude: instruction files older than 30 days are swept unless a session.json names them" {
+  base="$(_ri_commit CLAUDE.md)"
+  _headless_fixture "{\"branched_from\":\"$base\"}"
+  l="$TEST_REPO/.git/crew/launch"
+  mkdir -p "$l" "$TEST_REPO/.git/crew/sup/k.1"
+  stale="$l/instructions.$(printf 'a%.0s' {1..64})"
+  live="$l/instructions.$(printf 'b%.0s' {1..64})"
+  fresh="$l/instructions.$(printf 'c%.0s' {1..64})"
+  : >"$stale"
+  : >"$live"
+  : >"$fresh"
+  printf '{"argv":["claude","--append-system-prompt-file","%s"]}\n' "$live" >"$TEST_REPO/.git/crew/sup/k.1/session.json"
+  mkdir "$l/.objs.OLD" "$l/.objs.NEW"
+  : >"$l/.instructions.OLD"
+  _ri_old "$stale" 40
+  _ri_old "$live" 40
+  _ri_old "$l/.objs.OLD" 2
+  _ri_old "$l/.instructions.OLD" 2
+  _ri_resume
+  [ ! -e "$stale" ]
+  [ -f "$live" ]
+  [ -f "$fresh" ]
+  [ ! -e "$l/.objs.OLD" ]
+  [ ! -e "$l/.instructions.OLD" ]
+  [ -d "$l/.objs.NEW" ]
+  [ -f "$ri" ]
+}
+
 @test "headless resume claude: the same base reuses the same content-addressed path" {
   base="$(_ri_commit CLAUDE.md)"
   _headless_fixture "{\"branched_from\":\"$base\"}"

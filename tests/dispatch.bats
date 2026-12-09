@@ -20383,6 +20383,34 @@ _ri_launch() {
   ! compgen -G "$(_fs_crew_dir)/launch/instructions.*"
 }
 
+@test "headless launch: a re-dispatch of a reaped branch keeps the create row's base, not the branch's edited CLAUDE.md" {
+  stub_launch_bins
+  _ri_seed CLAUDE.md
+  base="$(git -C "$TEST_REPO" rev-parse origin/main)"
+  _ri_launch
+  wt="$TEST_REPO/.dispatch-wt/feat-42-headless-launch"
+  printf 'branch edit\n' >"$wt/CLAUDE.md"
+  git -C "$wt" commit -q -am "edit CLAUDE.md"
+  jq -nc '{ts: 9000000000000, crew_id: "c1", kind: "reap", branch: "feat/42-headless-launch"}' >>"$(_fs_crew_dir)/events.jsonl"
+  git -C "$TEST_REPO" worktree remove --force "$wt"
+  cat >"$STUB_DIR/wt" <<'STUB'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >>"$STUB_LOG"
+if [ "$1" = switch ] && [ "${2#-}" = "$2" ]; then
+  git -C "$TEST_REPO" worktree add -q "$TEST_REPO/.dispatch-wt/${2//\//-}" "$2"
+fi
+exit 0
+STUB
+  chmod +x "$STUB_DIR/wt"
+  : >"$STUB_LOG"
+  _ri_launch
+  grep -q 'switch feat/42-headless-launch' "$STUB_LOG"
+  [ "$(_fs_row .branched_from)" = null ]
+  [[ "$(<"$ri_file")" == *"($base)"* ]]
+  grep -qx 'text of CLAUDE.md' "$ri_file"
+  ! grep -q 'branch edit' "$ri_file"
+}
+
 @test "headless launch: a pi lead runs under crew sup run keeping its env, extension and skills" {
   stub_launch_bins
   DISPATCH_PROFILE=personal run run_dispatch standard openrouter/deepseek/deepseek-v4-flash --agent pi --effort high --no-grid --headless --crew-id c1 42 "headless launch"

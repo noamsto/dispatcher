@@ -1127,71 +1127,143 @@ recorded_branched_from() {
   jq -nrR --arg b "$2" --arg r "$3" '[inputs | fromjson? | objects | select(.kind == "dispatch" and .branch == $b and ((.repo // $r) == $r)) | .branched_from | strings | select(test("^([0-9a-f]{40}|[0-9a-f]{64})$"))] | last // empty' "$1" 2>/dev/null || true
 }
 
-# _git_pristine <common> <git args…> — _wt_git_common with refs/replace/*
-# ignored: the worker writes the shared common dir, so a planted replace ref
-# must not change what a blob read returns.
-_git_pristine() { GIT_NO_REPLACE_OBJECTS=1 _wt_git_common "$@"; }
+# The worker writes the shared common dir's objects/, so nothing read from it is
+# trusted: every object the instruction walk needs is imported into a private,
+# dispatcher-owned bare repo only after its bytes hash to its id, and all later
+# parsing reads that private copy (no second read of the shared store).
 
-# _tree_file_oid <base> <path> — print the blob id of the regular file at
-# <path> in <base>'s tree, following one in-repo symlink (CLAUDE.md ->
-# AGENTS.md); print nothing when there is none.
-_tree_file_oid() {
-  local common="${crew_dir%/crew}" mode type oid target dir resolved
-  read -r mode type oid _ < <(_git_pristine "$common" ls-tree "$1" -- "$2" 2>/dev/null) || return 0
-  [ "$type" = blob ] || return 0
-  if [ "$mode" = 120000 ]; then
-    target="$(_git_pristine "$common" cat-file blob "$oid")" || return 0
-    [[ $target != /* ]] || return 0
-    dir="${2%/*}"
-    [ "$dir" != "$2" ] || dir=""
-    resolved="$(realpath -m -- "/r/${dir:+$dir/}$target")"
-    [[ $resolved == /r/?* ]] || return 0
-    read -r mode type oid _ < <(_git_pristine "$common" ls-tree "$1" -- "${resolved#/r/}" 2>/dev/null) || return 0
-    [ "$type" = blob ] || return 0
-  fi
-  case $mode in 100644 | 100755) printf '%s\n' "$oid" ;; esac
+# _ri_git <priv> <git args…> — git on the private repo: no replace refs, no hooks.
+_ri_git() {
+  local priv="$1"
+  shift
+  GIT_NO_REPLACE_OBJECTS=1 git --git-dir="$priv" -c core.hooksPath=/dev/null "$@"
 }
 
-# claude_system_prompt_file <var> <base> — set <var> to the word that follows
-# --append-system-prompt-file for a headless claude lead. claude keeps only the
-# last such flag, so when <base> holds CLAUDE.md, .claude/CLAUDE.md or
-# .claude/rules/*.md (sorted) the file is the worker protocol followed by those
-# files as of <base>: a content-addressed 0400 file (instructions.<sha256>, never
-# swept: a live lead's re-exec argv names it) in the dispatcher-owned launch
-# dir, never granted to the worker, read from the commit and never the worktree.
-# Otherwise it is the plain protocol path; an empty <base> also notes that on
-# stderr.
-claude_system_prompt_file() {
-  local -n _sp="$1"
-  local base="$2" common="${crew_dir%/crew}" _dir="$crew_dir/launch" file tmp sum have path oid
-  local -a oids=()
-  _sp="$PROTOCOL_DIR/WORKER_PROTOCOL.claude.md"
-  if [ -z "$base" ]; then
-    echo "dispatch: no recorded branched_from for $branch — the headless claude lead runs without the repo's CLAUDE.md and rules" >&2
+# _ri_import <priv> <common> <type> <oid> <path> — copy the object into <priv>
+# once its bytes hash to <oid>; a failure sets _ri_bad. hash-object -w stores
+# exactly the bytes it hashed, so <priv> only ever holds verified objects.
+_ri_import() {
+  local priv="$1" common="$2" type="$3" oid="$4" got
+  _ri_git "$priv" cat-file -e "$oid" 2>/dev/null && return 0
+  if GIT_NO_REPLACE_OBJECTS=1 _wt_git_common "$common" cat-file "$type" "$oid" >"$priv/incoming" 2>/dev/null &&
+    got="$(_ri_git "$priv" hash-object -w -t "$type" --stdin <"$priv/incoming" 2>/dev/null)" &&
+    [ "$got" = "$oid" ]; then
+    rm -f -- "$priv/incoming"
     return 0
   fi
-  if ! _git_pristine "$common" cat-file -e "$base^{commit}" 2>/dev/null; then
-    echo "claude_system_prompt_file: $base is not a commit in $common" >&2
-    return 1
-  fi
-  for path in CLAUDE.md .claude/CLAUDE.md; do
-    oid="$(_tree_file_oid "$base" "$path")"
-    [ -z "$oid" ] || oids+=("$oid")
+  rm -f -- "$priv/incoming"
+  _ri_bad="$type $oid at $5"
+  return 1
+}
+
+# _ri_walk <priv> <common> <root-tree> <dir> <out-var> — set <out-var> to the
+# verified tree id of <dir> under <root-tree> (empty when there is none),
+# importing each tree on the way. Return 1, with _ri_bad set, on a failed check.
+_ri_walk() {
+  local priv="$1" common="$2" rest="$4" cur="$3" mode type oid comp sub=""
+  local -n _rw="$5"
+  while [ -n "$rest" ]; do
+    comp="${rest%%/*}"
+    if [ "$comp" = "$rest" ]; then rest=""; else rest="${rest#*/}"; fi
+    sub="${sub:+$sub/}$comp"
+    read -r mode type oid _ < <(_ri_git "$priv" ls-tree "$cur" -- "$comp" 2>/dev/null) || { _rw=""; return 0; }
+    [ "$type" = tree ] || { _rw=""; return 0; }
+    _ri_import "$priv" "$common" tree "$oid" "$sub" || return 1
+    cur="$oid"
   done
+  _rw="$cur"
+}
+
+# _ri_lookup <priv> <common> <root-tree> <path> <follow> <out-var> — set <out-var>
+# to the verified blob id of the regular file at <path> (empty when there is
+# none), following one in-repo symlink (CLAUDE.md -> AGENTS.md) when <follow> is
+# 1. Return 1, with _ri_bad set, on a failed check.
+_ri_lookup() {
+  local priv="$1" common="$2" root="$3" path="$4" follow="$5"
+  local -n _rl="$6"
+  local mode type oid target dir tree
+  _rl=""
+  dir="${path%/*}"
+  [ "$dir" != "$path" ] || dir=""
+  _ri_walk "$priv" "$common" "$root" "$dir" tree || return 1
+  [ -n "$tree" ] || return 0
+  read -r mode type oid _ < <(_ri_git "$priv" ls-tree "$tree" -- "${path##*/}" 2>/dev/null) || return 0
+  [ "$type" = blob ] || return 0
+  _ri_import "$priv" "$common" blob "$oid" "$path" || return 1
+  if [ "$mode" = 120000 ]; then
+    [ "$follow" = 1 ] || return 0
+    target="$(_ri_git "$priv" cat-file blob "$oid" 2>/dev/null)" || return 0
+    [[ $target != /* ]] || return 0
+    target="$(realpath -m -- "/r/${dir:+$dir/}$target")"
+    [[ $target == /r/?* ]] || return 0
+    _ri_lookup "$priv" "$common" "$root" "${target#/r/}" 0 _ri_hop || return 1
+    _rl="$_ri_hop"
+    return
+  fi
+  case $mode in 100644 | 100755) _rl="$oid" ;; esac
+}
+
+# _ri_collect <priv> <common> <base> <out-array> — set <out-array> to the
+# verified blob ids of CLAUDE.md, .claude/CLAUDE.md and .claude/rules/*.md
+# (sorted) in <base>'s tree. Return 1, with _ri_bad set, on a failed check.
+_ri_collect() {
+  local priv="$1" common="$2" base="$3"
+  local -n _rc="$4"
+  local k root ent path rtree
+  _rc=()
+  _ri_import "$priv" "$common" commit "$base" commit || return 1
+  read -r k root < <(_ri_git "$priv" cat-file commit "$base" 2>/dev/null) || return 1
+  [ "$k" = tree ] || return 1
+  _ri_import "$priv" "$common" tree "$root" "/" || return 1
+  for path in CLAUDE.md .claude/CLAUDE.md; do
+    _ri_lookup "$priv" "$common" "$root" "$path" 1 ent || return 1
+    [ -z "$ent" ] || _rc+=("$ent")
+  done
+  _ri_walk "$priv" "$common" "$root" .claude/rules rtree || return 1
+  [ -n "$rtree" ] || return 0
   while IFS= read -r -d '' path; do
     [[ $path == *.md ]] || continue
-    oid="$(_tree_file_oid "$base" ".claude/rules/$path")"
-    [ -z "$oid" ] || oids+=("$oid")
-  done < <(_git_pristine "$common" ls-tree -z --name-only "$base:.claude/rules" 2>/dev/null | LC_ALL=C sort -z)
+    _ri_lookup "$priv" "$common" "$root" ".claude/rules/$path" 1 ent || return 1
+    [ -z "$ent" ] || _rc+=("$ent")
+  done < <(_ri_git "$priv" ls-tree -z --name-only "$rtree" 2>/dev/null | LC_ALL=C sort -z)
+}
+
+# _sweep_instructions <launch dir> — drop leftovers: temps of a killed dispatch
+# after a day, and instruction files untouched for 30 days unless a supervisor's
+# session.json (it records the engine argv a re-exec reuses) still names them.
+_sweep_instructions() {
+  local _d="$1" f rc
+  find "$_d" -maxdepth 1 -type f -name '.instructions.*' -mtime +1 -delete 2>/dev/null || true
+  while IFS= read -r -d '' f; do
+    rm -rf -- "$f"
+  done < <(find "$_d" -maxdepth 1 -type d -name '.objs.*' -mtime +1 -print0 2>/dev/null)
+  while IFS= read -r -d '' f; do
+    rc=0
+    grep -rqF --include=session.json -- "$f" "$crew_dir/sup" 2>/dev/null || rc=$?
+    [ "$rc" -ne 1 ] || rm -f -- "$f"
+  done < <(find "$_d" -maxdepth 1 -type f -name 'instructions.*' -mtime +30 -print0 2>/dev/null)
+}
+
+# _csp_build <var> <base> <priv> — the body of claude_system_prompt_file, run
+# with <priv> as its private object store.
+_csp_build() {
+  local -n _sp="$1"
+  local base="$2" priv="$3" common="${crew_dir%/crew}" _dir="$crew_dir/launch" file tmp sum have oid
+  local -a oids=()
+  _ri_bad=""
+  if ! _ri_collect "$priv" "$common" "$base" oids; then
+    echo "dispatch: ${_ri_bad:-commit $base} does not match its id in $common (or is unreadable) — the headless claude lead runs without the repo's CLAUDE.md and rules" >&2
+    return 0
+  fi
   [ "${#oids[@]}" -gt 0 ] || return 0
-  _launch_dir_ready
+  _sweep_instructions "$_dir"
   tmp="$(umask 077 && mktemp "$_dir/.instructions.XXXXXX")" || return 1
   {
     cat -- "$PROTOCOL_DIR/WORKER_PROTOCOL.claude.md" &&
       printf '\n\n# Repository instructions\n\nRead from the commit this branch was cut from (%s).\n\n' "$base"
   } >"$tmp" || { rm -f -- "$tmp"; return 1; }
   for oid in "${oids[@]}"; do
-    _git_pristine "$common" cat-file blob "$oid" >>"$tmp" || { rm -f -- "$tmp"; return 1; }
+    _ri_git "$priv" cat-file blob "$oid" >>"$tmp" || { rm -f -- "$tmp"; return 1; }
     printf '\n' >>"$tmp" || { rm -f -- "$tmp"; return 1; }
   done
   sum="$(sha256sum -- "$tmp")" || { rm -f -- "$tmp"; return 1; }
@@ -1204,11 +1276,47 @@ claude_system_prompt_file() {
   fi
   if [ -f "$file" ] && have="$(sha256sum -- "$file" 2>/dev/null)" && [ "${have%% *}" = "$sum" ]; then
     rm -f -- "$tmp"
+    touch -- "$file" 2>/dev/null || true
   else
     chmod 0400 "$tmp" || { rm -f -- "$tmp"; return 1; }
     mv -f -- "$tmp" "$file" || { rm -f -- "$tmp"; return 1; }
   fi
   shell_quote _sp "$file"
+}
+
+# claude_system_prompt_file <var> <base> — set <var> to the word that follows
+# --append-system-prompt-file for a headless claude lead. claude keeps only the
+# last such flag, so when <base> holds CLAUDE.md, .claude/CLAUDE.md or
+# .claude/rules/*.md (sorted) the file is the worker protocol followed by those
+# files as of <base>: a content-addressed 0400 file (instructions.<sha256>;
+# swept after 30 days unless a session.json names it) in the dispatcher-owned
+# launch dir, never granted to the worker, read from the commit and never the
+# worktree. Every object read is verified against its id; a mismatch warns on
+# stderr and yields the plain protocol path, as does a <base> without the files.
+# An empty <base> also notes that on stderr.
+claude_system_prompt_file() {
+  local -n _spf="$1"
+  local base="$2" common="${crew_dir%/crew}" priv fmt=sha1 rc
+  _spf="$PROTOCOL_DIR/WORKER_PROTOCOL.claude.md"
+  if [ -z "$base" ]; then
+    echo "dispatch: no recorded branched_from for $branch — the headless claude lead runs without the repo's CLAUDE.md and rules" >&2
+    return 0
+  fi
+  if ! GIT_NO_REPLACE_OBJECTS=1 _wt_git_common "$common" cat-file -e "$base^{commit}" 2>/dev/null; then
+    echo "claude_system_prompt_file: $base is not a commit in $common" >&2
+    return 1
+  fi
+  [ "${#base}" -ne 64 ] || fmt=sha256
+  _launch_dir_ready
+  priv="$(umask 077 && mktemp -d "$crew_dir/launch/.objs.XXXXXX")" || return 1
+  if ! GIT_NO_REPLACE_OBJECTS=1 git init -q --bare --template= --object-format="$fmt" "$priv" 2>/dev/null; then
+    rm -rf -- "$priv"
+    return 1
+  fi
+  rc=0
+  _csp_build _spf "$base" "$priv" || rc=$?
+  rm -rf -- "$priv"
+  return "$rc"
 }
 
 # write_locked_launch_script <var> <cmd> <lockfile> — like write_launch_script,
