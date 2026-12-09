@@ -31,8 +31,6 @@ const (
 	// 3.6s, not 3s: with the 0.9s and 1.8s loops the shared period stays at
 	// 3600ms, under smil.go's maxLoopMS, so the Map frames keep the crawl.
 	heldDur        = "3.6s"
-	flashDur       = "0.5s"
-	flashExtraPen  = 2.0
 	glowDur        = "1.8s"
 	waitingDash    = ` stroke-dasharray="6 4"`
 	waitingEdgeDsh = ` stroke-dasharray="5 4"`
@@ -227,9 +225,6 @@ func writeWorker(s *strings.Builder, idx int, c treeCardGeom, selected bool, ori
 	var anims []string
 	if c.n.pulse {
 		anims = append(anims, smil("stroke-opacity", fmt.Sprintf("1;%s;1", fmtNum(blockedMinOp)), blockedDur))
-	}
-	if c.n.flash {
-		anims = append(anims, smilRepeat("stroke-width", fmt.Sprintf("%s;%s;%s", fmtNum(pen), fmtNum(pen+flashExtraPen), fmtNum(pen)), flashDur, "3"))
 	}
 	element(s, "rect", rectAttrs(r, 9, colFill, col, pen, dash), anims...)
 	ring := func(out, pen float64, stroke, extra string, anims ...string) {

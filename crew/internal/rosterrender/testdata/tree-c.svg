@@ -167,9 +167,7 @@
 <text x="404" y="640" font-size="11.5" fill="#7f849c">rebasing on main</text>
 </g>
 <g id="card-5">
-<rect x="32" y="680" width="336" height="106" rx="9" fill="#313244" stroke="#89b4fa" stroke-width="1.75">
-<animate attributeName="stroke-width" values="1.75;3.75;1.75" dur="0.5s" repeatCount="3"/>
-</rect>
+<rect x="32" y="680" width="336" height="106" rx="9" fill="#313244" stroke="#89b4fa" stroke-width="1.75"/>
 <rect x="26" y="674" width="348" height="118" rx="15" fill="none" stroke="#89b4fa" stroke-width="2" opacity="0.85">
 <animate attributeName="opacity" values="0.85;0.15;0.85" dur="1.8s" repeatCount="indefinite"/>
 </rect>
@@ -241,9 +239,7 @@
 <text x="404" y="912" font-size="11.5" fill="#7f849c">merged</text>
 </g>
 <g id="card-9" opacity="0.55">
-<rect x="32" y="952" width="336" height="106" rx="9" fill="#313244" stroke="#d36a82" stroke-width="3" stroke-dasharray="6.6 4.4">
-<animate attributeName="stroke-width" values="3;5;3" dur="0.5s" repeatCount="3"/>
-</rect>
+<rect x="32" y="952" width="336" height="106" rx="9" fill="#313244" stroke="#d36a82" stroke-width="3" stroke-dasharray="6.6 4.4"/>
 <rect x="312.65" y="962" width="43.35" height="20" rx="6" fill="#181825" stroke="#7f849c" stroke-width="1.2"/>
 <text x="334.32" y="976" font-size="11" fill="#7f849c" text-anchor="middle" font-weight="700">failed</text>
 <circle cx="49" cy="971" r="5" fill="#7f849c"/>

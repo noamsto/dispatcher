@@ -116,7 +116,7 @@ func TestAnimationKinds(t *testing.T) {
 	tr, lg := buildFixture(ps, nil, nil)
 	svg, _, _ := drawTree(tr, lg, selection{})
 	got := animates(t, svg)
-	want := map[string]int{"stroke-dashoffset": 3, "stroke-opacity": 2, "stroke-width": 3, "opacity": 2}
+	want := map[string]int{"stroke-dashoffset": 3, "stroke-opacity": 2, "opacity": 2}
 	if fmt.Sprint(got) != fmt.Sprint(want) {
 		t.Errorf("animations = %v, want %v", got, want)
 	}
@@ -529,31 +529,16 @@ func TestHeldCrawlStaysLiveWithFlow(t *testing.T) {
 	}
 }
 
-func TestFreshStateFlash(t *testing.T) {
-	for _, tc := range []struct {
-		name, state string
-		age         float64
-		want        int
-	}{
-		{"pr_open fresh", "pr_open", 30, 1},
-		{"failed fresh", "failed", 30, 1},
-		{"pr_open old", "pr_open", 90, 0},
-		{"failed old", "failed", 90, 0},
-		{"exited fresh", "exited", 30, 0},
-		{"working fresh", "working", 30, 0},
-	} {
-		tr, lg := buildFixture([]planet{crewWorker("feat/1-a", "a", tc.state, agoMs(tc.age))}, nil, nil)
+func TestFreshStateDrawsNoFlash(t *testing.T) {
+	for _, state := range []string{"pr_open", "failed"} {
+		tr, lg := buildFixture([]planet{crewWorker("feat/1-a", "a", state, agoMs(10))}, nil, nil)
 		svg, _, _ := drawTree(tr, lg, selection{})
 		_, card := cardWith(t, svg, "#1")
-		got := 0
 		card.walk(func(n xnode) {
-			if n.XMLName.Local == "animate" && n.attr("attributeName") == "stroke-width" && n.attr("repeatCount") == "3" {
-				got++
+			if n.XMLName.Local == "animate" && n.attr("attributeName") == "stroke-width" {
+				t.Errorf("%s: a 10 s-old card draws a stroke-width animate", state)
 			}
 		})
-		if got != tc.want {
-			t.Errorf("%s: %d flashes, want %d", tc.name, got, tc.want)
-		}
 	}
 }
 
