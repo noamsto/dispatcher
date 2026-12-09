@@ -481,19 +481,20 @@ func TestAutosweepAsyncLogIsTrimmedToItsLast200Lines(t *testing.T) {
 	}
 	a.reapOK("1")
 	a.awaitLog(`Z done rc=0`, 1)
-	// The trim is the child's last write; give it a beat to land.
+	// The trim is the child's last write and truncates before it writes, so
+	// poll for the exact final state: an empty or partial read is not it.
 	deadline := time.Now().Add(asyncLimit)
 	var lines []string
 	for {
 		data, _ := os.ReadFile(a.autosweepLog())
 		lines = strings.Split(strings.TrimSuffix(string(data), "\n"), "\n")
-		if len(lines) <= 200 || time.Now().After(deadline) {
+		if len(lines) == 200 && strings.Contains(string(data), "done rc=0") {
 			break
 		}
+		if time.Now().After(deadline) {
+			t.Fatalf("log has %d lines, want 200 ending in the done line", len(lines))
+		}
 		time.Sleep(20 * time.Millisecond)
-	}
-	if len(lines) != 200 {
-		t.Fatalf("log has %d lines, want 200", len(lines))
 	}
 	if !strings.Contains(strings.Join(lines, "\n"), "done rc=0") {
 		t.Error("the trimmed log lost the done line")
