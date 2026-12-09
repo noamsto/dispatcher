@@ -224,7 +224,7 @@ func TestSettingsValueColumnKeepsRoom(t *testing.T) {
 		for i := range h.v.rows {
 			h.v.cursor = i
 			g := h.v.layout(w, 20)
-			if got := g.ctlRoom(h.v.rows[i]); got < 16 && g.formW >= 40 {
+			if got := g.ctlRoom(h.v.rows[i]); got < 8 && g.formW >= 40 {
 				t.Fatalf("w=%d row %s: control room %d", w, dotPath(h.v.rows[i].row.Path), got)
 			}
 		}
@@ -263,5 +263,56 @@ func TestSettingsEditorDoneReenablesMouse(t *testing.T) {
 		if !on {
 			t.Errorf("%s: no mouse re-enable", name)
 		}
+	}
+}
+
+func TestSettingsModelsRowsDistinguishableWhenNarrow(t *testing.T) {
+	asciiProfile(t)
+	for _, w := range []int{64, 70} {
+		h := newKnobHarness(t, "", nil)
+		h.v.cursor = rowOf(t, h.v, "orchestratorDefaults.claude.model")
+		h.drawn(w, 30)
+		g := h.v.layout(w, 30)
+		sec := g.secs[g.sel]
+		seen := map[string]string{}
+		for i := sec.first; i < sec.first+sec.n; i++ {
+			r := h.v.rows[i]
+			label := g.label(r)
+			if prev, dup := seen[label]; dup {
+				t.Fatalf("w=%d: rows %s and %s both draw %q", w, prev, r.displayName(), label)
+			}
+			seen[label] = r.displayName()
+		}
+	}
+}
+
+func TestSettingsBoolSectionGivesLabelsRoom(t *testing.T) {
+	asciiProfile(t)
+	h := newKnobHarness(t, "", nil)
+	h.v.cursor = rowOf(t, h.v, "overseer.autoRelaunch")
+	h.drawn(70, 30)
+	g := h.v.layout(70, 30)
+	sec := g.secs[g.sel]
+	widest := 0
+	for i := sec.first; i < sec.first+sec.n; i++ {
+		widest = max(widest, ansi.StringWidth(h.v.rows[i].displayName()))
+	}
+	if g.labelW != widest {
+		t.Fatalf("bool-only section labelW %d, want full %d", g.labelW, widest)
+	}
+}
+
+func TestSettingsEditFollowsResize(t *testing.T) {
+	asciiProfile(t)
+	h := newKnobHarness(t, "", nil)
+	h.v.cursor = rowOf(t, h.v, "orchestratorDefaults.claude.model")
+	h.drawn(100, 14)
+	h.press(keyType(tea.KeyEnter))
+	h.v.input.SetValue(strings.Repeat("abcdefghi", 6) + "TAIL")
+	h.v.input.CursorEnd()
+	h.drawn(100, 14)
+	out := ansi.Strip(h.drawn(70, 14))
+	if !strings.Contains(out, "TAIL") {
+		t.Fatalf("tail clipped after resize:\n%s", out)
 	}
 }

@@ -922,17 +922,26 @@ func (v settingsView) layout(w, h int) settingsGeom {
 	}
 
 	sec := g.secs[g.sel]
-	ctlW, badgeW := 16, 0
+	ctlW, badgeW := 0, 0
 	for i := sec.first; i < sec.first+sec.n; i++ {
 		r := v.rows[i]
 		g.labelW = max(g.labelW, ansi.StringWidth(r.displayName()))
 		badgeW = max(badgeW, ansi.StringWidth(rowBadge(r)))
-		for _, c := range r.knob.choices {
-			ctlW = max(ctlW, ansi.StringWidth(c)+4)
+		switch r.knob.kind {
+		case knobBool:
+			ctlW = max(ctlW, 3)
+		case knobEnum:
+			for _, c := range r.knob.choices {
+				ctlW = max(ctlW, ansi.StringWidth(c)+4)
+			}
+		default:
+			ctlW = max(ctlW, 8)
 		}
 	}
-	// the value column is sized first; the label takes what is left.
-	g.labelW = max0(min(g.labelW, g.formW-2-2-ctlW-badgeW-1))
+	// the value column is sized to what the section draws; the label takes
+	// what is left but never less than two fifths of the form.
+	widest := g.labelW
+	g.labelW = max0(min(widest, max(g.formW-2-2-ctlW-badgeW-1, min(widest, g.formW*2/5))))
 
 	roomy := g.bodyH >= 2*sec.n
 	helpBelowCursor := !roomy && sec.n < g.bodyH
@@ -1036,10 +1045,13 @@ func (v settingsView) formLines(g settingsGeom) []string {
 
 // control is the row's value as an input: a checkbox, an enum picker, or the
 // plain value (the text input while it is being edited).
-func (v settingsView) control(r knobRow, selected bool) string {
+func (v settingsView) control(r knobRow, selected bool, room int) string {
 	switch {
 	case selected && v.editing:
-		return v.input.View()
+		in := v.input
+		in.Width = max(room-1, 1)
+		in.SetCursor(in.Position()) // rescroll for the new width
+		return in.View()
 	case r.knob.kind == knobBool:
 		if string(bytes.TrimSpace(r.row.Value)) == "true" {
 			return "[x]"
@@ -1089,14 +1101,27 @@ func (v *settingsView) fitInput() {
 	v.input.Width = max(g.ctlRoom(r)-1, 1)
 }
 
+// label is the row name cut to the label column from the left, so the
+// distinguishing tail (engine, knob) stays visible.
+func (g settingsGeom) label(r knobRow) string {
+	name := r.displayName()
+	if ansi.StringWidth(name) <= g.labelW {
+		return name
+	}
+	if g.labelW < 2 {
+		return truncateLine(name, g.labelW)
+	}
+	return ansi.TruncateLeft(name, ansi.StringWidth(name)-g.labelW+1, "…")
+}
+
 func (v settingsView) formRow(g settingsGeom, r knobRow, selected bool) string {
 	prefix := "  "
 	if selected {
 		prefix = cursorStyle.Render("›") + " "
 	}
-	label := padRight(truncateLine(r.displayName(), g.labelW), g.labelW)
+	label := padRight(g.label(r), g.labelW)
 	badge := rowBadge(r)
-	left, badgeOut := alignRight(label+"  "+v.control(r, selected), badge, max0(g.formW-2))
+	left, badgeOut := alignRight(label+"  "+v.control(r, selected, g.ctlRoom(r)), badge, max0(g.formW-2))
 	if selected && v.editing {
 		return prefix + left + badgeStyle(r.row.Origin).Render(badgeOut)
 	}
