@@ -2,6 +2,7 @@ package policy
 
 import (
 	"fmt"
+	"path"
 	"path/filepath"
 	"strings"
 
@@ -196,8 +197,11 @@ func leftEdge(s string, start int) bool {
 	if start == 0 || boundary(s[start-1]) {
 		return true
 	}
-	c := s[start-1]
-	return start >= 2 && s[start-2] == '-' && (c|0x20 >= 'a' && c|0x20 <= 'z')
+	k := start - 1
+	for k >= 0 && s[k] >= 'a' && s[k] <= 'z' {
+		k--
+	}
+	return k < start-1 && k >= 0 && s[k] == '-' && (k == 0 || boundary(s[k-1]))
 }
 
 // relativeAgents reports whether s names `.agents` where the word's prefix can
@@ -226,12 +230,23 @@ func relativeAgents(s string) bool {
 		switch {
 		case pre == "~/" || pre == "$home/" || pre == "${home}/":
 		case strings.HasPrefix(pre, "/"):
-		case pre == "" || hasDotDot(pre) || strings.ReplaceAll(pre, "./", "") == "":
-			return true
-		case strings.ContainsAny(pre[:1], "$~`") || strings.Contains(pre, ")"):
+		case plainNestedDir(pre):
+		default:
 			return true
 		}
 	}
+}
+
+// plainNestedDir reports whether pre is a literal relative source dir below the
+// cwd; anything with an expansion, quote residue or a bare `.` prefix is not.
+func plainNestedDir(pre string) bool {
+	for _, r := range pre {
+		letter, digit := r >= 'a' && r <= 'z', r >= '0' && r <= '9'
+		if !letter && !digit && !strings.ContainsRune("_./-", r) {
+			return false
+		}
+	}
+	return !hasDotDot(pre) && path.Clean(pre) != "."
 }
 
 func hasDotDot(p string) bool {
