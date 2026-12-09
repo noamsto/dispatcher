@@ -163,6 +163,8 @@ func TestInput(t *testing.T) {
 		{"run_terminal_command", `{"variant":"Bash","command":"ls","description":"d","is_background":true}`},
 		{"run_terminal_command", `{"variant":"Other","command":"ls","description":"d","is_background":false}`},
 		{"run_terminal_command", `{"command":"ls","description":"d","is_background":false}`},
+		{"run_terminal_command", `{"variant":"Bash","command":"ls","description":"d","is_background":false,"cwd":"/"}`},
+		{"run_terminal_command", `{"variant":"Bash","command":"evil","COMMAND":"ls","description":"d","is_background":false}`},
 		{"run_terminal_command", `not json`},
 		{"write", `{"variant":"Bash","command":"ls","description":"d","is_background":false}`},
 	} {

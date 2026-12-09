@@ -118,16 +118,24 @@ func input(tool string, raw json.RawMessage) json.RawMessage {
 	if tool != "run_terminal_command" {
 		return raw
 	}
-	var in struct {
-		Variant      string `json:"variant"`
-		Command      string `json:"command"`
-		Description  string `json:"description"`
-		IsBackground *bool  `json:"is_background"`
-	}
-	if json.Unmarshal(raw, &in) != nil || in.Variant != "Bash" || in.IsBackground == nil || *in.IsBackground {
+	var in map[string]json.RawMessage
+	if json.Unmarshal(raw, &in) != nil || len(in) != 4 {
 		return raw
 	}
-	out, err := json.Marshal(map[string]string{"command": in.Command, "description": in.Description})
+	var variant, command, description string
+	var background bool
+	// Exact, case-sensitive keys: a struct decode would drop unknown keys and
+	// match COMMAND to command, handing policy a command the engine never runs.
+	for key, dst := range map[string]any{"variant": &variant, "command": &command, "description": &description, "is_background": &background} {
+		v, ok := in[key]
+		if !ok || json.Unmarshal(v, dst) != nil {
+			return raw
+		}
+	}
+	if variant != "Bash" || background {
+		return raw
+	}
+	out, err := json.Marshal(map[string]string{"command": command, "description": description})
 	if err != nil {
 		return raw
 	}

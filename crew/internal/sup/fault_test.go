@@ -784,6 +784,23 @@ func TestDenyBreakHold(t *testing.T) {
 	eventually(t, "hold cleared", func() bool { return h.newestStatus() == "working sup: resumed" })
 }
 
+func TestDenyBreakHoldSurvivesDescendantSend(t *testing.T) {
+	h := newHarness(t, func(c *Config) { c.Proc = descendantTable() })
+	h.start(t)
+	h.fake(0).emit(event.Event{Kind: event.KindBlocked, Text: denyBreakText})
+	eventually(t, "deny_break hold", func() bool { return h.newestStatus() == "blocked "+denyBreakText })
+	rep := h.ok(t, Request{Verb: "send", Text: "unblock"})
+	if rep.Origin != "child" || rep.Delivered != "" {
+		t.Fatalf("descendant send = %+v, want OK origin child, nothing delivered", rep)
+	}
+	if got := h.fake(0).sentTexts(); len(got) != 0 {
+		t.Fatalf("sent = %#v, want none", got)
+	}
+	if got := h.newestStatus(); got != "blocked "+denyBreakText {
+		t.Fatalf("newest status = %q, want the hold to remain", got)
+	}
+}
+
 func TestDenyBreakKeepsQuotaHold(t *testing.T) {
 	h := newHarness(t, func(c *Config) { c.Engine = "claude" })
 	h.start(t)

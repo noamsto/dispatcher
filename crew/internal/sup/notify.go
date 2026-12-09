@@ -218,6 +218,16 @@ func (n *notifier) setHoldIfFree(ctx context.Context, detail string) bool {
 	return true
 }
 
+// holdIs reports whether a hold is set whose detail starts with prefix.
+func (n *notifier) holdIs(prefix string) bool {
+	if n == nil {
+		return false
+	}
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return n.hold != "" && strings.HasPrefix(n.hold, prefix)
+}
+
 // clearHoldIf releases the hold only when its detail starts with prefix, so a
 // quota hold survives a send that answers a permission hold.
 func (n *notifier) clearHoldIf(ctx context.Context, prefix string) {
