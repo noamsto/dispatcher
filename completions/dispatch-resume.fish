@@ -19,6 +19,7 @@ complete -c dispatch-resume -l print -d 'Print the launch command instead of run
 complete -c dispatch-resume -l rearm-roles -d 'Re-arm the role panes and launch nothing'
 complete -c dispatch-resume -l takeover-line -r -f -d 'Write the TUI take-over launch script for a branch and print its path'
 complete -c dispatch-resume -l session-id -r -f -d 'Session to resume in the take-over line'
+complete -c dispatch-resume -l crew -r -f -d 'Look the target up in this crew'
 complete -c dispatch-resume -l exec -d 'Relaunch in this pane by exec (the tmux-remux restore command)'
 complete -c dispatch-resume -l ignore-budget -d 'Spend past the quota stop'
 complete -c dispatch-resume -l ignore-map -d 'Skip the tier-map model refusals'
