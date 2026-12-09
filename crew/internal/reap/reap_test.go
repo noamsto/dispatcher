@@ -399,7 +399,7 @@ func TestOrphanWindows(t *testing.T) {
 		t.Fatalf("rc=%d", rc)
 	}
 	f.wantOut(
-		orphanNote,
+		orphanNote("no PR found"),
 		"crew reap: nothing done to reap",
 	)
 }
@@ -414,17 +414,20 @@ func (f *fx) mergedOrphan() {
 	f.gh["pr view "+orphanURL+" --json state --jq .state"] = "MERGED"
 }
 
-// wantKept is today's list-only note, and no kill.
-func (f *fx) wantKept() {
+// wantKept is the list-only note naming the guard that fired, and no kill.
+func (f *fx) wantKept(why string) {
 	f.t.Helper()
-	f.wantOut(orphanNote, "crew reap: nothing done to reap")
+	f.wantOut(orphanNote(why), "crew reap: nothing done to reap")
 	if slices.Contains(f.calls, "tmux kill-window -t @9") {
 		f.t.Fatalf("the window was killed: %q", f.calls)
 	}
 }
 
+func orphanNote(why string) string {
+	return "crew reap: window @9 is stamped feat/gone but its worktree is gone — not killed (" + why + ")"
+}
+
 const (
-	orphanNote = "crew reap: window @9 is stamped feat/gone but its worktree is gone — not killed"
 	orphanURL  = "https://github.com/o/r/pull/12"
 	orphanList = "pr list --head feat/gone --state all --json url,state,headRefOid,isCrossRepository"
 )
@@ -450,7 +453,7 @@ func TestOrphanWindowMergedPRCloses(t *testing.T) {
 	f.wantOut()
 }
 
-// An open PR, no PR at all and an unreadable state each keep today's note.
+// An open PR, no PR at all and an unreadable state each name their guard.
 func TestOrphanWindowKeptWithoutLandedPR(t *testing.T) {
 	f := newFx(t)
 	f.mergedOrphan()
@@ -459,20 +462,20 @@ func TestOrphanWindowKeptWithoutLandedPR(t *testing.T) {
 	if rc := f.reap(f.main, Request{}); rc != 0 {
 		t.Fatalf("rc=%d stderr=%q", rc, f.stderr.String())
 	}
-	f.wantKept()
+	f.wantKept("PR is OPEN, not MERGED or CLOSED")
 
 	f.gh[orphanList] = "[]"
 	if rc := f.reap(f.main, Request{}); rc != 0 {
 		t.Fatalf("rc=%d stderr=%q", rc, f.stderr.String())
 	}
-	f.wantKept()
+	f.wantKept("no PR found")
 
 	delete(f.gh, "pr view "+orphanURL+" --json state --jq .state")
 	f.gh[orphanList] = `[{"url":"` + orphanURL + `","state":"MERGED","isCrossRepository":false}]`
 	if rc := f.reap(f.main, Request{}); rc != 0 {
 		t.Fatalf("rc=%d stderr=%q", rc, f.stderr.String())
 	}
-	f.wantKept()
+	f.wantKept("could not read the PR state")
 }
 
 // A merged PR does not close the active window of an attached client.
@@ -484,7 +487,7 @@ func TestOrphanWindowAttachedClientKept(t *testing.T) {
 	if rc := f.reap(f.main, Request{}); rc != 0 {
 		t.Fatalf("rc=%d stderr=%q", rc, f.stderr.String())
 	}
-	f.wantKept()
+	f.wantKept("@9 is visible in an attached tmux client")
 }
 
 // The window this reap runs in is never the one it kills; its neighbour goes.
@@ -501,7 +504,7 @@ func TestOrphanWindowSelfWindowKept(t *testing.T) {
 		t.Fatalf("rc=%d stderr=%q", rc, f.stderr.String())
 	}
 	f.wantOut(
-		orphanNote,
+		orphanNote("this is reap's own window"),
 		"crew reap: closed window @5 (feat/older, PR #13 CLOSED, worktree already gone)",
 		"crew reap: nothing done to reap",
 	)
@@ -518,7 +521,7 @@ func TestOrphanWindowBusyPaneKept(t *testing.T) {
 	if rc := f.reap(f.main, Request{}); rc != 0 {
 		t.Fatalf("rc=%d stderr=%q", rc, f.stderr.String())
 	}
-	f.wantKept()
+	f.wantKept("pane busy: %2 is not idle (live turn, unsent input, or no idle input box)")
 
 	delete(f.tmux, "list-panes -a -F #{window_id}\t#{pane_id}\t#{pane_current_command}\t#{pane_pid}\t#{@crew_sup}")
 	delete(f.tmux, "capture-pane -p -t %2")
@@ -528,7 +531,7 @@ func TestOrphanWindowBusyPaneKept(t *testing.T) {
 	if rc := f.reap(f.main, Request{}); rc != 0 {
 		t.Fatalf("rc=%d stderr=%q", rc, f.stderr.String())
 	}
-	f.wantKept()
+	f.wantKept("output within the grace: @9 had activity within the grace")
 }
 
 // --dry-run prints the close without making it.
@@ -902,4 +905,104 @@ func TestCntrlToQ(t *testing.T) {
 	if got := cntrlToQ("a\x1b[31m\u0085b\xffc"); got != "a?[31m?b\xffc" {
 		t.Fatalf("cntrlToQ = %q", got)
 	}
+}
+
+const orphanPanes = "list-panes -a -F #{window_id}\t#{pane_id}\t#{pane_current_command}\t#{pane_pid}\t#{@crew_sup}"
+
+// idleOrphanFrame is an idle claude pane whose finished-turn marker idle
+// compaction has buried under recap and file rows.
+func idleOrphanFrame(footer string) string {
+	rule := strings.Repeat("─", 20)
+	rows := []string{"✻ Churned for 3s · done 11:20 AM", "※ recap: Goal x", "  tail. (disable recaps in /config)"}
+	for range 8 {
+		rows = append(rows, "  ⎿  Referenced file crew/internal/reap/reap.go")
+	}
+	rows = append(rows, "● Compacted while idle, before the prompt cache expired", rule+" rust ─", "❯ ", rule, footer, "  mode")
+	return strings.Join(rows, "\n")
+}
+
+// A merged orphan whose pane shows idle-compaction output, or a background-agent
+// indicator at an idle prompt, is closed even though that output is recent.
+func TestOrphanWindowIdleCompactionCloses(t *testing.T) {
+	for name, footer := range map[string]string{
+		"compaction":       "  -- INSERT -- ⏵⏵ auto mode on",
+		"background agent": "  -- INSERT -- ⏵⏵ auto mode on (shift+tab to cycle) · ← 1 agent",
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFx(t)
+			f.mergedOrphan()
+			f.tmux[orphanPanes] = "@9\t%2\tclaude"
+			text := idleOrphanFrame(footer)
+			f.tmux["capture-pane -p -t %2"] = text
+			f.tmux["capture-pane -e -p -t %2"] = text
+			f.tmux["list-windows -a -F #{window_id}\t#{window_active}\t#{session_attached}\t#{window_activity}"] =
+				fmt.Sprintf("@9\t0\t0\t%d", nowUnix-5)
+			if rc := f.reap(f.main, Request{}); rc != 0 {
+				t.Fatalf("rc=%d stderr=%q", rc, f.stderr.String())
+			}
+			f.wantOut("crew reap: closed window @9 (feat/gone, PR #12 MERGED, worktree already gone)", "crew reap: nothing done to reap")
+		})
+	}
+}
+
+// A PR in another repo, or any PR when reap has no home repo to compare it to,
+// keeps the window and says so.
+func TestOrphanWindowKeptForeignPR(t *testing.T) {
+	const foreign = "https://github.com/x/y/pull/12"
+	for name, tc := range map[string]struct {
+		dropOrigin bool
+		why        string
+	}{
+		"other repo":   {false, "PR " + foreign + " is not in this repo (o/r)"},
+		"no home repo": {true, "PR " + foreign + " is not in this repo (no home repo)"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFx(t)
+			f.mergedOrphan()
+			f.gh[orphanList] = `[{"url":"` + foreign + `","state":"MERGED","isCrossRepository":false}]`
+			f.gh["pr view "+foreign+" --json state --jq .state"] = "MERGED"
+			if tc.dropOrigin {
+				runGit(t, f.main, "remote", "remove", "origin")
+			}
+			if rc := f.reap(f.main, Request{}); rc != 0 {
+				t.Fatalf("rc=%d stderr=%q", rc, f.stderr.String())
+			}
+			f.wantKept(tc.why)
+		})
+	}
+}
+
+// A finished-turn marker still showing means the output may be a person's: the
+// grace keeps the window.
+func TestOrphanWindowIdleWithMarkerRecentOutputKept(t *testing.T) {
+	rule := strings.Repeat("─", 20)
+	f := newFx(t)
+	f.mergedOrphan()
+	f.tmux[orphanPanes] = "@9\t%2\tclaude"
+	text := strings.Join([]string{"✻ Churned for 3s · done 11:20 AM", rule + " rust ─", "❯ ", rule, "  -- INSERT --", "  mode"}, "\n")
+	f.tmux["capture-pane -p -t %2"] = text
+	f.tmux["capture-pane -e -p -t %2"] = text
+	f.tmux["list-windows -a -F #{window_id}\t#{window_active}\t#{session_attached}\t#{window_activity}"] =
+		fmt.Sprintf("@9\t0\t0\t%d", nowUnix-5)
+	if rc := f.reap(f.main, Request{}); rc != 0 {
+		t.Fatalf("rc=%d stderr=%q", rc, f.stderr.String())
+	}
+	f.wantKept("output within the grace: @9 had activity within the grace")
+}
+
+// A shell split beside the claude pane may be the person's recent output: the
+// grace keeps the window.
+func TestOrphanWindowShellSplitRecentOutputKept(t *testing.T) {
+	f := newFx(t)
+	f.mergedOrphan()
+	f.tmux[orphanPanes] = "@9\t%2\tclaude\n@9\t%3\tzsh"
+	text := idleOrphanFrame("  -- INSERT -- ⏵⏵ auto mode on")
+	f.tmux["capture-pane -p -t %2"] = text
+	f.tmux["capture-pane -e -p -t %2"] = text
+	f.tmux["list-windows -a -F #{window_id}\t#{window_active}\t#{session_attached}\t#{window_activity}"] =
+		fmt.Sprintf("@9\t0\t0\t%d", nowUnix-5)
+	if rc := f.reap(f.main, Request{}); rc != 0 {
+		t.Fatalf("rc=%d stderr=%q", rc, f.stderr.String())
+	}
+	f.wantKept("output within the grace: @9 had activity within the grace")
 }

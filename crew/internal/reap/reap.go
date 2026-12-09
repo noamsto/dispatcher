@@ -12,6 +12,7 @@ import (
 
 	"github.com/noamsto/dispatcher/crew/internal/bus"
 	"github.com/noamsto/dispatcher/crew/internal/filekind"
+	"github.com/noamsto/dispatcher/crew/internal/frame"
 	"github.com/noamsto/dispatcher/crew/internal/gh"
 	"github.com/noamsto/dispatcher/crew/internal/git"
 	"github.com/noamsto/dispatcher/crew/internal/gitguard"
@@ -351,12 +352,20 @@ func (r *run) orphans(ctx context.Context) int {
 		if wt != "" && filekind.IsDir(wt) {
 			continue
 		}
-		num, state := r.orphanPR(ctx, branch)
+		url, state, why := r.landedPRWhy(ctx, branch)
+		num := url[strings.LastIndex(url, "/")+1:]
 		// orphanInUse sleeps a release gap per window, so it runs only once the
 		// cheap checks say the window is a candidate.
-		keep := state == "" || wid == self || r.orphanInUse(ctx, wid)
-		if keep {
-			r.note("window " + wid + " is stamped " + branch + " but its worktree is gone — not killed")
+		if state == "" {
+			r.keepOrphan(wid, branch, why)
+			continue
+		}
+		if wid == self {
+			r.keepOrphan(wid, branch, "this is reap's own window")
+			continue
+		}
+		if why, used := r.orphanInUse(ctx, wid); used {
+			r.keepOrphan(wid, branch, why)
 			continue
 		}
 		if why, ok := r.l2Windows(ctx, branch, []string{wid}); !ok {
@@ -372,6 +381,11 @@ func (r *run) orphans(ctx context.Context) int {
 		r.note("closed window " + wid + " (" + what + ")")
 	}
 	return 0
+}
+
+// keepOrphan notes an orphan window reap leaves open, and the guard that fired.
+func (r *run) keepOrphan(wid, branch, why string) {
+	r.note("window " + wid + " is stamped " + branch + " but its worktree is gone — not killed (" + why + ")")
 }
 
 // selfWindow is the window this reap is running in, or "" outside tmux. Killing
@@ -401,29 +415,87 @@ func (r *run) orphanPR(ctx context.Context, branch string) (num, state string) {
 
 // landedPR is orphanPR's check, returning the PR's url rather than its number.
 func (r *run) landedPR(ctx context.Context, branch string) (url, state string) {
+	url, state, _ = r.landedPRWhy(ctx, branch)
+	return url, state
+}
+
+// landedPRWhy is landedPR with the reason a stateless answer is stateless.
+func (r *run) landedPRWhy(ctx context.Context, branch string) (url, state, why string) {
 	c := &candidate{latestRow: latestRow{branch: branch}, pr: "-"}
-	if !r.findPR(ctx, c) || !prURLInRepo(c.pr, r.repo) {
-		return "", ""
+	if !r.findPR(ctx, c) {
+		return "", "", c.why
+	}
+	if c.pr == "-" {
+		return "", "", "no PR found"
+	}
+	if !prURLInRepo(c.pr, r.repo) {
+		home := r.repo
+		if home == "" {
+			home = "no home repo"
+		}
+		return "", "", "PR " + c.pr + " is not in this repo (" + home + ")"
 	}
 	state, _ = r.p.Gh.Run(ctx, "pr", "view", c.pr, "--json", "state", "--jq", ".state")
 	switch state {
 	case "MERGED", "CLOSED":
+	case "":
+		return "", "", "could not read the PR state"
 	default:
-		return "", ""
+		return "", "", "PR is " + state + ", not MERGED or CLOSED"
 	}
-	return c.pr, state
+	return c.pr, state, ""
 }
 
-// orphanInUse reports whether a person is evidently using a window that has no
-// worktree: the active window of an attached client, output within the grace, or
-// an engine pane that is not provably idle. `humanPresent`'s transcript check is
-// the one release guard missing: it is keyed on the worktree path, which is gone
-// here.
-func (r *run) orphanInUse(ctx context.Context, wid string) bool {
-	if _, ok := windowsInUse(ctx, r.p, []string{wid}, r.grace()); ok {
-		return true
+// markerBuried reports a window whose panes are all claude frames that fail the
+// ordinary idle check only for want of a visible finished-turn marker: idle
+// compaction buried it, so recent output there is no sign of a person. Any other
+// pane (another engine, a shell split, a marker still showing, or any other
+// reason the frame is not idle) leaves the grace in force.
+func (r *run) markerBuried(ctx context.Context, occ Occupant, panes string) bool {
+	total := 0
+	for row := range strings.SplitSeq(panes, "\n") {
+		if fields(row, 5)[0] == occ.Window {
+			total++
+		}
+	}
+	if len(occ.Panes) == 0 || total != len(occ.Panes) {
+		return false
+	}
+	for _, pc := range occ.Panes {
+		if pc.Stamp != "" || strings.TrimSuffix(strings.TrimPrefix(pc.Command, "."), "-wrapped") != "claude" {
+			return false
+		}
+		plain, colored := capture(ctx, r.p, pc.Pane, false), capture(ctx, r.p, pc.Pane, true)
+		if why, idle := frame.PaneIdleReason(plain, colored, false); idle || why != frame.NoMarkerReason {
+			return false
+		}
+	}
+	return true
+}
+
+// orphanInUse reports, with the guard that fired, whether a person is evidently
+// using a window that has no worktree: the active window of an attached client,
+// an engine pane that is not provably idle, or output within the grace. Callers
+// have a MERGED or CLOSED PR, which stands in for the finished-turn marker idle
+// compaction buries (`markerBuried`): compaction output alone refreshes the
+// window's activity, so only there is the grace waived. `humanPresent`'s
+// transcript check is the one release guard missing: it is keyed on the worktree
+// path, which is gone here.
+func (r *run) orphanInUse(ctx context.Context, wid string) (string, bool) {
+	// A zero grace leaves only the attached-client check.
+	if why, ok := windowsInUse(ctx, r.p, []string{wid}, 0); ok {
+		return why, true
 	}
 	panes := r.p.tmuxOut(ctx, "list-panes", "-a", "-F", occupantPanesFormat)
-	_, busy := framesBusy(ctx, r.p, []Occupant{windowOccupant(panes, wid, "")})
-	return busy
+	occ := windowOccupant(panes, wid, "")
+	if why, busy := framesBusy(ctx, r.p, []Occupant{occ}, true); busy {
+		return "pane busy: " + why, true
+	}
+	if r.markerBuried(ctx, occ, panes) {
+		return "", false
+	}
+	if why, ok := windowsInUse(ctx, r.p, []string{wid}, r.grace()); ok {
+		return "output within the grace: " + why, true
+	}
+	return "", false
 }
