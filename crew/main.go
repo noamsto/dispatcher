@@ -72,6 +72,7 @@ import (
 	"github.com/noamsto/dispatcher/crew/internal/routes"
 	"github.com/noamsto/dispatcher/crew/internal/sender"
 	"github.com/noamsto/dispatcher/crew/internal/sessions"
+	"github.com/noamsto/dispatcher/crew/internal/soak"
 	"github.com/noamsto/dispatcher/crew/internal/speclint"
 	"github.com/noamsto/dispatcher/crew/internal/stack"
 	"github.com/noamsto/dispatcher/crew/internal/stall"
@@ -209,7 +210,7 @@ func routeHelp(sub string, args []string, stdout, stderr io.Writer) (int, bool) 
 var subcommands = []string{
 	"id", "new", "engine-cmd", "occupants",
 	"where", "identity", "resolve-target", "crews", "register", "deregister", "init", "log", "sessions", "inbox",
-	"roster", "report", "retro", "rate", "fleet", "stack", "roster-render", "pi-agent-dir", "gh-rate-limit",
+	"roster", "report", "retro", "soak", "rate", "fleet", "stack", "roster-render", "pi-agent-dir", "gh-rate-limit",
 	"adopt", "index", "gc", "await", "dash", "git-baseline", "merge",
 	"git-guard", "help", "hold", "msg", "nudge", "queue", "policy", "notes",
 	"pr-watch", "reap", "reap-autosweep", "cleanup",
@@ -223,7 +224,7 @@ var typedSubcommands = map[string]bool{
 	"engine-cmd": true, "id": true, "new": true, "occupants": true,
 	"where": true, "identity": true, "resolve-target": true, "crews": true, "register": true,
 	"deregister": true, "init": true, "log": true, "sessions": true, "inbox": true,
-	"roster": true, "report": true, "retro": true, "rate": true, "fleet": true,
+	"roster": true, "report": true, "retro": true, "soak": true, "rate": true, "fleet": true,
 	"stack": true, "roster-render": true, "pi-agent-dir": true, "gh-rate-limit": true,
 	"status": true, "msg": true, "reply": true, "hold": true, "queue": true, "policy": true, "notes": true,
 	"nudge": true, "await": true, "watch": true, "relay": true, "stream": true,
@@ -275,6 +276,7 @@ type root struct {
 	Roster       rosterCmd       `cmd:"" name:"roster" help:"This crew's workers. A blocked worker the dispatcher has replied to reads state answered until it re-stamps."`
 	Report       reportCmd       `cmd:"" name:"report" help:"The crew's report."`
 	Retro        retroCmd        `cmd:"" name:"retro" help:"The retro notes."`
+	Soak         soakCmd         `cmd:"" name:"soak" help:"The headless soak report."`
 	Rate         rateCmd         `cmd:"" name:"rate" help:"The ratings sweep and report."`
 	Fleet        fleetCmd        `cmd:"" name:"fleet" help:"Every crew on the machine."`
 	Stack        stackCmd        `cmd:"" name:"stack" help:"Cut points and rebase plans of a stack."`
@@ -592,7 +594,7 @@ func stallRequest(p crewArgs) stall.Request {
 // and policy accept given --repo, which looks in the named checkouts instead.
 func repoOptional(p crewArgs) bool {
 	switch p.sub {
-	case "register", "deregister", "init", "crews", "index", "notes", "hosts":
+	case "register", "deregister", "init", "crews", "index", "notes", "hosts", "soak":
 		return true
 	case "where":
 		return p.typed.Where.Log || p.typed.Where.Dir || p.typed.Where.JSON || p.typed.Where.Home
@@ -1423,6 +1425,13 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, e env) in
 			Getenv: os.Getenv,
 			Stdin:  os.Stdin,
 		})
+	}
+
+	// soak reads every crew's log on this host, so it owns its run like crews
+	// does and works outside a repo.
+	if sub == "soak" {
+		c := parsed.typed.Soak
+		return soak.Run(soak.Request{Since: c.Since, Crews: c.Crew, Engines: c.Engine, SeamsOn: c.SeamsOn, JSON: c.JSON}, paths, stdout, stderr, soak.Options{})
 	}
 
 	// retro folds the whole bus with no crew filter, and prints the TSV rows, the

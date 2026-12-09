@@ -1,0 +1,8 @@
+direction: down
+log: "crew log (events.jsonl)\ndispatch / resume / status rows"
+doc: "docs/headless-workers-redesign.md §5.3\nQ1..Q6 jq snippets + thresholds"
+human: "hand-run jq per crew,\nsum by eye"
+flip: "P5 default flip decision"
+log -> human
+doc -> human: "queries never run on real rows"
+human -> flip: "no repeatable numbers"

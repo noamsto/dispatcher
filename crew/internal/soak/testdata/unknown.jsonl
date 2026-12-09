@@ -1,0 +1,1 @@
+{"ts":1796100070000,"crew_id":"A","from":"worker:b/c1#s1","to":"dispatcher:A","kind":"status","body":{"state":"blocked","detail":"unknown-request: elicitation/create","source":"sup"}}

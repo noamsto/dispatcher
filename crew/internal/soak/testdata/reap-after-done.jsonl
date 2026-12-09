@@ -1,0 +1,3 @@
+{"ts":1796100060000,"crew_id":"A","from":"worker:b/c1#s1","to":"dispatcher:A","kind":"status","body":{"state":"reaped","detail":"crew reap","source":"reap"}}
+{"ts":1796100061000,"crew_id":"A","from":"worker:b/c2#s2","to":"dispatcher:A","kind":"status","body":{"state":"exited","detail":"crew reap","source":"reap"}}
+{"ts":1796100062000,"crew_id":"A","from":"worker:b/c3#s3","to":"dispatcher:A","kind":"status","body":{"state":"reaped","detail":"crew reap","source":"reap"}}

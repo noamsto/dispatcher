@@ -1,0 +1,27 @@
+{"ts":1796100000000,"crew_id":"A","kind":"dispatch","branch":"b","worker_id":"worker:b/c1#s1","engine":"claude","lane":"headless","host":"halo"}
+{"ts":1796100001000,"crew_id":"A","from":"worker:b/c1#s1","to":"dispatcher:A","kind":"status","body":{"state":"working","detail":"sup: start claude e1 pid 100@halo","source":"sup"}}
+{"ts":1796100002000,"crew_id":"A","from":"worker:b/c1#s1","to":"dispatcher:A","kind":"status","body":{"state":"blocked","detail":"permission: run ls [req abcd1234]","source":"sup"}}
+{"ts":1796100002500,"crew_id":"A","from":"worker:b/c1#s1","to":"dispatcher:A","kind":"status","body":{"state":"blocked","detail":"permission: run ls [req abcd1234]","source":"sup"}}
+{"ts":1796100003000,"crew_id":"A","from":"worker:b/c1#s1","to":"dispatcher:A","kind":"status","body":{"state":"blocked","detail":"takeover: %7 since 2026-12-01T10:00Z","source":"sup"}}
+{"ts":1796100004000,"crew_id":"A","from":"worker:b/c1#s1","to":"dispatcher:A","kind":"status","body":{"state":"working","detail":"sup: resumed after takeover","source":"sup"}}
+{"ts":1796100005000,"crew_id":"A","from":"worker:b/c1#s1","to":"dispatcher:A","kind":"status","body":{"state":"pr_open","detail":"","source":"worker"}}
+{"ts":1796100010000,"crew_id":"A","kind":"dispatch","branch":"b","worker_id":"worker:b/c2#s2","engine":"claude","lane":"headless","host":"far","remote":true,"fresh_seams":true}
+{"ts":1796100011000,"crew_id":"A","from":"worker:b/c2#s2","to":"dispatcher:A","kind":"status","body":{"state":"working","detail":"sup: start claude e2 pid 110@far","source":"sup"}}
+{"ts":1796100012000,"crew_id":"A","from":"worker:b/c2#s2","to":"dispatcher:A","kind":"status","body":{"state":"done","detail":"","source":"worker"}}
+{"ts":1796100020000,"crew_id":"A","kind":"dispatch","branch":"b","worker_id":"worker:b/c3#s3","engine":"claude","lane":"headless","host":"halo","migrated_from":"worker:b/c3#s0"}
+{"ts":1796100021000,"crew_id":"A","from":"worker:b/c3#s3","to":"dispatcher:A","kind":"status","body":{"state":"working","detail":"sup: start claude e3 pid 120@halo","source":"sup"}}
+{"ts":1796100022000,"crew_id":"A","from":"worker:b/c3#s3","to":"dispatcher:A","kind":"status","body":{"state":"failed","detail":"","source":"worker"}}
+{"ts":1796100030000,"crew_id":"A","kind":"dispatch","branch":"b","worker_id":"worker:b/c4#s4a","engine":"claude","lane":"headless","host":"halo"}
+{"ts":1796100031000,"crew_id":"A","from":"worker:b/c4#s4a","to":"dispatcher:A","kind":"status","body":{"state":"working","detail":"sup: start claude e4 pid 200@halo","source":"sup"}}
+{"ts":1796100040000,"crew_id":"A","kind":"resume","branch":"b","worker_id":"worker:b/c4#s4b","prev_worker_id":"worker:b/c4#s4a","engine":"claude","lane":"headless"}
+{"ts":1796100041000,"crew_id":"A","from":"worker:b/c4#s4b","to":"dispatcher:A","kind":"status","body":{"state":"working","detail":"sup: start claude e4 pid 201@halo prev 200@halo gone","source":"sup"}}
+{"ts":1796100042000,"crew_id":"A","from":"worker:b/c4#s4b","to":"dispatcher:A","kind":"status","body":{"state":"done","detail":"","source":"worker"}}
+{"ts":1796100050000,"crew_id":"A","kind":"dispatch","branch":"b","worker_id":"worker:b/p1#s5","engine":"claude","lane":"pane","host":"halo"}
+{"ts":1796100051000,"crew_id":"A","from":"worker:b/p1#s5","to":"dispatcher:A","kind":"status","body":{"state":"blocked","detail":"prompt: permission","source":"watchdog"}}
+{"ts":1796100052000,"crew_id":"A","from":"worker:b/p1#s5","to":"dispatcher:A","kind":"status","body":{"state":"blocked","detail":"prompt: permission","source":"watchdog"}}
+{"ts":1796100053000,"crew_id":"A","from":"worker:b/p1#s5","to":"dispatcher:A","kind":"status","body":{"state":"working","detail":"","source":"worker"}}
+{"ts":1796100054000,"crew_id":"A","from":"worker:b/p1#s5","to":"dispatcher:A","kind":"status","body":{"state":"blocked","detail":"prompt: permission","source":"watchdog"}}
+{"ts":1796100055000,"crew_id":"A","from":"worker:b/p1#s5","to":"dispatcher:A","kind":"status","body":{"state":"done","detail":"","source":"worker"}}
+{"ts":1796100060000,"crew_id":"A","kind":"dispatch","branch":"b","worker_id":"worker:b/i1#s6","engine":"pi","lane":"headless","host":"halo"}
+{"ts":1796100061000,"crew_id":"A","from":"worker:b/i1#s6","to":"dispatcher:A","kind":"status","body":{"state":"working","detail":"sup: start pi e5 pid 300@halo","source":"sup"}}
+{"ts":1796100062000,"crew_id":"A","from":"worker:b/i1#s6","to":"dispatcher:A","kind":"status","body":{"state":"done","detail":"","source":"worker"}}

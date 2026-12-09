@@ -1,0 +1,5 @@
+{"ts":1795000000000,"crew_id":"A","kind":"dispatch","branch":"b","worker_id":"worker:b/o1#s7a","engine":"claude","lane":"headless","host":"halo"}
+{"ts":1795000001000,"crew_id":"A","from":"worker:b/o1#s7a","to":"dispatcher:A","kind":"status","body":{"state":"working","detail":"sup: start claude e7 pid 400@halo","source":"sup"}}
+{"ts":1796100080000,"crew_id":"A","kind":"resume","branch":"b","worker_id":"worker:b/o1#s7b","prev_worker_id":"worker:b/o1#s7a","engine":"claude","lane":"headless"}
+{"ts":1796100081000,"crew_id":"A","from":"worker:b/o1#s7b","to":"dispatcher:A","kind":"status","body":{"state":"working","detail":"sup: start claude e7 pid 401@halo prev 400@halo ended","source":"sup"}}
+{"ts":1796100082000,"crew_id":"A","from":"worker:b/o1#s7b","to":"dispatcher:A","kind":"status","body":{"state":"done","detail":"","source":"worker"}}
