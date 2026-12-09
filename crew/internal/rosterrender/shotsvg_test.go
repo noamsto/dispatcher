@@ -141,14 +141,15 @@ func TestMessageDotRunsTheRoute(t *testing.T) {
 				t.Errorf("%s %s animate: %v", tc.id, a.attr, an)
 			}
 			got := floats(t, an.attr("values"))
-			if !slices.Equal(got, a.want) {
-				t.Errorf("%s %s values %v, want %v", tc.id, a.attr, got, a.want)
+			want := append(slices.Clone(a.want), a.want[len(a.want)-1])
+			if !slices.Equal(got, want) {
+				t.Errorf("%s %s values %v, want %v", tc.id, a.attr, got, want)
 			}
 			if rest := dot.num(t, a.attr); rest != a.want[len(a.want)-1] {
 				t.Errorf("%s rest %s = %g, want %g", tc.id, a.attr, rest, a.want[len(a.want)-1])
 			}
 			kt := floats(t, an.attr("keyTimes"))
-			if len(kt) != len(got) || kt[0] != 0 || kt[len(kt)-1] != 1 || !slices.IsSorted(kt) {
+			if len(kt) != len(got) || kt[0] != 0 || kt[len(kt)-1] != 1 || kt[len(kt)-2] != 0.75 || !slices.IsSorted(kt) {
 				t.Errorf("%s %s keyTimes %v", tc.id, a.attr, kt)
 			}
 		}
@@ -164,12 +165,12 @@ func TestMessageDotRunsTheRoute(t *testing.T) {
 		var run float64
 		for i := 1; i < len(pts); i++ {
 			run += math.Hypot(pts[i].x-pts[i-1].x, pts[i].y-pts[i-1].y)
-			if math.Abs(kt[i]-run/total) > 1e-3 {
+			if math.Abs(kt[i]-0.75*run/total) > 1e-3 {
 				t.Errorf("%s keyTimes[%d] = %g, want %g", tc.id, i, kt[i], run/total)
 			}
 		}
 		op := animateOf(dot, "opacity")
-		if op.attr("values") != "1;1;0" || op.attr("keyTimes") != "0;0.85;1" || op.attr("begin") != "-0.2s" {
+		if op.attr("values") != "1;1;0" || op.attr("keyTimes") != "0;0.75;1" || op.attr("begin") != "-0.2s" {
 			t.Errorf("%s opacity animate: %v", tc.id, op)
 		}
 	}
@@ -256,5 +257,199 @@ func TestOneShotsLeaveTheMapPeriodAlone(t *testing.T) {
 	dot, ok := elementByID(t, sampleSMIL(with, 900), "dot-0-in")
 	if !ok || dot.attr("opacity") != "0" {
 		t.Errorf("sampled dot %v", dot)
+	}
+}
+
+// shotAnim is a one-shot animate and the element it animates.
+type shotAnim struct{ parent, a xnode }
+
+// key names the animate as "<parent id, or rect>|<tag>|<attribute or type>".
+func (sa shotAnim) key() string {
+	owner := sa.parent.attr("id")
+	if owner == "" {
+		owner = sa.parent.XMLName.Local
+	}
+	what := sa.a.attr("attributeName")
+	if sa.a.XMLName.Local == "animateTransform" {
+		what = sa.a.attr("type")
+	}
+	return owner + "|" + sa.a.XMLName.Local + "|" + what
+}
+
+func oneShotAnims(root xnode) []shotAnim {
+	var out []shotAnim
+	root.walk(func(n xnode) {
+		for _, c := range n.Nodes {
+			if strings.HasPrefix(c.attr("begin"), "-") {
+				out = append(out, shotAnim{n, c})
+			}
+		}
+	})
+	return out
+}
+
+func shotKeys(sas []shotAnim) []string {
+	var keys []string
+	for _, sa := range sas {
+		keys = append(keys, sa.key())
+	}
+	slices.Sort(keys)
+	return keys
+}
+
+// swings are the durations of the moves between consecutive values.
+func swings(t *testing.T, a xnode) []float64 {
+	t.Helper()
+	n := len(strings.Split(a.attr("values"), ";"))
+	kt := make([]float64, n)
+	if s := a.attr("keyTimes"); s != "" {
+		kt = floats(t, s)
+	} else {
+		for i := range kt {
+			kt[i] = float64(i) / float64(n-1)
+		}
+	}
+	var out []float64
+	for i := 1; i < len(kt); i++ {
+		out = append(out, (kt[i]-kt[i-1])*oneShotSeconds)
+	}
+	return out
+}
+
+func lastValue(a xnode) string {
+	vs := strings.Split(a.attr("values"), ";")
+	return vs[len(vs)-1]
+}
+
+var shotKinds = []struct {
+	name  string
+	state string
+	ev    func(ts float64) eventTimes
+	want  []string
+}{
+	{"launch", "working", func(ts float64) eventTimes { return eventTimes{launch: ts} },
+		[]string{"card-0|animate|opacity", "ripple|animate|stroke-opacity", "ripple|animate|stroke-width"}},
+	{"msgIn", "working", func(ts float64) eventTimes { return eventTimes{msgIn: ts} },
+		[]string{"dot-0-in|animate|cx", "dot-0-in|animate|cy", "dot-0-in|animate|opacity"}},
+	{"msgOut", "working", func(ts float64) eventTimes { return eventTimes{msgOut: ts} },
+		[]string{"dot-0-out|animate|cx", "dot-0-out|animate|cy", "dot-0-out|animate|opacity"}},
+	{"phase", "working", func(ts float64) eventTimes { return eventTimes{phase: ts} },
+		[]string{
+			"ping-0|animate|height", "ping-0|animate|stroke-opacity", "ping-0|animate|width", "ping-0|animate|x", "ping-0|animate|y",
+			"slide-0|animate|opacity", "slide-0|animateTransform|translate",
+		}},
+	{"blocked", "working", func(ts float64) eventTimes { return eventTimes{blocked: ts} },
+		[]string{"card-0|animateTransform|translate"}},
+	{"prOpen", "pr_open", func(ts float64) eventTimes { return eventTimes{prOpen: ts} },
+		[]string{"check-0|animate|opacity", "check-0|animateTransform|scale", "rect|animate|stroke-width"}},
+	{"failed", "failed", func(ts float64) eventTimes { return eventTimes{failed: ts} },
+		[]string{"card-0|animate|opacity", "rect|animate|stroke-width"}},
+	{"done", "done", func(ts float64) eventTimes { return eventTimes{done: ts} },
+		[]string{"card-0|animate|opacity"}},
+	{"merged", "done", func(ts float64) eventTimes { return eventTimes{merged: ts} },
+		[]string{"check-0|animate|opacity", "check-0|animateTransform|scale"}},
+}
+
+func shotTree(state string, ev eventTimes) []planet {
+	p := crewWorker("feat/1-a", "feat/1-a", state, agoMs(30))
+	p.ev = ev
+	return []planet{p}
+}
+
+func TestShotKinds(t *testing.T) {
+	effectIDs := []string{`id="ripple"`, `id="dot-`, `id="ping-`, `id="slide-`, `id="check-`}
+	for _, k := range shotKinds {
+		t.Run(k.name, func(t *testing.T) {
+			ps := shotTree(k.state, k.ev(shotNowMS-400))
+			svg, _ := drawShots(ps, shotNowMS)
+			sas := oneShotAnims(decodeSVG(t, svg))
+			want := slices.Sorted(slices.Values(k.want))
+			if got := shotKeys(sas); !slices.Equal(got, want) {
+				t.Fatalf("animates %v, want %v", got, want)
+			}
+			for _, sa := range sas {
+				if sa.a.attr("begin") != "-0.4s" {
+					t.Errorf("%s begin %q, want -0.4s", sa.key(), sa.a.attr("begin"))
+				}
+				if sa.a.attr("dur") != "1.8s" || sa.a.attr("repeatCount") != "1" || sa.a.attr("fill") != "freeze" {
+					t.Errorf("%s is not a frozen 1.8 s one-shot: %v", sa.key(), sa.a)
+				}
+			}
+
+			old, _ := drawShots(ps, shotNowMS+1400)
+			if strings.Contains(old, `begin="-`) {
+				t.Errorf("an event 1.8 s old still animates")
+			}
+			for _, id := range effectIDs {
+				if strings.Contains(old, id) {
+					t.Errorf("an event 1.8 s old still draws %s", id)
+				}
+			}
+
+			later, _ := drawShots(ps, shotNowMS+1000)
+			for _, sa := range oneShotAnims(decodeSVG(t, later)) {
+				if sa.a.attr("begin") != "-1.4s" {
+					t.Errorf("%s begin %q one second later, want -1.4s", sa.key(), sa.a.attr("begin"))
+				}
+			}
+			if n := len(oneShotAnims(decodeSVG(t, later))); n != len(sas) {
+				t.Errorf("%d animates one second later, want %d", n, len(sas))
+			}
+
+			for _, sa := range sas {
+				restsAtItsEnd(t, sa)
+				for i, d := range swings(t, sa.a) {
+					if strings.HasPrefix(sa.parent.attr("id"), "dot-") && (sa.a.attr("attributeName") == "cx" || sa.a.attr("attributeName") == "cy") {
+						continue
+					}
+					if d < 0.45-1e-9 {
+						t.Errorf("%s swing %d lasts %g s, want at least 0.45", sa.key(), i, d)
+					}
+				}
+			}
+		})
+	}
+}
+
+// restsAtItsEnd checks R2: the animate's frozen end value is the element's
+// plain attribute, so a renderer that ignores animation draws the rest state.
+func restsAtItsEnd(t *testing.T, sa shotAnim) {
+	t.Helper()
+	end := lastValue(sa.a)
+	if sa.a.XMLName.Local == "animateTransform" {
+		if sa.parent.attr("transform") != "" {
+			t.Errorf("%s: the animated element has a plain transform %q", sa.key(), sa.parent.attr("transform"))
+		}
+		want := map[string]string{"translate": "0 0", "scale": "1"}[sa.a.attr("type")]
+		if end != want {
+			t.Errorf("%s ends at %q, want the identity %q", sa.key(), end, want)
+		}
+		return
+	}
+	attr := sa.a.attr("attributeName")
+	plain := 1.0
+	if sa.parent.attr(attr) != "" {
+		plain = sa.parent.num(t, attr)
+	}
+	if got := floats(t, end)[0]; math.Abs(got-plain) > 1e-9 {
+		t.Errorf("%s ends at %g, but the plain %s is %g", sa.key(), got, attr, plain)
+	}
+}
+
+func TestShotPingOnCompactCard(t *testing.T) {
+	ps := shotTree("working", eventTimes{phase: shotNowMS - 400})
+	tr, _ := buildFixture(ps, nil, nil)
+	tr.mode = modeRepos
+	markShots(&tr, shotNowMS)
+	g := layoutTree(tr)
+	if len(g.cards) != 1 || !g.cards[0].compact {
+		t.Fatalf("want one compact card, got %+v", g.cards)
+	}
+	svg := renderTreeSVG(tr, g, headerInfo{}, selection{})
+	if !strings.Contains(svg, `id="ping-0"`) {
+		t.Error("a compact card draws no ping")
+	}
+	if strings.Contains(svg, `id="slide-`) {
+		t.Error("a compact card slides a detail row it does not have")
 	}
 }

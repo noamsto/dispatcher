@@ -81,9 +81,9 @@
 <text x="223.18" y="548" font-size="10.5" fill="#a6adc8">r1</text>
 </g>
 <circle id="dot-2-in" cx="210" cy="476" r="4" fill="#f9e2af" opacity="0">
-<animate attributeName="cx" values="36;36;210;210" keyTimes="0;0.4645;0.9399;1" begin="-0.9s" dur="1.8s" repeatCount="1" fill="freeze"/>
-<animate attributeName="cy" values="284;454;454;476" keyTimes="0;0.4645;0.9399;1" begin="-0.9s" dur="1.8s" repeatCount="1" fill="freeze"/>
-<animate attributeName="opacity" values="1;1;0" keyTimes="0;0.85;1" begin="-0.9s" dur="1.8s" repeatCount="1" fill="freeze"/>
+<animate attributeName="cx" values="36;36;210;210;210" keyTimes="0;0.3484;0.7049;0.75;1" begin="-0.9s" dur="1.8s" repeatCount="1" fill="freeze"/>
+<animate attributeName="cy" values="284;454;454;476;476" keyTimes="0;0.3484;0.7049;0.75;1" begin="-0.9s" dur="1.8s" repeatCount="1" fill="freeze"/>
+<animate attributeName="opacity" values="1;1;0" keyTimes="0;0.75;1" begin="-0.9s" dur="1.8s" repeatCount="1" fill="freeze"/>
 </circle>
 <rect id="loop-keeper" x="0" y="0" width="1" height="1" fill="none" opacity="0">
 <animate attributeName="opacity" values="0;0" begin="0s" dur="3.6s" repeatCount="indefinite"/>

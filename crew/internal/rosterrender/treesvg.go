@@ -76,6 +76,7 @@ func renderTreeSVG(t tree, g treeGeom, hdr headerInfo, sel selection) string {
 		writeWorker(&s, i, c, selected, g.orient)
 	}
 	writeDots(&s, g)
+	writeBadges(&s, g)
 	for i, w := range g.waits {
 		writeWait(&s, i, w, t.mode == modeRepos)
 	}
@@ -226,6 +227,14 @@ func writeWorker(s *strings.Builder, idx int, c treeCardGeom, selected bool, ori
 	if c.n.pulse {
 		anims = append(anims, smil("stroke-opacity", fmt.Sprintf("1;%s;1", fmtNum(blockedMinOp)), blockedDur))
 	}
+	// One flash for the younger of the two events that cause it.
+	flashAge, flash := shotAge(c.n.shots, shotPROpen)
+	if failedAge, ok := shotAge(c.n.shots, shotFailed); ok && (!flash || failedAge < flashAge) {
+		flashAge, flash = failedAge, true
+	}
+	if flash {
+		anims = append(anims, cardFlash(pen, flashAge))
+	}
 	element(s, "rect", rectAttrs(r, 9, colFill, col, pen, dash), anims...)
 	ring := func(out, pen float64, stroke, extra string, anims ...string) {
 		element(s, "rect", rectAttrs(rect{r.x - out, r.y - out, r.w + 2*out, r.h + 2*out}, 9+out, "none", stroke, pen, extra), anims...)
@@ -316,7 +325,16 @@ func writeWorker(s *strings.Builder, idx int, c treeCardGeom, selected bool, ori
 		if c.n.on != "" {
 			detail = strings.TrimSuffix(c.n.on+" · "+detail, " · ")
 		}
-		svgText(s, r.x+padX, r.y+ct.detailY, ct.detail, colDim, "", "", truncAt(detail, inner-roundW, ct.detail))
+		text := func() {
+			svgText(s, r.x+padX, r.y+ct.detailY, ct.detail, colDim, "", "", truncAt(detail, inner-roundW, ct.detail))
+		}
+		if age, ok := shotAge(c.n.shots, shotPhase); ok {
+			fmt.Fprintf(s, `<g id="slide-%d">`+"\n%s\n", idx, strings.Join(slideIn(age), "\n"))
+			text()
+			s.WriteString("</g>\n")
+		} else {
+			text()
+		}
 	}
 	if p.host != "" {
 		label := truncAt("@"+p.host, inner-12, 10.5)
@@ -329,7 +347,15 @@ func writeWorker(s *strings.Builder, idx int, c treeCardGeom, selected bool, ori
 		if dim {
 			base = dimOpacity
 		}
-		s.WriteString(cardFade(base, age) + "\n")
+		s.WriteString(cardFade(fadeFrom, base, age) + "\n")
+	}
+	for _, k := range []shotKind{shotDone, shotFailed} {
+		if age, ok := shotAge(c.n.shots, k); ok {
+			s.WriteString(cardFade(1, dimOpacity, age) + "\n")
+		}
+	}
+	if age, ok := shotAge(c.n.shots, shotBlocked); ok {
+		s.WriteString(cardShake(age) + "\n")
 	}
 	s.WriteString("</g>\n")
 

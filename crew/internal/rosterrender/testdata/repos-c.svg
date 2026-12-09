@@ -446,14 +446,14 @@
 <text x="66" y="1694" font-size="10.5" fill="#1e1e2e" font-weight="700">@strata</text>
 </g>
 <circle id="dot-6-in" cx="550" cy="654" r="4" fill="#f9e2af" opacity="0">
-<animate attributeName="cx" values="36;36;550;550" keyTimes="0;0.3937;0.9751;1" begin="-0.3s" dur="1.8s" repeatCount="1" fill="freeze"/>
-<animate attributeName="cy" values="284;632;632;654" keyTimes="0;0.3937;0.9751;1" begin="-0.3s" dur="1.8s" repeatCount="1" fill="freeze"/>
-<animate attributeName="opacity" values="1;1;0" keyTimes="0;0.85;1" begin="-0.3s" dur="1.8s" repeatCount="1" fill="freeze"/>
+<animate attributeName="cx" values="36;36;550;550;550" keyTimes="0;0.2952;0.7313;0.75;1" begin="-0.3s" dur="1.8s" repeatCount="1" fill="freeze"/>
+<animate attributeName="cy" values="284;632;632;654;654" keyTimes="0;0.2952;0.7313;0.75;1" begin="-0.3s" dur="1.8s" repeatCount="1" fill="freeze"/>
+<animate attributeName="opacity" values="1;1;0" keyTimes="0;0.75;1" begin="-0.3s" dur="1.8s" repeatCount="1" fill="freeze"/>
 </circle>
 <circle id="dot-11-in" cx="550" cy="1086" r="4" fill="#f9e2af" opacity="0">
-<animate attributeName="cx" values="36;36;550;550" keyTimes="0;0.0037;0.9591;1" begin="-0.3s" dur="1.8s" repeatCount="1" fill="freeze"/>
-<animate attributeName="cy" values="1062;1064;1064;1086" keyTimes="0;0.0037;0.9591;1" begin="-0.3s" dur="1.8s" repeatCount="1" fill="freeze"/>
-<animate attributeName="opacity" values="1;1;0" keyTimes="0;0.85;1" begin="-0.3s" dur="1.8s" repeatCount="1" fill="freeze"/>
+<animate attributeName="cx" values="36;36;550;550;550" keyTimes="0;0.0028;0.7193;0.75;1" begin="-0.3s" dur="1.8s" repeatCount="1" fill="freeze"/>
+<animate attributeName="cy" values="1062;1064;1064;1086;1086" keyTimes="0;0.0028;0.7193;0.75;1" begin="-0.3s" dur="1.8s" repeatCount="1" fill="freeze"/>
+<animate attributeName="opacity" values="1;1;0" keyTimes="0;0.75;1" begin="-0.3s" dur="1.8s" repeatCount="1" fill="freeze"/>
 </circle>
 <g id="wait-0">
 <rect x="48" y="1864" width="324" height="66" rx="9" fill="#181825" stroke="#fab387" stroke-width="2" stroke-dasharray="6 4"/>

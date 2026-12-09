@@ -84,9 +84,9 @@
 <text x="44" y="610" font-size="11.5" fill="#7f849c">awaiting merge</text>
 </g>
 <circle id="dot-2-in" cx="200" cy="514" r="4" fill="#f9e2af" opacity="0">
-<animate attributeName="cx" values="260;16;16;200;200" keyTimes="0;0.3169;0.7325;0.9714;1" begin="-0.9s" dur="1.8s" repeatCount="1" fill="freeze"/>
-<animate attributeName="cy" values="172;172;492;492;514" keyTimes="0;0.3169;0.7325;0.9714;1" begin="-0.9s" dur="1.8s" repeatCount="1" fill="freeze"/>
-<animate attributeName="opacity" values="1;1;0" keyTimes="0;0.85;1" begin="-0.9s" dur="1.8s" repeatCount="1" fill="freeze"/>
+<animate attributeName="cx" values="260;16;16;200;200;200" keyTimes="0;0.2377;0.5494;0.7286;0.75;1" begin="-0.9s" dur="1.8s" repeatCount="1" fill="freeze"/>
+<animate attributeName="cy" values="172;172;492;492;514;514" keyTimes="0;0.2377;0.5494;0.7286;0.75;1" begin="-0.9s" dur="1.8s" repeatCount="1" fill="freeze"/>
+<animate attributeName="opacity" values="1;1;0" keyTimes="0;0.75;1" begin="-0.9s" dur="1.8s" repeatCount="1" fill="freeze"/>
 </circle>
 <rect id="loop-keeper" x="0" y="0" width="1" height="1" fill="none" opacity="0">
 <animate attributeName="opacity" values="0;0" begin="0s" dur="3.6s" repeatCount="indefinite"/>
