@@ -14,6 +14,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -23,12 +24,16 @@ import (
 	"github.com/noamsto/dispatcher/crew/internal/sup/event"
 )
 
-const graceWait = 10 * time.Second
+const (
+	graceWait  = 10 * time.Second
+	maxPending = 8 // permission requests awaiting Respond
+)
 
 // Package vars so tests can shrink them; a test that sets one restores it with t.Cleanup.
 var (
 	handshake = 60 * time.Second
 	maxLine   = 8 << 20 // longest accepted frame
+	maxRead   = 4 << 20 // largest fs/read_text_file reply
 )
 
 // ToolCall is the part of an ACP toolCall the client reads.
@@ -55,6 +60,7 @@ type reply func(result json.RawMessage, err *rpcError)
 type pending struct {
 	id      json.RawMessage
 	options []option
+	read    *fsRead // set for a synthesized fs/read_text_file permission
 }
 
 // turn is the state of one open session/prompt.
@@ -68,6 +74,7 @@ type turn struct {
 type engine struct {
 	f      Flavor
 	opts   event.Options
+	root   string // Options.Work with symlinks resolved at Start
 	events chan event.Event
 	stop   chan struct{} // closed when the child is gone or killed
 	done   chan struct{} // closed after Exit is emitted
@@ -124,6 +131,9 @@ func (e *engine) Start(ctx context.Context) error {
 	args, err := e.f.Args(e.opts)
 	if err != nil {
 		return err
+	}
+	if e.root, err = filepath.EvalSymlinks(e.opts.Work); err != nil {
+		return fmt.Errorf("acp: worktree: %w", err)
 	}
 	e.cmd = exec.CommandContext(ctx, args[0], args[1:]...)
 	e.cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
@@ -369,6 +379,8 @@ func (e *engine) serve(m frame, raw []byte) {
 	switch m.Method {
 	case "session/request_permission":
 		e.permission(m, raw)
+	case "fs/read_text_file":
+		e.readFile(m, raw)
 	default:
 		_ = e.replyError(m.ID, codeMethodNotFound, "method not found")
 	}
@@ -468,25 +480,19 @@ func (e *engine) permission(m frame, raw []byte) {
 		_ = e.replyError(m.ID, codeInvalidParams, "invalid params")
 		return
 	}
+	if !e.ownSession(m.ID, p.SessionID) {
+		return
+	}
 	tc := p.ToolCall.toolCall()
-	id := string(m.ID)
 	tool := e.f.ToolName(tc)
-	e.mu.Lock()
 	if tool == "" {
+		e.mu.Lock()
 		tool = e.names[tc.ID]
-	}
-	if e.turn != nil && e.turn.clientCancelled {
 		e.mu.Unlock()
-		_ = e.reply(m.ID, map[string]any{"outcome": outcomeCancelled})
+	}
+	if !e.admit(pending{id: m.ID, options: p.Options}) {
 		return
 	}
-	if _, dup := e.perms[id]; dup {
-		e.mu.Unlock()
-		_ = e.replyError(m.ID, codeServer, "request id already pending")
-		return
-	}
-	e.perms[id] = pending{id: m.ID, options: p.Options}
-	e.mu.Unlock()
 	if !kindAgrees(e.f.Name, tool, tc.Kind) {
 		tool = ""
 	}
@@ -501,9 +507,99 @@ func (e *engine) permission(m frame, raw []byte) {
 	e.flushText()
 	e.emit(event.Event{
 		Kind: event.KindPermission, Tool: tool, ToolUseID: tc.ID, Detail: d,
-		Req: &event.Request{ID: id, Engine: e.f.Name, Class: event.ClassPermission, Detail: d, Tool: tool, Input: input},
+		Req: &event.Request{ID: string(m.ID), Engine: e.f.Name, Class: event.ClassPermission, Detail: d, Tool: tool, Input: input},
 		Raw: raw,
 	})
+}
+
+// readFile serves an fs/read_text_file the agent sends although the client
+// advertised none: a regular file inside the worktree is judged like a read
+// tool's permission and read on an allow; anything else is refused unread.
+func (e *engine) readFile(m frame, raw []byte) {
+	var p struct {
+		SessionID string `json:"sessionId"`
+		Path      string `json:"path"`
+		Line      int    `json:"line"`
+		Limit     int    `json:"limit"`
+	}
+	if err := json.Unmarshal(m.Params, &p); err != nil {
+		_ = e.replyError(m.ID, codeInvalidParams, "invalid params")
+		return
+	}
+	if !e.ownSession(m.ID, p.SessionID) {
+		return
+	}
+	r, err := contain(e.root, p.Path)
+	if err != nil {
+		e.note(map[string]string{"fs_read_refused": err.Error()})
+		_ = e.replyError(m.ID, codeInvalidParams, "refused: "+err.Error())
+		return
+	}
+	r.line, r.limit = p.Line, p.Limit
+	if !e.admit(pending{id: m.ID, read: r}) {
+		return
+	}
+	input, _ := json.Marshal(map[string]string{"path": r.path})
+	d := event.Detail{Kind: "read", Path: r.path}
+	e.flushText()
+	e.emit(event.Event{
+		Kind: event.KindPermission, Tool: readTool, Detail: d,
+		Req: &event.Request{ID: string(m.ID), Engine: e.f.Name, Class: event.ClassPermission, Detail: d, Tool: readTool, Input: input},
+		Raw: raw,
+	})
+}
+
+// ownSession answers a request for any session but the client's with an
+// error, so it never reaches policy.
+func (e *engine) ownSession(id json.RawMessage, sid string) bool {
+	if sid == e.SessionID() {
+		return true
+	}
+	_ = e.replyError(id, codeInvalidParams, "unknown session")
+	return false
+}
+
+// admit records p as pending, or answers it at once: cancelled while the
+// turn is client-cancelled or maxPending requests already wait, an error
+// when its id is already pending.
+func (e *engine) admit(p pending) bool {
+	id := string(p.id)
+	e.mu.Lock()
+	_, dup := e.perms[id]
+	switch {
+	case e.turn != nil && e.turn.clientCancelled, len(e.perms) >= maxPending:
+		e.mu.Unlock()
+		_ = e.answerCancelled(p)
+		return false
+	case dup:
+		e.mu.Unlock()
+		_ = e.replyError(p.id, codeServer, "request id already pending")
+		return false
+	}
+	e.perms[id] = p
+	e.mu.Unlock()
+	return true
+}
+
+// answerCancelled answers a request the client will not judge: a permission
+// with the cancelled outcome, a read with an error.
+func (e *engine) answerCancelled(p pending) error {
+	if p.read != nil {
+		return e.replyError(p.id, codeServer, "cancelled by crew sup")
+	}
+	return e.reply(p.id, map[string]any{"outcome": outcomeCancelled})
+}
+
+// answerRead serves a contained read on an allow verdict.
+func (e *engine) answerRead(p pending, v event.Verdict) error {
+	if v != "allow_once" && v != "allow_session" {
+		return e.replyError(p.id, codeServer, "denied by crew sup")
+	}
+	s, err := p.read.read(maxRead)
+	if err != nil {
+		return e.replyError(p.id, codeServer, err.Error())
+	}
+	return e.reply(p.id, map[string]string{"content": s})
 }
 
 // expiry reports a deny reason the supervisor gives when it expires requests
@@ -526,15 +622,18 @@ func (e *engine) Respond(r *event.Request, d event.Decision) error {
 		return nil
 	}
 	delete(e.perms, r.ID)
-	outcome := outcomeCancelled
-	if d.Verdict == "deny" && expiry(d.Reason) {
-		if e.turn != nil {
-			e.turn.clientCancelled = true
-		}
-	} else {
-		outcome, _ = selectOption(p.options, d.Verdict)
+	expired := d.Verdict == "deny" && expiry(d.Reason)
+	if expired && e.turn != nil {
+		e.turn.clientCancelled = true
 	}
 	e.mu.Unlock()
+	switch {
+	case p.read != nil:
+		return e.answerRead(p, d.Verdict)
+	case expired:
+		return e.answerCancelled(p)
+	}
+	outcome, _ := selectOption(p.options, d.Verdict)
 	return e.reply(p.id, map[string]any{"outcome": outcome})
 }
 
@@ -614,7 +713,7 @@ func (e *engine) Interrupt() error {
 	e.mu.Unlock()
 	err := e.write(map[string]any{"jsonrpc": "2.0", "method": "session/cancel", "params": map[string]string{"sessionId": sid}})
 	for _, p := range pend {
-		_ = e.reply(p.id, map[string]any{"outcome": outcomeCancelled})
+		_ = e.answerCancelled(p)
 	}
 	return err
 }

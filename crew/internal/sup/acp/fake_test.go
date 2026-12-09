@@ -3,7 +3,10 @@ package acp
 import (
 	"bufio"
 	"encoding/json"
+	"fmt"
 	"os"
+	"strconv"
+	"strings"
 )
 
 // fake is a scripted ACP agent. It runs in a child copy of the test binary
@@ -16,7 +19,8 @@ type fake struct {
 	work     string
 	prompts  int
 	prompt   json.RawMessage // id of the session/prompt awaiting its result
-	permID   json.RawMessage // id of the fake's own outstanding permission request
+	permID   json.RawMessage // id of the fake's own outstanding request
+	answered int             // over-cap flood requests the client answered
 }
 
 type fakeFrame struct {
@@ -85,12 +89,66 @@ func xaiTool(name string) map[string]any {
 	return map[string]any{"x.ai/tool": map[string]any{"name": name}}
 }
 
-func (f *fake) askPermission(id any, toolCall map[string]any, options []map[string]string) {
+// request sends an agent-to-client request; its answer ends the turn.
+func (f *fake) request(id any, method string, params map[string]any) {
 	raw, _ := json.Marshal(id)
 	f.permID = raw
-	f.send(map[string]any{"id": id, "method": "session/request_permission", "params": map[string]any{
+	f.send(map[string]any{"id": id, "method": method, "params": params})
+}
+
+func (f *fake) askPermission(id any, toolCall map[string]any, options []map[string]string) {
+	f.request(id, "session/request_permission", map[string]any{
 		"sessionId": "s-1", "toolCall": toolCall, "options": options,
-	}})
+	})
+}
+
+// floodN permission requests are sent back to back in the flood scenario.
+const floodN = 12
+
+// answer handles the client's answer to one of the fake's requests.
+func (f *fake) answer(id json.RawMessage) {
+	switch {
+	case f.scenario == "cancel":
+	case f.scenario == "flood":
+		// The turn ends once every over-cap request is answered, which the
+		// client must do without waiting for a verdict.
+		if n, err := strconv.Atoi(string(id)); err == nil && n > maxPending {
+			f.answered++
+			if f.answered == floodN-maxPending {
+				f.endPrompt("end_turn")
+			}
+		}
+	case string(id) == string(f.permID):
+		f.permID = nil
+		f.endPrompt("end_turn")
+	}
+}
+
+// malformedLines are frames a hostile agent writes; the client skips each.
+var malformedLines = []string{
+	`not json`,
+	`{"jsonrpc":"1.0","id":1,"result":{}}`,
+	`{"jsonrpc":"2.0","id":{},"method":"session/request_permission","params":{}}`,
+	`{"jsonrpc":"2.0","id":[1],"result":{}}`,
+	`{"jsonrpc":"2.0","id":999,"result":{}}`,
+	overLongChunk(),
+}
+
+// overLongChunk is a valid agent_message_chunk one byte over 1 MiB, so its
+// text must never surface.
+func overLongChunk() string {
+	head := `{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s-1","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"`
+	tail := `"}}}}`
+	return head + strings.Repeat("a", 1<<20+1-len(head)-len(tail)) + tail
+}
+
+// fsRead asks to read the path the test put in CREW_ACP_FAKE_PATH.
+func (f *fake) fsRead() {
+	p := map[string]any{"sessionId": "s-1", "path": os.Getenv("CREW_ACP_FAKE_PATH")}
+	if f.scenario == "fsread-ok" {
+		p["line"], p["limit"] = 2, 1
+	}
+	f.request(5, "fs/read_text_file", p)
 }
 
 func (f *fake) writeCall(id, tool string) map[string]any {
@@ -146,10 +204,7 @@ func (f *fake) handle(m fakeFrame) {
 		}
 		f.endPrompt("cancelled")
 	case "":
-		if string(m.ID) == string(f.permID) && f.scenario != "cancel" {
-			f.permID = nil
-			f.endPrompt("end_turn")
-		}
+		f.answer(m.ID)
 	}
 }
 
@@ -198,8 +253,34 @@ func (f *fake) scripted() bool {
 			"toolCallId": "t1", "kind": "delete", "title": "Delete x.txt",
 			"rawInput": map[string]any{"file_path": f.work + "/x.txt"},
 		}, allOptions)
+	case "fswrite":
+		f.request(5, "fs/write_text_file", map[string]any{"sessionId": "s-1", "path": f.work + "/w.txt", "content": "x"})
+	case "terminal":
+		f.request(5, "terminal/create", map[string]any{"sessionId": "s-1", "command": "ls"})
+	case "unknown":
+		f.send(map[string]any{"method": "foo/baz", "params": map[string]any{}})
+		f.request(5, "foo/bar", map[string]any{})
+	case "foreign":
+		f.request(0, "session/request_permission", map[string]any{
+			"sessionId": "other", "toolCall": f.writeCall("t1", "write"), "options": allOptions,
+		})
+	case "malformed":
+		for _, l := range malformedLines {
+			_, _ = os.Stdout.WriteString(l + "\n")
+		}
+		f.update(map[string]any{"sessionUpdate": "agent_message_chunk", "content": map[string]any{"type": "text", "text": "ok"}})
+		f.endPrompt("end_turn")
+	case "flood":
+		for i := 1; i <= floodN; i++ {
+			f.send(map[string]any{"id": i, "method": "session/request_permission", "params": map[string]any{
+				"sessionId": "s-1", "toolCall": f.writeCall(fmt.Sprintf("t%d", i), "write"), "options": allOptions,
+			}})
+		}
 	default:
-		return false
+		if !strings.HasPrefix(f.scenario, "fsread-") {
+			return false
+		}
+		f.fsRead()
 	}
 	return true
 }

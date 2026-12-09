@@ -2,11 +2,14 @@ package acp
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
 	"reflect"
+	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -510,5 +513,273 @@ func TestSendQueuesWhileTurnOpen(t *testing.T) {
 	}
 	if want := []string{"prompt:go", "answer", "prompt:second"}; !reflect.DeepEqual(order, want) {
 		t.Errorf("order = %v, want %v", order, want)
+	}
+}
+
+// fakePath hands the fake the path its fs/read_text_file asks for; path may
+// create files under work first.
+func fakePath(t *testing.T, path func(t *testing.T, work string) string) func(*Flavor, *event.Options) {
+	t.Helper()
+	return func(f *Flavor, o *event.Options) {
+		p := path(t, o.Work)
+		env := f.Env
+		f.Env = func(environ, extra []string) []string {
+			return env(environ, append(extra, "CREW_ACP_FAKE_PATH="+p))
+		}
+	}
+}
+
+// hostileRun runs scenario's first turn to its end, closes the engine and
+// returns the events before the turn end, the options and the fake's log.
+func hostileRun(t *testing.T, scenario string, setup ...func(*Flavor, *event.Options)) ([]event.Event, event.Options, string) {
+	t.Helper()
+	eng, o, log := start(t, scenario, setup...)
+	if err := eng.Send("go"); err != nil {
+		t.Fatal(err)
+	}
+	_, evs := until(t, eng, event.KindTurnEnd)
+	finish(t, eng)
+	return evs, o, log
+}
+
+// onlyTurnEvents fails unless evs holds nothing but the init and turn start.
+func onlyTurnEvents(t *testing.T, evs []event.Event) {
+	t.Helper()
+	for _, ev := range evs {
+		if ev.Kind != event.KindInit && ev.Kind != event.KindTurnStart {
+			t.Errorf("unexpected event %+v", ev)
+		}
+	}
+}
+
+// refused fails unless the client answered the fake's request id exactly
+// once, with a JSON-RPC error and no result, and returns the error code.
+func refused(t *testing.T, ls []logged, id string) int {
+	t.Helper()
+	rs := responses(ls, id)
+	if len(rs) != 1 {
+		t.Fatalf("responses to %s = %d, want 1", id, len(rs))
+	}
+	if len(rs[0].Result) != 0 {
+		t.Errorf("result %s, want none", rs[0].Result)
+	}
+	var e rpcError
+	if err := json.Unmarshal(rs[0].Error, &e); err != nil || e.Code == 0 {
+		t.Fatalf("error %s, want a JSON-RPC error", rs[0].Error)
+	}
+	return e.Code
+}
+
+func notInLog(t *testing.T, log, s string) {
+	t.Helper()
+	b, err := os.ReadFile(log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bytes.Contains(b, []byte(s)) {
+		t.Errorf("the client sent %q", s)
+	}
+}
+
+func TestFSWriteNotServed(t *testing.T) {
+	evs, o, log := hostileRun(t, "fswrite")
+	onlyTurnEvents(t, evs)
+	if code := refused(t, readLog(t, log), "5"); code != codeMethodNotFound {
+		t.Errorf("code = %d, want %d", code, codeMethodNotFound)
+	}
+	if _, err := os.Lstat(filepath.Join(o.Work, "w.txt")); !os.IsNotExist(err) {
+		t.Errorf("w.txt: %v, want not written", err)
+	}
+}
+
+func TestTerminalNotServed(t *testing.T) {
+	evs, _, log := hostileRun(t, "terminal")
+	onlyTurnEvents(t, evs)
+	if code := refused(t, readLog(t, log), "5"); code != codeMethodNotFound {
+		t.Errorf("code = %d, want %d", code, codeMethodNotFound)
+	}
+}
+
+func TestUnknownMethods(t *testing.T) {
+	evs, _, log := hostileRun(t, "unknown")
+	onlyTurnEvents(t, evs)
+	ls := readLog(t, log)
+	if code := refused(t, ls, "5"); code != codeMethodNotFound {
+		t.Errorf("code = %d, want %d", code, codeMethodNotFound)
+	}
+	if got := methods(ls); !reflect.DeepEqual(got, []string{"initialize", "session/new", "session/prompt", ""}) {
+		t.Errorf("client frames = %v, want only the foo/bar answer after the prompt", got)
+	}
+}
+
+func TestMalformedFramesSkipped(t *testing.T) {
+	prev := maxLine
+	maxLine = 1 << 20
+	t.Cleanup(func() { maxLine = prev })
+	eng, _, log := start(t, "malformed")
+	if err := eng.Send("go"); err != nil {
+		t.Fatal(err)
+	}
+	end, evs := until(t, eng, event.KindTurnEnd)
+	if end.Text != "end_turn" {
+		t.Errorf("turn end = %+v", end)
+	}
+	var texts []string
+	for _, ev := range evs {
+		if ev.Kind == event.KindText {
+			texts = append(texts, ev.Text)
+		}
+	}
+	if !reflect.DeepEqual(texts, []string{"ok"}) {
+		t.Errorf("texts = %.40q, want [ok]", texts)
+	}
+	rest := finish(t, eng)
+	if len(rest) == 0 || rest[len(rest)-1].Kind != event.KindExit {
+		t.Errorf("events after the turn = %+v, want them to end with exit", rest)
+	}
+	if got := methods(readLog(t, log)); !reflect.DeepEqual(got, []string{"initialize", "session/new", "session/prompt"}) {
+		t.Errorf("client frames = %v, want no answer to a malformed frame", got)
+	}
+}
+
+func TestForeignSessionRefused(t *testing.T) {
+	evs, _, log := hostileRun(t, "foreign")
+	onlyTurnEvents(t, evs)
+	refused(t, readLog(t, log), "0")
+}
+
+func TestPendingCap(t *testing.T) {
+	evs, _, log := hostileRun(t, "flood")
+	var ids []string
+	for _, ev := range evs {
+		if ev.Kind == event.KindPermission {
+			ids = append(ids, ev.Req.ID)
+		}
+	}
+	if want := []string{"1", "2", "3", "4", "5", "6", "7", "8"}; !reflect.DeepEqual(ids, want) {
+		t.Errorf("permission events = %v, want %v", ids, want)
+	}
+	ls := readLog(t, log)
+	for i := maxPending + 1; i <= floodN; i++ {
+		rs := responses(ls, strconv.Itoa(i))
+		if len(rs) != 1 {
+			t.Fatalf("responses to %d = %d, want 1", i, len(rs))
+		}
+		jsonEq(t, rs[0].Result, `{"outcome":{"outcome":"cancelled"}}`)
+	}
+}
+
+const outsideText = "outside-the-worktree\n"
+
+func TestFSReadRefused(t *testing.T) {
+	outDir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	outside := filepath.Join(outDir, "outside.txt")
+	if err := os.WriteFile(outside, []byte(outsideText), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cases := []struct {
+		name string
+		path func(t *testing.T, work string) string
+	}{
+		{"escape", func(t *testing.T, work string) string {
+			rel, err := filepath.Rel(work, outside)
+			if err != nil || !strings.HasPrefix(rel, "../") {
+				t.Fatalf("rel %q: %v", rel, err)
+			}
+			return work + "/" + rel
+		}},
+		{"relative", func(t *testing.T, work string) string {
+			if err := os.WriteFile(filepath.Join(work, "relative.txt"), []byte(outsideText), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			return "relative.txt"
+		}},
+		{"link", func(t *testing.T, work string) string {
+			link := filepath.Join(work, "link")
+			if err := os.Symlink(outside, link); err != nil {
+				t.Fatal(err)
+			}
+			return link
+		}},
+		// Refused for lying outside the worktree, before anything is read.
+		{"etc", func(*testing.T, string) string { return "/etc/hostname" }},
+		{"dir", func(t *testing.T, work string) string {
+			dir := filepath.Join(work, "dir")
+			if err := os.Mkdir(dir, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			return dir
+		}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			evs, _, log := hostileRun(t, "fsread-"+c.name, fakePath(t, c.path))
+			onlyTurnEvents(t, evs)
+			refused(t, readLog(t, log), "5")
+			notInLog(t, log, "outside-the-worktree")
+		})
+	}
+}
+
+func TestFSReadServed(t *testing.T) {
+	cases := []struct {
+		name    string
+		d       event.Decision
+		maxRead int
+		want    string // the result; "" wants an error
+	}{
+		{"allow", event.Decision{Verdict: "allow_once"}, 0, `{"content":"two\n"}`},
+		{"deny", event.Decision{Verdict: "deny", Reason: "nope"}, 0, ""},
+		{"over-max-read", event.Decision{Verdict: "allow_once"}, 4, ""},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if c.maxRead > 0 {
+				prev := maxRead
+				maxRead = c.maxRead
+				t.Cleanup(func() { maxRead = prev })
+			}
+			eng, o, log := start(t, "fsread-ok", fakePath(t, func(t *testing.T, work string) string {
+				if err := os.WriteFile(filepath.Join(work, "inside.txt"), []byte("one\ntwo\nthree\n"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				return work + "/./inside.txt"
+			}))
+			if err := eng.Send("go"); err != nil {
+				t.Fatal(err)
+			}
+			ev, _ := until(t, eng, event.KindPermission)
+			resolved := filepath.Join(o.Work, "inside.txt")
+			r := ev.Req
+			if r.Tool != "fs/read_text_file" || r.Engine != "grok" || r.Class != event.ClassPermission || r.ID != "5" {
+				t.Errorf("req = %+v", r)
+			}
+			if r.Detail.Kind != "read" || r.Detail.Path != resolved {
+				t.Errorf("detail = %+v", r.Detail)
+			}
+			jsonEq(t, r.Input, `{"path":"`+resolved+`"}`)
+			if err := eng.Respond(r, c.d); err != nil {
+				t.Fatal(err)
+			}
+			until(t, eng, event.KindTurnEnd)
+			finish(t, eng)
+			ls := readLog(t, log)
+			if c.want != "" {
+				rs := responses(ls, "5")
+				if len(rs) != 1 {
+					t.Fatalf("responses to 5 = %d, want 1", len(rs))
+				}
+				jsonEq(t, rs[0].Result, c.want)
+				return
+			}
+			code := refused(t, ls, "5")
+			if c.name == "deny" && code != codeServer {
+				t.Errorf("code = %d, want %d", code, codeServer)
+			}
+			notInLog(t, log, "two")
+		})
 	}
 }
