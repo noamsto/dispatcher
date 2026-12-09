@@ -1,0 +1,12 @@
+direction: down
+key: "prefix+h in dispatcher window" {shape: oval}
+tcd: "tmux-crew-dash (run-shell)\ntmux server env, no CREW_ID"
+dash: "crew dash\nscope.go paneScope"
+win: "window @crew_id\nEMPTY: dispatcher.sh never stamps it" {style.stroke: red}
+pf: "fallback: crew pane file\nvs sibling panes\n(not reliably present)"
+out: "unscoped\nno live workers in this crew" {style.stroke: red}
+key -> tcd -> dash
+dash -> win: "1. read"
+dash -> pf: "2. fallback"
+win -> out
+pf -> out: "miss"

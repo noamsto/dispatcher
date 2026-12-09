@@ -873,12 +873,12 @@ _ext_servers() { sed -n 's/^const servers = \(.*\);$/\1/p' "$1"; }
 
 @test "stamps its own window, not the current one, via -t \$TMUX_PANE" {
   TMUX=/tmp/fake,1,0 TMUX_PANE=%1 CREW_ID=c1 run_launcher
-  # All five set-window-option calls must include -t %1 as the second and third args.
+  # All six set-window-option calls must include -t %1 as the second and third args.
   run grep -c 'set-window-option -t %1 ' "$STUB_LOG"
-  [ "$output" = "5" ]
-  # Exactly 5 set-window-option calls total — none untargeted.
+  [ "$output" = "6" ]
+  # Six stamps plus the @crew_id clear — none untargeted.
   run grep -c 'set-window-option' "$STUB_LOG"
-  [ "$output" = "5" ]
+  [ "$output" = "7" ]
 }
 
 @test "side dash: launch opens it beside the pane and renders the roster without opening it" {
@@ -4213,6 +4213,87 @@ EOF
   register_line=$(grep -n '^register ' "$STUB_LOG" | cut -d: -f1)
   clear_line=$(grep -nx 'set-option -pu -t %4 @crew_role' "$STUB_LOG" | tail -1 | cut -d: -f1)
   [ "$set_line" -lt "$register_line" ] && [ "$register_line" -lt "$clear_line" ]
+}
+
+_stamp_lines() {
+  set_w=$(grep -nx 'set-window-option -t %4 @crew_id c1' "$STUB_LOG" | head -1 | cut -d: -f1)
+  set_p=$(grep -nx 'set-option -p -t %4 @crew_id c1' "$STUB_LOG" | head -1 | cut -d: -f1)
+  engine=$(grep -nx ENGINE "$STUB_LOG" | cut -d: -f1)
+  clr_w=$(grep -nx 'set-window-option -u -t %4 @crew_id' "$STUB_LOG" | tail -1 | cut -d: -f1)
+  clr_p=$(grep -nx 'set-option -pu -t %4 @crew_id' "$STUB_LOG" | tail -1 | cut -d: -f1)
+  [ -n "$set_w" ]
+  [ "$set_w" -lt "$engine" ]
+  [ -n "$set_p" ]
+  [ "$set_p" -lt "$engine" ]
+  [ -n "$clr_w" ]
+  [ "$engine" -lt "$clr_w" ]
+  [ -n "$clr_p" ]
+  [ "$engine" -lt "$clr_p" ]
+}
+
+@test "2164: a plain launch stamps @crew_id on window and pane and clears both on exit" {
+  _super_setup
+  TMUX=/tmp/fake,1,0 TMUX_PANE=%4 CREW_ID=c1 run --separate-stderr run_launcher
+  [ "$status" -eq 0 ]
+  _stamp_lines
+}
+
+@test "2164: a --super launch stamps @crew_id on window and pane and clears both on exit" {
+  _super_setup
+  TMUX=/tmp/fake,1,0 TMUX_PANE=%4 CREW_ID=c1 run --separate-stderr run_launcher --super
+  [ "$status" -eq 0 ]
+  _stamp_lines
+}
+
+@test "2164: a super launch that fails before the engine clears @crew_id and @crew_role" {
+  _super_setup
+  cat >"$STUB_DIR/crew" <<'EOF2'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >>"$STUB_LOG"
+[ "$1" != register ] || exit 1
+exec "$CREW" "$@"
+EOF2
+  TMUX=/tmp/fake,1,0 TMUX_PANE=%4 CREW_ID=c1 run --separate-stderr run_launcher --super
+  [ "$status" -ne 0 ]
+  [ "$(_launches)" = 0 ]
+  grep -qx 'set-window-option -t %4 @crew_id c1' "$STUB_LOG"
+  grep -qx 'set-window-option -u -t %4 @crew_id' "$STUB_LOG"
+  grep -qx 'set-option -pu -t %4 @crew_id' "$STUB_LOG"
+  [ "$(grep -cx 'set-option -pu -t %4 @crew_role' "$STUB_LOG")" -ge 1 ]
+}
+
+@test "2164: a manual --fresh stamps @crew_id" {
+  _handoff_setup
+  _engine_stub claude
+  mkdir -p "$HANDOFF"
+  printf 'queue: #12\n' >"$HANDOFF/c1.md"
+  TMUX=/tmp/fake,1,0 TMUX_PANE=%4 CREW_ID=c1 run --separate-stderr run_launcher --fresh
+  [ "$status" -eq 0 ]
+  grep -qx 'set-window-option -t %4 @crew_id c1' "$STUB_LOG"
+  grep -qx 'set-option -p -t %4 @crew_id c1' "$STUB_LOG"
+}
+
+@test "2164: an in-session handoff makes no @crew_id tmux call of its own" {
+  _handoff_setup
+  _engine_stub claude "$_handoff_body"
+  TMUX=/tmp/fake,1,0 TMUX_PANE=%4 CREW_ID=c1 run --separate-stderr run_launcher
+  [ "$status" -eq 0 ]
+  [ "$(_launches)" = 2 ]
+  [ "$(grep -cx 'set-window-option -t %4 @crew_id c1' "$STUB_LOG")" = 1 ]
+  [ "$(grep -cx 'set-option -p -t %4 @crew_id c1' "$STUB_LOG")" = 1 ]
+  [ "$(grep -cx 'set-window-option -u -t %4 @crew_id' "$STUB_LOG")" = 1 ]
+  [ "$(grep -cx 'set-option -pu -t %4 @crew_id' "$STUB_LOG")" = 1 ]
+}
+
+@test "2164: no @crew_id outside tmux and none for --overseer" {
+  _super_setup
+  CREW_ID=c1 run --separate-stderr run_launcher
+  [ "$status" -eq 0 ]
+  if grep -q '@crew_id' "$STUB_LOG"; then return 1; fi
+  _overseer_setup
+  TMUX=/tmp/fake,1,0 TMUX_PANE=%4 run run_launcher --overseer
+  [ "$status" -eq 0 ]
+  if grep -q '@crew_id' "$STUB_LOG"; then return 1; fi
 }
 
 @test "super: a pi launch appends the combined prompt, has no Remote Control and says so" {
