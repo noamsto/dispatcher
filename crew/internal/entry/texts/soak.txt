@@ -6,11 +6,16 @@ redesign.md 5.3) per engine: run counts, lost directives, lock violations,
 unexplained blocked rows, escalation rate and take-over round trips. Each
 criterion reads pass, fail, insufficient (the window or run counts are not
 met yet) or needs-human (a nonzero count only a person can clear); an engine is
-flip-ready only when every criterion passes. It never flips a default.
+flip-ready only when every criterion passes (needs-human with no fail reads
+"flip-ready: no (pending human review)"). Remote runs are counted from the
+dispatch row (remote:true or another host), not from a terminal state. It never
+flips a default.
 
   --since     First day of the window, UTC (default 2026-12-09)
-  --crew      Read only this crew's log; repeatable (default: every crew on
-              this host with a row in the window)
+  --crew      Read only this crew's rows; repeatable, and an id the repo or
+              state root does not know is an error (default: every crew on
+              this host with a row in the window; a log shared by layout-1
+              crews is read once, each crew filtering on its crew_id)
   --engine    Engine to judge; repeatable (default claude and pi)
   --seams-on  Judge the fresh-seam run count even with no fresh-seam dispatch
   --json      One JSON object instead of the table

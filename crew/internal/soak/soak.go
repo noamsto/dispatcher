@@ -123,9 +123,10 @@ type Criterion struct {
 
 // EngineReport is one engine's counts and verdicts.
 type EngineReport struct {
-	Counts    Counts      `json:"counts"`
-	Criteria  []Criterion `json:"criteria"`
-	FlipReady bool        `json:"flip_ready"`
+	Counts       Counts      `json:"counts"`
+	Criteria     []Criterion `json:"criteria"`
+	FlipReady    bool        `json:"flip_ready"`
+	PendingHuman bool        `json:"pending_human"`
 }
 
 // Report is the whole answer, and the --json shape.
@@ -191,26 +192,37 @@ func Run(req Request, paths bus.Paths, stdout, stderr io.Writer, o Options) int 
 		Engines:    map[string]EngineReport{},
 	}
 	sums := map[string]*Counts{}
+	logs := map[string][]any{}
 	for _, id := range ids {
 		c, err := paths.Crew(id)
 		if err != nil {
 			say(stderr, "crew: soak: %v\n", err)
 			return exitFailure
 		}
-		events, err := bus.ReadEvents(c.Log)
-		if err != nil {
-			if errors.Is(err, bus.ErrNoLog) && !explicit {
-				continue
+		docs, seen := logs[c.Log]
+		if !seen {
+			events, err := bus.ReadEvents(c.Log)
+			if err != nil {
+				if errors.Is(err, bus.ErrNoLog) && !explicit {
+					continue
+				}
+				msg, code := bus.JQFailure(err)
+				say(stderr, "crew: soak: %s: %s\n", c.Log, msg)
+				return code
 			}
-			msg, code := bus.JQFailure(err)
-			say(stderr, "crew: soak: %s: %s\n", c.Log, msg)
-			return code
+			docs = make([]any, len(events))
+			for i, ev := range events {
+				docs[i] = ev.Doc
+			}
+			logs[c.Log] = docs
 		}
-		docs := make([]any, len(events))
-		for i, ev := range events {
-			docs[i] = ev.Doc
+		// Layout-1 crews share the repo log: each reads only its own rows, so a
+		// row is counted once however many crew ids the log carries.
+		var only any
+		if c.Layout == 1 {
+			only = id
 		}
-		out, err := jqrun.RunAny(program, docs, 0, map[string]any{"since": sinceMs, "local": local})
+		out, err := jqrun.RunAny(program, docs, 0, map[string]any{"since": sinceMs, "local": local, "crew": only})
 		if err != nil {
 			say(stderr, "crew: soak: %s: %v\n", c.Log, err)
 			return exitType
@@ -227,7 +239,7 @@ func Run(req Request, paths bus.Paths, stdout, stderr io.Writer, o Options) int 
 			say(stderr, "crew: soak: %s: %v\n", c.Log, err)
 			return exitType
 		}
-		if !explicit && len(fold.Engines) == 0 && !inWindow(docs, sinceMs) {
+		if !explicit && len(fold.Engines) == 0 && !inWindow(docs, sinceMs, only) {
 			continue
 		}
 		rep.Crews = append(rep.Crews, id)
@@ -263,10 +275,10 @@ func Run(req Request, paths bus.Paths, stdout, stderr io.Writer, o Options) int 
 
 // inWindow reports whether a log has any row at or after the cutoff: a crew
 // with none is not part of the soak.
-func inWindow(docs []any, sinceMs float64) bool {
+func inWindow(docs []any, sinceMs float64, crew any) bool {
 	for _, d := range docs {
 		m, ok := d.(map[string]any)
-		if !ok {
+		if !ok || (crew != nil && m["crew_id"] != crew) {
 			continue
 		}
 		if ts, ok := toFloat(m["ts"]); ok && ts >= sinceMs {
@@ -289,17 +301,29 @@ func toFloat(v any) (float64, bool) {
 	return 0, false
 }
 
-// selectCrews is the explicit --crew list, else every crew this host keeps a
-// log for: the state root's crews plus the repo's own.
+// selectCrews is the explicit --crew list, each of which must be a crew this
+// host knows, else every crew this host keeps a log for: the state root's
+// crews plus the repo's own.
 func selectCrews(explicit []string, paths bus.Paths) ([]string, error) {
+	known, err := knownCrews(paths)
+	if err != nil {
+		return nil, err
+	}
 	if len(explicit) > 0 {
 		for _, id := range explicit {
 			if _, err := paths.Crew(id); err != nil {
 				return nil, fmt.Errorf("crew %s: %w", id, err)
 			}
+			if !slices.Contains(known, id) {
+				return nil, fmt.Errorf("crew %s: not a crew of this repo or state root", id)
+			}
 		}
 		return slices.Compact(slices.Sorted(slices.Values(explicit))), nil
 	}
+	return known, nil
+}
+
+func knownCrews(paths bus.Paths) ([]string, error) {
 	var ids []string
 	if paths.State != "" {
 		ents, err := os.ReadDir(bus.StoreDir(paths.State, ""))
@@ -380,15 +404,17 @@ func judge(engine string, c Counts, days float64, th Thresholds, seamsOn bool) E
 
 	bound, boundWhat := th.PiEscalation, fmt.Sprintf("%.2f", th.PiEscalation)
 	if engine == "claude" {
-		bound = 0
 		if c.PaneSessions > 0 {
 			bound = float64(c.PanePrompts) / float64(c.PaneSessions)
 		}
 		boundWhat = fmt.Sprintf("%.2f (%d pane prompt: permission episodes / %d pane sessions)", bound, c.PanePrompts, c.PaneSessions)
 	}
-	if c.Sessions == 0 {
+	switch {
+	case c.Sessions == 0:
 		add("escalation-rate", insufficient, "no headless sessions")
-	} else {
+	case engine == "claude" && c.PaneSessions == 0:
+		add("escalation-rate", insufficient, fmt.Sprintf("%d escalations / %d sessions; no pane baseline", c.Escalations, c.Sessions))
+	default:
 		rate := float64(c.Escalations) / float64(c.Sessions)
 		detail := fmt.Sprintf("%d escalations / %d sessions = %.2f, bound %s", c.Escalations, c.Sessions, rate, boundWhat)
 		switch {
@@ -410,11 +436,13 @@ func judge(engine string, c Counts, days float64, th Thresholds, seamsOn bool) E
 		add("takeover-round-trips", pass, fmt.Sprintf("%d round trips", c.Takeovers))
 	}
 
-	ready := true
+	ready, human, failed := true, false, false
 	for _, cr := range crit {
 		ready = ready && cr.Verdict == pass
+		human = human || cr.Verdict == needsHuman
+		failed = failed || cr.Verdict == fail
 	}
-	return EngineReport{Counts: c, Criteria: crit, FlipReady: ready}
+	return EngineReport{Counts: c, Criteria: crit, FlipReady: ready, PendingHuman: human && !failed}
 }
 
 func render(w io.Writer, rep Report, engines []string) {
@@ -429,8 +457,11 @@ func render(w io.Writer, rep Report, engines []string) {
 			say(w, "  %-22s %-13s %s\n", c.Name, c.Verdict, c.Detail)
 		}
 		verdict := "no"
-		if r.FlipReady {
+		switch {
+		case r.FlipReady:
 			verdict = "yes"
+		case r.PendingHuman:
+			verdict = "no (pending human review)"
 		}
 		say(w, "  flip-ready: %s\n", verdict)
 	}

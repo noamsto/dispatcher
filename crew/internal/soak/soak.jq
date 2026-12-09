@@ -1,5 +1,6 @@
 # One crew's rows in, per-engine counts out. $since is epoch ms, $local the
-# short host name. Rows are never assumed well-formed: body, from and detail may
+# short host name, $crew a crew id (null reads every row; set it for a log that
+# crews share). Rows are never assumed well-formed: body, from and detail may
 # be missing or the wrong type, and a status row's `from` can be null.
 def body: if (.body | type) == "object" then .body else {} end;
 def str: if type == "string" then . else "" end;
@@ -8,11 +9,14 @@ def state: body.state | str;
 def src: body.source | str;
 def cap($re): [capture($re)] | first;
 def terminal: IN("pr_open", "done", "failed", "exited", "reaped", "migrated");
-def known: ["permission:", "question:", "takeover:", "quota:", "auth:", "load:", "budget:", "unknown-request:"];
+def known: ["permission:", "question:", "takeover:", "quota:", "auth:", "load:", "budget:", "unknown-request:", "unread:"];
 def base: sub("#s[^#]*$"; "");
 def last_state: sort_by(.ts) | (last // {}) | state;
+# A takeover: row that opens a hold: not a refusal and not a failed pause.
+def hold: startswith("takeover:") and (startswith("takeover: refused") or startswith("takeover: pause failed") | not);
 
-map(select(type == "object" and (.ts | type) == "number" and .ts >= $since)) as $rows
+map(select(type == "object" and (.ts | type) == "number" and .ts >= $since
+    and ($crew == null or .crew_id == $crew))) as $rows
 
 # Sessions: dispatch and resume rows, chained by prev_worker_id so a resumed
 # session is one. A resume whose prev is not in the window heads its own chain.
@@ -38,7 +42,8 @@ map(select(type == "object" and (.ts | type) == "number" and .ts >= $since)) as 
     | {
         engine: ($last.engine | str | if . == "" then "unknown" else . end),
         lane: ($last.lane | str | if . == "" then "pane" else . end),
-        host: ($rows_[0].host | str),
+        remote: any($rows_[]; .kind == "dispatch" and (.remote == true or ((.host | str) != "" and (.host | str) != $local))),
+        ran: any($srows[]; src != "reap" and src != "watchdog" and (state | IN("pr_open", "done", "failed"))),
         migrated: any($rows_[]; (.migrated_from | str) != ""),
         fresh: any($rows_[]; .fresh_seams == true),
         last: $ls,
@@ -59,10 +64,12 @@ map(select(type == "object" and (.ts | type) == "number" and .ts >= $since)) as 
             | $srows[$i] | select(src == "watchdog" and state == "blocked" and (detail | startswith("prompt: permission"))
                 and ($i == 0 or ($srows[$i - 1] | (src == "watchdog" and state == "blocked" and (detail | startswith("prompt: permission"))) | not)))]
             | length),
-        takeover: ($srows | map(select(src == "sup")) | reduce .[] as $r ({trips: 0, failed: 0, open: false};
-            if ($r | state) == "blocked" and ($r | detail | startswith("takeover:")) then
-              .open = true | if ($r | detail | contains("resume failed")) then .failed += 1 else . end
-            elif .open and ($r | state) == "working" then .trips += 1 | .open = false
+        takeover: ($srows | map(select(src == "sup")) | reduce .[] as $r ({trips: 0, failed: 0, open: false, ep_failed: false};
+            if ($r | state) == "blocked" and ($r | detail | hold) then
+              .open = true
+              | if ($r | detail | contains("resume failed")) and (.ep_failed | not) then .failed += 1 | .ep_failed = true else . end
+            elif .open and ($r | state) == "working" and ($r | detail | startswith("sup: resumed after takeover")) then
+              .trips += 1 | .open = false | .ep_failed = false
             else . end))
       })) as $sessions
 
@@ -84,12 +91,12 @@ map(select(type == "object" and (.ts | type) == "number" and .ts >= $since)) as 
 | {
     engines: ($engines | map(. as $e | {key: $e, value: (
         ($sessions | map(select(.engine == $e and .lane == "headless"))) as $h
-        | ($h | map(select(.last | IN("pr_open", "done", "failed")))) as $runs
+        | ($h | map(select(.ran))) as $runs
         | ($sessions | map(select(.engine == $e and .lane != "headless"))) as $pane
         | {
             sessions: ($h | length),
             runs: ($runs | length),
-            remote: ($runs | map(select(.host != "" and .host != $local)) | length),
+            remote: ($h | map(select(.remote)) | length),
             migrated: ($runs | map(select(.migrated)) | length),
             resumed: ($runs | map(select(.resumed)) | length),
             fresh_sessions: ($h | map(select(.fresh)) | length),

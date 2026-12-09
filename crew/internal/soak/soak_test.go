@@ -147,6 +147,125 @@ func TestCriterionVerdicts(t *testing.T) {
 	}
 }
 
+func TestUnreadIsItsOwnCriterion(t *testing.T) {
+	c := one(t, "pass.jsonl", "unread.jsonl")
+	if c.Counts.Unread != 1 || c.Counts.Q4a != 0 {
+		t.Errorf("unread %d q4a %d, want 1 and 0", c.Counts.Unread, c.Counts.Q4a)
+	}
+	if c.Counts.Runs != 4 {
+		t.Errorf("a post-pr_open watchdog row must not end the run: %+v", c.Counts)
+	}
+}
+
+func TestReapRowsDoNotEndRuns(t *testing.T) {
+	c := one(t, "pass.jsonl", "reap-after-done.jsonl")
+	want := Counts{Sessions: 4, Runs: 4, Remote: 1, Migrated: 1, Resumed: 1, FreshSessions: 1, FreshRuns: 1,
+		Escalations: 1, Takeovers: 1, PanePrompts: 2, PaneSessions: 1}
+	if c.Counts != want {
+		t.Errorf("counts = %+v, want %+v", c.Counts, want)
+	}
+}
+
+func TestRemoteCountsFromTheDispatchRow(t *testing.T) {
+	c := one(t, "pass.jsonl", "remote-route.jsonl")
+	if c.Counts.Remote != 2 || c.Counts.Sessions != 5 || c.Counts.Runs != 4 {
+		t.Errorf("a dispatch row with remote:true and no status rows is remote: %+v", c.Counts)
+	}
+}
+
+func TestTakeoverEpisodes(t *testing.T) {
+	c := one(t, "pass.jsonl", "takeover-failed.jsonl")
+	if c.Counts.FailedTakeovers != 1 {
+		t.Errorf("restamps of one failed resume count once: %+v", c.Counts)
+	}
+	c = one(t, "pass.jsonl", "takeover-refused.jsonl")
+	if c.Counts.OpenTakeovers != 0 || c.Counts.Takeovers != 1 {
+		t.Errorf("a refusal or failed pause opens nothing: %+v", c.Counts)
+	}
+	c = one(t, "pass.jsonl", "takeover-open.jsonl")
+	if c.Counts.OpenTakeovers != 1 || c.Counts.Takeovers != 1 {
+		t.Errorf("a sup: start row is not the hand-back: %+v", c.Counts)
+	}
+}
+
+func TestClaudeEscalationNeedsPaneBaseline(t *testing.T) {
+	d := `{"ts":1796100000000,"crew_id":"A","kind":"dispatch","branch":"b","worker_id":"worker:b/f#s1","engine":"claude","lane":"headless","host":"halo"}`
+	e := `{"ts":1796100001000,"crew_id":"A","from":"worker:b/f#s1","to":"dispatcher:A","kind":"status","body":{"state":"blocked","detail":"permission: x [req 22222221]","source":"sup"}}`
+	done := `{"ts":1796100002000,"crew_id":"A","from":"worker:b/f#s1","to":"dispatcher:A","kind":"status","body":{"state":"done","detail":"","source":"worker"}}`
+	c := one(t, d, e, done)
+	var got Criterion
+	for _, cr := range c.Criteria {
+		if cr.Name == "escalation-rate" {
+			got = cr
+		}
+	}
+	if got.Verdict != "insufficient" || !strings.Contains(got.Detail, "no pane baseline") {
+		t.Errorf("escalation-rate = %+v", got)
+	}
+}
+
+func TestPendingHuman(t *testing.T) {
+	c := one(t, "pass.jsonl", "q2b.jsonl")
+	if c.FlipReady || !c.PendingHuman {
+		t.Errorf("needs-human only: flip %v pending %v", c.FlipReady, c.PendingHuman)
+	}
+	if c := one(t, "pass.jsonl", "lock.jsonl"); c.PendingHuman {
+		t.Error("a fail is not pending human review")
+	}
+	if c := one(t, "pass.jsonl"); c.PendingHuman {
+		t.Error("a pass is not pending")
+	}
+	_, text, _ := run(t, Request{}, state(t, map[string][]string{"A": {"pass.jsonl", "q2b.jsonl"}}), lowered)
+	if !strings.Contains(text, "flip-ready: no (pending human review)") {
+		t.Errorf("text:\n%s", text)
+	}
+}
+
+// layoutOne is a repo bus: crews A and B share the one repo log.
+func layoutOne(t *testing.T, log ...string) bus.Paths {
+	t.Helper()
+	common := t.TempDir()
+	paths := bus.PathsFor(common)
+	for _, id := range []string{"A", "B"} {
+		if err := os.MkdirAll(paths.CrewDir(id), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var b strings.Builder
+	for _, f := range log {
+		raw, err := os.ReadFile(filepath.Join("testdata", f))
+		if err != nil {
+			t.Fatal(err)
+		}
+		b.Write(raw)
+	}
+	if err := os.WriteFile(paths.Log, []byte(b.String()), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return paths
+}
+
+func TestLayoutOneSharedLogCountsOnce(t *testing.T) {
+	paths := layoutOne(t, "pass.jsonl", "crew-b.jsonl")
+	rep, text, code := run(t, Request{JSON: true}, paths, lowered)
+	if code != 0 {
+		t.Fatalf("exit %d %s", code, text)
+	}
+	if got := rep.Engines["claude"].Counts.Sessions; got != 4 {
+		t.Errorf("claude sessions = %d, want 4 (the log read once)", got)
+	}
+	if got := rep.Engines["pi"].Counts.Sessions; got != 2 {
+		t.Errorf("pi sessions = %d, want 2", got)
+	}
+	rep, text, code = run(t, Request{JSON: true, Crews: []string{"B"}}, paths, lowered)
+	if code != 0 || rep.Engines["claude"].Counts.Sessions != 0 || rep.Engines["pi"].Counts.Sessions != 1 {
+		t.Errorf("--crew B on a shared log reads only B's rows: %d %s %+v", code, text, rep.Engines)
+	}
+	if _, text, code := run(t, Request{JSON: true, Crews: []string{"typo"}}, paths, lowered); code != 1 || !strings.Contains(text, "typo") {
+		t.Errorf("unknown crew in a repo: exit %d %q", code, text)
+	}
+}
+
 func TestNeedsHumanCountIsNonzero(t *testing.T) {
 	c := one(t, "pass.jsonl", "q2b.jsonl")
 	if c.Counts.Q2b != 1 {
@@ -228,6 +347,29 @@ func TestCrewNarrowing(t *testing.T) {
 	}
 	if _, text, code := run(t, Request{JSON: true, Crews: []string{"nope"}}, paths, lowered); code != 1 || !strings.Contains(text, "nope") {
 		t.Errorf("unknown crew: exit %d %q", code, text)
+	}
+}
+
+func TestDocJQMatchesProgram(t *testing.T) {
+	raw, err := os.ReadFile("../../../docs/headless-workers-redesign.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, sec, ok := strings.Cut(string(raw), "### 5.3 Soak criteria")
+	if !ok {
+		t.Fatal("no section 5.3")
+	}
+	sec, _, _ = strings.Cut(sec, "\n### 5.4")
+	_, block, ok := strings.Cut(sec, "```jq\n")
+	if !ok {
+		t.Fatal("no jq block in 5.3")
+	}
+	block, _, ok = strings.Cut(block, "\n```")
+	if !ok {
+		t.Fatal("unterminated jq block in 5.3")
+	}
+	if strings.TrimSpace(block) != strings.TrimSpace(program) {
+		t.Error("the jq block in 5.3 differs from soak.jq")
 	}
 }
 
@@ -338,13 +480,14 @@ func TestDefaultThresholds(t *testing.T) {
 			log = append(log, row(ts+3, w2, "status", "working", fmt.Sprintf("sup: start claude e pid %d@halo prev %d@halo gone", 2000+i, 1000+i), "sup"))
 			log = append(log, row(ts+4, w2, "status", "done", "", "worker"))
 		case i >= 9 && i < 14:
-			log = append(log, row(ts+2, w, "status", "blocked", "takeover: handed to human", "sup"))
-			log = append(log, row(ts+3, w, "status", "working", "sup: resumed", "sup"))
+			log = append(log, row(ts+2, w, "status", "blocked", "takeover: %7 since 2026-12-01T10:00Z", "sup"))
+			log = append(log, row(ts+3, w, "status", "working", "sup: resumed after takeover", "sup"))
 			log = append(log, row(ts+4, w, "status", "pr_open", "", "worker"))
 		default:
 			log = append(log, row(ts+4, w, "status", "pr_open", "", "worker"))
 		}
 	}
+	log = append(log, fmt.Sprintf(`{"ts":%d,"crew_id":"A","kind":"dispatch","branch":"b","worker_id":"worker:b/p#s0","engine":"claude","lane":"pane","host":"halo"}`, base))
 	paths := state(t, map[string][]string{"A": log})
 	var out, errb bytes.Buffer
 	code := Run(Request{Since: "2026-12-01", JSON: true, Engines: []string{"claude"}, LocalHost: "halo"}, paths, &out, &errb,

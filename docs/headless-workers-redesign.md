@@ -1482,11 +1482,16 @@ control.
 
 `crew soak` runs the queries below, embedded as `crew/internal/soak/soak.jq` (the text here is that file), over each crew's
 log and sums the per-engine counts. Without `--crew` it reads every crew on the host with a row at or after `--since`;
-it never reads a row before `--since`. The query names map onto the program's fields:
+an `--crew` id that is neither a crew of the repo nor of the state root is an error. A layout-1 crew shares the repo's one
+log, so its fold reads only the rows carrying its `crew_id` (`$crew`), and each log is read once. It never reads a row
+before `--since`. The query names map onto the program's fields:
 
 - **Q1** is the session set and `runs`: dispatch and resume rows, chained by `prev_worker_id` so a resumed session counts
-  once (a resume whose prev predates `--since` heads its own chain), and a session ends in its last status row's state.
-  `remote` is a dispatch `host` other than the local host, `migrated` a `migrated_from` dispatch, `resumed` a resume
+  once (a resume whose prev predates `--since` heads its own chain), and a session is a run when any of its status rows, other than `crew reap` (source `reap`) and watchdog rows, reads
+  `pr_open`, `done` or `failed` (a later reap or `unread:` row does not undo it); `runs` and every count derived from
+  runs (`migrated`, `resumed`, `fresh_runs`) use that definition. `remote` is counted from the dispatch row, regardless
+  of terminal state, because a `--host` dispatch's status rows live on the remote host: a headless dispatch row with
+  `remote:true` or a `host` other than the local host. `migrated` a `migrated_from` dispatch, `resumed` a resume
   whose next `sup: start` carries `prev ... gone` or whose prev's last state is not terminal, `fresh_runs` a dispatch
   carrying `fresh_seams:true`.
 - **Q2a** is `unread`, **Q2b** is `q2b`, **Q3** is `locks` (the engine comes from the offending start row).
@@ -1495,11 +1500,15 @@ it never reads a row before `--since`. The query names map onto the program's fi
   because the stall watcher posts `dead: supervisor gone`.
 - **Q5** is `escalations`, unique per request id, with the pane lane's `prompt: permission` episodes (`pane_prompts`,
   one per run of consecutive watchdog rows) over pane sessions (`pane_sessions`) as the claude bound.
-- **Q6** is `takeovers`, `failed_takeovers` and `open_takeovers`, per chained session.
+- **Q6** is `takeovers`, `failed_takeovers` and `open_takeovers`, per chained session. A hold opens on a `sup` blocked
+  `takeover: <window> since ...` row (not `takeover: refused` or `takeover: pause failed`) and closes, as one round trip,
+  on a `sup` working row starting `sup: resumed after takeover`; `takeover: resume failed ... (cycle N of 24)` restamps
+  count one failure per hold.
 
 ```jq
 # One crew's rows in, per-engine counts out. $since is epoch ms, $local the
-# short host name. Rows are never assumed well-formed: body, from and detail may
+# short host name, $crew a crew id (null reads every row; set it for a log that
+# crews share). Rows are never assumed well-formed: body, from and detail may
 # be missing or the wrong type, and a status row's `from` can be null.
 def body: if (.body | type) == "object" then .body else {} end;
 def str: if type == "string" then . else "" end;
@@ -1508,11 +1517,14 @@ def state: body.state | str;
 def src: body.source | str;
 def cap($re): [capture($re)] | first;
 def terminal: IN("pr_open", "done", "failed", "exited", "reaped", "migrated");
-def known: ["permission:", "question:", "takeover:", "quota:", "auth:", "load:", "budget:", "unknown-request:"];
+def known: ["permission:", "question:", "takeover:", "quota:", "auth:", "load:", "budget:", "unknown-request:", "unread:"];
 def base: sub("#s[^#]*$"; "");
 def last_state: sort_by(.ts) | (last // {}) | state;
+# A takeover: row that opens a hold: not a refusal and not a failed pause.
+def hold: startswith("takeover:") and (startswith("takeover: refused") or startswith("takeover: pause failed") | not);
 
-map(select(type == "object" and (.ts | type) == "number" and .ts >= $since)) as $rows
+map(select(type == "object" and (.ts | type) == "number" and .ts >= $since
+    and ($crew == null or .crew_id == $crew))) as $rows
 
 # Sessions: dispatch and resume rows, chained by prev_worker_id so a resumed
 # session is one. A resume whose prev is not in the window heads its own chain.
@@ -1538,7 +1550,8 @@ map(select(type == "object" and (.ts | type) == "number" and .ts >= $since)) as 
     | {
         engine: ($last.engine | str | if . == "" then "unknown" else . end),
         lane: ($last.lane | str | if . == "" then "pane" else . end),
-        host: ($rows_[0].host | str),
+        remote: any($rows_[]; .kind == "dispatch" and (.remote == true or ((.host | str) != "" and (.host | str) != $local))),
+        ran: any($srows[]; src != "reap" and src != "watchdog" and (state | IN("pr_open", "done", "failed"))),
         migrated: any($rows_[]; (.migrated_from | str) != ""),
         fresh: any($rows_[]; .fresh_seams == true),
         last: $ls,
@@ -1559,10 +1572,12 @@ map(select(type == "object" and (.ts | type) == "number" and .ts >= $since)) as 
             | $srows[$i] | select(src == "watchdog" and state == "blocked" and (detail | startswith("prompt: permission"))
                 and ($i == 0 or ($srows[$i - 1] | (src == "watchdog" and state == "blocked" and (detail | startswith("prompt: permission"))) | not)))]
             | length),
-        takeover: ($srows | map(select(src == "sup")) | reduce .[] as $r ({trips: 0, failed: 0, open: false};
-            if ($r | state) == "blocked" and ($r | detail | startswith("takeover:")) then
-              .open = true | if ($r | detail | contains("resume failed")) then .failed += 1 else . end
-            elif .open and ($r | state) == "working" then .trips += 1 | .open = false
+        takeover: ($srows | map(select(src == "sup")) | reduce .[] as $r ({trips: 0, failed: 0, open: false, ep_failed: false};
+            if ($r | state) == "blocked" and ($r | detail | hold) then
+              .open = true
+              | if ($r | detail | contains("resume failed")) and (.ep_failed | not) then .failed += 1 | .ep_failed = true else . end
+            elif .open and ($r | state) == "working" and ($r | detail | startswith("sup: resumed after takeover")) then
+              .trips += 1 | .open = false | .ep_failed = false
             else . end))
       })) as $sessions
 
@@ -1584,12 +1599,12 @@ map(select(type == "object" and (.ts | type) == "number" and .ts >= $since)) as 
 | {
     engines: ($engines | map(. as $e | {key: $e, value: (
         ($sessions | map(select(.engine == $e and .lane == "headless"))) as $h
-        | ($h | map(select(.last | IN("pr_open", "done", "failed")))) as $runs
+        | ($h | map(select(.ran))) as $runs
         | ($sessions | map(select(.engine == $e and .lane != "headless"))) as $pane
         | {
             sessions: ($h | length),
             runs: ($runs | length),
-            remote: ($runs | map(select(.host != "" and .host != $local)) | length),
+            remote: ($h | map(select(.remote)) | length),
             migrated: ($runs | map(select(.migrated)) | length),
             resumed: ($runs | map(select(.resumed)) | length),
             fresh_sessions: ($h | map(select(.fresh)) | length),
@@ -1616,7 +1631,9 @@ migrated, 3 resumed; 5 fresh-seam runs, judged only for an engine that has a fre
 `--seams-on`); 5 take-over round trips; pi at most 0.2 escalations per headless session. A criterion reads `pass`, `fail`,
 `insufficient` (counts not reached; a zero-tolerance criterion with zero hits also reads this until the run counts are
 met) or `needs-human` (a nonzero Q2b, `unknown-request:`, `dead: supervisor gone`, `takeover: resume failed` or open
-take-over count only a person can clear). An engine is `flip-ready: yes` only when every criterion passes. `crew soak`
+take-over count only a person can clear). An engine is `flip-ready: yes` only when every criterion passes; with a `needs-human` criterion and no `fail` the report
+reads `flip-ready: no (pending human review)` (`pending_human` in `--json`). The claude escalation bound needs a pane
+baseline: with no pane sessions in the window the criterion reads `insufficient`. `crew soak`
 reports and never flips a default.
 
 The queries were checked against fixture logs of the row shapes above (the dispatch row's top-level `worker_id`,

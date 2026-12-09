@@ -2,8 +2,8 @@
 {"ts":1796100001000,"crew_id":"A","from":"worker:b/c1#s1","to":"dispatcher:A","kind":"status","body":{"state":"working","detail":"sup: start claude e1 pid 100@halo","source":"sup"}}
 {"ts":1796100002000,"crew_id":"A","from":"worker:b/c1#s1","to":"dispatcher:A","kind":"status","body":{"state":"blocked","detail":"permission: run ls [req abcd1234]","source":"sup"}}
 {"ts":1796100002500,"crew_id":"A","from":"worker:b/c1#s1","to":"dispatcher:A","kind":"status","body":{"state":"blocked","detail":"permission: run ls [req abcd1234]","source":"sup"}}
-{"ts":1796100003000,"crew_id":"A","from":"worker:b/c1#s1","to":"dispatcher:A","kind":"status","body":{"state":"blocked","detail":"takeover: handed to human","source":"sup"}}
-{"ts":1796100004000,"crew_id":"A","from":"worker:b/c1#s1","to":"dispatcher:A","kind":"status","body":{"state":"working","detail":"sup: resumed","source":"sup"}}
+{"ts":1796100003000,"crew_id":"A","from":"worker:b/c1#s1","to":"dispatcher:A","kind":"status","body":{"state":"blocked","detail":"takeover: %7 since 2026-12-01T10:00Z","source":"sup"}}
+{"ts":1796100004000,"crew_id":"A","from":"worker:b/c1#s1","to":"dispatcher:A","kind":"status","body":{"state":"working","detail":"sup: resumed after takeover","source":"sup"}}
 {"ts":1796100005000,"crew_id":"A","from":"worker:b/c1#s1","to":"dispatcher:A","kind":"status","body":{"state":"pr_open","detail":"","source":"worker"}}
 {"ts":1796100010000,"crew_id":"A","kind":"dispatch","branch":"b","worker_id":"worker:b/c2#s2","engine":"claude","lane":"headless","host":"far","fresh_seams":true}
 {"ts":1796100011000,"crew_id":"A","from":"worker:b/c2#s2","to":"dispatcher:A","kind":"status","body":{"state":"working","detail":"sup: start claude e2 pid 110@far","source":"sup"}}
