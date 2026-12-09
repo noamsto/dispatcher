@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/noamsto/dispatcher/crew/internal/bus"
+	"github.com/noamsto/dispatcher/crew/internal/sup/capability"
 	"github.com/noamsto/dispatcher/crew/internal/sup/lock"
 )
 
@@ -300,5 +301,28 @@ func TestSessionRefusesBadWorker(t *testing.T) {
 		SessionOptions{Getwd: func() (string, error) { return fx.repo, nil }})
 	if code != exitRefused || !strings.HasPrefix(se.String(), "crew: sup session: worker id") {
 		t.Fatalf("= %d %q, want refusal", code, se.String())
+	}
+}
+
+func TestDurableSessionID(t *testing.T) {
+	const uuid = "0b8f6c0e-5d2a-4a55-9a45-3b1e2f7d9c10"
+	server := capability.Engine{Name: "acp-test", SessionIDSource: capability.ServerMinted}
+	claude, _ := capability.Lookup("claude")
+	for _, c := range []struct {
+		name string
+		caps capability.Engine
+		id   string
+		want bool
+	}{
+		{"server-minted id", server, "sess_A.1", true},
+		{"server-minted traversal", server, "../x", false},
+		{"server-minted empty", server, "", false},
+		{"server-minted flag", server, "-x", false},
+		{"pre-minted lowercase uuid", claude, uuid, true},
+		{"pre-minted uppercase uuid", claude, strings.ToUpper(uuid), false},
+	} {
+		if got := durableSessionID(c.caps, c.id); got != c.want {
+			t.Errorf("%s: durableSessionID(%q) = %v, want %v", c.name, c.id, got, c.want)
+		}
 	}
 }

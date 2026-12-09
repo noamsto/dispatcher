@@ -3648,20 +3648,24 @@ _sup_run() {
 }
 
 @test "_sup_session_id_ok: pre-minted engines take a lowercase UUID only" {
+  export LC_ALL=en_US.utf8
   _sup_run _sup_session_id_ok claude 0f339409-4709-45ef-84a9-95c22b0bf549
   [ "$status" -eq 0 ]
   _sup_run _sup_session_id_ok claude sess_1
   [ "$status" -ne 0 ]
   _sup_run _sup_session_id_ok claude 0F339409-4709-45EF-84A9-95C22B0BF549
   [ "$status" -ne 0 ]
+  _sup_run _sup_session_id_ok claude 0f339409-4709-45ef-84a9-95c22b0bé549
+  [ "$status" -ne 0 ]
 }
 
 @test "_sup_session_id_ok: a server-minted engine takes path-safe ids" {
+  export LC_ALL=en_US.utf8
   local snippet='source "$1/adapters/core/launcher-common.sh"; _sup_engines+=(acp-test:server_minted); shift; "$@"'
   run bash -c "$snippet" _ "$ROOT" _sup_session_id_ok acp-test sess_ABC.123
   [ "$status" -eq 0 ]
   local bad
-  for bad in ../x '' 'a b' .hidden a/b; do
+  for bad in ../x '' 'a b' .hidden a/b sess_é; do
     run bash -c "$snippet" _ "$ROOT" _sup_session_id_ok acp-test "$bad"
     [ "$status" -ne 0 ]
   done

@@ -192,7 +192,7 @@ func (p *Policy) piBashLexical(cmd string) (string, bool) {
 	}
 	// The bare suffix catches the ~, $HOME and ${HOME} spellings of the
 	// default verifier; `crew sup approver` is the route that rewrites it.
-	needles = append(needles, "crew/sup", "/crew/crews/", "session.lock", "sup.lock", ".pi/", ".claude/",
+	needles = append(needles, "crew/sup", "/crew/crews/", "session.lock", "sup.lock", ".pi/", ".claude/", ".gemini/", ".cursor/", ".grok/",
 		".config/crew/approver", "crew sup approver")
 	for _, n := range needles {
 		if strings.Contains(s, strings.ToLower(n)) {
@@ -215,6 +215,9 @@ func (p *Policy) piBashLexical(cmd string) (string, bool) {
 	for _, wt := range []string{p.work, p.lexWork} {
 		if gitfile := strings.ToLower(wt + "/.git"); wordAt(s, gitfile, true) {
 			return fmt.Sprintf("pi bash names a protected target: %s", wt+"/.git"), true
+		}
+		if agents := strings.ToLower(wt + "/.agents"); wordAt(s, agents, true) {
+			return fmt.Sprintf("pi bash names a protected target: %s", wt+"/.agents"), true
 		}
 	}
 	return "", false

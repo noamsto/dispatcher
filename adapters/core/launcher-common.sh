@@ -418,7 +418,9 @@ _sup_headless_engine() {
 # _sup_session_id_ok <engine> <id> — succeed when <id> has the shape the
 # engine's session ids take.
 _sup_session_id_ok() {
-  local e
+  # The ranges must match Go's ASCII-only patterns; a UTF-8 collation would
+  # also accept letters and digits such as é or ٣.
+  local e LC_ALL=C
   for e in "${_sup_engines[@]}"; do
     [[ ${e%%:*} == "$1" ]] || continue
     case "${e#*:}" in

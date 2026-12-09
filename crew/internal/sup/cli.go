@@ -237,6 +237,9 @@ func sessionUsage(caps capability.Engine, session string, resume bool) string {
 	if !caps.ValidSessionID(session) {
 		return fmt.Sprintf("--session %q is not %s", session, caps.SessionIDShape())
 	}
+	if caps.SessionIDSource == capability.ServerMinted && !resume {
+		return "--session needs --resume for a server-minted engine, which mints its own id"
+	}
 	return ""
 }
 

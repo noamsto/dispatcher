@@ -39,6 +39,7 @@ type takeoverFx struct {
 	waited                     string
 	afterUnconfirmed           bool // the paused status carries unconfirmed
 	statusTmux, statusPane     string
+	statusEngine               string // the engine the status reply reports, default claude
 }
 
 func (fx *takeoverFx) setState(s string) {
@@ -64,7 +65,7 @@ func writeStub(t *testing.T, dir, name, body string) string {
 
 func newTakeoverFx(t *testing.T) *takeoverFx {
 	t.Helper()
-	fx := &takeoverFx{state: "running", resumeOK: true}
+	fx := &takeoverFx{state: "running", resumeOK: true, statusEngine: "claude"}
 	fx.clientFixture = newClientFixture(t, func(r Request) Reply {
 		fx.mu.Lock()
 		defer fx.mu.Unlock()
@@ -73,7 +74,7 @@ func newTakeoverFx(t *testing.T) *takeoverFx {
 			if fx.afterWait != "" && readFileOr(t, fx.waited) != "" {
 				fx.state = fx.afterWait
 			}
-			return Reply{OK: true, State: fx.state, Engine: "claude", Work: fx.work, Unconfirmed: fx.afterUnconfirmed && fx.state == "paused", SessionID: takeoverSID, Tmux: fx.statusTmux, Pane: fx.statusPane}
+			return Reply{OK: true, State: fx.state, Engine: fx.statusEngine, Work: fx.work, Unconfirmed: fx.afterUnconfirmed && fx.state == "paused", SessionID: takeoverSID, Tmux: fx.statusTmux, Pane: fx.statusPane}
 		case "pause":
 			if fx.pauseFail != "" {
 				fx.state = "paused"
@@ -1093,5 +1094,17 @@ func TestReadTakeoverSessionID(t *testing.T) {
 		if c.ok && (err != nil || got != c.id) || !c.ok && err == nil {
 			t.Errorf("%s: readTakeoverSessionID = %q, %v", c.name, got, err)
 		}
+	}
+}
+
+func TestTakeoverRefusesEngineWithoutTakeover(t *testing.T) {
+	fx := newTakeoverFx(t)
+	fx.statusEngine = "agy"
+	code, _, stderr := fx.run(fx.opts(t, "", ""), true)
+	if code != 1 || !strings.Contains(stderr, `engine "agy" has no take-over`) {
+		t.Fatalf("code %d stderr %q", code, stderr)
+	}
+	if n := fx.sup.count("pause"); n != 0 {
+		t.Fatalf("paused %d times before refusing", n)
 	}
 }

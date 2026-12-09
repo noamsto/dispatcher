@@ -507,7 +507,8 @@ func TestSessionUsage(t *testing.T) {
 	}{
 		{"server-minted omitted", server, "", false, ""},
 		{"server-minted omitted with resume", server, "", true, "--session is required"},
-		{"server-minted id", server, "sess_ABC.123", false, ""},
+		{"server-minted id without resume", server, "sess_ABC.123", false, "--session needs --resume"},
+		{"server-minted id with resume", server, "sess_ABC.123", true, ""},
 		{"server-minted traversal", server, "../x", false, "is not a session id"},
 		{"server-minted space", server, "a b", false, "is not a session id"},
 		{"server-minted flag", server, "-x", false, "is not a session id"},
