@@ -159,6 +159,21 @@ func wordAt(s, needle string, after bool) bool {
 	}
 }
 
+// flagNameAt is wordAt with after set and the left edge of leftEdge.
+func flagNameAt(s, needle string) bool {
+	for i := 0; ; {
+		j := strings.Index(s[i:], needle)
+		if j < 0 {
+			return false
+		}
+		start, end := i+j, i+j+len(needle)
+		if leftEdge(s, start) && (end == len(s) || boundary(s[end])) {
+			return true
+		}
+		i = start + 1
+	}
+}
+
 // endsAt reports whether needle occurs in s ending at the string's edge, a
 // boundary, or a `$` that starts a quote or expansion, whatever precedes it.
 func endsAt(s, needle string) bool {
@@ -175,9 +190,19 @@ func endsAt(s, needle string) bool {
 	}
 }
 
-// relativeAgents reports whether s names `.agents` in a shell word that is not
-// absolute or home-anchored. The cwd is the worktree, so a relative `.agents`
-// is the worktree's; a home-anchored one is the user's own skills dir.
+// leftEdge reports whether the name starting at start has a boundary (or the
+// string's edge) before it, or is glued to a short flag as in `cp -t.grok`.
+func leftEdge(s string, start int) bool {
+	if start == 0 || boundary(s[start-1]) {
+		return true
+	}
+	c := s[start-1]
+	return start >= 2 && s[start-2] == '-' && (c|0x20 >= 'a' && c|0x20 <= 'z')
+}
+
+// relativeAgents reports whether s names `.agents` where the word's prefix can
+// reach the worktree's own config; the cwd is the worktree, and only an exact
+// home anchor, an absolute path or a plain nested source dir is someone else's.
 func relativeAgents(s string) bool {
 	const name = ".agents"
 	for i := 0; ; {
@@ -187,20 +212,35 @@ func relativeAgents(s string) bool {
 		}
 		start, end := i+j, i+j+len(name)
 		i = start + 1
-		if (start > 0 && !boundary(s[start-1])) || (end < len(s) && !boundary(s[end])) {
+		if !leftEdge(s, start) || (end < len(s) && !boundary(s[end])) {
 			continue
 		}
-		w := start
-		for w > 0 && !strings.ContainsRune(" \t\n'\"=;|&()<>`", rune(s[w-1])) {
-			w--
+		pre := ""
+		if start == 0 || boundary(s[start-1]) {
+			w := start
+			for w > 0 && !strings.ContainsRune(" \t\n;|&<>=", rune(s[w-1])) {
+				w--
+			}
+			pre = strings.NewReplacer(`"`, "", `'`, "").Replace(s[w:start])
 		}
-		word := s[w:]
-		if strings.HasPrefix(word, "/") || strings.HasPrefix(word, "~") ||
-			strings.HasPrefix(word, "$home") || strings.HasPrefix(word, "${home}") {
-			continue
+		switch {
+		case pre == "~/" || pre == "$home/" || pre == "${home}/":
+		case strings.HasPrefix(pre, "/"):
+		case pre == "" || hasDotDot(pre) || strings.ReplaceAll(pre, "./", "") == "":
+			return true
+		case strings.ContainsAny(pre[:1], "$~`") || strings.Contains(pre, ")"):
+			return true
 		}
-		return true
 	}
+}
+
+func hasDotDot(p string) bool {
+	for _, seg := range strings.Split(p, "/") {
+		if seg == ".." {
+			return true
+		}
+	}
+	return false
 }
 
 // piBashLexical returns why a pi bash command names a protected target. It is
@@ -238,7 +278,7 @@ func (p *Policy) piBashLexical(cmd string) (string, bool) {
 		return "pi bash names a protected target: .pi", true
 	}
 	for _, n := range []string{".gemini", ".cursor", ".grok"} {
-		if wordAt(s, n, true) {
+		if flagNameAt(s, n) {
 			return "pi bash names a protected target: " + n, true
 		}
 	}
