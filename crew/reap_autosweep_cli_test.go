@@ -187,15 +187,17 @@ func (a *autosweepCLI) holdLock() int {
 // awaitLog waits until the async sweep log has want matches of re. The log
 // does not depend on the store, so it also works for a sweep that fails or is
 // skipped before writing one; and "done rc=" is printed after the lock is
-// released, so a match means the child has finished its sweep.
-func (a *autosweepCLI) awaitLog(re string, want int) {
+// released, so a match means the child has finished its sweep. It returns the
+// snapshot that matched: the child's trim truncates and rewrites the log in
+// place, so a later re-read can land on an empty file.
+func (a *autosweepCLI) awaitLog(re string, want int) []byte {
 	a.t.Helper()
 	rx := regexp.MustCompile(re)
 	deadline := time.Now().Add(asyncLimit)
 	for {
 		data, _ := os.ReadFile(a.autosweepLog())
 		if len(rx.FindAll(data, -1)) >= want {
-			return
+			return data
 		}
 		if time.Now().After(deadline) {
 			a.t.Fatalf("autosweep.log never had %d match(es) of %q:\n%s", want, re, data)
@@ -439,11 +441,7 @@ func TestAutosweepFailingAsyncSweepIsLoggedWithItsExitCode(t *testing.T) {
 	}
 	a.reapOK("1")
 	a.awaitLog(`Z done rc=`, 1)
-	a.awaitLog(`start pid=[0-9]+ repo=`, 1)
-	data, err := os.ReadFile(a.autosweepLog())
-	if err != nil {
-		t.Fatal(err)
-	}
+	data := a.awaitLog(`start pid=[0-9]+ repo=`, 1)
 	if strings.Contains(string(data), "Z done rc=0") {
 		t.Errorf("a failing sweep logged rc=0:\n%s", data)
 	}
@@ -568,7 +566,6 @@ func TestAutosweepFailingPriorsImportDoesNotChangeReapsExitStatus(t *testing.T) 
 	a := newAutosweepCLI(t)
 	a.fakePriors("echo boom >&2; exit 3")
 	a.reapOK("1")
-	a.awaitLog(`priors import done rc=3`, 1)
-	data, _ := os.ReadFile(a.autosweepLog())
+	data := a.awaitLog(`priors import done rc=3`, 1)
 	wantContains(t, "autosweep.log", string(data), "boom")
 }
