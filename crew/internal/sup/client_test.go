@@ -477,7 +477,7 @@ func TestRunRunValidation(t *testing.T) {
 		"no crew":         {with(func(r *RunRequest) { r.Crew = "" }), 64, "--crew is required"},
 		"no work":         {with(func(r *RunRequest) { r.Work = "" }), 64, "--work is required"},
 		"bad worker":      {with(func(r *RunRequest) { r.Worker = "feat/x" }), 64, "worker id"},
-		"bad engine":      {with(func(r *RunRequest) { r.Engine = "gemini" }), 64, "claude or pi"},
+		"bad engine":      {with(func(r *RunRequest) { r.Engine = "gemini" }), 64, "claude or grok or pi"},
 		"bad session":     {with(func(r *RunRequest) { r.Session = "nope" }), 64, "not a UUID"},
 		"missing session": {with(func(r *RunRequest) { r.Session = "" }), 64, "--session is required"},
 		"empty argv":      {with(func(r *RunRequest) { r.Argv = nil }), 64, "no engine command"},
