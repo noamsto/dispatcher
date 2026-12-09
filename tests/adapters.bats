@@ -3697,4 +3697,8 @@ _sup_run() {
   _sup_run _sup_engine_list claude codex cursor pi agy
   [ "$status" -eq 0 ]
   [ "$output" = "claude and pi" ]
+  _sup_run _sup_engine_list pi
+  [ "$output" = "pi" ]
+  run bash -c 'source "$1/adapters/core/launcher-common.sh"; _sup_engines+=(acp-test:server_minted); shift; "$@"' _ "$ROOT" _sup_engine_list claude codex cursor pi agy
+  [ "$output" = "claude and pi" ]
 }

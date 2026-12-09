@@ -30,8 +30,8 @@ caller's context does not name it.
              approval key it pinned at start, or none
   send       <worker> <text> [--wait]: type a message to the child. --wait
              returns at the first turn end, which may be before the follow-up
-             turn of an ACP deny (below) has started. A successful send also
-             clears a permission: hold
+             turn of an ACP deny (below) has started. A send from outside the
+             worker also clears a permission: hold
   interrupt  <worker>: interrupt the child's turn
   show       <worker> <req>: one pending request, with its digest and the
              supervisor's approver line; refused for the child and its
@@ -52,10 +52,13 @@ caller's context does not name it.
   resume     <worker>: release a pause
   stop       <worker> [--drain] [--grace <duration>]: tear the supervisor down
 
-Under ACP a deny carries no reason, so after one the supervisor sends the
-engine a single follow-up prompt saying the call was denied and why. Three denies
-in a row cancel the turn and hold the worker with a permission: line; the next
-successful crew sup send clears the hold.
+Under ACP a deny carries no reason, so after a turn ends on a deny the
+supervisor sends the engine a follow-up prompt saying the call was denied
+and why, at most two per external send; a third such turn ends and holds
+the worker with a permission: line, as do three denies in a row (the turn
+is cancelled). A crew sup send from outside the worker clears the hold; a
+send from the worker or its descendants during a permission: hold is
+answered OK but not delivered.
 
 An allow verdict needs a human: pass the digest from show; the CLI prints the
 full input on /dev/tty and asks for the approval passphrase (echo off), then

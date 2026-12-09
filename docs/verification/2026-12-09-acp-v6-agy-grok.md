@@ -4,7 +4,7 @@ Phase 3.5 of headless workers (#2104) adds a shared ACP v1 client to `crew sup`.
 both first-party ACP binaries that the client was built against. A Python driver spawned each binary in a throwaway
 directory, sent newline-delimited JSON-RPC 2.0 on stdin, logged every frame, and answered `session/request_permission` with
 the `reject_once` option. The trimmed transcripts are in [`acp-v6/`](acp-v6/): one JSON object per line, `dir` is `out`
-(client to agent) or `in`, scratch paths are rewritten to `/work/…`, `/outside/…` and `/scratch/…`, grok's hostname and agent id are replaced by `<host>` and `<agent-id>`, thought chunks,
+(client to agent) or `in`, scratch paths are rewritten to `/work/…`, `/outside/…` and `/scratch/…` (`file://` links in agent text use `/scratch/` as the common parent of the work and outside dirs), grok's hostname and agent id are replaced by `<host>` and `<agent-id>`, thought chunks,
 `usage_update` and grok's `_x.ai/*` notifications are dropped, and runs of `agent_message_chunk` are merged into one frame.
 
 Binaries: `agy` 1.5.25 (`agy acp --stdio --disable-telemetry --process-per-session`) and `grok` 2.0.15 unified
@@ -85,5 +85,5 @@ response has no field for a reason, and another model or version may loop.
   `_meta: {yoloMode: false, autoMode: false}`; the adapter puts `--permission-mode default` first and accepts only model and
   effort flags in the worker's argv, so `--always-approve`, `--yolo` and a second `--permission-mode` are refused.
 - agy is refused at `crew sup` start until it can gate file edits.
-- grok is refused at `crew sup` start until its unasked calls can reach policy; the follow-up is to route every tool
+- grok is refused at `crew sup` start until its unasked calls can reach policy; the planned fix is to route every tool
   through grok's blocking `pre_tool_use` hook.

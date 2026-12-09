@@ -303,7 +303,7 @@ follow-up prompt that tells the engine the call was denied and why, plus a break
 denies in a row. The grok adapter forces ask mode (`--permission-mode default`, `GROK_AUTO_PERMISSION_MODE=false`, its
 approval-inheritance variables set false and `_meta` `autoMode` and `yoloMode` false), but grok is refused at start: it
 runs reads anywhere and calls covered by imported Claude allow rules without asking, so crew policy and the secret-read
-guard never see them. The follow-up is to route every tool through grok's blocking `pre_tool_use` hook. agy is refused
+guard never see them. The planned fix is to route every tool through grok's blocking `pre_tool_use` hook. agy is refused
 because it cannot gate file edits.
 
 ## 3. Recommendation
