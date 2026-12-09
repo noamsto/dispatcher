@@ -15,6 +15,8 @@ const (
 	rippleTo     = 10.0
 	ripplePeak   = 0.9
 	dotRadius    = 4
+	trailWidth   = 3
+	trailPeak    = 0.8
 	dotRunFrac   = 0.75
 	dotHoldAt    = "0.75"
 	pingOut      = 16.0
@@ -190,6 +192,22 @@ func writeDot(s *strings.Builder, id, fill string, route []point, age float64) {
 	end := route[len(route)-1]
 	xs, ys, kts = append(xs, fmtNum(end.x)), append(ys, fmtNum(end.y)), append(kts, "1")
 	keyTimes := strings.Join(kts, ";")
+	// The viewer samples only a few frames per run; the trail grows behind the
+	// dot so each frame shows the travel so far. The hidden offset is one past
+	// the dash length because resvg refuses to dash when the two are equal.
+	length, hidden := fmtNum(total), fmtNum(total+1)
+	var d strings.Builder
+	for i, p := range route {
+		op := " L "
+		if i == 0 {
+			op = "M "
+		}
+		d.WriteString(op + fmtNum(p.x) + " " + fmtNum(p.y))
+	}
+	element(s, "path", fmt.Sprintf(`id="trail-%s" d="%s" fill="none" stroke="%s" stroke-width="%d" stroke-linecap="round" stroke-dasharray="%s" stroke-dashoffset="%s" stroke-opacity="0"`,
+		strings.TrimPrefix(id, "dot-"), d.String(), fill, trailWidth, length, hidden),
+		oneShot("stroke-dashoffset", hidden+";0;0", "0;"+dotHoldAt+";1", age),
+		oneShot("stroke-opacity", fmtNum(trailPeak)+";"+fmtNum(trailPeak)+";0", "0;"+dotHoldAt+";1", age))
 	element(s, "circle", fmt.Sprintf(`id="%s" cx="%s" cy="%s" r="%d" fill="%s" opacity="0"`, id, fmtNum(end.x), fmtNum(end.y), dotRadius, fill),
 		oneShot("cx", strings.Join(xs, ";"), keyTimes, age),
 		oneShot("cy", strings.Join(ys, ";"), keyTimes, age),

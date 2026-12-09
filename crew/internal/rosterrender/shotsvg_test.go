@@ -187,6 +187,53 @@ func TestMessageDotRunsTheRoute(t *testing.T) {
 	}
 }
 
+func TestMessageTrailLeadsTheDot(t *testing.T) {
+	svg, g := drawShots([]planet{shotWorker("feat/1-a", eventTimes{msgIn: shotNowMS - 200, msgOut: shotNowMS - 200})}, shotNowMS)
+	route := g.cards[0].route
+	var total float64
+	for i := 1; i < len(route); i++ {
+		total += math.Hypot(route[i].x-route[i-1].x, route[i].y-route[i-1].y)
+	}
+	for _, tc := range []struct {
+		suffix string
+		rev    bool
+		fill   string
+	}{{"0-in", false, colSun}, {"0-out", true, colWorking}} {
+		path := route
+		if tc.rev {
+			path = reversed(route)
+		}
+		var d strings.Builder
+		for i, p := range path {
+			op := " L "
+			if i == 0 {
+				op = "M "
+			}
+			d.WriteString(op + fmtNum(p.x) + " " + fmtNum(p.y))
+		}
+		l, hidden := fmtNum(total), fmtNum(total+1)
+		trail, ok := elementByID(t, svg, "trail-"+tc.suffix)
+		if !ok {
+			t.Fatalf("no trail-%s", tc.suffix)
+		}
+		if trail.XMLName.Local != "path" || trail.attr("d") != d.String() || trail.attr("fill") != "none" ||
+			trail.attr("stroke") != tc.fill || trail.attr("stroke-width") != "3" || trail.attr("stroke-linecap") != "round" ||
+			trail.attr("stroke-dasharray") != l || trail.attr("stroke-dashoffset") != hidden || trail.attr("stroke-opacity") != "0" {
+			t.Errorf("trail-%s at rest: %v (want d %q, length %s)", tc.suffix, trail, d.String(), l)
+		}
+		off, op := animateOf(trail, "stroke-dashoffset"), animateOf(trail, "stroke-opacity")
+		if off.attr("values") != hidden+";0;0" || off.attr("keyTimes") != "0;0.75;1" || off.attr("begin") != "-0.2s" {
+			t.Errorf("trail-%s dashoffset animate: %v", tc.suffix, off)
+		}
+		if op.attr("values") != "0.8;0.8;0" || op.attr("keyTimes") != "0;0.75;1" || op.attr("begin") != "-0.2s" {
+			t.Errorf("trail-%s opacity animate: %v", tc.suffix, op)
+		}
+		if a, b := strings.Index(svg, `id="trail-`+tc.suffix+`"`), strings.Index(svg, `id="dot-`+tc.suffix+`"`); a < 0 || b < 0 || a > b {
+			t.Errorf("trail-%s is not drawn before its dot (%d, %d)", tc.suffix, a, b)
+		}
+	}
+}
+
 func TestOneShotPastItsWindowEmitsNothing(t *testing.T) {
 	quiet, _ := drawShots([]planet{shotWorker("feat/1-a", eventTimes{})}, shotNowMS)
 	for name, ev := range map[string]eventTimes{
@@ -333,9 +380,11 @@ var shotKinds = []struct {
 	{"launch", "working", func(ts float64) eventTimes { return eventTimes{launch: ts} },
 		[]string{"card-0|animate|opacity", "ripple|animate|stroke-opacity", "ripple|animate|stroke-width"}},
 	{"msgIn", "working", func(ts float64) eventTimes { return eventTimes{msgIn: ts} },
-		[]string{"dot-0-in|animate|cx", "dot-0-in|animate|cy", "dot-0-in|animate|opacity"}},
+		[]string{"dot-0-in|animate|cx", "dot-0-in|animate|cy", "dot-0-in|animate|opacity",
+			"trail-0-in|animate|stroke-dashoffset", "trail-0-in|animate|stroke-opacity"}},
 	{"msgOut", "working", func(ts float64) eventTimes { return eventTimes{msgOut: ts} },
-		[]string{"dot-0-out|animate|cx", "dot-0-out|animate|cy", "dot-0-out|animate|opacity"}},
+		[]string{"dot-0-out|animate|cx", "dot-0-out|animate|cy", "dot-0-out|animate|opacity",
+			"trail-0-out|animate|stroke-dashoffset", "trail-0-out|animate|stroke-opacity"}},
 	{"phase", "working", func(ts float64) eventTimes { return eventTimes{phase: ts} },
 		[]string{
 			"ping-0|animate|height", "ping-0|animate|stroke-opacity", "ping-0|animate|width", "ping-0|animate|x", "ping-0|animate|y",
@@ -360,7 +409,7 @@ func shotTree(state string, ev eventTimes) []planet {
 }
 
 func TestShotKinds(t *testing.T) {
-	effectIDs := []string{`id="ripple"`, `id="dot-`, `id="ping-`, `id="slide-`, `id="check-`}
+	effectIDs := []string{`id="ripple"`, `id="dot-`, `id="trail-`, `id="ping-`, `id="slide-`, `id="check-`}
 	for _, k := range shotKinds {
 		t.Run(k.name, func(t *testing.T) {
 			ps := shotTree(k.state, k.ev(shotNowMS-400))
@@ -430,6 +479,9 @@ func restsAtItsEnd(t *testing.T, sa shotAnim) {
 		return
 	}
 	attr := sa.a.attr("attributeName")
+	if attr == "stroke-dashoffset" {
+		return // the trail rests hidden by stroke-opacity, which is checked
+	}
 	plain := 1.0
 	if sa.parent.attr(attr) != "" {
 		plain = sa.parent.num(t, attr)
