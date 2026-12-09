@@ -4,6 +4,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/noamsto/dispatcher/crew/internal/sup/capability"
 	"github.com/noamsto/dispatcher/crew/internal/sup/event"
 )
 
@@ -34,15 +35,28 @@ func (p *Policy) recentDenial() bool {
 	return false
 }
 
-// Grant returns the verdict a settled allow applies. claude keeps its own
-// session rules, so its verdict is reported unchanged; a pi write allow_session
-// records the targets' parent dirs, and any pi allow_session it cannot scope
-// applies once.
+// Grant returns the verdict a settled allow applies. An engine that keeps its
+// own session rules gets its verdict unchanged; under GrantsWriteDirs a write
+// allow_session records the targets' parent dirs, and any allow_session it
+// cannot scope applies once.
 func (p *Policy) Grant(r *event.Request, applied event.Verdict) event.Verdict {
-	if r.Engine == "claude" || applied != allowSession {
+	if r.Engine != p.c.Engine {
+		return allowOnce
+	}
+	switch p.schema.SessionGrants {
+	case capability.GrantsEngine:
+		return applied
+	case capability.GrantsOnce:
+		if applied == allowSession {
+			return allowOnce
+		}
+		return applied
+	case capability.GrantsWriteDirs:
+	}
+	if applied != allowSession {
 		return applied
 	}
-	if toolKind(r.Engine, r.Tool) != kindWrite {
+	if toolKind(p.schema, r.Tool) != kindWrite {
 		return allowOnce
 	}
 	ts := p.targets(r)

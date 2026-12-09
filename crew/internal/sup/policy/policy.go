@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/noamsto/dispatcher/crew/internal/sup/capability"
 	"github.com/noamsto/dispatcher/crew/internal/sup/event"
 )
 
@@ -36,7 +37,7 @@ type Guards struct {
 // Context is everything the policy needs, supplied by the caller; the package
 // never reads the process environment.
 type Context struct {
-	Engine     string // "claude" or "pi"
+	Engine     string // a capability registry name
 	Work       string // absolute; New resolves it and keeps both spellings
 	Branch     string
 	CrewDir    string // bus.Crew.Dir
@@ -55,7 +56,8 @@ type Context struct {
 
 // Policy decides engine requests against a Context.
 type Policy struct {
-	c Context
+	c      Context
+	schema capability.Policy
 
 	work    string // Work with symlinks resolved
 	lexWork string // Work as supplied, cleaned
@@ -68,12 +70,13 @@ type Policy struct {
 
 	mu          sync.Mutex
 	recent      []string        // the last tool result texts, oldest first
-	writeGrants map[string]bool // pi session write grants: resolved dirs
+	writeGrants map[string]bool // GrantsWriteDirs session write grants: resolved dirs
 }
 
 // New validates c and derives the policy's roots.
 func New(c Context) (*Policy, error) {
-	if c.Engine != "claude" && c.Engine != "pi" {
+	eng, ok := capability.Lookup(c.Engine)
+	if !ok {
 		return nil, fmt.Errorf("crew sup policy: unknown engine %q", c.Engine)
 	}
 	if c.Branch == "" {
@@ -99,6 +102,7 @@ func New(c Context) (*Policy, error) {
 	}
 	p := &Policy{
 		c:            c,
+		schema:       eng.Policy,
 		work:         work,
 		lexWork:      filepath.Clean(c.Work),
 		artifactsDir: filepath.Join(c.CrewDir, "artifacts", c.Branch),

@@ -3,12 +3,9 @@ package sup
 import (
 	"strings"
 
+	"github.com/noamsto/dispatcher/crew/internal/sup/capability"
 	"github.com/noamsto/dispatcher/crew/internal/sup/event"
 )
-
-// bashTool is the shell tool's name per engine; a name the engine does not
-// use never matches.
-var bashTool = map[string]string{"claude": "Bash", "pi": "bash"}
 
 // awaits tracks the worker's open `crew await` shell calls: a tool_start whose
 // command begins with `crew await` and has no tool_result yet. Wrapped forms
@@ -21,8 +18,9 @@ type awaits struct {
 func (a *awaits) observe(engine string, ev event.Event) {
 	switch ev.Kind {
 	case event.KindToolStart:
-		tool, ok := bashTool[engine]
-		if !ok || ev.Tool != tool || !isAwait(ev.Detail.Command) {
+		// An unregistered engine has no shell tool, so nothing matches.
+		caps, ok := capability.Lookup(engine)
+		if !ok || ev.Tool != caps.BashTool || !isAwait(ev.Detail.Command) {
 			return
 		}
 		if a.open == nil {

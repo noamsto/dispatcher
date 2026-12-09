@@ -393,6 +393,72 @@ _record_lead_session() {
   )
 }
 
+# Mirrors crew/internal/sup/capability; its shell drift test guards these three values.
+_sup_engines=(claude:pre_minted pi:pre_minted)
+_sup_pre_minted_re='^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+_sup_server_minted_re='^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$'
+
+# _sup_engine_source <engine> — print the engine's session-id source, or fail
+# when the engine is not registered.
+_sup_engine_source() {
+  local e
+  for e in "${_sup_engines[@]}"; do
+    [[ ${e%%:*} == "$1" ]] || continue
+    printf '%s\n' "${e#*:}"
+    return 0
+  done
+  return 1
+}
+
+# _sup_headless_engine <engine> — succeed when a supervisor drives the engine.
+_sup_headless_engine() {
+  _sup_engine_source "$1" >/dev/null
+}
+
+# _sup_session_id_ok <engine> <id> — succeed when <id> has the shape the
+# engine's session ids take.
+_sup_session_id_ok() {
+  # The ranges must match Go's ASCII-only patterns; a UTF-8 collation would
+  # also accept letters and digits such as é or ٣.
+  local e LC_ALL=C
+  for e in "${_sup_engines[@]}"; do
+    [[ ${e%%:*} == "$1" ]] || continue
+    case "${e#*:}" in
+    pre_minted) [[ $2 =~ $_sup_pre_minted_re ]] ;;
+    server_minted) [[ $2 =~ $_sup_server_minted_re ]] ;;
+    *) return 1 ;;
+    esac
+    return
+  done
+  return 1
+}
+
+# _sup_session_id_any <id> — succeed when <id> is valid for some registered
+# engine.
+_sup_session_id_any() {
+  local e
+  for e in "${_sup_engines[@]}"; do
+    _sup_session_id_ok "${e%%:*}" "$1" && return 0
+  done
+  return 1
+}
+
+# _sup_engine_list — print the registered engine names as "a, b and c".
+_sup_engine_list() {
+  local out="" e i=0 n=${#_sup_engines[@]}
+  for e in "${_sup_engines[@]}"; do
+    i=$((i + 1))
+    if ((i == 1)); then
+      out="${e%%:*}"
+    elif ((i == n)); then
+      out+=" and ${e%%:*}"
+    else
+      out+=", ${e%%:*}"
+    fi
+  done
+  printf '%s\n' "$out"
+}
+
 # _own_session_transcript <engine> <worktree> <uuid> — print the claude or pi
 # transcript of session <uuid> in <worktree>'s own session bucket, or fail. A
 # worker-written id (session.json) is checked here; an all-projects glob would

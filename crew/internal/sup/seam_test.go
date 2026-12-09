@@ -694,3 +694,73 @@ func TestSeamLaunchBackdatesNote(t *testing.T) {
 		t.Errorf("seam launch left note mtime %v, want %v", fi.ModTime(), seamEpoch)
 	}
 }
+
+func TestSeamServerMintedRecordsEngineID(t *testing.T) {
+	h := newHarness(t, func(c *Config) {
+		armSeams(t, c)
+		serverMinted("sess_A", "sess_B")(c)
+	})
+	h.start(t)
+	next := h.seamTo(t, 0, "execute")
+	if o := h.opt(1); o.SessionID != "" || o.Resume {
+		t.Errorf("relaunch on %q resume %v, want a fresh launch with no id", o.SessionID, o.Resume)
+	}
+	if s := h.session(t); s.SessionID != "sess_B" || s.LaunchSessionID != "sess_B" {
+		t.Errorf("session.json = %+v, want both ids sess_B", s)
+	}
+	if b, err := os.ReadFile(filepath.Join(h.cfg.Seams.CrewDir, "leads", "feat", "x")); err != nil || string(b) != "fake sess_B\n" {
+		t.Errorf("lead record %q %v", b, err)
+	}
+	if got := h.poster.relaunches(); !reflect.DeepEqual(got, [][2]string{{"execute", "sess_B"}}) {
+		t.Errorf("relaunch posts %v", got)
+	}
+	if rows := h.rows(t, "relaunch"); len(rows) != 1 || rows[0]["session"] != "sess_B" {
+		t.Errorf("relaunch rows %v", rows)
+	}
+	if got := next.sentTexts(); got[0] != executeText {
+		t.Errorf("first message %q, want the execute prompt", got[0])
+	}
+}
+
+func TestSeamServerMintedRefusesBadID(t *testing.T) {
+	for _, tc := range []struct{ name, id string }{
+		{"empty", ""},
+		{"malformed", "bad/x"},
+		{"unchanged", "sess_A"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newHarness(t, func(c *Config) {
+				armSeams(t, c)
+				serverMinted("sess_A", tc.id)(c)
+			})
+			h.start(t)
+			writeMarker(t, h.cfg.Seams, freshMarker("execute"))
+			if err := h.fake(0).Close(); err != nil {
+				t.Fatal(err)
+			}
+			eventually(t, "stop after the refused relaunch", func() bool { return len(h.rows(t, "stop")) == 1 })
+			if err := h.wait(t); err != nil {
+				t.Fatalf("Serve = %v", err)
+			}
+			if h.launches() != 2 {
+				t.Errorf("%d launches, want 2", h.launches())
+			}
+			if s := h.session(t); s.LaunchSessionID != "sess_A" {
+				t.Errorf("session.json = %+v, want launch 0's id sess_A", s)
+			}
+			rec := filepath.Join(h.cfg.Seams.CrewDir, "leads", "feat", "x")
+			if _, err := os.Stat(rec); !errors.Is(err, os.ErrNotExist) {
+				t.Errorf("lead record written for a refused id: %v", err)
+			}
+			if got := h.poster.relaunches(); len(got) != 0 {
+				t.Errorf("relaunch posted: %v", got)
+			}
+			if rows := h.rows(t, "relaunch"); len(rows) != 0 {
+				t.Errorf("relaunch rows %v", rows)
+			}
+			if got := h.fake(1).sentTexts(); len(got) != 0 {
+				t.Errorf("refused child was prompted: %q", got)
+			}
+		})
+	}
+}

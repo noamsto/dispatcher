@@ -1,0 +1,130 @@
+package capability
+
+import (
+	"slices"
+	"strings"
+	"testing"
+)
+
+func TestNames(t *testing.T) {
+	if got, want := Names(), []string{"claude", "pi"}; !slices.Equal(got, want) {
+		t.Fatalf("Names() = %v, want %v", got, want)
+	}
+	got := Names()
+	got[0] = "mutated"
+	if Names()[0] != "claude" {
+		t.Fatal("Names() returned the registry's own slice")
+	}
+}
+
+func TestLookup(t *testing.T) {
+	claude, ok := Lookup("claude")
+	if !ok {
+		t.Fatal("claude not registered")
+	}
+	if claude.BashTool != "Bash" || claude.SessionIDSource != PreMinted || !claude.Takeover ||
+		claude.Gate || claude.AskResult != AskQuotedPairs {
+		t.Errorf("claude = %+v", claude)
+	}
+	pi, ok := Lookup("pi")
+	if !ok {
+		t.Fatal("pi not registered")
+	}
+	if pi.BashTool != "bash" || !pi.Gate || pi.AskResult != AskPlain || pi.SessionIDSource != PreMinted {
+		t.Errorf("pi = %+v", pi)
+	}
+	if _, ok := Lookup("agy"); ok {
+		t.Error("agy must not be registered")
+	}
+}
+
+func TestValidSessionID(t *testing.T) {
+	uuid := "0f339409-4709-45ef-84a9-95c22b0bf549"
+	preMinted := Engine{SessionIDSource: PreMinted}
+	serverMinted := Engine{SessionIDSource: ServerMinted}
+	rows := []struct {
+		name   string
+		engine Engine
+		id     string
+		want   bool
+	}{
+		{"pre-minted uuid", preMinted, uuid, true},
+		{"pre-minted upper", preMinted, strings.ToUpper(uuid), true},
+		{"pre-minted slug", preMinted, "sess_1", false},
+		{"pre-minted empty", preMinted, "", false},
+		{"pre-minted traversal", preMinted, "../x", false},
+		{"server-minted slug", serverMinted, "sess_ABC.123", true},
+		{"server-minted uuid", serverMinted, uuid, true},
+		{"server-minted 128", serverMinted, strings.Repeat("a", 128), true},
+		{"server-minted empty", serverMinted, "", false},
+		{"server-minted dot-leading", serverMinted, ".hidden", false},
+		{"server-minted slash", serverMinted, "a/b", false},
+		{"server-minted space", serverMinted, "a b", false},
+		{"server-minted 129", serverMinted, strings.Repeat("a", 129), false},
+		{"server-minted traversal", serverMinted, "../x", false},
+		{"server-minted dash-leading", serverMinted, "-x", false},
+	}
+	for _, r := range rows {
+		if got := r.engine.ValidSessionID(r.id); got != r.want {
+			t.Errorf("%s: ValidSessionID(%q) = %v, want %v", r.name, r.id, got, r.want)
+		}
+	}
+}
+
+func TestSessionIDShape(t *testing.T) {
+	if got := (Engine{SessionIDSource: PreMinted}).SessionIDShape(); got != "a UUID" {
+		t.Errorf("pre-minted shape = %q", got)
+	}
+	if got := (Engine{SessionIDSource: ServerMinted}).SessionIDShape(); got != "a session id" {
+		t.Errorf("server-minted shape = %q", got)
+	}
+}
+
+func TestWorktreeProtected(t *testing.T) {
+	want := []string{".agents", ".claude", ".cursor", ".gemini", ".git", ".grok", ".mcp.json", ".pi"}
+	if got := WorktreeProtected(); !slices.Equal(got, want) {
+		t.Fatalf("WorktreeProtected() = %v, want %v", got, want)
+	}
+}
+
+func TestEntryInvariants(t *testing.T) {
+	for _, name := range Names() {
+		e, _ := Lookup(name)
+		p := e.Policy
+		if len(p.Tools) == 0 {
+			t.Errorf("%s: empty Tools", name)
+		}
+		if len(p.PathKeys) == 0 {
+			t.Errorf("%s: empty PathKeys", name)
+		}
+		for tool := range p.FileTools {
+			if _, ok := p.Tools[tool]; !ok {
+				t.Errorf("%s: FileTools key %q not in Tools", name, tool)
+			}
+		}
+		for tool := range p.GuardTools {
+			if _, ok := p.Tools[tool]; !ok {
+				t.Errorf("%s: GuardTools key %q not in Tools", name, tool)
+			}
+		}
+		for tool, k := range p.Tools {
+			if (k == ToolRead || k == ToolWrite) && !hasKey(p.FileTools, tool) {
+				t.Errorf("%s: %q is %v but not in FileTools", name, tool, k)
+			}
+			if (k == ToolRead || k == ToolBash) && p.GuardTools[tool] == "" {
+				t.Errorf("%s: %q is %v but not in GuardTools", name, tool, k)
+			}
+		}
+	}
+}
+
+func hasKey[V any](m map[string]V, k string) bool {
+	_, ok := m[k]
+	return ok
+}
+
+func TestZeroEngineIsPreMinted(t *testing.T) {
+	if (Engine{}).SessionIDSource != PreMinted {
+		t.Fatal("zero Engine must be PreMinted")
+	}
+}

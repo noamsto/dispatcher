@@ -19,6 +19,7 @@ import (
 
 	"github.com/noamsto/dispatcher/crew/internal/bus"
 	"github.com/noamsto/dispatcher/crew/internal/sup/approver"
+	"github.com/noamsto/dispatcher/crew/internal/sup/capability"
 )
 
 const clientWorker = "worker:feat/x#s1"
@@ -473,22 +474,51 @@ func TestRunRunValidation(t *testing.T) {
 		code int
 		want string
 	}{
-		"no crew":       {with(func(r *RunRequest) { r.Crew = "" }), 64, "--crew is required"},
-		"no work":       {with(func(r *RunRequest) { r.Work = "" }), 64, "--work is required"},
-		"bad worker":    {with(func(r *RunRequest) { r.Worker = "feat/x" }), 64, "worker id"},
-		"bad engine":    {with(func(r *RunRequest) { r.Engine = "gemini" }), 64, "claude or pi"},
-		"bad session":   {with(func(r *RunRequest) { r.Session = "nope" }), 64, "not a UUID"},
-		"empty argv":    {with(func(r *RunRequest) { r.Argv = nil }), 64, "no engine command"},
-		"owned claude":  {with(func(r *RunRequest) { r.Argv = []string{"claude", "-p"} }), 1, "owned"},
-		"owned pi":      {with(func(r *RunRequest) { r.Engine = "pi"; r.Argv = []string{"pi", "--mode", "rpc"} }), 1, "owned"},
-		"prompt is dir": {with(func(r *RunRequest) { r.PromptFile = dir }), 1, "not a regular file"},
-		"prompt absent": {with(func(r *RunRequest) { r.PromptFile = filepath.Join(dir, "nope") }), 1, "--prompt-file"},
+		"no crew":         {with(func(r *RunRequest) { r.Crew = "" }), 64, "--crew is required"},
+		"no work":         {with(func(r *RunRequest) { r.Work = "" }), 64, "--work is required"},
+		"bad worker":      {with(func(r *RunRequest) { r.Worker = "feat/x" }), 64, "worker id"},
+		"bad engine":      {with(func(r *RunRequest) { r.Engine = "gemini" }), 64, "claude or pi"},
+		"bad session":     {with(func(r *RunRequest) { r.Session = "nope" }), 64, "not a UUID"},
+		"missing session": {with(func(r *RunRequest) { r.Session = "" }), 64, "--session is required"},
+		"empty argv":      {with(func(r *RunRequest) { r.Argv = nil }), 64, "no engine command"},
+		"owned claude":    {with(func(r *RunRequest) { r.Argv = []string{"claude", "-p"} }), 1, "owned"},
+		"owned pi":        {with(func(r *RunRequest) { r.Engine = "pi"; r.Argv = []string{"pi", "--mode", "rpc"} }), 1, "owned"},
+		"prompt is dir":   {with(func(r *RunRequest) { r.PromptFile = dir }), 1, "not a regular file"},
+		"prompt absent":   {with(func(r *RunRequest) { r.PromptFile = filepath.Join(dir, "nope") }), 1, "--prompt-file"},
 	}
 	for name, c := range cases {
 		var se bytes.Buffer
 		code := RunRun(context.Background(), c.req, io.Discard, &se, RunOptions{})
 		if code != c.code || !strings.Contains(se.String(), c.want) {
 			t.Errorf("%s: code %d stderr %q, want %d %q", name, code, se.String(), c.code, c.want)
+		}
+	}
+}
+
+func TestSessionUsage(t *testing.T) {
+	server := capability.Engine{Name: "acp-test", SessionIDSource: capability.ServerMinted}
+	claude, _ := capability.Lookup("claude")
+	for _, c := range []struct {
+		name    string
+		caps    capability.Engine
+		session string
+		resume  bool
+		want    string // "" is ok
+	}{
+		{"server-minted omitted", server, "", false, ""},
+		{"server-minted omitted with resume", server, "", true, "--session is required"},
+		{"server-minted id without resume", server, "sess_ABC.123", false, "--session needs --resume"},
+		{"server-minted id with resume", server, "sess_ABC.123", true, ""},
+		{"server-minted traversal", server, "../x", false, "is not a session id"},
+		{"server-minted space", server, "a b", false, "is not a session id"},
+		{"server-minted flag", server, "-x", false, "is not a session id"},
+		{"pre-minted omitted", claude, "", false, "--session is required"},
+		{"pre-minted malformed", claude, "nope", false, "not a UUID"},
+		{"pre-minted uuid", claude, "0b8f6c0e-5d2a-4a55-9a45-3b1e2f7d9c10", false, ""},
+	} {
+		got := sessionUsage(c.caps, c.session, c.resume)
+		if c.want == "" && got != "" || !strings.Contains(got, c.want) {
+			t.Errorf("%s: sessionUsage = %q, want %q", c.name, got, c.want)
 		}
 	}
 }

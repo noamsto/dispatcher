@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/noamsto/dispatcher/crew/internal/sup/capability"
 	"github.com/noamsto/dispatcher/crew/internal/sup/event"
 )
 
@@ -474,5 +475,32 @@ func TestRecheckGuardAndLexical(t *testing.T) {
 	if err := d.Recheck(permReq("pi", "read", pathIn("README.md")), event.Decision{Verdict: allowOnce}); err == nil ||
 		!strings.Contains(err.Error(), "no secrets") {
 		t.Fatalf("Recheck with a denying guard = %v", err)
+	}
+}
+
+func TestUnregisteredEngineFailsClosed(t *testing.T) {
+	if _, err := New(newDecideFixture(t, "agy").c); err == nil {
+		t.Fatal("New accepted an unregistered engine")
+	}
+	r := &event.Request{Engine: "agy", Tool: "bash", Input: json.RawMessage(`{"command":"ls"}`)}
+	if _, guarded, err := GuardEvents(r, nil, "/w"); !guarded || err == nil {
+		t.Fatalf("GuardEvents(agy) guarded=%v err=%v, want guarded and an error", guarded, err)
+	}
+	for _, tool := range []string{"Write", "mcp__x__y"} {
+		if k := toolKind(capability.Policy{}, tool); k != kindUnknown {
+			t.Fatalf("toolKind(zero schema, %q) = %v, want kindUnknown", tool, k)
+		}
+	}
+}
+
+func TestEngineMismatchNotJudged(t *testing.T) {
+	f := newDecideFixture(t, "claude")
+	p := f.policy(t)
+	r := permReq("pi", "read", pathIn(filepath.Join(f.work, "README.md")))
+	if err := p.Recheck(r, event.Decision{Verdict: allowOnce}); err == nil || !strings.Contains(err.Error(), "engine mismatch") {
+		t.Fatalf("Recheck(pi request on claude policy) = %v, want engine mismatch", err)
+	}
+	if got := p.Grant(r, allowSession); got != allowOnce {
+		t.Fatalf("Grant(pi request on claude policy) = %s, want %s", got, allowOnce)
 	}
 }

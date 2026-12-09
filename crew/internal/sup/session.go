@@ -9,9 +9,11 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strings"
 	"syscall"
 
 	"github.com/noamsto/dispatcher/crew/internal/proc"
+	"github.com/noamsto/dispatcher/crew/internal/sup/capability"
 	"github.com/noamsto/dispatcher/crew/internal/sup/lock"
 	"github.com/noamsto/dispatcher/crew/internal/supctl"
 )
@@ -20,12 +22,9 @@ import (
 const maxSessionFile = 1 << 20
 
 var (
-	durableEngine = regexp.MustCompile(`^(claude|pi)$`)
 	durableModel  = regexp.MustCompile(`^[A-Za-z0-9][][A-Za-z0-9._/@:=,-]*$`)
 	durableEffort = regexp.MustCompile(`^(low|medium|high|xhigh|max|ultra)$`)
 	durableGate   = regexp.MustCompile(`^[0-9a-f]{64}$`)
-	// Lowercase only: the remote migrate checker and the shell scripts reject uppercase.
-	durableSession = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 )
 
 // Durable is the part of session.json a caller may trust to be shaped: every
@@ -81,12 +80,31 @@ func ReadDurable(dir string) (Durable, error) {
 			*dst = v
 		}
 	}
-	keep(&d.Engine, s.Engine, durableEngine)
-	keep(&d.SessionID, s.SessionID, durableSession)
+	if caps, ok := capability.Lookup(s.Engine); ok {
+		d.Engine = s.Engine
+		if durableSessionID(caps, s.SessionID) {
+			d.SessionID = s.SessionID
+		}
+	}
 	keep(&d.Model, s.Model, durableModel)
 	keep(&d.Effort, s.Effort, durableEffort)
 	keep(&d.GateHash, s.GateHash, durableGate)
 	return d, nil
+}
+
+// durableSessionID reports whether id is a session id of caps' shape.
+// Pre-minted ids are lowercase only: the remote migrate checker and the shell
+// scripts reject uppercase.
+func durableSessionID(caps capability.Engine, id string) bool {
+	if !caps.ValidSessionID(id) {
+		return false
+	}
+	switch caps.SessionIDSource {
+	case capability.PreMinted:
+		return id == strings.ToLower(id)
+	case capability.ServerMinted:
+	}
+	return true
 }
 
 // SessionRequest is `crew sup session`.

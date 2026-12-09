@@ -538,7 +538,7 @@ else
   sup_headless=""
   sup_sid=""
   sup_transcript=""
-  if [ "$agent" = claude ] || [ "$agent" = pi ]; then
+  if _sup_headless_engine "$agent"; then
     sup_info="$(crew sup session --crew "$crew_id" "worker:$branch" 2>/dev/null)" || sup_info=""
     if jq -e '.state | strings | . != "none"' <<<"$sup_info" >/dev/null 2>&1; then
       # Only a newest run on the headless lane is the supervisor's; a pane-lane
@@ -548,7 +548,7 @@ else
       if [ "$last_lane" = headless ]; then
         sup_headless=1
         sup_sid="$(jq -r --arg a "$agent" 'select(.engine == $a) | .session_id // "" | strings' <<<"$sup_info")"
-        [[ $sup_sid =~ ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ ]] || sup_sid=""
+        _sup_session_id_ok "$agent" "$sup_sid" || sup_sid=""
         # session.json is the worker's to write: its id counts only with a
         # transcript in this worktree's own bucket, never another worktree's.
         if [ -n "$sup_sid" ] && ! sup_transcript="$(_own_session_transcript "$agent" "$wt" "$sup_sid")"; then

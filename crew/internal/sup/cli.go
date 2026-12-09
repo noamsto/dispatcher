@@ -10,7 +10,6 @@ import (
 	"os/exec"
 	"os/user"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -20,10 +19,9 @@ import (
 	"github.com/noamsto/dispatcher/crew/internal/proc"
 	"github.com/noamsto/dispatcher/crew/internal/remote"
 	"github.com/noamsto/dispatcher/crew/internal/sup/approver"
-	"github.com/noamsto/dispatcher/crew/internal/sup/claude"
+	"github.com/noamsto/dispatcher/crew/internal/sup/capability"
 	"github.com/noamsto/dispatcher/crew/internal/sup/event"
 	"github.com/noamsto/dispatcher/crew/internal/sup/peer"
-	"github.com/noamsto/dispatcher/crew/internal/sup/pi"
 	"github.com/noamsto/dispatcher/crew/internal/sup/policy"
 	"github.com/noamsto/dispatcher/crew/internal/tmux"
 )
@@ -35,8 +33,6 @@ const (
 	exitBusy    = 3
 	exitUsage   = 64
 )
-
-var sessionUUID = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
 
 // RunRequest is `crew sup run`.
 type RunRequest struct {
@@ -108,7 +104,7 @@ func RunRun(ctx context.Context, req RunRequest, stdout, stderr io.Writer, o Run
 	}
 	for _, f := range []struct{ name, v string }{
 		{"--crew", req.Crew}, {"--worker", req.Worker}, {"--engine", req.Engine},
-		{"--work", req.Work}, {"--session", req.Session},
+		{"--work", req.Work},
 	} {
 		if f.v == "" {
 			say(stderr, "crew: sup run: %s is required\n", f.name)
@@ -119,19 +115,13 @@ func RunRun(ctx context.Context, req RunRequest, stdout, stderr io.Writer, o Run
 		say(stderr, "crew: sup run: %v\n", err)
 		return exitUsage
 	}
-	var factory func(event.Options) (event.Engine, error)
-	var args func(event.Options) ([]string, error)
-	switch req.Engine {
-	case "claude":
-		factory, args = claude.New, claude.Args
-	case "pi":
-		factory, args = pi.New, pi.Args
-	default:
-		say(stderr, "crew: sup run: --engine must be claude or pi (got %q)\n", req.Engine)
+	caps, engine, ok := engineFor(req.Engine)
+	if !ok {
+		say(stderr, "crew: sup run: --engine must be %s (got %q)\n", strings.Join(capability.Names(), " or "), req.Engine)
 		return exitUsage
 	}
-	if !sessionUUID.MatchString(req.Session) {
-		say(stderr, "crew: sup run: --session %q is not a UUID\n", req.Session)
+	if msg := sessionUsage(caps, req.Session, req.Resume); msg != "" {
+		say(stderr, "crew: sup run: %s\n", msg)
 		return exitUsage
 	}
 	if len(req.Argv) == 0 {
@@ -148,7 +138,7 @@ func RunRun(ctx context.Context, req RunRequest, stdout, stderr io.Writer, o Run
 		return exitUsage
 	}
 	opts := event.Options{Argv: req.Argv, Work: req.Work, SessionID: req.Session, Resume: req.Resume}
-	if _, err := args(opts); err != nil {
+	if _, err := engine.Args(opts); err != nil {
 		say(stderr, "crew: sup run: %v\n", err)
 		return exitRefused
 	}
@@ -159,7 +149,7 @@ func RunRun(ctx context.Context, req RunRequest, stdout, stderr io.Writer, o Run
 		}
 	}
 	var gate *GateCheck
-	if req.Engine == "pi" {
+	if caps.Gate {
 		gate = &GateCheck{Path: o.Build.GatePath, SHA256: o.Build.GateSHA256}
 		if err := gate.Verify(); err != nil {
 			say(stderr, "crew: sup run: pi gate: %v\n", err)
@@ -199,11 +189,11 @@ func RunRun(ctx context.Context, req RunRequest, stdout, stderr io.Writer, o Run
 	}
 	key, why := pinApprover(approverFile, approverErr, stderr)
 	cfg := Config{
-		Crew: crew, Worker: req.Worker, Engine: req.Engine, Opts: opts, PromptFile: req.PromptFile,
+		Crew: crew, Worker: req.Worker, Engine: req.Engine, Caps: caps, Opts: opts, PromptFile: req.PromptFile,
 		Policy: pol, Poster: busPoster{
 			log: crew.Log, crew: crew.ID, worker: req.Worker, branch: workerBranch(req.Worker), engine: req.Engine,
 		},
-		Factory: factory, Peers: o.Peers, Proc: o.Proc, Gate: gate,
+		Factory: engine.New, Peers: o.Peers, Proc: o.Proc, Gate: gate,
 		Pane: o.Getenv("TMUX_PANE"), Tmux: o.Tmux, Seams: seams,
 		TmuxSocket: tmuxSocketOf(o.Getenv("TMUX")),
 		Approver:   key, ApproverWhy: why,
@@ -229,6 +219,28 @@ func pinApprover(path string, err error, stderr io.Writer) (ed25519.PublicKey, s
 	}
 	say(stderr, "crew: sup run: no approver key (%v); allows need a take-over\n", err)
 	return nil, err.Error()
+}
+
+// sessionUsage is the misuse of --session for caps; "" is ok.
+func sessionUsage(caps capability.Engine, session string, resume bool) string {
+	if session == "" {
+		switch caps.SessionIDSource {
+		case capability.PreMinted:
+			return "--session is required"
+		case capability.ServerMinted:
+			if resume {
+				return "--session is required with --resume"
+			}
+		}
+		return ""
+	}
+	if !caps.ValidSessionID(session) {
+		return fmt.Sprintf("--session %q is not %s", session, caps.SessionIDShape())
+	}
+	if caps.SessionIDSource == capability.ServerMinted && !resume {
+		return "--session needs --resume for a server-minted engine, which mints its own id"
+	}
+	return ""
 }
 
 // policyUsage is the flag misuse of --policy, --branch and --ro-root.

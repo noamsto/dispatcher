@@ -4219,8 +4219,8 @@ fi
 # The lane is for claude and pi leads only; the other engines, a migrated
 # worker, and the TUI-reading or unverified flags stay off it.
 if [ -n "$headless" ]; then
-  if [ "$agent" = codex ] || [ "$agent" = cursor ] || [ "$agent" = agy ]; then
-    echo "dispatch: --headless supports claude and pi only; $agent stays on the pane lane" >&2
+  if ! _sup_headless_engine "$agent"; then
+    echo "dispatch: --headless supports $(_sup_engine_list) only; $agent stays on the pane lane" >&2
     exit 1
   fi
   if [ -n "${DISPATCH_MIGRATE_DIR:-}" ]; then

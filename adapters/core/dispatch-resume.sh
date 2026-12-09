@@ -383,8 +383,8 @@ if [ -n "$takeover_line" ]; then
     echo "dispatch resume: --takeover-line does not combine with --exec, --print, --fresh, --chrome, --pane, --rearm-roles, --ignore-budget, --agent, --model, --effort or extra words" >&2
     exit 1
   fi
-  [[ $session_id =~ $_uuid_re ]] || {
-    echo "dispatch resume: --takeover-line needs --session-id <uuid>" >&2
+  _sup_session_id_any "$session_id" || {
+    echo "dispatch resume: --takeover-line needs --session-id <session id>" >&2
     exit 1
   }
   target="$takeover_line"
@@ -668,10 +668,11 @@ if [ -z "$takeover_line$rearm_roles" ] && [ -e "$crew_log" ]; then
     exit 1
   fi
   if [ "$dispatched_lane" = headless ] && [ -z "$pane_flag" ]; then
-    case "$agent" in
-    claude | pi) lane=headless ;;
-    *) echo "dispatch resume: $agent has no headless lane — resuming on the pane lane" >&2 ;;
-    esac
+    if _sup_headless_engine "$agent"; then
+      lane=headless
+    else
+      echo "dispatch resume: $agent has no headless lane — resuming on the pane lane" >&2
+    fi
   fi
 fi
 # dispatch --headless refuses all three; a carried one cannot ride a headless resume.
@@ -704,7 +705,7 @@ _sup_read() {
     exit 1
   fi
   { IFS= read -r sup_state && IFS= read -r sup_engine && IFS= read -r sup_session_id; } <<<"$fields" || true
-  [[ $sup_session_id =~ $_uuid_re ]] || sup_session_id=""
+  _sup_session_id_ok "$sup_engine" "$sup_session_id" || sup_session_id=""
 }
 
 # --pane drops one headless worker back to the pane lane. A take-over TUI holds
@@ -903,6 +904,10 @@ if [ -n "$takeover_line" ]; then
     echo "dispatch resume: --takeover-line: no dispatcher record of the model and effort for $branch" >&2
     exit 1
   fi
+  _sup_session_id_ok "$agent" "$session_id" || {
+    echo "dispatch resume: --takeover-line: session $session_id is not a $agent session id" >&2
+    exit 1
+  }
   _own_session_transcript "$agent" "$wt_path" "$session_id" >/dev/null || {
     echo "dispatch resume: --takeover-line: session $session_id has no transcript in this worktree's $agent sessions" >&2
     exit 1
@@ -1283,14 +1288,17 @@ elif [ -f "$lead_rec" ]; then
   rec_state=bad
   read -r rec_engine rec_id rec_extra <<<"$(head -n1 "$lead_rec" 2>/dev/null || true)" || true
   if [ -z "$rec_extra" ]; then
-    case "$rec_engine" in
-    claude | pi) [[ $rec_id =~ $_uuid_re ]] && rec_state=ok ;;
-    codex)
-      # `-` is "launched, id never learned": a valid record, nothing attributable.
-      [[ $rec_id =~ $_uuid_re || $rec_id == - ]] && rec_state=ok
-      ;;
-    cursor | agy) [ "$rec_id" = - ] && rec_state=ok ;;
-    esac
+    if _sup_session_id_ok "$rec_engine" "$rec_id"; then
+      rec_state=ok
+    else
+      case "$rec_engine" in
+      codex)
+        # `-` is "launched, id never learned": a valid record, nothing attributable.
+        [[ $rec_id =~ $_uuid_re || $rec_id == - ]] && rec_state=ok
+        ;;
+      cursor | agy) [ "$rec_id" = - ] && rec_state=ok ;;
+      esac
+    fi
   fi
 fi
 # session.json is worker-written: its id wins only on the lead record's engine,

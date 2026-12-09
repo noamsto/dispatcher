@@ -16,6 +16,7 @@ import (
 	"strings"
 
 	"github.com/noamsto/dispatcher/crew/internal/bus"
+	"github.com/noamsto/dispatcher/crew/internal/sup/capability"
 	"github.com/noamsto/dispatcher/crew/internal/supctl"
 )
 
@@ -229,8 +230,9 @@ func RunTakeover(ctx context.Context, req TakeoverRequest, stdout, stderr io.Wri
 	if !st.OK {
 		return fail("%s", st.Error)
 	}
-	if st.Engine != "claude" && st.Engine != "pi" {
-		return fail("engine %q is not claude or pi", st.Engine)
+	caps, _ := capability.Lookup(st.Engine)
+	if !caps.Takeover {
+		return fail("engine %q has no take-over", st.Engine)
 	}
 	work, err := takeoverWork(st.Work, o.Env("HOME"))
 	if err != nil {
@@ -279,7 +281,7 @@ func RunTakeover(ctx context.Context, req TakeoverRequest, stdout, stderr io.Wri
 
 	var pane string
 	openErr := func() error {
-		sid, err := readTakeoverSessionID(dir)
+		sid, err := readTakeoverSessionID(dir, caps)
 		if err != nil {
 			return err
 		}
@@ -394,7 +396,7 @@ func handBack(ctx context.Context, sock, worker, token string, stderr io.Writer)
 // so its model, effort, bin, argv and gate fields never reach the launch line,
 // which takes them from the dispatcher's crew-log rows (dispatch resume
 // --takeover-line).
-func readTakeoverSessionID(dir string) (string, error) {
+func readTakeoverSessionID(dir string, caps capability.Engine) (string, error) {
 	var s struct {
 		SessionID string `json:"session_id"`
 	}
@@ -405,8 +407,8 @@ func readTakeoverSessionID(dir string) (string, error) {
 	if err := json.Unmarshal(b, &s); err != nil {
 		return "", fmt.Errorf("%s: %w", SessionFile, err)
 	}
-	if !sessionUUID.MatchString(s.SessionID) {
-		return "", fmt.Errorf("%s: session_id is not a UUID", SessionFile)
+	if !caps.ValidSessionID(s.SessionID) {
+		return "", fmt.Errorf("%s: session_id is not %s", SessionFile, caps.SessionIDShape())
 	}
 	return s.SessionID, nil
 }

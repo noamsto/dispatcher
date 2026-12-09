@@ -1,0 +1,31 @@
+direction: down
+
+lifecycle: "crew/internal/sup (lifecycle)" {
+  direction: down
+  cli: "cli.go RunRun\n--session required, UUID only\nswitch on claude or pi"
+  server: "server.go\nfreshSeam mints UUID\nsessionSeen UUID only"
+  takeover: "takeover.go\nengine claude or pi\nreadTakeoverSessionID UUID only"
+  misc: "session.go durableEngine/Session\nawait.go bashTool\nparity.go claude format"
+}
+
+policy: "crew/internal/sup/policy" {
+  direction: down
+  maps: "decide.go toolKinds\nresolve.go fileTools, pathKeys\nguardevent.go guardTool"
+  branches: "r.Engine == claude / pi\nbranches in decide, resolve, session"
+  protect: "protect.go protectedWrite\n.claude .mcp.json .pi .git only" {style.stroke: "#c0392b"}
+}
+
+shell: "adapters/core (shell)" {
+  direction: down
+  headless: "dispatch.sh / dispatch-resume.sh\nheadless lane: claude or pi"
+  uuid: "_uuid_re at takeover-line,\nsup session, lead record, migrate"
+}
+
+gap1: "new engine (agy, grok):\nevery tool escalates as unknown" {style.stroke: "#c0392b"}
+gap2: ".gemini .cursor .grok .agents\nwritable by the worker" {style.stroke: "#c0392b"}
+gap3: "ACP session/new mints the id:\nno UUID before launch" {style.stroke: "#c0392b"}
+
+policy.maps -> gap1
+policy.protect -> gap2
+lifecycle.cli -> gap3
+shell.uuid -> gap3

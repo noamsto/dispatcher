@@ -8,7 +8,8 @@ permission request is denied by default (see --policy) and journalled.
 caller's context does not name it.
 
   run        --crew <id> --worker <id> --engine claude|pi --work <dir>
-             --session <uuid> [--resume] [--prompt-file <f>] -- <argv>...
+             --session <id> [--resume] [--prompt-file <f>] -- <argv>...
+             (--session is required for claude and pi, which take a pre-minted UUID)
              The engine argv follows --, flags included, verbatim. The supervisor
              sets -p/--print, the stream-json flags, --verbose, --permission-prompt-tool,
              --session-id and --resume (claude), and --mode and --session-id (pi) itself,

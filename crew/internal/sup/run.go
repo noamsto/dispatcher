@@ -133,7 +133,7 @@ func oldestFirst(a, b Escalation) int {
 // escalation never stalls other events.
 type Run struct {
 	Engine  event.Engine
-	Name    string            // engine name ("claude", "pi"): picks the shell tool `crew await` runs in
+	Name    string            // registry engine name: picks the shell tool `crew await` runs in
 	Policy  Policy            // nil denies every request (DenyAll)
 	Journal *Journal          // required
 	Mon     *liveness.Monitor // optional; Start creates one with no silence limit
