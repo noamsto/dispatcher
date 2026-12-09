@@ -3625,3 +3625,59 @@ teardown_locked() {
   [ "$status" -eq 75 ]
   [ ! -e "$BATS_TEST_TMPDIR/engine.pid" ]
 }
+
+# The sup engine registry mirror in launcher-common.sh; capability's shell
+# drift test keeps its data equal to the Go registry.
+_sup_run() {
+  run bash -c 'source "$1/adapters/core/launcher-common.sh"; shift; "$@"' _ "$ROOT" "$@"
+}
+
+@test "_sup_headless_engine accepts claude and pi" {
+  _sup_run _sup_headless_engine claude
+  [ "$status" -eq 0 ]
+  _sup_run _sup_headless_engine pi
+  [ "$status" -eq 0 ]
+}
+
+@test "_sup_headless_engine refuses codex, cursor and agy" {
+  local e
+  for e in codex cursor agy; do
+    _sup_run _sup_headless_engine "$e"
+    [ "$status" -ne 0 ]
+  done
+}
+
+@test "_sup_session_id_ok: pre-minted engines take a lowercase UUID only" {
+  _sup_run _sup_session_id_ok claude 0f339409-4709-45ef-84a9-95c22b0bf549
+  [ "$status" -eq 0 ]
+  _sup_run _sup_session_id_ok claude sess_1
+  [ "$status" -ne 0 ]
+  _sup_run _sup_session_id_ok claude 0F339409-4709-45EF-84A9-95C22B0BF549
+  [ "$status" -ne 0 ]
+}
+
+@test "_sup_session_id_ok: a server-minted engine takes path-safe ids" {
+  local snippet='source "$1/adapters/core/launcher-common.sh"; _sup_engines+=(acp-test:server_minted); shift; "$@"'
+  run bash -c "$snippet" _ "$ROOT" _sup_session_id_ok acp-test sess_ABC.123
+  [ "$status" -eq 0 ]
+  local bad
+  for bad in ../x '' 'a b' .hidden a/b; do
+    run bash -c "$snippet" _ "$ROOT" _sup_session_id_ok acp-test "$bad"
+    [ "$status" -ne 0 ]
+  done
+  run bash -c "$snippet" _ "$ROOT" _sup_session_id_any sess_ABC.123
+  [ "$status" -eq 0 ]
+}
+
+@test "_sup_session_id_any refuses ids no registered engine takes" {
+  _sup_run _sup_session_id_any sess_ABC.123
+  [ "$status" -ne 0 ]
+  _sup_run _sup_session_id_any 0f339409-4709-45ef-84a9-95c22b0bf549
+  [ "$status" -eq 0 ]
+}
+
+@test "_sup_engine_list names the registered engines" {
+  _sup_run _sup_engine_list
+  [ "$status" -eq 0 ]
+  [ "$output" = "claude and pi" ]
+}
