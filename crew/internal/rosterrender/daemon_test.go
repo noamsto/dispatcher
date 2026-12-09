@@ -1072,8 +1072,10 @@ func TestPassReturnsWhenTheLastOneShotEnds(t *testing.T) {
 	}
 }
 
+func ptr[T any](v T) *T { return &v }
+
 func TestPassRetriesAFailedExpiryWrite(t *testing.T) {
-	for _, tc := range []struct {
+	blocks := []struct {
 		name  string
 		block func(t *testing.T, target string)
 	}{
@@ -1087,23 +1089,43 @@ func TestPassRetriesAFailedExpiryWrite(t *testing.T) {
 				t.Fatal(err)
 			}
 		}},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			l := newLoop(t)
-			atMS := l.wallNow() * 1000
-			l.seedReply(t, atMS, 60_000)
-			if err := os.MkdirAll(l.cdir(), 0o755); err != nil {
-				t.Fatal(err)
-			}
-			tc.block(t, l.diagramPath())
-			_, redrawAt, _, err := passOrient(context.Background(), l.opts, l.paths, l.cdir(), "c1", true, nil, orientAuto, true)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if redrawAt <= atMS {
-				t.Errorf("redrawAt = %d, want a retry after %d", redrawAt, atMS)
-			}
-		})
+	}
+	drawns := []struct {
+		name  string
+		drawn *string
+		retry bool
+	}{
+		{"drawn holds a one-shot", ptr(`<svg><animate begin="-0.4s"/></svg>`), true},
+		{"drawn holds no one-shot", ptr(`<svg><animate begin="0s"/></svg>`), false},
+		{"nothing drawn", nil, false},
+	}
+	for _, b := range blocks {
+		for _, d := range drawns {
+			t.Run(b.name+"/"+d.name, func(t *testing.T) {
+				l := newLoop(t)
+				atMS := l.wallNow() * 1000
+				l.seedReply(t, atMS, 60_000)
+				if err := os.MkdirAll(l.cdir(), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if d.drawn != nil {
+					if err := os.WriteFile(filepath.Join(l.cdir(), fileDrawn), []byte(*d.drawn), 0o644); err != nil {
+						t.Fatal(err)
+					}
+				}
+				b.block(t, l.diagramPath())
+				_, redrawAt, _, err := passOrient(context.Background(), l.opts, l.paths, l.cdir(), "c1", true, nil, orientAuto, true)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if d.retry && redrawAt <= atMS {
+					t.Errorf("redrawAt = %d, want a retry after %d", redrawAt, atMS)
+				}
+				if !d.retry && redrawAt != 0 {
+					t.Errorf("redrawAt = %d, want no retry", redrawAt)
+				}
+			})
+		}
 	}
 }
 

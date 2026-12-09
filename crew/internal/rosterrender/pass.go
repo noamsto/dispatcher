@@ -211,10 +211,11 @@ func passOrient(ctx context.Context, o Options, paths bus.Paths, cdir, crew stri
 		}
 		return live, redrawAt, fr.cards, nil
 	}
-	// A failed write leaves the published file holding the last one-shot, so on
-	// the expiry pass (redrawAt 0) ask the daemon to retry instead of dropping it.
+	// A failed write while the last drawn diagram still holds a one-shot retries
+	// in a second, so the effect does not replay on every viewer loop; otherwise
+	// there is nothing stranded and no retry.
 	retryAt := redrawAt
-	if shots {
+	if shots && strings.Contains(string(prev), `begin="-`) {
 		retryAt = max(redrawAt, o.Clock.RealMS()+1000)
 	}
 	if err := os.MkdirAll(filepath.Dir(t), 0o755); err != nil {

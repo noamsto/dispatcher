@@ -530,10 +530,8 @@ func TestSMILBudget(t *testing.T) {
 func TestWorkingCardWithFalseExitedStaysBright(t *testing.T) {
 	for _, ev := range []eventTimes{{failed: shotNowMS - 400}, {done: shotNowMS - 400}} {
 		svg, _ := drawShots(shotTree("working", ev), shotNowMS)
-		for _, bad := range []string{`values="1;0.55"`, "stroke-width"} {
-			if strings.Contains(svg, bad) && bad == `values="1;0.55"` {
-				t.Errorf("a working card fades: %+v", ev)
-			}
+		if strings.Contains(svg, `values="1;0.55"`) {
+			t.Errorf("a working card fades: %+v", ev)
 		}
 		if strings.Contains(svg, `begin="-`) {
 			t.Errorf("a working card animates a one-shot for %+v", ev)
