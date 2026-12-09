@@ -864,9 +864,9 @@ _takeover_pi_bin() {
 # <sid_flag> is a ready ` --session-id <id>` or empty; an empty <prompt> adds no
 # positional. A <sup> prefix (`crew sup run … -- `) goes right before the engine
 # binary, and a claude lead under it gets the headless args (deny rules and the
-# repo instructions from the recorded branched_from commit).
+# repo instructions from the recorded branched_from commit, appended to the protocol file).
 _l9_engine_line() {
-  local with_ids="$1" cont="$2" sid_flag="$3" prompt="$4" pi_bin="${5:-pi}" sup="${6:-}" ids="" prompt_arg="" advisor_arg="" headless_args=""
+  local with_ids="$1" cont="$2" sid_flag="$3" prompt="$4" pi_bin="${5:-pi}" sup="${6:-}" ids="" prompt_arg="" advisor_arg="" headless_args="" system_prompt_file="$PROTOCOL_DIR/WORKER_PROTOCOL.claude.md"
   if [ "$with_ids" = 1 ]; then
     ids="CREW_WORKER_ID=$q_worker_id CREW_ID=$q_crew_id "
   fi
@@ -881,12 +881,13 @@ _l9_engine_line() {
     printf -v advisor_arg ' --advisor %q' "$advisor"
   fi
   if [ -n "$sup" ]; then
-    headless_claude_args headless_args "$wt_path" "$(recorded_branched_from "$crew_log" "$branch")" || return 1
+    headless_claude_args headless_args "$wt_path"
+    claude_system_prompt_file system_prompt_file "$(recorded_branched_from "$crew_log" "$branch")" || return 1
   fi
   # Re-passing --append-system-prompt-file matters on a continue: it forces
   # --system-prompt-snapshot off, so the worker protocol is applied fresh rather
   # than replayed from the conversation's recorded prompt.
-  launch_cmd="GIT_EDITOR=true GIT_SEQUENCE_EDITOR=: $(worker_browser_env "$branch" "$wt_path" "$agent_browser_worker_config")${tmux_env}${ids}$(claude_lean_env)$(claude_subagent_effort_env "$effort")${sup}claude $cont --name $q_agent_name --model $q_model --effort $q_effort$advisor_arg$sid_flag $mcp_arg$mcp_args $xreview_mcp --settings $(claude_worker_plugin_settings "$settings" "$chrome" "$code_mode")$(launch_dir_args claude "$branch")$headless_args --append-system-prompt-file $PROTOCOL_DIR/WORKER_PROTOCOL.claude.md --permission-mode auto$(claude_chrome_flag "$chrome")$prompt_arg"
+  launch_cmd="GIT_EDITOR=true GIT_SEQUENCE_EDITOR=: $(worker_browser_env "$branch" "$wt_path" "$agent_browser_worker_config")${tmux_env}${ids}$(claude_lean_env)$(claude_subagent_effort_env "$effort")${sup}claude $cont --name $q_agent_name --model $q_model --effort $q_effort$advisor_arg$sid_flag $mcp_arg$mcp_args $xreview_mcp --settings $(claude_worker_plugin_settings "$settings" "$chrome" "$code_mode")$(launch_dir_args claude "$branch")$headless_args --append-system-prompt-file $system_prompt_file --permission-mode auto$(claude_chrome_flag "$chrome")$prompt_arg"
 }
 
 # --takeover-line: the supervisor hands a headless lead's session to a human's

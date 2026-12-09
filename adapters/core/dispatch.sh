@@ -6270,9 +6270,12 @@ if [ "$switch_mode" = create ] && [ -n "$base_flag" ]; then
   row_base_oid="$create_base_oid"
 fi
 # branched_from: the commit a create branched from, which this dispatch fetched
-# and pinned itself; a re-dispatch carries the earlier row's forward. A headless
+# and pinned itself; a re-dispatch carries the branch's first row of this
+# lifecycle forward, so a later appended row cannot replace it. A headless
 # claude lead reads the repo's instructions from it, so nothing the worker
-# writes (its branch, HEAD, .git config or a file) may feed it.
+# writes (its branch, HEAD, .git config or a file) feeds it. The rows are the
+# dispatcher's own record, not authenticated against a same-uid raw write to
+# the log.
 if [ "$switch_mode" = create ]; then
   branched_from="$create_base_oid"
 else
@@ -7051,10 +7054,12 @@ _headless_sup_prefix() {
 # --session-id); --setting-sources user and the deny rules keep settings and
 # MCP config planted in the worktree out, and also drop the repo's CLAUDE.md,
 # rules and project skills for a headless claude lead; the CLAUDE.md files and
-# rules come back read from the branched_from commit (repo_instructions_args).
+# rules come back read from the branched_from commit, appended to the protocol in
+# the one --append-system-prompt-file (claude_system_prompt_file).
 fresh_prefix=""
 sup_prefix=""
 headless_args=""
+system_prompt_file="$PROTOCOL_DIR/WORKER_PROTOCOL.claude.md"
 lead_sid_args=" --session-id $lead_sid"
 lead_prompt_arg=""
 
@@ -7156,7 +7161,8 @@ else
   if [ -n "$headless" ]; then
     _headless_sup_prefix sup_prefix claude "$prompt" ""
     lead_sid_args=""
-    headless_claude_args headless_args "$wt_path" "$branched_from" || exit 1
+    headless_claude_args headless_args "$wt_path"
+    claude_system_prompt_file system_prompt_file "$branched_from" || exit 1
   elif [ "$fresh_seams" = true ]; then
     _fresh_seams_prefix fresh_prefix "$prompt" ""
     lead_sid_args=""
@@ -7167,7 +7173,7 @@ else
   if [ -n "$advisor" ]; then
     printf -v advisor_arg ' --advisor %q' "$advisor"
   fi
-  launch_cmd="${git_env}$(worker_browser_env "$branch" "$wt_path" "$agent_browser_worker_config")${tmux_env}$(claude_lean_env)$(claude_subagent_effort_env "$effort")${fresh_prefix}${sup_prefix}claude --name $q_agent_name --model $model --effort $effort$advisor_arg$lead_sid_args $mcp_flag$mcp_args $xreview_mcp --settings $(claude_worker_plugin_settings "$settings" "$chrome" "$code_mode")$(launch_dir_args claude "$branch")$headless_args --append-system-prompt-file $PROTOCOL_DIR/WORKER_PROTOCOL.claude.md --permission-mode auto$(claude_chrome_flag "$chrome")$lead_prompt_arg"
+  launch_cmd="${git_env}$(worker_browser_env "$branch" "$wt_path" "$agent_browser_worker_config")${tmux_env}$(claude_lean_env)$(claude_subagent_effort_env "$effort")${fresh_prefix}${sup_prefix}claude --name $q_agent_name --model $model --effort $effort$advisor_arg$lead_sid_args $mcp_flag$mcp_args $xreview_mcp --settings $(claude_worker_plugin_settings "$settings" "$chrome" "$code_mode")$(launch_dir_args claude "$branch")$headless_args --append-system-prompt-file $system_prompt_file --permission-mode auto$(claude_chrome_flag "$chrome")$lead_prompt_arg"
 fi
 write_launch_script launch_line "$launch_cmd"
 # Role grid: split the task window into one pane per role. Each role pane parks

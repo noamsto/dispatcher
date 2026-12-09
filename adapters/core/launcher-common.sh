@@ -1104,27 +1104,26 @@ _sup_fresh_args() {
   _sf=" --lead-launcher $_ql --crew-dir $_qd --note $_qn --execute-prompt-file $_qx --review-prompt-file $_qr"
 }
 
-# headless_claude_args <var> <wt_path> <base> — the words a headless claude lead
-# adds: user-only settings, deny rules for settings and MCP config in the
-# worktree, and the repo's instructions as of <base> (repo_instructions_args).
+# headless_claude_args <var> <wt_path> — the words a headless claude lead adds:
+# user-only settings and deny rules for settings and MCP config in the worktree.
 headless_claude_args() {
   local -n _hc="$1"
-  local _rule _ri
+  local _rule
   _hc=" --setting-sources user --disallowedTools"
   for _rule in "Edit(/$2/.claude/**)" "Write(/$2/.claude/**)" "Edit(/$2/.mcp.json)" "Write(/$2/.mcp.json)"; do
     printf -v _hc '%s %q' "$_hc" "$_rule"
   done
-  repo_instructions_args _ri "$3" || return 1
-  _hc+="$_ri"
 }
 
-# recorded_branched_from <log> <branch> — print the newest branched_from commit
-# a dispatch row in <log> recorded for <branch>, or nothing. Only dispatch
-# writes those rows, so a worker cannot steer which commit its instructions
-# come from.
+# recorded_branched_from <log> <branch> — print the branched_from commit of
+# the first dispatch row for <branch> in <log> after the branch's last reap row
+# (all rows when it was never reaped), or nothing. The record is the
+# dispatcher's own; the first row of the branch's current lifecycle wins, so a
+# later appended row cannot replace it. Rows are not authenticated against a
+# same-uid raw write to the log.
 recorded_branched_from() {
   [ -f "$1" ] || return 0
-  jq -nrR --arg b "$2" '[inputs | fromjson? | objects | select(.kind == "dispatch" and .branch == $b) | .branched_from | strings | select(test("^([0-9a-f]{40}|[0-9a-f]{64})$"))] | last // empty' "$1" 2>/dev/null || true
+  jq -nrR --arg b "$2" '[inputs | fromjson? | objects | select(.branch == $b and (.kind == "dispatch" or .kind == "reap"))] | (to_entries | map(select(.value.kind == "reap") | .key) | last // -1) as $r | [.[$r + 1:][] | select(.kind == "dispatch") | .branched_from | strings | select(test("^([0-9a-f]{40}|[0-9a-f]{64})$"))] | first // empty' "$1" 2>/dev/null || true
 }
 
 # _tree_file_oid <base> <path> — print the blob id of the regular file at
@@ -1147,20 +1146,25 @@ _tree_file_oid() {
   case $mode in 100644 | 100755) printf '%s\n' "$oid" ;; esac
 }
 
-# repo_instructions_args <var> <base> — set <var> to
-# ` --append-system-prompt-file <file>`, <file> holding <base>'s CLAUDE.md,
-# .claude/CLAUDE.md and .claude/rules/*.md (sorted), each when present. Read
-# from the commit, never the worktree, into a fresh 0400 file renamed over the
-# old one, so an edit after branching (or a file planted there) never reaches
-# the lead. <var> stays empty when <base> is empty or holds none of them.
-repo_instructions_args() {
-  local -n _ria="$1"
-  local base="$2" common="${crew_dir%/crew}" dir="$crew_dir/artifacts/$branch" file tmp path oid bad q
+# claude_system_prompt_file <var> <base> — set <var> to the word that follows
+# --append-system-prompt-file for a headless claude lead. claude keeps only the
+# last such flag, so when <base> holds CLAUDE.md, .claude/CLAUDE.md or
+# .claude/rules/*.md (sorted) the file is the worker protocol followed by those
+# files as of <base>: a per-launch 0400 file in the dispatcher-owned launch dir,
+# never granted to the worker, read from the commit and never the worktree.
+# Otherwise it is the plain protocol path; an empty <base> also notes that on
+# stderr.
+claude_system_prompt_file() {
+  local -n _sp="$1"
+  local base="$2" common="${crew_dir%/crew}" _dir="$crew_dir/launch" file path oid
   local -a oids=()
-  _ria=""
-  [ -n "$base" ] || return 0
+  _sp="$PROTOCOL_DIR/WORKER_PROTOCOL.claude.md"
+  if [ -z "$base" ]; then
+    echo "dispatch: no recorded branched_from for $branch — the headless claude lead runs without the repo's CLAUDE.md and rules" >&2
+    return 0
+  fi
   if ! _wt_git_common "$common" cat-file -e "$base^{commit}" 2>/dev/null; then
-    echo "repo_instructions_args: $base is not a commit in $common" >&2
+    echo "claude_system_prompt_file: $base is not a commit in $common" >&2
     return 1
   fi
   for path in CLAUDE.md .claude/CLAUDE.md; do
@@ -1173,24 +1177,19 @@ repo_instructions_args() {
     [ -z "$oid" ] || oids+=("$oid")
   done < <(_wt_git_common "$common" ls-tree -z --name-only "$base:.claude/rules" 2>/dev/null | LC_ALL=C sort -z)
   [ "${#oids[@]}" -gt 0 ] || return 0
-  if bad="$(_artifacts_dir_bad "$branch")"; then
-    echo "repo_instructions_args: $bad is a symlink or not a directory — refusing to write the repo instructions" >&2
-    return 1
-  fi
-  mkdir -p -- "$dir"
-  file="$dir/repo-instructions.md"
-  tmp="$(mktemp "$dir/.repo-instructions.XXXXXX")"
+  _launch_dir_ready
+  find "$_dir" -type f -name 'instructions.*' -mtime +7 -delete 2>/dev/null || true
+  file="$(umask 077 && mktemp "$_dir/instructions.XXXXXX")" || return 1
+  {
+    cat -- "$PROTOCOL_DIR/WORKER_PROTOCOL.claude.md" &&
+      printf '\n\n# Repository instructions\n\nRead from the commit this branch was cut from (%s).\n\n' "$base"
+  } >"$file" || return 1
   for oid in "${oids[@]}"; do
-    _wt_git_common "$common" cat-file blob "$oid" >>"$tmp" || {
-      rm -f -- "$tmp"
-      return 1
-    }
-    printf '\n' >>"$tmp"
+    _wt_git_common "$common" cat-file blob "$oid" >>"$file" || return 1
+    printf '\n' >>"$file" || return 1
   done
-  chmod 0400 "$tmp"
-  mv -f -- "$tmp" "$file"
-  shell_quote q "$file"
-  _ria=" --append-system-prompt-file $q"
+  chmod 0400 "$file" || return 1
+  shell_quote _sp "$file"
 }
 
 # write_locked_launch_script <var> <cmd> <lockfile> — like write_launch_script,
