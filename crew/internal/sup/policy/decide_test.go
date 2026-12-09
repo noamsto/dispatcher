@@ -479,10 +479,10 @@ func TestRecheckGuardAndLexical(t *testing.T) {
 }
 
 func TestUnregisteredEngineFailsClosed(t *testing.T) {
-	if _, err := New(newDecideFixture(t, "agy").c); err == nil {
+	if _, err := New(newDecideFixture(t, "gemini").c); err == nil {
 		t.Fatal("New accepted an unregistered engine")
 	}
-	r := &event.Request{Engine: "agy", Tool: "bash", Input: json.RawMessage(`{"command":"ls"}`)}
+	r := &event.Request{Engine: "gemini", Tool: "bash", Input: json.RawMessage(`{"command":"ls"}`)}
 	if _, guarded, err := GuardEvents(r, nil, "/w"); !guarded || err == nil {
 		t.Fatalf("GuardEvents(agy) guarded=%v err=%v, want guarded and an error", guarded, err)
 	}
