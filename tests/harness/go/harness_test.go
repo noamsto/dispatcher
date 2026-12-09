@@ -157,8 +157,8 @@ func checkRegistryParity(t *testing.T, cases []testCase) {
 		}
 		wantAssertions[fields[0]][fields[1]] = true
 	}
-	if len(cases) != 40 || len(wantCases) != 40 {
-		t.Fatalf("registry has %d cases and manifest has %d; want 40 each", len(cases), len(wantCases))
+	if len(cases) != 41 || len(wantCases) != 41 {
+		t.Fatalf("registry has %d cases and manifest has %d; want 41 each", len(cases), len(wantCases))
 	}
 	seenCases := make(map[string]bool)
 	for _, tc := range cases {
@@ -334,6 +334,23 @@ func refreshFixture(t *caseTest) *repoFixture {
 	}
 	f.stub("cursor-agent", `printf '%s\n' "$*" >>"$STUB_LOG"
 if [[ -n "${SHIM_CURSOR_FAIL:-}" ]]; then exit 1; fi
+if [[ "${SHIM_CURSOR_FORMAT:-}" == grok ]]; then
+cat <<'MODELS'
+You are logged in with cursor.com.
+
+Default model: grok-4.7
+
+Available models:
+  - default
+  * grok-4.7 (default)
+  - grok-4.6
+  - composer-2.5
+  - claude-opus-5-5
+  - gemini-4-neon
+  - gpt-6.2-sol
+MODELS
+exit 0
+fi
 cat <<'MODELS'
 Available models
 
@@ -393,6 +410,44 @@ func refreshShape(t *caseTest) {
 	t.check("rm-shape-excludes-auto", !slugs["auto"], "auto was cached")
 	_, epochIsNumber := cache["fetched_epoch"].(float64)
 	t.check("rm-shape-epoch-type", epochIsNumber, "fetched_epoch=%T", cache["fetched_epoch"])
+}
+
+func modelSlugs(models []any) []string {
+	slugs := make([]string, 0, len(models))
+	for _, model := range models {
+		slugs = append(slugs, model.(map[string]any)["slug"].(string))
+	}
+	return slugs
+}
+
+func catalogIDs(section map[string]any) []string {
+	models := section["models"].([]any)
+	ids := make([]string, 0, len(models))
+	for _, model := range models {
+		ids = append(ids, model.(map[string]any)["id"].(string))
+	}
+	return ids
+}
+
+func refreshGrok(t *caseTest) {
+	f := refreshFixture(t)
+	r := runRefresh(f, f.withEnv(map[string]string{"SHIM_CURSOR_FORMAT": "grok"}))
+	t.check("rm-grok-status", r.status == 0, "status=%d stderr=%q", r.status, r.stderr)
+	cache := readJSON(t, cachePath(f))
+	slugs := modelSlugs(cache["models"].([]any))
+	wantSlugs := []string{"grok-4.7", "grok-4.6", "composer-2.5", "claude-opus-5-5", "gemini-4-neon", "gpt-6.2-sol"}
+	t.check("rm-grok-cache-slugs", strings.Join(slugs, "\n") == strings.Join(wantSlugs, "\n"), "slugs=%v", slugs)
+	blank := 0
+	for _, slug := range slugs {
+		if slug == "" || slug == " " || slug == "default" || slug == "auto" {
+			blank++
+		}
+	}
+	t.check("rm-grok-no-blank", blank == 0, "blank=%d slugs=%v", blank, slugs)
+	cat := readJSON(t, filepath.Join(f.data, "crew/model-catalog.json"))
+	ids := catalogIDs(cat["cursor"].(map[string]any))
+	wantIDs := []string{"claude-opus-5-5", "composer-2.5", "gemini-4-neon", "gpt-6.2-sol", "grok-4.6", "grok-4.7"}
+	t.check("rm-grok-catalog-ids", strings.Join(ids, "\n") == strings.Join(wantIDs, "\n"), "ids=%v", ids)
 }
 
 func refreshAtomic(t *caseTest) {
@@ -1059,6 +1114,7 @@ func ids(values ...string) []string { return values }
 func manifestCases() []testCase {
 	return []testCase{
 		{"refresh-models-a-realistic-list-models-fixture-parses-into-the-expected-cache-shape", ids("rm-shape-script-status", "rm-shape-high-slug", "rm-shape-medium-fast-slug", "rm-shape-low-fast-slug", "rm-shape-excludes-auto", "rm-shape-epoch-type"), refreshShape},
+		{"refresh-models-the-grok-cli-list-stores-printed-base-ids-and-no-blank-slugs", ids("rm-grok-status", "rm-grok-cache-slugs", "rm-grok-no-blank", "rm-grok-catalog-ids"), refreshGrok},
 		{"refresh-models-the-write-is-atomic-and-lands-at-the-cursor-models-cache-path", ids("rm-atomic-script-status", "rm-atomic-cache-exists", "rm-atomic-no-temp-file", "rm-atomic-model-count"), refreshAtomic},
 		{"refresh-models-a-stubbed-cursor-agent-failure-exits-nonzero-and-leaves-an-existing-cache-untouched", ids("rm-stub-failure-status", "rm-stub-failure-cache-unchanged"), refreshFailure},
 		{"refresh-models-cursor-agent-absent-from-path-exits-nonzero-and-leaves-an-existing-cache-untouched", ids("rm-absent-status", "rm-absent-cache-unchanged"), refreshAbsent},

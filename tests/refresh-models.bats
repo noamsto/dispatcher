@@ -31,6 +31,23 @@ printf '%s\n' "$*" >>"$STUB_LOG"
 if [[ -n "${SHIM_CURSOR_FAIL:-}" ]]; then
   exit 1
 fi
+if [[ "${SHIM_CURSOR_FORMAT:-}" == grok ]]; then
+  cat <<'MODELS'
+You are logged in with cursor.com.
+
+Default model: grok-4.7
+
+Available models:
+  - default
+  * grok-4.7 (default)
+  - grok-4.6
+  - composer-2.5
+  - claude-opus-5-5
+  - gemini-4-neon
+  - gpt-6.2-sol
+MODELS
+  exit 0
+fi
 cat <<'MODELS'
 Available models
 
@@ -58,6 +75,16 @@ EOF
   [[ "$output" != *'"auto"'* ]]
   run jq '.fetched_epoch | type' "$cache"
   [ "$output" = '"number"' ]
+}
+
+@test "the grok CLI list stores printed base ids and no blank slugs" {
+  SHIM_CURSOR_FORMAT=grok run bash "$SCRIPT"
+  [ "$status" -eq 0 ]
+  cache="$XDG_DATA_HOME/crew/$CACHE"
+  cat="$XDG_DATA_HOME/crew/model-catalog.json"
+  [ "$(jq -c '[.models[].slug]' "$cache")" = '["grok-4.7","grok-4.6","composer-2.5","claude-opus-5-5","gemini-4-neon","gpt-6.2-sol"]' ]
+  [ "$(jq -r '[.models[].slug] | map(select(. == "" or . == " " or . == "default" or . == "auto")) | length' "$cache")" = "0" ]
+  [ "$(jq -c '[.cursor.models[].id]' "$cat")" = '["claude-opus-5-5","composer-2.5","gemini-4-neon","gpt-6.2-sol","grok-4.6","grok-4.7"]' ]
 }
 
 @test "the write is atomic and lands at the cursor models cache path" {

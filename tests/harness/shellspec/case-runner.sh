@@ -161,6 +161,23 @@ printf '%s\n' "$*" >>"$STUB_LOG"
 if [[ -n ${SHIM_CURSOR_FAIL:-} ]]; then
   exit 1
 fi
+if [[ ${SHIM_CURSOR_FORMAT:-} == grok ]]; then
+  cat <<'MODELS'
+You are logged in with cursor.com.
+
+Default model: grok-4.7
+
+Available models:
+  - default
+  * grok-4.7 (default)
+  - grok-4.6
+  - composer-2.5
+  - claude-opus-5-5
+  - gemini-4-neon
+  - gpt-6.2-sol
+MODELS
+  exit 0
+fi
 cat <<'MODELS'
 Available models
 
@@ -278,6 +295,16 @@ run_refresh_models_cases() {
     check_not_contains rm-shape-excludes-auto "$CAPTURE_STDOUT" '"auto"'
     capture jq '.fetched_epoch | type' "$cache"
     check_eq rm-shape-epoch-type "$CAPTURE_STDOUT" '"number"'
+    ;;
+  refresh-models-the-grok-cli-list-stores-printed-base-ids-and-no-blank-slugs)
+    capture env PATH="$RM_PATH" SHIM_CURSOR_FORMAT=grok bash "$REFRESH_MODELS"
+    check_eq rm-grok-status "$CAPTURE_STATUS" 0
+    check_eq rm-grok-cache-slugs "$(jq -c '[.models[].slug]' "$cache")" \
+      '["grok-4.7","grok-4.6","composer-2.5","claude-opus-5-5","gemini-4-neon","gpt-6.2-sol"]'
+    check_eq rm-grok-no-blank \
+      "$(jq -r '[.models[].slug] | map(select(. == "" or . == " " or . == "default" or . == "auto")) | length' "$cache")" 0
+    check_eq rm-grok-catalog-ids "$(jq -c '[.cursor.models[].id]' "$catalog")" \
+      '["claude-opus-5-5","composer-2.5","gemini-4-neon","gpt-6.2-sol","grok-4.6","grok-4.7"]'
     ;;
   refresh-models-the-write-is-atomic-and-lands-at-the-cursor-models-cache-path)
     capture env PATH="$RM_PATH" bash "$REFRESH_MODELS"

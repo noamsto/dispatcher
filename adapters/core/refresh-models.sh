@@ -9,12 +9,10 @@
 # gate reads through model-resolve. Refresh by hand or cron —
 # no daemon. An engine whose probe fails keeps its previous catalog snapshot.
 #
-# `cursor-agent --list-models` is the only cursor source (no JSON mode): it
-# prints a header line, a blank line, then one `<slug> - <description>` line per
-# model, plus a pseudo-entry `auto - Auto (default)` that is not a real
-# dispatchable slug and a trailing `Tip: ...` line — none of those contain
-# the ` - ` separator a real model line does, so filtering on it discards
-# all three without special-casing each one.
+# `cursor-agent --list-models` is the only cursor source (no JSON mode).
+# Two shapes are kept: an indented bullet `  - <slug>` or `  * <slug>`
+# (optional trailing ` (default)`), and the legacy `<slug> - <description>`
+# line. `default` and `auto` are dropped; they are not dispatchable slugs.
 # The in-session Task tool's subagent roster is narrower and is not probed
 # here (dispatch-orchestration.md -> "Cursor Task-spawn slugs").
 set -euo pipefail
@@ -60,8 +58,18 @@ cursor_models() {
     return 1
   fi
 
-  local slugs
-  slugs=$(grep -F ' - ' <<<"$raw" | grep -v '^auto - ' | sed 's/ - .*//') || true
+  local slugs="" line slug
+  while IFS= read -r line || [[ -n $line ]]; do
+    if [[ $line =~ ^[[:space:]]+[-*][[:space:]]+([^[:space:]]+)([[:space:]]+\(default\))?[[:space:]]*$ ]]; then
+      slug=${BASH_REMATCH[1]}
+    elif [[ $line =~ ^([^[:space:]]+)[[:space:]]+-[[:space:]] ]]; then
+      slug=${BASH_REMATCH[1]}
+    else
+      continue
+    fi
+    [[ $slug == default || $slug == auto ]] && continue
+    slugs+="${slugs:+$'\n'}$slug"
+  done <<<"$raw"
   if [[ -z $slugs ]]; then
     warn "cursor-agent --list-models produced no usable model lines; keeping any existing cache"
     return 1

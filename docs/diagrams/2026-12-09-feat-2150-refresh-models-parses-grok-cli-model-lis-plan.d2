@@ -1,0 +1,23 @@
+direction: down
+
+cli: "cursor-agent --list-models" {
+  legacy: "<slug> - <description>"
+  grok: "  - <id>\n  * <id> (default)"
+}
+parse: "cursor_models() parses both" {
+  drop: "drop default and auto"
+}
+cache: "cursor-models-cache.json" {
+  ids: "printed ids, in order"
+}
+catalog: "sanitize_models unique_by" {
+  sorted: "same ids, sorted"
+}
+gate: "model_gate membership" {
+  hit: "full id, or base with effort and optional -fast removed"
+}
+
+cli -> parse
+parse -> cache
+cache -> catalog
+cache -> gate: "fresh cache only"

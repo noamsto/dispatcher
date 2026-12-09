@@ -1,0 +1,23 @@
+direction: down
+
+cli: "cursor-agent --list-models" {
+  lines: "  - <id>\n  * <id> (default)"
+}
+parse: "refresh-models.sh\ncursor_models()" {
+  grep: "grep -F ' - '"
+  sed: "sed deletes from ' - ' to EOL"
+}
+cache: "cursor-models-cache.json" {
+  blank: "slug is a single space"
+}
+catalog: "sanitize_models()\nmodel-catalog.json" {
+  warn: "cursor produced no valid model IDs"
+}
+gate: "dispatch.sh model_gate" {
+  refuse: "grok-4.7-low is not in the cache"
+}
+
+cli -> parse: "new bullet lines"
+parse -> cache: "id stripped, space kept"
+cache -> catalog: "space fails the id shape"
+cache -> gate: "verbatim membership"

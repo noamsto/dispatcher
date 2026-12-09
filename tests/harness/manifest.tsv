@@ -1,15 +1,16 @@
 case_id	source_file	source_line	family	test_name	tags
-refresh-models-a-realistic-list-models-fixture-parses-into-the-expected-cache-shape	tests/refresh-models.bats	50	refresh-models	a realistic --list-models fixture parses into the expected cache shape	fork-heavy
-refresh-models-the-write-is-atomic-and-lands-at-the-cursor-models-cache-path	tests/refresh-models.bats	63	refresh-models	the write is atomic and lands at the cursor models cache path	fork-heavy
-refresh-models-a-stubbed-cursor-agent-failure-exits-nonzero-and-leaves-an-existing-cache-untouched	tests/refresh-models.bats	75	refresh-models	a stubbed cursor-agent failure exits nonzero and leaves an existing cache untouched	fork-heavy
-refresh-models-cursor-agent-absent-from-path-exits-nonzero-and-leaves-an-existing-cache-untouched	tests/refresh-models.bats	86	refresh-models	cursor-agent absent from PATH exits nonzero and leaves an existing cache untouched	fork-heavy
-refresh-models-the-catalog-holds-all-four-engines-in-the-section-5-shape	tests/refresh-models.bats	137	refresh-models	the catalog holds all four engines in the section 5 shape	fork-heavy
-refresh-models-a-failing-pi-probe-keeps-pi-s-previous-snapshot-and-refreshes-the-rest	tests/refresh-models.bats	154	refresh-models	a failing pi probe keeps pi's previous snapshot and refreshes the rest	fork-heavy
-refresh-models-ids-with-control-bytes-or-outside-the-shape-regex-are-dropped	tests/refresh-models.bats	168	refresh-models	ids with control bytes or outside the shape regex are dropped	fork-heavy
-refresh-models-an-engine-list-past-128-kib-is-capped-at-2000-models-and-still-written-with-the-other-engines	tests/refresh-models.bats	181	refresh-models	an engine list past 128 KiB is capped at 2000 models and still written with the other engines	fork-heavy
-refresh-models-the-cursor-cache-is-unchanged-by-the-catalog-and-the-openrouter-fetch-goes-through-the-stub	tests/refresh-models.bats	191	refresh-models	the cursor cache is unchanged by the catalog and the openrouter fetch goes through the stub	fork-heavy
-refresh-models-cursor-failing-while-another-engine-refreshes-still-exits-zero-and-warns	tests/refresh-models.bats	201	refresh-models	cursor failing while another engine refreshes still exits zero and warns	fork-heavy
-refresh-models-the-openrouter-cacheread-price-is-kept-only-when-it-is-a-non-negative-number	tests/refresh-models.bats	209	refresh-models	the openrouter cacheRead price is kept only when it is a non-negative number	fork-heavy
+refresh-models-a-realistic-list-models-fixture-parses-into-the-expected-cache-shape	tests/refresh-models.bats	67	refresh-models	a realistic --list-models fixture parses into the expected cache shape	fork-heavy
+refresh-models-the-grok-cli-list-stores-printed-base-ids-and-no-blank-slugs	tests/refresh-models.bats	80	refresh-models	the grok CLI list stores printed base ids and no blank slugs	fork-heavy
+refresh-models-the-write-is-atomic-and-lands-at-the-cursor-models-cache-path	tests/refresh-models.bats	90	refresh-models	the write is atomic and lands at the cursor models cache path	fork-heavy
+refresh-models-a-stubbed-cursor-agent-failure-exits-nonzero-and-leaves-an-existing-cache-untouched	tests/refresh-models.bats	102	refresh-models	a stubbed cursor-agent failure exits nonzero and leaves an existing cache untouched	fork-heavy
+refresh-models-cursor-agent-absent-from-path-exits-nonzero-and-leaves-an-existing-cache-untouched	tests/refresh-models.bats	113	refresh-models	cursor-agent absent from PATH exits nonzero and leaves an existing cache untouched	fork-heavy
+refresh-models-the-catalog-holds-all-four-engines-in-the-section-5-shape	tests/refresh-models.bats	164	refresh-models	the catalog holds all four engines in the section 5 shape	fork-heavy
+refresh-models-a-failing-pi-probe-keeps-pi-s-previous-snapshot-and-refreshes-the-rest	tests/refresh-models.bats	181	refresh-models	a failing pi probe keeps pi's previous snapshot and refreshes the rest	fork-heavy
+refresh-models-ids-with-control-bytes-or-outside-the-shape-regex-are-dropped	tests/refresh-models.bats	195	refresh-models	ids with control bytes or outside the shape regex are dropped	fork-heavy
+refresh-models-an-engine-list-past-128-kib-is-capped-at-2000-models-and-still-written-with-the-other-engines	tests/refresh-models.bats	208	refresh-models	an engine list past 128 KiB is capped at 2000 models and still written with the other engines	fork-heavy
+refresh-models-the-cursor-cache-is-unchanged-by-the-catalog-and-the-openrouter-fetch-goes-through-the-stub	tests/refresh-models.bats	218	refresh-models	the cursor cache is unchanged by the catalog and the openrouter fetch goes through the stub	fork-heavy
+refresh-models-cursor-failing-while-another-engine-refreshes-still-exits-zero-and-warns	tests/refresh-models.bats	228	refresh-models	cursor failing while another engine refreshes still exits zero and warns	fork-heavy
+refresh-models-the-openrouter-cacheread-price-is-kept-only-when-it-is-a-non-negative-number	tests/refresh-models.bats	236	refresh-models	the openrouter cacheRead price is kept only when it is a non-negative number	fork-heavy
 pr-watch-the-first-park-seeds-the-cursor-and-reports-nothing	tests/pr-watch.bats	81	pr-watch	the first park seeds the cursor and reports nothing	slow
 pr-watch-fires-on-a-head-sha-move	tests/pr-watch.bats	86	pr-watch	fires on a head SHA move	slow
 pr-watch-fires-on-a-new-review-thread-reply	tests/pr-watch.bats	95	pr-watch	fires on a new review-thread reply	slow

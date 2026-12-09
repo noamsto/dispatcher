@@ -9,6 +9,13 @@ The output should be blank
 The stderr should be blank
 End
 
+It 'refresh-models-the-grok-cli-list-stores-printed-base-ids-and-no-blank-slugs'
+When run script "$SHELLSPEC_PROJECT_ROOT/case-runner.sh" "refresh-models-the-grok-cli-list-stores-printed-base-ids-and-no-blank-slugs"
+The status should be success
+The output should be blank
+The stderr should be blank
+End
+
 It 'refresh-models-the-write-is-atomic-and-lands-at-the-cursor-models-cache-path'
 When run script "$SHELLSPEC_PROJECT_ROOT/case-runner.sh" "refresh-models-the-write-is-atomic-and-lands-at-the-cursor-models-cache-path"
 The status should be success
