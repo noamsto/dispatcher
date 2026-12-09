@@ -216,10 +216,7 @@ func (OS) Cwds(ctx context.Context) []Cwd {
 	}
 	entries, err := os.ReadDir(procRoot)
 	if err != nil {
-		out, err := lsofCwds(ctx)
-		if err != nil {
-			return nil
-		}
+		out, _ := lsofCwds(ctx)
 		return parseLsofCwds(out)
 	}
 	var cwds []Cwd
@@ -239,9 +236,9 @@ func (OS) Cwds(ctx context.Context) []Cwd {
 
 // runLsofCwds lists every process's cwd. lsof exits 1 when it skips other-uid
 // processes yet still prints the rest, so the exit status is ignored. The
-// deadline keeps a stuck lsof from holding the reap lock; its partial output
-// is cut at an arbitrary byte, so a cancelled run returns no listing. -b
-// keeps lsof from blocking in kernel calls on a dead mount.
+// deadline keeps a stuck lsof from holding the reap lock; a cancelled run
+// returns what it printed, and parseLsofCwds keeps only the complete records.
+// No -b: it makes lsof warn on stderr and append a stat error to cwd names.
 func runLsofCwds(ctx context.Context) ([]byte, error) {
 	bin, err := exec.LookPath("lsof")
 	if err != nil {
@@ -249,10 +246,7 @@ func runLsofCwds(ctx context.Context) ([]byte, error) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	out, _ := exec.CommandContext(ctx, bin, "-b", "-nP", "-d", "cwd", "-F0pn").Output()
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
+	out, _ := exec.CommandContext(ctx, bin, "-nP", "-d", "cwd", "-F0pn").Output()
 	return out, nil
 }
 

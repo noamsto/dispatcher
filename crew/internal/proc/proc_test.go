@@ -315,16 +315,17 @@ func TestCwdsFallsBackToLsof(t *testing.T) {
 	}
 }
 
-func TestCwdsDropsTimedOutLsof(t *testing.T) {
+func TestCwdsKeepsTheCompleteRecordsOfATimedOutLsof(t *testing.T) {
 	t.Setenv("CREW_REAP_PROC_CMD", "")
 	oldRoot, oldLsof := procRoot, lsofCwds
 	t.Cleanup(func() { procRoot, lsofCwds = oldRoot, oldLsof })
 	procRoot = t.TempDir() + "/missing"
 	lsofCwds = func(context.Context) ([]byte, error) {
-		return []byte("p5\x00\nfcwd\x00n/work/a\x00\n"), context.DeadlineExceeded
+		return []byte("p5\x00\nfcwd\x00n/work/a\x00\np6\x00\nfcwd\x00n/work/ab/x"), context.DeadlineExceeded
 	}
-	if got := (OS{}).Cwds(context.Background()); got != nil {
-		t.Errorf("Cwds = %v, want nil for a timed-out listing", got)
+	want := []Cwd{{5, "/work/a"}}
+	if got := (OS{}).Cwds(context.Background()); !slices.Equal(got, want) {
+		t.Errorf("Cwds = %v, want %v", got, want)
 	}
 }
 
