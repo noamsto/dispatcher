@@ -28,11 +28,18 @@ Both binaries speak ACP v1 as claimed. Every method the client needs answered as
 default` did not prevent the seeding. With `GROK_AUTO_PERMISSION_MODE=false` in the child environment the session stays in
   ask mode and every edit asks ([`grok-ask-mode.jsonl`](acp-v6/grok-ask-mode.jsonl),
   [`grok-escape.jsonl`](acp-v6/grok-escape.jsonl)). The grok adapter always sets that variable.
-- **grok still runs some calls unasked in ask mode:** read-only tools (`read_file`, list, search) anywhere on disk, its
-  built-in read-only shell commands (`date` ran unasked in [`grok-loop.jsonl`](acp-v6/grok-loop.jsonl)), and any call an
-  `allow` rule in the owner's `~/.claude/settings.json` covers. Grok merges those rules into its own and has no switch that
-  stops the import (its `[compat.claude]` cells cover skills, rules, agents, MCP and hooks, not permissions). Out-of-worktree
-  reads are the same residual as pi's `ReadAnywhere` baseline.
+- **grok still runs some calls unasked in ask mode:** read-only tools (`read_file`, `list_dir`, `grep`, `glob`) anywhere on
+  disk, its built-in read-only shell commands plus bare `mkdir` and `touch` (`date` ran unasked in
+  [`grok-loop.jsonl`](acp-v6/grok-loop.jsonl), `touch made-by-shell.txt` in [`grok-mutate.jsonl`](acp-v6/grok-mutate.jsonl)),
+  and any call an `allow` rule in the owner's `~/.claude/settings.json` covers. Grok merges those rules into its own and has
+  no switch that stops the import (its `[compat.claude]` cells cover skills, rules, agents, MCP and hooks, not permissions).
+  Out-of-worktree reads are the same residual as pi's `ReadAnywhere` baseline; `touch` can create an empty file or bump a
+  timestamp without policy seeing it (grok's own docs say a protected target such as `.git/hooks` still prompts).
+- **Every mutating call V6 tried in ask mode did ask:** a shell redirect (`echo hi > redirected.txt`), `rm -f`, the `Delete`
+  tool, `search_replace` and `write` each sent `session/request_permission`
+  ([`grok-mutate.jsonl`](acp-v6/grok-mutate.jsonl), [`grok-escape.jsonl`](acp-v6/grok-escape.jsonl)). The bash request's
+  `rawInput` carries `command`. The `Delete` request carries `kind: "delete"`, a title and `rawInput.file_path` but no
+  `_meta["x.ai/tool"].name`; the earlier `tool_call` with the same `toolCallId` names it `Delete`.
 
 ## Wire, method by method
 
@@ -57,6 +64,8 @@ response has no field for a reason, and another model or version may loop.
 ## What the client takes from this
 
 - Request ids are strings or integers, and `0` is a valid id.
+- A permission request may omit the tool name; the client takes it from the `tool_call` announced with the same
+  `toolCallId`.
 - An agent may send notifications before it answers `initialize`; the client must not treat the first frame as the answer.
 - `session/resume` may omit `sessionId`; the client keeps the requested id.
 - The model and effort are applied with `session/set_config_option` after `session/new` or `session/resume`. agy takes the
@@ -64,6 +73,6 @@ response has no field for a reason, and another model or version may loop.
   `--reasoning-effort` on its command line).
 - The grok child environment sets `GROK_AUTO_PERMISSION_MODE=false` and drops `GROK_CONFIG` and `GROK_CONFIG_PATH`, so an
   inherited overlay cannot turn always-approve or auto mode back on; `session/new` and `session/resume` send
-  `_meta: {yoloMode: false, autoMode: false}`; the adapter refuses `--always-approve`, `--yolo` and `--permission-mode` in
-  the worker's argv.
+  `_meta: {yoloMode: false, autoMode: false}`; the adapter puts `--permission-mode default` first and accepts only model and
+  effort flags in the worker's argv, so `--always-approve`, `--yolo` and a second `--permission-mode` are refused.
 - agy is refused at `crew sup` start until it can gate file edits.
