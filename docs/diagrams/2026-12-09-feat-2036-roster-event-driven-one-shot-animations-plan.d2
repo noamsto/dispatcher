@@ -1,0 +1,35 @@
+direction: down
+
+bus: "bus log\nevents.jsonl" {shape: cylinder}
+
+model: "model()\nmodel.go" {
+  fold: "roster fold\none row per branch"
+  ev: "branchEvents()\nevents.go: launch, msg,\nphase, blocked, pr_open,\nfailed, done, merged" {class: good}
+}
+
+planet: "planet.ev\nevent times" {class: good}
+
+motion: "tree.go + shots.go" {
+  steady: "markMotion()\nflow, pulse, glow\n(steady flash removed)" {class: good}
+  shots: "markShots()\nlive < 1.8 s, capped,\nsame-target groups,\nreturns redrawAt" {class: good}
+}
+
+svg: "renderTreeSVG()" {
+  one: "shotsvg.go\nbegin = -age, freeze:\nfade, ripple, dot, ping,\nslide, shake, flash,\ncheck, dim fade" {class: good}
+  keeper: "loop keeper 3.6 s" {class: good}
+}
+
+daemon: "daemon loop\ndaemon.go" {
+  trigger: "pass on bus change,\n60 s backstop"
+  expiry: "or when redrawAt is due:\nredraw without the effect" {class: good}
+}
+
+aeye: "aeye carousel\nseamless same-name swap;\neffect plays once, then\nthe expiry swap lands"
+
+bus -> model: every row
+model -> planet
+planet -> motion
+motion -> svg
+motion.shots -> daemon.expiry: redrawAt {class: good}
+daemon -> svg: pass
+svg -> aeye: "publish-diagram" {style.animated: true}

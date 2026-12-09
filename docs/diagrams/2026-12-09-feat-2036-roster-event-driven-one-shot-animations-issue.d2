@@ -1,0 +1,29 @@
+direction: down
+
+bus: "bus log\nevents.jsonl" {shape: cylinder}
+
+model: "model()\nmodel.go" {
+  fold: "roster fold\none row per branch"
+}
+
+planet: "planet\nts = last status,\nheartbeats included" {class: warn}
+
+motion: "markMotion()\ntree.go" {
+  steady: "flow, pulse,\n60 s glow"
+  flash: "pr_open/failed flash:\nreplays every aeye loop\nfor 60 s" {class: warn}
+}
+
+svg: "renderTreeSVG()\ntreesvg.go"
+
+daemon: "daemon loop\ndaemon.go" {
+  trigger: "pass on bus change\nor 60 s backstop" {class: warn}
+}
+
+aeye: "aeye carousel\n8-12 frames, looped forever;\naeye-once is per SVG"
+
+bus -> model: every row
+model -> planet: "msg, launch and\nstate-change ts dropped" {class: warn}
+planet -> motion
+motion -> svg: "indefinite SMIL only"
+daemon -> svg: "no timed redraw" {class: warn}
+svg -> aeye: "publish-diagram" {style.animated: true}
