@@ -1,0 +1,12 @@
+direction: down
+dispatch: "dispatch.sh --headless (claude)" {
+  hca: "headless_claude_args\n(launcher-common.sh)"
+}
+resume: "dispatch-resume.sh\n_l9_engine_line (headless)"
+argv: "claude argv\n--setting-sources user\n+ worktree deny rules"
+claude: "headless claude lead"
+missing: "repo CLAUDE.md, .claude/CLAUDE.md,\n.claude/rules/*.md never loaded" {style.stroke: red; style.font-color: red}
+dispatch.hca -> argv
+resume -> argv: "same args"
+argv -> claude
+claude -> missing: "skips project sources"

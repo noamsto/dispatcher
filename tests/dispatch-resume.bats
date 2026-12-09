@@ -5156,6 +5156,219 @@ _engine_argv_clean() {
   grep -qx "sup session --crew c1 --probe worker:feat/7-a-thing" "$STUB_LOG"
 }
 
+# _ri_commit <path>… — commit each path (content "text of <path>") on the
+# current branch and print the new commit id.
+_ri_commit() {
+  local f
+  for f in "$@"; do
+    mkdir -p "$TEST_REPO/$(dirname "$f")"
+    printf 'text of %s\n' "$f" >"$TEST_REPO/$f"
+    git -C "$TEST_REPO" add -- "$f"
+  done
+  git -C "$TEST_REPO" commit -q -m "repo instructions"
+  git -C "$TEST_REPO" rev-parse HEAD
+}
+
+# _ri_flag_file — the one --append-system-prompt-file path in engine_part.
+_ri_flag_file() {
+  local f="$engine_part"
+  [ "$(grep -o -- '--append-system-prompt-file' <<<"$f" | wc -l)" -eq 1 ] || {
+    echo "not exactly one --append-system-prompt-file: $f"
+    return 1
+  }
+  f="${f#*--append-system-prompt-file }"
+  f="${f%% *}"
+  printf '%s\n' "${f//\'/}"
+}
+
+# _ri_resume — plant the lead and run a headless resume; sets engine_part.
+_ri_resume() {
+  printf 'planted\n' >"$WT/CLAUDE.md"
+  record_lead "claude $LEAD_ID"
+  claude_transcript "$LEAD_ID" 600
+  claude_transcript "$SUP_ID" 60
+  _sup_session claude "$SUP_ID"
+  : >"$STUB_LOG"
+  run --separate-stderr run_resume
+  [ "$status" -eq 0 ]
+  _headless_line
+  ri="$(_ri_flag_file)"
+}
+
+# _ri_expect_file <file> <base> <text>… — <file> is the protocol, the separator
+# naming <base>, then the given instruction texts, mode 400 in the launch dir.
+_ri_expect_file() {
+  local f="$1" b="$2" proto="$DISPATCHER_PROTOCOL_DIR/WORKER_PROTOCOL.claude.md" want="" t
+  shift 2
+  [ "$f" != "$proto" ]
+  [[ "$f" == "$TEST_REPO/.git/crew/launch/instructions."* ]]
+  [[ "${f##*/instructions.}" =~ ^[0-9a-f]{64}$ ]]
+  [ "$(sha256sum <"$f" | cut -d' ' -f1)" = "${f##*/instructions.}" ]
+  [ "$(stat -c %a "$f")" = 400 ]
+  head -c "$(stat -c %s "$proto")" "$f" | cmp - "$proto"
+  printf -v want '\n\n# Repository instructions\n\nRead from the commit this branch was cut from (%s).\n\n' "$b"
+  for t in "$@"; do printf -v want '%stext of %s\n\n' "$want" "$t"; done
+  [ "$(tail -c +"$(($(stat -c %s "$proto") + 1))" "$f")" = "${want%$'\n\n'}" ]
+}
+
+@test "headless resume claude: protocol then the recorded branched_from's instructions in one file, not the worktree's" {
+  base="$(_ri_commit CLAUDE.md .claude/CLAUDE.md .claude/rules/b.md .claude/rules/a.md)"
+  _headless_fixture "{\"branched_from\":\"$base\"}"
+  _ri_resume
+  _ri_expect_file "$ri" "$base" CLAUDE.md .claude/CLAUDE.md .claude/rules/a.md .claude/rules/b.md
+  [[ "$ri" != "$WT/"* && "$ri" != *"/artifacts/"* ]]
+}
+
+# _ri_row <ts> <branched_from> [<repo>] — append a headless dispatch row.
+_ri_row() {
+  jq -nc --argjson ts "$1" --arg b "$2" --arg r "${3:-}" '{ts: $ts, crew_id: "c1", kind: "dispatch", branch: "feat/7-a-thing", engine: "claude", model: "sonnet", effort: "medium", lane: "headless", branched_from: $b} + (if $r != "" then {repo: $r} else {} end)' >>"$(bus_log)"
+}
+
+@test "headless resume claude: the newest create row's branched_from wins over an older one" {
+  old="$(_ri_commit CLAUDE.md)"
+  printf 'newer\n' >"$TEST_REPO/CLAUDE.md"
+  git -C "$TEST_REPO" commit -q -am newer
+  new="$(git -C "$TEST_REPO" rev-parse HEAD)"
+  _headless_fixture "{\"branched_from\":\"$old\"}"
+  _ri_row 2 "$new"
+  _ri_resume
+  grep -q newer "$ri"
+  [[ "$(<"$ri")" == *"($new)"* ]]
+}
+
+@test "headless resume claude: a row from another repo for the same branch is ignored" {
+  good="$(_ri_commit CLAUDE.md)"
+  printf 'evil\n' >"$TEST_REPO/CLAUDE.md"
+  git -C "$TEST_REPO" commit -q -am evil
+  evil="$(git -C "$TEST_REPO" rev-parse HEAD)"
+  _headless_fixture "{\"branched_from\":\"$good\"}"
+  _ri_row 2 "$evil" /some/other/repo
+  _ri_resume
+  _ri_expect_file "$ri" "$good" CLAUDE.md
+  ! grep -q evil "$ri"
+}
+
+@test "headless resume claude: a reap row does not drop the create row's branched_from" {
+  base="$(_ri_commit CLAUDE.md)"
+  _headless_fixture "{\"branched_from\":\"$base\"}"
+  jq -nc '{ts: 2, crew_id: "c1", kind: "reap", branch: "feat/7-a-thing"}' >>"$(bus_log)"
+  _ri_resume
+  _ri_expect_file "$ri" "$base" CLAUDE.md
+}
+
+@test "headless resume claude: a CLAUDE.md symlink to AGENTS.md includes the AGENTS text; an escaping rules symlink is skipped" {
+  printf 'agents text\n' >"$TEST_REPO/AGENTS.md"
+  ln -s AGENTS.md "$TEST_REPO/CLAUDE.md"
+  mkdir -p "$TEST_REPO/.claude/rules"
+  ln -s ../../../x "$TEST_REPO/.claude/rules/esc.md"
+  git -C "$TEST_REPO" add AGENTS.md CLAUDE.md .claude/rules/esc.md
+  git -C "$TEST_REPO" commit -q -m symlinks
+  base="$(git -C "$TEST_REPO" rev-parse HEAD)"
+  _headless_fixture "{\"branched_from\":\"$base\"}"
+  _ri_resume
+  grep -qx 'agents text' "$ri"
+  [ "$(grep -c 'agents text' "$ri")" -eq 1 ]
+}
+
+@test "headless resume claude: a planted replace ref does not change the file's text" {
+  base="$(_ri_commit CLAUDE.md)"
+  orig="$(git -C "$TEST_REPO" rev-parse "$base:CLAUDE.md")"
+  fake="$(printf 'replaced evil\n' | git -C "$TEST_REPO" hash-object -w --stdin)"
+  git -C "$TEST_REPO" replace "$orig" "$fake"
+  _headless_fixture "{\"branched_from\":\"$base\"}"
+  _ri_resume
+  _ri_expect_file "$ri" "$base" CLAUDE.md
+  ! grep -q evil "$ri"
+}
+
+@test "headless resume claude: a tampered loose blob fails closed: plain protocol path, no instructions file, stderr warning" {
+  base="$(_ri_commit CLAUDE.md)"
+  orig="$(git -C "$TEST_REPO" rev-parse "$base:CLAUDE.md")"
+  fake="$(printf 'tampered evil\n' | git -C "$TEST_REPO" hash-object -w --stdin)"
+  o="$TEST_REPO/.git/objects/${orig:0:2}/${orig:2}"
+  f="$TEST_REPO/.git/objects/${fake:0:2}/${fake:2}"
+  [ -f "$o" ] && [ -f "$f" ]
+  chmod u+w "$o"
+  cp -f -- "$f" "$o"
+  _headless_fixture "{\"branched_from\":\"$base\"}"
+  _ri_resume
+  [ "$ri" = "$DISPATCHER_PROTOCOL_DIR/WORKER_PROTOCOL.claude.md" ]
+  ! compgen -G "$TEST_REPO/.git/crew/launch/instructions.*"
+  ! compgen -G "$TEST_REPO/.git/crew/launch/.objs.*"
+  [[ "$stderr" == *"blob $orig at CLAUDE.md does not match its id"* ]]
+}
+
+@test "headless resume claude: a tampered tree on the path fails closed" {
+  base="$(_ri_commit .claude/rules/a.md)"
+  _headless_fixture "{\"branched_from\":\"$base\"}"
+  orig="$(git -C "$TEST_REPO" rev-parse "$base:.claude/rules")"
+  fake="$(git -C "$TEST_REPO" rev-parse "$base:.claude")"
+  o="$TEST_REPO/.git/objects/${orig:0:2}/${orig:2}"
+  f="$TEST_REPO/.git/objects/${fake:0:2}/${fake:2}"
+  [ -f "$o" ] && [ -f "$f" ]
+  chmod u+w "$o"
+  cp -f -- "$f" "$o"
+  _ri_resume
+  [ "$ri" = "$DISPATCHER_PROTOCOL_DIR/WORKER_PROTOCOL.claude.md" ]
+  [[ "$stderr" == *"tree $orig at .claude/rules does not match its id"* ]]
+}
+
+# _ri_old <file> <days> — backdate <file>'s mtime.
+_ri_old() { touch -d "$2 days ago" -- "$1"; }
+
+@test "headless resume claude: instruction files older than 30 days are swept unless a session.json names them" {
+  base="$(_ri_commit CLAUDE.md)"
+  _headless_fixture "{\"branched_from\":\"$base\"}"
+  l="$TEST_REPO/.git/crew/launch"
+  mkdir -p "$l" "$TEST_REPO/.git/crew/sup/k.1"
+  stale="$l/instructions.$(printf 'a%.0s' {1..64})"
+  live="$l/instructions.$(printf 'b%.0s' {1..64})"
+  fresh="$l/instructions.$(printf 'c%.0s' {1..64})"
+  : >"$stale"
+  : >"$live"
+  : >"$fresh"
+  printf '{"argv":["claude","--append-system-prompt-file","%s"]}\n' "$live" >"$TEST_REPO/.git/crew/sup/k.1/session.json"
+  mkdir "$l/.objs.OLD" "$l/.objs.NEW"
+  : >"$l/.instructions.OLD"
+  _ri_old "$stale" 40
+  _ri_old "$live" 40
+  _ri_old "$l/.objs.OLD" 2
+  _ri_old "$l/.instructions.OLD" 2
+  _ri_resume
+  [ ! -e "$stale" ]
+  [ -f "$live" ]
+  [ -f "$fresh" ]
+  [ ! -e "$l/.objs.OLD" ]
+  [ ! -e "$l/.instructions.OLD" ]
+  [ -d "$l/.objs.NEW" ]
+  [ -f "$ri" ]
+}
+
+@test "headless resume claude: the same base reuses the same content-addressed path" {
+  base="$(_ri_commit CLAUDE.md)"
+  _headless_fixture "{\"branched_from\":\"$base\"}"
+  _ri_resume
+  first="$ri"
+  _ri_resume
+  [ "$ri" = "$first" ]
+  [ "$(find "$TEST_REPO/.git/crew/launch" -name '*instructions.*' | wc -l)" -eq 1 ]
+}
+
+@test "headless resume claude: no recorded branched_from notes it on stderr and keeps the protocol path" {
+  _headless_fixture
+  _ri_resume
+  [ "$ri" = "$DISPATCHER_PROTOCOL_DIR/WORKER_PROTOCOL.claude.md" ]
+  [[ "$stderr" == *"no recorded branched_from for feat/7-a-thing"* ]]
+}
+
+@test "headless resume claude: a base with none of the files keeps the protocol path" {
+  base="$(_ri_commit unrelated.txt)"
+  _headless_fixture "{\"branched_from\":\"$base\"}"
+  _ri_resume
+  [ "$ri" = "$DISPATCHER_PROTOCOL_DIR/WORKER_PROTOCOL.claude.md" ]
+  ! compgen -G "$TEST_REPO/.git/crew/launch/instructions.*"
+}
+
 @test "headless resume pi: -- pi with no --session-id, crew sup run carries the session" {
   _headless_fixture
   _pi_headless "$SUP_ID"

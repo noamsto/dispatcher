@@ -6269,6 +6269,17 @@ row_base_oid=""
 if [ "$switch_mode" = create ] && [ -n "$base_flag" ]; then
   row_base_oid="$create_base_oid"
 fi
+# branched_from: the commit a create fetched and cut the branch from, recorded
+# only on the create row. A headless claude lead reads the repo's instructions
+# from it, so nothing the worker writes (its branch, HEAD, .git config or a
+# file) may feed it.
+row_branched_from=""
+if [ "$switch_mode" = create ]; then
+  branched_from="$create_base_oid"
+  row_branched_from="$branched_from"
+else
+  branched_from="$(recorded_branched_from "$crew_log" "$branch" "$(_crew_repo)")"
+fi
 cohort="$agent/$tier/plan=$plan_val,spec_clean=${spec_clean:-false},profile=${task_profile:-none},advisor=${advisor:-none}"
 # The row keeps the typed @auto for the opt-out audit; the gates read the class.
 row_sigil="$model_sigil"
@@ -6286,7 +6297,7 @@ line=$(jq -nc --arg crew "$crew_id" --arg branch "$branch" --arg session "$sessi
   --arg plan "$plan_val" --argjson resume "$([ "$switch_mode" = resume ] && echo true || echo false)" \
   --argjson ident "$ident" \
   --arg escalated_from "$escalated_from_event" \
-  --arg base "$base_ref" --arg base_oid "$row_base_oid" \
+  --arg base "$base_ref" --arg base_oid "$row_base_oid" --arg branched_from "$row_branched_from" \
   --argjson owner_auth "$([ -n "$owner_auth" ] && echo true || echo false)" \
   --argjson also_closes "$(jq -nc '$ARGS.positional | map(tonumber? // .)' --args ${also_closes[@]+"${also_closes[@]}"})" \
   --argjson also_closes_explicit "$also_closes_explicit_empty" \
@@ -6304,6 +6315,7 @@ line=$(jq -nc --arg crew "$crew_id" --arg branch "$branch" --arg session "$sessi
   '{ts:(now*1000|floor), crew_id:$crew, kind:"dispatch", repo:$repo, branch:$branch, session:$session, worker_id:$worker, engine:$engine, model:$model, tier:$tier, effort:$effort, shape:$shape, task_kind:$task_kind, host:$host, title:$title, plan:$plan, resume:$resume, owner_auth:$owner_auth, engine_session:(if $engine_session == "" then null else $engine_session end), window_id:null} + $ident
    + if $escalated_from != "" then {escalated_from:$escalated_from} else {} end
    + if $base != "" then {base:$base, base_oid:(if $base_oid == "" then null else $base_oid end)} else {} end
+   + if $branched_from != "" then {branched_from:$branched_from} else {} end
    + if (($also_closes | length) > 0 or $also_closes_explicit) then {also_closes:$also_closes} else {} end
    + if $chrome then {chrome:true} else {} end
    + if $code_mode then {code_mode:true} else {} end
@@ -7040,10 +7052,13 @@ _headless_sup_prefix() {
 # first user message, so its argv carries neither (crew sup refuses
 # --session-id); --setting-sources user and the deny rules keep settings and
 # MCP config planted in the worktree out, and also drop the repo's CLAUDE.md,
-# rules and project skills for a headless claude lead.
+# rules and project skills for a headless claude lead; the CLAUDE.md files and
+# rules come back read from the branched_from commit, appended to the protocol in
+# the one --append-system-prompt-file (claude_system_prompt_file).
 fresh_prefix=""
 sup_prefix=""
 headless_args=""
+system_prompt_file="$PROTOCOL_DIR/WORKER_PROTOCOL.claude.md"
 lead_sid_args=" --session-id $lead_sid"
 lead_prompt_arg=""
 
@@ -7146,6 +7161,7 @@ else
     _headless_sup_prefix sup_prefix claude "$prompt" ""
     lead_sid_args=""
     headless_claude_args headless_args "$wt_path"
+    claude_system_prompt_file system_prompt_file "$branched_from" || exit 1
   elif [ "$fresh_seams" = true ]; then
     _fresh_seams_prefix fresh_prefix "$prompt" ""
     lead_sid_args=""
@@ -7156,7 +7172,7 @@ else
   if [ -n "$advisor" ]; then
     printf -v advisor_arg ' --advisor %q' "$advisor"
   fi
-  launch_cmd="${git_env}$(worker_browser_env "$branch" "$wt_path" "$agent_browser_worker_config")${tmux_env}$(claude_lean_env)$(claude_subagent_effort_env "$effort")${fresh_prefix}${sup_prefix}claude --name $q_agent_name --model $model --effort $effort$advisor_arg$lead_sid_args $mcp_flag$mcp_args $xreview_mcp --settings $(claude_worker_plugin_settings "$settings" "$chrome" "$code_mode")$(launch_dir_args claude "$branch")$headless_args --append-system-prompt-file $PROTOCOL_DIR/WORKER_PROTOCOL.claude.md --permission-mode auto$(claude_chrome_flag "$chrome")$lead_prompt_arg"
+  launch_cmd="${git_env}$(worker_browser_env "$branch" "$wt_path" "$agent_browser_worker_config")${tmux_env}$(claude_lean_env)$(claude_subagent_effort_env "$effort")${fresh_prefix}${sup_prefix}claude --name $q_agent_name --model $model --effort $effort$advisor_arg$lead_sid_args $mcp_flag$mcp_args $xreview_mcp --settings $(claude_worker_plugin_settings "$settings" "$chrome" "$code_mode")$(launch_dir_args claude "$branch")$headless_args --append-system-prompt-file $system_prompt_file --permission-mode auto$(claude_chrome_flag "$chrome")$lead_prompt_arg"
 fi
 write_launch_script launch_line "$launch_cmd"
 # Role grid: split the task window into one pane per role. Each role pane parks

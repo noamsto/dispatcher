@@ -20353,6 +20353,88 @@ _hl_assert_supervised() {
   [[ "$watch" == *" --engine claude "* && "$watch" == *" --sup "* ]]
 }
 
+# _ri_seed <path>… — commit each path (content "text of <path>") on main and
+# push it, so the dispatcher's fetched base commit carries it.
+_ri_seed() {
+  local f
+  for f in "$@"; do
+    mkdir -p "$TEST_REPO/$(dirname "$f")"
+    printf 'text of %s\n' "$f" >"$TEST_REPO/$f"
+    git -C "$TEST_REPO" add -- "$f"
+  done
+  git -C "$TEST_REPO" commit -q -m "repo instructions"
+  git -C "$TEST_REPO" push -q origin main
+}
+
+# _ri_launch — dispatch a headless claude lead; sets ri_line (the launch line
+# without the send-keys Enter) and ri_file (the one --append-system-prompt-file
+# path, quotes stripped).
+_ri_launch() {
+  run --separate-stderr run_dispatch standard sonnet --agent claude --effort medium --no-grid --headless --crew-id c1 42 "headless launch"
+  [ "$status" -eq 0 ]
+  ri_line="$(grep -F -- 'crew sup run' <(launch_log))"
+  ri_line="${ri_line% Enter}"
+  [ "$(grep -o -- '--append-system-prompt-file' <<<"$ri_line" | wc -l)" -eq 1 ]
+  ri_file="${ri_line#*--append-system-prompt-file }"
+  ri_file="${ri_file%% *}"
+  ri_file="${ri_file//\'/}"
+}
+
+@test "headless launch: a claude lead gets the protocol then the base commit's CLAUDE.md and rules in one 0400 file" {
+  stub_launch_bins
+  _ri_seed CLAUDE.md .claude/CLAUDE.md .claude/rules/b.md .claude/rules/a.md .claude/rules/skip.txt
+  base="$(git -C "$TEST_REPO" rev-parse origin/main)"
+  _ri_launch
+  proto="$DISPATCHER_PROTOCOL_DIR/WORKER_PROTOCOL.claude.md"
+  [ -f "$proto" ]
+  [ "$ri_file" != "$proto" ]
+  [[ "$ri_file" == "$(_fs_crew_dir)/launch/instructions."* ]]
+  [[ "$ri_file" != "$TEST_REPO/.dispatch-wt/"* && "$ri_file" != *"/artifacts/"* ]]
+  [[ "${ri_file##*/instructions.}" =~ ^[0-9a-f]{64}$ ]]
+  [ "$(sha256sum <"$ri_file" | cut -d' ' -f1)" = "${ri_file##*/instructions.}" ]
+  [ "$(stat -c %a "$ri_file")" = 400 ]
+  [ "$(stat -c %a "$(_fs_crew_dir)/launch")" = 700 ]
+  head -c "$(stat -c %s "$proto")" "$ri_file" | cmp - "$proto"
+  tail_part="$(tail -c +"$(($(stat -c %s "$proto") + 1))" "$ri_file")"
+  [ "$tail_part" = "$(printf '\n\n# Repository instructions\n\nRead from the commit this branch was cut from (%s).\n\ntext of CLAUDE.md\n\ntext of .claude/CLAUDE.md\n\ntext of .claude/rules/a.md\n\ntext of .claude/rules/b.md\n' "$base")" ]
+  [ "$(_fs_row .branched_from)" = "\"$base\"" ]
+}
+
+@test "headless launch: no instruction files in the base keeps the plain protocol path and writes no instructions file" {
+  stub_launch_bins
+  _ri_launch
+  [ "$ri_file" = "$DISPATCHER_PROTOCOL_DIR/WORKER_PROTOCOL.claude.md" ]
+  ! compgen -G "$(_fs_crew_dir)/launch/instructions.*"
+}
+
+@test "headless launch: a re-dispatch of a reaped branch keeps the create row's base, not the branch's edited CLAUDE.md" {
+  stub_launch_bins
+  _ri_seed CLAUDE.md
+  base="$(git -C "$TEST_REPO" rev-parse origin/main)"
+  _ri_launch
+  wt="$TEST_REPO/.dispatch-wt/feat-42-headless-launch"
+  printf 'branch edit\n' >"$wt/CLAUDE.md"
+  git -C "$wt" commit -q -am "edit CLAUDE.md"
+  jq -nc '{ts: 9000000000000, crew_id: "c1", kind: "reap", branch: "feat/42-headless-launch"}' >>"$(_fs_crew_dir)/events.jsonl"
+  git -C "$TEST_REPO" worktree remove --force "$wt"
+  cat >"$STUB_DIR/wt" <<'STUB'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >>"$STUB_LOG"
+if [ "$1" = switch ] && [ "${2#-}" = "$2" ]; then
+  git -C "$TEST_REPO" worktree add -q "$TEST_REPO/.dispatch-wt/${2//\//-}" "$2"
+fi
+exit 0
+STUB
+  chmod +x "$STUB_DIR/wt"
+  : >"$STUB_LOG"
+  _ri_launch
+  grep -q 'switch feat/42-headless-launch' "$STUB_LOG"
+  [ "$(_fs_row .branched_from)" = null ]
+  [[ "$(<"$ri_file")" == *"($base)"* ]]
+  grep -qx 'text of CLAUDE.md' "$ri_file"
+  ! grep -q 'branch edit' "$ri_file"
+}
+
 @test "headless launch: a pi lead runs under crew sup run keeping its env, extension and skills" {
   stub_launch_bins
   DISPATCH_PROFILE=personal run run_dispatch standard openrouter/deepseek/deepseek-v4-flash --agent pi --effort high --no-grid --headless --crew-id c1 42 "headless launch"
