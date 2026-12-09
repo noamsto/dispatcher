@@ -1,0 +1,15 @@
+direction: down
+collect: "_ri_collect\nls-tree --name-only .claude/rules"
+lookup: "_ri_lookup / _ri_walk\nls-tree <tree> -- <entry name>"
+git: "_ri_git\ngit --git-dir=<priv> (pathspecs parsed)" {style.stroke: red}
+magic: "':(top)zz.md' -> sibling zz.md\n':!a.md' ':(glob)*.md' -> fatal, dropped" {style.stroke: red}
+build: "_csp_build\nsha256 match: reuse file"
+sweep: "_sweep_instructions\n(concurrent dispatch) rm old file"
+touch: "touch -- file\nrecreates it empty, not 0400" {style.stroke: red}
+lead: "headless claude lead\nno worker protocol"
+collect -> lookup
+lookup -> git
+git -> magic
+build -> touch
+sweep -> touch: "deletes between hash and touch"
+touch -> lead
