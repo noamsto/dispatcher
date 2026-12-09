@@ -160,7 +160,7 @@ func model(ctx context.Context, paths bus.Paths, crew string, nowSec float64, ro
 	evs := map[string]any{}
 	for branch, e := range branchEvents(events, crew) {
 		doc := map[string]any{}
-		for key, ts := range map[string]float64{"launch": e.launch, "msg_in": e.msgIn, "msg_out": e.msgOut} {
+		for key, ts := range map[string]float64{"launch": e.launch, "msg_in": e.msgIn, "msg_out": e.msgOut, "phase": e.phase, "blocked": e.blocked, "pr_open": e.prOpen, "failed": e.failed, "done": e.done, "merged": e.merged} {
 			if ts != 0 {
 				doc[key] = ts
 			}
