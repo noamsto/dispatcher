@@ -21,6 +21,8 @@ type fake struct {
 	prompt   json.RawMessage // id of the session/prompt awaiting its result
 	permID   json.RawMessage // id of the fake's own outstanding request
 	answered int             // over-cap flood requests the client answered
+	asked    int             // permission requests asked in this turn
+	lastReq  int             // id of the last permission request asked
 }
 
 type fakeFrame struct {
@@ -105,9 +107,57 @@ func (f *fake) askPermission(id any, toolCall map[string]any, options []map[stri
 // floodN permission requests are sent back to back in the flood scenario.
 const floodN = 12
 
-// answer handles the client's answer to one of the fake's requests.
-func (f *fake) answer(id json.RawMessage) {
+// rejectContinueAsks is how many permission requests a rejectcontinue turn
+// asks before it ends end_turn.
+const rejectContinueAsks = 5
+
+// denyTurn asks one permission request at every prompt in the deny
+// scenarios and reports whether the scenario is one.
+func (f *fake) denyTurn() bool {
+	switch f.scenario {
+	case "rejectcancel", "rejectcontinue", "rejecterror":
+		f.ask(allOptions)
+	case "noreject":
+		f.ask([]map[string]string{optAllowAlways, optAllowOnce, optRejectAlways})
+	default:
+		return false
+	}
+	return true
+}
+
+func (f *fake) ask(options []map[string]string) {
+	f.lastReq++
+	f.asked++
+	f.askPermission(f.lastReq, f.writeCall(fmt.Sprintf("t%d", f.lastReq), "write"), options)
+}
+
+// denyAnswer plays the engine's reaction to the client's answer: an allow
+// ends the turn; a reject (or cancelled) ends it cancelled (grok), with a
+// JSON-RPC error, or fails only the call and asks again (agy).
+func (f *fake) denyAnswer(m fakeFrame) {
+	if string(m.ID) != string(f.permID) || f.prompt == nil {
+		return
+	}
+	allowed := strings.Contains(string(m.Result), `"`+optAllowOnce["optionId"]+`"`)
 	switch {
+	case f.scenario == "rejectcontinue" && f.asked < rejectContinueAsks:
+		f.ask(allOptions)
+	case allowed || f.scenario == "rejectcontinue":
+		f.endPrompt("end_turn")
+	case f.scenario == "rejecterror":
+		f.fail(f.prompt, -32603, "permission rejected")
+		f.prompt = nil
+	default:
+		f.endPrompt("cancelled")
+	}
+}
+
+// answer handles the client's answer to one of the fake's requests.
+func (f *fake) answer(m fakeFrame) {
+	id := m.ID
+	switch {
+	case f.scenario == "rejectcancel", f.scenario == "rejectcontinue", f.scenario == "rejecterror", f.scenario == "noreject":
+		f.denyAnswer(m)
 	case f.scenario == "cancel":
 	case f.scenario == "flood":
 		// The turn ends once every over-cap request is answered, which the
@@ -193,6 +243,10 @@ func (f *fake) handle(m fakeFrame) {
 	case "session/prompt":
 		f.prompts++
 		f.prompt = m.ID
+		f.asked = 0
+		if f.denyTurn() {
+			return
+		}
 		if f.prompts > 1 || !f.scripted() {
 			f.endPrompt("end_turn")
 		}
@@ -204,7 +258,7 @@ func (f *fake) handle(m fakeFrame) {
 		}
 		f.endPrompt("cancelled")
 	case "":
-		f.answer(m.ID)
+		f.answer(m)
 	}
 }
 
@@ -275,6 +329,11 @@ func (f *fake) scripted() bool {
 			f.send(map[string]any{"id": i, "method": "session/request_permission", "params": map[string]any{
 				"sessionId": "s-1", "toolCall": f.writeCall(fmt.Sprintf("t%d", i), "write"), "options": allOptions,
 			}})
+		}
+	case "fsread-escapes":
+		p := map[string]any{"sessionId": "s-1", "path": os.Getenv("CREW_ACP_FAKE_PATH")}
+		for id := 5; id <= 7; id++ {
+			f.request(id, "fs/read_text_file", p)
 		}
 	default:
 		if !strings.HasPrefix(f.scenario, "fsread-") {

@@ -162,6 +162,9 @@ func readLog(t *testing.T, path string) []logged {
 		}
 		out = append(out, l)
 	}
+	if err := sc.Err(); err != nil {
+		t.Fatal(err)
+	}
 	return out
 }
 
@@ -659,8 +662,16 @@ func TestPendingCap(t *testing.T) {
 	if want := []string{"1", "2", "3", "4", "5", "6", "7", "8"}; !reflect.DeepEqual(ids, want) {
 		t.Errorf("permission events = %v, want %v", ids, want)
 	}
+	// The third over-cap refusal (request 11) trips the breaker; request 12
+	// arrives while the turn is client-cancelled.
+	if n := count(evs, event.KindBlocked); n != 1 {
+		t.Errorf("blocked events = %d, want 1", n)
+	}
 	ls := readLog(t, log)
-	for i := maxPending + 1; i <= floodN; i++ {
+	if n := len(byMethod(ls, "session/cancel")); n != 1 {
+		t.Errorf("session/cancel frames = %d, want 1", n)
+	}
+	for i := 1; i <= floodN; i++ {
 		rs := responses(ls, strconv.Itoa(i))
 		if len(rs) != 1 {
 			t.Fatalf("responses to %d = %d, want 1", i, len(rs))
@@ -782,4 +793,311 @@ func TestFSReadServed(t *testing.T) {
 			notInLog(t, log, "two")
 		})
 	}
+}
+
+func count(evs []event.Event, k event.Kind) int {
+	n := 0
+	for _, ev := range evs {
+		if ev.Kind == k {
+			n++
+		}
+	}
+	return n
+}
+
+func followUp(tool, reason string) string {
+	return "crew sup denied " + tool + ": " + reason +
+		". Do not retry this call or reach the same effect another way; continue with other work or explain what you need."
+}
+
+// promptTexts returns the text of every session/prompt the client sent.
+func promptTexts(t *testing.T, ls []logged) []string {
+	t.Helper()
+	var out []string
+	for _, l := range byMethod(ls, "session/prompt") {
+		var p struct {
+			Prompt []struct {
+				Text string `json:"text"`
+			} `json:"prompt"`
+		}
+		if err := json.Unmarshal(l.Params, &p); err != nil || len(p.Prompt) != 1 {
+			t.Fatalf("prompt %s: %v", l.Params, err)
+		}
+		out = append(out, p.Prompt[0].Text)
+	}
+	return out
+}
+
+func send(t *testing.T, eng event.Engine, text string) {
+	t.Helper()
+	if err := eng.Send(text); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// respondNext answers the next permission request with d, returning the
+// request and the events before it.
+func respondNext(t *testing.T, eng event.Engine, d event.Decision) (*event.Request, []event.Event) {
+	t.Helper()
+	ev, skipped := until(t, eng, event.KindPermission)
+	if err := eng.Respond(ev.Req, d); err != nil {
+		t.Fatal(err)
+	}
+	return ev.Req, skipped
+}
+
+// followedUp fails unless the event after the turn end is the follow-up's
+// turn start.
+func followedUp(t *testing.T, eng event.Engine) {
+	t.Helper()
+	if ev := next(t, eng); ev.Kind != event.KindTurnStart {
+		t.Fatalf("after the turn end = %+v, want the follow-up's turn start", ev)
+	}
+}
+
+var nope = event.Decision{Verdict: "deny", Reason: "nope"}
+
+const grokBlocked = "permission: grok denied 3 tool calls in a row; turn cancelled"
+
+// breakerRounds denies the first prompt's request and two follow-ups, and
+// returns the events seen; the third deny must trip the breaker.
+func breakerRounds(t *testing.T, eng event.Engine) []event.Event {
+	t.Helper()
+	var seen []event.Event
+	send(t, eng, "go")
+	for range breakAfter - 1 {
+		_, evs := respondNext(t, eng, nope)
+		seen = append(seen, evs...)
+		_, evs = until(t, eng, event.KindTurnEnd)
+		seen = append(seen, evs...)
+		followedUp(t, eng)
+	}
+	_, evs := respondNext(t, eng, nope)
+	seen = append(seen, evs...)
+	b, evs := until(t, eng, event.KindBlocked)
+	seen = append(seen, append(evs, b)...)
+	if b.Text != grokBlocked {
+		t.Errorf("blocked = %q, want %q", b.Text, grokBlocked)
+	}
+	_, evs = until(t, eng, event.KindTurnEnd)
+	return append(seen, evs...)
+}
+
+func TestDenyFollowUpThenBreaker(t *testing.T) {
+	eng, _, log := start(t, "rejectcancel")
+	seen := breakerRounds(t, eng)
+	send(t, eng, "again")
+	_, evs := respondNext(t, eng, nope)
+	seen = append(seen, evs...)
+	_, evs = until(t, eng, event.KindTurnEnd)
+	seen = append(seen, evs...)
+	followedUp(t, eng)
+	seen = append(seen, finish(t, eng)...)
+	if n := count(seen, event.KindBlocked); n != 1 {
+		t.Errorf("blocked events = %d, want 1", n)
+	}
+	f := followUp("write", "nope")
+	if got, want := promptTexts(t, readLog(t, log)), []string{"go", f, f, "again", f}; !reflect.DeepEqual(got, want) {
+		t.Errorf("prompts = %q, want %q", got, want)
+	}
+}
+
+func TestDenyAllowResetsCount(t *testing.T) {
+	eng, _, _ := start(t, "rejectcontinue")
+	send(t, eng, "go")
+	var seen []event.Event
+	for _, v := range []event.Verdict{"deny", "deny", "allow_once", "deny", "deny"} {
+		_, evs := respondNext(t, eng, event.Decision{Verdict: v, Reason: "nope"})
+		seen = append(seen, evs...)
+	}
+	_, evs := until(t, eng, event.KindTurnEnd)
+	seen = append(seen, evs...)
+	followedUp(t, eng)
+	seen = append(seen, finish(t, eng)...)
+	if n := count(seen, event.KindBlocked); n != 0 {
+		t.Errorf("blocked events = %d, want 0", n)
+	}
+}
+
+func TestBreakerInOneTurn(t *testing.T) {
+	eng, _, log := start(t, "rejectcontinue")
+	send(t, eng, "go")
+	var seen []event.Event
+	for range breakAfter {
+		_, evs := respondNext(t, eng, nope)
+		seen = append(seen, evs...)
+	}
+	end, evs := until(t, eng, event.KindTurnEnd)
+	seen = append(seen, evs...)
+	rest := finish(t, eng)
+	if n := count(append(seen, rest...), event.KindBlocked); n != 1 {
+		t.Errorf("blocked events = %d, want 1", n)
+	}
+	if count(seen, event.KindBlocked) != 1 {
+		t.Errorf("no blocked event before the turn end %+v", end)
+	}
+	if n := count(rest, event.KindTurnStart); n != 0 {
+		t.Errorf("turn starts after the cancelled turn = %d, want no follow-up", n)
+	}
+	ls := readLog(t, log)
+	if n := len(byMethod(ls, "session/cancel")); n != 1 {
+		t.Errorf("session/cancel frames = %d, want 1", n)
+	}
+	if got := promptTexts(t, ls); !reflect.DeepEqual(got, []string{"go"}) {
+		t.Errorf("prompts = %q, want only the first", got)
+	}
+	// Asked after the third reject, while the turn is client-cancelled.
+	rs := responses(ls, "4")
+	if len(rs) != 1 {
+		t.Fatalf("responses to 4 = %d, want 1", len(rs))
+	}
+	jsonEq(t, rs[0].Result, `{"outcome":{"outcome":"cancelled"}}`)
+}
+
+func TestDenyFollowsJSONRPCError(t *testing.T) {
+	eng, _, log := start(t, "rejecterror")
+	send(t, eng, "go")
+	respondNext(t, eng, nope)
+	end, _ := until(t, eng, event.KindTurnEnd)
+	if !end.IsError {
+		t.Errorf("turn end = %+v, want IsError", end)
+	}
+	followedUp(t, eng)
+	finish(t, eng)
+	if got, want := promptTexts(t, readLog(t, log)), []string{"go", followUp("write", "nope")}; !reflect.DeepEqual(got, want) {
+		t.Errorf("prompts = %q, want %q", got, want)
+	}
+}
+
+func TestDenyExpiryThenInterrupt(t *testing.T) {
+	eng, _, log := start(t, "rejectcontinue")
+	var seen []event.Event
+	var expired []string
+	rounds := []string{"r1", "r2", "r3"}
+	for _, r := range rounds {
+		send(t, eng, r)
+		// Two counted denies, then an expiry: were it counted, the third
+		// deny in a row would trip the breaker.
+		for range breakAfter - 1 {
+			_, evs := respondNext(t, eng, nope)
+			seen = append(seen, evs...)
+		}
+		req, evs := respondNext(t, eng, event.Decision{Verdict: "deny", Reason: event.ReasonInterrupted})
+		seen = append(seen, evs...)
+		expired = append(expired, req.ID)
+		if err := eng.Interrupt(); err != nil {
+			t.Fatal(err)
+		}
+		_, evs = until(t, eng, event.KindTurnEnd)
+		seen = append(seen, evs...)
+	}
+	seen = append(seen, finish(t, eng)...)
+	if n := count(seen, event.KindBlocked); n != 0 {
+		t.Errorf("blocked events = %d, want 0", n)
+	}
+	ls := readLog(t, log)
+	if got := promptTexts(t, ls); !reflect.DeepEqual(got, rounds) {
+		t.Errorf("prompts = %q, want %q (no follow-up)", got, rounds)
+	}
+	for _, id := range expired {
+		rs := responses(ls, id)
+		if len(rs) != 1 {
+			t.Fatalf("responses to %s = %d, want 1", id, len(rs))
+		}
+		jsonEq(t, rs[0].Result, `{"outcome":{"outcome":"cancelled"}}`)
+	}
+}
+
+func TestDenyThenInterrupt(t *testing.T) {
+	eng, _, log := start(t, "rejectcontinue")
+	send(t, eng, "go")
+	respondNext(t, eng, nope)
+	// The next request proves the turn is still open.
+	until(t, eng, event.KindPermission)
+	if err := eng.Interrupt(); err != nil {
+		t.Fatal(err)
+	}
+	until(t, eng, event.KindTurnEnd)
+	rest := finish(t, eng)
+	if n := count(rest, event.KindTurnStart); n != 0 {
+		t.Errorf("turn starts after the interrupted turn = %d, want no follow-up", n)
+	}
+	if got := promptTexts(t, readLog(t, log)); !reflect.DeepEqual(got, []string{"go"}) {
+		t.Errorf("prompts = %q, want only the first", got)
+	}
+}
+
+func TestDenyQueuedSendWins(t *testing.T) {
+	eng, _, log := start(t, "rejectcancel")
+	send(t, eng, "go")
+	ev, _ := until(t, eng, event.KindPermission)
+	send(t, eng, "second")
+	if err := eng.Respond(ev.Req, nope); err != nil {
+		t.Fatal(err)
+	}
+	until(t, eng, event.KindTurnEnd)
+	followedUp(t, eng)
+	finish(t, eng)
+	if got, want := promptTexts(t, readLog(t, log)), []string{"go", "second"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("prompts = %q, want %q", got, want)
+	}
+}
+
+func TestBreakerNoRejectOption(t *testing.T) {
+	eng, _, log := start(t, "noreject")
+	breakerRounds(t, eng)
+	finish(t, eng)
+	ls := readLog(t, log)
+	for _, id := range []string{"1", "2", "3"} {
+		rs := responses(ls, id)
+		if len(rs) != 1 {
+			t.Fatalf("responses to %s = %d, want 1", id, len(rs))
+		}
+		jsonEq(t, rs[0].Result, `{"outcome":{"outcome":"cancelled"}}`)
+	}
+	f := followUp("write", "nope")
+	if got, want := promptTexts(t, ls), []string{"go", f, f}; !reflect.DeepEqual(got, want) {
+		t.Errorf("prompts = %q, want %q", got, want)
+	}
+}
+
+func TestDenyAllowWithoutOption(t *testing.T) {
+	eng, _, log, ev := permissionRun(t, "noallow")
+	if err := eng.Respond(ev.Req, event.Decision{Verdict: "allow_once"}); err != nil {
+		t.Fatal(err)
+	}
+	until(t, eng, event.KindTurnEnd)
+	followedUp(t, eng)
+	finish(t, eng)
+	ls := readLog(t, log)
+	got := promptTexts(t, ls)
+	if len(got) != 2 || !strings.HasPrefix(got[1], "crew sup denied write: refused by crew sup: ") {
+		t.Errorf("prompts = %q, want a follow-up for the refused allow", got)
+	}
+}
+
+func TestBreakerFSReadEscapes(t *testing.T) {
+	outDir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	outside := filepath.Join(outDir, "outside.txt")
+	if err := os.WriteFile(outside, []byte(outsideText), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	evs, _, log := hostileRun(t, "fsread-escapes", fakePath(t, func(t *testing.T, work string) string {
+		rel, err := filepath.Rel(work, outside)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return work + "/" + rel
+	}))
+	if n := count(evs, event.KindBlocked); n != 1 {
+		t.Errorf("blocked events = %d, want 1", n)
+	}
+	ls := readLog(t, log)
+	for _, id := range []string{"5", "6", "7"} {
+		refused(t, ls, id)
+	}
+	notInLog(t, log, "outside-the-worktree")
 }

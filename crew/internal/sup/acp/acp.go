@@ -26,6 +26,7 @@ import (
 
 const (
 	graceWait  = 10 * time.Second
+	breakAfter = 3 // consecutive denies that trip the breaker
 	maxPending = 8 // permission requests awaiting Respond
 )
 
@@ -61,13 +62,27 @@ type pending struct {
 	id      json.RawMessage
 	options []option
 	read    *fsRead // set for a synthesized fs/read_text_file permission
+	tool    string  // named in a deny follow-up
+}
+
+// denial is a turn's last deny, quoted in the follow-up prompt.
+type denial struct{ tool, reason string }
+
+func (d denial) followUp() string {
+	s := "crew sup denied " + d.tool
+	if d.reason != "" {
+		s += ": " + d.reason
+	}
+	return s + ". Do not retry this call or reach the same effect another way; continue with other work or explain what you need."
 }
 
 // turn is the state of one open session/prompt.
 type turn struct {
-	// clientCancelled: the client cancelled the turn (Interrupt or an expiry
-	// deny); permission requests until the prompt result are answered cancelled.
+	// clientCancelled: the client cancelled the turn (Interrupt, an expiry
+	// deny or the breaker); permission requests until the prompt result are
+	// answered cancelled.
 	clientCancelled bool
+	lastDeny        *denial
 	done            chan struct{} // closed when the prompt result arrives
 }
 
@@ -95,6 +110,7 @@ type engine struct {
 	sessionID string
 	turn      *turn // nil between turns
 	queue     []string
+	denies    int // consecutive deny outcomes
 	waitErr   error
 	stopOnce  sync.Once
 }
@@ -480,9 +496,6 @@ func (e *engine) permission(m frame, raw []byte) {
 		_ = e.replyError(m.ID, codeInvalidParams, "invalid params")
 		return
 	}
-	if !e.ownSession(m.ID, p.SessionID) {
-		return
-	}
 	tc := p.ToolCall.toolCall()
 	tool := e.f.ToolName(tc)
 	if tool == "" {
@@ -490,7 +503,14 @@ func (e *engine) permission(m frame, raw []byte) {
 		tool = e.names[tc.ID]
 		e.mu.Unlock()
 	}
-	if !e.admit(pending{id: m.ID, options: p.Options}) {
+	named := tool
+	if named == "" {
+		named = m.Method
+	}
+	if !e.ownSession(m.ID, p.SessionID, named) {
+		return
+	}
+	if !e.admit(pending{id: m.ID, options: p.Options, tool: named}) {
 		return
 	}
 	if !kindAgrees(e.f.Name, tool, tc.Kind) {
@@ -526,17 +546,19 @@ func (e *engine) readFile(m frame, raw []byte) {
 		_ = e.replyError(m.ID, codeInvalidParams, "invalid params")
 		return
 	}
-	if !e.ownSession(m.ID, p.SessionID) {
+	if !e.ownSession(m.ID, p.SessionID, readTool) {
 		return
 	}
 	r, err := contain(e.root, p.Path)
 	if err != nil {
 		e.note(map[string]string{"fs_read_refused": err.Error()})
-		_ = e.replyError(m.ID, codeInvalidParams, "refused: "+err.Error())
+		e.refuse(readTool, err.Error(), func() error {
+			return e.replyError(m.ID, codeInvalidParams, "refused: "+err.Error())
+		})
 		return
 	}
 	r.line, r.limit = p.Line, p.Limit
-	if !e.admit(pending{id: m.ID, read: r}) {
+	if !e.admit(pending{id: m.ID, read: r, tool: readTool}) {
 		return
 	}
 	input, _ := json.Marshal(map[string]string{"path": r.path})
@@ -551,34 +573,97 @@ func (e *engine) readFile(m frame, raw []byte) {
 
 // ownSession answers a request for any session but the client's with an
 // error, so it never reaches policy.
-func (e *engine) ownSession(id json.RawMessage, sid string) bool {
+func (e *engine) ownSession(id json.RawMessage, sid, tool string) bool {
 	if sid == e.SessionID() {
 		return true
 	}
-	_ = e.replyError(id, codeInvalidParams, "unknown session")
+	e.refuse(tool, "unknown session", func() error {
+		return e.replyError(id, codeInvalidParams, "unknown session")
+	})
 	return false
 }
 
-// admit records p as pending, or answers it at once: cancelled while the
-// turn is client-cancelled or maxPending requests already wait, an error
-// when its id is already pending.
+// admit records p as pending, or answers it at once: cancelled, uncounted,
+// while the turn is client-cancelled; refused when maxPending requests
+// already wait (cancelled) or its id is already pending (an error).
 func (e *engine) admit(p pending) bool {
 	id := string(p.id)
 	e.mu.Lock()
-	_, dup := e.perms[id]
-	switch {
-	case e.turn != nil && e.turn.clientCancelled, len(e.perms) >= maxPending:
+	if e.turn != nil && e.turn.clientCancelled {
 		e.mu.Unlock()
 		_ = e.answerCancelled(p)
 		return false
-	case dup:
-		e.mu.Unlock()
-		_ = e.replyError(p.id, codeServer, "request id already pending")
-		return false
 	}
-	e.perms[id] = p
+	_, dup := e.perms[id]
+	var why string
+	answer := func() error { return e.answerCancelled(p) }
+	switch {
+	case len(e.perms) >= maxPending:
+		why = "too many pending requests"
+	case dup:
+		why = "request id already pending"
+		answer = func() error { return e.replyError(p.id, codeServer, why) }
+	default:
+		e.perms[id] = p
+		e.mu.Unlock()
+		return true
+	}
+	t := e.denyLocked(p.tool, refusedBy+why)
 	e.mu.Unlock()
-	return true
+	_ = e.settle(t, answer)
+	return false
+}
+
+const refusedBy = "refused by crew sup: "
+
+// refuse answers a request the client refuses itself; the refusal counts as
+// a deny.
+func (e *engine) refuse(tool, why string, answer func() error) {
+	e.mu.Lock()
+	t := e.denyLocked(tool, refusedBy+why)
+	e.mu.Unlock()
+	_ = e.settle(t, answer)
+}
+
+// trip is what a deny that trips the breaker leaves to do once e.mu is
+// released.
+type trip struct {
+	blocked, cancel bool
+	sid             string
+	pend            map[string]pending
+}
+
+// denyLocked counts a deny outcome; e.mu must be held. The deny that brings
+// denies to breakAfter trips the breaker: the open turn is cancelled as
+// Interrupt does.
+func (e *engine) denyLocked(tool, reason string) trip {
+	e.denies++
+	if e.turn != nil {
+		e.turn.lastDeny = &denial{tool: tool, reason: reason}
+	}
+	if e.denies != breakAfter {
+		return trip{}
+	}
+	t := trip{blocked: true}
+	if e.turn != nil && !e.turn.clientCancelled {
+		t.cancel = true
+		t.sid, t.pend = e.cancelLocked()
+	}
+	return t
+}
+
+// settle sends answer, preceded by KindBlocked and followed by the turn's
+// cancel when t tripped the breaker. KindBlocked goes first so it always
+// precedes the turn end the answer may cause.
+func (e *engine) settle(t trip, answer func() error) error {
+	if t.blocked {
+		e.emit(event.Event{Kind: event.KindBlocked, Text: fmt.Sprintf("permission: %s denied %d tool calls in a row; turn cancelled", e.f.Name, breakAfter)})
+	}
+	err := answer()
+	if t.cancel {
+		_ = e.sendCancel(t.sid, t.pend)
+	}
+	return err
 }
 
 // answerCancelled answers a request the client will not judge: a permission
@@ -613,7 +698,8 @@ func expiry(reason string) bool {
 }
 
 // Respond answers a pending permission request. A request that is no longer
-// pending (answered, or cancelled by Interrupt) writes nothing.
+// pending (answered, or cancelled by Interrupt, the breaker or the pending
+// cap) writes nothing.
 func (e *engine) Respond(r *event.Request, d event.Decision) error {
 	e.mu.Lock()
 	p, ok := e.perms[r.ID]
@@ -622,19 +708,38 @@ func (e *engine) Respond(r *event.Request, d event.Decision) error {
 		return nil
 	}
 	delete(e.perms, r.ID)
-	expired := d.Verdict == "deny" && expiry(d.Reason)
-	if expired && e.turn != nil {
-		e.turn.clientCancelled = true
-	}
-	e.mu.Unlock()
-	switch {
-	case p.read != nil:
-		return e.answerRead(p, d.Verdict)
-	case expired:
+	if d.Verdict == "deny" && expiry(d.Reason) {
+		if e.turn != nil {
+			e.turn.clientCancelled = true
+		}
+		e.mu.Unlock()
 		return e.answerCancelled(p)
 	}
-	outcome, _ := selectOption(p.options, d.Verdict)
-	return e.reply(p.id, map[string]any{"outcome": outcome})
+	answer, allowed, reason := e.decide(p, d)
+	var t trip
+	if allowed {
+		e.denies = 0
+	} else {
+		t = e.denyLocked(p.tool, reason)
+	}
+	e.mu.Unlock()
+	return e.settle(t, answer)
+}
+
+// decide returns how p is answered for d, whether that answer delivers an
+// allow, and the deny reason when it does not. An allow with no allow_once
+// option to select is answered cancelled: a deny.
+func (e *engine) decide(p pending, d event.Decision) (answer func() error, allowed bool, reason string) {
+	allow := d.Verdict == "allow_once" || d.Verdict == "allow_session"
+	if p.read != nil {
+		return func() error { return e.answerRead(p, d.Verdict) }, allow, d.Reason
+	}
+	outcome, ok := selectOption(p.options, d.Verdict)
+	answer = func() error { return e.reply(p.id, map[string]any{"outcome": outcome}) }
+	if allow && !ok {
+		return answer, false, refusedBy + "no allow_once option"
+	}
+	return answer, allow, d.Reason
 }
 
 func (e *engine) Send(text string) error {
@@ -643,6 +748,7 @@ func (e *engine) Send(text string) error {
 		e.mu.Unlock()
 		return errors.New("acp: no session")
 	}
+	e.denies = 0
 	if e.turn != nil {
 		e.queue = append(e.queue, text)
 		e.mu.Unlock()
@@ -666,7 +772,9 @@ func (e *engine) startPrompt(text string) error {
 	return err
 }
 
-// promptDone ends the open turn and starts the next queued prompt, if any.
+// promptDone ends the open turn and starts the next queued prompt, if any,
+// else the deny follow-up when the turn's last permission outcome was a
+// deny and the client did not cancel the turn.
 func (e *engine) promptDone(res json.RawMessage, rerr *rpcError) {
 	e.flushText()
 	end := event.Event{Kind: event.KindTurnEnd, Raw: res}
@@ -683,17 +791,23 @@ func (e *engine) promptDone(res json.RawMessage, rerr *rpcError) {
 	t := e.turn
 	e.perms = map[string]pending{}
 	var next string
-	queued := len(e.queue) > 0
-	if queued {
+	more := true
+	switch {
+	case len(e.queue) > 0:
 		next, e.queue = e.queue[0], e.queue[1:]
+	case !t.clientCancelled && t.lastDeny != nil && e.denies < breakAfter:
+		next = t.lastDeny.followUp()
+	default:
+		more = false
+	}
+	e.turn = nil
+	if more {
 		e.turn = &turn{done: make(chan struct{})}
-	} else {
-		e.turn = nil
 	}
 	e.mu.Unlock()
 	close(t.done)
 	e.emit(end)
-	if queued {
+	if more {
 		_ = e.startPrompt(next)
 	}
 }
@@ -706,11 +820,21 @@ func (e *engine) Interrupt() error {
 		e.mu.Unlock()
 		return nil
 	}
+	sid, pend := e.cancelLocked()
+	e.mu.Unlock()
+	return e.sendCancel(sid, pend)
+}
+
+// cancelLocked marks the open turn client-cancelled and takes its pending
+// requests; e.mu must be held and a turn open.
+func (e *engine) cancelLocked() (string, map[string]pending) {
 	e.turn.clientCancelled = true
 	pend := e.perms
 	e.perms = map[string]pending{}
-	sid := e.sessionID
-	e.mu.Unlock()
+	return e.sessionID, pend
+}
+
+func (e *engine) sendCancel(sid string, pend map[string]pending) error {
 	err := e.write(map[string]any{"jsonrpc": "2.0", "method": "session/cancel", "params": map[string]string{"sessionId": sid}})
 	for _, p := range pend {
 		_ = e.answerCancelled(p)
