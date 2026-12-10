@@ -723,18 +723,25 @@ func (r *overviewRects) stackBody(ov vm.OverviewView, st overviewState, ix ovInd
 	left := bodyH
 	for i, p := range shown {
 		want := max(1, totalLines(panelEntries(p, ov, ix, 3))) + 2
-		share := left - minH*(len(shown)-1-i)
-		switch {
-		case i == len(shown)-1:
-			share = max(left*2/3, min(want, left-minH)) // events get what is left when it is enough
-		case p == panelAgents:
-			share = min(share, bodyH/3)
-		case p == panelChecklists:
-			share = min(share, left/2)
-		}
-		ph := clamp(want, minH, max(minH, share))
-		if left-ph < minH && (i == len(shown)-1 || left-ph < 0) {
-			ph = left // no room for another panel: absorb the slack
+		// Events stay closed until the roster loads, so the last panel keeps
+		// the rows that panel would have taken.
+		var ph int
+		if i == len(shown)-1 && !loaded.Roster {
+			ph = left
+		} else {
+			share := left - minH*(len(shown)-1-i)
+			switch {
+			case i == len(shown)-1:
+				share = max(left*2/3, min(want, left-minH)) // events get what is left when it is enough
+			case p == panelAgents:
+				share = min(share, bodyH/3)
+			case p == panelChecklists:
+				share = min(share, left/2)
+			}
+			ph = clamp(want, minH, max(minH, share))
+			if left-ph < minH && (i == len(shown)-1 || left-ph < 0) {
+				ph = left // no room for another panel: absorb the slack
+			}
 		}
 		if p == panelChecklists && totalLines(checklistEntries(ov, ix, 3)) > max0(ph-2) {
 			r.cardLines = 2

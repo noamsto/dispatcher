@@ -370,8 +370,8 @@ func CollectRoster(ctx context.Context, r Runner, cfg Config) RosterSection {
 // CollectRosterStream lists crews and resolves scope the same way CollectRoster
 // does, then emits here rows from `crew roster --live` before foreignCrews or
 // `crew roster <id> --peers`. A nil emit skips that early section. Local
-// workers stay if the peer command fails or ctx ends; the error fields are
-// still set.
+// workers stay if the peer command fails or ctx ends. A workers error from
+// that call does not replace a local roster that loaded.
 func CollectRosterStream(ctx context.Context, r Runner, cfg Config, emit func(RosterSection)) RosterSection {
 	out, errb, err := r.Run(ctx, cfg.Crew[0], crewArgs(cfg, "crews")...)
 	rc := exitCode(err)
@@ -514,8 +514,9 @@ func rosterSection(crews []RosterCrew, peerRows [][]map[string]any, foreignErr *
 }
 
 // mergeRemoteRoster appends remote and peer rows whose crew id and branch are
-// not already in the local set. A failed peer roster keeps the local workers
-// and records the error fields from that call.
+// not already in the local set. A failed peer roster keeps workers that
+// loaded: WorkersError stays nil when the local roster succeeded, and holds,
+// queued and lane are copied only when that remote call loaded them.
 func mergeRemoteRoster(local, remote []RosterCrew, remotePeers [][]map[string]any) ([]RosterCrew, [][]map[string]any) {
 	byID := map[string]RosterCrew{}
 	seen := map[string]bool{}
@@ -532,10 +533,19 @@ func mergeRemoteRoster(local, remote []RosterCrew, remotePeers [][]map[string]an
 		if !ok {
 			crews[i] = rc
 		} else if rc.WorkersError != nil {
-			prev.WorkersError = rc.WorkersError
-			prev.Holds, prev.HoldsError = rc.Holds, rc.HoldsError
-			prev.Queued, prev.QueuedError = rc.Queued, rc.QueuedError
-			prev.Lane, prev.Dispatcher = rc.Lane, rc.Dispatcher
+			if prev.WorkersError != nil {
+				prev.WorkersError = rc.WorkersError
+			}
+			if rc.HoldsError == nil {
+				prev.Holds, prev.HoldsError = rc.Holds, rc.HoldsError
+			}
+			if rc.QueuedError == nil {
+				prev.Queued, prev.QueuedError = rc.Queued, rc.QueuedError
+			}
+			if rc.Lane != nil {
+				prev.Lane = rc.Lane
+			}
+			prev.Dispatcher = rc.Dispatcher
 			crews[i] = prev
 		} else {
 			workers := append([]map[string]any{}, prev.Workers...)

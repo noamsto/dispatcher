@@ -59,6 +59,46 @@ func TestInitialViewIsOverviewLoading(t *testing.T) {
 	}
 }
 
+func TestNarrowLoadingRosterFillsBody(t *testing.T) {
+	m := NewModel(Deps{}, func() time.Time { return time.Unix(0, 0).UTC() }, liveDeps{})
+	nm, _ := m.Update(tea.WindowSizeMsg{Width: 80, Height: 40})
+	m = nm.(Model)
+	out := m.View()
+	for _, want := range []string{"CHECKLISTS", "AGENTS", "MONITORS", "loading roster"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("View() missing %q:\n%s", want, out)
+		}
+	}
+	for _, ban := range []string{"no live workers", "RECENT EVENTS"} {
+		if strings.Contains(out, ban) {
+			t.Fatalf("View() contains %q:\n%s", ban, out)
+		}
+	}
+	r := m.views[overviewTab].(overviewView).layout()
+	if r.panels[panelEvents].shown {
+		t.Fatalf("events panel shown while the roster is loading")
+	}
+	var body []ovPanel
+	for _, p := range []ovPanel{panelChecklists, panelAgents, panelMonitors} {
+		if r.panels[p].shown {
+			body = append(body, p)
+		}
+	}
+	if len(body) != 3 {
+		t.Fatalf("shown body panels = %v, want checklists, agents and monitors", body)
+	}
+	slices.SortFunc(body, func(a, b ovPanel) int { return r.panels[a].rect.y - r.panels[b].rect.y })
+	for i := 1; i < len(body); i++ {
+		prev, next := r.panels[body[i-1]].rect, r.panels[body[i]].rect
+		if next.y != prev.y+prev.h {
+			t.Fatalf("%v y = %d, want %d (after %v)", body[i], next.y, prev.y+prev.h, body[i-1])
+		}
+	}
+	if h := r.panels[body[len(body)-1]].rect.h; h <= 4 {
+		t.Fatalf("last panel height = %d, want > 4", h)
+	}
+}
+
 func TestTabSwitchingByDigits(t *testing.T) {
 	m := sized(newTestModel(t), 80, 24)
 	for want, digit := range []rune{'1', '2', '3', '4', '5', '6', '7', '8'} {

@@ -640,6 +640,30 @@ func TestCollectRosterLocalBeforeRemote(t *testing.T) {
 	}
 }
 
+// TestCollectRosterPeersFailureKeepsLocalWorkers checks that a failed
+// `crew roster <id> --peers` does not drop workers `crew roster --live`
+// already returned, and does not mark that crew's workers unusable.
+func TestCollectRosterPeersFailureKeepsLocalWorkers(t *testing.T) {
+	r := allOKRunner(t)
+	r.Responses["crew crews"] = FakeResponse{
+		Stdout: []byte("crew_id\tlast_event_s\tfirst_event_s\tworkers\tpid\talive\nc1\t0\t0\t1\t1\tyes\n"),
+	}
+	r.Responses["crew roster --live c1"] = FakeResponse{Stdout: []byte(`[{"branch":"feat/local"}]`)}
+	r.Responses["crew roster c1 --peers"] = FakeResponse{Stderr: []byte("boom\n"), Err: FakeExitError{Code: 1}}
+	r.Responses["crew hold list --crew c1 --json"] = FakeResponse{Stdout: []byte("[]")}
+
+	sec := CollectRoster(context.Background(), r, baseConfig())
+	if !rosterSectionHasBranch(sec, "feat/local") {
+		t.Fatalf("returned section missing branch feat/local: %+v", sec.Crews)
+	}
+	if len(sec.Crews) != 1 {
+		t.Fatalf("crews = %d, want 1", len(sec.Crews))
+	}
+	if sec.Crews[0].WorkersError != nil {
+		t.Errorf("WorkersError = %v, want nil", *sec.Crews[0].WorkersError)
+	}
+}
+
 func rosterSectionHasBranch(sec RosterSection, branch string) bool {
 	for _, crew := range sec.Crews {
 		for _, w := range crew.Workers {
