@@ -70,9 +70,7 @@ func fileStampsEqual(a, b []fileStamp) bool {
 	return true
 }
 
-// observeGap runs after the first mtime observation of a cache store and
-// before the second. Production leaves it nil. A test sets it to change a
-// watched file in that gap.
+// observeGap, when set, runs between the two mtime stats. Tests use it.
 var observeGap func()
 
 func runObserveGap() {
@@ -113,10 +111,8 @@ func (c *SettingsCache) Get() (SettingsSection, bool) {
 	return c.entry.sec, true
 }
 
-// Put stores sec only when it succeeded and the layer mtimes taken just after
-// unmarshal (priorOK) still match a stat immediately before storing. A path
-// that no longer stats, or any mtime that moved, is not stored. priorOK is
-// false when those paths could not be stat'd the first time. Nil is a no-op.
+// Put stores sec when prior still matches a stat taken now. A moved or
+// unreadable path is left unstored, so the old section is not served as fresh.
 func (c *SettingsCache) Put(sec SettingsSection, prior []fileStamp, priorOK bool) {
 	if c == nil || sec.Error != nil || sec.Layers == nil || !priorOK {
 		return
@@ -199,13 +195,10 @@ func (c *CrewListCache) Get() ([]byte, bool) {
 	return append([]byte(nil), e.stdout...), true
 }
 
-// Put records the run only after rosterCrewsDir has returned a non-empty
-// path and crew crews exited 0. The events log and the pid paths are stat'd
-// as soon as each path is known, then again immediately before storing. A
-// changed mtime, or a path that stat'd the first time and no longer does, is
-// not stored. Pid paths are the ones stampSince used: <crewsDir>/<id>/pid
-// when that file exists, otherwise the crew where --dir directory. A path
-// absent here is omitted and is not itself a miss. Nil is a no-op.
+// Put stores stdout when the events log and pid paths still match the mtimes
+// taken at the start of this call. Pid paths are the ones stampSince used:
+// <crewsDir>/<id>/pid when it exists, otherwise the where --dir directory.
+// A path that was absent is omitted and is not itself a miss.
 func (c *CrewListCache) Put(ctx context.Context, r Runner, cfg Config, stdout []byte, crewsDir string, ids []string, locs map[string]*DispatcherLoc) {
 	if c == nil || crewsDir == "" {
 		return
