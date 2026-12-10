@@ -46,7 +46,7 @@ func TestOverviewGoldenAllClear(t *testing.T) {
 	if n := len(v.model.Attention); n != 0 {
 		t.Fatalf("fixture still has %d attention items", n)
 	}
-	r := overviewLayout(100, 30, v.model, v.st)
+	r := overviewLayout(100, 30, v.model, v.st, vm.Loaded{Settings: true, Budget: true, Retro: true, Ratings: true, Roster: true, Bus: true})
 	if !r.allClear || r.panels[panelAttention].shown {
 		t.Fatalf("all-clear layout has a strip panel: %+v", r)
 	}

@@ -362,8 +362,17 @@ func engineFile(crewsDir, id string) string {
 
 // CollectRoster re-runs only the roster sources (crew crews / roster / hold
 // list) — the re-collect a live bus-change triggers, without touching
-// settings/budget/runs.
+// settings/budget/runs. It returns the final section, after remote rows merge.
 func CollectRoster(ctx context.Context, r Runner, cfg Config) RosterSection {
+	return CollectRosterStream(ctx, r, cfg, nil)
+}
+
+// CollectRosterStream lists crews and resolves scope the same way CollectRoster
+// does, then emits here rows from `crew roster --live` before foreignCrews or
+// `crew roster <id> --peers`. A nil emit skips that early section. Local
+// workers stay if the peer command fails or ctx ends; the error fields are
+// still set.
+func CollectRosterStream(ctx context.Context, r Runner, cfg Config, emit func(RosterSection)) RosterSection {
 	out, errb, err := r.Run(ctx, cfg.Crew[0], crewArgs(cfg, "crews")...)
 	rc := exitCode(err)
 	if rc != 0 {
@@ -379,6 +388,18 @@ func CollectRoster(ctx context.Context, r Runner, cfg Config) RosterSection {
 
 	rows := parseCrewRows(out)
 	sc := resolveScope(ctx, r, cfg, rows)
+	localIDs, locs := localRosterIDs(rows, sc)
+	crewsDir := rosterCrewsDir(ctx, r, cfg, localIDs, locs)
+	stampSince(ctx, r, cfg, localIDs, locs, crewsDir)
+
+	localCrews, localPeerRows := collectCrews(ctx, r, cfg, localIDs, locs, crewsDir, liveRosterArgs)
+	// --live rows carry a live bool that roster --peers does not. Drop it
+	// before anyone paints the section, so WorkerRowOf stays on today's shape.
+	dropLiveKeys(localCrews)
+	if emit != nil {
+		emit(rosterSection(localCrews, localPeerRows, nil, sc))
+	}
+
 	var candidates []crewRow
 	for _, row := range rows {
 		if row.alive != "yes" && row.workers > 0 && (sc.Crew == "" || row.id == sc.Crew) {
@@ -386,37 +407,86 @@ func CollectRoster(ctx context.Context, r Runner, cfg Config) RosterSection {
 		}
 	}
 	elsewhere, foreignErr := foreignCrews(ctx, r, cfg, candidates)
-	var ids []string
+	ids, locs := finalRosterIDs(rows, sc, locs, elsewhere)
+	remoteCrews, remotePeerRows := collectCrews(ctx, r, cfg, ids, locs, crewsDir, peersRosterArgs)
+	crews, peerRows := mergeRemoteRoster(localCrews, remoteCrews, remotePeerRows)
+	return rosterSection(crews, peerRows, foreignErr, sc)
+}
+
+// localRosterIDs is the here half, known before foreignCrews. A scoped dash
+// lists that crew (here when it is alive, otherwise none). An unscoped dash
+// lists alive==yes rows.
+func localRosterIDs(rows []crewRow, sc Scope) ([]string, map[string]*DispatcherLoc) {
 	locs := map[string]*DispatcherLoc{}
 	if sc.Crew != "" {
-		ids = []string{sc.Crew}
 		locs[sc.Crew] = &DispatcherLoc{Where: "none"}
 		for _, row := range rows {
 			if row.id == sc.Crew && row.alive == "yes" {
 				locs[sc.Crew] = &DispatcherLoc{Where: "here"}
 			}
 		}
+		return []string{sc.Crew}, locs
+	}
+	var ids []string
+	for _, row := range rows {
+		if row.alive == "yes" {
+			ids = append(ids, row.id)
+			locs[row.id] = &DispatcherLoc{Where: "here"}
+		}
+	}
+	return ids, locs
+}
+
+// finalRosterIDs is the here-versus-elsewhere choice CollectRoster used to
+// make before any roster call. Here locs keep the pointers stampSince filled.
+func finalRosterIDs(rows []crewRow, sc Scope, here, elsewhere map[string]*DispatcherLoc) ([]string, map[string]*DispatcherLoc) {
+	locs := map[string]*DispatcherLoc{}
+	if sc.Crew != "" {
+		locs[sc.Crew] = here[sc.Crew]
 		if loc, ok := elsewhere[sc.Crew]; ok {
 			locs[sc.Crew] = loc
 		}
-	} else {
-		for _, row := range rows {
-			if row.alive == "yes" {
-				ids = append(ids, row.id)
-				locs[row.id] = &DispatcherLoc{Where: "here"}
-			} else if loc, ok := elsewhere[row.id]; ok {
-				ids = append(ids, row.id)
-				locs[row.id] = loc
-			}
+		return []string{sc.Crew}, locs
+	}
+	var ids []string
+	for _, row := range rows {
+		if row.alive == "yes" {
+			ids = append(ids, row.id)
+			locs[row.id] = here[row.id]
+		} else if loc, ok := elsewhere[row.id]; ok {
+			ids = append(ids, row.id)
+			locs[row.id] = loc
 		}
 	}
-	var crewsDir string
-	if slices.ContainsFunc(ids, func(id string) bool { return locs[id].Where == "here" }) {
-		if events, err := EventsPath(ctx, r, cfg.Git); err == nil {
-			crewsDir = filepath.Join(filepath.Dir(events), "crews")
+	return ids, locs
+}
+
+func rosterCrewsDir(ctx context.Context, r Runner, cfg Config, ids []string, locs map[string]*DispatcherLoc) string {
+	if !slices.ContainsFunc(ids, func(id string) bool { return locs[id].Where == "here" }) {
+		return ""
+	}
+	events, err := EventsPath(ctx, r, cfg.Git)
+	if err != nil {
+		return ""
+	}
+	return filepath.Join(filepath.Dir(events), "crews")
+}
+
+// liveRosterArgs is flag then id: the roster parser takes --live before the
+// positional crew, and that is the argv key "crew roster --live <id>".
+func liveRosterArgs(id string) []string { return []string{"roster", "--live", id} }
+
+func peersRosterArgs(id string) []string { return []string{"roster", id, "--peers"} }
+
+func dropLiveKeys(crews []RosterCrew) {
+	for _, c := range crews {
+		for _, w := range c.Workers {
+			delete(w, "live")
 		}
 	}
-	stampSince(ctx, r, cfg, ids, locs, crewsDir)
+}
+
+func collectCrews(ctx context.Context, r Runner, cfg Config, ids []string, locs map[string]*DispatcherLoc, crewsDir string, rosterArgs func(string) []string) ([]RosterCrew, [][]map[string]any) {
 	crews := make([]RosterCrew, len(ids))
 	peerRows := make([][]map[string]any, len(ids))
 	var wg sync.WaitGroup
@@ -424,10 +494,14 @@ func CollectRoster(ctx context.Context, r Runner, cfg Config) RosterSection {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			crews[i], peerRows[i] = collectCrew(ctx, r, cfg, id, locs[id], crewsDir)
+			crews[i], peerRows[i] = collectCrew(ctx, r, cfg, id, locs[id], crewsDir, rosterArgs(id))
 		}()
 	}
 	wg.Wait()
+	return crews, peerRows
+}
+
+func rosterSection(crews []RosterCrew, peerRows [][]map[string]any, foreignErr *string, sc Scope) RosterSection {
 	peers := mergePeers(peerRows)
 	if sc.Crew != "" {
 		peers = slices.DeleteFunc(peers, func(row map[string]any) bool {
@@ -437,6 +511,71 @@ func CollectRoster(ctx context.Context, r Runner, cfg Config) RosterSection {
 	}
 	sc.Crews = len(crews)
 	return RosterSection{Crews: crews, Peers: peers, ForeignError: foreignErr, Scope: sc}
+}
+
+// mergeRemoteRoster appends remote and peer rows whose crew id and branch are
+// not already in the local set. A failed peer roster keeps the local workers
+// and records the error fields from that call.
+func mergeRemoteRoster(local, remote []RosterCrew, remotePeers [][]map[string]any) ([]RosterCrew, [][]map[string]any) {
+	byID := map[string]RosterCrew{}
+	seen := map[string]bool{}
+	for _, c := range local {
+		byID[c.ID] = c
+		for _, w := range c.Workers {
+			seen[crewBranchKey(c.ID, branchOf(w))] = true
+		}
+	}
+	crews := make([]RosterCrew, len(remote))
+	peerRows := make([][]map[string]any, len(remote))
+	for i, rc := range remote {
+		prev, ok := byID[rc.ID]
+		if !ok {
+			crews[i] = rc
+		} else if rc.WorkersError != nil {
+			prev.WorkersError = rc.WorkersError
+			prev.Holds, prev.HoldsError = rc.Holds, rc.HoldsError
+			prev.Queued, prev.QueuedError = rc.Queued, rc.QueuedError
+			prev.Lane, prev.Dispatcher = rc.Lane, rc.Dispatcher
+			crews[i] = prev
+		} else {
+			workers := append([]map[string]any{}, prev.Workers...)
+			for _, w := range rc.Workers {
+				if seen[crewBranchKey(rc.ID, branchOf(w))] {
+					continue
+				}
+				workers = append(workers, w)
+			}
+			prev.Workers = workers
+			prev.WorkersError = nil
+			prev.Holds, prev.HoldsError = rc.Holds, rc.HoldsError
+			prev.Queued, prev.QueuedError = rc.Queued, rc.QueuedError
+			prev.Lane, prev.Dispatcher = rc.Lane, rc.Dispatcher
+			crews[i] = prev
+		}
+		peerRows[i] = rowsNotSeen(remotePeers[i], seen)
+	}
+	return crews, peerRows
+}
+
+func branchOf(row map[string]any) string {
+	b, _ := row["branch"].(string)
+	return b
+}
+
+func crewBranchKey(crew, branch string) string {
+	return crew + "\x00" + branch
+}
+
+func rowsNotSeen(rows []map[string]any, seen map[string]bool) []map[string]any {
+	var out []map[string]any
+	for _, row := range rows {
+		crew, _ := row["crew_id"].(string)
+		if seen[crewBranchKey(crew, branchOf(row))] {
+			continue
+		}
+		out = append(out, row)
+	}
+	return out
 }
 
 // fleetStatusTimeout bounds the fleet-status lookup so a stuck call cannot
@@ -527,7 +666,7 @@ func peerKey(row map[string]any) string {
 // A crew whose dispatcher lives elsewhere skips the lane probe: this bus has no
 // pid for it, so the probe would read a false dead lane — that gate is also
 // the dispatcher-liveness precondition of the parked mapping in probeLane.
-func collectCrew(ctx context.Context, r Runner, cfg Config, id string, loc *DispatcherLoc, crewsDir string) (RosterCrew, []map[string]any) {
+func collectCrew(ctx context.Context, r Runner, cfg Config, id string, loc *DispatcherLoc, crewsDir string, rosterArgs []string) (RosterCrew, []map[string]any) {
 	var holds []map[string]any
 	var hErr, qErr *string
 	var queued []QueuedTask
@@ -549,7 +688,7 @@ func collectCrew(ctx context.Context, r Runner, cfg Config, id string, loc *Disp
 			lane = probeLane(ctx, r, cfg, id, crewsDir)
 		}()
 	}
-	rows, wErr := fetchRosterList(ctx, r, cfg, crewArgs(cfg, "roster", id, "--peers"))
+	rows, wErr := fetchRosterList(ctx, r, cfg, crewArgs(cfg, rosterArgs...))
 	wg.Wait()
 	stampRepo(ctx, r, cfg, id, crewsDir, rows)
 

@@ -37,6 +37,9 @@ type Loaders struct {
 	Retro    func(context.Context) data.RunsSection
 	Ratings  func(context.Context) data.RunsSection
 	Roster   func(context.Context) data.RosterSection
+	// RosterStream emits the local roster before remote and peer calls finish
+	// and returns the final section. Nil keeps the Roster path.
+	RosterStream func(ctx context.Context, emit func(data.RosterSection)) data.RosterSection
 	// Pi re-derives the pi spend fields after a source that feeds them
 	// applies; nil skips it.
 	Pi func(*data.Snapshot)
@@ -78,6 +81,13 @@ type fleetPartialMsg struct {
 	next tea.Cmd
 }
 
+// rosterPartialMsg carries a non-final roster section; next waits for the
+// stream's following message. inFlight stays set until the final sourceMsg.
+type rosterPartialMsg struct {
+	sec  data.RosterSection
+	next tea.Cmd
+}
+
 // fleetCmd runs the fleet stream in the background and returns the wait
 // chain over it. Partials pass through a one-slot channel that a newer
 // partial replaces, so the collector never blocks on a slow UI. The channel
@@ -112,6 +122,50 @@ func (l Loaders) fleetCmd(ctx context.Context) tea.Cmd {
 	}
 }
 
+// rosterCmd runs RosterStream in the background and returns the first wait.
+// Each emit warms pi, then publishes a rosterPartialMsg whose next stays on
+// the rest of the stream. The return value is the final section: warmed, then
+// a sourceMsg that writes snap.Roster and, when set, runs Pi.
+func (l Loaders) rosterCmd(ctx context.Context) tea.Cmd {
+	return func() tea.Msg {
+		parts := make(chan data.RosterSection, 1)
+		final := make(chan data.RosterSection, 1)
+		go func() {
+			sec := l.RosterStream(ctx, func(s data.RosterSection) {
+				if l.PiWarmRoster != nil {
+					l.PiWarmRoster(s)
+				}
+				select {
+				case <-ctx.Done():
+				case parts <- s:
+				}
+			})
+			if l.PiWarmRoster != nil {
+				l.PiWarmRoster(sec)
+			}
+			close(parts)
+			final <- sec
+		}()
+		return waitRosterStream(l, parts, final)()
+	}
+}
+
+func waitRosterStream(l Loaders, parts <-chan data.RosterSection, final <-chan data.RosterSection) tea.Cmd {
+	return func() tea.Msg {
+		sec, ok := <-parts
+		if ok {
+			return rosterPartialMsg{sec: sec, next: waitRosterStream(l, parts, final)}
+		}
+		sec = <-final
+		return sourceMsg{src: srcRoster, apply: func(snap *data.Snapshot) {
+			snap.Roster = sec
+			if l.Pi != nil {
+				l.Pi(snap)
+			}
+		}}
+	}
+}
+
 func waitFleetStream(parts <-chan vm.FleetInputs, final <-chan vm.FleetInputs) tea.Cmd {
 	return func() tea.Msg {
 		in, ok := <-parts
@@ -126,6 +180,9 @@ func waitFleetStream(parts <-chan vm.FleetInputs, final <-chan vm.FleetInputs) t
 func (l Loaders) cmd(ctx context.Context, s source) tea.Cmd {
 	if s == srcFleet {
 		return l.fleetCmd(ctx)
+	}
+	if s == srcRoster && l.RosterStream != nil {
+		return l.rosterCmd(ctx)
 	}
 	return func() tea.Msg {
 		msg := sourceMsg{src: s, apply: l.collect(ctx, s)}

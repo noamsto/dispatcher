@@ -22,6 +22,8 @@ func scopeE2ERunner() *data.FakeRunner {
 	for _, id := range []string{"c1", "c2"} {
 		worker := fmt.Sprintf(`[{"name":"w-%[1]s","branch":"feat/%[1]s","state":"blocked","detail":"needs input","live":true,"age_s":30}]`, id)
 		r.Responses["crew roster "+id+" --peers"] = data.FakeResponse{Stdout: []byte(worker)}
+		live := fmt.Sprintf(`[{"name":"w-%[1]s","branch":"feat/%[1]s","state":"blocked","detail":"needs input","age_s":30}]`, id)
+		r.Responses["crew roster --live "+id] = data.FakeResponse{Stdout: []byte(live)}
 		r.Responses["crew hold list --crew "+id+" --json"] = data.FakeResponse{Stdout: []byte("[]")}
 		r.Responses["crew stream --crew "+id+" --status"] = data.FakeResponse{Stdout: []byte(`{"state":"dead"}`)}
 	}

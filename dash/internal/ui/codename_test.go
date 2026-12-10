@@ -37,7 +37,7 @@ func TestSelectedRowKeepsCodenameColour(t *testing.T) {
 	c := "colour25"
 	ov := vm.OverviewView{Workers: []vm.OverviewWorker{{Crew: "c", Branch: "feat/x", Tmux: &c, State: "working"}}}
 	st := overviewState{worker: workerKey{crew: "c", branch: "feat/x"}}
-	out := renderOverview(120, 40, ov, st, pillRound)
+	out := renderOverview(120, 40, ov, st, pillRound, vm.Loaded{Settings: true, Budget: true, Retro: true, Ratings: true, Roster: true, Bus: true})
 	for _, line := range strings.Split(out, "\n") {
 		if !strings.Contains(line, "feat/x") {
 			continue

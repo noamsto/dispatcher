@@ -124,7 +124,7 @@ func (v *overviewView) rebuild() {
 
 func (v overviewView) View(w, h int) string {
 	*v.size = ovSize{w, h}
-	base := renderOverview(w, h, v.model, v.st, v.pills)
+	base := renderOverview(w, h, v.model, v.st, v.pills, v.in.Loaded)
 	if v.mode == ovNormal || w <= 0 || h <= 0 {
 		return base
 	}
@@ -206,7 +206,7 @@ func (v overviewView) bodySize() (int, int) {
 
 func (v overviewView) layout() overviewRects {
 	w, h := v.bodySize()
-	return overviewLayout(w, h, v.model, v.st)
+	return overviewLayout(w, h, v.model, v.st, v.in.Loaded)
 }
 
 func (v overviewView) sel() ovSel { return v.layout().sel }

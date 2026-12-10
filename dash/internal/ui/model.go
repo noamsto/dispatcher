@@ -469,6 +469,11 @@ func (m Model) update(msg tea.Msg) (Model, tea.Cmd) {
 		m.load[srcFleet].loaded = true
 		return m, tea.Batch(append(m.broadcast(), msg.next)...)
 
+	case rosterPartialMsg:
+		m.snap.Roster = msg.sec
+		m.load[srcRoster].loaded = true
+		return m, tea.Batch(append(m.broadcast(), msg.next)...)
+
 	case fleetTickMsg:
 		if m.active != fleetTab || msg.gen != m.fleetGen {
 			return m, nil
