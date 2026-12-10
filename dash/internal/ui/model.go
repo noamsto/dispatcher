@@ -143,6 +143,10 @@ type Model struct {
 	crew   []string
 	repo   string // checkout the bus log belongs to, for the crew header
 	load   [numSources]loadState
+	// foreignPending is the local peers partial applied, final roster not yet.
+	// rosterParts counts partials in the current flight; the live emit is first.
+	foreignPending bool
+	rosterParts    int
 
 	fleetIn      vm.FleetInputs
 	fleetStarted bool // the Fleet tab has been activated, so its source is live
@@ -188,11 +192,11 @@ func NewModel(deps Deps, now func() time.Time, live liveDeps) Model {
 		keys:       DefaultKeyMap(),
 		help:       help.New(),
 	}
-	// Init (a value receiver) fires every loader, so mark them in flight
+	// Init starts only the sources the overview paints. Mark those in flight
 	// here: a request before their results land must set again, not start a
-	// duplicate subprocess.
-	for i := range m.load {
-		m.load[i].inFlight = source(i) != srcFleet
+	// duplicate subprocess. Retro, ratings, and settings start on tab entry.
+	for _, s := range []source{srcBudget, srcRoster, srcBus} {
+		m.load[s].inFlight = true
 	}
 	msg := m.snapshotMsg()
 	lv := newLiveView(msg.roster, msg.budget, live, now)
@@ -249,16 +253,17 @@ func (m Model) viewInputs() vm.Inputs {
 	if m.loaders.ReapKeeps != nil {
 		keeps = m.loaders.ReapKeeps()
 	}
-	return inputsOf(m.snap, m.digest, m.loaded(), m.now().UnixMilli(), m.crew, keeps)
+	return inputsOf(m.snap, m.digest, m.loaded(), m.now().UnixMilli(), m.crew, keeps, m.foreignPending)
 }
 
-func inputsOf(snap data.Snapshot, digest data.BusDigest, l [numSources]bool, nowMS int64, crew []string, keeps map[data.WorkerKey]string) vm.Inputs {
+func inputsOf(snap data.Snapshot, digest data.BusDigest, l [numSources]bool, nowMS int64, crew []string, keeps map[data.WorkerKey]string, foreignPending bool) vm.Inputs {
 	return vm.Inputs{
 		Snap: snap,
 		Bus:  digest,
 		Loaded: vm.Loaded{
 			Settings: l[srcSettings], Budget: l[srcBudget],
 			Retro: l[srcRetro], Ratings: l[srcRatings], Roster: l[srcRoster], Bus: l[srcBus],
+			ForeignPending: foreignPending,
 		},
 		NowMS:     nowMS,
 		Crew:      crew,
@@ -283,33 +288,45 @@ func (m *Model) request(s source) tea.Cmd {
 		return nil
 	}
 	st.inFlight = true
+	if s == srcRoster {
+		m.rosterParts = 0
+		m.foreignPending = false
+	}
 	return m.loaders.cmd(m.ctx, s)
 }
 
-// requestAll refreshes every source; the fleet source only once the Fleet tab
+// requestAll refreshes the overview sources. Retro, ratings, and settings
+// reload only once a tab has started them, so r on Overview does not launch
+// a source the overview does not paint. Fleet reloads only after its tab
 // has been opened.
 func (m *Model) requestAll() tea.Cmd {
 	cmds := make([]tea.Cmd, 0, numSources)
-	for s := source(0); s < numSources; s++ {
-		if s == srcFleet && !m.fleetStarted {
-			continue
-		}
+	for _, s := range []source{srcBudget, srcRoster, srcBus} {
 		cmds = append(cmds, m.request(s))
+	}
+	if m.load[srcRetro].loaded || m.load[srcRetro].inFlight {
+		cmds = append(cmds, m.request(srcRetro))
+	}
+	if m.load[srcRatings].loaded || m.load[srcRatings].inFlight {
+		cmds = append(cmds, m.request(srcRatings))
+	}
+	if m.load[srcSettings].loaded || m.load[srcSettings].inFlight {
+		cmds = append(cmds, m.request(srcSettings))
+	}
+	if m.fleetStarted {
+		cmds = append(cmds, m.request(srcFleet))
 	}
 	return tea.Batch(cmds...)
 }
 
-// Init starts every source loader concurrently plus the live view's
+// Init starts the overview loaders concurrently plus the live view's
 // background watcher/ticker loop (see live.go's liveView.Init) — the
 // only view with startup Cmds, so the root doesn't carry a general per-view
 // Init in the shared `view` interface for the sake of one caller. Nothing
 // here runs before the first View.
 func (m Model) Init() tea.Cmd {
-	cmds := make([]tea.Cmd, 0, numSources+1)
-	for s := source(0); s < numSources; s++ {
-		if s == srcFleet {
-			continue
-		}
+	cmds := make([]tea.Cmd, 0, 5)
+	for _, s := range []source{srcBudget, srcRoster, srcBus} {
 		cmds = append(cmds, m.loaders.cmd(m.ctx, s))
 	}
 	if lv, ok := m.views[liveTab].(liveView); ok {
@@ -379,9 +396,27 @@ func (m *Model) switchTab(i int) tea.Cmd {
 		nv, enterCmd = h.enter(first)
 		m.views[i] = nv
 	}
-	// Map and Overview both toggle mouse reporting: the leave must land
-	// before the enter, which a plain Batch does not guarantee.
-	return tea.Sequence(leaveCmd, tea.Batch(sync, enterCmd, fleetCmd))
+	// A cmd left out of this batch is dropped: tab-enter loads have to ride
+	// along with fleetCmd. Map and Overview both toggle mouse reporting, and
+	// the leave must land before the enter, which a plain Batch does not
+	// guarantee.
+	return tea.Sequence(leaveCmd, tea.Batch(append([]tea.Cmd{sync, enterCmd, fleetCmd}, m.tabLoad(i)...)...))
+}
+
+// tabLoad starts the sources a tab paints that Init did not. Settings stays
+// idle until a consumer tab is opened, and a later visit does not restart a
+// load that is already running or done.
+func (m *Model) tabLoad(i int) []tea.Cmd {
+	switch i {
+	case runsTab:
+		return []tea.Cmd{m.request(srcRetro), m.request(srcRatings)}
+	case settingsTab, budgetTab, fleetTab:
+		st := m.load[srcSettings]
+		if !st.loaded && !st.inFlight {
+			return []tea.Cmd{m.request(srcSettings)}
+		}
+	}
+	return nil
 }
 
 // enterFleet starts the Fleet source on first activation and a fresh tick
@@ -457,6 +492,9 @@ func (m Model) update(msg tea.Msg) (Model, tea.Cmd) {
 		}
 		st := &m.load[msg.src]
 		st.inFlight, st.loaded, st.at = false, true, m.now()
+		if msg.src == srcRoster {
+			m.foreignPending = false
+		}
 		cmds := m.broadcast()
 		if st.again {
 			st.again = false
@@ -472,6 +510,12 @@ func (m Model) update(msg tea.Msg) (Model, tea.Cmd) {
 	case rosterPartialMsg:
 		m.snap.Roster = msg.sec
 		m.load[srcRoster].loaded = true
+		m.rosterParts++
+		// The live partial still lists roster. The peers partial is the last
+		// emit; foreign hosts stay pending until the final sourceMsg.
+		if m.rosterParts >= 2 {
+			m.foreignPending = true
+		}
 		return m, tea.Batch(append(m.broadcast(), msg.next)...)
 
 	case fleetTickMsg:
@@ -692,13 +736,17 @@ func (m Model) renderTabs() string {
 	return truncateLine(line, m.width)
 }
 
+func (m Model) overviewFilled() bool {
+	return m.load[srcRoster].loaded && m.load[srcBudget].loaded && m.load[srcBus].loaded
+}
+
 // loadStatus is the footer's status text: the in-flight sources while any
 // load is running, else when the latest one landed.
 func (m Model) loadStatus() string {
 	var inFlight []string
 	var latest time.Time
 	for s, st := range m.load {
-		if st.inFlight {
+		if st.inFlight && (source(s) != srcRoster || !m.foreignPending) {
 			inFlight = append(inFlight, source(s).String())
 		}
 		if st.loaded && st.at.After(latest) {

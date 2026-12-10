@@ -1934,6 +1934,49 @@ func TestOverviewPagingStripAndEvents(t *testing.T) {
 	}
 }
 
+func TestForeignPendingKeepsHintOnFullChecklist(t *testing.T) {
+	asciiProfile(t)
+	in := allClearInputs()
+	in.Loaded.ForeignPending = true
+	v := newOverviewView(in, overviewNow)
+	const w, h = 120, 12
+	out := v.View(w, h)
+	if !strings.Contains(out, "loading other hosts") {
+		t.Fatalf("full checklist dropped the pending hint:\n%s", out)
+	}
+	pl := overviewLayout(w, h, v.model, v.st, in.Loaded).panels[panelChecklists]
+	if !pl.shown || pl.below == 0 {
+		t.Fatalf("checklist is not a filled panel: shown %v below %d", pl.shown, pl.below)
+	}
+	_, full := panelRect(pl.rect)
+	hintY := pl.inner.y + pl.inner.h
+	if pl.inner.h != max0(full.h-1) || hintY != full.y+full.h-1 {
+		t.Fatalf("place window %d, panel inner %d+%d, hint row %d", pl.inner.h, full.y, full.h, hintY)
+	}
+	for _, it := range pl.items {
+		if it.rect.y < hintY+1 && it.rect.y+it.rect.h > hintY {
+			t.Fatalf("hint row %d is inside a checklist item %+v", hintY, it.rect)
+		}
+	}
+}
+
+func TestForeignPendingOmitsAllClear(t *testing.T) {
+	asciiProfile(t)
+	in := allClearInputs()
+	in.Loaded.ForeignPending = true
+	v := newOverviewView(in, overviewNow)
+	if n := len(v.model.Attention); n != 0 {
+		t.Fatalf("fixture still has %d attention items", n)
+	}
+	out := v.View(100, 30)
+	if strings.Contains(out, "all clear") {
+		t.Fatalf("pending fleet paints all clear:\n%s", out)
+	}
+	if !strings.Contains(out, "loading other hosts") {
+		t.Fatalf("pending fleet dropped the host hint:\n%s", out)
+	}
+}
+
 func TestOverviewNoIndicatorWhenRowsFit(t *testing.T) {
 	v, _ := ovFixture(t, 200, 60, false, nil)
 	for _, p := range []ovPanel{panelChecklists, panelAgents, panelMonitors} {

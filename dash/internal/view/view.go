@@ -22,6 +22,9 @@ var Names = []string{"overview", "roster", "budget", "runs", "settings", "map", 
 // Loaded says which sources have delivered at least once.
 type Loaded struct {
 	Settings, Budget, Retro, Ratings, Roster, Bus bool
+	// ForeignPending is set after the local peers partial until the final
+	// roster section arrives.
+	ForeignPending bool
 }
 
 type Inputs struct {

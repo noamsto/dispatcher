@@ -500,6 +500,27 @@ func panelRect(r rect) (outer, inner rect) {
 	return r, rect{r.x + left, r.y + top, max0(r.w - fw), max0(r.h - fh)}
 }
 
+// checklistCardRoom is the checklist body height the 3-line cards are measured
+// against. panelsH and ph include the frame (the -2); a foreign-pending hint
+// keeps one more inner row, and that room never goes below 0.
+func checklistCardRoom(panelH int, pending bool) int {
+	room := max0(panelH - 2)
+	if pending {
+		room = max0(room - 1)
+	}
+	return room
+}
+
+// checklistInner shortens the checklist place window by the hint row so place
+// does not fill the line renderOverview appends. Mouse hit-testing uses those
+// placed rows, so the hint is not a checklist row.
+func checklistInner(inner rect, pending bool) rect {
+	if pending {
+		inner.h = max0(inner.h - 1)
+	}
+	return inner
+}
+
 // overviewLayout is the one geometry the renderer, mouse hit-testing and every
 // action share, and the only place the selection is resolved and the strip
 // window computed.
@@ -522,10 +543,10 @@ func layoutPanels(w, h int, ov vm.OverviewView, st overviewState, loaded vm.Load
 	r := overviewRects{w: w, h: h, narrow: narrow}
 	n := len(ov.Attention)
 	y := 0
-	if n == 0 {
+	if n == 0 && !loaded.ForeignPending {
 		r.allClear = true
 		y = min(1, h)
-	} else {
+	} else if n > 0 {
 		var stripH int
 		stripH, r.stripRows, r.stripOff = stripWindow(n, h, st.stripOff, cursorIndex(ov, st))
 		if cap := max(3, h/3); narrow && stripH > cap {
@@ -572,7 +593,11 @@ func layoutPanels(w, h int, ov vm.OverviewView, st overviewState, loaded vm.Load
 
 	contentH := 0
 	for _, p := range shown {
-		contentH = max(contentH, max(1, totalLines(panelEntries(p, ov, ix, 3))))
+		lines := max(1, totalLines(panelEntries(p, ov, ix, 3)))
+		if p == panelChecklists && loaded.ForeignPending {
+			lines++
+		}
+		contentH = max(contentH, lines)
 	}
 	contentH += 2
 
@@ -584,13 +609,16 @@ func layoutPanels(w, h int, ov vm.OverviewView, st overviewState, loaded vm.Load
 	}
 
 	r.cardLines = 3
-	if totalLines(checklistEntries(ov, ix, 3)) > max0(panelsH-2) {
+	if totalLines(checklistEntries(ov, ix, 3)) > checklistCardRoom(panelsH, loaded.ForeignPending) {
 		r.cardLines = 2
 	}
 	anchor := r.windowAnchor(ix, st)
 	x := 0
 	for _, p := range shown {
 		outer, inner := panelRect(rect{x, y, widths[p], panelsH})
+		if p == panelChecklists {
+			inner = checklistInner(inner, loaded.ForeignPending)
+		}
 		es := panelEntries(p, ov, ix, r.cardLines)
 		r.panels[p] = r.placePanel(p, es, outer, inner, anchor, st)
 		x += widths[p]
@@ -723,6 +751,9 @@ func (r *overviewRects) stackBody(ov vm.OverviewView, st overviewState, ix ovInd
 	left := bodyH
 	for i, p := range shown {
 		want := max(1, totalLines(panelEntries(p, ov, ix, 3))) + 2
+		if p == panelChecklists && loaded.ForeignPending {
+			want++
+		}
 		// Events stay closed until the roster loads, so the last panel keeps
 		// the rows that panel would have taken.
 		var ph int
@@ -743,10 +774,13 @@ func (r *overviewRects) stackBody(ov vm.OverviewView, st overviewState, ix ovInd
 				ph = left // no room for another panel: absorb the slack
 			}
 		}
-		if p == panelChecklists && totalLines(checklistEntries(ov, ix, 3)) > max0(ph-2) {
+		if p == panelChecklists && totalLines(checklistEntries(ov, ix, 3)) > checklistCardRoom(ph, loaded.ForeignPending) {
 			r.cardLines = 2
 		}
 		outer, inner := panelRect(rect{0, y, r.w, ph})
+		if p == panelChecklists {
+			inner = checklistInner(inner, loaded.ForeignPending)
+		}
 		es := panelEntries(p, ov, ix, r.cardLines)
 		r.panels[p] = r.placePanel(p, es, outer, inner, anchor, st)
 		r.stack = append(r.stack, p)
@@ -789,6 +823,9 @@ func renderOverview(w, h int, ov vm.OverviewView, st overviewState, mode pillMod
 		}
 		if len(content) == 0 {
 			content = []string{" " + fg(colDim).Render(emptyReason(ov, p, loaded))}
+		}
+		if p == panelChecklists && loaded.ForeignPending {
+			content = append(content, " "+fg(colDim).Render("loading other hosts…"))
 		}
 		return renderPanel(pl.rect.w, pl.rect.h, sp, mode, content)
 	}

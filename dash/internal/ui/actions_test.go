@@ -603,7 +603,7 @@ func TestFooterKeepsWholeLoadStatusWhenKeysOverflow(t *testing.T) {
 	snap := loadFullSnapshot(t)
 	m := sized(loadingModel(Deps{Now: snap.Now}), 160, 40)
 	foot := footerOf(m)
-	if want := "loading settings, budget, retro, ratings, roster, bus…"; !strings.Contains(foot, want) {
+	if want := "loading budget, roster, bus…"; !strings.Contains(foot, want) {
 		t.Fatalf("footer cut the load status, want %q in %q", want, foot)
 	}
 	assertWidth(t, foot, 160, 1)

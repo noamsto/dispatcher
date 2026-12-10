@@ -100,7 +100,7 @@ func fullInputs(t *testing.T) Inputs {
 	if err := json.Unmarshal(b, &snap); err != nil {
 		t.Fatal(err)
 	}
-	return Inputs{Snap: snap, NowMS: snap.Now * 1000, Crew: []string{"crew"}, Loaded: Loaded{true, true, true, true, true, true}}
+	return Inputs{Snap: snap, NowMS: snap.Now * 1000, Crew: []string{"crew"}, Loaded: Loaded{true, true, true, true, true, true, false}}
 }
 
 func TestBuildRoster(t *testing.T) {

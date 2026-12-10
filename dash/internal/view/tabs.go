@@ -13,6 +13,9 @@ type BudgetView struct {
 	Enabled  map[string]bool `json:"enabled"`
 	Warnings []string        `json:"warnings"`
 	Error    *string         `json:"error"`
+	// SettingsLoaded is false while settings have not landed, so the budget
+	// pane does not treat a nil engine set as "every engine is on".
+	SettingsLoaded bool `json:"-"`
 }
 
 type RunsView struct {
@@ -56,14 +59,15 @@ func nonNil[T any](s []T) []T {
 func BuildBudget(in Inputs) BudgetView {
 	b := in.Snap.Budget
 	return BudgetView{
-		SchemaVersion: SchemaVersion,
-		View:          "budget",
-		Loaded:        in.Loaded.Budget,
-		Now:           in.Snap.Now,
-		Report:        b.Report,
-		Enabled:       data.EnabledEngines(in.Snap.Settings.Rows),
-		Warnings:      nonNil(b.Warnings),
-		Error:         b.Error,
+		SchemaVersion:  SchemaVersion,
+		View:           "budget",
+		Loaded:         in.Loaded.Budget,
+		Now:            in.Snap.Now,
+		Report:         b.Report,
+		Enabled:        data.EnabledEngines(in.Snap.Settings.Rows),
+		Warnings:       nonNil(b.Warnings),
+		Error:          b.Error,
+		SettingsLoaded: in.Loaded.Settings,
 	}
 }
 

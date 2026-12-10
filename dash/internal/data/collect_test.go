@@ -969,6 +969,89 @@ func TestCollectRosterListsCrewWhoseDispatcherIsElsewhere(t *testing.T) {
 	}
 }
 
+// TestRosterStreamEmitsBeforeFleetStatus checks that the local --live section
+// and the local --peers section are both emitted while fleet status is still
+// held, and that the returned section still includes the foreign crew.
+func TestRosterStreamEmitsBeforeFleetStatus(t *testing.T) {
+	fleetWait := make(chan struct{})
+	t.Cleanup(func() {
+		select {
+		case <-fleetWait:
+		default:
+			close(fleetWait)
+		}
+	})
+	r := foreignRunner(t)
+	r.Responses["crew fleet status --json --max-age 60"] = FakeResponse{
+		Stdout: []byte(foreignFleet),
+		Wait:   fleetWait,
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+
+	emitted := make(chan RosterSection, 2)
+	returned := make(chan RosterSection, 1)
+	go func() {
+		returned <- CollectRosterStream(ctx, r, baseConfig(), func(sec RosterSection) {
+			emitted <- sec
+		})
+	}()
+
+	recv := func() (RosterSection, bool) {
+		t.Helper()
+		select {
+		case sec := <-emitted:
+			return sec, true
+		case <-time.After(2 * time.Second):
+			return RosterSection{}, false
+		}
+	}
+	hasID := func(sec RosterSection, id string) bool {
+		for _, c := range sec.Crews {
+			if c.ID == id {
+				return true
+			}
+		}
+		return false
+	}
+	first, ok := recv()
+	if !ok {
+		t.Fatal("first emit did not arrive before fleet status was released")
+	}
+	if !hasID(first, "c1") || hasID(first, "f1") || !rosterSectionHasBranch(first, "feat/0") {
+		t.Fatalf("first emit = %+v, want the local --live section", first.Crews)
+	}
+	second, ok := recv()
+	if !ok {
+		t.Fatal("second emit did not arrive before fleet status was released")
+	}
+	if !hasID(second, "c1") || hasID(second, "f1") || !rosterSectionHasBranch(second, "feat/0") {
+		t.Fatalf("second emit = %+v, want the local --peers rows and no foreign crew", second.Crews)
+	}
+
+	close(fleetWait)
+	var sec RosterSection
+	select {
+	case sec = <-returned:
+	case <-time.After(2 * time.Second):
+		t.Fatal("CollectRosterStream did not return after fleet status was released")
+	}
+	if sec.Error != nil || len(sec.Crews) != 2 || sec.Crews[0].ID != "c1" || sec.Crews[1].ID != "f1" {
+		t.Fatalf("roster = %+v", sec)
+	}
+	if d := sec.Crews[0].Dispatcher; d == nil || d.Where != "here" || d.Repo != nil {
+		t.Errorf("c1 dispatcher = %+v", d)
+	}
+	f := sec.Crews[1]
+	if d := f.Dispatcher; d == nil || d.Where != "elsewhere" || *d.Repo != "a" || *d.Common != "/r/a/.git" {
+		t.Errorf("f1 dispatcher = %+v", d)
+	}
+	if len(f.Workers) != 2 || f.Lane != nil {
+		t.Errorf("f1 workers = %+v lane = %+v", f.Workers, f.Lane)
+	}
+}
+
 func TestCollectRosterForeignStatusRecordsMaxAge(t *testing.T) {
 	r := foreignRunner(t)
 	CollectRoster(context.Background(), r, baseConfig())
@@ -1119,5 +1202,307 @@ func TestRetroRowDecodesRepo(t *testing.T) {
 	rows := CollectRetro(context.Background(), r, baseConfig()).Retro.Rows
 	if rows[0].Repo == nil || *rows[0].Repo != "proj" || rows[1].Repo != nil {
 		t.Errorf("repos = %v / %v, want proj / nil", rows[0].Repo, rows[1].Repo)
+	}
+}
+
+func callCount(r *FakeRunner, key string) int {
+	n := 0
+	for _, c := range r.CallsSnapshot() {
+		if fakeKey(c.Name, c.Args) == key {
+			n++
+		}
+	}
+	return n
+}
+
+func layerFiles(t *testing.T) (base string, layers []byte) {
+	t.Helper()
+	dir := t.TempDir()
+	base = filepath.Join(dir, "base.json")
+	user := filepath.Join(dir, "user.json")
+	locked := filepath.Join(dir, "locked.json")
+	for _, p := range []string{base, user, locked} {
+		if err := os.WriteFile(p, []byte("{}\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	body, err := json.Marshal(map[string]any{
+		"base":   base,
+		"user":   map[string]any{"path": user, "present": true},
+		"locked": locked,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return base, body
+}
+
+func settingsRunner(t *testing.T, layers []byte) *FakeRunner {
+	t.Helper()
+	return &FakeRunner{Responses: map[string]FakeResponse{
+		"dispatch-config --show-origin": {Stdout: readTestdata(t, "settings_show_origin.json")},
+		"dispatch-config --layers":      {Stdout: layers},
+	}}
+}
+
+func settingsConfig(cache *SettingsCache) Config {
+	cfg := baseConfig()
+	cfg.SettingsCache = cache
+	return cfg
+}
+
+func TestSettingsCacheHitsWhileMtimeUnchanged(t *testing.T) {
+	_, layers := layerFiles(t)
+	r := settingsRunner(t, layers)
+	cfg := settingsConfig(NewSettingsCache())
+	ctx := context.Background()
+
+	first := CollectSettings(ctx, r, cfg)
+	if first.Error != nil {
+		t.Fatalf("Error = %s", *first.Error)
+	}
+	if callCount(r, "dispatch-config --show-origin") != 1 || callCount(r, "dispatch-config --layers") != 1 {
+		t.Fatalf("first collect calls = %+v", r.CallsSnapshot())
+	}
+	before := len(r.CallsSnapshot())
+	second := CollectSettings(ctx, r, cfg)
+	if len(r.CallsSnapshot()) != before {
+		t.Fatalf("second collect added runner calls: %+v", r.CallsSnapshot()[before:])
+	}
+	if second.Error != nil || second.Layers == nil || second.Layers.Base == "" {
+		t.Fatalf("second = %+v, want the cached section", second)
+	}
+
+	plain := settingsRunner(t, layers)
+	nilCfg := baseConfig()
+	CollectSettings(ctx, plain, nilCfg)
+	CollectSettings(ctx, plain, nilCfg)
+	if n := callCount(plain, "dispatch-config --show-origin"); n != 2 {
+		t.Errorf("nil cache show-origin calls = %d, want 2", n)
+	}
+}
+
+func rewriteAhead(t *testing.T, path string) {
+	t.Helper()
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_APPEND, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, werr := f.Write([]byte("\n"))
+	cerr := f.Close()
+	if werr != nil {
+		t.Fatal(werr)
+	}
+	if cerr != nil {
+		t.Fatal(cerr)
+	}
+	stamp := time.Now().Add(time.Second)
+	if err := os.Chtimes(path, stamp, stamp); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestSettingsCacheSkipsStoreWhenMtimeMoves(t *testing.T) {
+	base, layers := layerFiles(t)
+	r := settingsRunner(t, layers)
+	cache := NewSettingsCache()
+	cfg := settingsConfig(cache)
+	ctx := context.Background()
+
+	t.Cleanup(func() { observeGap = nil })
+	var once sync.Once
+	observeGap = func() {
+		once.Do(func() { rewriteAhead(t, base) })
+	}
+
+	first := CollectSettings(ctx, r, cfg)
+	if first.Error != nil || first.Layers == nil || first.Layers.Base == "" {
+		t.Fatalf("first collect = %+v", first)
+	}
+	cache.mu.Lock()
+	stored := cache.entry != nil
+	cache.mu.Unlock()
+	if stored {
+		t.Fatal("cached settings after a layer mtime changed before store")
+	}
+
+	observeGap = nil
+	before := len(r.CallsSnapshot())
+	second := CollectSettings(ctx, r, cfg)
+	if len(r.CallsSnapshot()) == before || callCount(r, "dispatch-config --show-origin") < 2 {
+		t.Fatalf("second collect reused the cache: %+v", r.CallsSnapshot())
+	}
+	if second.Error != nil || second.Layers == nil {
+		t.Fatalf("second = %+v", second)
+	}
+}
+
+func TestSettingsCacheMissesWhenMtimeChanges(t *testing.T) {
+	base, layers := layerFiles(t)
+	r := settingsRunner(t, layers)
+	cfg := settingsConfig(NewSettingsCache())
+	ctx := context.Background()
+
+	CollectSettings(ctx, r, cfg)
+	if err := os.Chtimes(base, time.Now().Add(time.Second), time.Now().Add(time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	before := len(r.CallsSnapshot())
+	CollectSettings(ctx, r, cfg)
+	if callCount(r, "dispatch-config --show-origin") < 2 || len(r.CallsSnapshot()) == before {
+		t.Fatalf("mtime change did not rerun dispatch-config: %+v", r.CallsSnapshot())
+	}
+
+	bad := settingsRunner(t, layers)
+	bad.Responses["dispatch-config --show-origin"] = FakeResponse{
+		Stderr: []byte("nope\n"),
+		Err:    FakeExitError{Code: 1},
+	}
+	badCfg := settingsConfig(NewSettingsCache())
+	CollectSettings(ctx, bad, badCfg)
+	CollectSettings(ctx, bad, badCfg)
+	if n := callCount(bad, "dispatch-config --show-origin"); n != 2 {
+		t.Fatalf("non-zero exit was stored: show-origin calls = %d, want 2", n)
+	}
+}
+
+func layout1Crew(t *testing.T) (common, id, logPath, pidPath string) {
+	t.Helper()
+	common = filepath.Join(t.TempDir(), ".git")
+	id = "c1"
+	crewDir := filepath.Join(common, "crew", "crews", id)
+	if err := os.MkdirAll(crewDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	pidPath = filepath.Join(crewDir, "pid")
+	if err := os.WriteFile(pidPath, []byte("1\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	logPath = filepath.Join(common, "crew", "events.jsonl")
+	if err := os.WriteFile(logPath, []byte(""), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return common, id, logPath, pidPath
+}
+
+func layout1Runner(t *testing.T, common, id string) *FakeRunner {
+	t.Helper()
+	tsv := "crew_id\tlast_event_s\tfirst_event_s\tworkers\tpid\talive\n" +
+		id + "\t0\t0\t0\t1\tyes\n" +
+		"c2\t0\t0\t0\t\tyes\n"
+	return &FakeRunner{Responses: map[string]FakeResponse{
+		"crew crews": {Stdout: []byte(tsv)},
+		"git rev-parse --path-format=absolute --git-common-dir": {Stdout: []byte(common + "\n")},
+		"crew roster --live " + id:                              {Stdout: []byte("[]")},
+		"crew roster " + id + " --peers":                        {Stdout: []byte("[]")},
+		"crew hold list --crew " + id + " --json":               {Stdout: []byte("[]")},
+		"crew queue list --crew " + id + " --json":              {Stdout: []byte("[]")},
+		"crew stream --crew " + id + " --status":                {Stdout: []byte(`{"state":"alive"}`)},
+		"crew roster --live c2":                                 {Stdout: []byte("[]")},
+		"crew roster c2 --peers":                                {Stdout: []byte("[]")},
+		"crew hold list --crew c2 --json":                       {Stdout: []byte("[]")},
+		"crew queue list --crew c2 --json":                      {Stdout: []byte("[]")},
+		"crew stream --crew c2 --status":                        {Stdout: []byte(`{"state":"alive"}`)},
+	}}
+}
+
+func ageCrewList(t *testing.T, c *CrewListCache) {
+	t.Helper()
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.entry == nil {
+		t.Fatal("crew list cache empty")
+	}
+	c.entry.at = time.Now().Add(-2 * time.Second)
+}
+
+func TestCrewsCacheHitsAndMisses(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", filepath.Join(t.TempDir(), "xdg"))
+	common, id, logPath, pidPath := layout1Crew(t)
+	ctx := context.Background()
+
+	plain := layout1Runner(t, common, id)
+	CollectRosterStream(ctx, plain, baseConfig(), nil)
+	CollectRosterStream(ctx, plain, baseConfig(), nil)
+	if n := callCount(plain, "crew crews"); n != 2 {
+		t.Fatalf("nil cache crew crews = %d, want 2", n)
+	}
+
+	r := layout1Runner(t, common, id)
+	cache := NewCrewListCache()
+	cfg := baseConfig()
+	cfg.CrewList = cache
+	CollectRosterStream(ctx, r, cfg, nil)
+	if n := callCount(r, "crew crews"); n != 1 {
+		t.Fatalf("first crew crews = %d, want 1", n)
+	}
+	CollectRosterStream(ctx, r, cfg, nil)
+	if n := callCount(r, "crew crews"); n != 1 {
+		t.Fatalf("second call added crew crews, calls = %d, want 1", n)
+	}
+
+	if err := os.Chtimes(logPath, time.Now().Add(time.Second), time.Now().Add(time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	CollectRosterStream(ctx, r, cfg, nil)
+	if n := callCount(r, "crew crews"); n != 2 {
+		t.Fatalf("after events log chtime, crew crews = %d, want 2", n)
+	}
+
+	if err := os.Chtimes(pidPath, time.Now().Add(time.Second), time.Now().Add(time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	CollectRosterStream(ctx, r, cfg, nil)
+	if n := callCount(r, "crew crews"); n != 3 {
+		t.Fatalf("after pid chtime, crew crews = %d, want 3", n)
+	}
+
+	ageCrewList(t, cache)
+	CollectRosterStream(ctx, r, cfg, nil)
+	if n := callCount(r, "crew crews"); n != 4 {
+		t.Fatalf("stored run older than 1s, crew crews = %d, want 4", n)
+	}
+
+	bad := layout1Runner(t, common, id)
+	bad.Responses["crew crews"] = FakeResponse{Stderr: []byte("boom\n"), Err: FakeExitError{Code: 1}}
+	badCfg := baseConfig()
+	badCfg.CrewList = NewCrewListCache()
+	CollectRosterStream(ctx, bad, badCfg, nil)
+	CollectRosterStream(ctx, bad, badCfg, nil)
+	if n := callCount(bad, "crew crews"); n != 2 {
+		t.Fatalf("non-zero crew crews was stored: calls = %d, want 2", n)
+	}
+}
+
+func TestCrewListCacheSkipsStoreWhenMtimeMoves(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", filepath.Join(t.TempDir(), "xdg"))
+	common, id, logPath, _ := layout1Crew(t)
+	r := layout1Runner(t, common, id)
+	cache := NewCrewListCache()
+	cfg := baseConfig()
+	cfg.CrewList = cache
+	ctx := context.Background()
+
+	t.Cleanup(func() { observeGap = nil })
+	var once sync.Once
+	observeGap = func() {
+		once.Do(func() { rewriteAhead(t, logPath) })
+	}
+
+	first := CollectRosterStream(ctx, r, cfg, nil)
+	if first.Error != nil {
+		t.Fatalf("first Error = %s", *first.Error)
+	}
+	cache.mu.Lock()
+	stored := cache.entry != nil
+	cache.mu.Unlock()
+	if stored {
+		t.Fatal("cached crew crews after the events log changed before store")
+	}
+
+	observeGap = nil
+	CollectRosterStream(ctx, r, cfg, nil)
+	if n := callCount(r, "crew crews"); n != 2 {
+		t.Fatalf("second collect reused the cache: crew crews = %d, want 2", n)
 	}
 }

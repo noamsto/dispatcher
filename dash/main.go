@@ -867,6 +867,8 @@ func resolveConfig(o opts) data.Config {
 		Pane:              os.Getenv("TMUX_PANE"),
 		Super:             os.Getenv("CREW_SUPER") != "",
 		Dirs:              data.NewCrewDirs(),
+		SettingsCache:     data.NewSettingsCache(),
+		CrewList:          data.NewCrewListCache(),
 	}
 }
 
