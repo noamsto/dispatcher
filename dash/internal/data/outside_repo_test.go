@@ -37,6 +37,7 @@ func outsideRepoRunner(t *testing.T) (r *FakeRunner, log string) {
 	r.Responses["crew hold list --crew sup --json"] = FakeResponse{Stdout: []byte("[]")}
 	r.Responses["crew queue list --crew sup --json"] = FakeResponse{Stdout: []byte("[]")}
 	r.Responses["crew stream --crew sup --status"] = FakeResponse{Stdout: []byte(`{"state":"alive"}`)}
+	stubRosterLive(r)
 	return r, log
 }
 

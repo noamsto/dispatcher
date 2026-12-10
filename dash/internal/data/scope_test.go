@@ -30,6 +30,7 @@ func scopeRunner(t *testing.T) *FakeRunner {
 		r.Responses["crew hold list --crew "+id+" --json"] = FakeResponse{Stdout: []byte("[]")}
 		r.Responses["crew stream --crew "+id+" --status"] = FakeResponse{Stdout: []byte(`{"state":"alive"}`)}
 	}
+	stubRosterLive(r)
 	return r
 }
 
@@ -220,6 +221,7 @@ func TestScopeUnknownCrew(t *testing.T) {
 	r := scopeRunner(t)
 	r.Responses["crew roster nope --peers"] = FakeResponse{Stdout: []byte("[]")}
 	r.Responses["crew hold list --crew nope --json"] = FakeResponse{Stdout: []byte("[]")}
+	stubRosterLive(r)
 	cfg := baseConfig()
 	cfg.CrewID, cfg.CrewIDSource = "nope", "env"
 	sec := CollectRoster(context.Background(), r, cfg)

@@ -171,7 +171,7 @@ func TestOverviewSelectionShared(t *testing.T) {
 	if selBranch(v) != "feat/a" {
 		t.Fatalf("attention item 3 selects %s, want feat/a", selBranch(v))
 	}
-	r := overviewLayout(150, 40, v.model, v.st)
+	r := overviewLayout(150, 40, v.model, v.st, vm.Loaded{Settings: true, Budget: true, Retro: true, Ratings: true, Roster: true, Bus: true})
 	for _, p := range []ovPanel{panelChecklists, panelAgents} {
 		sel := 0
 		for _, it := range r.panels[p].items {
@@ -198,11 +198,11 @@ func TestDigitsFollowScroll(t *testing.T) {
 	v, fr := ovFixture(t, 100, 30, false, map[string]data.FakeResponse{
 		"crew where --crew c1 -- feat/a": {Stdout: []byte("otter here\n")},
 	})
-	if got := overviewLayout(100, 30, v.model, v.st).stripRows; got != 4 || len(v.model.Attention) != 12 {
+	if got := overviewLayout(100, 30, v.model, v.st, vm.Loaded{Settings: true, Budget: true, Retro: true, Ratings: true, Roster: true, Bus: true}).stripRows; got != 4 || len(v.model.Attention) != 12 {
 		t.Fatalf("strip shows %d of %d, want 4 of 12", got, len(v.model.Attention))
 	}
 	v, _ = ovKeys(v, "j", "j")
-	if r := overviewLayout(100, 30, v.model, v.st); r.stripOff != 2 {
+	if r := overviewLayout(100, 30, v.model, v.st, vm.Loaded{Settings: true, Budget: true, Retro: true, Ratings: true, Roster: true, Bus: true}); r.stripOff != 2 {
 		t.Fatalf("stripOff = %d, want 2", r.stripOff)
 	}
 	_, cmd := ovKeys(v, "1")
@@ -515,7 +515,7 @@ func TestPeerAttentionDigitRefused(t *testing.T) {
 	v, fr := ovFixture(t, 150, 40, true, nil)
 	i := slices.IndexFunc(v.model.Attention, func(a vm.AttentionItem) bool { return a.Origin == vm.OriginPeer })
 	v.setCursor(i)
-	r := overviewLayout(150, 40, v.model, v.st)
+	r := overviewLayout(150, 40, v.model, v.st, vm.Loaded{Settings: true, Budget: true, Retro: true, Ratings: true, Roster: true, Bus: true})
 	_, cmd := ovKeys(v, string(rune('1'+i-r.stripOff)))
 	if got := status(t, cmd); got != "peer worker: read-only" {
 		t.Errorf("status = %q", got)
@@ -532,7 +532,7 @@ func TestFilter(t *testing.T) {
 	}
 	v, _ = ovKeys(v, "feat/b")
 	for _, p := range []ovPanel{panelChecklists, panelAgents} {
-		items := overviewLayout(150, 40, v.model, v.st).panels[p].items
+		items := overviewLayout(150, 40, v.model, v.st, vm.Loaded{Settings: true, Budget: true, Retro: true, Ratings: true, Roster: true, Bus: true}).panels[p].items
 		if len(items) != 1 || v.model.Workers[items[0].worker].Branch != "feat/b" {
 			t.Errorf("panel %d under filter: %d rows", p, len(items))
 		}
@@ -548,7 +548,7 @@ func TestFilter(t *testing.T) {
 	if cleared.mode != ovNormal || cleared.st.filter != "" {
 		t.Errorf("esc: mode %v filter %q", cleared.mode, cleared.st.filter)
 	}
-	if n := len(overviewLayout(150, 40, cleared.model, cleared.st).panels[panelChecklists].items); n < 5 {
+	if n := len(overviewLayout(150, 40, cleared.model, cleared.st, vm.Loaded{Settings: true, Budget: true, Retro: true, Ratings: true, Roster: true, Bus: true}).panels[panelChecklists].items); n < 5 {
 		t.Errorf("filter still narrows after esc: %d cards", n)
 	}
 	// esc in normal mode also drops a kept filter.
@@ -614,7 +614,7 @@ func ovClick(v overviewView, x, y int) overviewView {
 
 func TestMouse(t *testing.T) {
 	v, _ := ovFixture(t, 150, 40, false, nil)
-	r := overviewLayout(150, 40, v.model, v.st)
+	r := overviewLayout(150, 40, v.model, v.st, vm.Loaded{Settings: true, Budget: true, Retro: true, Ratings: true, Roster: true, Bus: true})
 
 	row := r.panels[panelAttention].items[2]
 	cv := ovClick(v, row.rect.x+3, row.rect.y)
@@ -809,7 +809,7 @@ func TestOverviewFooterDropsOwnedDigits(t *testing.T) {
 
 // stripMarks is the attention items whose strip rows carry the selection bar.
 func stripMarks(v overviewView, w, h int) []int {
-	r := overviewLayout(w, h, v.model, v.st)
+	r := overviewLayout(w, h, v.model, v.st, vm.Loaded{Settings: true, Budget: true, Retro: true, Ratings: true, Roster: true, Bus: true})
 	lines := strings.Split(stripped(v.View(w, h)), "\n")
 	var marked []int
 	for _, it := range r.panels[panelAttention].items {
@@ -874,7 +874,7 @@ func TestMergePromptUsesActionPR(t *testing.T) {
 		}
 	}
 	v.setCursor(i)
-	r := overviewLayout(150, 40, v.model, v.st)
+	r := overviewLayout(150, 40, v.model, v.st, vm.Loaded{Settings: true, Budget: true, Retro: true, Ratings: true, Roster: true, Bus: true})
 	v, _ = ovKeys(v, string(rune('1'+i-r.stripOff)))
 	if v.mode != ovConfirm {
 		t.Fatalf("merge digit did not open the confirm (mode %v)", v.mode)
@@ -888,7 +888,7 @@ func TestMergePromptUsesActionPR(t *testing.T) {
 
 func TestEventSenderNames(t *testing.T) {
 	v, _ := ovFixture(t, 200, 60, false, nil)
-	r := overviewLayout(200, 60, v.model, v.st)
+	r := overviewLayout(200, 60, v.model, v.st, vm.Loaded{Settings: true, Budget: true, Retro: true, Ratings: true, Roster: true, Bus: true})
 	ev := r.panels[panelEvents]
 	lines := strings.Split(stripped(v.View(200, 60)), "\n")[ev.inner.y : ev.inner.y+ev.inner.h]
 	text := strings.Join(lines, "\n")

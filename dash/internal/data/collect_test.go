@@ -49,6 +49,69 @@ func allOKRunner(t *testing.T) *FakeRunner {
 	}
 }
 
+// stubRosterLive copies each "crew roster <id> --peers" response onto
+// "crew roster --live <id>". Peer rows and a live key are removed from a
+// parsed array. An error or unparseable body is copied unchanged. A Wait is
+// not copied, and an existing --live key is left alone.
+func stubRosterLive(r *FakeRunner) {
+	type liveStub struct {
+		key  string
+		resp FakeResponse
+	}
+	var add []liveStub
+	for key, resp := range r.Responses {
+		id, ok := rosterPeersID(key)
+		if !ok {
+			continue
+		}
+		liveKey := "crew roster --live " + id
+		if _, exists := r.Responses[liveKey]; exists {
+			continue
+		}
+		resp.Wait = nil
+		if resp.Err == nil {
+			resp.Stdout = rosterLiveStdout(resp.Stdout)
+		}
+		add = append(add, liveStub{liveKey, resp})
+	}
+	for _, s := range add {
+		r.Responses[s.key] = s.resp
+	}
+}
+
+func rosterPeersID(key string) (string, bool) {
+	const prefix = "crew roster "
+	const suffix = " --peers"
+	if !strings.HasPrefix(key, prefix) || !strings.HasSuffix(key, suffix) {
+		return "", false
+	}
+	id := strings.TrimSuffix(strings.TrimPrefix(key, prefix), suffix)
+	if id == "" || strings.Contains(id, " ") {
+		return "", false
+	}
+	return id, true
+}
+
+func rosterLiveStdout(stdout []byte) []byte {
+	var rows []map[string]any
+	if err := json.Unmarshal(stdout, &rows); err != nil {
+		return stdout
+	}
+	kept := make([]map[string]any, 0, len(rows))
+	for _, row := range rows {
+		if peer, _ := row["peer"].(bool); peer {
+			continue
+		}
+		delete(row, "live")
+		kept = append(kept, row)
+	}
+	out, err := json.Marshal(kept)
+	if err != nil {
+		return stdout
+	}
+	return out
+}
+
 func TestCollectAllSourcesOK(t *testing.T) {
 	r := allOKRunner(t)
 	snap := Collect(context.Background(), r, baseConfig())
@@ -276,6 +339,7 @@ func TestRosterPerCrewFailureSetsError(t *testing.T) {
 	}
 	r.Responses["crew roster c1 --peers"] = FakeResponse{Stderr: []byte("boom\n"), Err: FakeExitError{Code: 1}}
 	r.Responses["crew hold list --crew c1 --json"] = FakeResponse{Stdout: []byte("[]")}
+	stubRosterLive(r)
 	snap := Collect(context.Background(), r, baseConfig())
 
 	if len(snap.Roster.Crews) != 1 {
@@ -299,6 +363,7 @@ func TestRosterPerCrewUnparseableJSONSetsError(t *testing.T) {
 	}
 	r.Responses["crew roster c1 --peers"] = FakeResponse{Stdout: []byte("not json")}
 	r.Responses["crew hold list --crew c1 --json"] = FakeResponse{Stdout: []byte("[]")}
+	stubRosterLive(r)
 	snap := Collect(context.Background(), r, baseConfig())
 
 	if len(snap.Roster.Crews) != 1 {
@@ -320,6 +385,7 @@ func TestRosterHoldsFailureIsIndependentOfWorkers(t *testing.T) {
 	}
 	r.Responses["crew roster c1 --peers"] = FakeResponse{Stdout: []byte(`[{"name":"w1"},{"name":"w2"}]`)}
 	r.Responses["crew hold list --crew c1 --json"] = FakeResponse{Stderr: []byte("hold boom\n"), Err: FakeExitError{Code: 1}}
+	stubRosterLive(r)
 	snap := Collect(context.Background(), r, baseConfig())
 
 	if len(snap.Roster.Crews) != 1 {
@@ -344,6 +410,7 @@ func TestRosterQueuedDecodes(t *testing.T) {
 	}
 	r.Responses["crew roster c1 --peers"] = FakeResponse{Stdout: []byte("[]")}
 	r.Responses["crew hold list --crew c1 --json"] = FakeResponse{Stdout: []byte("[]")}
+	stubRosterLive(r)
 	r.Responses["crew queue list --crew c1 --json"] = FakeResponse{Stdout: []byte(
 		`[{"id":"q-1","task":{"ref":"o/r#12","branch":null,"title":"fix it"},"after":["w1"]}]`)}
 	snap := Collect(context.Background(), r, baseConfig())
@@ -369,6 +436,7 @@ func TestRosterQueuedFailureIsIndependent(t *testing.T) {
 	r.Responses["crew roster c1 --peers"] = FakeResponse{Stdout: []byte(`[{"name":"w1"}]`)}
 	r.Responses["crew hold list --crew c1 --json"] = FakeResponse{Stdout: []byte(`[{"id":"h1"}]`)}
 	r.Responses["crew queue list --crew c1 --json"] = FakeResponse{Stderr: []byte("queue boom\n"), Err: FakeExitError{Code: 1}}
+	stubRosterLive(r)
 	snap := Collect(context.Background(), r, baseConfig())
 
 	c := snap.Roster.Crews[0]
@@ -480,6 +548,7 @@ func TestCollectRosterRunsCrewsConcurrentlyKeepsOrder(t *testing.T) {
 	r.Responses["crew roster c2 --peers"] = FakeResponse{Stdout: []byte(`[{"name":"w2"}]`)}
 	r.Responses["crew hold list --crew c1 --json"] = FakeResponse{Stdout: []byte("[]")}
 	r.Responses["crew hold list --crew c2 --json"] = FakeResponse{Stdout: []byte("[]")}
+	stubRosterLive(r)
 
 	go func() {
 		for ctx.Err() == nil {
@@ -503,6 +572,107 @@ func TestCollectRosterRunsCrewsConcurrentlyKeepsOrder(t *testing.T) {
 	if sec.Crews[0].WorkersError != nil {
 		t.Errorf("c1 WorkersError = %v, want nil (c2 never started while c1 was gated)", *sec.Crews[0].WorkersError)
 	}
+}
+
+// TestCollectRosterLocalBeforeRemote checks that a local roster row is
+// emitted before crew roster --peers or crew fleet status finishes.
+func TestCollectRosterLocalBeforeRemote(t *testing.T) {
+	peersWait := make(chan struct{})
+	fleetWait := make(chan struct{})
+	r := allOKRunner(t)
+	r.Responses["crew crews"] = FakeResponse{Stdout: []byte(
+		"crew_id\tlast_event_s\tfirst_event_s\tworkers\tpid\talive\n" +
+			"c1\t0\t0\t1\t1\tyes\n" +
+			"c-dead\t0\t0\t1\t\tno\n",
+	)}
+	r.Responses["crew crews --home"] = FakeResponse{Stdout: []byte(
+		"crew_id\tlast_event_s\tfirst_event_s\tworkers\tpid\talive\n",
+	)}
+	// rosterCmd lists Live before the positional crew arg, so the argv key
+	// is flag then id: crew roster --live c1.
+	r.Responses["crew roster --live c1"] = FakeResponse{Stdout: []byte(`[{"branch":"feat/local"}]`)}
+	r.Responses["crew roster c1 --peers"] = FakeResponse{Wait: peersWait}
+	r.Responses["crew fleet status --json --max-age 60"] = FakeResponse{Wait: fleetWait}
+	r.Responses["crew hold list --crew c1 --json"] = FakeResponse{Stdout: []byte("[]")}
+	r.Responses["crew stream --crew c1 --status"] = FakeResponse{Stdout: []byte(`{"state":"alive"}`)}
+	r.Responses["crew queue list --crew c1 --json"] = FakeResponse{Stdout: []byte("[]")}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+
+	emitted := make(chan RosterSection, 1)
+	returned := make(chan RosterSection, 1)
+	go func() {
+		returned <- CollectRosterStream(ctx, r, baseConfig(), func(sec RosterSection) {
+			emitted <- sec
+		})
+	}()
+
+	var sec RosterSection
+	got := false
+	select {
+	case sec = <-emitted:
+		got = true
+	case <-time.After(2 * time.Second):
+	}
+
+	var keys []string
+	for _, c := range r.CallsSnapshot() {
+		keys = append(keys, fakeKey(c.Name, c.Args))
+	}
+	hasLive := slices.Contains(keys, "crew roster --live c1")
+	hasBranch := got && rosterSectionHasBranch(sec, "feat/local")
+	if !hasBranch || !hasLive {
+		t.Fatalf("before remote waits closed: emit delivered branch feat/local = %v, calls include %q = %v; calls = %q",
+			hasBranch, "crew roster --live c1", hasLive, keys)
+	}
+
+	close(peersWait)
+	close(fleetWait)
+	var gotReturn RosterSection
+	select {
+	case gotReturn = <-returned:
+	case <-time.After(2 * time.Second):
+		t.Fatal("CollectRosterStream did not return after the remote waits closed")
+	}
+	if !rosterSectionHasBranch(gotReturn, "feat/local") {
+		t.Fatalf("after waits closed, returned section missing branch feat/local: %+v", gotReturn.Crews)
+	}
+}
+
+// TestCollectRosterPeersFailureKeepsLocalWorkers checks that a failed
+// `crew roster <id> --peers` does not drop workers `crew roster --live`
+// already returned, and does not mark that crew's workers unusable.
+func TestCollectRosterPeersFailureKeepsLocalWorkers(t *testing.T) {
+	r := allOKRunner(t)
+	r.Responses["crew crews"] = FakeResponse{
+		Stdout: []byte("crew_id\tlast_event_s\tfirst_event_s\tworkers\tpid\talive\nc1\t0\t0\t1\t1\tyes\n"),
+	}
+	r.Responses["crew roster --live c1"] = FakeResponse{Stdout: []byte(`[{"branch":"feat/local"}]`)}
+	r.Responses["crew roster c1 --peers"] = FakeResponse{Stderr: []byte("boom\n"), Err: FakeExitError{Code: 1}}
+	r.Responses["crew hold list --crew c1 --json"] = FakeResponse{Stdout: []byte("[]")}
+
+	sec := CollectRoster(context.Background(), r, baseConfig())
+	if !rosterSectionHasBranch(sec, "feat/local") {
+		t.Fatalf("returned section missing branch feat/local: %+v", sec.Crews)
+	}
+	if len(sec.Crews) != 1 {
+		t.Fatalf("crews = %d, want 1", len(sec.Crews))
+	}
+	if sec.Crews[0].WorkersError != nil {
+		t.Errorf("WorkersError = %v, want nil", *sec.Crews[0].WorkersError)
+	}
+}
+
+func rosterSectionHasBranch(sec RosterSection, branch string) bool {
+	for _, crew := range sec.Crews {
+		for _, w := range crew.Workers {
+			if b, _ := w["branch"].(string); b == branch {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func jsonEqual(t *testing.T, a, b any) bool {
@@ -538,6 +708,7 @@ func TestCollectRosterSplitsPeers(t *testing.T) {
 	peer := `{"name":"p","crew_id":"x","branch":"feat/p","host":"mbp","peer":true,"ts":1}`
 	r.Responses["crew roster c1 --peers"] = FakeResponse{Stdout: []byte(`[{"name":"local","branch":"feat/a"},{"name":"remote","host":"halo","branch":"feat/r"},` + peer + `]`)}
 	r.Responses["crew roster c2 --peers"] = FakeResponse{Stdout: []byte(`[` + peer + `]`)}
+	stubRosterLive(r)
 
 	sec := CollectRoster(context.Background(), r, baseConfig())
 
@@ -572,6 +743,7 @@ func TestCollectRosterLane(t *testing.T) {
 			}
 			r.Responses["crew roster c1 --peers"] = FakeResponse{Stdout: []byte("[]")}
 			r.Responses["crew hold list --crew c1 --json"] = FakeResponse{Stdout: []byte("[]")}
+			stubRosterLive(r)
 			r.Responses["crew stream --crew c1 --status"] = tc.resp
 
 			lane := CollectRoster(context.Background(), r, baseConfig()).Crews[0].Lane
@@ -635,6 +807,7 @@ func TestCollectRosterLaneParked(t *testing.T) {
 			}
 			r.Responses["crew roster c1 --peers"] = FakeResponse{Stdout: []byte("[]")}
 			r.Responses["crew hold list --crew c1 --json"] = FakeResponse{Stdout: []byte("[]")}
+			stubRosterLive(r)
 			if tc.layout1 {
 				r.Responses["git rev-parse --path-format=absolute --git-common-dir"] = FakeResponse{Stdout: []byte(root + "\n")}
 			} else {
@@ -684,6 +857,7 @@ func TestCollectRosterLaneGoneDispatcherNotParked(t *testing.T) {
 	}
 	r.Responses["crew roster c1 --peers"] = FakeResponse{Stdout: []byte("[]")}
 	r.Responses["crew hold list --crew c1 --json"] = FakeResponse{Stdout: []byte("[]")}
+	stubRosterLive(r)
 	cfg := baseConfig()
 	cfg.CrewID = "c1"
 
@@ -716,6 +890,7 @@ func TestCollectRosterLeavesAgeAbsentWithoutTS(t *testing.T) {
 	r := twoCrewRunner(t)
 	placeholder := `{"branch":null,"name":null,"state":null,"live":null,"host":"mbp","peer":true,"peer_error":"no snapshot"}`
 	r.Responses["crew roster c1 --peers"] = FakeResponse{Stdout: []byte(`[{"name":"w","branch":"feat/a","ts":1000},` + placeholder + `]`)}
+	stubRosterLive(r)
 
 	sec := CollectRoster(context.Background(), r, baseConfig())
 
@@ -766,6 +941,7 @@ func foreignRunner(t *testing.T) *FakeRunner {
 		r.Responses["crew hold list --crew "+id+" --json"] = FakeResponse{Stdout: []byte("[]")}
 	}
 	r.Responses["crew stream --crew c1 --status"] = FakeResponse{Stdout: []byte(`{"state":"alive"}`)}
+	stubRosterLive(r)
 	return r
 }
 
@@ -820,6 +996,7 @@ func TestCollectRosterNoCandidatesNoExtraCalls(t *testing.T) {
 	r := twoCrewRunner(t)
 	r.Responses["crew roster c1 --peers"] = FakeResponse{Stdout: []byte("[]")}
 	r.Responses["crew roster c2 --peers"] = FakeResponse{Stdout: []byte("[]")}
+	stubRosterLive(r)
 	CollectRoster(context.Background(), r, baseConfig())
 	for _, c := range r.CallsSnapshot() {
 		if k := fakeKey(c.Name, c.Args); strings.Contains(k, "--home") || strings.Contains(k, "fleet") {

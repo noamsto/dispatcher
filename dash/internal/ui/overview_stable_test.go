@@ -36,7 +36,7 @@ func agedOverview(t *testing.T, base, elapsed int64) (vm.OverviewView, overviewS
 func renderAged(t *testing.T, w, h int, base, elapsed int64) []string {
 	t.Helper()
 	ov, st := agedOverview(t, base, elapsed)
-	return strings.Split(renderOverview(w, h, ov, st, pillRound), "\n")
+	return strings.Split(renderOverview(w, h, ov, st, pillRound, vm.Loaded{Settings: true, Budget: true, Retro: true, Ratings: true, Roster: true, Bus: true}), "\n")
 }
 
 // The events panel only fits at the taller sizes.
@@ -127,7 +127,7 @@ func TestOverviewEventColumnsAlign(t *testing.T) {
 		for i := range ov.Events {
 			ov.Events[i].TS = ov.GeneratedAt - ages[i%len(ages)]
 		}
-		lines := strings.Split(ansi.Strip(renderOverview(sz[0], sz[1], ov, st, pillRound)), "\n")
+		lines := strings.Split(ansi.Strip(renderOverview(sz[0], sz[1], ov, st, pillRound, vm.Loaded{Settings: true, Budget: true, Retro: true, Ratings: true, Roster: true, Bus: true})), "\n")
 		start := slices.IndexFunc(lines, func(l string) bool { return strings.Contains(l, "RECENT EVENTS") })
 		if start < 0 {
 			t.Fatalf("%dx%d: no events panel", sz[0], sz[1])
@@ -161,13 +161,13 @@ func TestOverviewCrewColumnOnlyWhenUnscoped(t *testing.T) {
 	asciiProfile(t)
 	ov, st := agedOverview(t, 125, 0)
 	ov.Events[0].Crew = "crew-abcdefghij"
-	out := ansi.Strip(renderOverview(200, 60, ov, st, pillRound))
+	out := ansi.Strip(renderOverview(200, 60, ov, st, pillRound, vm.Loaded{Settings: true, Budget: true, Retro: true, Ratings: true, Roster: true, Bus: true}))
 	if !strings.Contains(out, "cdefghij ") || strings.Contains(out, "bcdefghij") {
 		t.Errorf("unscoped events lack the 8-rune crew tag:\n%s", out)
 	}
 	crew := "crew-abcdefghij"
 	ov.Scope.Crew = &crew
-	if out := ansi.Strip(renderOverview(200, 60, ov, st, pillRound)); strings.Contains(out, "cdefghij") {
+	if out := ansi.Strip(renderOverview(200, 60, ov, st, pillRound, vm.Loaded{Settings: true, Budget: true, Retro: true, Ratings: true, Roster: true, Bus: true})); strings.Contains(out, "cdefghij") {
 		t.Errorf("scoped events carry a crew column:\n%s", out)
 	}
 }

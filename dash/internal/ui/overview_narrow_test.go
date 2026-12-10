@@ -30,7 +30,7 @@ func TestOverviewNarrowGolden(t *testing.T) {
 	for _, sz := range [][2]int{{50, 30}, {64, 30}, {80, 30}, {64, 80}} {
 		w, h := sz[0], sz[1]
 		v := newOverviewView(narrowInputs(t), overviewNow)
-		if !overviewLayout(w, h, v.model, v.st).narrow {
+		if !overviewLayout(w, h, v.model, v.st, vm.Loaded{Settings: true, Budget: true, Retro: true, Ratings: true, Roster: true, Bus: true}).narrow {
 			t.Fatalf("%dx%d is not narrow", w, h)
 		}
 		checkGolden(t, fmt.Sprintf("overview_narrow_%dx%d.golden", w, h), v.View(w, h), w, h)
@@ -51,7 +51,7 @@ func TestNarrowForcedStacksAtWidth120(t *testing.T) {
 	in := narrowInputs(t)
 	forced := newOverviewView(in, overviewNow)
 	forced.st.narrow = true
-	r := overviewLayout(120, 40, forced.model, forced.st)
+	r := overviewLayout(120, 40, forced.model, forced.st, vm.Loaded{Settings: true, Budget: true, Retro: true, Ratings: true, Roster: true, Bus: true})
 	if !r.narrow {
 		t.Fatalf("forced narrow at 120 is not narrow")
 	}
@@ -66,7 +66,7 @@ func TestNarrowForcedStacksAtWidth120(t *testing.T) {
 			t.Errorf("panels %v and %v are not stacked: %+v %+v", r.stack[i-1], r.stack[i], a, b)
 		}
 	}
-	if overviewLayout(120, 40, forced.model, newOverviewView(in, overviewNow).st).narrow {
+	if overviewLayout(120, 40, forced.model, newOverviewView(in, overviewNow).st, vm.Loaded{Settings: true, Budget: true, Retro: true, Ratings: true, Roster: true, Bus: true}).narrow {
 		t.Errorf("default at 120 is narrow")
 	}
 }
@@ -110,7 +110,7 @@ func TestNarrowKeepsFocusedMonitors(t *testing.T) {
 	v := newOverviewView(narrowInputs(t), overviewNow)
 	v.st.narrow = true
 	v.st.focus = panelMonitors
-	r := overviewLayout(64, 14, v.model, v.st)
+	r := overviewLayout(64, 14, v.model, v.st, vm.Loaded{Settings: true, Budget: true, Retro: true, Ratings: true, Roster: true, Bus: true})
 	if !r.panels[panelMonitors].shown {
 		t.Errorf("focused Monitors dropped at 64x14: %+v", r.stack)
 	}

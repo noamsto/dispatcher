@@ -503,20 +503,20 @@ func panelRect(r rect) (outer, inner rect) {
 // overviewLayout is the one geometry the renderer, mouse hit-testing and every
 // action share, and the only place the selection is resolved and the strip
 // window computed.
-func overviewLayout(w, h int, ov vm.OverviewView, st overviewState) overviewRects {
-	r := layoutPanels(w, h, ov, st)
+func overviewLayout(w, h int, ov vm.OverviewView, st overviewState, loaded vm.Loaded) overviewRects {
+	r := layoutPanels(w, h, ov, st, loaded)
 	r.focus = st.focus
 	if st.focus == panelEvents && !r.panels[panelEvents].shown {
 		// Events focused but not drawn (a resize took them): the checklists
 		// hold focus, as settleFocus makes it on the next key.
 		st.focus = panelChecklists
-		r = layoutPanels(w, h, ov, st)
+		r = layoutPanels(w, h, ov, st, loaded)
 		r.focus = st.focus
 	}
 	return r
 }
 
-func layoutPanels(w, h int, ov vm.OverviewView, st overviewState) overviewRects {
+func layoutPanels(w, h int, ov vm.OverviewView, st overviewState, loaded vm.Loaded) overviewRects {
 	ix := newOvIndex(ov, st)
 	narrow := isNarrow(w, st)
 	r := overviewRects{w: w, h: h, narrow: narrow}
@@ -553,7 +553,7 @@ func layoutPanels(w, h int, ov vm.OverviewView, st overviewState) overviewRects 
 	}
 	bodyH := max0(h - y)
 	if narrow {
-		r.stackBody(ov, st, ix, y, bodyH)
+		r.stackBody(ov, st, ix, y, bodyH, loaded)
 		return r
 	}
 	var shown []ovPanel
@@ -577,7 +577,9 @@ func layoutPanels(w, h int, ov vm.OverviewView, st overviewState) overviewRects 
 	contentH += 2
 
 	panelsH, eventsH := bodyH, 0
-	if spare := bodyH - contentH; spare >= eventsMinSpare {
+	// Roster still loading: leave events closed so a wide first frame is the
+	// checklist, agents and monitors row, not an events wall.
+	if spare := bodyH - contentH; loaded.Roster && spare >= eventsMinSpare {
 		panelsH, eventsH = contentH, spare
 	}
 
@@ -699,7 +701,7 @@ func panelEntries(p ovPanel, ov vm.OverviewView, ix ovIndex, cardLines int) []en
 // rows. The focused panel is drawn before any other is dropped, then agents,
 // checklists and monitors; each takes what its rows need up to a share of what
 // is left, and events fill the rest.
-func (r *overviewRects) stackBody(ov vm.OverviewView, st overviewState, ix ovIndex, y, bodyH int) {
+func (r *overviewRects) stackBody(ov vm.OverviewView, st overviewState, ix ovIndex, y, bodyH int, loaded vm.Loaded) {
 	const minH = 4 // 2-row frame plus the smallest, 2-line entry
 	var shown []ovPanel
 	if bodyH >= minH {
@@ -721,18 +723,25 @@ func (r *overviewRects) stackBody(ov vm.OverviewView, st overviewState, ix ovInd
 	left := bodyH
 	for i, p := range shown {
 		want := max(1, totalLines(panelEntries(p, ov, ix, 3))) + 2
-		share := left - minH*(len(shown)-1-i)
-		switch {
-		case i == len(shown)-1:
-			share = max(left*2/3, min(want, left-minH)) // events get what is left when it is enough
-		case p == panelAgents:
-			share = min(share, bodyH/3)
-		case p == panelChecklists:
-			share = min(share, left/2)
-		}
-		ph := clamp(want, minH, max(minH, share))
-		if left-ph < minH && (i == len(shown)-1 || left-ph < 0) {
-			ph = left // no room for another panel: absorb the slack
+		// Events stay closed until the roster loads, so the last panel keeps
+		// the rows that panel would have taken.
+		var ph int
+		if i == len(shown)-1 && !loaded.Roster {
+			ph = left
+		} else {
+			share := left - minH*(len(shown)-1-i)
+			switch {
+			case i == len(shown)-1:
+				share = max(left*2/3, min(want, left-minH)) // events get what is left when it is enough
+			case p == panelAgents:
+				share = min(share, bodyH/3)
+			case p == panelChecklists:
+				share = min(share, left/2)
+			}
+			ph = clamp(want, minH, max(minH, share))
+			if left-ph < minH && (i == len(shown)-1 || left-ph < 0) {
+				ph = left // no room for another panel: absorb the slack
+			}
 		}
 		if p == panelChecklists && totalLines(checklistEntries(ov, ix, 3)) > max0(ph-2) {
 			r.cardLines = 2
@@ -744,18 +753,19 @@ func (r *overviewRects) stackBody(ov vm.OverviewView, st overviewState, ix ovInd
 		y += ph
 		left -= ph
 	}
-	if left >= minH {
+	// Same hold as the wide split: no events panel until the roster has loaded.
+	if loaded.Roster && left >= minH {
 		outer, inner := panelRect(rect{0, y, r.w, left})
 		r.placeEvents(ov, st, outer, inner)
 		r.stack = append(r.stack, panelEvents)
 	}
 }
 
-func renderOverview(w, h int, ov vm.OverviewView, st overviewState, mode pillMode) string {
+func renderOverview(w, h int, ov vm.OverviewView, st overviewState, mode pillMode, loaded vm.Loaded) string {
 	if w <= 0 || h <= 0 {
 		return ""
 	}
-	r := overviewLayout(w, h, ov, st)
+	r := overviewLayout(w, h, ov, st, loaded)
 	lines := make([]string, 0, h)
 	if r.allClear {
 		lines = append(lines, truncateLine(" "+fg(colGreen).Render("✓ all clear"), w))
@@ -778,7 +788,7 @@ func renderOverview(w, h int, ov vm.OverviewView, st overviewState, mode pillMod
 			content = append(content, rowLines(ov, r, st, it, pl.inner.w)...)
 		}
 		if len(content) == 0 {
-			content = []string{" " + fg(colDim).Render(emptyReason(ov, p))}
+			content = []string{" " + fg(colDim).Render(emptyReason(ov, p, loaded))}
 		}
 		return renderPanel(pl.rect.w, pl.rect.h, sp, mode, content)
 	}
@@ -832,22 +842,34 @@ func scrollIndicator(above, below int) string {
 
 // emptyReason says why a panel has no rows. It speaks only when the input has
 // none, so a search filter that hides every row stays silent.
-func emptyReason(ov vm.OverviewView, p ovPanel) string {
+func emptyReason(ov vm.OverviewView, p ovPanel, loaded vm.Loaded) string {
 	switch p {
 	case panelChecklists:
+		if !loaded.Roster {
+			return "loading roster…"
+		}
 		if len(ov.Workers) == 0 {
 			return "no live workers in this crew"
 		}
 	case panelAgents:
+		if !loaded.Roster {
+			return "loading roster…"
+		}
 		if len(ov.Agents) == 0 {
 			return "no live agents"
 		}
 	case panelMonitors:
 		m := ov.Monitors
 		if len(m.Watchdogs)+len(m.PRChecks)+len(m.Budgets) == 0 {
+			if !loaded.Budget {
+				return "loading budget…"
+			}
 			return "nothing watched"
 		}
 	case panelEvents:
+		if !loaded.Bus {
+			return "loading events…"
+		}
 		if len(ov.Events) == 0 {
 			return "no bus events yet"
 		}
