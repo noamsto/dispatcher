@@ -572,7 +572,11 @@ func layoutPanels(w, h int, ov vm.OverviewView, st overviewState, loaded vm.Load
 
 	contentH := 0
 	for _, p := range shown {
-		contentH = max(contentH, max(1, totalLines(panelEntries(p, ov, ix, 3))))
+		lines := max(1, totalLines(panelEntries(p, ov, ix, 3)))
+		if p == panelChecklists && loaded.ForeignPending {
+			lines++
+		}
+		contentH = max(contentH, lines)
 	}
 	contentH += 2
 
@@ -723,6 +727,9 @@ func (r *overviewRects) stackBody(ov vm.OverviewView, st overviewState, ix ovInd
 	left := bodyH
 	for i, p := range shown {
 		want := max(1, totalLines(panelEntries(p, ov, ix, 3))) + 2
+		if p == panelChecklists && loaded.ForeignPending {
+			want++
+		}
 		// Events stay closed until the roster loads, so the last panel keeps
 		// the rows that panel would have taken.
 		var ph int
@@ -789,6 +796,9 @@ func renderOverview(w, h int, ov vm.OverviewView, st overviewState, mode pillMod
 		}
 		if len(content) == 0 {
 			content = []string{" " + fg(colDim).Render(emptyReason(ov, p, loaded))}
+		}
+		if p == panelChecklists && loaded.ForeignPending {
+			content = append(content, " "+fg(colDim).Render("loading other hosts…"))
 		}
 		return renderPanel(pl.rect.w, pl.rect.h, sp, mode, content)
 	}

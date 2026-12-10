@@ -23,8 +23,10 @@ func startCmds(cmd tea.Cmd, out chan<- tea.Msg) {
 	}
 	go func() {
 		msg := cmd()
-		if batch, ok := msg.(tea.BatchMsg); ok {
-			for _, c := range batch {
+		// Sequence (a tab switch) and Batch both carry child Cmds. A child
+		// that is not started here never reaches the runner.
+		if cmds := subCmds(msg); cmds != nil {
+			for _, c := range cmds {
 				startCmds(c, out)
 			}
 			return
@@ -51,6 +53,261 @@ func switchTab(t *testing.T, m Model, tab string) Model {
 	return nm.(Model)
 }
 
+func callLine(c data.FakeCall) string {
+	return strings.Join(append([]string{c.Name}, c.Args...), " ")
+}
+
+func callsContain(calls []data.FakeCall, sub string) bool {
+	for _, c := range calls {
+		if strings.Contains(callLine(c), sub) {
+			return true
+		}
+	}
+	return false
+}
+
+// gatedStartup is the runner and model for the startup contract: retro,
+// ratings, and settings stay blocked, as do the overview sources.
+func gatedStartup(t *testing.T) (*data.FakeRunner, Model) {
+	t.Helper()
+	never := make(chan struct{})
+	gated := func() data.FakeResponse { return data.FakeResponse{Wait: never} }
+	r := &data.FakeRunner{Responses: map[string]data.FakeResponse{
+		"crew retro --report --json":     gated(),
+		"crew rate --report --json":      gated(),
+		"dispatch-config --show-origin":  gated(),
+		"dispatch-config --layers":       gated(),
+		"crew crews":                     gated(),
+		"refresh-budget --report --json": gated(),
+	}}
+	cfg := data.Config{Crew: []string{"crew"}, DispatchConfigBin: "dispatch-config", RefreshBudget: "refresh-budget"}
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	loaders := collectLoaders(r, cfg)
+	loaders.Bus = func(context.Context) data.BusDigest { <-never; return data.BusDigest{} }
+	// Live does not own digit keys, so key 5 reaches the Runs tab.
+	m := loadingModel(Deps{Ctx: ctx, Load: loaders, Now: 1})
+	return r, m
+}
+
+func TestInitSkipsRetroRatingsSettings(t *testing.T) {
+	r, m := gatedStartup(t)
+	results := make(chan tea.Msg, 16)
+	startCmds(m.Init(), results)
+
+	deadline := time.Now().Add(500 * time.Millisecond)
+	var calls []data.FakeCall
+	for {
+		calls = r.CallsSnapshot()
+		if callsContain(calls, "crew crews") && callsContain(calls, "refresh-budget --report --json") {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("startup calls missing crews or budget within 500ms: %v", calls)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	for _, bad := range []string{"retro", "rate", "dispatch-config"} {
+		if callsContain(calls, bad) {
+			t.Fatalf("Init called %s: %v", bad, calls)
+		}
+	}
+}
+
+func TestRunsTabStartsRetroAndRatings(t *testing.T) {
+	r, m := gatedStartup(t)
+	results := make(chan tea.Msg, 16)
+	startCmds(m.Init(), results)
+
+	deadline := time.Now().Add(500 * time.Millisecond)
+	var before []data.FakeCall
+	stableSince := time.Now()
+	settled := false
+	for {
+		snap := r.CallsSnapshot()
+		if len(snap) == len(before) && len(snap) > 0 && time.Since(stableSince) >= 50*time.Millisecond {
+			settled = true
+			break
+		}
+		if len(snap) != len(before) {
+			before = snap
+			stableSince = time.Now()
+		}
+		if time.Now().After(deadline) {
+			break
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	if !settled {
+		t.Fatalf("startup calls did not settle within 500ms: %v", before)
+	}
+	beforeN := len(before)
+
+	nm, cmd := m.Update(keyRune('5'))
+	if nm.(Model).active != runsTab {
+		t.Fatalf("key 5 active = %d, want runs", nm.(Model).active)
+	}
+	startCmds(cmd, results)
+
+	deadline = time.Now().Add(500 * time.Millisecond)
+	var delta []data.FakeCall
+	for {
+		calls := r.CallsSnapshot()
+		if len(calls) >= beforeN {
+			delta = calls[beforeN:]
+		}
+		if callsContain(delta, "retro") && callsContain(delta, "rate") {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("entering Runs did not call retro and rate: %v", delta)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
+// awaitCmd runs cmd until it returns or bound elapses. A batch is not expanded.
+func awaitCmd(cmd tea.Cmd, bound time.Duration) (tea.Msg, bool) {
+	if cmd == nil {
+		return nil, false
+	}
+	done := make(chan tea.Msg, 1)
+	go func() { done <- cmd() }()
+	select {
+	case msg := <-done:
+		return msg, true
+	case <-time.After(bound):
+		return nil, false
+	}
+}
+
+// expandCmds runs cmd and the commands inside any batch it returns. A command
+// that is still blocked at bound is dropped; the live tick is one of those
+// when bound is under a second.
+func expandCmds(cmd tea.Cmd, bound time.Duration) []tea.Msg {
+	msg, ok := awaitCmd(cmd, bound)
+	if !ok || msg == nil {
+		return nil
+	}
+	cmds := subCmds(msg)
+	if cmds == nil {
+		return []tea.Msg{msg}
+	}
+	type item struct{ msgs []tea.Msg }
+	ch := make(chan item, len(cmds))
+	for _, c := range cmds {
+		go func(c tea.Cmd) { ch <- item{expandCmds(c, bound)} }(c)
+	}
+	var out []tea.Msg
+	for range cmds {
+		out = append(out, (<-ch).msgs...)
+	}
+	return out
+}
+
+func TestOverviewFilledWhileDeferredBlocked(t *testing.T) {
+	fleetWait := make(chan struct{})
+	never := make(chan struct{})
+	t.Cleanup(func() {
+		close(never)
+		select {
+		case <-fleetWait:
+		default:
+			close(fleetWait)
+		}
+	})
+	gated := data.FakeResponse{Wait: never}
+	const crews = "crew_id\tlast_event_s\tfirst_event_s\tworkers\tpid\talive\n" +
+		"c1\t0\t0\t1\t1\tyes\n" +
+		"f1\t0\t0\t2\t\t\u2014\n" +
+		"d1\t0\t0\t1\t\tno\n" +
+		"i1\t0\t0\t0\t\tno\n"
+	const home = "crew_id\tlast_event_s\tfirst_event_s\tworkers\tpid\talive\n" +
+		"c1\t0\t0\t1\t1\tyes\n"
+	r := &data.FakeRunner{Responses: map[string]data.FakeResponse{
+		"crew retro --report --json":            gated,
+		"crew rate --report --json":             gated,
+		"dispatch-config --show-origin":         gated,
+		"dispatch-config --layers":              gated,
+		"crew fleet status --json --max-age 60": {Wait: fleetWait},
+		"refresh-budget --report --json":        {Stdout: []byte(`{}`)},
+		"crew crews":                            {Stdout: []byte(crews)},
+		"crew crews --home":                     {Stdout: []byte(home)},
+		"crew roster --live c1":                 {Stdout: []byte(`[{"branch":"feat/local"}]`)},
+		"crew roster c1 --peers":                {Stdout: []byte(`[{"branch":"feat/local"}]`)},
+		"crew hold list --crew c1 --json":       {Stdout: []byte("[]")},
+		"crew queue list --crew c1 --json":      {Stdout: []byte("[]")},
+		"crew stream --crew c1 --status":        {Stdout: []byte(`{"state":"alive"}`)},
+	}}
+	cfg := data.Config{
+		Crew:              []string{"crew"},
+		DispatchConfigBin: "dispatch-config",
+		RefreshBudget:     "refresh-budget",
+		Git:               "git",
+		Now:               1790000000,
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	loaders := collectLoaders(r, cfg)
+	loaders.RosterStream = func(ctx context.Context, emit func(data.RosterSection)) data.RosterSection {
+		return data.CollectRosterStream(ctx, r, cfg, emit)
+	}
+	loaders.Bus = func(context.Context) data.BusDigest { return data.BusDigest{} }
+	now := func() time.Time { return time.Unix(cfg.Now, 0).UTC() }
+	m := NewModel(Deps{Ctx: ctx, Load: loaders, Now: cfg.Now}, now, liveDeps{})
+
+	// Under a second, so the live age tick stays blocked and is not applied.
+	msgs := expandCmds(m.Init(), 500*time.Millisecond)
+	var partial rosterPartialMsg
+	for _, msg := range msgs {
+		if p, ok := msg.(rosterPartialMsg); ok && p.next != nil {
+			partial = p
+			continue
+		}
+		nm, _ := m.Update(msg)
+		m = nm.(Model)
+	}
+	if partial.next == nil {
+		t.Fatal("no roster partial")
+	}
+	nm, _ := m.Update(partial)
+	m = nm.(Model)
+	if m.foreignPending {
+		t.Fatal("foreign pending after the live partial")
+	}
+
+	second, ok := awaitCmd(partial.next, 2*time.Second)
+	if !ok {
+		t.Fatal("peers partial did not arrive while fleet status is held")
+	}
+	peers, ok := second.(rosterPartialMsg)
+	if !ok || peers.next == nil {
+		t.Fatalf("message after the live partial = %T, want a roster partial", second)
+	}
+	// peers.next waits on fleet status and then delivers the final section,
+	// which clears foreignPending. Leave that command unrun.
+	nm, _ = m.Update(peers)
+	m = nm.(Model)
+	if !m.foreignPending {
+		t.Fatal("peers partial did not mark foreign hosts pending")
+	}
+
+	m = sized(m, 120, 40)
+	if !m.overviewFilled() {
+		t.Fatalf("overviewFilled = false, roster %v budget %v bus %v",
+			m.load[srcRoster].loaded, m.load[srcBudget].loaded, m.load[srcBus].loaded)
+	}
+	view := m.View()
+	for _, ban := range []string{"loading retro", "loading ratings", "loading settings", "loading roster", "loading fleet"} {
+		if strings.Contains(view, ban) {
+			t.Errorf("view contains %q:\n%s", ban, view)
+		}
+	}
+	if !strings.Contains(view, "loading other hosts…") {
+		t.Fatalf("view lacks loading other hosts…:\n%s", view)
+	}
+}
+
 func TestFirstViewBeforeAnySourceReturns(t *testing.T) {
 	never := make(chan struct{})
 	gated := func() data.FakeResponse { return data.FakeResponse{Wait: never} }
@@ -73,9 +330,14 @@ func TestFirstViewBeforeAnySourceReturns(t *testing.T) {
 	startCmds(m.Init(), results)
 
 	deadline := time.Now().Add(2 * time.Second)
-	for len(r.CallsSnapshot()) < 6 {
+	for {
+		calls := r.CallsSnapshot()
+		if callsContain(calls, "crew crews") && callsContain(calls, "refresh-budget --report --json") &&
+			!callsContain(calls, "retro") && !callsContain(calls, "rate") && !callsContain(calls, "dispatch-config") {
+			break
+		}
 		if time.Now().After(deadline) {
-			t.Fatalf("collectors did not all reach the runner: %v", r.CallsSnapshot())
+			t.Fatalf("startup snapshot = %v", calls)
 		}
 		time.Sleep(5 * time.Millisecond)
 	}
@@ -94,7 +356,7 @@ func TestFirstViewBeforeAnySourceReturns(t *testing.T) {
 			}
 		}
 	}
-	if !strings.Contains(m.View(), "loading settings, budget, retro, ratings, roster, bus…") {
+	if !strings.Contains(m.View(), "loading budget, roster, bus…") {
 		t.Errorf("footer does not list the in-flight sources:\n%s", m.View())
 	}
 	select {
@@ -122,18 +384,24 @@ func TestAllLoadersStartConcurrently(t *testing.T) {
 	results := make(chan tea.Msg, 16)
 	startCmds(loadingModel(Deps{Load: loaders}).Init(), results)
 
+	overview := []source{srcBudget, srcRoster, srcBus}
 	seen := map[source]bool{}
 	timeout := time.After(time.Second)
-	for len(seen) < int(numSources)-1 { // the fleet source waits for its tab
+	for len(seen) < len(overview) {
 		select {
 		case s := <-started:
 			seen[s] = true
 		case <-timeout:
-			t.Fatalf("only %d of %d loaders started before any was released: %v", len(seen), numSources-1, seen)
+			t.Fatalf("only %d of %d overview loaders started before any was released: %v", len(seen), len(overview), seen)
+		}
+	}
+	for _, s := range overview {
+		if !seen[s] {
+			t.Fatalf("overview loader %s did not start: %v", s, seen)
 		}
 	}
 	close(release)
-	for range numSources - 1 {
+	for range overview {
 		select {
 		case <-results:
 		case <-time.After(time.Second):

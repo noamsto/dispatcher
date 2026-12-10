@@ -200,7 +200,7 @@ func TestRefreshReplacesSnapshot(t *testing.T) {
 func TestFooterLoadStatus(t *testing.T) {
 	snap := loadSnapshot(t)
 	m := sized(loadingModel(Deps{Now: snap.Now}), 120, 24)
-	if got := m.loadStatus(); got != "loading settings, budget, retro, ratings, roster, bus…" {
+	if got := m.loadStatus(); got != "loading budget, roster, bus…" {
 		t.Fatalf("fresh status = %q", got)
 	}
 	m = sized(testModel(snap), 120, 24)

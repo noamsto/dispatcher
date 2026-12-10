@@ -31,10 +31,11 @@ type budgetView struct {
 	warnings []string
 	err      *string
 
-	sel    []winRef
-	cursor int
-	detail bool
-	loaded bool
+	sel            []winRef
+	cursor         int
+	detail         bool
+	loaded         bool
+	settingsLoaded bool
 }
 
 func newBudgetView(bv vm.BudgetView) budgetView {
@@ -50,6 +51,7 @@ func (v *budgetView) load(bv vm.BudgetView) {
 	v.warnings = bv.Warnings
 	v.err = bv.Error
 	v.loaded = bv.Loaded
+	v.settingsLoaded = bv.SettingsLoaded
 	v.rebuildSel()
 }
 
@@ -147,6 +149,9 @@ func (v budgetView) Capturing() bool {
 func (v budgetView) View(w, h int) string {
 	if !v.loaded {
 		return strings.Join(normalizeFrame(loadingLine(srcBudget, w), h, w), "\n")
+	}
+	if !v.settingsLoaded {
+		return strings.Join(normalizeFrame(loadingLine(srcSettings, w), h, w), "\n")
 	}
 	if v.err != nil {
 		lines := []string{truncateLine("unavailable: "+cleanText(*v.err), w)}

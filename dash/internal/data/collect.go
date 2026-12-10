@@ -38,6 +38,10 @@ type Config struct {
 	Dirs *CrewDirs
 	// Pi locates pi session files and the model catalog; empty uses defaults.
 	Pi PiPaths
+	// SettingsCache and CrewList are process-lifetime mtime caches.
+	// Nil leaves CollectSettings and crew crews on today's path.
+	SettingsCache *SettingsCache
+	CrewList      *CrewListCache
 }
 
 // SuperCrew reports whether the dash is scoped to the super agent's own crew:
@@ -137,7 +141,13 @@ func sortedUnique(lists ...[]string) []string {
 	return out
 }
 
-func CollectSettings(ctx context.Context, r Runner, cfg Config) SettingsSection {
+func CollectSettings(ctx context.Context, r Runner, cfg Config) (sec SettingsSection) {
+	if cfg.SettingsCache != nil {
+		if hit, ok := cfg.SettingsCache.Get(); ok {
+			return hit
+		}
+		defer func() { cfg.SettingsCache.Put(sec) }()
+	}
 	var showOrigin, layersRes sourceResult
 	var wg sync.WaitGroup
 	wg.Add(1)
@@ -148,7 +158,7 @@ func CollectSettings(ctx context.Context, r Runner, cfg Config) SettingsSection 
 	showOrigin = runSource(ctx, r, cfg.DispatchConfigBin, []string{"--show-origin"}, false)
 	wg.Wait()
 
-	sec := SettingsSection{
+	sec = SettingsSection{
 		Warnings: sortedUnique(showOrigin.Warnings, layersRes.Warnings),
 		Rows:     []SettingRow{},
 	}
@@ -368,28 +378,44 @@ func CollectRoster(ctx context.Context, r Runner, cfg Config) RosterSection {
 }
 
 // CollectRosterStream lists crews and resolves scope the same way CollectRoster
-// does, then emits here rows from `crew roster --live` before foreignCrews or
-// `crew roster <id> --peers`. A nil emit skips that early section. Local
-// workers stay if the peer command fails or ctx ends. A workers error from
-// that call does not replace a local roster that loaded.
+// does. It emits the here rows from `crew roster --live`, then the local
+// `crew roster <id> --peers` merge. foreignCrews runs alongside that peer
+// call; foreign rows are appended to the returned section and are not emitted.
+// A nil emit skips both sections. Local workers stay if the peer command fails
+// or ctx ends. A workers error from that call does not replace a local roster
+// that loaded.
 func CollectRosterStream(ctx context.Context, r Runner, cfg Config, emit func(RosterSection)) RosterSection {
-	out, errb, err := r.Run(ctx, cfg.Crew[0], crewArgs(cfg, "crews")...)
-	rc := exitCode(err)
-	if rc != 0 {
-		msg := firstLineOrExit(errb, rc)
-		sc := explicitScope(cfg)
-		if sc.Crew == "" {
-			sc.Source = "none"
-		} else {
-			sc.Known = true
+	var out, errb []byte
+	var err error
+	fromCache := false
+	if cfg.CrewList != nil {
+		if cached, ok := cfg.CrewList.Get(); ok {
+			out = cached
+			fromCache = true
 		}
-		return RosterSection{Crews: []RosterCrew{}, Error: &msg, Scope: sc}
+	}
+	if !fromCache {
+		out, errb, err = r.Run(ctx, cfg.Crew[0], crewArgs(cfg, "crews")...)
+		rc := exitCode(err)
+		if rc != 0 {
+			msg := firstLineOrExit(errb, rc)
+			sc := explicitScope(cfg)
+			if sc.Crew == "" {
+				sc.Source = "none"
+			} else {
+				sc.Known = true
+			}
+			return RosterSection{Crews: []RosterCrew{}, Error: &msg, Scope: sc}
+		}
 	}
 
 	rows := parseCrewRows(out)
 	sc := resolveScope(ctx, r, cfg, rows)
 	localIDs, locs := localRosterIDs(rows, sc)
 	crewsDir := rosterCrewsDir(ctx, r, cfg, localIDs, locs)
+	if !fromCache && cfg.CrewList != nil && crewsDir != "" {
+		cfg.CrewList.Put(ctx, r, cfg, out, crewsDir, localIDs, locs)
+	}
 	stampSince(ctx, r, cfg, localIDs, locs, crewsDir)
 
 	localCrews, localPeerRows := collectCrews(ctx, r, cfg, localIDs, locs, crewsDir, liveRosterArgs)
@@ -406,11 +432,60 @@ func CollectRosterStream(ctx context.Context, r Runner, cfg Config, emit func(Ro
 			candidates = append(candidates, row)
 		}
 	}
-	elsewhere, foreignErr := foreignCrews(ctx, r, cfg, candidates)
-	ids, locs := finalRosterIDs(rows, sc, locs, elsewhere)
-	remoteCrews, remotePeerRows := collectCrews(ctx, r, cfg, ids, locs, crewsDir, peersRosterArgs)
-	crews, peerRows := mergeRemoteRoster(localCrews, remoteCrews, remotePeerRows)
-	return rosterSection(crews, peerRows, foreignErr, sc)
+	type foreignResult struct {
+		elsewhere map[string]*DispatcherLoc
+		err       *string
+	}
+	foreignDone := make(chan foreignResult, 1)
+	go func() {
+		elsewhere, foreignErr := foreignCrews(ctx, r, cfg, candidates)
+		foreignDone <- foreignResult{elsewhere, foreignErr}
+	}()
+
+	peerCrews, peerRows := collectCrews(ctx, r, cfg, localIDs, locs, crewsDir, peersRosterArgs)
+	crews, mergedPeers := mergeRemoteRoster(localCrews, peerCrews, peerRows)
+	if emit != nil {
+		emit(rosterSection(crews, mergedPeers, nil, sc))
+	}
+
+	fr := <-foreignDone
+	ids, finalLocs := finalRosterIDs(rows, sc, locs, fr.elsewhere)
+	localSet := map[string]bool{}
+	for _, id := range localIDs {
+		localSet[id] = true
+	}
+	var foreignIDs []string
+	foreignLocs := map[string]*DispatcherLoc{}
+	for _, id := range ids {
+		if localSet[id] {
+			continue
+		}
+		foreignIDs = append(foreignIDs, id)
+		foreignLocs[id] = finalLocs[id]
+	}
+	fCrews, fPeers := collectCrews(ctx, r, cfg, foreignIDs, foreignLocs, crewsDir, peersRosterArgs)
+
+	// Copy before appending: the peers emit holds the local slice.
+	outCrews := make([]RosterCrew, len(crews), len(crews)+len(fCrews))
+	copy(outCrews, crews)
+	for i := range outCrews {
+		if loc := finalLocs[outCrews[i].ID]; loc != nil && loc.Where == "elsewhere" {
+			outCrews[i].Dispatcher = loc
+		}
+	}
+	outPeers := make([][]map[string]any, len(mergedPeers), len(mergedPeers)+len(fPeers))
+	copy(outPeers, mergedPeers)
+	seen := map[string]bool{}
+	for _, c := range localCrews {
+		for _, w := range c.Workers {
+			seen[crewBranchKey(c.ID, branchOf(w))] = true
+		}
+	}
+	for i, rc := range fCrews {
+		outCrews = append(outCrews, rc)
+		outPeers = append(outPeers, rowsNotSeen(fPeers[i], seen))
+	}
+	return rosterSection(outCrews, outPeers, fr.err, sc)
 }
 
 // localRosterIDs is the here half, known before foreignCrews. A scoped dash

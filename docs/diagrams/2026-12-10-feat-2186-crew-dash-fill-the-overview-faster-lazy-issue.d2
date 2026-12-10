@@ -1,0 +1,18 @@
+direction: down
+
+current: {
+  style.font-size: 14
+  Init: "model.go Init\nstarts every source except fleet"
+  slow: "retro 463ms\nrate 391ms\nsettings 270ms"
+  roster: "CollectRosterStream\ncrews then local roster"
+  foreign: "foreignCrews\ncrew fleet status 3.9s"
+  footer: "loadStatus stays\nloading until all return"
+  paint: "overview paints only\nroster, budget, bus"
+
+  Init -> slow
+  Init -> roster
+  roster -> foreign
+  slow -> footer
+  foreign -> footer
+  paint -> footer: "filled waits\non sources it does not paint"
+}

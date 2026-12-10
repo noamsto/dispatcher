@@ -1,0 +1,20 @@
+direction: down
+
+after: {
+  style.font-size: 14
+  init: "model.go Init\nbudget, roster, bus only"
+  roster: "CollectRosterStream\nlocal, then local peers"
+  foreign: "foreignCrews\nafter the local emit"
+  ready: "overviewFilled\nroster + budget + bus"
+  later: "Runs tab\nretro and rate"
+  settings: "Settings, Budget, Fleet\nsettings, mtime cache"
+  cache: "CrewListCache\n1s and file mtimes"
+
+  init -> roster
+  init -> ready
+  roster -> ready
+  roster -> foreign: "does not block ready"
+  ready -> later
+  ready -> settings
+  roster -> cache
+}
