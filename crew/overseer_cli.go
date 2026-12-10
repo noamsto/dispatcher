@@ -118,6 +118,29 @@ func readCleanupSettings(ctx context.Context) (cleanup.Settings, error) {
 	return s.Cleanup, nil
 }
 
+// readPolicyDefaults runs dispatch-config for .policy.defaults, the presets the
+// owner turned on by default. An absent key is no defaults; an unreadable or
+// malformed policy object is an error.
+func readPolicyDefaults(ctx context.Context) ([]string, error) {
+	bin := remote.ConfigBin()
+	out, err := exec.CommandContext(ctx, bin).Output()
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", bin, err)
+	}
+	var s struct {
+		Policy *struct {
+			Defaults *[]string `json:"defaults"`
+		} `json:"policy"`
+	}
+	if err := json.Unmarshal(out, &s); err != nil {
+		return nil, fmt.Errorf("%s: %w", bin, err)
+	}
+	if s.Policy == nil || s.Policy.Defaults == nil {
+		return []string{}, nil
+	}
+	return *s.Policy.Defaults, nil
+}
+
 // maxGcDays bounds crewGc's day counts, as dispatch-config does.
 const maxGcDays = 36500
 

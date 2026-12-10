@@ -15,11 +15,29 @@ import (
 
 // policyRun runs argv through run() in a temp repo whose policy dir lives under
 // a temp XDG_STATE_HOME, with no owner-refusing marker in the environment.
+// stubDispatchConfig points DISPATCH_CONFIG_BIN at a script with the given body
+// and returns its path.
+func stubDispatchConfig(t *testing.T, body string) string {
+	t.Helper()
+	dir := t.TempDir()
+	writeStub(t, dir, "dispatch-config", "#!/bin/sh\n"+body+"\n")
+	bin := filepath.Join(dir, "dispatch-config")
+	t.Setenv("DISPATCH_CONFIG_BIN", bin)
+	return bin
+}
+
+// stubPolicyDefaults makes dispatch-config print {"policy":{"defaults":<list>}}.
+func stubPolicyDefaults(t *testing.T, list string) {
+	t.Helper()
+	stubDispatchConfig(t, `echo '{"policy":{"defaults":`+list+`}}'`)
+}
+
 func policyRun(t *testing.T) (repo string, runPolicy func(args ...string) (string, string, int)) {
 	t.Helper()
 	repo, _ = repoWithLog(t, nil, 0)
 	t.Setenv("XDG_STATE_HOME", filepath.Join(t.TempDir(), "state"))
 	t.Setenv("HOME", t.TempDir())
+	stubDispatchConfig(t, "echo '{}'")
 	for _, k := range []string{"CREW_ID", "CREW_WORKER_ID", "CREW_ROLE_ID", "CREW_OVERSEER", "DISPATCHER_LAUNCHER_PID", "DISPATCHER_HANDOFF_DIR", "TMUX_PANE"} {
 		t.Setenv(k, "")
 	}
@@ -80,6 +98,10 @@ func TestPolicyReadsAndUsage(t *testing.T) {
 		{[]string{"policy", "accept"}, policy.AcceptUsage},
 		{[]string{"policy", "accept", "--repo", "/x"}, policy.AcceptUsage},
 		{[]string{"policy", "accept", "--repo=", "0123456789abcdef0123456789abcdef"}, policy.AcceptUsage},
+		{[]string{"policy", "attach"}, policy.AttachUsage},
+		{[]string{"policy", "attach", "--repo", "", "merge-on-green"}, policy.AttachUsage},
+		{[]string{"policy", "detach"}, policy.DetachUsage},
+		{[]string{"policy", "detach", "--repo="}, policy.DetachUsage},
 		{[]string{"policy"}, policy.Usage},
 	} {
 		if out, errs, code := runPolicy(tt.args...); code != 1 || out != "" || errs != tt.want+"\n" {
@@ -167,11 +189,93 @@ func TestMergePolicyWiring(t *testing.T) {
 	_, runPolicy := policyRun(t)
 	// The policy refusal precedes any gh call, so no fake gh is needed.
 	out, errs, code := runPolicy("merge", "7", "--policy", "night")
-	if code != 1 || out != "" || !strings.Contains(errs, "standing policy 'night' is not in force") || !strings.Contains(errs, "no standing policy 'night' in this repo") {
+	if code != 1 || out != "" || !strings.Contains(errs, "standing policy 'night' is not in force") || !strings.Contains(errs, "no standing policy or preset 'night' in this repo") {
 		t.Errorf("code %d stdout %q stderr %q", code, out, errs)
 	}
 	out, errs, code = runPolicy("merge", "7", "--policy", "")
 	if code != 1 || out != "" || !strings.Contains(errs, "usage: crew merge") {
 		t.Errorf("empty value: code %d stdout %q stderr %q", code, out, errs)
+	}
+}
+
+func TestPolicyAttachDetachGate(t *testing.T) {
+	_, runPolicy := policyRun(t)
+	t.Setenv("CREW_WORKER_ID", "worker:feat/x#s1-1")
+	out, errs, code := runPolicy("policy", "attach", "merge-on-green")
+	if code != 1 || out != "" || !strings.Contains(errs, "CREW_WORKER_ID is set, so this is a worker session") {
+		t.Errorf("attach from a worker: code %d stdout %q stderr %q", code, out, errs)
+	}
+	out, errs, code = runPolicy("policy", "detach", "merge-on-green")
+	if code != 0 || errs != "" || !strings.Contains(out, "merge-on-green") {
+		t.Errorf("detach from a worker: code %d stdout %q stderr %q", code, out, errs)
+	}
+}
+
+func listJSON(t *testing.T, runPolicy func(args ...string) (string, string, int)) ([]map[string]any, string) {
+	t.Helper()
+	out, errs, code := runPolicy("policy", "list", "--json")
+	if code != 0 {
+		t.Fatalf("list --json: code %d stdout %q stderr %q", code, out, errs)
+	}
+	var elems []map[string]any
+	if err := json.Unmarshal([]byte(out), &elems); err != nil {
+		t.Fatalf("list --json: %v: %q", err, out)
+	}
+	return elems, errs
+}
+
+func TestPolicyListJSONDefaults(t *testing.T) {
+	_, runPolicy := policyRun(t)
+	stubPolicyDefaults(t, `["merge-on-green"]`)
+	elems, errs := listJSON(t, runPolicy)
+	if errs != "" || len(elems) != 1 || elems[0]["kind"] != "preset" || elems[0]["name"] != "merge-on-green" || elems[0]["source"] != "default" || elems[0]["in_force"] != true {
+		t.Errorf("elements %v stderr %q, want one default merge-on-green", elems, errs)
+	}
+}
+
+func TestPolicyListJSONSettingsFailClosed(t *testing.T) {
+	for name, body := range map[string]string{
+		"exit 1":              "exit 1",
+		"not json":            "echo 'not json'",
+		"policy string":       `echo '{"policy":"x"}'`,
+		"defaults not a list": `echo '{"policy":{"defaults":"merge-on-green"}}'`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, runPolicy := policyRun(t)
+			stubDispatchConfig(t, body)
+			elems, errs := listJSON(t, runPolicy)
+			if !strings.Contains(errs, "crew: policy: ") {
+				t.Errorf("stderr %q, want a warning", errs)
+			}
+			for _, el := range elems {
+				if el["source"] == "default" {
+					t.Errorf("default element %v despite unreadable settings", el)
+				}
+			}
+		})
+	}
+}
+
+func TestPolicyDetachOutsideRepo(t *testing.T) {
+	repo, _ := policyRun(t)
+	outside, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GIT_CEILING_DIRECTORIES", os.Getenv("GIT_CEILING_DIRECTORIES")+":"+filepath.Dir(outside))
+	e := env{getwd: func() (string, error) { return outside, nil }}
+	var stdout, stderr bytes.Buffer
+	code := run(context.Background(), []string{"policy", "detach", "--repo", repo, "follow-ups"}, &stdout, &stderr, e)
+	if code != 0 || stderr.Len() != 0 || !strings.Contains(stdout.String(), "follow-ups") {
+		t.Errorf("detach --repo outside a repo: code %d stdout %q stderr %q", code, stdout.String(), stderr.String())
+	}
+}
+
+func TestMergePolicySettingsError(t *testing.T) {
+	_, runPolicy := policyRun(t)
+	stubDispatchConfig(t, "exit 1")
+	out, errs, code := runPolicy("merge", "7", "--policy", "merge-on-green")
+	if code != 1 || out != "" || !strings.Contains(errs, "the owner's defaults could not be read") || !strings.Contains(errs, "dispatch-config") {
+		t.Errorf("code %d stdout %q stderr %q", code, out, errs)
 	}
 }

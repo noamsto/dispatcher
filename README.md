@@ -1045,6 +1045,9 @@ force into its first prompt, and a crash takes its queue from them; `crew merge 
 force-push, deploy, close or owner-auth): skill `standing-policy`. A dispatcher may
 only propose one (`crew policy propose`); the owner activates it with `crew policy
 accept <id>` from their own terminal.
+A preset is a named grant from a fixed catalog: `crew policy attach merge-on-green
+--until 8h` (owner only, like `set`) puts one in force for a repo, and `crew policy
+detach merge-on-green` (open to anyone) writes a tombstone that keeps it off.
 `/dispatcher:night-shift` opens and closes an unattended shift on a policy in force; it
 never sets or clears the policy itself.
 

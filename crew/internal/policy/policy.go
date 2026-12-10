@@ -65,6 +65,9 @@ type Options struct {
 	UID      func() int
 	Stdin    io.Reader
 	Sender   sender.Probes
+	// Defaults is the owner's settings policy.defaults; nil means no settings
+	// reader, which resolution treats as an unreadable setting.
+	Defaults func() ([]string, error)
 }
 
 // DefaultOptions reads the live process; Sender is left zero for the caller to
@@ -101,7 +104,7 @@ func ttyName() string {
 
 const (
 	// Usage is what a bare or unknown action prints.
-	Usage = "crew: policy set|clear|show|list|propose|accept"
+	Usage = "crew: policy set|clear|show|list|propose|accept|attach|detach"
 	// SetUsage and its siblings are the action's line for a grammar error.
 	SetUsage     = "crew: policy set <name> <text>"
 	ClearUsage   = "crew: policy clear <name>"
@@ -109,6 +112,8 @@ const (
 	ListUsage    = "crew: policy list [--crew ID] [--json | --brief]"
 	ProposeUsage = "crew: policy propose <name> <text>"
 	AcceptUsage  = "crew: policy accept [--repo PATH]... <id> [<id>...]"
+	AttachUsage  = "crew: policy attach [--repo PATH]... <preset> [--until TIME]"
+	DetachUsage  = "crew: policy detach [--repo PATH]... <preset>"
 )
 
 // ErrMissing is wrapped by Load and Clear when the policy does not exist.
@@ -404,13 +409,15 @@ func OwnerRefusal(ctx context.Context, o Options) string {
 
 // Request is one `crew policy` invocation.
 type Request struct {
-	Action string // set, clear, show, list, propose or accept
+	Action string // set, clear, show, list, propose, accept, attach or detach
 	Name   string
 	Text   string
 	IDs    []string // accept: the proposals to activate
-	Repos  []string // accept: --repo paths; empty means the cwd repo
+	Repos  []string // accept, attach, detach: --repo paths; empty means the cwd repo
 	JSON   bool
 	Brief  bool
+	Preset string // attach, detach
+	Until  string // attach: --until, "" for none
 }
 
 // Run carries out req against common's repo and returns the exit code.
@@ -460,6 +467,16 @@ func Run(ctx context.Context, req Request, common string, stdout, stderr io.Writ
 		printRecord(stdout, rec)
 		return 0
 	case "list":
+		if req.JSON {
+			elems, warnings, err := ListJSON(common, o)
+			if err != nil {
+				return fail(oneLine(err.Error()))
+			}
+			for _, line := range warnings {
+				say(stderr, "crew: policy: %s\n", line)
+			}
+			return encode(stdout, stderr, elems)
+		}
 		in, refused, err := List(common, o)
 		if err != nil {
 			return fail(oneLine(err.Error()))
@@ -468,11 +485,6 @@ func Run(ctx context.Context, req Request, common string, stdout, stderr io.Writ
 			say(stderr, "crew: policy: %s\n", line)
 		}
 		switch {
-		case req.JSON:
-			if in == nil {
-				in = []Record{}
-			}
-			return encode(stdout, stderr, in)
 		case req.Brief:
 			for _, r := range in {
 				say(stdout, "'%s' set by %s@%s from %s at %s%s: \"%s\"\n",
@@ -509,6 +521,10 @@ func Run(ctx context.Context, req Request, common string, stdout, stderr io.Writ
 		return 0
 	case "accept":
 		return accept(ctx, req, common, stdout, stderr, o)
+	case "attach":
+		return attach(ctx, req, common, stdout, stderr, o)
+	case "detach":
+		return detach(ctx, req, common, stdout, stderr, o)
 	}
 	return fail("unknown action " + oneLine(req.Action))
 }

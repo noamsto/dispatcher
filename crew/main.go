@@ -438,7 +438,7 @@ func refusalKey(args []string) string {
 			return "hold " + args[1]
 		case args[0] == "queue" && slices.Contains([]string{"add", "list", "drop"}, args[1]):
 			return "queue " + args[1]
-		case args[0] == "policy" && slices.Contains([]string{"set", "clear", "show", "list", "propose", "accept"}, args[1]):
+		case args[0] == "policy" && slices.Contains([]string{"set", "clear", "show", "list", "propose", "accept", "attach", "detach"}, args[1]):
 			return "policy " + args[1]
 		case args[0] == "notes" && slices.Contains([]string{"set", "show"}, args[1]):
 			return "notes " + args[1]
@@ -508,16 +508,25 @@ func policyRequest(p crewArgs) policy.Request {
 	case "propose":
 		return policy.Request{Action: action, Name: c.Propose.Name, Text: c.Propose.Text}
 	case "accept":
-		var repos []string
-		for _, d := range c.Accept.Repo {
-			if d != nil {
-				repos = append(repos, *d)
-			}
-		}
-		return policy.Request{Action: action, IDs: c.Accept.IDs, Repos: repos}
+		return policy.Request{Action: action, IDs: c.Accept.IDs, Repos: derefAll(c.Accept.Repo)}
+	case "attach":
+		return policy.Request{Action: action, Preset: c.Attach.Preset, Until: str(c.Attach.Until), Repos: derefAll(c.Attach.Repo)}
+	case "detach":
+		return policy.Request{Action: action, Preset: c.Detach.Preset, Repos: derefAll(c.Detach.Repo)}
 	default:
 		return policy.Request{Action: action, JSON: c.List.JSON, Brief: c.List.Brief}
 	}
+}
+
+// derefAll is the values a repeatable string flag was given.
+func derefAll(vs []*string) []string {
+	var out []string
+	for _, v := range vs {
+		if v != nil {
+			out = append(out, *v)
+		}
+	}
+	return out
 }
 
 // notesRequest is the typed notes call: the action is the word after `notes`
@@ -591,7 +600,8 @@ func stallRequest(p crewArgs) stall.Request {
 
 // repoOptional reports whether a call may run outside a repo against the state
 // root alone: the crew lifecycle commands, which resolve layout-2 crews there,
-// and policy accept given --repo, which looks in the named checkouts instead.
+// and policy accept, attach and detach given --repo, which look in the named
+// checkouts instead.
 func repoOptional(p crewArgs) bool {
 	switch p.sub {
 	case "register", "deregister", "init", "crews", "index", "notes", "hosts", "soak":
@@ -599,7 +609,15 @@ func repoOptional(p crewArgs) bool {
 	case "where":
 		return p.typed.Where.Log || p.typed.Where.Dir || p.typed.Where.JSON || p.typed.Where.Home
 	case "policy":
-		return (p.cmd == "policy accept" || strings.HasPrefix(p.cmd, "policy accept ")) && len(p.typed.Policy.Accept.Repo) > 0
+		c := p.typed.Policy
+		for _, v := range []struct {
+			cmd   string
+			repos []*string
+		}{{"policy accept", c.Accept.Repo}, {"policy attach", c.Attach.Repo}, {"policy detach", c.Detach.Repo}} {
+			if (p.cmd == v.cmd || strings.HasPrefix(p.cmd, v.cmd+" ")) && len(v.repos) > 0 {
+				return true
+			}
+		}
 	}
 	return false
 }
@@ -1407,6 +1425,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, e env) in
 	if sub == "policy" {
 		o := policy.DefaultOptions()
 		o.Sender = senderProbes(e.proc)
+		o.Defaults = func() ([]string, error) { return readPolicyDefaults(ctx) }
 		if located && parsed.cmd == "policy list" && parsed.typed.Policy.List.CrewFlag != nil {
 			say(stderr, "crew: policy list: --crew is for use outside a repo\n")
 			return exitFailure
@@ -1556,10 +1575,15 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, e env) in
 			CrewID:    func() string { return e.crewID(ctx, cwd, "", false) },
 			Reply:     reply.Options{Clock: clock.FromEnv(), Proc: e.proc, Sender: senderProbes(e.proc)},
 			Mergeable: merge.MergeableWait{Every: 5 * time.Second, Bound: 60 * time.Second, After: time.After},
-			Policy: func(name string) (policy.Record, error) {
+			Policy: func(name string) (policy.Grant, error) {
 				o := policy.DefaultOptions()
 				o.Sender = senderProbes(e.proc)
-				return policy.Load(paths.Common, name, o)
+				o.Defaults = func() ([]string, error) { return readPolicyDefaults(ctx) }
+				g, warnings, err := policy.ResolveMerge(paths.Common, name, o)
+				for _, w := range warnings {
+					_, _ = fmt.Fprintf(stderr, "crew: policy: %s\n", w)
+				}
+				return g, err
 			},
 		})
 	}

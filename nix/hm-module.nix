@@ -35,6 +35,7 @@ self: {
   cleanupLocked = lib.filterAttrs (_: v: v != null) {
     inherit (cfg.cleanup) auto;
   };
+  policyLocked = lib.optionalAttrs (cfg.policy.defaults != null) {inherit (cfg.policy) defaults;};
   cleanupAuto = cfg.cleanup.auto != false;
   lockedSettings =
     {inherit (cfg) profile grantRoots;}
@@ -47,6 +48,7 @@ self: {
     // lib.optionalAttrs (openrouterLocked != {}) {openrouter = openrouterLocked;}
     // lib.optionalAttrs (anthropicLocked != {}) {anthropic = anthropicLocked;}
     // lib.optionalAttrs (cleanupLocked != {}) {cleanup = cleanupLocked;}
+    // lib.optionalAttrs (policyLocked != {}) {policy = policyLocked;}
     // lib.optionalAttrs (overseerLocked != {}) {overseer = overseerLocked;}
     // lib.optionalAttrs (superAgentLocked != {}) {superAgent = superAgentLocked;}
     // lib.optionalAttrs (cfg.anthropicCredits != null) {
@@ -939,6 +941,23 @@ in {
         layer; set false, the reap timer also stops running it. Unset (the
         default), the base default (true) applies and the user settings file
         can turn it off.
+      '';
+    };
+
+    policy.defaults = lib.mkOption {
+      type = lib.types.nullOr (lib.types.listOf (lib.types.enum ["merge-on-green" "follow-ups"]));
+      default = null;
+      example = ["merge-on-green" "follow-ups"];
+      description = ''
+        Standing-policy presets every repo holds unless it detached them.
+        Rollout order: `follow-ups` is the base default and keeps today's
+        behaviour; add `merge-on-green` only when the hand-merge repos have
+        detached it, since an existing repo without a tombstone counts as
+        new. Detach records are per host and per checkout, so detach in every
+        clone on every host first. Set, it lands as `policy.defaults` in the
+        locked settings layer and replaces the list, so keep `follow-ups` in
+        it. Unset (the default), the key is omitted and
+        the user settings file or the base default applies.
       '';
     };
 

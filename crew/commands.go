@@ -442,6 +442,17 @@ type policyAcceptCmd struct {
 	Repo []*string `name:"repo" sep:"none"`
 }
 
+type policyAttachCmd struct {
+	Preset string    `arg:"" optional:"" name:"preset"`
+	Until  *string   `name:"until"`
+	Repo   []*string `name:"repo" sep:"none"`
+}
+
+type policyDetachCmd struct {
+	Preset string    `arg:"" optional:"" name:"preset"`
+	Repo   []*string `name:"repo" sep:"none"`
+}
+
 type policyCmd struct {
 	Set     policySetCmd     `cmd:"" name:"set"`
 	Clear   policyClearCmd   `cmd:"" name:"clear"`
@@ -449,6 +460,8 @@ type policyCmd struct {
 	List    policyListCmd    `cmd:"" name:"list"`
 	Propose policyProposeCmd `cmd:"" name:"propose"`
 	Accept  policyAcceptCmd  `cmd:"" name:"accept"`
+	Attach  policyAttachCmd  `cmd:"" name:"attach"`
+	Detach  policyDetachCmd  `cmd:"" name:"detach"`
 }
 
 type notesSetCmd struct {
@@ -1103,6 +1116,8 @@ var wordings = map[string]wording{
 	"policy list":    {all: policy.ListUsage, code: exitFailure},
 	"policy propose": {all: policy.ProposeUsage, code: exitFailure},
 	"policy accept":  {all: policy.AcceptUsage, code: exitFailure},
+	"policy attach":  {all: policy.AttachUsage, code: exitFailure},
+	"policy detach":  {all: policy.DetachUsage, code: exitFailure},
 	"notes":          {all: notes.Usage, code: exitFailure},
 	"notes set":      {all: notes.SetUsage, code: exitFailure},
 	"notes show":     {all: notes.ShowUsage, code: exitFailure},
@@ -1654,6 +1669,26 @@ func validate(sub string, r *root) *refusal {
 		for _, d := range r.Policy.Accept.Repo {
 			if given(d) {
 				return fail(policy.AcceptUsage)
+			}
+		}
+	case "policy attach":
+		c := r.Policy.Attach
+		if c.Preset == "" || given(c.Until) {
+			return fail(policy.AttachUsage)
+		}
+		for _, d := range c.Repo {
+			if given(d) {
+				return fail(policy.AttachUsage)
+			}
+		}
+	case "policy detach":
+		c := r.Policy.Detach
+		if c.Preset == "" {
+			return fail(policy.DetachUsage)
+		}
+		for _, d := range c.Repo {
+			if given(d) {
+				return fail(policy.DetachUsage)
 			}
 		}
 	case "notes set":

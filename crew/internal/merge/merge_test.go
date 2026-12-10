@@ -442,15 +442,17 @@ func TestUnreadDirectives(t *testing.T) {
 	}
 }
 
+var legacyNight = policy.Grant{Name: "night", Provenance: `free-text 'night' (legacy) set by owner@h1 at 2026-11-19T01:02:03Z: "merge when green"`}
+
 func TestPolicy(t *testing.T) {
-	rec := policy.Record{Name: "night", Text: "merge when green", By: "owner", Host: "h1", At: "2026-11-19T01:02:03Z"}
-	const prov = `'night' set by owner@h1 at 2026-11-19T01:02:03Z: "merge when green"`
-	load := func(rec policy.Record, err error) func(string) (policy.Record, error) {
-		return func(string) (policy.Record, error) { return rec, err }
+	rec := legacyNight
+	const prov = `free-text 'night' (legacy) set by owner@h1 at 2026-11-19T01:02:03Z: "merge when green"`
+	load := func(rec policy.Grant, err error) func(string) (policy.Grant, error) {
+		return func(string) (policy.Grant, error) { return rec, err }
 	}
 	tests := []struct {
 		name                string
-		policy              func(string) (policy.Record, error)
+		policy              func(string) (policy.Grant, error)
 		dryRun              bool
 		noLedger, allowNoCI bool
 		code                int
@@ -463,9 +465,9 @@ func TestPolicy(t *testing.T) {
 			stderr: "crew: merge: refusing PR 7 — --policy never waives a gate: drop --no-ledger/--allow-no-ci, or merge on the human's own approval\n"},
 		{name: "allow-no-ci waiver", policy: load(rec, nil), allowNoCI: true, code: 1, noCalls: true,
 			stderr: "crew: merge: refusing PR 7 — --policy never waives a gate: drop --no-ledger/--allow-no-ci, or merge on the human's own approval\n"},
-		{name: "missing", policy: load(policy.Record{}, fmt.Errorf("%w night in this repo", policy.ErrMissing)), code: 1, noCalls: true,
-			stderr: "crew: merge: refusing PR 7 — standing policy 'night' is not in force: no standing policy 'night' in this repo\n"},
-		{name: "refused", policy: load(policy.Record{}, errors.New("the file f is owned by uid 1, not this uid 2")), code: 1, noCalls: true,
+		{name: "missing", policy: load(policy.Grant{}, errors.New("no standing policy or preset 'night' in this repo")), code: 1, noCalls: true,
+			stderr: "crew: merge: refusing PR 7 — standing policy 'night' is not in force: no standing policy or preset 'night' in this repo\n"},
+		{name: "refused", policy: load(policy.Grant{}, errors.New("the file f is owned by uid 1, not this uid 2")), code: 1, noCalls: true,
 			stderr: "standing policy 'night' is not in force: the file f is owned by uid 1, not this uid 2"},
 		{name: "no loader", code: 1, noCalls: true, stderr: "standing policy 'night' is not in force"},
 		{name: "dry run", policy: load(rec, nil), dryRun: true, stdout: "  policy: " + prov + "\n"},
@@ -501,6 +503,111 @@ func TestPolicy(t *testing.T) {
 			}
 			if got := strings.Contains(string(data), tt.release); tt.release != "" && !got {
 				t.Errorf("bus lacks the release %q:\n%s", tt.release, data)
+			}
+		})
+	}
+}
+
+func TestPolicyPresetLimits(t *testing.T) {
+	const (
+		bodyIn        = "pr view 7 --json body"
+		sess          = "worker:feat/x#s1-1"
+		succ          = "worker:feat/x#s2-2"
+		blocked       = `{"ts":2,"crew_id":"c1","from":"` + sess + `","to":"dispatcher:c1","kind":"status","body":{"state":"blocked"}}`
+		redisp        = `{"ts":3,"crew_id":"c1","kind":"dispatch","branch":"feat/x","session":"s2-2","worker_id":"` + succ + `"}`
+		working       = `{"ts":4,"crew_id":"c1","from":"` + succ + `","to":"dispatcher:c1","kind":"status","body":{"state":"working"}}`
+		succPR        = `{"ts":5,"crew_id":"c1","from":"` + succ + `","to":"dispatcher:c1","kind":"status","body":{"state":"pr_open","detail":"AC1 pass(bats)","pr_url":"` + prURL + `"}}`
+		succC2        = `{"ts":5,"crew_id":"c2","from":"` + succ + `","to":"dispatcher:c2","kind":"status","body":{"state":"pr_open","detail":"AC1 pass(bats)","pr_url":"` + prURL + `"}}`
+		succC2Pending = `{"ts":5,"crew_id":"c2","from":"` + succ + `","to":"dispatcher:c2","kind":"status","body":{"state":"pr_open","detail":"AC1 pending","pr_url":"` + prURL + `"}}`
+		seam          = `{"ts":1,"crew_id":"c1","from":"` + sess + `","to":"review:c1","kind":"msg","body":"{\"seam\":\"review\",\"review_mode\":\"full\"}"}`
+		verdict       = `{"ts":3,"crew_id":"c1","from":"role:feat/x:reviewer#s1-1","to":"worker:feat/x","kind":"msg","body":"{\"seam\":\"review\",\"verdict\":\"%s\"}"}`
+		trivial       = "tier: trivial\nkind: implement\n"
+		claude        = "tier: standard\nkind: implement\nengine: claude\n"
+		pi            = "tier: standard\nkind: implement\nengine: pi\n"
+	)
+	escalated := "## Summary\nx\n## Escalated \r\n- the plan changed\n"
+	gateGone := "the review gate of " + sess + " no longer passes — no live review seam on the bus (a later reviewer reject or a re-request cancelled it)"
+	preset := policy.Grant{Name: "merge-on-green", Preset: true, Provenance: "preset 'merge-on-green' attached by owner@h1 at 2026-12-10T01:02:03Z; grants merge"}
+	tests := []struct {
+		name   string
+		body   string
+		log    []string
+		head   string // task doc header; "" with noWT leaves no worktree
+		noWT   bool
+		dryRun bool
+		refuse string // "" merges (or passes the dry run)
+	}{
+		{name: "escalated body refuses", body: escalated, log: []string{okRow}, head: trivial, refuse: "PR #7 has an ## Escalated section — the owner decides"},
+		{name: "escalated body refuses a dry run", body: escalated, log: []string{okRow}, head: trivial, dryRun: true, refuse: "PR #7 has an ## Escalated section — the owner decides"},
+		{name: "body without escalation merges", body: "## Summary\nx\n### Escalated later\n", log: []string{okRow}, head: trivial},
+		{name: "same session reopened refuses", log: []string{okRow, blocked}, head: trivial, refuse: sess + " re-opened its pipeline (newest status blocked) — wait for its pr_open"},
+		{name: "same session reopened refuses a dry run", log: []string{okRow, blocked}, head: trivial, dryRun: true, refuse: sess + " re-opened its pipeline (newest status blocked) — wait for its pr_open"},
+		{name: "re-dispatched branch refuses", log: []string{okRow, laterDone, redisp, working}, head: trivial, refuse: "feat/x was re-dispatched (session " + succ + ", newest status working) — wait for its pr_open"},
+		{name: "re-dispatched branch with its pr_open merges", log: []string{okRow, laterDone, redisp, working, succPR}, head: trivial},
+		{name: "re-dispatch pr_open under another crew refuses", log: []string{okRow, laterDone, redisp, working, succC2}, head: trivial, refuse: "feat/x was re-dispatched (session " + succ + ", newest status pr_open) — wait for its pr_open; its pr_open is under crew c2, so merge with --crew c2 or without --crew"},
+		{name: "shared log, c2 re-dispatch with its own pending pr_open refuses", log: []string{okRow, redisp, succC2Pending}, head: trivial, refuse: "feat/x was re-dispatched (session " + succ + ", newest status pr_open) — wait for its pr_open; its pr_open is under crew c2, so merge with --crew c2 or without --crew"},
+		{name: "standard claude without a seam refuses", log: []string{okRow}, head: claude, refuse: gateGone},
+		{name: "standard claude with a seam merges", log: []string{seam, okRow}, head: claude},
+		{name: "standard pi rejected refuses", log: []string{seam, okRow, fmt.Sprintf(verdict, "reject")}, head: pi, refuse: gateGone},
+		{name: "standard pi accepted merges", log: []string{seam, okRow, fmt.Sprintf(verdict, "accept")}, head: pi},
+		{name: "no task doc refuses", log: []string{okRow}, noWT: true, refuse: "cannot read the task doc of " + sess + ", so its review gate cannot be re-checked — the owner decides"},
+	}
+	run := func(t *testing.T, grant policy.Grant, body string, log []string, head string, noWT, dryRun bool) (int, string, *ghtest.Fake) {
+		t.Helper()
+		dir := t.TempDir()
+		paths := bus.Paths{Common: dir, Dir: dir, Log: filepath.Join(dir, "events.jsonl")}
+		if err := os.WriteFile(paths.Log, []byte(strings.Join(log, "\n")+"\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		wt := filepath.Join(dir, "wt")
+		if err := os.Mkdir(wt, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(wt, "WORKER_TASK.md"), []byte(head+"## Acceptance\n- AC1: x\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		wtList := ""
+		if !noWT {
+			wtList = "worktree " + wt + "\nHEAD x\nbranch refs/heads/feat/x\n"
+		}
+		bodyJSON, err := json.Marshal(map[string]string{"body": cmp.Or(body, "## Summary\nx\n")})
+		if err != nil {
+			t.Fatal(err)
+		}
+		g := &ghtest.Fake{Out: map[string]string{viewIn: view("OPEN", "false", "MERGEABLE", okRoll), runsIn: okRuns, mergeG: "merged", bodyIn: string(bodyJSON)}}
+		gt := &gittest.Fake{Func: func(string, []string) (string, error) { return wtList, nil }}
+		var stdout, stderr bytes.Buffer
+		code := merge.Run(context.Background(), merge.Request{PR: "7", Crew: "c1", Policy: grant.Name, DryRun: dryRun}, paths, &stdout, &stderr,
+			merge.Options{GH: g, Git: gt, Dir: dir, Reply: reply.Options{Clock: clock.FromEnv()}, Policy: func(string) (policy.Grant, error) { return grant, nil }})
+		return code, stderr.String(), g
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			code, stderr, g := run(t, preset, tt.body, tt.log, tt.head, tt.noWT, tt.dryRun)
+			merged := slices.Contains(g.Calls(), mergeG)
+			if tt.refuse != "" {
+				if code != 1 || !strings.Contains(stderr, "crew: merge: refusing PR 7 — "+tt.refuse+"\n") || merged {
+					t.Errorf("code %d merged %v stderr %q, want the refusal %q", code, merged, stderr, tt.refuse)
+				}
+				return
+			}
+			if code != 0 || merged == tt.dryRun {
+				t.Errorf("code %d merged %v stderr %q, want it to pass", code, merged, stderr)
+			}
+			if !slices.Contains(g.Calls(), bodyIn) {
+				t.Errorf("gh calls %v lack %q", g.Calls(), bodyIn)
+			}
+		})
+		if tt.refuse == "" {
+			continue
+		}
+		t.Run(tt.name+" (legacy grant)", func(t *testing.T) {
+			code, stderr, g := run(t, legacyNight, tt.body, tt.log, tt.head, tt.noWT, tt.dryRun)
+			if code != 0 || strings.Contains(stderr, tt.refuse) {
+				t.Errorf("code %d stderr %q, want the legacy grant to pass", code, stderr)
+			}
+			if slices.Contains(g.Calls(), bodyIn) {
+				t.Errorf("gh calls %v, want no %q under a legacy grant", g.Calls(), bodyIn)
 			}
 		})
 	}
@@ -823,7 +930,6 @@ func TestWaiveCheck(t *testing.T) {
 	w := []string{"darwin=" + waiveMsg}
 	roll := func(entries ...string) string { return "[" + strings.Join(entries, ",") + "]" }
 	pendingRoll := roll(okCheck, darwinPending)
-	nightRec := policy.Record{Name: "night", Text: "merge when green", By: "owner", Host: "h1", At: "2026-11-19T01:02:03Z"}
 	never := " — failed without ever getting a runner"
 
 	type row struct {
@@ -965,9 +1071,9 @@ func TestWaiveCheck(t *testing.T) {
 				GH: g, Git: gt, Dir: dir,
 				Reply:  reply.Options{Clock: clock.FromEnv(), Sender: sender.Probes{Getenv: func(k string) string { return tt.env[k] }}},
 				CrewID: func() string { return tt.callerCrew },
-				Policy: func(string) (policy.Record, error) {
+				Policy: func(string) (policy.Grant, error) {
 					policyCalled = true
-					return nightRec, nil
+					return legacyNight, nil
 				},
 			}
 			var stdout, stderr bytes.Buffer

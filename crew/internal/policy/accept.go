@@ -57,27 +57,9 @@ func accept(ctx context.Context, req Request, common string, stdout, stderr io.W
 		}
 	}
 
-	commons := []string{common}
-	if len(req.Repos) > 0 {
-		commons = commons[:0]
-		var tags []string
-		for _, path := range req.Repos {
-			paths, err := bus.Locate(ctx, path)
-			if errors.Is(err, bus.ErrNotRepo) {
-				return fail("--repo " + oneLine(path) + " is not in a git repo")
-			}
-			if err != nil {
-				return fail("--repo " + oneLine(path) + ": " + oneLine(err.Error()))
-			}
-			tag, err := bus.RepoTag(paths.Common)
-			if err != nil {
-				return fail("--repo " + oneLine(path) + ": " + oneLine(err.Error()))
-			}
-			if !slices.Contains(tags, tag) {
-				tags = append(tags, tag)
-				commons = append(commons, paths.Common)
-			}
-		}
+	commons, msg := resolveCommons(ctx, common, req.Repos)
+	if msg != "" {
+		return fail(msg)
 	}
 
 	var all []bound
@@ -166,6 +148,34 @@ func accept(ctx context.Context, req Request, common string, stdout, stderr io.W
 		printRecord(stdout, r)
 	}
 	return 0
+}
+
+// resolveCommons is the git common dir of each --repo path, one per repo in
+// the order first named, or common when there are none; msg is the refusal
+// when a path is not in a repo.
+func resolveCommons(ctx context.Context, common string, repos []string) (commons []string, msg string) {
+	if len(repos) == 0 {
+		return []string{common}, ""
+	}
+	var tags []string
+	for _, path := range repos {
+		paths, err := bus.Locate(ctx, path)
+		if errors.Is(err, bus.ErrNotRepo) {
+			return nil, "--repo " + oneLine(path) + " is not in a git repo"
+		}
+		if err != nil {
+			return nil, "--repo " + oneLine(path) + ": " + oneLine(err.Error())
+		}
+		tag, err := bus.RepoTag(paths.Common)
+		if err != nil {
+			return nil, "--repo " + oneLine(path) + ": " + oneLine(err.Error())
+		}
+		if !slices.Contains(tags, tag) {
+			tags = append(tags, tag)
+			commons = append(commons, paths.Common)
+		}
+	}
+	return commons, ""
 }
 
 // bind finds the one requested repo holding proposal id; msg is the refusal

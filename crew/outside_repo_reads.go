@@ -142,6 +142,26 @@ func dispatchedCommons(state, crew string, keepGone bool) ([]string, error) {
 	return commons, nil
 }
 
+// onceDefaults memoises read, so one invocation reads the owner's settings once
+// however many repos it lists. A nil read stays nil.
+func onceDefaults(read func() ([]string, error)) func() ([]string, error) {
+	if read == nil {
+		return nil
+	}
+	var (
+		done bool
+		defs []string
+		err  error
+	)
+	return func() ([]string, error) {
+		if !done {
+			defs, err = read()
+			done = true
+		}
+		return defs, err
+	}
+}
+
 // crewRepos is the git common dir of each repo a layout-2 crew worked in: the
 // ones its dispatch rows name, else its home repo, else none.
 func crewRepos(state, crew string) ([]string, error) {
@@ -165,18 +185,19 @@ func crewRepos(state, crew string) ([]string, error) {
 func policyListAll(ctx context.Context, req policy.Request, commons []string, o policy.Options, stdout, stderr io.Writer) int {
 	code := 0
 	if req.JSON {
-		all := []policy.Record{}
+		all := []any{}
+		o.Defaults = onceDefaults(o.Defaults)
 		for _, common := range commons {
-			in, refused, err := policy.List(common, o)
-			for _, line := range refused {
-				say(stderr, "crew: policy: %s\n", line)
+			elems, warnings, err := policy.ListJSON(common, o)
+			for _, w := range warnings {
+				say(stderr, "crew: policy: %s\n", w)
 			}
 			if err != nil {
 				say(stderr, "crew: policy: %v\n", err)
 				code = exitFailure
 				continue
 			}
-			all = append(all, in...)
+			all = append(all, elems...)
 		}
 		if err := json.NewEncoder(stdout).Encode(all); err != nil {
 			say(stderr, "crew: policy: %v\n", err)

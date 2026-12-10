@@ -1,0 +1,35 @@
+direction: down
+
+owner: "owner terminal\ncrew policy set / accept" {shape: person}
+
+store: "policy store\n~/.local/state/crew/policy/<repo-id>/" {
+  direction: down
+  text: "<name>.json\nfree-text record (verbatim words)"
+  props: "proposals/<id>.json"
+}
+
+merge: "crew merge --policy <name>\nmerge.go loadPolicy" {
+  direction: down
+  check: "record in force?\n(any name, any words)"
+  gap: "no grant check:\n'never merge' passes too" {style.stroke: "#d14"; style.font-color: "#d14"}
+}
+
+dispatcher: "dispatcher model\nskill standing-policy" {
+  direction: down
+  read: "reads the words, judges"
+  gap2: "limits live in prose only\n(design-changed / review-failed)" {style.stroke: "#d14"; style.font-color: "#d14"}
+}
+
+missing: "missing" {
+  direction: down
+  d: "no defaults for new repos"
+  e: "no expiry"
+  c: "no catalog of named grants"
+  style.stroke-dash: 4
+}
+
+owner -> store.text: writes
+store.text -> merge.check: Load
+store.text -> dispatcher.read: list --brief / show
+merge.check -> merge.gap
+dispatcher.read -> dispatcher.gap2

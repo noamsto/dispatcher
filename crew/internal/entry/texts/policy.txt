@@ -2,6 +2,8 @@ usage: crew policy set <name> <text>
        crew policy propose <name> <text>
        crew policy accept [--repo PATH]... <id> [<id>...]
        crew policy clear <name>
+       crew policy attach [--repo PATH]... <preset> [--until TIME]
+       crew policy detach [--repo PATH]... <preset>
        crew policy show <name> [--json]
        crew policy list [--crew ID] [--json | --brief]
 
@@ -29,12 +31,29 @@ A record lives in ${XDG_STATE_HOME:-$HOME/.local/state}/crew/policy/<repo-id>/,
 outside the repo and its bus, where <repo-id> is the sha256 of the repo's git
 common dir realpath. One <name>.json per policy; set of a name again replaces it.
 
+A preset is a named grant from a fixed catalog of five (merge-on-green,
+follow-ups, idle-pickup, night, auto-deploy), attached to a repo instead of
+written as free text. This build attaches merge-on-green (grants merge, read by
+crew merge --policy) and follow-ups; the other three refuse as not available
+yet. attach is the owner's alone, under the same gate as set. detach is open to
+anyone and writes a tombstone that keeps the preset off, even against a default;
+there is no undetach, only attach. --until is an RFC 3339 time or a duration
+from now (8h, 90m), in the future and within the preset's limit; when it passes
+the repo returns to the owner's baseline, or to a prior tombstone. A repo with
+no record gets the presets the owner's settings policy.defaults name. list
+--json now gives every element a kind, text or preset; a preset element carries
+name, grants, source (attached, default, detached or expired) and in_force.
+
   <name>   1-32 characters: a-z, 0-9 and -, starting with a letter or digit
   <text>   The policy in your words, one argument; kept verbatim
   <id>     accept: each proposal id propose printed, 32 lowercase hex characters
-  --repo   accept: a checkout of a repo to look in; repeatable (default: the
-           cwd's repo)
-  --json   show: the record as one JSON object; list: an array of records
+  <preset> attach, detach: a catalog preset name, e.g. merge-on-green
+  --until  attach: when the grant ends, an RFC 3339 time or a duration such as
+           8h (default: no expiry, where the preset allows it)
+  --repo   accept, attach, detach: a checkout of a repo to act on; repeatable
+           (default: the cwd's repo)
+  --json   show: the record as one JSON object; list: an array of records, each
+           with kind text or preset
   --brief  list: one line per policy in force, for a launcher prompt
 
   crew policy set night 'merge when green and reviewed; file nothing new'
@@ -44,3 +63,6 @@ common dir realpath. One <name>.json per policy; set of a name again replaces it
   crew policy show night
   crew policy list --brief
   crew policy clear night
+  crew policy attach merge-on-green --until 8h
+  crew policy attach --repo ~/git/a --repo ~/git/b merge-on-green
+  crew policy detach merge-on-green

@@ -395,6 +395,7 @@ in {
     systemdUser = d.systemd.user;
   };
   cleanupOff = mkResult {enable = true; cleanup.auto = false;};
+  policyDefaults = mkResult {enable = true; policy.defaults = ["merge-on-green" "follow-ups"];};
   darwinCleanupOff = (evalOn darwinPkgs {enable = true; cleanup.auto = false;}).launchd.agents;
   darwinReapOff = (evalOn darwinPkgs {enable = true; reap.enable = false;}).launchd.agents;
   darwinHostMapOff = (evalOn darwinPkgs hostMapOffCfg).launchd.agents;
@@ -1254,6 +1255,13 @@ worktree_git_lib_crew_go_row() { # bin
   run jq -e '.cleanupOff.locked.cleanup == {"auto": false}' "$EVAL"
   [ "$status" -eq 0 ]
   run jq -e '.full.locked | has("cleanup") | not' "$EVAL"
+  [ "$status" -eq 0 ]
+}
+
+@test "policy.defaults lands in the locked layer only when set" {
+  run jq -e '.policyDefaults.locked.policy == {"defaults": ["merge-on-green", "follow-ups"]}' "$EVAL"
+  [ "$status" -eq 0 ]
+  run jq -e '.full.locked | has("policy") | not' "$EVAL"
   [ "$status" -eq 0 ]
 }
 

@@ -38,6 +38,7 @@ func clearMergeRepoEnv(t *testing.T) {
 	t.Helper()
 	t.Setenv("XDG_STATE_HOME", filepath.Join(t.TempDir(), "state"))
 	t.Setenv("HOME", t.TempDir())
+	stubDispatchConfig(t, "echo '{}'")
 	for _, k := range []string{"CREW_ID", "CREW_WORKER_ID", "CREW_ROLE_ID", "CREW_OVERSEER", "TMUX_PANE"} {
 		t.Setenv(k, "")
 	}
@@ -88,7 +89,7 @@ func TestMergeRepoLoadsPolicyFromPath(t *testing.T) {
 	}
 
 	code, _, stderr := mergeRepoRun(t, repoA, "merge", "7", "--repo", repoB, "--policy", "night")
-	if code != 1 || !strings.Contains(stderr, "no standing policy 'night' in this repo") {
+	if code != 1 || !strings.Contains(stderr, "no standing policy or preset 'night' in this repo") {
 		t.Fatalf("with only A's policy: code = %d, stderr = %q", code, stderr)
 	}
 
@@ -195,5 +196,18 @@ func TestMergeWaiveCheckFlagWired(t *testing.T) {
 	code, _, stderr = mergeRepoRun(t, repo, "merge", "7", "--waive-check", "darwin=a,b", "--waive-check", "darwin=c")
 	if code != 1 || !strings.Contains(stderr, "given twice") {
 		t.Fatalf("repeated key: code = %d, stderr = %q, want given twice", code, stderr)
+	}
+}
+
+// TestMergeDefaultPresetGrant proves a preset on by default resolves to a
+// grant: the merge goes on to gh, which fails, instead of refusing on policy.
+func TestMergeDefaultPresetGrant(t *testing.T) {
+	repo, _ := repoWithLog(t, nil, 0)
+	clearMergeRepoEnv(t)
+	stubPolicyDefaults(t, `["merge-on-green"]`)
+	ghStubOnPath(t, "#!/bin/sh\nexit 1\n")
+	code, _, stderr := mergeRepoRun(t, repo, "merge", "7", "--policy", "merge-on-green")
+	if code != 1 || strings.Contains(stderr, "is not in force") || !strings.Contains(stderr, "gh pr view failed") {
+		t.Fatalf("code = %d, stderr = %q", code, stderr)
 	}
 }

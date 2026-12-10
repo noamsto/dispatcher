@@ -840,6 +840,39 @@ EOF
   done
 }
 
+@test "policy.defaults resolves to follow-ups, and the user layer replaces it" {
+  run --separate-stderr "$CONFIG"
+  [ "$status" -eq 0 ]
+  jq -e '.policy == {"defaults": ["follow-ups"]}' <<<"$output"
+
+  user_settings '{"policy":{"defaults":["merge-on-green"]}}'
+  run --separate-stderr "$CONFIG"
+  [ "$status" -eq 0 ]
+  jq -e '.policy.defaults == ["merge-on-green"]' <<<"$output"
+}
+
+@test "a bad policy.defaults is refused" {
+  for bad in '"merge-on-green"' '["merge-on-green",1]' '["Bad Name"]' '[""]' '["merge-on-green\n"]'; do
+    user_settings "{\"policy\":{\"defaults\":$bad}}"
+    run --separate-stderr "$CONFIG"
+    [ "$status" -eq 1 ]
+    [[ "$stderr" == *"policy.defaults must be an array of preset names"* ]]
+  done
+}
+
+@test "set and unset refuse policy and policy.* and leave the user file untouched" {
+  user_settings '{"dispatcherAgent":"pi"}'
+  before=$(cat "$USER_FILE")
+  msg="dispatch-config: policy.* changes what agents may do; edit $USER_FILE yourself, or set programs.dispatcher.policy.defaults"
+  for args in 'set policy.defaults ["merge-on-green"]' 'set policy {}' 'set policy x' 'unset policy.defaults' 'unset policy'; do
+    # shellcheck disable=SC2086
+    run --separate-stderr "$CONFIG" $args
+    [ "$status" -eq 1 ]
+    [ "$stderr" = "$msg" ]
+    [ "$(cat "$USER_FILE")" = "$before" ]
+  done
+}
+
 @test "crewGc defaults to a 7 d grace and no prune; the user layer overrides them" {
   run --separate-stderr "$CONFIG"
   [ "$status" -eq 0 ]
