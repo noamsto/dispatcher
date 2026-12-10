@@ -1,0 +1,17 @@
+direction: down
+
+launch: prefix+h {
+  script: tmux-crew-dash.sh
+  run: "crew dash\nmain.go run()"
+}
+
+run -> before: "resolveBus + resolveMap\nbefore tea.NewProgram"
+before -> model: "NewModel\nactive = overviewTab\nInit starts loaders"
+model -> frame: "first View\noverview_render.emptyReason"
+frame -> look: "CHECKLISTS says\nno live workers\nRECENT EVENTS takes\nleftover height"
+
+model -> roster: "srcRoster one Cmd\nCollectRoster"
+roster -> foreign: "foreignCrews\nfleet status\nup to 10s"
+roster -> remote: "crew roster (no --live)\nMergeRemote\nremoteTimeout 30s\nper host"
+foreign -> paint: "one sourceMsg\nthen formatted rows"
+remote -> paint

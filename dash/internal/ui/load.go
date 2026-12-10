@@ -122,10 +122,6 @@ func (l Loaders) fleetCmd(ctx context.Context) tea.Cmd {
 	}
 }
 
-// rosterCmd runs RosterStream in the background and returns the first wait.
-// Each emit warms pi, then publishes a rosterPartialMsg whose next stays on
-// the rest of the stream. The return value is the final section: warmed, then
-// a sourceMsg that writes snap.Roster and, when set, runs Pi.
 func (l Loaders) rosterCmd(ctx context.Context) tea.Cmd {
 	return func() tea.Msg {
 		parts := make(chan data.RosterSection, 1)

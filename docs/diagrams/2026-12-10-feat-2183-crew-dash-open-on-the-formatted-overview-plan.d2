@@ -1,0 +1,18 @@
+direction: down
+
+frame: "first View\n120x40" {
+  tabs: "▸ Overview"
+  panels: "CHECKLISTS\nAGENTS\nMONITORS"
+  copy: "loading roster…"
+  events: "eventsH stays 0\nuntil Loaded.Roster"
+}
+
+load: "srcRoster Cmd\nreturns first wait" {
+  local: "crew roster --live\nemit rosterPartialMsg"
+  remote: "next waits on\nroster --peers\nand fleet status"
+}
+
+local -> paint: "Model.update\nsets loaded\nreturns next"
+paint -> rows: "local branch on screen\nbus section independent"
+remote -> final: "sourceMsg.apply\nwrites merged roster\nthen Pi(snap)"
+final -> rows

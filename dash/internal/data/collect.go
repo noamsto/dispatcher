@@ -515,8 +515,8 @@ func rosterSection(crews []RosterCrew, peerRows [][]map[string]any, foreignErr *
 
 // mergeRemoteRoster appends remote and peer rows whose crew id and branch are
 // not already in the local set. A failed peer roster keeps workers that
-// loaded: WorkersError stays nil when the local roster succeeded, and holds,
-// queued and lane are copied only when that remote call loaded them.
+// loaded and does not set WorkersError when the local roster succeeded.
+// Holds and queued are copied only when that remote fetch succeeded.
 func mergeRemoteRoster(local, remote []RosterCrew, remotePeers [][]map[string]any) ([]RosterCrew, [][]map[string]any) {
 	byID := map[string]RosterCrew{}
 	seen := map[string]bool{}
