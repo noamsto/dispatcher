@@ -36,6 +36,51 @@ func stampOf(path string) (fileStamp, bool) {
 	return fileStamp{path: path, mtime: fi.ModTime()}, true
 }
 
+// pathObs is one watched path at a moment. ok is false when it did not stat.
+type pathObs struct {
+	path  string
+	mtime time.Time
+	ok    bool
+}
+
+func observePath(path string) pathObs {
+	s, ok := stampOf(path)
+	if !ok {
+		return pathObs{path: path}
+	}
+	return pathObs{path: path, mtime: s.mtime, ok: true}
+}
+
+func (a pathObs) matches(b pathObs) bool {
+	if a.path != b.path || a.ok != b.ok {
+		return false
+	}
+	return !a.ok || a.mtime.Equal(b.mtime)
+}
+
+func fileStampsEqual(a, b []fileStamp) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i].path != b[i].path || !a[i].mtime.Equal(b[i].mtime) {
+			return false
+		}
+	}
+	return true
+}
+
+// observeGap runs after the first mtime observation of a cache store and
+// before the second. Production leaves it nil. A test sets it to change a
+// watched file in that gap.
+var observeGap func()
+
+func runObserveGap() {
+	if observeGap != nil {
+		observeGap()
+	}
+}
+
 // SettingsCache holds one successful settings section and the mtimes of the
 // layer files that produced it. A stat error or a changed mtime is a miss.
 // Failures are not stored.
@@ -68,16 +113,17 @@ func (c *SettingsCache) Get() (SettingsSection, bool) {
 	return c.entry.sec, true
 }
 
-// Put stores sec only when it succeeded and named layers. Mtimes are recorded
-// for a non-empty base, the user path when that layer is present, and locked
-// when it is set and non-empty. A path that cannot be stat'd is not stored,
-// so the next read falls through to dispatch-config.
-func (c *SettingsCache) Put(sec SettingsSection) {
-	if c == nil || sec.Error != nil || sec.Layers == nil {
+// Put stores sec only when it succeeded and the layer mtimes taken just after
+// unmarshal (priorOK) still match a stat immediately before storing. A path
+// that no longer stats, or any mtime that moved, is not stored. priorOK is
+// false when those paths could not be stat'd the first time. Nil is a no-op.
+func (c *SettingsCache) Put(sec SettingsSection, prior []fileStamp, priorOK bool) {
+	if c == nil || sec.Error != nil || sec.Layers == nil || !priorOK {
 		return
 	}
+	runObserveGap()
 	stamps, ok := layerStamps(sec.Layers)
-	if !ok {
+	if !ok || !fileStampsEqual(prior, stamps) {
 		return
 	}
 	c.mu.Lock()
@@ -154,23 +200,31 @@ func (c *CrewListCache) Get() ([]byte, bool) {
 }
 
 // Put records the run only after rosterCrewsDir has returned a non-empty
-// path and crew crews exited 0. Pid stamps are the paths stampSince used:
-// <crewsDir>/<id>/pid when that file exists, otherwise the crew where --dir
-// directory. A path absent here is omitted and is not itself a miss.
+// path and crew crews exited 0. The events log and the pid paths are stat'd
+// as soon as each path is known, then again immediately before storing. A
+// changed mtime, or a path that stat'd the first time and no longer does, is
+// not stored. Pid paths are the ones stampSince used: <crewsDir>/<id>/pid
+// when that file exists, otherwise the crew where --dir directory. A path
+// absent here is omitted and is not itself a miss. Nil is a no-op.
 func (c *CrewListCache) Put(ctx context.Context, r Runner, cfg Config, stdout []byte, crewsDir string, ids []string, locs map[string]*DispatcherLoc) {
 	if c == nil || crewsDir == "" {
 		return
 	}
 	eventsPath := filepath.Join(filepath.Dir(crewsDir), "events.jsonl")
-	events, ok := stampOf(eventsPath)
-	if !ok {
-		// The log is required on Get. Store the path so a missing file misses
-		// instead of becoming a hit with nothing to stat.
-		events = fileStamp{path: eventsPath}
-	}
+	eventsFirst := observePath(eventsPath)
+	pidsFirst := pidObservations(ctx, r, cfg, crewsDir, ids, locs)
 	watched := listedCrewIDs(stdout, ids)
-	pids := pidStamps(ctx, r, cfg, crewsDir, ids, locs)
 	layout2 := layout2Stamps(watched)
+	runObserveGap()
+	eventsNow := observePath(eventsPath)
+	pids, ok := restatObs(pidsFirst)
+	if !eventsFirst.matches(eventsNow) || !ok {
+		return
+	}
+	events := fileStamp{path: eventsPath}
+	if eventsNow.ok {
+		events = fileStamp{path: eventsNow.path, mtime: eventsNow.mtime}
+	}
 	c.mu.Lock()
 	c.entry = &crewListEntry{
 		stdout:  append([]byte(nil), stdout...),
@@ -210,26 +264,38 @@ func listedCrewIDs(stdout []byte, extra []string) []string {
 	return ids
 }
 
-func pidStamps(ctx context.Context, r Runner, cfg Config, crewsDir string, ids []string, locs map[string]*DispatcherLoc) []fileStamp {
-	var stamps []fileStamp
+func pidObservations(ctx context.Context, r Runner, cfg Config, crewsDir string, ids []string, locs map[string]*DispatcherLoc) []pathObs {
+	var out []pathObs
 	for _, id := range ids {
 		loc := locs[id]
 		if loc == nil || loc.Where != "here" || id == "" {
 			continue
 		}
-		if s, ok := stampOf(filepath.Join(crewsDir, id, "pid")); ok {
-			stamps = append(stamps, s)
+		if o := observePath(filepath.Join(crewsDir, id, "pid")); o.ok {
+			out = append(out, o)
 			continue
 		}
 		dir, err := cfg.Dirs.Resolve(ctx, r, cfg, "/", id)
 		if err != nil || dir == "" {
 			continue
 		}
-		if s, ok := stampOf(dir); ok {
-			stamps = append(stamps, s)
+		if o := observePath(dir); o.ok {
+			out = append(out, o)
 		}
 	}
-	return stamps
+	return out
+}
+
+func restatObs(first []pathObs) ([]fileStamp, bool) {
+	out := make([]fileStamp, 0, len(first))
+	for _, o := range first {
+		n := observePath(o.path)
+		if !o.matches(n) || !n.ok {
+			return nil, false
+		}
+		out = append(out, fileStamp{path: n.path, mtime: n.mtime})
+	}
+	return out, true
 }
 
 // crewStateDir is XDG_STATE_HOME/crew when that variable is absolute, else

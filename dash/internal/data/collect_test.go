@@ -1282,6 +1282,60 @@ func TestSettingsCacheHitsWhileMtimeUnchanged(t *testing.T) {
 	}
 }
 
+func rewriteAhead(t *testing.T, path string) {
+	t.Helper()
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_APPEND, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.Write([]byte("\n")); err != nil {
+		f.Close()
+		t.Fatal(err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+	stamp := time.Now().Add(time.Second)
+	if err := os.Chtimes(path, stamp, stamp); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestSettingsCacheSkipsStoreWhenMtimeMoves(t *testing.T) {
+	base, layers := layerFiles(t)
+	r := settingsRunner(t, layers)
+	cache := NewSettingsCache()
+	cfg := settingsConfig(cache)
+	ctx := context.Background()
+
+	t.Cleanup(func() { observeGap = nil })
+	var once sync.Once
+	observeGap = func() {
+		once.Do(func() { rewriteAhead(t, base) })
+	}
+
+	first := CollectSettings(ctx, r, cfg)
+	if first.Error != nil || first.Layers == nil || first.Layers.Base == "" {
+		t.Fatalf("first collect = %+v", first)
+	}
+	cache.mu.Lock()
+	stored := cache.entry != nil
+	cache.mu.Unlock()
+	if stored {
+		t.Fatal("cached settings after a layer mtime changed before store")
+	}
+
+	observeGap = nil
+	before := len(r.CallsSnapshot())
+	second := CollectSettings(ctx, r, cfg)
+	if len(r.CallsSnapshot()) == before || callCount(r, "dispatch-config --show-origin") < 2 {
+		t.Fatalf("second collect reused the cache: %+v", r.CallsSnapshot())
+	}
+	if second.Error != nil || second.Layers == nil {
+		t.Fatalf("second = %+v", second)
+	}
+}
+
 func TestSettingsCacheMissesWhenMtimeChanges(t *testing.T) {
 	base, layers := layerFiles(t)
 	r := settingsRunner(t, layers)
@@ -1416,5 +1470,38 @@ func TestCrewsCacheHitsAndMisses(t *testing.T) {
 	CollectRosterStream(ctx, bad, badCfg, nil)
 	if n := callCount(bad, "crew crews"); n != 2 {
 		t.Fatalf("non-zero crew crews was stored: calls = %d, want 2", n)
+	}
+}
+
+func TestCrewListCacheSkipsStoreWhenMtimeMoves(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", filepath.Join(t.TempDir(), "xdg"))
+	common, id, logPath, _ := layout1Crew(t)
+	r := layout1Runner(t, common, id)
+	cache := NewCrewListCache()
+	cfg := baseConfig()
+	cfg.CrewList = cache
+	ctx := context.Background()
+
+	t.Cleanup(func() { observeGap = nil })
+	var once sync.Once
+	observeGap = func() {
+		once.Do(func() { rewriteAhead(t, logPath) })
+	}
+
+	first := CollectRosterStream(ctx, r, cfg, nil)
+	if first.Error != nil {
+		t.Fatalf("first Error = %s", *first.Error)
+	}
+	cache.mu.Lock()
+	stored := cache.entry != nil
+	cache.mu.Unlock()
+	if stored {
+		t.Fatal("cached crew crews after the events log changed before store")
+	}
+
+	observeGap = nil
+	CollectRosterStream(ctx, r, cfg, nil)
+	if n := callCount(r, "crew crews"); n != 2 {
+		t.Fatalf("second collect reused the cache: crew crews = %d, want 2", n)
 	}
 }

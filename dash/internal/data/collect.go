@@ -142,11 +142,13 @@ func sortedUnique(lists ...[]string) []string {
 }
 
 func CollectSettings(ctx context.Context, r Runner, cfg Config) (sec SettingsSection) {
+	var prior []fileStamp
+	var priorOK bool
 	if cfg.SettingsCache != nil {
 		if hit, ok := cfg.SettingsCache.Get(); ok {
 			return hit
 		}
-		defer func() { cfg.SettingsCache.Put(sec) }()
+		defer func() { cfg.SettingsCache.Put(sec, prior, priorOK) }()
 	}
 	var showOrigin, layersRes sourceResult
 	var wg sync.WaitGroup
@@ -166,6 +168,9 @@ func CollectSettings(ctx context.Context, r Runner, cfg Config) (sec SettingsSec
 		var layers Layers
 		if err := json.Unmarshal(layersRes.Data, &layers); err == nil {
 			sec.Layers = &layers
+			if stamps, ok := layerStamps(&layers); ok {
+				prior, priorOK = stamps, true
+			}
 		} else {
 			sec.Warnings = append(sec.Warnings, "layers: "+err.Error())
 		}
