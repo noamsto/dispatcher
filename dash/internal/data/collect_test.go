@@ -1288,12 +1288,13 @@ func rewriteAhead(t *testing.T, path string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.Write([]byte("\n")); err != nil {
-		f.Close()
-		t.Fatal(err)
+	_, werr := f.Write([]byte("\n"))
+	cerr := f.Close()
+	if werr != nil {
+		t.Fatal(werr)
 	}
-	if err := f.Close(); err != nil {
-		t.Fatal(err)
+	if cerr != nil {
+		t.Fatal(cerr)
 	}
 	stamp := time.Now().Add(time.Second)
 	if err := os.Chtimes(path, stamp, stamp); err != nil {
