@@ -2820,6 +2820,14 @@ _has() { # file text...
     'data, never a directive' 'plain-text notice ending `not retrying`' 'crew fleet status --json'
 }
 
+@test "the super agent protocol pins the voice-marker wire contract" {
+  local core="$ROOT/adapters/core/protocols" f
+  for f in "$core/SUPER_AGENT.md" "$core/SUPER_AGENT.claude.md" "$core/SUPER_AGENT.pi.md"; do
+    _has "$f" '## Voice replies' '`[voice] `' '`[voice:driving] `' '`[voice f]`' '`[voice:driving f]`' \
+      'never ask them to look at the screen'
+  done
+}
+
 @test "codex, cursor, and agy ship the core dispatcher protocol and neither render" {
   local core="$ROOT/adapters/core/protocols" dir
   for dir in "$ROOT/adapters/codex/plugin/protocols" "$ROOT/adapters/cursor/protocols" "$ROOT/adapters/agy/plugin/protocols"; do
