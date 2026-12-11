@@ -215,6 +215,7 @@ func TestDecideBaseline(t *testing.T) {
 		{"fetch_content", "escalate", "web baseline", permReq("pi", "fetch_content", map[string]any{"url": "https://x"})},
 		{"web_search", "escalate", "web baseline", permReq("pi", "web_search", map[string]any{"query": "x"})},
 		{"mcp", "allow_once", "pi mcp", permReq("pi", "mcp__s__t", map[string]any{})},
+		{"todo", "allow_once", "pi session baseline", permReq("pi", "todo", map[string]any{"action": "create", "subject": "x"})},
 		{"unknown tool", "escalate", "unknown tool", permReq("pi", "subagent", map[string]any{})},
 	}
 	pp := pi.policy(t)

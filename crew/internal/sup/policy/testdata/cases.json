@@ -185,6 +185,8 @@
 {"id":"base-pi-mcp","engine":"pi","tool":"mcp__s__t","input":{},"want":"allow_once","reason":"pi mcp","tags":["baseline"]},
 {"id":"base-pi-question","engine":"pi","tool":"ask_user","input":{},"want":"escalate","reason":"answer request","tags":["baseline"]},
 {"id":"base-pi-plan","engine":"pi","tool":"plan","input":{},"want":"escalate","reason":"answer request","tags":["baseline"]},
+{"id":"base-pi-todo-create","engine":"pi","tool":"todo","input":{"action":"create","subject":"plan the build"},"want":"allow_once","reason":"pi session baseline","tags":["baseline"]},
+{"id":"base-pi-todo-update","engine":"pi","tool":"todo","input":{"action":"update","id":1,"status":"completed"},"want":"allow_once","reason":"pi session baseline","tags":["baseline"]},
 {"id":"base-pi-unknown-tool","engine":"pi","tool":"subagent","input":{},"want":"escalate","reason":"unknown tool","tags":["baseline"]},
 
 {"id":"grant-pi-write-then-write","engine":"pi","tool":"write","input":{"path":"{out}/g"},"before":[{"op":"grant","tool":"write","input":{"path":"{out}/f"},"verdict":"allow_session"}],"want":"allow_once","reason":"write baseline","tags":["grant"]},

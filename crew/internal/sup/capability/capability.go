@@ -19,6 +19,9 @@ const (
 	ToolBash
 	ToolWeb
 	ToolMCP
+	// ToolSession is chosen by tool name alone; decide inspects no input for it.
+	// Only a tool with no file, shell or network effect may be classified here: pi's todo.
+	ToolSession
 )
 
 // SessionIDSource says who mints an engine's session id.
@@ -273,6 +276,7 @@ var registry = map[string]Engine{
 				"read": ToolRead, "ls": ToolRead, "grep": ToolRead, "find": ToolRead,
 				"bash":          ToolBash,
 				"fetch_content": ToolWeb, "web_search": ToolWeb,
+				"todo": ToolSession,
 			},
 			FileTools: map[string]bool{
 				"read": true, "write": false, "edit": false, "ls": true, "grep": true, "find": true,

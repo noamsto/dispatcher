@@ -38,6 +38,7 @@ const (
 	kindBash    = capability.ToolBash
 	kindWeb     = capability.ToolWeb
 	kindMCP     = capability.ToolMCP
+	kindSession = capability.ToolSession
 )
 
 // toolKind classifies tool by schema. The mcp__ prefix counts only for an
@@ -119,6 +120,8 @@ func (p *Policy) decide(ctx context.Context, r *event.Request, k kind) Outcome {
 			return allow("pi mcp baseline: %s", r.Tool)
 		}
 		return escalate("claude mcp baseline: %s escalates", r.Tool)
+	case kindSession:
+		return allow("pi session baseline: %s", r.Tool)
 	case kindUnknown:
 	}
 	return escalate("unknown tool %q", r.Tool)
