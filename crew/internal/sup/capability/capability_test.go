@@ -47,16 +47,14 @@ func TestLookup(t *testing.T) {
 	if claude.Refused != "" || pi.Refused != "" {
 		t.Errorf("claude and pi must not be refused: %q %q", claude.Refused, pi.Refused)
 	}
-	for _, tool := range []string{"todo", "tool_search"} {
-		if got := pi.Policy.Tools[tool]; got != ToolSession {
-			t.Errorf("pi Tools[%q] = %v, want %v", tool, got, ToolSession)
-		}
-		if got, ok := pi.Policy.FileTools[tool]; ok {
-			t.Errorf("pi FileTools[%q] = %v, want absent", tool, got)
-		}
-		if got, ok := pi.Policy.GuardTools[tool]; ok {
-			t.Errorf("pi GuardTools[%q] = %v, want absent", tool, got)
-		}
+	if got := pi.Policy.Tools["todo"]; got != ToolSession {
+		t.Errorf("pi Tools[%q] = %v, want %v", "todo", got, ToolSession)
+	}
+	if got, ok := pi.Policy.FileTools["todo"]; ok {
+		t.Errorf("pi FileTools[%q] = %v, want absent", "todo", got)
+	}
+	if got, ok := pi.Policy.GuardTools["todo"]; ok {
+		t.Errorf("pi GuardTools[%q] = %v, want absent", "todo", got)
 	}
 	grok, ok := Lookup("grok")
 	if !ok {
@@ -173,6 +171,23 @@ func TestEntryInvariants(t *testing.T) {
 func hasKey[V any](m map[string]V, k string) bool {
 	_, ok := m[k]
 	return ok
+}
+
+// TestToolSessionOnlyPi pins the one case a session tool is trusted for: pi's
+// todo. Every other engine must classify no tool as ToolSession, so a new
+// entry cannot quietly gain an allow without a request.
+func TestToolSessionOnlyPi(t *testing.T) {
+	for _, name := range Names() {
+		if name == "pi" {
+			continue
+		}
+		e, _ := Lookup(name)
+		for tool, k := range e.Policy.Tools {
+			if k == ToolSession {
+				t.Errorf("%s: Tools[%q] = %v, want no ToolSession (only pi declares one)", name, tool, k)
+			}
+		}
+	}
 }
 
 func TestZeroEngineIsPreMinted(t *testing.T) {

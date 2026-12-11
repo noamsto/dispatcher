@@ -19,8 +19,8 @@ const (
 	ToolBash
 	ToolWeb
 	ToolMCP
-	// ToolSession edits only the engine's own session state (a task list, a declared
-	// tool set): no file, shell or network effect.
+	// ToolSession edits only the engine's own session state: no file, shell or network effect.
+	// It is trusted by name, like read and ls, and only pi declares one (todo).
 	ToolSession
 )
 
@@ -276,7 +276,7 @@ var registry = map[string]Engine{
 				"read": ToolRead, "ls": ToolRead, "grep": ToolRead, "find": ToolRead,
 				"bash":          ToolBash,
 				"fetch_content": ToolWeb, "web_search": ToolWeb,
-				"todo": ToolSession, "tool_search": ToolSession,
+				"todo": ToolSession,
 			},
 			FileTools: map[string]bool{
 				"read": true, "write": false, "edit": false, "ls": true, "grep": true, "find": true,
