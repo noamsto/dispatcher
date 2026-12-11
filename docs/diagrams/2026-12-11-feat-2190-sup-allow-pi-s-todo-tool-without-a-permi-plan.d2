@@ -1,11 +1,11 @@
 direction: down
 
-title: "plan: pi todo/tool_search allowed as session-only (#2190)"
+title: "plan: pi todo allowed as session-only (#2190)"
 
 worker: {
   pi worker: {
     tools: {
-      todo: "todo / tool_search\nsession-only" {style.stroke: blue}
+      todo: "todo\nsession-only" {style.stroke: blue}
     }
   }
 }
@@ -16,7 +16,7 @@ gate: {
 
 sup: {
   label: "crew sup --policy tool"
-  table: "capability.go\n\"todo\": ToolSession\n\"tool_search\": ToolSession" {style.stroke: blue}
+  table: "capability.go\n\"todo\": ToolSession" {style.stroke: blue}
   kind: "ToolKind += ToolSession\n(appended: iota values unchanged)" {style.stroke: blue}
   decide: "decide.go\ncase kindSession:\nallow \"pi session baseline\"" {style.stroke: blue}
   screen: "screen: no path / guard\ncheck for this kind"
@@ -25,7 +25,7 @@ sup: {
 
 tests: {
   label: "tests"
-  rows: "policy/testdata/cases.json\nbase-pi-todo-create\nbase-pi-todo-update\nbase-pi-tool-search" {style.stroke: blue}
+  rows: "policy/testdata/cases.json\nbase-pi-todo-create\nbase-pi-todo-update" {style.stroke: blue}
   keep: "base-pi-write-outside -> escalate\nbase-pi-unknown-tool (subagent) -> escalate"
   unit: "decide_test.go pi table\ncapability_test.go mapping"
 }
