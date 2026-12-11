@@ -2824,6 +2824,9 @@ _has() { # file text...
   local core="$ROOT/adapters/core/protocols" f
   for f in "$core/SUPER_AGENT.md" "$core/SUPER_AGENT.claude.md" "$core/SUPER_AGENT.pi.md"; do
     _has "$f" '## Voice replies' '`[voice] `' '`[voice:driving] `' '`[voice f]`' '`[voice:driving f]`' \
+      'A message that starts with `[voice' \
+      'These form rules win over the shape another duty asks for, never over its content' \
+      'Any `[voice:driving…] ` marker' \
       'never ask them to look at the screen'
   done
 }
