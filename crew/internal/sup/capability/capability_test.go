@@ -173,9 +173,9 @@ func hasKey[V any](m map[string]V, k string) bool {
 	return ok
 }
 
-// TestToolSessionOnlyPi pins the one case a session tool is trusted for: pi's
-// todo. Every other engine must classify no tool as ToolSession, so a new
-// entry cannot quietly gain an allow without a request.
+// TestToolSessionOnlyPi pins pi's session tools to exactly todo and pins that
+// no other engine declares a ToolSession tool, so a new entry cannot quietly
+// gain an allow without a request.
 func TestToolSessionOnlyPi(t *testing.T) {
 	for _, name := range Names() {
 		if name == "pi" {
@@ -187,6 +187,17 @@ func TestToolSessionOnlyPi(t *testing.T) {
 				t.Errorf("%s: Tools[%q] = %v, want no ToolSession (only pi declares one)", name, tool, k)
 			}
 		}
+	}
+	p, _ := Lookup("pi")
+	var sessions []string
+	for tool, k := range p.Policy.Tools {
+		if k == ToolSession {
+			sessions = append(sessions, tool)
+		}
+	}
+	slices.Sort(sessions)
+	if want := []string{"todo"}; !slices.Equal(sessions, want) {
+		t.Errorf("pi Tools with ToolSession = %v, want %v", sessions, want)
 	}
 }
 

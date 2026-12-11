@@ -19,8 +19,8 @@ const (
 	ToolBash
 	ToolWeb
 	ToolMCP
-	// ToolSession edits only the engine's own session state: no file, shell or network effect.
-	// It is trusted by name, like read and ls, and only pi declares one (todo).
+	// ToolSession is chosen by tool name alone; decide inspects no input for it.
+	// Only a tool with no file, shell or network effect may be classified here: pi's todo.
 	ToolSession
 )
 
