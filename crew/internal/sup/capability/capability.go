@@ -19,6 +19,9 @@ const (
 	ToolBash
 	ToolWeb
 	ToolMCP
+	// ToolSession edits only the engine's own session state (a task list, a declared
+	// tool set): no file, shell or network effect.
+	ToolSession
 )
 
 // SessionIDSource says who mints an engine's session id.
@@ -273,6 +276,7 @@ var registry = map[string]Engine{
 				"read": ToolRead, "ls": ToolRead, "grep": ToolRead, "find": ToolRead,
 				"bash":          ToolBash,
 				"fetch_content": ToolWeb, "web_search": ToolWeb,
+				"todo": ToolSession, "tool_search": ToolSession,
 			},
 			FileTools: map[string]bool{
 				"read": true, "write": false, "edit": false, "ls": true, "grep": true, "find": true,

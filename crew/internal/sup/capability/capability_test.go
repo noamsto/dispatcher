@@ -47,6 +47,17 @@ func TestLookup(t *testing.T) {
 	if claude.Refused != "" || pi.Refused != "" {
 		t.Errorf("claude and pi must not be refused: %q %q", claude.Refused, pi.Refused)
 	}
+	for _, tool := range []string{"todo", "tool_search"} {
+		if got := pi.Policy.Tools[tool]; got != ToolSession {
+			t.Errorf("pi Tools[%q] = %v, want %v", tool, got, ToolSession)
+		}
+		if got, ok := pi.Policy.FileTools[tool]; ok {
+			t.Errorf("pi FileTools[%q] = %v, want absent", tool, got)
+		}
+		if got, ok := pi.Policy.GuardTools[tool]; ok {
+			t.Errorf("pi GuardTools[%q] = %v, want absent", tool, got)
+		}
+	}
 	grok, ok := Lookup("grok")
 	if !ok {
 		t.Fatal("grok not registered")
