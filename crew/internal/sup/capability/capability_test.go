@@ -173,9 +173,6 @@ func hasKey[V any](m map[string]V, k string) bool {
 	return ok
 }
 
-// TestToolSessionOnlyPi pins pi's session tools to exactly todo and pins that
-// no other engine declares a ToolSession tool, so a new entry cannot quietly
-// gain an allow without a request.
 func TestToolSessionOnlyPi(t *testing.T) {
 	for _, name := range Names() {
 		if name == "pi" {

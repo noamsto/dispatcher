@@ -1,0 +1,41 @@
+direction: down
+
+title: "pi todo tool escalates (issue #2190)"
+
+worker: {
+  pi worker: {
+    label: "pi worker"
+    tools: {
+      read: "read / ls / grep / find" {shape: class}
+      write: "write / edit" {shape: class}
+      bash: "bash" {shape: class}
+      todo: "todo (create/update)\nsession task list only" {style.stroke: red}
+    }
+  }
+}
+
+gate: {
+  label: "adapters/pi/extensions/sup-gate/index.ts"
+  ask: "tool_call -> hsup-permission\n(every tool, decides nothing)"
+}
+
+sup: {
+  label: "crew sup --policy tool"
+  frames: "crew/internal/sup/pi/frames.go\nclass permission"
+  decide: "policy.Decide -> toolKind()"
+  table: "capability.go: pi Policy.Tools\nno \"todo\" entry"
+  outcome: "kindUnknown\nescalate \"unknown tool\"" {style.stroke: red}
+}
+
+dispatcher: {
+  label: "dispatcher"
+  noKey: "approver: none\ntake-over only -> deny" {style.stroke: red}
+}
+
+worker.pi.tools.todo -> gate.ask: "tool_call"
+gate.ask -> sup.frames: "permission ask"
+sup.frames -> sup.decide: "Request"
+sup.decide -> sup.table: "lookup"
+sup.table -> sup.outcome: "missing"
+sup.outcome -> dispatcher.noKey: "escalation"
+dispatcher.noKey -> worker.pi.tools.todo: "deny: task list lost"
