@@ -2825,8 +2825,8 @@ _has() { # file text...
   for f in "$core/SUPER_AGENT.md" "$core/SUPER_AGENT.claude.md" "$core/SUPER_AGENT.pi.md"; do
     _has "$f" '## Voice replies' '`[voice] `' '`[voice:driving] `' '`[voice f]`' '`[voice:driving f]`' \
       'A message that starts with `[voice' \
-      'These form rules win over the shape another duty asks for, never over its content' \
-      'Any `[voice:driving…] ` marker' \
+      'These form rules win over the shape another duty asks for, never over its content: a digest asked for by voice still carries every host, error and age it owes, written in prose.' \
+      'Any `[voice:driving…] ` marker — `[voice:driving] ` or `[voice:driving f] ` — means they are driving' \
       'never ask them to look at the screen'
   done
 }
