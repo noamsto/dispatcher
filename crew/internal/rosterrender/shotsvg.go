@@ -201,13 +201,14 @@ func writeMsgComet(s *strings.Builder, id, col string, route []point, age float6
 	if len(route) < 2 {
 		return
 	}
-	r, t, _, _ := cometLayers(route)
+	r, _, _, _ := cometLayers(route)
 	if r == 0 {
 		return
 	}
-	writeCometLayers(s, fmt.Sprintf(`id="%s" stroke="%s" opacity="0" stroke-dashoffset="%s"`, id, col, fmtNum(t-r)), col, route, 9,
+	from, to := cometSlide(r)
+	writeCometLayers(s, fmt.Sprintf(`id="%s" stroke="%s" opacity="0" stroke-dashoffset="%s"`, id, col, to), col, route, 9,
 		oneShot("opacity", "1;1;0", "0;"+dotHoldAt+";1", age),
-		oneShot("stroke-dashoffset", fmtNum(t-1)+";"+fmtNum(t-r)+";"+fmtNum(t-r), "0;"+dotHoldAt+";1", age))
+		oneShot("stroke-dashoffset", from+";"+to+";"+to, "0;"+dotHoldAt+";1", age))
 }
 
 // writeArrivalPulse draws the ring that swells around box as the comet

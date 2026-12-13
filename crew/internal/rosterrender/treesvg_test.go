@@ -611,15 +611,16 @@ func TestCometRunsTheWholeRoute(t *testing.T) {
 		if !hasTint || !hasComet || !hasSweep {
 			t.Fatalf("card %s: tint %v, comet %v, sweep %v", i, hasTint, hasComet, hasSweep)
 		}
-		r, tl, period, lens := cometLayers(c.route)
+		r, _, period, lens := cometLayers(c.route)
 		if tint.attr("d") != routeD(c.route) || tint.attr("stroke") != colWorking || tint.attr("stroke-opacity") != "0.2" || tint.attr("stroke-width") != "3.5" {
 			t.Errorf("route-%s: %v", i, tint)
 		}
-		if comet.attr("stroke-dashoffset") != fmtNum(tl-1) {
-			t.Errorf("comet-%s rests at %q, want %s", i, comet.attr("stroke-dashoffset"), fmtNum(tl-1))
+		from, to := cometSlide(r)
+		if comet.attr("stroke-dashoffset") != from {
+			t.Errorf("comet-%s rests at %q, want %s", i, comet.attr("stroke-dashoffset"), from)
 		}
 		an := animateOf(comet, "stroke-dashoffset")
-		if an.attr("values") != fmtNum(tl-1)+";"+fmtNum(tl-r) || an.attr("repeatCount") != "indefinite" || an.attr("dur") != cometDur {
+		if an.attr("values") != from+";"+to || an.attr("repeatCount") != "indefinite" || an.attr("dur") != cometDur {
 			t.Errorf("comet-%s animate: %v", i, an)
 		}
 		if n := comet.animates("stroke-dashoffset"); n != 1 {
@@ -629,44 +630,23 @@ func TestCometRunsTheWholeRoute(t *testing.T) {
 		if len(layers) != cometLayerCount {
 			t.Fatalf("comet-%s has %d layers", i, len(layers))
 		}
+		// The layers draw the reversed route; a dash "l g" under the group's
+		// dashoffset off starts at -off along it, so its head is r-(-off mod l+g)
+		// from the route's start.
 		for k, l := range layers {
-			want := "0 " + fmtNum(tl-lens[k]) + " " + fmtNum(lens[k]) + " " + fmtNum(period-tl)
-			if l.attr("d") != routeD(c.route) || l.attr("stroke-dasharray") != want || l.attr("id") != "" || l.attr("stroke-dashoffset") != "" {
-				t.Errorf("comet-%s layer %d: %v (want dasharray %q)", i, k, l, want)
+			dash, gap := cometHeadLen, period+cometHeadSlack
+			if k < cometTailLayers {
+				dash, gap = lens[k], period-lens[k]
 			}
-		}
-		// A layer's dash spans [a-off, a+l-off] along the path for the dasharray
-		// "0 a l b" and the group's dashoffset off, so its head is a+l-off.
-		first, last, ok := strings.Cut(an.attr("values"), ";")
-		if !ok {
-			t.Fatalf("comet-%s animate values %q", i, an.attr("values"))
-		}
-		restOff, err := strconv.ParseFloat(comet.attr("stroke-dashoffset"), 64)
-		if err != nil || restOff != tl-1 {
-			t.Errorf("comet-%s base dashoffset %q", i, comet.attr("stroke-dashoffset"))
-		}
-		for k, l := range layers {
-			f := strings.Fields(l.attr("stroke-dasharray"))
-			if len(f) != 4 {
-				t.Fatalf("comet-%s layer %d dasharray %q", i, k, l.attr("stroke-dasharray"))
+			if l.attr("d") != routeD(reversed(c.route)) || l.attr("stroke-dasharray") != fmtNum(dash)+" "+fmtNum(gap) || l.attr("id") != "" || l.attr("stroke-dashoffset") != "" {
+				t.Errorf("comet-%s layer %d: %v (want dasharray %q)", i, k, l, fmtNum(dash)+" "+fmtNum(gap))
 			}
-			var nums [4]float64
-			for j, v := range f {
-				if nums[j], err = strconv.ParseFloat(v, 64); err != nil {
-					t.Fatal(err)
-				}
-			}
-			a, dl, b := nums[1], nums[2], nums[3]
-			if dl < 1 {
-				t.Errorf("comet-%s layer %d draws %g px, want >= 1", i, k, dl)
-			}
-			p := a + dl + b
 			for _, c := range []struct {
 				off  string
 				want float64
-			}{{first, 1}, {last, r}} {
+			}{{from, 1}, {to, r}} {
 				off, _ := strconv.ParseFloat(c.off, 64)
-				if head := math.Mod(a+dl-off+2*p, p); math.Abs(head-c.want) > 1e-3 {
+				if head := r - math.Mod(-off+2*(dash+gap), dash+gap); math.Abs(head-c.want) > 1e-3 {
 					t.Errorf("comet-%s layer %d head at offset %s is %g, want %g", i, k, c.off, head, c.want)
 				}
 			}
@@ -681,9 +661,9 @@ func TestCometRunsTheWholeRoute(t *testing.T) {
 	}
 }
 
-// TestCometTailFadesSmoothly pins the comet's look: ten tail layers whose
-// stacked alpha rises in small steps toward the head, a soft halo, and a short
-// pale core that is the last, topmost layer.
+// TestCometTailFadesSmoothly pins the comet's look: ten butt-capped tail layers
+// whose stacked alpha rises in small steps toward the head, then round-capped
+// halo rings that widen outward and a pale round core, the last, topmost layer.
 func TestCometTailFadesSmoothly(t *testing.T) {
 	const head = 9.0
 	for _, length := range []float64{4, 30, 56, 100, 320, 700} {
@@ -713,12 +693,15 @@ func TestCometTailFadesSmoothly(t *testing.T) {
 			}
 			return v
 		}
-		const tails, haloA, haloB, core = cometTailLayers, cometTailLayers, cometTailLayers + 1, cometLayerCount - 1
-		if layers[0].attr("stroke-dasharray") != "0 0 "+fmtNum(tail)+" "+fmtNum(length+1) {
+		const tails, halos, core = cometTailLayers, cometHaloLayers, cometLayerCount - 1
+		if layers[0].attr("stroke-dasharray") != fmtNum(tail)+" "+fmtNum(length+1) {
 			t.Errorf("route %g: layer 0 dasharray %q is not the full tail", length, layers[0].attr("stroke-dasharray"))
 		}
 		prev, alpha := 0.0, 0.0
 		for k := range tails {
+			if layers[k].attr("stroke-linecap") != "" {
+				t.Errorf("route %g: tail layer %d has caps %q, want butt", length, k, layers[k].attr("stroke-linecap"))
+			}
 			if k > 0 && lens[k] >= lens[k-1] {
 				t.Errorf("route %g: layer %d (%g px) is not shorter than layer %d (%g px)", length, k, lens[k], k-1, lens[k-1])
 			}
@@ -735,17 +718,24 @@ func TestCometTailFadesSmoothly(t *testing.T) {
 		for k := range tails {
 			widest = max(widest, num(k, "stroke-width"))
 		}
-		if num(haloA, "stroke-width") != head+3 || num(haloB, "stroke-width") != head+8 || num(haloB, "stroke-width") <= num(haloA, "stroke-width") || num(haloA, "stroke-width") <= widest {
-			t.Errorf("route %g: halo widths %g and %g, want %g and %g, the widest", length, num(haloA, "stroke-width"), num(haloB, "stroke-width"), head+3, head+8)
+		prevW, haloAlpha := math.Inf(1), 0.0
+		for k := tails; k < tails+halos; k++ {
+			w := num(k, "stroke-width")
+			if layers[k].attr("stroke-linecap") != "round" || layers[k].attr("stroke-dasharray") != fmtNum(cometHeadLen)+" "+fmtNum(length+tail+1+cometHeadSlack) {
+				t.Errorf("route %g: halo layer %d caps %q dasharray %q, want a point round-capped dash", length, k, layers[k].attr("stroke-linecap"), layers[k].attr("stroke-dasharray"))
+			}
+			if w >= prevW || w <= head || w <= widest {
+				t.Errorf("route %g: halo layer %d is %g wide, want narrower than %g and wider than the core %g and the tail %g", length, k, w, prevW, head, widest)
+			}
+			prevW = w
+			haloAlpha = 1 - (1-haloAlpha)*(1-num(k, "stroke-opacity"))
 		}
-		if lens[haloA] != min(tail, 34) || lens[haloB] != 22 || lens[core] != 14 || lens[haloA] > tail || lens[haloB] >= lens[haloA] || lens[core] >= lens[haloB] {
-			t.Errorf("route %g: halos %g and %g px and core %g px, want min(tail, 34), 22 and 14", length, lens[haloA], lens[haloB], lens[core])
+		if haloAlpha < 0.4 || haloAlpha > 0.5 {
+			t.Errorf("route %g: halo alpha at the core %.3f, want about %g", length, haloAlpha, cometHaloAlpha)
 		}
-		if num(core, "stroke-width") != head || num(core, "stroke-width") < widest {
-			t.Errorf("route %g: core width %g, want %g and >= every tail width %g", length, num(core, "stroke-width"), head, widest)
-		}
-		if num(haloA, "stroke-opacity") != 0.2 || num(haloB, "stroke-opacity") != 0.14 || num(core, "stroke-opacity") != 1 {
-			t.Errorf("route %g: halo opacities %g and %g, core %g, want 0.2, 0.14 and 1", length, num(haloA, "stroke-opacity"), num(haloB, "stroke-opacity"), num(core, "stroke-opacity"))
+		if num(core, "stroke-width") != head || num(core, "stroke-width") < widest || num(core, "stroke-opacity") != 1 || layers[core].attr("stroke-linecap") != "round" {
+			t.Errorf("route %g: core width %g opacity %g caps %q, want round, %g wide, opaque and >= every tail width %g",
+				length, num(core, "stroke-width"), num(core, "stroke-opacity"), layers[core].attr("stroke-linecap"), head, widest)
 		}
 		if c := layers[core].attr("stroke"); c != mixWhite(colWorking, 0.8) || c == colWorking {
 			t.Errorf("route %g: core stroke %q, want the route colour mixed toward white", length, c)

@@ -35,140 +35,156 @@
 <path d="M380,1963 H408" fill="none" stroke="#7f849c" stroke-width="1.6" stroke-dasharray="5 4"/>
 <path d="M380,1811 V1963" fill="none" stroke="#7f849c" stroke-width="2.2" stroke-dasharray="5 4"/>
 <path id="route-0" d="M 380 198 L 380 295 L 352 295" fill="none" stroke="#a6e3a1" stroke-width="3.5" stroke-opacity="0.2"/>
-<g id="comet-0" stroke="#a6e3a1" stroke-dashoffset="61.5">
-<animate attributeName="stroke-dashoffset" values="61.5;-62.5" dur="1.8s" repeatCount="indefinite"/>
-<path d="M 380 198 L 380 295 L 352 295" fill="none" stroke-width="3" stroke-opacity="0.08" stroke-dasharray="0 0 62.5 126"/>
-<path d="M 380 198 L 380 295 L 352 295" fill="none" stroke-width="3.27" stroke-opacity="0.09" stroke-dasharray="0 6.25 56.25 126"/>
-<path d="M 380 198 L 380 295 L 352 295" fill="none" stroke-width="3.53" stroke-opacity="0.1" stroke-dasharray="0 12.5 50 126"/>
-<path d="M 380 198 L 380 295 L 352 295" fill="none" stroke-width="3.8" stroke-opacity="0.11" stroke-dasharray="0 18.75 43.75 126"/>
-<path d="M 380 198 L 380 295 L 352 295" fill="none" stroke-width="4.07" stroke-opacity="0.13" stroke-dasharray="0 25 37.5 126"/>
-<path d="M 380 198 L 380 295 L 352 295" fill="none" stroke-width="4.33" stroke-opacity="0.15" stroke-dasharray="0 31.25 31.25 126"/>
-<path d="M 380 198 L 380 295 L 352 295" fill="none" stroke-width="4.6" stroke-opacity="0.17" stroke-dasharray="0 37.5 25 126"/>
-<path d="M 380 198 L 380 295 L 352 295" fill="none" stroke-width="4.87" stroke-opacity="0.21" stroke-dasharray="0 43.75 18.75 126"/>
-<path d="M 380 198 L 380 295 L 352 295" fill="none" stroke-width="5.13" stroke-opacity="0.27" stroke-dasharray="0 50 12.5 126"/>
-<path d="M 380 198 L 380 295 L 352 295" fill="none" stroke-width="5.4" stroke-opacity="0.36" stroke-dasharray="0 56.25 6.25 126"/>
-<path d="M 380 198 L 380 295 L 352 295" fill="none" stroke-width="12" stroke-opacity="0.2" stroke-dasharray="0 28.5 34 126"/>
-<path d="M 380 198 L 380 295 L 352 295" fill="none" stroke-width="17" stroke-opacity="0.14" stroke-dasharray="0 40.5 22 126"/>
-<path d="M 380 198 L 380 295 L 352 295" fill="none" stroke="#edf9ec" stroke-width="9" stroke-opacity="1" stroke-dasharray="0 48.5 14 126"/>
+<g id="comet-0" stroke="#a6e3a1" stroke-dashoffset="-124">
+<animate attributeName="stroke-dashoffset" values="-124;0" dur="1.8s" repeatCount="indefinite"/>
+<path d="M 352 295 L 380 295 L 380 198" fill="none" stroke-width="3" stroke-opacity="0.08" stroke-dasharray="62.5 126"/>
+<path d="M 352 295 L 380 295 L 380 198" fill="none" stroke-width="3.27" stroke-opacity="0.09" stroke-dasharray="56.25 132.25"/>
+<path d="M 352 295 L 380 295 L 380 198" fill="none" stroke-width="3.53" stroke-opacity="0.1" stroke-dasharray="50 138.5"/>
+<path d="M 352 295 L 380 295 L 380 198" fill="none" stroke-width="3.8" stroke-opacity="0.11" stroke-dasharray="43.75 144.75"/>
+<path d="M 352 295 L 380 295 L 380 198" fill="none" stroke-width="4.07" stroke-opacity="0.13" stroke-dasharray="37.5 151"/>
+<path d="M 352 295 L 380 295 L 380 198" fill="none" stroke-width="4.33" stroke-opacity="0.15" stroke-dasharray="31.25 157.25"/>
+<path d="M 352 295 L 380 295 L 380 198" fill="none" stroke-width="4.6" stroke-opacity="0.17" stroke-dasharray="25 163.5"/>
+<path d="M 352 295 L 380 295 L 380 198" fill="none" stroke-width="4.87" stroke-opacity="0.21" stroke-dasharray="18.75 169.75"/>
+<path d="M 352 295 L 380 295 L 380 198" fill="none" stroke-width="5.13" stroke-opacity="0.27" stroke-dasharray="12.5 176"/>
+<path d="M 352 295 L 380 295 L 380 198" fill="none" stroke-width="5.4" stroke-opacity="0.36" stroke-dasharray="6.25 182.25"/>
+<path d="M 352 295 L 380 295 L 380 198" fill="none" stroke-linecap="round" stroke-width="25" stroke-opacity="0.11" stroke-dasharray="0.01 220.5"/>
+<path d="M 352 295 L 380 295 L 380 198" fill="none" stroke-linecap="round" stroke-width="21" stroke-opacity="0.13" stroke-dasharray="0.01 220.5"/>
+<path d="M 352 295 L 380 295 L 380 198" fill="none" stroke-linecap="round" stroke-width="17" stroke-opacity="0.15" stroke-dasharray="0.01 220.5"/>
+<path d="M 352 295 L 380 295 L 380 198" fill="none" stroke-linecap="round" stroke-width="13" stroke-opacity="0.17" stroke-dasharray="0.01 220.5"/>
+<path d="M 352 295 L 380 295 L 380 198" fill="none" stroke-linecap="round" stroke="#edf9ec" stroke-width="9" stroke-opacity="1" stroke-dasharray="0.01 220.5"/>
 </g>
 <path id="route-1" d="M 380 198 L 380 295 L 408 295" fill="none" stroke="#a6e3a1" stroke-width="3.5" stroke-opacity="0.2"/>
-<g id="comet-1" stroke="#a6e3a1" stroke-dashoffset="61.5">
-<animate attributeName="stroke-dashoffset" values="61.5;-62.5" dur="1.8s" repeatCount="indefinite"/>
-<path d="M 380 198 L 380 295 L 408 295" fill="none" stroke-width="3" stroke-opacity="0.08" stroke-dasharray="0 0 62.5 126"/>
-<path d="M 380 198 L 380 295 L 408 295" fill="none" stroke-width="3.27" stroke-opacity="0.09" stroke-dasharray="0 6.25 56.25 126"/>
-<path d="M 380 198 L 380 295 L 408 295" fill="none" stroke-width="3.53" stroke-opacity="0.1" stroke-dasharray="0 12.5 50 126"/>
-<path d="M 380 198 L 380 295 L 408 295" fill="none" stroke-width="3.8" stroke-opacity="0.11" stroke-dasharray="0 18.75 43.75 126"/>
-<path d="M 380 198 L 380 295 L 408 295" fill="none" stroke-width="4.07" stroke-opacity="0.13" stroke-dasharray="0 25 37.5 126"/>
-<path d="M 380 198 L 380 295 L 408 295" fill="none" stroke-width="4.33" stroke-opacity="0.15" stroke-dasharray="0 31.25 31.25 126"/>
-<path d="M 380 198 L 380 295 L 408 295" fill="none" stroke-width="4.6" stroke-opacity="0.17" stroke-dasharray="0 37.5 25 126"/>
-<path d="M 380 198 L 380 295 L 408 295" fill="none" stroke-width="4.87" stroke-opacity="0.21" stroke-dasharray="0 43.75 18.75 126"/>
-<path d="M 380 198 L 380 295 L 408 295" fill="none" stroke-width="5.13" stroke-opacity="0.27" stroke-dasharray="0 50 12.5 126"/>
-<path d="M 380 198 L 380 295 L 408 295" fill="none" stroke-width="5.4" stroke-opacity="0.36" stroke-dasharray="0 56.25 6.25 126"/>
-<path d="M 380 198 L 380 295 L 408 295" fill="none" stroke-width="12" stroke-opacity="0.2" stroke-dasharray="0 28.5 34 126"/>
-<path d="M 380 198 L 380 295 L 408 295" fill="none" stroke-width="17" stroke-opacity="0.14" stroke-dasharray="0 40.5 22 126"/>
-<path d="M 380 198 L 380 295 L 408 295" fill="none" stroke="#edf9ec" stroke-width="9" stroke-opacity="1" stroke-dasharray="0 48.5 14 126"/>
+<g id="comet-1" stroke="#a6e3a1" stroke-dashoffset="-124">
+<animate attributeName="stroke-dashoffset" values="-124;0" dur="1.8s" repeatCount="indefinite"/>
+<path d="M 408 295 L 380 295 L 380 198" fill="none" stroke-width="3" stroke-opacity="0.08" stroke-dasharray="62.5 126"/>
+<path d="M 408 295 L 380 295 L 380 198" fill="none" stroke-width="3.27" stroke-opacity="0.09" stroke-dasharray="56.25 132.25"/>
+<path d="M 408 295 L 380 295 L 380 198" fill="none" stroke-width="3.53" stroke-opacity="0.1" stroke-dasharray="50 138.5"/>
+<path d="M 408 295 L 380 295 L 380 198" fill="none" stroke-width="3.8" stroke-opacity="0.11" stroke-dasharray="43.75 144.75"/>
+<path d="M 408 295 L 380 295 L 380 198" fill="none" stroke-width="4.07" stroke-opacity="0.13" stroke-dasharray="37.5 151"/>
+<path d="M 408 295 L 380 295 L 380 198" fill="none" stroke-width="4.33" stroke-opacity="0.15" stroke-dasharray="31.25 157.25"/>
+<path d="M 408 295 L 380 295 L 380 198" fill="none" stroke-width="4.6" stroke-opacity="0.17" stroke-dasharray="25 163.5"/>
+<path d="M 408 295 L 380 295 L 380 198" fill="none" stroke-width="4.87" stroke-opacity="0.21" stroke-dasharray="18.75 169.75"/>
+<path d="M 408 295 L 380 295 L 380 198" fill="none" stroke-width="5.13" stroke-opacity="0.27" stroke-dasharray="12.5 176"/>
+<path d="M 408 295 L 380 295 L 380 198" fill="none" stroke-width="5.4" stroke-opacity="0.36" stroke-dasharray="6.25 182.25"/>
+<path d="M 408 295 L 380 295 L 380 198" fill="none" stroke-linecap="round" stroke-width="25" stroke-opacity="0.11" stroke-dasharray="0.01 220.5"/>
+<path d="M 408 295 L 380 295 L 380 198" fill="none" stroke-linecap="round" stroke-width="21" stroke-opacity="0.13" stroke-dasharray="0.01 220.5"/>
+<path d="M 408 295 L 380 295 L 380 198" fill="none" stroke-linecap="round" stroke-width="17" stroke-opacity="0.15" stroke-dasharray="0.01 220.5"/>
+<path d="M 408 295 L 380 295 L 380 198" fill="none" stroke-linecap="round" stroke-width="13" stroke-opacity="0.17" stroke-dasharray="0.01 220.5"/>
+<path d="M 408 295 L 380 295 L 380 198" fill="none" stroke-linecap="round" stroke="#edf9ec" stroke-width="9" stroke-opacity="1" stroke-dasharray="0.01 220.5"/>
 </g>
 <path id="route-3" d="M 380 198 L 380 581 L 352 581" fill="none" stroke="#a6e3a1" stroke-width="3.5" stroke-opacity="0.2"/>
-<g id="comet-3" stroke="#a6e3a1" stroke-dashoffset="159">
-<animate attributeName="stroke-dashoffset" values="159;-251" dur="1.8s" repeatCount="indefinite"/>
-<path d="M 380 198 L 380 581 L 352 581" fill="none" stroke-width="3" stroke-opacity="0.08" stroke-dasharray="0 0 160 412"/>
-<path d="M 380 198 L 380 581 L 352 581" fill="none" stroke-width="3.27" stroke-opacity="0.09" stroke-dasharray="0 16 144 412"/>
-<path d="M 380 198 L 380 581 L 352 581" fill="none" stroke-width="3.53" stroke-opacity="0.1" stroke-dasharray="0 32 128 412"/>
-<path d="M 380 198 L 380 581 L 352 581" fill="none" stroke-width="3.8" stroke-opacity="0.11" stroke-dasharray="0 48 112 412"/>
-<path d="M 380 198 L 380 581 L 352 581" fill="none" stroke-width="4.07" stroke-opacity="0.13" stroke-dasharray="0 64 96 412"/>
-<path d="M 380 198 L 380 581 L 352 581" fill="none" stroke-width="4.33" stroke-opacity="0.15" stroke-dasharray="0 80 80 412"/>
-<path d="M 380 198 L 380 581 L 352 581" fill="none" stroke-width="4.6" stroke-opacity="0.17" stroke-dasharray="0 96 64 412"/>
-<path d="M 380 198 L 380 581 L 352 581" fill="none" stroke-width="4.87" stroke-opacity="0.21" stroke-dasharray="0 112 48 412"/>
-<path d="M 380 198 L 380 581 L 352 581" fill="none" stroke-width="5.13" stroke-opacity="0.27" stroke-dasharray="0 128 32 412"/>
-<path d="M 380 198 L 380 581 L 352 581" fill="none" stroke-width="5.4" stroke-opacity="0.36" stroke-dasharray="0 144 16 412"/>
-<path d="M 380 198 L 380 581 L 352 581" fill="none" stroke-width="12" stroke-opacity="0.2" stroke-dasharray="0 126 34 412"/>
-<path d="M 380 198 L 380 581 L 352 581" fill="none" stroke-width="17" stroke-opacity="0.14" stroke-dasharray="0 138 22 412"/>
-<path d="M 380 198 L 380 581 L 352 581" fill="none" stroke="#edf9ec" stroke-width="9" stroke-opacity="1" stroke-dasharray="0 146 14 412"/>
+<g id="comet-3" stroke="#a6e3a1" stroke-dashoffset="-410">
+<animate attributeName="stroke-dashoffset" values="-410;0" dur="1.8s" repeatCount="indefinite"/>
+<path d="M 352 581 L 380 581 L 380 198" fill="none" stroke-width="3" stroke-opacity="0.08" stroke-dasharray="160 412"/>
+<path d="M 352 581 L 380 581 L 380 198" fill="none" stroke-width="3.27" stroke-opacity="0.09" stroke-dasharray="144 428"/>
+<path d="M 352 581 L 380 581 L 380 198" fill="none" stroke-width="3.53" stroke-opacity="0.1" stroke-dasharray="128 444"/>
+<path d="M 352 581 L 380 581 L 380 198" fill="none" stroke-width="3.8" stroke-opacity="0.11" stroke-dasharray="112 460"/>
+<path d="M 352 581 L 380 581 L 380 198" fill="none" stroke-width="4.07" stroke-opacity="0.13" stroke-dasharray="96 476"/>
+<path d="M 352 581 L 380 581 L 380 198" fill="none" stroke-width="4.33" stroke-opacity="0.15" stroke-dasharray="80 492"/>
+<path d="M 352 581 L 380 581 L 380 198" fill="none" stroke-width="4.6" stroke-opacity="0.17" stroke-dasharray="64 508"/>
+<path d="M 352 581 L 380 581 L 380 198" fill="none" stroke-width="4.87" stroke-opacity="0.21" stroke-dasharray="48 524"/>
+<path d="M 352 581 L 380 581 L 380 198" fill="none" stroke-width="5.13" stroke-opacity="0.27" stroke-dasharray="32 540"/>
+<path d="M 352 581 L 380 581 L 380 198" fill="none" stroke-width="5.4" stroke-opacity="0.36" stroke-dasharray="16 556"/>
+<path d="M 352 581 L 380 581 L 380 198" fill="none" stroke-linecap="round" stroke-width="25" stroke-opacity="0.11" stroke-dasharray="0.01 604"/>
+<path d="M 352 581 L 380 581 L 380 198" fill="none" stroke-linecap="round" stroke-width="21" stroke-opacity="0.13" stroke-dasharray="0.01 604"/>
+<path d="M 352 581 L 380 581 L 380 198" fill="none" stroke-linecap="round" stroke-width="17" stroke-opacity="0.15" stroke-dasharray="0.01 604"/>
+<path d="M 352 581 L 380 581 L 380 198" fill="none" stroke-linecap="round" stroke-width="13" stroke-opacity="0.17" stroke-dasharray="0.01 604"/>
+<path d="M 352 581 L 380 581 L 380 198" fill="none" stroke-linecap="round" stroke="#edf9ec" stroke-width="9" stroke-opacity="1" stroke-dasharray="0.01 604"/>
 </g>
 <path id="route-4" d="M 380 198 L 380 581 L 408 581" fill="none" stroke="#a6e3a1" stroke-width="3.5" stroke-opacity="0.2"/>
-<g id="comet-4" stroke="#a6e3a1" stroke-dashoffset="159">
-<animate attributeName="stroke-dashoffset" values="159;-251" dur="1.8s" repeatCount="indefinite"/>
-<path d="M 380 198 L 380 581 L 408 581" fill="none" stroke-width="3" stroke-opacity="0.08" stroke-dasharray="0 0 160 412"/>
-<path d="M 380 198 L 380 581 L 408 581" fill="none" stroke-width="3.27" stroke-opacity="0.09" stroke-dasharray="0 16 144 412"/>
-<path d="M 380 198 L 380 581 L 408 581" fill="none" stroke-width="3.53" stroke-opacity="0.1" stroke-dasharray="0 32 128 412"/>
-<path d="M 380 198 L 380 581 L 408 581" fill="none" stroke-width="3.8" stroke-opacity="0.11" stroke-dasharray="0 48 112 412"/>
-<path d="M 380 198 L 380 581 L 408 581" fill="none" stroke-width="4.07" stroke-opacity="0.13" stroke-dasharray="0 64 96 412"/>
-<path d="M 380 198 L 380 581 L 408 581" fill="none" stroke-width="4.33" stroke-opacity="0.15" stroke-dasharray="0 80 80 412"/>
-<path d="M 380 198 L 380 581 L 408 581" fill="none" stroke-width="4.6" stroke-opacity="0.17" stroke-dasharray="0 96 64 412"/>
-<path d="M 380 198 L 380 581 L 408 581" fill="none" stroke-width="4.87" stroke-opacity="0.21" stroke-dasharray="0 112 48 412"/>
-<path d="M 380 198 L 380 581 L 408 581" fill="none" stroke-width="5.13" stroke-opacity="0.27" stroke-dasharray="0 128 32 412"/>
-<path d="M 380 198 L 380 581 L 408 581" fill="none" stroke-width="5.4" stroke-opacity="0.36" stroke-dasharray="0 144 16 412"/>
-<path d="M 380 198 L 380 581 L 408 581" fill="none" stroke-width="12" stroke-opacity="0.2" stroke-dasharray="0 126 34 412"/>
-<path d="M 380 198 L 380 581 L 408 581" fill="none" stroke-width="17" stroke-opacity="0.14" stroke-dasharray="0 138 22 412"/>
-<path d="M 380 198 L 380 581 L 408 581" fill="none" stroke="#edf9ec" stroke-width="9" stroke-opacity="1" stroke-dasharray="0 146 14 412"/>
+<g id="comet-4" stroke="#a6e3a1" stroke-dashoffset="-410">
+<animate attributeName="stroke-dashoffset" values="-410;0" dur="1.8s" repeatCount="indefinite"/>
+<path d="M 408 581 L 380 581 L 380 198" fill="none" stroke-width="3" stroke-opacity="0.08" stroke-dasharray="160 412"/>
+<path d="M 408 581 L 380 581 L 380 198" fill="none" stroke-width="3.27" stroke-opacity="0.09" stroke-dasharray="144 428"/>
+<path d="M 408 581 L 380 581 L 380 198" fill="none" stroke-width="3.53" stroke-opacity="0.1" stroke-dasharray="128 444"/>
+<path d="M 408 581 L 380 581 L 380 198" fill="none" stroke-width="3.8" stroke-opacity="0.11" stroke-dasharray="112 460"/>
+<path d="M 408 581 L 380 581 L 380 198" fill="none" stroke-width="4.07" stroke-opacity="0.13" stroke-dasharray="96 476"/>
+<path d="M 408 581 L 380 581 L 380 198" fill="none" stroke-width="4.33" stroke-opacity="0.15" stroke-dasharray="80 492"/>
+<path d="M 408 581 L 380 581 L 380 198" fill="none" stroke-width="4.6" stroke-opacity="0.17" stroke-dasharray="64 508"/>
+<path d="M 408 581 L 380 581 L 380 198" fill="none" stroke-width="4.87" stroke-opacity="0.21" stroke-dasharray="48 524"/>
+<path d="M 408 581 L 380 581 L 380 198" fill="none" stroke-width="5.13" stroke-opacity="0.27" stroke-dasharray="32 540"/>
+<path d="M 408 581 L 380 581 L 380 198" fill="none" stroke-width="5.4" stroke-opacity="0.36" stroke-dasharray="16 556"/>
+<path d="M 408 581 L 380 581 L 380 198" fill="none" stroke-linecap="round" stroke-width="25" stroke-opacity="0.11" stroke-dasharray="0.01 604"/>
+<path d="M 408 581 L 380 581 L 380 198" fill="none" stroke-linecap="round" stroke-width="21" stroke-opacity="0.13" stroke-dasharray="0.01 604"/>
+<path d="M 408 581 L 380 581 L 380 198" fill="none" stroke-linecap="round" stroke-width="17" stroke-opacity="0.15" stroke-dasharray="0.01 604"/>
+<path d="M 408 581 L 380 581 L 380 198" fill="none" stroke-linecap="round" stroke-width="13" stroke-opacity="0.17" stroke-dasharray="0.01 604"/>
+<path d="M 408 581 L 380 581 L 380 198" fill="none" stroke-linecap="round" stroke="#edf9ec" stroke-width="9" stroke-opacity="1" stroke-dasharray="0.01 604"/>
 </g>
 <path id="route-10" d="M 380 198 L 380 989 L 408 989" fill="none" stroke="#a6e3a1" stroke-width="3.5" stroke-opacity="0.2"/>
-<g id="comet-10" stroke="#a6e3a1" stroke-dashoffset="159">
-<animate attributeName="stroke-dashoffset" values="159;-659" dur="1.8s" repeatCount="indefinite"/>
-<path d="M 380 198 L 380 989 L 408 989" fill="none" stroke-width="3" stroke-opacity="0.08" stroke-dasharray="0 0 160 820"/>
-<path d="M 380 198 L 380 989 L 408 989" fill="none" stroke-width="3.27" stroke-opacity="0.09" stroke-dasharray="0 16 144 820"/>
-<path d="M 380 198 L 380 989 L 408 989" fill="none" stroke-width="3.53" stroke-opacity="0.1" stroke-dasharray="0 32 128 820"/>
-<path d="M 380 198 L 380 989 L 408 989" fill="none" stroke-width="3.8" stroke-opacity="0.11" stroke-dasharray="0 48 112 820"/>
-<path d="M 380 198 L 380 989 L 408 989" fill="none" stroke-width="4.07" stroke-opacity="0.13" stroke-dasharray="0 64 96 820"/>
-<path d="M 380 198 L 380 989 L 408 989" fill="none" stroke-width="4.33" stroke-opacity="0.15" stroke-dasharray="0 80 80 820"/>
-<path d="M 380 198 L 380 989 L 408 989" fill="none" stroke-width="4.6" stroke-opacity="0.17" stroke-dasharray="0 96 64 820"/>
-<path d="M 380 198 L 380 989 L 408 989" fill="none" stroke-width="4.87" stroke-opacity="0.21" stroke-dasharray="0 112 48 820"/>
-<path d="M 380 198 L 380 989 L 408 989" fill="none" stroke-width="5.13" stroke-opacity="0.27" stroke-dasharray="0 128 32 820"/>
-<path d="M 380 198 L 380 989 L 408 989" fill="none" stroke-width="5.4" stroke-opacity="0.36" stroke-dasharray="0 144 16 820"/>
-<path d="M 380 198 L 380 989 L 408 989" fill="none" stroke-width="12" stroke-opacity="0.2" stroke-dasharray="0 126 34 820"/>
-<path d="M 380 198 L 380 989 L 408 989" fill="none" stroke-width="17" stroke-opacity="0.14" stroke-dasharray="0 138 22 820"/>
-<path d="M 380 198 L 380 989 L 408 989" fill="none" stroke="#edf9ec" stroke-width="9" stroke-opacity="1" stroke-dasharray="0 146 14 820"/>
+<g id="comet-10" stroke="#a6e3a1" stroke-dashoffset="-818">
+<animate attributeName="stroke-dashoffset" values="-818;0" dur="1.8s" repeatCount="indefinite"/>
+<path d="M 408 989 L 380 989 L 380 198" fill="none" stroke-width="3" stroke-opacity="0.08" stroke-dasharray="160 820"/>
+<path d="M 408 989 L 380 989 L 380 198" fill="none" stroke-width="3.27" stroke-opacity="0.09" stroke-dasharray="144 836"/>
+<path d="M 408 989 L 380 989 L 380 198" fill="none" stroke-width="3.53" stroke-opacity="0.1" stroke-dasharray="128 852"/>
+<path d="M 408 989 L 380 989 L 380 198" fill="none" stroke-width="3.8" stroke-opacity="0.11" stroke-dasharray="112 868"/>
+<path d="M 408 989 L 380 989 L 380 198" fill="none" stroke-width="4.07" stroke-opacity="0.13" stroke-dasharray="96 884"/>
+<path d="M 408 989 L 380 989 L 380 198" fill="none" stroke-width="4.33" stroke-opacity="0.15" stroke-dasharray="80 900"/>
+<path d="M 408 989 L 380 989 L 380 198" fill="none" stroke-width="4.6" stroke-opacity="0.17" stroke-dasharray="64 916"/>
+<path d="M 408 989 L 380 989 L 380 198" fill="none" stroke-width="4.87" stroke-opacity="0.21" stroke-dasharray="48 932"/>
+<path d="M 408 989 L 380 989 L 380 198" fill="none" stroke-width="5.13" stroke-opacity="0.27" stroke-dasharray="32 948"/>
+<path d="M 408 989 L 380 989 L 380 198" fill="none" stroke-width="5.4" stroke-opacity="0.36" stroke-dasharray="16 964"/>
+<path d="M 408 989 L 380 989 L 380 198" fill="none" stroke-linecap="round" stroke-width="25" stroke-opacity="0.11" stroke-dasharray="0.01 1012"/>
+<path d="M 408 989 L 380 989 L 380 198" fill="none" stroke-linecap="round" stroke-width="21" stroke-opacity="0.13" stroke-dasharray="0.01 1012"/>
+<path d="M 408 989 L 380 989 L 380 198" fill="none" stroke-linecap="round" stroke-width="17" stroke-opacity="0.15" stroke-dasharray="0.01 1012"/>
+<path d="M 408 989 L 380 989 L 380 198" fill="none" stroke-linecap="round" stroke-width="13" stroke-opacity="0.17" stroke-dasharray="0.01 1012"/>
+<path d="M 408 989 L 380 989 L 380 198" fill="none" stroke-linecap="round" stroke="#edf9ec" stroke-width="9" stroke-opacity="1" stroke-dasharray="0.01 1012"/>
 </g>
 <path id="route-11" d="M 380 198 L 380 1189 L 352 1189" fill="none" stroke="#a6e3a1" stroke-width="3.5" stroke-opacity="0.2"/>
-<g id="comet-11" stroke="#a6e3a1" stroke-dashoffset="159">
-<animate attributeName="stroke-dashoffset" values="159;-859" dur="1.8s" repeatCount="indefinite"/>
-<path d="M 380 198 L 380 1189 L 352 1189" fill="none" stroke-width="3" stroke-opacity="0.08" stroke-dasharray="0 0 160 1020"/>
-<path d="M 380 198 L 380 1189 L 352 1189" fill="none" stroke-width="3.27" stroke-opacity="0.09" stroke-dasharray="0 16 144 1020"/>
-<path d="M 380 198 L 380 1189 L 352 1189" fill="none" stroke-width="3.53" stroke-opacity="0.1" stroke-dasharray="0 32 128 1020"/>
-<path d="M 380 198 L 380 1189 L 352 1189" fill="none" stroke-width="3.8" stroke-opacity="0.11" stroke-dasharray="0 48 112 1020"/>
-<path d="M 380 198 L 380 1189 L 352 1189" fill="none" stroke-width="4.07" stroke-opacity="0.13" stroke-dasharray="0 64 96 1020"/>
-<path d="M 380 198 L 380 1189 L 352 1189" fill="none" stroke-width="4.33" stroke-opacity="0.15" stroke-dasharray="0 80 80 1020"/>
-<path d="M 380 198 L 380 1189 L 352 1189" fill="none" stroke-width="4.6" stroke-opacity="0.17" stroke-dasharray="0 96 64 1020"/>
-<path d="M 380 198 L 380 1189 L 352 1189" fill="none" stroke-width="4.87" stroke-opacity="0.21" stroke-dasharray="0 112 48 1020"/>
-<path d="M 380 198 L 380 1189 L 352 1189" fill="none" stroke-width="5.13" stroke-opacity="0.27" stroke-dasharray="0 128 32 1020"/>
-<path d="M 380 198 L 380 1189 L 352 1189" fill="none" stroke-width="5.4" stroke-opacity="0.36" stroke-dasharray="0 144 16 1020"/>
-<path d="M 380 198 L 380 1189 L 352 1189" fill="none" stroke-width="12" stroke-opacity="0.2" stroke-dasharray="0 126 34 1020"/>
-<path d="M 380 198 L 380 1189 L 352 1189" fill="none" stroke-width="17" stroke-opacity="0.14" stroke-dasharray="0 138 22 1020"/>
-<path d="M 380 198 L 380 1189 L 352 1189" fill="none" stroke="#edf9ec" stroke-width="9" stroke-opacity="1" stroke-dasharray="0 146 14 1020"/>
+<g id="comet-11" stroke="#a6e3a1" stroke-dashoffset="-1018">
+<animate attributeName="stroke-dashoffset" values="-1018;0" dur="1.8s" repeatCount="indefinite"/>
+<path d="M 352 1189 L 380 1189 L 380 198" fill="none" stroke-width="3" stroke-opacity="0.08" stroke-dasharray="160 1020"/>
+<path d="M 352 1189 L 380 1189 L 380 198" fill="none" stroke-width="3.27" stroke-opacity="0.09" stroke-dasharray="144 1036"/>
+<path d="M 352 1189 L 380 1189 L 380 198" fill="none" stroke-width="3.53" stroke-opacity="0.1" stroke-dasharray="128 1052"/>
+<path d="M 352 1189 L 380 1189 L 380 198" fill="none" stroke-width="3.8" stroke-opacity="0.11" stroke-dasharray="112 1068"/>
+<path d="M 352 1189 L 380 1189 L 380 198" fill="none" stroke-width="4.07" stroke-opacity="0.13" stroke-dasharray="96 1084"/>
+<path d="M 352 1189 L 380 1189 L 380 198" fill="none" stroke-width="4.33" stroke-opacity="0.15" stroke-dasharray="80 1100"/>
+<path d="M 352 1189 L 380 1189 L 380 198" fill="none" stroke-width="4.6" stroke-opacity="0.17" stroke-dasharray="64 1116"/>
+<path d="M 352 1189 L 380 1189 L 380 198" fill="none" stroke-width="4.87" stroke-opacity="0.21" stroke-dasharray="48 1132"/>
+<path d="M 352 1189 L 380 1189 L 380 198" fill="none" stroke-width="5.13" stroke-opacity="0.27" stroke-dasharray="32 1148"/>
+<path d="M 352 1189 L 380 1189 L 380 198" fill="none" stroke-width="5.4" stroke-opacity="0.36" stroke-dasharray="16 1164"/>
+<path d="M 352 1189 L 380 1189 L 380 198" fill="none" stroke-linecap="round" stroke-width="25" stroke-opacity="0.11" stroke-dasharray="0.01 1212"/>
+<path d="M 352 1189 L 380 1189 L 380 198" fill="none" stroke-linecap="round" stroke-width="21" stroke-opacity="0.13" stroke-dasharray="0.01 1212"/>
+<path d="M 352 1189 L 380 1189 L 380 198" fill="none" stroke-linecap="round" stroke-width="17" stroke-opacity="0.15" stroke-dasharray="0.01 1212"/>
+<path d="M 352 1189 L 380 1189 L 380 198" fill="none" stroke-linecap="round" stroke-width="13" stroke-opacity="0.17" stroke-dasharray="0.01 1212"/>
+<path d="M 352 1189 L 380 1189 L 380 198" fill="none" stroke-linecap="round" stroke="#edf9ec" stroke-width="9" stroke-opacity="1" stroke-dasharray="0.01 1212"/>
 </g>
 <path id="route-13" d="M 380 198 L 380 1189 L 408 1189" fill="none" stroke="#a6e3a1" stroke-width="3.5" stroke-opacity="0.2"/>
-<g id="comet-13" stroke="#a6e3a1" stroke-dashoffset="159">
-<animate attributeName="stroke-dashoffset" values="159;-859" dur="1.8s" repeatCount="indefinite"/>
-<path d="M 380 198 L 380 1189 L 408 1189" fill="none" stroke-width="3" stroke-opacity="0.08" stroke-dasharray="0 0 160 1020"/>
-<path d="M 380 198 L 380 1189 L 408 1189" fill="none" stroke-width="3.27" stroke-opacity="0.09" stroke-dasharray="0 16 144 1020"/>
-<path d="M 380 198 L 380 1189 L 408 1189" fill="none" stroke-width="3.53" stroke-opacity="0.1" stroke-dasharray="0 32 128 1020"/>
-<path d="M 380 198 L 380 1189 L 408 1189" fill="none" stroke-width="3.8" stroke-opacity="0.11" stroke-dasharray="0 48 112 1020"/>
-<path d="M 380 198 L 380 1189 L 408 1189" fill="none" stroke-width="4.07" stroke-opacity="0.13" stroke-dasharray="0 64 96 1020"/>
-<path d="M 380 198 L 380 1189 L 408 1189" fill="none" stroke-width="4.33" stroke-opacity="0.15" stroke-dasharray="0 80 80 1020"/>
-<path d="M 380 198 L 380 1189 L 408 1189" fill="none" stroke-width="4.6" stroke-opacity="0.17" stroke-dasharray="0 96 64 1020"/>
-<path d="M 380 198 L 380 1189 L 408 1189" fill="none" stroke-width="4.87" stroke-opacity="0.21" stroke-dasharray="0 112 48 1020"/>
-<path d="M 380 198 L 380 1189 L 408 1189" fill="none" stroke-width="5.13" stroke-opacity="0.27" stroke-dasharray="0 128 32 1020"/>
-<path d="M 380 198 L 380 1189 L 408 1189" fill="none" stroke-width="5.4" stroke-opacity="0.36" stroke-dasharray="0 144 16 1020"/>
-<path d="M 380 198 L 380 1189 L 408 1189" fill="none" stroke-width="12" stroke-opacity="0.2" stroke-dasharray="0 126 34 1020"/>
-<path d="M 380 198 L 380 1189 L 408 1189" fill="none" stroke-width="17" stroke-opacity="0.14" stroke-dasharray="0 138 22 1020"/>
-<path d="M 380 198 L 380 1189 L 408 1189" fill="none" stroke="#edf9ec" stroke-width="9" stroke-opacity="1" stroke-dasharray="0 146 14 1020"/>
+<g id="comet-13" stroke="#a6e3a1" stroke-dashoffset="-1018">
+<animate attributeName="stroke-dashoffset" values="-1018;0" dur="1.8s" repeatCount="indefinite"/>
+<path d="M 408 1189 L 380 1189 L 380 198" fill="none" stroke-width="3" stroke-opacity="0.08" stroke-dasharray="160 1020"/>
+<path d="M 408 1189 L 380 1189 L 380 198" fill="none" stroke-width="3.27" stroke-opacity="0.09" stroke-dasharray="144 1036"/>
+<path d="M 408 1189 L 380 1189 L 380 198" fill="none" stroke-width="3.53" stroke-opacity="0.1" stroke-dasharray="128 1052"/>
+<path d="M 408 1189 L 380 1189 L 380 198" fill="none" stroke-width="3.8" stroke-opacity="0.11" stroke-dasharray="112 1068"/>
+<path d="M 408 1189 L 380 1189 L 380 198" fill="none" stroke-width="4.07" stroke-opacity="0.13" stroke-dasharray="96 1084"/>
+<path d="M 408 1189 L 380 1189 L 380 198" fill="none" stroke-width="4.33" stroke-opacity="0.15" stroke-dasharray="80 1100"/>
+<path d="M 408 1189 L 380 1189 L 380 198" fill="none" stroke-width="4.6" stroke-opacity="0.17" stroke-dasharray="64 1116"/>
+<path d="M 408 1189 L 380 1189 L 380 198" fill="none" stroke-width="4.87" stroke-opacity="0.21" stroke-dasharray="48 1132"/>
+<path d="M 408 1189 L 380 1189 L 380 198" fill="none" stroke-width="5.13" stroke-opacity="0.27" stroke-dasharray="32 1148"/>
+<path d="M 408 1189 L 380 1189 L 380 198" fill="none" stroke-width="5.4" stroke-opacity="0.36" stroke-dasharray="16 1164"/>
+<path d="M 408 1189 L 380 1189 L 380 198" fill="none" stroke-linecap="round" stroke-width="25" stroke-opacity="0.11" stroke-dasharray="0.01 1212"/>
+<path d="M 408 1189 L 380 1189 L 380 198" fill="none" stroke-linecap="round" stroke-width="21" stroke-opacity="0.13" stroke-dasharray="0.01 1212"/>
+<path d="M 408 1189 L 380 1189 L 380 198" fill="none" stroke-linecap="round" stroke-width="17" stroke-opacity="0.15" stroke-dasharray="0.01 1212"/>
+<path d="M 408 1189 L 380 1189 L 380 198" fill="none" stroke-linecap="round" stroke-width="13" stroke-opacity="0.17" stroke-dasharray="0.01 1212"/>
+<path d="M 408 1189 L 380 1189 L 380 198" fill="none" stroke-linecap="round" stroke="#edf9ec" stroke-width="9" stroke-opacity="1" stroke-dasharray="0.01 1212"/>
 </g>
 <path id="route-19" d="M 380 198 L 380 1811 L 408 1811" fill="none" stroke="#a6e3a1" stroke-width="3.5" stroke-opacity="0.2"/>
-<g id="comet-19" stroke="#a6e3a1" stroke-dashoffset="159">
-<animate attributeName="stroke-dashoffset" values="159;-1481" dur="1.8s" repeatCount="indefinite"/>
-<path d="M 380 198 L 380 1811 L 408 1811" fill="none" stroke-width="3" stroke-opacity="0.08" stroke-dasharray="0 0 160 1642"/>
-<path d="M 380 198 L 380 1811 L 408 1811" fill="none" stroke-width="3.27" stroke-opacity="0.09" stroke-dasharray="0 16 144 1642"/>
-<path d="M 380 198 L 380 1811 L 408 1811" fill="none" stroke-width="3.53" stroke-opacity="0.1" stroke-dasharray="0 32 128 1642"/>
-<path d="M 380 198 L 380 1811 L 408 1811" fill="none" stroke-width="3.8" stroke-opacity="0.11" stroke-dasharray="0 48 112 1642"/>
-<path d="M 380 198 L 380 1811 L 408 1811" fill="none" stroke-width="4.07" stroke-opacity="0.13" stroke-dasharray="0 64 96 1642"/>
-<path d="M 380 198 L 380 1811 L 408 1811" fill="none" stroke-width="4.33" stroke-opacity="0.15" stroke-dasharray="0 80 80 1642"/>
-<path d="M 380 198 L 380 1811 L 408 1811" fill="none" stroke-width="4.6" stroke-opacity="0.17" stroke-dasharray="0 96 64 1642"/>
-<path d="M 380 198 L 380 1811 L 408 1811" fill="none" stroke-width="4.87" stroke-opacity="0.21" stroke-dasharray="0 112 48 1642"/>
-<path d="M 380 198 L 380 1811 L 408 1811" fill="none" stroke-width="5.13" stroke-opacity="0.27" stroke-dasharray="0 128 32 1642"/>
-<path d="M 380 198 L 380 1811 L 408 1811" fill="none" stroke-width="5.4" stroke-opacity="0.36" stroke-dasharray="0 144 16 1642"/>
-<path d="M 380 198 L 380 1811 L 408 1811" fill="none" stroke-width="12" stroke-opacity="0.2" stroke-dasharray="0 126 34 1642"/>
-<path d="M 380 198 L 380 1811 L 408 1811" fill="none" stroke-width="17" stroke-opacity="0.14" stroke-dasharray="0 138 22 1642"/>
-<path d="M 380 198 L 380 1811 L 408 1811" fill="none" stroke="#edf9ec" stroke-width="9" stroke-opacity="1" stroke-dasharray="0 146 14 1642"/>
+<g id="comet-19" stroke="#a6e3a1" stroke-dashoffset="-1640">
+<animate attributeName="stroke-dashoffset" values="-1640;0" dur="1.8s" repeatCount="indefinite"/>
+<path d="M 408 1811 L 380 1811 L 380 198" fill="none" stroke-width="3" stroke-opacity="0.08" stroke-dasharray="160 1642"/>
+<path d="M 408 1811 L 380 1811 L 380 198" fill="none" stroke-width="3.27" stroke-opacity="0.09" stroke-dasharray="144 1658"/>
+<path d="M 408 1811 L 380 1811 L 380 198" fill="none" stroke-width="3.53" stroke-opacity="0.1" stroke-dasharray="128 1674"/>
+<path d="M 408 1811 L 380 1811 L 380 198" fill="none" stroke-width="3.8" stroke-opacity="0.11" stroke-dasharray="112 1690"/>
+<path d="M 408 1811 L 380 1811 L 380 198" fill="none" stroke-width="4.07" stroke-opacity="0.13" stroke-dasharray="96 1706"/>
+<path d="M 408 1811 L 380 1811 L 380 198" fill="none" stroke-width="4.33" stroke-opacity="0.15" stroke-dasharray="80 1722"/>
+<path d="M 408 1811 L 380 1811 L 380 198" fill="none" stroke-width="4.6" stroke-opacity="0.17" stroke-dasharray="64 1738"/>
+<path d="M 408 1811 L 380 1811 L 380 198" fill="none" stroke-width="4.87" stroke-opacity="0.21" stroke-dasharray="48 1754"/>
+<path d="M 408 1811 L 380 1811 L 380 198" fill="none" stroke-width="5.13" stroke-opacity="0.27" stroke-dasharray="32 1770"/>
+<path d="M 408 1811 L 380 1811 L 380 198" fill="none" stroke-width="5.4" stroke-opacity="0.36" stroke-dasharray="16 1786"/>
+<path d="M 408 1811 L 380 1811 L 380 198" fill="none" stroke-linecap="round" stroke-width="25" stroke-opacity="0.11" stroke-dasharray="0.01 1834"/>
+<path d="M 408 1811 L 380 1811 L 380 198" fill="none" stroke-linecap="round" stroke-width="21" stroke-opacity="0.13" stroke-dasharray="0.01 1834"/>
+<path d="M 408 1811 L 380 1811 L 380 198" fill="none" stroke-linecap="round" stroke-width="17" stroke-opacity="0.15" stroke-dasharray="0.01 1834"/>
+<path d="M 408 1811 L 380 1811 L 380 198" fill="none" stroke-linecap="round" stroke-width="13" stroke-opacity="0.17" stroke-dasharray="0.01 1834"/>
+<path d="M 408 1811 L 380 1811 L 380 198" fill="none" stroke-linecap="round" stroke="#edf9ec" stroke-width="9" stroke-opacity="1" stroke-dasharray="0.01 1834"/>
 </g>
 <path d="M728,348 V392" fill="none" stroke="#89b4fa" stroke-width="2"/>
 <path d="M724,385 L728,392 L732,385" fill="none" stroke="#89b4fa" stroke-width="2"/>
@@ -588,43 +604,47 @@
 <rect x="420" y="1750" width="50.34" height="16" rx="8" fill="#cba6f7"/>
 <text x="426" y="1762" font-size="10.5" fill="#1e1e2e" font-weight="700">@strata</text>
 </g>
-<g id="msg-6-in" stroke="#f9e2af" opacity="0" stroke-dashoffset="-387">
+<g id="msg-6-in" stroke="#f9e2af" opacity="0" stroke-dashoffset="0">
 <animate attributeName="opacity" values="1;1;0" keyTimes="0;0.75;1" begin="-0.3s" dur="1.8s" repeatCount="1" fill="freeze"/>
-<animate attributeName="stroke-dashoffset" values="159;-387;-387" keyTimes="0;0.75;1" begin="-0.3s" dur="1.8s" repeatCount="1" fill="freeze"/>
-<path d="M 380 198 L 380 717 L 408 717" fill="none" stroke-width="3" stroke-opacity="0.08" stroke-dasharray="0 0 160 548"/>
-<path d="M 380 198 L 380 717 L 408 717" fill="none" stroke-width="3.27" stroke-opacity="0.09" stroke-dasharray="0 16 144 548"/>
-<path d="M 380 198 L 380 717 L 408 717" fill="none" stroke-width="3.53" stroke-opacity="0.1" stroke-dasharray="0 32 128 548"/>
-<path d="M 380 198 L 380 717 L 408 717" fill="none" stroke-width="3.8" stroke-opacity="0.11" stroke-dasharray="0 48 112 548"/>
-<path d="M 380 198 L 380 717 L 408 717" fill="none" stroke-width="4.07" stroke-opacity="0.13" stroke-dasharray="0 64 96 548"/>
-<path d="M 380 198 L 380 717 L 408 717" fill="none" stroke-width="4.33" stroke-opacity="0.15" stroke-dasharray="0 80 80 548"/>
-<path d="M 380 198 L 380 717 L 408 717" fill="none" stroke-width="4.6" stroke-opacity="0.17" stroke-dasharray="0 96 64 548"/>
-<path d="M 380 198 L 380 717 L 408 717" fill="none" stroke-width="4.87" stroke-opacity="0.21" stroke-dasharray="0 112 48 548"/>
-<path d="M 380 198 L 380 717 L 408 717" fill="none" stroke-width="5.13" stroke-opacity="0.27" stroke-dasharray="0 128 32 548"/>
-<path d="M 380 198 L 380 717 L 408 717" fill="none" stroke-width="5.4" stroke-opacity="0.36" stroke-dasharray="0 144 16 548"/>
-<path d="M 380 198 L 380 717 L 408 717" fill="none" stroke-width="12" stroke-opacity="0.2" stroke-dasharray="0 126 34 548"/>
-<path d="M 380 198 L 380 717 L 408 717" fill="none" stroke-width="17" stroke-opacity="0.14" stroke-dasharray="0 138 22 548"/>
-<path d="M 380 198 L 380 717 L 408 717" fill="none" stroke="#fef9ef" stroke-width="9" stroke-opacity="1" stroke-dasharray="0 146 14 548"/>
+<animate attributeName="stroke-dashoffset" values="-546;0;0" keyTimes="0;0.75;1" begin="-0.3s" dur="1.8s" repeatCount="1" fill="freeze"/>
+<path d="M 408 717 L 380 717 L 380 198" fill="none" stroke-width="3" stroke-opacity="0.08" stroke-dasharray="160 548"/>
+<path d="M 408 717 L 380 717 L 380 198" fill="none" stroke-width="3.27" stroke-opacity="0.09" stroke-dasharray="144 564"/>
+<path d="M 408 717 L 380 717 L 380 198" fill="none" stroke-width="3.53" stroke-opacity="0.1" stroke-dasharray="128 580"/>
+<path d="M 408 717 L 380 717 L 380 198" fill="none" stroke-width="3.8" stroke-opacity="0.11" stroke-dasharray="112 596"/>
+<path d="M 408 717 L 380 717 L 380 198" fill="none" stroke-width="4.07" stroke-opacity="0.13" stroke-dasharray="96 612"/>
+<path d="M 408 717 L 380 717 L 380 198" fill="none" stroke-width="4.33" stroke-opacity="0.15" stroke-dasharray="80 628"/>
+<path d="M 408 717 L 380 717 L 380 198" fill="none" stroke-width="4.6" stroke-opacity="0.17" stroke-dasharray="64 644"/>
+<path d="M 408 717 L 380 717 L 380 198" fill="none" stroke-width="4.87" stroke-opacity="0.21" stroke-dasharray="48 660"/>
+<path d="M 408 717 L 380 717 L 380 198" fill="none" stroke-width="5.13" stroke-opacity="0.27" stroke-dasharray="32 676"/>
+<path d="M 408 717 L 380 717 L 380 198" fill="none" stroke-width="5.4" stroke-opacity="0.36" stroke-dasharray="16 692"/>
+<path d="M 408 717 L 380 717 L 380 198" fill="none" stroke-linecap="round" stroke-width="25" stroke-opacity="0.11" stroke-dasharray="0.01 740"/>
+<path d="M 408 717 L 380 717 L 380 198" fill="none" stroke-linecap="round" stroke-width="21" stroke-opacity="0.13" stroke-dasharray="0.01 740"/>
+<path d="M 408 717 L 380 717 L 380 198" fill="none" stroke-linecap="round" stroke-width="17" stroke-opacity="0.15" stroke-dasharray="0.01 740"/>
+<path d="M 408 717 L 380 717 L 380 198" fill="none" stroke-linecap="round" stroke-width="13" stroke-opacity="0.17" stroke-dasharray="0.01 740"/>
+<path d="M 408 717 L 380 717 L 380 198" fill="none" stroke-linecap="round" stroke="#fef9ef" stroke-width="9" stroke-opacity="1" stroke-dasharray="0.01 740"/>
 </g>
 <rect id="msg-6-in-pulse" x="404" y="660" width="344" height="114" rx="13" fill="none" stroke="#f9e2af" stroke-width="2" stroke-opacity="0">
 <animate attributeName="stroke-opacity" values="0;0;0.9;0" keyTimes="0;0.5;0.75;1" begin="-0.3s" dur="1.8s" repeatCount="1" fill="freeze"/>
 <animate attributeName="stroke-width" values="2;2;6;2" keyTimes="0;0.5;0.75;1" begin="-0.3s" dur="1.8s" repeatCount="1" fill="freeze"/>
 </rect>
-<g id="msg-11-in" stroke="#f9e2af" opacity="0" stroke-dashoffset="-859">
+<g id="msg-11-in" stroke="#f9e2af" opacity="0" stroke-dashoffset="0">
 <animate attributeName="opacity" values="1;1;0" keyTimes="0;0.75;1" begin="-0.3s" dur="1.8s" repeatCount="1" fill="freeze"/>
-<animate attributeName="stroke-dashoffset" values="159;-859;-859" keyTimes="0;0.75;1" begin="-0.3s" dur="1.8s" repeatCount="1" fill="freeze"/>
-<path d="M 380 198 L 380 1189 L 352 1189" fill="none" stroke-width="3" stroke-opacity="0.08" stroke-dasharray="0 0 160 1020"/>
-<path d="M 380 198 L 380 1189 L 352 1189" fill="none" stroke-width="3.27" stroke-opacity="0.09" stroke-dasharray="0 16 144 1020"/>
-<path d="M 380 198 L 380 1189 L 352 1189" fill="none" stroke-width="3.53" stroke-opacity="0.1" stroke-dasharray="0 32 128 1020"/>
-<path d="M 380 198 L 380 1189 L 352 1189" fill="none" stroke-width="3.8" stroke-opacity="0.11" stroke-dasharray="0 48 112 1020"/>
-<path d="M 380 198 L 380 1189 L 352 1189" fill="none" stroke-width="4.07" stroke-opacity="0.13" stroke-dasharray="0 64 96 1020"/>
-<path d="M 380 198 L 380 1189 L 352 1189" fill="none" stroke-width="4.33" stroke-opacity="0.15" stroke-dasharray="0 80 80 1020"/>
-<path d="M 380 198 L 380 1189 L 352 1189" fill="none" stroke-width="4.6" stroke-opacity="0.17" stroke-dasharray="0 96 64 1020"/>
-<path d="M 380 198 L 380 1189 L 352 1189" fill="none" stroke-width="4.87" stroke-opacity="0.21" stroke-dasharray="0 112 48 1020"/>
-<path d="M 380 198 L 380 1189 L 352 1189" fill="none" stroke-width="5.13" stroke-opacity="0.27" stroke-dasharray="0 128 32 1020"/>
-<path d="M 380 198 L 380 1189 L 352 1189" fill="none" stroke-width="5.4" stroke-opacity="0.36" stroke-dasharray="0 144 16 1020"/>
-<path d="M 380 198 L 380 1189 L 352 1189" fill="none" stroke-width="12" stroke-opacity="0.2" stroke-dasharray="0 126 34 1020"/>
-<path d="M 380 198 L 380 1189 L 352 1189" fill="none" stroke-width="17" stroke-opacity="0.14" stroke-dasharray="0 138 22 1020"/>
-<path d="M 380 198 L 380 1189 L 352 1189" fill="none" stroke="#fef9ef" stroke-width="9" stroke-opacity="1" stroke-dasharray="0 146 14 1020"/>
+<animate attributeName="stroke-dashoffset" values="-1018;0;0" keyTimes="0;0.75;1" begin="-0.3s" dur="1.8s" repeatCount="1" fill="freeze"/>
+<path d="M 352 1189 L 380 1189 L 380 198" fill="none" stroke-width="3" stroke-opacity="0.08" stroke-dasharray="160 1020"/>
+<path d="M 352 1189 L 380 1189 L 380 198" fill="none" stroke-width="3.27" stroke-opacity="0.09" stroke-dasharray="144 1036"/>
+<path d="M 352 1189 L 380 1189 L 380 198" fill="none" stroke-width="3.53" stroke-opacity="0.1" stroke-dasharray="128 1052"/>
+<path d="M 352 1189 L 380 1189 L 380 198" fill="none" stroke-width="3.8" stroke-opacity="0.11" stroke-dasharray="112 1068"/>
+<path d="M 352 1189 L 380 1189 L 380 198" fill="none" stroke-width="4.07" stroke-opacity="0.13" stroke-dasharray="96 1084"/>
+<path d="M 352 1189 L 380 1189 L 380 198" fill="none" stroke-width="4.33" stroke-opacity="0.15" stroke-dasharray="80 1100"/>
+<path d="M 352 1189 L 380 1189 L 380 198" fill="none" stroke-width="4.6" stroke-opacity="0.17" stroke-dasharray="64 1116"/>
+<path d="M 352 1189 L 380 1189 L 380 198" fill="none" stroke-width="4.87" stroke-opacity="0.21" stroke-dasharray="48 1132"/>
+<path d="M 352 1189 L 380 1189 L 380 198" fill="none" stroke-width="5.13" stroke-opacity="0.27" stroke-dasharray="32 1148"/>
+<path d="M 352 1189 L 380 1189 L 380 198" fill="none" stroke-width="5.4" stroke-opacity="0.36" stroke-dasharray="16 1164"/>
+<path d="M 352 1189 L 380 1189 L 380 198" fill="none" stroke-linecap="round" stroke-width="25" stroke-opacity="0.11" stroke-dasharray="0.01 1212"/>
+<path d="M 352 1189 L 380 1189 L 380 198" fill="none" stroke-linecap="round" stroke-width="21" stroke-opacity="0.13" stroke-dasharray="0.01 1212"/>
+<path d="M 352 1189 L 380 1189 L 380 198" fill="none" stroke-linecap="round" stroke-width="17" stroke-opacity="0.15" stroke-dasharray="0.01 1212"/>
+<path d="M 352 1189 L 380 1189 L 380 198" fill="none" stroke-linecap="round" stroke-width="13" stroke-opacity="0.17" stroke-dasharray="0.01 1212"/>
+<path d="M 352 1189 L 380 1189 L 380 198" fill="none" stroke-linecap="round" stroke="#fef9ef" stroke-width="9" stroke-opacity="1" stroke-dasharray="0.01 1212"/>
 </g>
 <rect id="msg-11-in-pulse" x="12" y="1132" width="344" height="114" rx="13" fill="none" stroke="#f9e2af" stroke-width="2" stroke-opacity="0">
 <animate attributeName="stroke-opacity" values="0;0;0.9;0" keyTimes="0;0.5;0.75;1" begin="-0.3s" dur="1.8s" repeatCount="1" fill="freeze"/>

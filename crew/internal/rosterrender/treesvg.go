@@ -184,22 +184,25 @@ func routeD(route []point) string {
 	return d.String()
 }
 
-// A comet is cometTailLayers stacked tail layers of equal length steps, then
-// two stepped halos and a short pale core on top.
+// A comet is cometTailLayers butt-capped tail layers of equal length steps,
+// then cometHaloLayers round-capped halo rings and a pale round core, drawn on
+// the reversed route so every layer's dash starts at the head.
 const (
 	cometTailLayers = 10
-	cometLayerCount = cometTailLayers + 3
-	cometHaloALen   = 34
-	cometHaloBLen   = 22
-	cometCoreLen    = 14
+	cometHaloLayers = 4
+	cometLayerCount = cometTailLayers + cometHaloLayers + 1
 	cometTailAlpha  = 0.85
+	cometHaloAlpha  = 0.45
+	cometHaloStep   = 4.0
+	cometHeadLen    = 0.01
+	cometHeadSlack  = 32.0
 )
 
-// cometTailOpacity is tail layer k's opacity, solved so the stacked alpha
-// after layers 0..k is cometTailAlpha*(k+1)/cometTailLayers: a near-linear ramp
-// from the tail's end to its head.
-func cometTailOpacity(k int) string {
-	at := func(k int) float64 { return cometTailAlpha * float64(k+1) / cometTailLayers }
+// rampOpacity is layer k's opacity of n, solved so the stacked alpha after
+// layers 0..k is total*(k+1)/n: a near-linear ramp from the first layer to the
+// last.
+func rampOpacity(k, n int, total float64) string {
+	at := func(k int) float64 { return total * float64(k+1) / float64(n) }
 	prev := 0.0
 	if k > 0 {
 		prev = at(k - 1)
@@ -219,79 +222,69 @@ func mixWhite(hex string, f float64) string {
 }
 
 // cometLayers is the route length r, the tail t, the dash period and each
-// layer's dash length. The tail is t = min(160, r/2) long and the period is
-// t+1 past r, so the next dash never wraps onto the route. Every layer draws
+// tail layer's dash length. The tail is t = min(160, r/2) long and the period
+// is t+1 past r, so the next dash never wraps onto the route. Every layer draws
 // at least 1 px (resvg warns "path dashing failed" otherwise). Tail and
 // lengths are rounded to the 0.01 px the SVG prints, so the printed numbers
 // still add up.
-func cometLayers(route []point) (r, tail, period float64, lens [cometLayerCount]float64) {
+func cometLayers(route []point) (r, tail, period float64, lens [cometTailLayers]float64) {
 	for i := 1; i < len(route); i++ {
 		r += math.Hypot(route[i].x-route[i-1].x, route[i].y-route[i-1].y)
 	}
 	tail = math.Round(min(160, r/2)*100) / 100
 	for i := range lens {
-		switch {
-		case i < cometTailLayers:
-			lens[i] = tail * float64(cometTailLayers-i) / cometTailLayers
-		case i == cometTailLayers:
-			lens[i] = cometHaloALen
-		case i == cometTailLayers+1:
-			lens[i] = cometHaloBLen
-		default:
-			lens[i] = cometCoreLen
-		}
-		lens[i] = math.Round(min(tail, max(1, lens[i]))*100) / 100
+		lens[i] = math.Round(min(tail, max(1, tail*float64(cometTailLayers-i)/cometTailLayers))*100) / 100
 	}
 	return r, tail, r + tail + 1, lens
 }
 
 // writeCometLayers writes the open <g> of one comet in col, its layer paths
-// and the closing tag. Layer i's dasharray is "0 (t-l) l (p-t)", so with the
-// group's stroke-dashoffset t-h every layer's dash ends at h along the route;
-// the group's animation is the only one. The tail tapers from 3 px to 0.6 head;
-// the halos and the core, drawn last, are wider. Caps stay butt: the leading
-// zero-length dash would draw a stray dot behind the comet with round caps.
+// and the closing tag. The layers draw the reversed route, so layer i's
+// dasharray "l (p-l)" starts its dash at the head: with the group's
+// stroke-dashoffset h-r every layer's dash starts at distance h from the
+// route's start, and the group's animation is the only one. The tail layers
+// (butt caps, 3 px to 0.6 head wide) trail the head. The halo rings and the
+// core are point dashes whose round caps draw circles, so the head is round and
+// its glow falls off in rings, not squares; their period keeps the neighbouring
+// dashes' caps off the route.
 func writeCometLayers(s *strings.Builder, open, col string, route []point, head float64, anims ...string) {
-	_, t, period, lens := cometLayers(route)
+	_, _, period, lens := cometLayers(route)
 	fmt.Fprintf(s, "<g %s>\n", open)
 	for _, a := range anims {
 		s.WriteString(a + "\n")
 	}
-	d := routeD(route)
-	for i, l := range lens {
-		var w, extra string
-		switch i {
-		case cometTailLayers:
-			w, extra = fmtNum(head+3), "0.2"
-		case cometTailLayers + 1:
-			w, extra = fmtNum(head+8), "0.14"
-		case cometTailLayers + 2:
-			w, extra = fmtNum(head), "1"
-		default:
-			w = fmtNum(3 + float64(i)*(head*0.6-3)/(cometTailLayers-1))
-			extra = cometTailOpacity(i)
-		}
-		stroke := ""
-		if i == cometLayerCount-1 {
-			stroke = ` stroke="` + mixWhite(col, 0.8) + `"`
-		}
-		fmt.Fprintf(s, `<path d="%s" fill="none"%s stroke-width="%s" stroke-opacity="%s" stroke-dasharray="0 %s %s %s"/>`+"\n",
-			d, stroke, w, extra, fmtNum(t-l), fmtNum(l), fmtNum(period-t))
+	d := routeD(reversed(route))
+	layer := func(extra string, w float64, opacity string, dash, gap float64) {
+		fmt.Fprintf(s, `<path d="%s" fill="none"%s stroke-width="%s" stroke-opacity="%s" stroke-dasharray="%s %s"/>`+"\n",
+			d, extra, fmtNum(w), opacity, fmtNum(dash), fmtNum(gap))
 	}
+	for i, l := range lens {
+		layer("", 3+float64(i)*(head*0.6-3)/(cometTailLayers-1), rampOpacity(i, cometTailLayers, cometTailAlpha), l, period-l)
+	}
+	const round = ` stroke-linecap="round"`
+	for i := range cometHaloLayers {
+		layer(round, head+cometHaloStep*float64(cometHaloLayers-i), rampOpacity(i, cometHaloLayers, cometHaloAlpha), cometHeadLen, period+cometHeadSlack)
+	}
+	layer(round+` stroke="`+mixWhite(col, 0.8)+`"`, head, "1", cometHeadLen, period+cometHeadSlack)
 	s.WriteString("</g>\n")
 }
+
+// cometSlide is the dashoffset the head starts at (1 px along the route) and
+// ends at (the route's end) for a route of length r.
+func cometSlide(r float64) (from, to string) { return fmtNum(1 - r), "0" }
 
 // writeComet draws a working card's route: a faint tint under a comet that
 // runs from the dispatcher to the card.
 func writeComet(s *strings.Builder, idx int, route []point) {
-	r, t, _, _ := cometLayers(route)
+	r, _, _, _ := cometLayers(route)
 	if r == 0 {
 		return
 	}
+	from, to := cometSlide(r)
 	i := strconv.Itoa(idx)
 	element(s, "path", `id="route-`+i+`" `+pathAttrs(routeD(route), colWorking, 3.5, ` stroke-opacity="0.2"`))
-	writeCometLayers(s, `id="comet-`+i+`" stroke="`+colWorking+`" stroke-dashoffset="`+fmtNum(t-1)+`"`, colWorking, route, 9,
-		smil("stroke-dashoffset", fmtNum(t-1)+";"+fmtNum(t-r), cometDur))
+	writeCometLayers(s, `id="comet-`+i+`" stroke="`+colWorking+`" stroke-dashoffset="`+from+`"`, colWorking, route, 9,
+		smil("stroke-dashoffset", from+";"+to, cometDur))
 }
 
 // writeSweep draws the dash that circles a working card's border.

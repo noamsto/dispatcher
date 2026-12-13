@@ -126,17 +126,18 @@ func TestMessageCometRunsTheRoute(t *testing.T) {
 		{"msg-0-in", route, colSun, outset(card), 13},
 		{"msg-0-out", reversed(route), colText, outset(disp), 14},
 	} {
-		r, tl, _, lens := cometLayers(tc.path)
+		r, _, period, lens := cometLayers(tc.path)
+		from, to := cometSlide(r)
 		grp, ok := elementByID(t, svg, tc.id)
 		if !ok {
 			t.Fatalf("no %s", tc.id)
 		}
 		if grp.XMLName.Local != "g" || grp.attr("opacity") != "0" || grp.attr("stroke") != tc.col ||
-			grp.attr("stroke-dashoffset") != fmtNum(tl-r) {
+			grp.attr("stroke-dashoffset") != to {
 			t.Errorf("%s at rest: %v", tc.id, grp)
 		}
 		off := animateOf(grp, "stroke-dashoffset")
-		if off.attr("values") != fmtNum(tl-1)+";"+fmtNum(tl-r)+";"+fmtNum(tl-r) || off.attr("keyTimes") != "0;0.75;1" || off.attr("begin") != "-0.2s" {
+		if off.attr("values") != from+";"+to+";"+to || off.attr("keyTimes") != "0;0.75;1" || off.attr("begin") != "-0.2s" {
 			t.Errorf("%s dashoffset animate: %v", tc.id, off)
 		}
 		op := animateOf(grp, "opacity")
@@ -148,8 +149,11 @@ func TestMessageCometRunsTheRoute(t *testing.T) {
 			t.Fatalf("%s has %d layer paths, want %d", tc.id, len(layers), cometLayerCount)
 		}
 		for i, l := range layers {
-			want := "0 " + fmtNum(tl-lens[i]) + " " + fmtNum(lens[i]) + " " + fmtNum(r+1)
-			if l.attr("d") != routeD(tc.path) || l.attr("stroke-dasharray") != want || l.attr("id") != "" {
+			want := fmtNum(cometHeadLen) + " " + fmtNum(period+cometHeadSlack)
+			if i < cometTailLayers {
+				want = fmtNum(lens[i]) + " " + fmtNum(period-lens[i])
+			}
+			if l.attr("d") != routeD(reversed(tc.path)) || l.attr("stroke-dasharray") != want || l.attr("id") != "" {
 				t.Errorf("%s layer %d: %v (want dasharray %q)", tc.id, i, l, want)
 			}
 		}
