@@ -7,6 +7,7 @@ Run 'crew <command> --help' for one command's flags and an example.
 Bus I/O:
   status          Post or update a session's state on the bus
   msg             Post a message from one agent to another
+  flag            Report a problem without blocking
   reply           Post a message as dispatcher:<crew>
   overseer        Post the overseer's message to a dispatcher in any repo
   await           Block until a message answers an outstanding question
