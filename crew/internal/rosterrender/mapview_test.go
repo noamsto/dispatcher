@@ -191,10 +191,11 @@ func TestMapFrames(t *testing.T) {
 	}
 	// Frame i is sampled at period*i/n, so the loop is seamless: no frame sits
 	// at t=period. The 1800ms period over 8 frames samples every 225ms, which
-	// lands on eight comet phases and eight glow phases (both 1800ms loops). A comet's offset runs linearly from T-1 to T-R; T and R come from
-	// the comet's own first layer, dasharray "0 0 T R+1". Renders run in
-	// parallel, so compare the set of frames. The leading space anchors out
-	// fill-opacity and stroke-opacity.
+	// lands on eight comet phases and eight glow phases (both 1800ms loops).
+	// A comet's offset runs linearly from T-1 to T-R; T and R come from the
+	// comet's own first layer, dasharray "0 0 T R+1". Renders run in parallel,
+	// so compare the set of frames. The leading space anchors out fill-opacity
+	// and stroke-opacity.
 	dashRe := regexp.MustCompile(`id="comet-\d+"[^>]*\sstroke-dashoffset="([^"]*)">\s*<path[^>]*\sstroke-dasharray="0 0 ([^ "]*) ([^ "]*)"`)
 	opRe := regexp.MustCompile(`\sopacity="([^"]*)"`)
 	wantPhase := []string{"0", "1", "2", "3", "4", "5", "6", "7"}

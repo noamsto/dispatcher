@@ -247,10 +247,9 @@ func cometLayers(route []point) (r, tail, period float64, lens [cometLayerCount]
 // writeCometLayers writes the open <g> of one comet in col, its layer paths
 // and the closing tag. Layer i's dasharray is "0 (t-l) l (p-t)", so with the
 // group's stroke-dashoffset t-h every layer's dash ends at h along the route;
-// the group's animation is the only one. The tail tapers from 3 px to 0.6 head
-// and the halo and the core, drawn last, are the widest. Caps stay butt: the
-// leading zero-length dash would draw a stray dot behind the comet with round
-// caps.
+// the group's animation is the only one. The tail tapers from 3 px to 0.6 head;
+// the halos and the core, drawn last, are wider. Caps stay butt: the leading
+// zero-length dash would draw a stray dot behind the comet with round caps.
 func writeCometLayers(s *strings.Builder, open, col string, route []point, head float64, anims ...string) {
 	_, t, period, lens := cometLayers(route)
 	fmt.Fprintf(s, "<g %s>\n", open)
