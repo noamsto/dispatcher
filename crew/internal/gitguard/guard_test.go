@@ -82,7 +82,7 @@ func TestCheckUnmaskableKeyWithheld(t *testing.T) {
 	if got != want {
 		t.Fatalf("stderr:\n%q\nwant:\n%q", got, want)
 	}
-	if strings.Contains(got, "tok") {
+	if strings.Contains(strings.ReplaceAll(got, r.root, "<root>"), "tok") {
 		t.Fatalf("refusal shows the token: %q", got)
 	}
 }
