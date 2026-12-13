@@ -126,8 +126,7 @@ func TestMessageCometRunsTheRoute(t *testing.T) {
 		{"msg-0-in", route, colSun, outset(card), 13},
 		{"msg-0-out", reversed(route), colText, outset(disp), 14},
 	} {
-		r, _, lens := cometLayers(tc.path)
-		tl := min(120, r/2)
+		r, tl, _, lens := cometLayers(tc.path)
 		grp, ok := elementByID(t, svg, tc.id)
 		if !ok {
 			t.Fatalf("no %s", tc.id)
@@ -154,8 +153,8 @@ func TestMessageCometRunsTheRoute(t *testing.T) {
 				t.Errorf("%s layer %d: %v (want dasharray %q)", tc.id, i, l, want)
 			}
 		}
-		if w := layers[cometLayerCount-1].attr("stroke-width"); w != "6" {
-			t.Errorf("%s head width %s, want 6", tc.id, w)
+		if w := layers[cometLayerCount-1].attr("stroke-width"); w != "9" {
+			t.Errorf("%s head width %s, want 9", tc.id, w)
 		}
 		pulse, ok := elementByID(t, svg, tc.id+"-pulse")
 		if !ok {

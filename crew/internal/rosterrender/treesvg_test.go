@@ -611,9 +611,8 @@ func TestCometRunsTheWholeRoute(t *testing.T) {
 		if !hasTint || !hasComet || !hasSweep {
 			t.Fatalf("card %s: tint %v, comet %v, sweep %v", i, hasTint, hasComet, hasSweep)
 		}
-		r, period, lens := cometLayers(c.route)
-		tl := min(120, r/2)
-		if tint.attr("d") != routeD(c.route) || tint.attr("stroke") != colWorking || tint.attr("stroke-opacity") != "0.22" || tint.attr("stroke-width") != "3" {
+		r, tl, period, lens := cometLayers(c.route)
+		if tint.attr("d") != routeD(c.route) || tint.attr("stroke") != colWorking || tint.attr("stroke-opacity") != "0.35" || tint.attr("stroke-width") != "3.5" {
 			t.Errorf("route-%s: %v", i, tint)
 		}
 		if comet.attr("stroke-dashoffset") != fmtNum(tl-1) {
@@ -675,7 +674,7 @@ func TestSweepCirclesAWorkingCard(t *testing.T) {
 	if math.Abs(sum-perim) > 0.01 {
 		t.Errorf("dasharray %q sums to %g, want the perimeter %g", sw.attr("stroke-dasharray"), sum, perim)
 	}
-	if sw.attr("rx") != "9" || sw.attr("fill") != "none" || sw.attr("stroke") != colWorking || sw.attr("stroke-width") != "2.4" {
+	if sw.attr("rx") != "9" || sw.attr("fill") != "none" || sw.attr("stroke") != colText || sw.attr("stroke-width") != "3" {
 		t.Errorf("sweep-0: %v", sw)
 	}
 	an := animateOf(sw, "stroke-dashoffset")

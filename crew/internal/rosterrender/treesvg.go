@@ -188,22 +188,22 @@ const cometLayerCount = 4
 
 var (
 	cometLenFrac = [cometLayerCount]float64{1, 0.55, 0.25, 0.06}
-	cometOpacity = [cometLayerCount]string{"0.15", "0.3", "0.55", "1"}
+	cometOpacity = [cometLayerCount]string{"0.25", "0.45", "0.7", "1"}
 )
 
-// cometLayers is the route length r, the dash period and each layer's dash
-// length. The tail is t = min(120, r/2) long and the period is t+1 past r, so
-// the next dash never wraps onto the route; every layer draws at least 1 px
-// (resvg warns "path dashing failed" otherwise).
-func cometLayers(route []point) (r, period float64, lens [cometLayerCount]float64) {
+// cometLayers is the route length r, the tail t, the dash period and each
+// layer's dash length. The tail is t = min(160, r/2) long and the period is
+// t+1 past r, so the next dash never wraps onto the route; every layer draws
+// at least 1 px (resvg warns "path dashing failed" otherwise).
+func cometLayers(route []point) (r, tail, period float64, lens [cometLayerCount]float64) {
 	for i := 1; i < len(route); i++ {
 		r += math.Hypot(route[i].x-route[i-1].x, route[i].y-route[i-1].y)
 	}
-	t := min(120, r/2)
+	tail = min(160, r/2)
 	for i, f := range cometLenFrac {
-		lens[i] = t * f
+		lens[i] = tail * f
 	}
-	return r, r + t + 1, lens
+	return r, tail, r + tail + 1, lens
 }
 
 // writeCometLayers writes the open <g> of one comet, its layer paths and the
@@ -213,15 +213,14 @@ func cometLayers(route []point) (r, period float64, lens [cometLayerCount]float6
 // butt: the leading zero-length dash would draw a stray dot behind the comet
 // with round caps.
 func writeCometLayers(s *strings.Builder, open string, route []point, head float64, anims ...string) {
-	r, period, lens := cometLayers(route)
-	t := min(120, r/2)
+	_, t, period, lens := cometLayers(route)
 	fmt.Fprintf(s, "<g %s>\n", open)
 	for _, a := range anims {
 		s.WriteString(a + "\n")
 	}
 	d := routeD(route)
 	for i, l := range lens {
-		w := 2 + float64(i)*(head-2)/(cometLayerCount-1)
+		w := 3 + float64(i)*(head-3)/(cometLayerCount-1)
 		fmt.Fprintf(s, `<path d="%s" fill="none" stroke-width="%s" stroke-opacity="%s" stroke-dasharray="0 %s %s %s"/>`+"\n",
 			d, fmtNum(w), cometOpacity[i], fmtNum(t-l), fmtNum(l), fmtNum(period-t))
 	}
@@ -231,14 +230,13 @@ func writeCometLayers(s *strings.Builder, open string, route []point, head float
 // writeComet draws a working card's route: a faint tint under a comet that
 // runs from the dispatcher to the card.
 func writeComet(s *strings.Builder, idx int, route []point) {
-	r, _, _ := cometLayers(route)
+	r, t, _, _ := cometLayers(route)
 	if r == 0 {
 		return
 	}
-	t := min(120, r/2)
 	i := strconv.Itoa(idx)
-	element(s, "path", `id="route-`+i+`" `+pathAttrs(routeD(route), colWorking, 3, ` stroke-opacity="0.22"`))
-	writeCometLayers(s, `id="comet-`+i+`" stroke="`+colWorking+`" stroke-dashoffset="`+fmtNum(t-1)+`"`, route, 3,
+	element(s, "path", `id="route-`+i+`" `+pathAttrs(routeD(route), colWorking, 3.5, ` stroke-opacity="0.35"`))
+	writeCometLayers(s, `id="comet-`+i+`" stroke="`+colWorking+`" stroke-dashoffset="`+fmtNum(t-1)+`"`, route, 6,
 		smil("stroke-dashoffset", fmtNum(t-1)+";"+fmtNum(t-r), cometDur))
 }
 
@@ -247,7 +245,7 @@ func writeSweep(s *strings.Builder, idx int, r rect) {
 	const rx = 9.0
 	perim := 2*(r.w+r.h) - 8*rx + 2*math.Pi*rx
 	seg := perim / 5
-	element(s, "rect", fmt.Sprintf(`id="sweep-%d" `, idx)+rectAttrs(r, rx, "none", colWorking, 2.4,
+	element(s, "rect", fmt.Sprintf(`id="sweep-%d" `, idx)+rectAttrs(r, rx, "none", colText, 3,
 		` stroke-dasharray="`+fmtNum(seg)+" "+fmtNum(perim-seg)+`"`),
 		smil("stroke-dashoffset", "0;-"+fmtNum(perim), sweepDur))
 }

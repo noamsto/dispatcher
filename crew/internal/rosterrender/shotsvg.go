@@ -14,7 +14,6 @@ const (
 	rippleFrom   = 2.0
 	rippleTo     = 10.0
 	ripplePeak   = 0.9
-	dotRunFrac   = 0.75
 	dotHoldAt    = "0.75"
 	pingOut      = 16.0
 	pingPen      = 3.0
@@ -168,18 +167,18 @@ func reversed(route []point) []point {
 	return r
 }
 
-// writeMsgComet draws one comet that runs route over the first dotRunFrac of
-// the one-shot window, then fades and rests, invisible, at the route's end.
+// writeMsgComet draws one comet that runs route over the first three quarters
+// (dotHoldAt) of the one-shot window, then fades and rests, invisible, at the
+// route's end.
 func writeMsgComet(s *strings.Builder, id, col string, route []point, age float64) {
 	if len(route) < 2 {
 		return
 	}
-	r, _, _ := cometLayers(route)
+	r, t, _, _ := cometLayers(route)
 	if r == 0 {
 		return
 	}
-	t := min(120, r/2)
-	writeCometLayers(s, fmt.Sprintf(`id="%s" stroke="%s" opacity="0" stroke-dashoffset="%s"`, id, col, fmtNum(t-r)), route, 6,
+	writeCometLayers(s, fmt.Sprintf(`id="%s" stroke="%s" opacity="0" stroke-dashoffset="%s"`, id, col, fmtNum(t-r)), route, 9,
 		oneShot("opacity", "1;1;0", "0;"+dotHoldAt+";1", age),
 		oneShot("stroke-dashoffset", fmtNum(t-1)+";"+fmtNum(t-r)+";"+fmtNum(t-r), "0;"+dotHoldAt+";1", age))
 }
