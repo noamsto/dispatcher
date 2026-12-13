@@ -1,0 +1,461 @@
+package verify
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+
+	"github.com/noamsto/dispatcher/crew/internal/acceptance"
+	"github.com/noamsto/dispatcher/crew/internal/bus"
+	"github.com/noamsto/dispatcher/crew/internal/clock"
+	"github.com/noamsto/dispatcher/crew/internal/git"
+	"github.com/noamsto/dispatcher/crew/internal/git/gittest"
+)
+
+type fixture struct {
+	t      *testing.T
+	wt     string
+	paths  bus.Paths
+	from   string
+	cur    string
+	before string // `git status --porcelain` before the items
+	after  string // and after them
+	status int
+	lsv    string // `git ls-files -v`
+	sparse bool   // core.sparseCheckout
+}
+
+func newFixture(t *testing.T) *fixture {
+	t.Helper()
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := &fixture{
+		t:     t,
+		wt:    root + "/wt",
+		paths: bus.Paths{Common: root + "/.git", Dir: root + "/.git/crew", Log: root + "/.git/crew/events.jsonl"},
+		from:  sess,
+		cur:   branch,
+	}
+	if err := os.MkdirAll(f.wt, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return f
+}
+
+func (f *fixture) task(doc string) {
+	f.t.Helper()
+	path := TaskPath(f.paths.Dir, branch)
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		f.t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(doc), 0o600); err != nil {
+		f.t.Fatal(err)
+	}
+}
+
+func (f *fixture) opts() Options {
+	g := &gittest.Fake{Func: func(dir string, args []string) (string, error) {
+		if dir != "" {
+			return "", &git.ExitError{Code: 128}
+		}
+		switch strings.Join(args, " ") {
+		case "-c core.fsmonitor=false -c core.ignoreStat=false -C " + f.wt + " status --porcelain --untracked-files=all --ignore-submodules=none":
+			f.status++
+			if f.status == 1 {
+				return f.before, nil
+			}
+			return f.after, nil
+		case "-C " + f.wt + " ls-files -v":
+			return f.lsv, nil
+		case "-C " + f.wt + " config --bool core.sparseCheckout":
+			if f.sparse {
+				return "true", nil
+			}
+			return "", &git.ExitError{Code: 1}
+		}
+		if len(args) < 2 || args[0] != "-C" {
+			return "", &git.ExitError{Code: 128}
+		}
+		switch strings.Join(args[2:], " ") {
+		case "rev-parse --show-toplevel":
+			return f.wt, nil
+		case "rev-parse --abbrev-ref HEAD":
+			return f.cur, nil
+		case "rev-parse HEAD":
+			return head, nil
+		}
+		return "", &git.ExitError{Code: 128}
+	}}
+	return Options{
+		Git:    g,
+		Getenv: func(k string) string { return map[string]string{"CREW_WORKER_ID": f.from}[k] },
+		CrewID: func() string { return crewID },
+		Paths:  f.paths,
+		Clock:  clock.Clock{Now: time.Now},
+	}
+}
+
+func (f *fixture) run(ctx context.Context, timeout time.Duration) (int, string, string) {
+	var stdout, stderr bytes.Buffer
+	code := Run(ctx, Request{Timeout: timeout}, f.opts(), &stdout, &stderr)
+	return code, stdout.String(), stderr.String()
+}
+
+// rows are the log's verify rows; nil when there is no log.
+func (f *fixture) rows() []Body {
+	f.t.Helper()
+	data, err := os.ReadFile(f.paths.Log)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	var out []Body
+	for _, l := range strings.Split(strings.TrimSuffix(string(data), "\n"), "\n") {
+		if len(l) > bus.LineMax {
+			f.t.Errorf("row of %d bytes exceeds LineMax", len(l))
+		}
+		var r struct {
+			From, To string
+			Kind     bus.Kind
+			CrewID   string `json:"crew_id"`
+			Body     Body
+		}
+		if err := json.Unmarshal([]byte(l), &r); err != nil {
+			f.t.Fatalf("row %q: %v", l, err)
+		}
+		if r.Kind != bus.KindVerify {
+			continue
+		}
+		if r.From != f.from || r.To != "dispatcher:"+crewID || r.CrewID != crewID {
+			f.t.Errorf("row addressing %+v", r)
+		}
+		out = append(out, r.Body)
+	}
+	return out
+}
+
+func results(rows []Body) string {
+	var parts []string
+	for _, b := range rows {
+		parts = append(parts, b.ID+"="+b.Result)
+	}
+	return strings.Join(parts, " ")
+}
+
+func TestRunAllPass(t *testing.T) {
+	f := newFixture(t)
+	f.task("## Acceptance\n\n- AC1: `test \"$PWD\" = " + f.wt + "` passes\n- AC2: `printf ''` prints nothing\n- AC3: `exit 2` exits 2\n- AC4: reads well\n")
+	code, out, errOut := f.run(context.Background(), time.Minute)
+	if code != 0 {
+		t.Fatalf("exit %d\nstdout: %s\nstderr: %s", code, out, errOut)
+	}
+	if !strings.Contains(out, "AC1 pass ") || !strings.Contains(out, "AC3 pass ") {
+		t.Errorf("stdout: %s", out)
+	}
+	rows := f.rows()
+	if got := results(rows); got != "AC1=pass AC2=pass AC3=pass _run=pass" {
+		t.Fatalf("rows: %s", got)
+	}
+	for _, b := range rows {
+		if b.Run != rows[0].Run || b.Head != head || b.TaskSHA == "" || b.Tail != "" {
+			t.Errorf("row %+v", b)
+		}
+	}
+	if rows[2].Exit == nil || *rows[2].Exit != 2 || rows[2].Expect != "exit 2" {
+		t.Errorf("AC3 row %+v", rows[2])
+	}
+	in := GateInput{Lines: readLines(f.paths.Log), Crew: crewID, From: sess, Head: head}
+	doc, _, _ := ReadTask(f.paths.Dir, branch)
+	in.Items = acceptance.Parse(doc)
+	if refusal := Gate(in); refusal != "" {
+		t.Errorf("gate refused a passing run: %s", refusal)
+	}
+}
+
+func TestRunOneFails(t *testing.T) {
+	f := newFixture(t)
+	f.task("## Acceptance\n\n- AC1: `echo boom; exit 3` passes\n- AC2: `true` passes\n")
+	code, out, _ := f.run(context.Background(), time.Minute)
+	if code != 1 {
+		t.Errorf("exit %d", code)
+	}
+	for _, want := range []string{"AC1 FAIL exit 3 (want exit 0) ", "  $ echo boom; exit 3\n", "    boom\n", "AC2 pass "} {
+		if !strings.Contains(out, want) {
+			t.Errorf("stdout lacks %q:\n%s", want, out)
+		}
+	}
+	rows := f.rows()
+	if got := results(rows); got != "AC1=fail AC2=pass _run=fail" {
+		t.Fatalf("rows: %s", got)
+	}
+	if rows[0].Tail != "boom" || rows[0].Exit == nil || *rows[0].Exit != 3 {
+		t.Errorf("AC1 row %+v", rows[0])
+	}
+}
+
+func TestRunPrintsNothingFailsOnOutput(t *testing.T) {
+	f := newFixture(t)
+	f.task("## Acceptance\n\n- AC1: `echo hit >&2; exit 1` prints nothing (exit 1)\n")
+	if code, out, _ := f.run(context.Background(), time.Minute); code != 1 || !strings.Contains(out, "AC1 FAIL exit 1 (want empty, exit 1)") {
+		t.Errorf("exit %d:\n%s", code, out)
+	}
+}
+
+// A timed-out item kills its whole process group, not only bash.
+func TestRunTimeout(t *testing.T) {
+	f := newFixture(t)
+	pidFile := filepath.Join(t.TempDir(), "pgid")
+	f.task("## Acceptance\n\n- AC1: `echo $$ > " + pidFile + "; sleep 30 & wait` passes\n")
+	start := time.Now()
+	code, out, _ := f.run(context.Background(), 200*time.Millisecond)
+	if took := time.Since(start); took > 5*time.Second {
+		t.Errorf("took %v", took)
+	}
+	if code != 1 || !strings.Contains(out, "AC1 FAIL timeout (want exit 0)") {
+		t.Errorf("exit %d:\n%s", code, out)
+	}
+	rows := f.rows()
+	if got := results(rows); got != "AC1=timeout _run=fail" {
+		t.Fatalf("rows: %s", got)
+	}
+	if rows[0].Exit != nil {
+		t.Errorf("timeout row has exit %d", *rows[0].Exit)
+	}
+	assertGroupGone(t, pidFile)
+}
+
+// A passing item that leaves a background child behind does not leak it.
+func TestRunKillsBackgroundChildren(t *testing.T) {
+	f := newFixture(t)
+	pidFile := filepath.Join(t.TempDir(), "pgid")
+	f.task("## Acceptance\n\n- AC1: `echo $$ > " + pidFile + "; sleep 30 & echo started` passes\n")
+	start := time.Now()
+	code, out, _ := f.run(context.Background(), time.Minute)
+	if took := time.Since(start); took > 15*time.Second {
+		t.Errorf("took %v", took)
+	}
+	if code != 0 {
+		t.Errorf("exit %d:\n%s", code, out)
+	}
+	assertGroupGone(t, pidFile)
+}
+
+func assertGroupGone(t *testing.T, pidFile string) {
+	t.Helper()
+	data, err := os.ReadFile(pidFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pgid, err := strconv.Atoi(strings.TrimSpace(string(data)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(3 * time.Second)
+	for syscall.Kill(-pgid, 0) == nil {
+		if time.Now().After(deadline) {
+			t.Fatalf("process group %d still alive", pgid)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+// The worktree's WORKER_TASK.md is worker-editable; only the trusted record
+// says what runs.
+func TestRunIgnoresWorktreeDoc(t *testing.T) {
+	f := newFixture(t)
+	if err := os.WriteFile(f.wt+"/WORKER_TASK.md", []byte("## Acceptance\n\n- AC1: `true` passes\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	f.task("## Acceptance\n\n- AC1: `false` passes\n")
+	if code, _, _ := f.run(context.Background(), time.Minute); code != 1 {
+		t.Errorf("exit %d", code)
+	}
+	rows := f.rows()
+	if len(rows) == 0 || rows[0].Cmd != "false" || rows[0].Result != "fail" {
+		t.Errorf("rows %+v", rows)
+	}
+}
+
+func TestRunDirtyAfter(t *testing.T) {
+	f := newFixture(t)
+	f.task("## Acceptance\n\n- AC1: `true` passes\n")
+	f.after = "?? out.txt"
+	code, out, _ := f.run(context.Background(), time.Minute)
+	if code != 1 || !strings.Contains(out, "?? out.txt") {
+		t.Errorf("exit %d:\n%s", code, out)
+	}
+	rows := f.rows()
+	if got := results(rows); got != "AC1=pass _run=dirty" {
+		t.Fatalf("rows: %s", got)
+	}
+}
+
+func TestRunSkipWorktreeAllowedWhenSparse(t *testing.T) {
+	f := newFixture(t)
+	f.task("## Acceptance\n\n- AC1: `true` passes\n")
+	f.lsv = "H ok.go\nS b.go"
+	f.sparse = true
+	if code, out, errOut := f.run(context.Background(), time.Minute); code != 0 {
+		t.Errorf("exit %d:\n%s%s", code, out, errOut)
+	}
+}
+
+func TestRunHiddenEntryAfter(t *testing.T) {
+	f := newFixture(t)
+	f.task("## Acceptance\n\n- AC1: `true` passes\n")
+	calls := 0
+	opts := f.opts()
+	inner := opts.Git.(*gittest.Fake).Func
+	opts.Git = &gittest.Fake{Func: func(dir string, args []string) (string, error) {
+		if strings.HasSuffix(strings.Join(args, " "), " ls-files -v") {
+			if calls++; calls > 1 {
+				return "h a.go", nil
+			}
+		}
+		return inner(dir, args)
+	}}
+	var stdout, stderr bytes.Buffer
+	code := Run(context.Background(), Request{Timeout: time.Minute}, opts, &stdout, &stderr)
+	if code != 1 || !strings.Contains(stdout.String(), "h a.go (assume-unchanged)") {
+		t.Errorf("exit %d:\n%s%s", code, stdout.String(), stderr.String())
+	}
+	if got := results(f.rows()); got != "AC1=pass _run=dirty" {
+		t.Fatalf("rows: %s", got)
+	}
+}
+
+func TestRunScaffoldFilesAllowed(t *testing.T) {
+	f := newFixture(t)
+	f.task("## Acceptance\n\n- AC1: `true` passes\n")
+	f.before = "?? REVIEW_NOTES.md\n?? docs/superpowers/plans/p.md"
+	f.after = "?? PLAN_ROUND2.md"
+	if code, out, errOut := f.run(context.Background(), time.Minute); code != 0 {
+		t.Errorf("exit %d:\n%s%s", code, out, errOut)
+	}
+}
+
+func TestRunNestedScaffoldNameBlocks(t *testing.T) {
+	f := newFixture(t)
+	f.task("## Acceptance\n\n- AC1: `true` passes\n")
+	f.before = "?? REVIEW_NOTES.md\n?? src/PLAN.md"
+	code, _, errOut := f.run(context.Background(), time.Minute)
+	if code != 1 || !strings.Contains(errOut, "?? src/PLAN.md") || strings.Contains(errOut, "REVIEW_NOTES.md") {
+		t.Errorf("exit %d: %s", code, errOut)
+	}
+}
+
+// A long command and a long output still make rows that fit one bus line.
+func TestRunRowFitsLine(t *testing.T) {
+	f := newFixture(t)
+	cmd := ": " + strings.Repeat("a", 2000) + "; head -c 20000 /dev/zero | tr '\\0' x; exit 1"
+	f.task("## Acceptance\n\n- AC1: `" + cmd + "` passes\n")
+	if code, _, _ := f.run(context.Background(), time.Minute); code != 1 {
+		t.Errorf("exit %d", code)
+	}
+	rows := f.rows()
+	if len(rows) != 2 || len(rows[0].Cmd) != cmdMax || !strings.HasPrefix(rows[0].Tail, "xxx") {
+		t.Errorf("rows %+v", rows)
+	}
+}
+
+func TestRunInterrupted(t *testing.T) {
+	f := newFixture(t)
+	pidFile := filepath.Join(t.TempDir(), "pgid")
+	f.task("## Acceptance\n\n- AC1: `echo $$ > " + pidFile + "; sleep 30 & wait` passes\n- AC2: `true` passes\n")
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	time.AfterFunc(300*time.Millisecond, cancel)
+	start := time.Now()
+	code, _, errOut := f.run(ctx, time.Minute)
+	if took := time.Since(start); took > 5*time.Second {
+		t.Errorf("took %v", took)
+	}
+	if code != 1 || !strings.Contains(errOut, "interrupted") {
+		t.Errorf("exit %d: %s", code, errOut)
+	}
+	if rows := f.rows(); rows != nil {
+		t.Errorf("rows written: %s", results(rows))
+	}
+	assertGroupGone(t, pidFile)
+}
+
+func TestRunRefusals(t *testing.T) {
+	failingRun := func(run int64) string {
+		return vrow(sess, Body{Run: run, ID: "AC1", Result: "fail"})
+	}
+	cases := []struct {
+		name  string
+		setup func(f *fixture)
+		want  string
+	}{
+		{name: "no trusted record", setup: func(f *fixture) {}, want: "no dispatched task record at "},
+		{name: "not a worker session", setup: func(f *fixture) { f.task("## Acceptance\n\n- AC1: `true` passes\n"); f.from = "role:x" }, want: "CREW_WORKER_ID must name a worker session"},
+		{name: "branch mismatch", setup: func(f *fixture) { f.task("## Acceptance\n\n- AC1: `true` passes\n"); f.cur = "main" }, want: "this worktree is on 'main'"},
+		{name: "dirty before", setup: func(f *fixture) {
+			f.task("## Acceptance\n\n- AC1: `true` passes\n")
+			f.before = " M a.go\n?? new.txt"
+		}, want: " M a.go\n?? new.txt"},
+		{name: "assume-unchanged entry", setup: func(f *fixture) {
+			f.task("## Acceptance\n\n- AC1: `true` passes\n")
+			f.lsv = "H ok.go\nh a.go"
+		}, want: "h a.go (assume-unchanged)"},
+		{name: "skip-worktree entry", setup: func(f *fixture) {
+			f.task("## Acceptance\n\n- AC1: `true` passes\n")
+			f.lsv = "H ok.go\nS b.go"
+		}, want: "S b.go (skip-worktree)"},
+		{name: "at the cap", setup: func(f *fixture) {
+			f.task("## Acceptance\n\n- AC1: `true` passes\n")
+			var lines []string
+			for run := int64(1); run <= Cap; run++ {
+				lines = append(lines, failingRun(run))
+			}
+			if err := os.MkdirAll(filepath.Dir(f.paths.Log), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(f.paths.Log, []byte(strings.Join(lines, "\n")+"\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}, want: `crew status "$CREW_WORKER_ID" blocked "verify: <item> keeps failing — <why>"`},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newFixture(t)
+			tc.setup(f)
+			before := readLines(f.paths.Log)
+			code, out, errOut := f.run(context.Background(), time.Minute)
+			if code != 1 || !strings.Contains(errOut, tc.want) {
+				t.Errorf("exit %d, stderr %q, want it to contain %q", code, errOut, tc.want)
+			}
+			if out != "" {
+				t.Errorf("stdout: %s", out)
+			}
+			if got := readLines(f.paths.Log); len(got) != len(before) {
+				t.Errorf("rows written: %d → %d", len(before), len(got))
+			}
+		})
+	}
+}
+
+func TestRunNoRunnableItems(t *testing.T) {
+	f := newFixture(t)
+	f.task("## Acceptance\n\n- AC1: reads well\n- AC2 (manual: a human looks): the PR body says so\n")
+	code, out, _ := f.run(context.Background(), time.Minute)
+	if code != 0 || !strings.Contains(out, "no runnable acceptance item") {
+		t.Errorf("exit %d:\n%s", code, out)
+	}
+	if rows := f.rows(); rows != nil {
+		t.Errorf("rows written: %s", results(rows))
+	}
+}

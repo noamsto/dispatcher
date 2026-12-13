@@ -835,7 +835,12 @@ type specLintCmd struct {
 	Issue        []string `name:"issue" sep:"none"`
 	NoHostChecks bool     `name:"no-host-checks"`
 	JSON         bool     `name:"json"`
+	Tier         string   `name:"tier"`
 	File         string   `arg:"" optional:"" name:"file"`
+}
+
+type verifyCmd struct {
+	Timeout string `name:"timeout"`
 }
 
 type reapCmd struct {
@@ -1019,7 +1024,8 @@ const (
 	trialUsage        = "usage: crew trial start <engine> <tier> --cohort k=v,... --arms <class>,<class> [--per-arm N] [--max-days D] [--repo] | crew trial stop <id> | crew trial status [<id>] [--json]"
 	routeUsage        = "usage: crew route promote <engine> <tier> <cohort> <class> [--repo] | crew route revert <engine> <tier> <cohort> [--repo]"
 	migrateUsage      = "usage: crew migrate stop [--crew C] <branch> [--timeout S] | crew migrate snapshot [--crew C] <branch> | crew migrate mark [--crew C] <branch> --to-host H --mode coop|now --tip T --tree S --dir D [--patch P]"
-	specLintUsage     = "usage: crew spec-lint <file> [--issue N]... [--no-host-checks]"
+	verifyUsage       = "usage: crew verify [--timeout <duration>]"
+	specLintUsage     = "usage: crew spec-lint <file> [--issue N]... [--no-host-checks] [--tier <tier>]"
 	indexUsage        = "usage: crew index add --crew <id> | crew index rebuild"
 	gcUsage           = "usage: crew gc [--dry-run]"
 	baseUsage         = "usage: crew base [--ref | --sha]"
@@ -1238,6 +1244,7 @@ var wordings = map[string]wording{
 	"decide":    usageWording("decide", decideUsage),
 	"decisions": usageWording("decisions", decisionsUsage),
 	"spec-lint": {all: specLintUsage, code: exitRemoteUsage},
+	"verify":    {all: verifyUsage, code: exitRemoteUsage},
 	"stream": {
 		unknownFlag: func(f string) string { return fmt.Sprintf("crew: stream: unknown arg '%s'", f) },
 		extra:       func(w string) string { return fmt.Sprintf("crew: stream: unknown arg '%s'", w) },
@@ -1629,8 +1636,15 @@ func validate(sub string, r *root) *refusal {
 		}
 	case "spec-lint":
 		c := r.SpecLint
-		if c.File == "" || slices.ContainsFunc(c.Issue, func(n string) bool { _, ok := speclint.ParseIssue(n); return !ok }) {
+		if c.File == "" || slices.ContainsFunc(c.Issue, func(n string) bool { _, ok := speclint.ParseIssue(n); return !ok }) ||
+			(c.Tier != "" && !slices.Contains([]string{"trivial", "standard", "deep"}, c.Tier)) {
 			return &refusal{specLintUsage, exitRemoteUsage}
+		}
+	case "verify":
+		if t := r.Verify.Timeout; t != "" {
+			if d, err := time.ParseDuration(t); err != nil || d <= 0 {
+				return &refusal{verifyUsage, exitRemoteUsage}
+			}
 		}
 	case "hold add":
 		c := r.Hold.Add

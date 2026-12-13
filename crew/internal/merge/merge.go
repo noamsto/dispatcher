@@ -23,6 +23,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/noamsto/dispatcher/crew/internal/acceptance"
 	"github.com/noamsto/dispatcher/crew/internal/bus"
 	"github.com/noamsto/dispatcher/crew/internal/gh"
 	"github.com/noamsto/dispatcher/crew/internal/git"
@@ -37,6 +38,7 @@ import (
 	"github.com/noamsto/dispatcher/crew/internal/sessions"
 	"github.com/noamsto/dispatcher/crew/internal/status"
 	"github.com/noamsto/dispatcher/crew/internal/unread"
+	"github.com/noamsto/dispatcher/crew/internal/verify"
 )
 
 // Usage is the one-line signature.
@@ -290,7 +292,7 @@ func Run(ctx context.Context, req Request, paths bus.Paths, stdout, stderr io.Wr
 		pass("ledger: skipped (--no-ledger)")
 	} else {
 		var code int
-		if opened, code = checkLedger(ctx, req, grant.Preset, p.URL, lines, paths, o, refuse, pass); code != 0 {
+		if opened, code = checkLedger(ctx, req, grant.Preset, p.URL, p.HeadRefOid, lines, paths, o, refuse, pass); code != 0 {
 			return code
 		}
 	}
@@ -1025,18 +1027,32 @@ func excerpt(body any) string {
 	return text
 }
 
-// checkLedger re-runs the pr_open gate on the newest pr_open row for this PR
-// and returns that row.
-func checkLedger(ctx context.Context, req Request, preset bool, url string, lines []string, paths bus.Paths, o Options, refuse func(string, ...any) int, pass func(string, ...any)) (*statusRow, int) {
+// checkLedger re-runs the pr_open gate on the newest pr_open row for this PR,
+// whose head is head, and returns that row.
+func checkLedger(ctx context.Context, req Request, preset bool, url, head string, lines []string, paths bus.Paths, o Options, refuse func(string, ...any) int, pass func(string, ...any)) (*statusRow, int) {
 	found := newestPROpen(lines, url, req.Crew)
 	if found == nil {
 		return nil, refuse("no pr_open ledger on this bus for %s; check --crew, or pass --no-ledger for a PR no worker opened", url)
 	}
 
 	in := ledger.Input{From: found.From, Crew: found.CrewID, Detail: found.Body.Detail, Log: lines}
-	doc, err := taskDoc(ctx, found.From, paths, o)
-	if err != nil {
-		return nil, refuse("could not locate the task doc of %s: %v", found.From, err)
+	var doc doc
+	var trusted bool
+	branch, ok := verify.BranchOf(found.From)
+	if ok {
+		text, present, err := verify.ReadTask(paths.Dir, branch)
+		if err != nil {
+			return nil, refuse("could not read the dispatched task record of %s: %v", found.From, err)
+		}
+		trusted = present
+		if present {
+			doc = parseDoc(text)
+		} else {
+			var err error
+			if doc, err = taskDoc(ctx, branch, paths, o); err != nil {
+				return nil, refuse("could not locate the task doc of %s: %v", found.From, err)
+			}
+		}
 	}
 	if doc.unreadable {
 		in.TaskDocErr = true
@@ -1048,6 +1064,20 @@ func checkLedger(ctx context.Context, req Request, preset bool, url string, line
 	if doc.kind != "" && doc.kind != "implement" {
 		pass("ledger: skipped (kind %s)", doc.kind)
 		return found, 0
+	}
+	// Only the dispatched record earns the verify exemption: a worktree doc is
+	// the worker's to edit.
+	if trusted {
+		items := acceptance.Parse(doc.text)
+		if len(acceptance.Runnable(items)) > 0 {
+			if msg := verify.Gate(verify.GateInput{Lines: lines, Crew: found.CrewID, From: found.From, Head: head, Items: items}); msg != "" {
+				return nil, refuse("the verify gate of %s no longer passes on the PR head: %s", found.From, msg)
+			}
+		}
+		in.Verified = acceptance.VerifiedIDs(items)
+		for _, it := range acceptance.Manual(items) {
+			in.Manual = append(in.Manual, it.ID)
+		}
 	}
 	if msg := ledger.Check(in); msg != "" {
 		return nil, refuse("the ledger of %s no longer validates: %s", found.From, msg)
@@ -1075,14 +1105,10 @@ type doc struct {
 	unreadable               bool
 }
 
-// taskDoc is the WORKER_TASK.md of the worker's branch when its worktree still
+// taskDoc is the WORKER_TASK.md of the branch when its worktree still
 // exists; without it only the ledger's form is checked. A git that cannot list
 // worktrees is an error, so a weaker check is never taken silently.
-func taskDoc(ctx context.Context, from string, paths bus.Paths, o Options) (doc, error) {
-	branch := strings.TrimPrefix(from, "worker:")
-	if i := strings.LastIndex(branch, "#s"); i >= 0 {
-		branch = branch[:i]
-	}
+func taskDoc(ctx context.Context, branch string, paths bus.Paths, o Options) (doc, error) {
 	list, err := git.Worktrees(ctx, o.Git, o.Dir, paths.Common)
 	if err != nil {
 		return doc{}, err
@@ -1115,8 +1141,11 @@ func taskDoc(ctx context.Context, from string, paths bus.Paths, o Options) (doc,
 	if err != nil {
 		return doc{unreadable: true}, nil
 	}
-	text := string(b)
-	return doc{text: text, kind: ledger.HeaderField(text, "kind"), tier: ledger.HeaderField(text, "tier"), engine: ledger.HeaderField(text, "engine")}, nil
+	return parseDoc(string(b)), nil
+}
+
+func parseDoc(text string) doc {
+	return doc{text: text, kind: ledger.HeaderField(text, "kind"), tier: ledger.HeaderField(text, "tier"), engine: ledger.HeaderField(text, "engine")}
 }
 
 func say(w io.Writer, format string, args ...any) { _, _ = fmt.Fprintf(w, format, args...) }

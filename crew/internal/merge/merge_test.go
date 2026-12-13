@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/noamsto/dispatcher/crew/internal/acceptance"
 	"github.com/noamsto/dispatcher/crew/internal/bus"
 	"github.com/noamsto/dispatcher/crew/internal/clock"
 	"github.com/noamsto/dispatcher/crew/internal/gh"
@@ -1155,4 +1156,84 @@ func TestWaiveCheck(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestLedgerUsesTrustedTaskRecord(t *testing.T) {
+	run := func(t *testing.T, rows []string, record, wtDoc string) (int, string) {
+		dir := t.TempDir()
+		if record != "" {
+			if err := os.MkdirAll(filepath.Join(dir, "tasks", "feat"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(dir, "tasks", "feat", "x"), []byte(record), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		wt := filepath.Join(dir, "wt")
+		if err := os.Mkdir(wt, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(wt, "WORKER_TASK.md"), []byte(wtDoc), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		paths := bus.Paths{Common: dir, Dir: dir, Log: filepath.Join(dir, "events.jsonl")}
+		if err := os.WriteFile(paths.Log, []byte(strings.Join(rows, "\n")+"\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		g := &ghtest.Fake{Out: map[string]string{viewIn: view("OPEN", "false", "MERGEABLE", okRoll), runsIn: okRuns, mergeG: "merged"}}
+		gt := &gittest.Fake{Func: func(string, []string) (string, error) {
+			return "worktree " + wt + "\nHEAD x\nbranch refs/heads/feat/x\n", nil
+		}}
+		var stdout, stderr bytes.Buffer
+		code := merge.Run(context.Background(), merge.Request{PR: "7"}, paths, &stdout, &stderr, merge.Options{GH: g, Git: gt, Dir: dir, Reply: reply.Options{Clock: clock.FromEnv()}})
+		return code, stderr.String()
+	}
+	// verified is a crew verify run on head that passed every runnable item of doc.
+	verified := func(doc, head string) []string {
+		items := acceptance.Parse(doc)
+		sha := acceptance.ItemsHash(items)
+		row := func(id string) string {
+			return fmt.Sprintf(`{"ts":0,"crew_id":"c1","from":"worker:feat/x#s1-1","to":"dispatcher:c1","kind":"verify","body":{"run":1,"head":%q,"task_sha":%q,"id":%q,"cmd":"","expect":"","result":"pass","exit":0,"ms":1}}`, head, sha, id)
+		}
+		var rows []string
+		for _, it := range acceptance.Runnable(items) {
+			rows = append(rows, row(it.ID))
+		}
+		return append(rows, row("_run"))
+	}
+	const (
+		allRunnable = "tier: trivial\n## Acceptance\n- AC1: `go test` passes\n- AC2: `go vet` passes\n"
+		oneFree     = "tier: trivial\n## Acceptance\n- AC1: `go test` passes\n- AC2: docs read well\n"
+	)
+	emptyRow := strings.Replace(okRow, "AC1 pass(bats)", "", 1)
+
+	t.Run("an empty detail validates when every item is runnable and verified on the PR head", func(t *testing.T) {
+		if code, msg := run(t, append(verified(allRunnable, "abc123"), emptyRow), allRunnable, "## Acceptance\n- AC1: x\n"); code != 0 {
+			t.Errorf("code %d stderr %q, want the ledger to validate", code, msg)
+		}
+	})
+	t.Run("a runnable record without a verify run is refused", func(t *testing.T) {
+		code, msg := run(t, []string{emptyRow}, allRunnable, "## Acceptance\n- AC1: x\n")
+		if code != 1 || !strings.Contains(msg, "the verify gate of worker:feat/x#s1-1 no longer passes on the PR head: no crew verify run") {
+			t.Errorf("code %d stderr %q, want the verify gate refusal", code, msg)
+		}
+	})
+	t.Run("a verify run on another head is refused", func(t *testing.T) {
+		code, msg := run(t, append(verified(allRunnable, "old"), emptyRow), allRunnable, "## Acceptance\n- AC1: x\n")
+		if code != 1 || !strings.Contains(msg, "head moved since the last crew verify (old→abc123)") {
+			t.Errorf("code %d stderr %q, want the verify gate refusal", code, msg)
+		}
+	})
+	t.Run("without a trusted record a runnable worktree doc gets no exemption", func(t *testing.T) {
+		code, msg := run(t, append(verified(allRunnable, "abc123"), emptyRow), "", allRunnable)
+		if code != 1 || !strings.Contains(msg, "the task doc has an acceptance list") {
+			t.Errorf("code %d stderr %q, want the empty-detail refusal", code, msg)
+		}
+	})
+	t.Run("coverage follows the record, not an edited worktree doc", func(t *testing.T) {
+		code, msg := run(t, append(verified(oneFree, "abc123"), okRow), oneFree, "## Acceptance\n- AC1: x\n")
+		if code != 1 || !strings.Contains(msg, "AC2") {
+			t.Errorf("code %d stderr %q, want a refusal naming AC2", code, msg)
+		}
+	})
 }

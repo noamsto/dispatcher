@@ -17,8 +17,8 @@ import (
 //go:embed forget.jq
 var forgetProg string
 
-// forget is `_reap_forget`: drop the reaped branch's grants, protocol-dirs and
-// leads files and its sessions' await marks, phase-status and
+// forget is `_reap_forget`: drop the reaped branch's grants, protocol-dirs,
+// leads and tasks files and its sessions' await marks, phase-status and
 // directive-delivery records, by exact derived path, and its --read-repo
 // export copies (each <name> dir with its <name>.source sidecar under
 // artifacts/<branch>/refs, then refs itself once empty). The rest of
@@ -38,7 +38,7 @@ func (r *run) forget(branch, crewID string) {
 	if i := strings.LastIndex(branch, "/"); i >= 0 {
 		parent = branch[:i]
 	}
-	for _, cat := range []string{"grants", "protocol-dirs", "leads"} {
+	for _, cat := range []string{"grants", "protocol-dirs", "leads", "tasks"} {
 		if chainBad(dir+"/"+cat, parent) != "" {
 			continue
 		}

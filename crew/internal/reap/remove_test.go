@@ -525,8 +525,8 @@ func TestForget(t *testing.T) {
 	}
 	cks := func(id string) string { return strconv.FormatUint(uint64(identity.CKsum([]byte(id))), 10) }
 	var gone, kept []string
-	gone = append(gone, write(dir+"/grants/"+rb, "g"), write(dir+"/protocol-dirs/"+rb, "p"))
-	kept = append(kept, write(dir+"/grants/feat/other", "g"), write(dir+"/artifacts/"+rb+"/discarded-x.patch", "p"))
+	gone = append(gone, write(dir+"/grants/"+rb, "g"), write(dir+"/protocol-dirs/"+rb, "p"), write(dir+"/tasks/"+rb, "t"))
+	kept = append(kept, write(dir+"/grants/feat/other", "g"), write(dir+"/tasks/feat/other", "t"), write(dir+"/artifacts/"+rb+"/discarded-x.patch", "p"))
 	// A symlinked category dir is skipped, its target untouched.
 	elsewhere := filepath.Join(f.root, "elsewhere")
 	kept = append(kept, write(elsewhere+"/feat/r", "l"))

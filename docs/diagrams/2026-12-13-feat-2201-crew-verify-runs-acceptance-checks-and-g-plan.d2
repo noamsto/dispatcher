@@ -1,0 +1,48 @@
+direction: down
+
+
+dispatch: {
+  label: "dispatch.sh\nwrites WORKER_TASK.md"
+}
+record: {
+  label: "crew dir tasks/<branch>\ntrusted copy (new)"
+  style.fill: "#e8f6ef"
+}
+doc: {
+  label: "worktree WORKER_TASK.md\n(worker-editable)"
+}
+parse: {
+  label: "internal/acceptance\nrunnable | manual | free\n(new)"
+  style.fill: "#e8f6ef"
+}
+verify: {
+  label: "crew verify (new)\nruns items on HEAD\ntimeout, cap 5"
+  style.fill: "#e8f6ef"
+}
+bus: {
+  label: "bus: kind verify rows\nper item + _run"
+  style.fill: "#e8f6ef"
+}
+gate: {
+  label: "status/gate.go pr_open\nverify.Gate + ledger\n(Verified, Manual)"
+  style.fill: "#e8f6ef"
+}
+merge: {
+  label: "merge checkLedger\nsame trusted doc"
+  style.fill: "#e8f6ef"
+}
+lint: {
+  label: "crew spec-lint --tier\nwarns: no runnable item"
+  style.fill: "#e8f6ef"
+}
+
+dispatch -> lint: before dispatch
+dispatch -> record
+dispatch -> doc
+record -> parse
+parse -> verify: commands
+verify -> bus
+bus -> gate
+parse -> gate: runnable/manual ids
+gate -> merge: pr_open row
+doc -> gate: fallback (no record) {style.stroke-dash: 4}

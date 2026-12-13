@@ -238,10 +238,19 @@ admin="${hits[0]#*$'\t'}"
 
 task_doc="$wt/WORKER_TASK.md"
 [ -f "$task_doc" ] && [ ! -L "$task_doc" ] || _die 2 "no WORKER_TASK.md in $wt"
+# The trusted record outranks the worker-editable worktree doc.
+task_src="$task_doc"
+task_record="$crew_dir/tasks/$branch"
+[ -f "$task_record" ] && [ ! -L "$task_record" ] && task_src="$task_record"
 # The header is everything above the first `## ` section, so a body line that
 # looks like a header field never reads as one.
-header="$(sed '/^## /,$d' "$task_doc")"
+header="$(sed '/^## /,$d' "$task_src")"
 _hdr() { grep -m1 "^$1: " <<<"$header" | cut -d' ' -f2- || true; }
+# Refusals read both headers: a stamp is the first non-empty value across them,
+# so a worker-edited line cannot mask the record's stamp.
+guard_header="$(sed '/^## /,$d' "$task_doc")"
+[ "$task_src" = "$task_doc" ] || guard_header+=$'\n'"$header"
+_ghdr() { grep "^$1: " <<<"$guard_header" | cut -d' ' -f2- | grep -m1 . || true; }
 
 # Worker-writable values: each must be a plain word before it reaches argv.
 _require_safe() { # <label> <value> <regex>
@@ -263,17 +272,17 @@ _require_safe plan "$plan" '^(provided|required)$'
 [ -n "$title" ] || _die 2 "$branch's task doc has no title"
 
 # What does not exist, or cannot be re-asserted, on another host.
-[ "$(_hdr kind)" != review ] || _die 2 "$branch is a review worker (kind: review) — re-dispatch the review on host $host instead"
-[ -z "$(_hdr base)" ] || _die 2 "$branch is a stacked layer (base: $(_hdr base)) — dispatch --host cannot carry a base"
-add_dirs="$(grep '^add_dir: ' <<<"$header" | cut -d' ' -f2- | paste -sd' ' - || true)"
+! grep -qx 'kind: review' <<<"$guard_header" || _die 2 "$branch is a review worker (kind: review) — re-dispatch the review on host $host instead"
+[ -z "$(_ghdr base)" ] || _die 2 "$branch is a stacked layer (base: $(_ghdr base)) — dispatch --host cannot carry a base"
+add_dirs="$(grep '^add_dir: ' <<<"$guard_header" | cut -d' ' -f2- | sort -u | paste -sd' ' - || true)"
 [ -z "$add_dirs" ] || _die 2 "--add-dir grants do not exist on host $host: $add_dirs"
 refs_dir="$crew_dir/artifacts/$branch/refs"
 if ! _artifacts_dir_bad "$branch" >/dev/null && [ -d "$refs_dir" ] && [ ! -L "$refs_dir" ] && [ -n "$(ls -A "$refs_dir")" ]; then
   _die 2 "--read-repo reference copies do not exist on host $host: $branch carries $refs_dir"
 fi
-[ -z "$(_hdr lazy)" ] || _die 2 "$branch has a lazy grid (lazy: 1) — dispatch --host cannot carry --lazy"
-[ -z "$(_hdr code_mode)" ] || _die 2 "$branch runs Code Mode (code_mode:) — it is local-only in its trial"
-[ -z "$(_hdr profile)" ] || _die 2 "$branch was dispatched in lane profile $(_hdr profile) (profile:), which dispatch --host does not carry"
+[ -z "$(_ghdr lazy)" ] || _die 2 "$branch has a lazy grid (lazy: 1) — dispatch --host cannot carry --lazy"
+[ -z "$(_ghdr code_mode)" ] || _die 2 "$branch runs Code Mode (code_mode:) — it is local-only in its trial"
+[ -z "$(_ghdr profile)" ] || _die 2 "$branch was dispatched in lane profile $(_ghdr profile) (profile:), which dispatch --host does not carry"
 if grep -qiE '^#+[[:space:]]*owner[[:space:]]+authori[sz]ation' "$task_doc"; then
   _die 2 "$branch's task carries an ## Owner authorization section — the owner's words cannot be re-asserted on host $host by the dispatcher"
 fi
@@ -399,9 +408,9 @@ _snapshot() {
 
 # The task body, verbatim; it rides in the same request as the bundle.
 spec_file=""
-if grep -qx '## Task' "$task_doc"; then
+if grep -qx '## Task' "$task_src"; then
   spec_file="$scratch/spec.md"
-  sed '1,/^## Task$/d' "$task_doc" >"$spec_file"
+  sed '1,/^## Task$/d' "$task_src" >"$spec_file"
 fi
 
 if [ -n "$recovery" ]; then

@@ -4869,7 +4869,7 @@ EOF
   DISPATCH_PROFILE=personal DISPATCH_SPEC="$BATS_TEST_TMPDIR/spec.md" \
     run run_dispatch standard sonnet --effort medium --crew-id c1 42 --also-closes 7 --also-closes 8 "lint me"
   [ "$status" -eq 0 ]
-  grep -qE "^spec-lint $BATS_TEST_TMPDIR/spec.md --issue 42 --issue 7 --issue 8 --json\$" "$STUB_LOG"
+  grep -qE "^spec-lint $BATS_TEST_TMPDIR/spec.md --issue 42 --issue 7 --issue 8 --tier standard --json\$" "$STUB_LOG"
 }
 
 @test "spec-lint: dispatch --host refuses on lint errors before any remote-run" {
@@ -21696,4 +21696,62 @@ ROWS
   [ "$status" -eq 0 ]
   [[ "$output" != *"agy"* ]]
   [[ "$stderr" == *"dropping agy"* ]]
+}
+
+# ── Task record (.git/crew/tasks) ─────────────────────────────
+
+@test "task record: a fresh dispatch writes a private byte-equal copy of WORKER_TASK.md" {
+  stub_launch_bins
+  run run_dispatch standard sonnet --effort medium --no-grid --crew-id c1 42 "do a thing"
+  [ "$status" -eq 0 ]
+  rec="$TEST_REPO/.git/crew/tasks/feat/42-do-a-thing"
+  cmp "$rec" "$TEST_REPO/.dispatch-wt/feat-42-do-a-thing/WORKER_TASK.md"
+  [ "$(stat -c %a "$rec")" = 600 ]
+  [ "$(stat -c %a "$TEST_REPO/.git/crew/tasks")" = 700 ]
+  [ "$(stat -c %a "$(dirname "$rec")")" = 700 ]
+}
+
+@test "task record: a resume without DISPATCH_SPEC carries the record's task, not the edited worktree doc" {
+  setup_resume_branch feat/42-do-a-thing
+  local spec="$BATS_TEST_TMPDIR/spec.md" doc="$TEST_REPO/.dispatch-wt/feat-42-do-a-thing/WORKER_TASK.md"
+  printf 'Original body\n' >"$spec"
+  DISPATCH_PROFILE=personal DISPATCH_SPEC="$spec" \
+    run run_dispatch standard sonnet --effort medium --crew-id c1 42 "Do a thing"
+  [ "$status" -eq 0 ]
+  sed -i 's/Original body/Tampered task text/' "$doc"
+  grep -qF 'Tampered task text' "$doc"
+  DISPATCH_PROFILE=personal run run_dispatch standard sonnet --effort medium 42 --crew-id c1 "Do a thing"
+  [ "$status" -eq 0 ]
+  grep -qF 'Original body' "$doc"
+  run ! grep -qF 'Tampered task text' "$doc"
+}
+
+@test "task record: a resume carrying the worktree doc writes no record" {
+  setup_resume_branch feat/42-do-a-thing
+  local spec="$BATS_TEST_TMPDIR/spec.md" doc="$TEST_REPO/.dispatch-wt/feat-42-do-a-thing/WORKER_TASK.md"
+  local rec="$TEST_REPO/.git/crew/tasks/feat/42-do-a-thing"
+  printf 'Original body\n' >"$spec"
+  DISPATCH_PROFILE=personal DISPATCH_SPEC="$spec" \
+    run run_dispatch standard sonnet --effort medium --crew-id c1 42 "Do a thing"
+  [ "$status" -eq 0 ]
+  [ -f "$rec" ]
+  rm -f -- "$rec"
+  sed -i 's/Original body/Tampered task text/' "$doc"
+  DISPATCH_PROFILE=personal run run_dispatch standard sonnet --effort medium 42 --crew-id c1 "Do a thing"
+  [ "$status" -eq 0 ]
+  grep -qF 'Tampered task text' "$doc"
+  [ ! -e "$rec" ]
+}
+
+@test "task record: a symlinked tasks dir is refused and its target left empty" {
+  stub_launch_bins
+  victim="$BATS_TEST_TMPDIR/victim"
+  mkdir -p "$victim"
+  mkdir -p "$TEST_REPO/.git/crew"
+  ln -s "$victim" "$TEST_REPO/.git/crew/tasks"
+  run run_dispatch standard sonnet --effort medium --no-grid --crew-id c1 42 "do a thing"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"dispatch: $TEST_REPO/.git/crew/tasks is a symlink or not a directory — refusing to write a task record"* ]]
+  [ -z "$(ls -A "$victim")" ]
+  [ ! -e "$TEST_REPO/.dispatch-wt/feat-42-do-a-thing/WORKER_TASK.md" ]
 }

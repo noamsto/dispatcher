@@ -3373,6 +3373,7 @@ _spec_lint() {
     issue_args+=(--issue "$n")
   done
   report=$(mktemp)
+  [ -z "${tier:-}" ] || issue_args+=(--tier "$tier")
   out="$(crew spec-lint "$DISPATCH_SPEC" ${issue_args[@]+"${issue_args[@]}"} --json "$@" 2>&1 >"$report")" || rc=$?
   spec_lint_row=""
   spec_clean=false
@@ -6381,8 +6382,16 @@ fi
 # block below: `>` truncates the target before the block's first command runs, so
 # reading the old file inside it reads zero bytes.
 carried=""
-if [ "$switch_mode" = resume ] && [ -z "${DISPATCH_SPEC:-}" ] && [ -f "$wt_path/WORKER_TASK.md" ]; then
-  carried="$(sed -n '/^## Task$/,$p' "$wt_path/WORKER_TASK.md")"
+carried_from=""
+task_record="$crew_dir/tasks/$branch"
+if [ "$switch_mode" = resume ] && [ -z "${DISPATCH_SPEC:-}" ] && { [ -f "$task_record" ] && [ ! -L "$task_record" ] || [ -f "$wt_path/WORKER_TASK.md" ]; }; then
+  if [ -f "$task_record" ] && [ ! -L "$task_record" ]; then
+    carried="$(sed -n '/^## Task$/,$p' "$task_record")"
+    carried_from=record
+  else
+    carried="$(sed -n '/^## Task$/,$p' "$wt_path/WORKER_TASK.md")"
+    carried_from=worktree
+  fi
   # The carried body is worker-writable, so a heading planted in it never counts as
   # an authorization — only a launch prompt (--owner-auth) does.
   carried_stripped="$(printf '%s\n' "$carried" | awk '
@@ -6459,6 +6468,20 @@ for grant_part in "" "${grant_parts[@]:0:${#grant_parts[@]}-1}"; do
 done
 if [ -L "$grant_record" ] || { [ -e "$grant_record" ] && [ ! -f "$grant_record" ]; }; then
   echo "dispatch: $grant_record is a symlink or not a regular file — refusing to use it as a grant record" >&2
+  exit 1
+fi
+# Refuse an unsafe record path before any worktree is set up; the record is written later.
+task_parent="$crew_dir/tasks"
+IFS=/ read -ra task_parts <<<"$branch"
+for task_part in "" "${task_parts[@]:0:${#task_parts[@]}-1}"; do
+  task_parent="$task_parent${task_part:+/$task_part}"
+  if [ -L "$task_parent" ] || { [ -e "$task_parent" ] && [ ! -d "$task_parent" ]; }; then
+    echo "dispatch: $task_parent is a symlink or not a directory — refusing to write a task record" >&2
+    exit 1
+  fi
+done
+if [ -L "$task_record" ] || { [ -e "$task_record" ] && [ ! -f "$task_record" ]; }; then
+  echo "dispatch: $task_record is a symlink or not a regular file — refusing to write a task record" >&2
   exit 1
 fi
 # Refuse an unsafe lead record here too, before the worktree is half set up:
@@ -6634,6 +6657,21 @@ task_dispatcher_host="${DISPATCH_ORIGIN_HOST:-}"
     cat "$review_contract"
   fi
 } >"$wt_path/WORKER_TASK.md"
+
+# Trusted copy of the doc as generated, for crew verify and resume (the worker
+# edits WORKER_TASK.md). Skipped on a migration's landing host: crew remote-run's
+# env allowlist cannot carry a record-backed marker, so a migrated task stays on
+# the legacy ledger path.
+if [ "$carried_from" != worktree ] && [ -z "$migrate_dir" ]; then
+  (
+    umask 077
+    mkdir -p "$(dirname "$task_record")"
+    chmod 700 "$crew_dir/tasks" "$(dirname "$task_record")"
+    task_tmp="$(mktemp "$(dirname "$task_record")/.task.XXXXXX")"
+    cp -- "$wt_path/WORKER_TASK.md" "$task_tmp"
+    mv -f -- "$task_tmp" "$task_record"
+  )
+fi
 
 # Ensure WORKER_TASK.md is excluded from tracking across every worktree of this
 # repo (info/exclude is per-repo, not per-worktree). Append only if missing;

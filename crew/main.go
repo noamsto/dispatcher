@@ -15,6 +15,7 @@ import (
 	"maps"
 	"math/rand/v2"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -83,9 +84,13 @@ import (
 	"github.com/noamsto/dispatcher/crew/internal/style"
 	"github.com/noamsto/dispatcher/crew/internal/sup"
 	"github.com/noamsto/dispatcher/crew/internal/tmux"
+	"github.com/noamsto/dispatcher/crew/internal/verify"
 	"github.com/noamsto/dispatcher/crew/internal/watch"
 	"github.com/noamsto/dispatcher/crew/internal/where"
 )
+
+// verifyDefaultTimeout bounds each acceptance item when --timeout is absent.
+const verifyDefaultTimeout = 30 * time.Minute
 
 const (
 	sessionsUsage = "crew: sessions <branch> [--crew ID]"
@@ -216,7 +221,7 @@ var subcommands = []string{
 	"git-guard", "help", "hold", "msg", "flag", "nudge", "queue", "policy", "notes",
 	"pr-watch", "reap", "reap-autosweep", "cleanup",
 	"relay", "reply", "role-watch", "stall-watch", "status", "stream", "watch",
-	"remote-run", "remote-exec", "dispatch-row", "peer-sync", "peer-claims", "decide", "decisions", "spec-lint", "followups", "class", "trial", "ci", "route", "overseer", "sup", "migrate", "completion", "hosts", "base",
+	"remote-run", "remote-exec", "dispatch-row", "peer-sync", "peer-claims", "decide", "decisions", "spec-lint", "followups", "class", "trial", "ci", "route", "overseer", "sup", "migrate", "completion", "hosts", "base", "verify",
 }
 
 // typedSubcommands are the subcommands whose argv root binds: every name but
@@ -232,7 +237,7 @@ var typedSubcommands = map[string]bool{
 	"git-guard": true, "git-baseline": true, "reap": true, "reap-autosweep": true, "cleanup": true,
 	"adopt": true, "index": true, "gc": true, "merge": true, "pr-watch": true, "role-watch": true, "stall-watch": true, "help": true,
 	"remote-run": true, "remote-exec": true, "dispatch-row": true, "peer-sync": true, "peer-claims": true, "decide": true, "decisions": true, "spec-lint": true,
-	"followups": true, "class": true, "trial": true, "ci": true, "route": true, "overseer": true, "sup": true, "migrate": true, "completion": true, "hosts": true, "base": true,
+	"followups": true, "class": true, "trial": true, "ci": true, "route": true, "overseer": true, "sup": true, "migrate": true, "completion": true, "hosts": true, "base": true, "verify": true,
 }
 
 // passthroughCmd is dash to kong: its name, then whatever words it wants, kept
@@ -319,6 +324,7 @@ type root struct {
 	Migrate     migrateCmd     `cmd:"" name:"migrate" help:"Stop, snapshot and release a worker moving to another host."`
 
 	SpecLint specLintCmd `cmd:"" name:"spec-lint" help:"Lint a dispatcher task spec."`
+	Verify   verifyCmd   `cmd:"" name:"verify" help:"Run the task's runnable acceptance checks."`
 
 	GitGuard    gitGuardCmd    `cmd:"" name:"git-guard" help:"The git-config guard worktree-git.sh runs."`
 	GitBaseline gitBaselineCmd `cmd:"" name:"git-baseline" help:"List or accept the git-config baseline."`
@@ -1378,7 +1384,22 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, e env) in
 		for i, n := range c.Issue {
 			issues[i], _ = speclint.ParseIssue(n)
 		}
-		return speclint.Run(ctx, speclint.Request{File: c.File, Issues: issues, NoHostChecks: c.NoHostChecks, JSON: c.JSON}, cwd, stdout, stderr, speclint.DefaultOptions())
+		return speclint.Run(ctx, speclint.Request{File: c.File, Issues: issues, NoHostChecks: c.NoHostChecks, JSON: c.JSON, Tier: c.Tier}, cwd, stdout, stderr, speclint.DefaultOptions())
+	}
+
+	if sub == "verify" {
+		d := verifyDefaultTimeout
+		if t := parsed.typed.Verify.Timeout; t != "" {
+			d, _ = time.ParseDuration(t)
+		}
+		ctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+		defer stop()
+		return verify.Run(ctx, verify.Request{Timeout: d}, verify.Options{
+			Dir:    cwd,
+			CrewID: func() string { return e.crewID(ctx, cwd, "", false) },
+			Paths:  paths,
+			Clock:  clock.FromEnv(),
+		}, stdout, stderr)
 	}
 
 	// stream runs for as long as the lane lives and prints one protocol line at

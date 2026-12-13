@@ -14,6 +14,7 @@ import (
 	"github.com/noamsto/dispatcher/crew/internal/bus"
 	"github.com/noamsto/dispatcher/crew/internal/filekind"
 	"github.com/noamsto/dispatcher/crew/internal/frame"
+	"github.com/noamsto/dispatcher/crew/internal/git"
 	"github.com/noamsto/dispatcher/crew/internal/gitguard"
 	"github.com/noamsto/dispatcher/crew/internal/migrate/release"
 	"github.com/noamsto/dispatcher/crew/internal/roster"
@@ -60,16 +61,6 @@ func (c *candidate) ign() string {
 	}
 	return " (" + c.ignored + ")"
 }
-
-// scaffoldRe is `reap_scaffold_re`: the untracked scaffold our own pipeline
-// writes into every worktree, which must never read as uncommitted work. Keep
-// it in sync with the writers or a new scaffold file pins the worktree
-// forever: WORKER_TASK.md (dispatch.sh), SPEC.md/PLAN.md/DECOMPOSITION.md (the
-// spec-plan-critic flow), REVIEW_NOTES.md (EVIDENCE_REVIEW.md's worktree-root
-// ledger), docs/superpowers/plans/*.md and PLAN_ROUND<N>.md (the superpowers
-// writing-plans skill). Anchored on the porcelain `?? ` prefix and the full
-// path so a real file merely named e.g. `src/PLAN.md` still counts as dirt.
-var scaffoldRe = regexp.MustCompile(`^\?\? (WORKER_TASK\.md|SPEC\.md|PLAN\.md|DECOMPOSITION\.md|REVIEW_NOTES\.md|PLAN_ROUND[0-9]+\.md|docs/superpowers/plans/[^/]*\.md)$`)
 
 var (
 	prURLRe   = regexp.MustCompile(`^https://github\.com/([^/]+)/([^/]+)/pull/[0-9]+$`)
@@ -486,7 +477,7 @@ func hasGitlink(staged string) bool {
 func dirt(st string) bool {
 	var kept []string
 	for line := range strings.SplitSeq(st, "\n") {
-		if !scaffoldRe.MatchString(line) {
+		if !git.ScaffoldRe.MatchString(line) {
 			kept = append(kept, line)
 		}
 	}

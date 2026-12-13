@@ -1,0 +1,349 @@
+package verify
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"time"
+	"unicode/utf8"
+
+	"github.com/noamsto/dispatcher/crew/internal/acceptance"
+	"github.com/noamsto/dispatcher/crew/internal/bus"
+	"github.com/noamsto/dispatcher/crew/internal/clock"
+	"github.com/noamsto/dispatcher/crew/internal/git"
+	"github.com/noamsto/dispatcher/crew/internal/jsonval"
+)
+
+const (
+	exitFailure = 1
+	// cmdMax caps a row's cmd so a long command cannot push the row past
+	// bus.LineMax; FitLine shrinks only the tail.
+	cmdMax = 512
+	// tailKeep is how much of an item's combined output is held in memory.
+	tailKeep = 64 << 10
+	// tailLines is how much of a failing item's output is printed and recorded.
+	tailLines = 40
+)
+
+// Request is `crew verify [--timeout <duration>]`; Timeout bounds each item.
+type Request struct {
+	Timeout time.Duration
+}
+
+// Options is everything Run reads beyond the request. Nil fields take the
+// production default.
+type Options struct {
+	Git    git.Client          // nil: the git on PATH
+	Dir    string              // the directory the toplevel is read from (-C); "" is "."
+	Getenv func(string) string // CREW_WORKER_ID; nil: os.Getenv
+	CrewID func() string       // nil: bus.CrewID of the cwd
+	Paths  bus.Paths
+	Clock  clock.Clock // RealMS stamps rows and the run; Now times items
+}
+
+func (o Options) withDefaults() Options {
+	if o.Git == nil {
+		o.Git = git.Exec{}
+	}
+	if o.Dir == "" {
+		o.Dir = "."
+	}
+	if o.Getenv == nil {
+		o.Getenv = os.Getenv
+	}
+	if o.CrewID == nil {
+		o.CrewID = func() string { return bus.CrewID(context.Background(), ".") }
+	}
+	if o.Clock.Now == nil {
+		o.Clock.Now = time.Now
+	}
+	return o
+}
+
+func say(w io.Writer, format string, args ...any) { _, _ = fmt.Fprintf(w, format, args...) }
+
+// Run runs the trusted task doc's runnable items in list order and appends a
+// row per finished item, then the closing RunID row. 0 when every item passed
+// on a tree that stayed clean; 1 otherwise, on a refusal, or when ctx ends.
+func Run(ctx context.Context, req Request, o Options, stdout, stderr io.Writer) int {
+	o = o.withDefaults()
+	refuse := func(format string, args ...any) int {
+		say(stderr, "crew: verify: "+format+"\n", args...)
+		return exitFailure
+	}
+
+	from := o.Getenv("CREW_WORKER_ID")
+	if !strings.HasPrefix(from, "worker:") {
+		return refuse("CREW_WORKER_ID must name a worker session (got '%s')", from)
+	}
+	branch, ok := BranchOf(from)
+	if !ok {
+		return refuse("no branch in session '%s'", from)
+	}
+	id := o.CrewID()
+	if id == "" {
+		return refuse("CREW_ID unset and no WORKER_TASK.md crew_id")
+	}
+	c, err := o.Paths.Crew(id)
+	if err != nil {
+		return refuse("%v", err)
+	}
+	crew := c.ID
+
+	top := git.Output(ctx, o.Git, "", "-C", o.Dir, "rev-parse", "--show-toplevel")
+	if top == "" {
+		return refuse("not inside a git worktree")
+	}
+	if cur := git.Output(ctx, o.Git, "", "-C", top, "rev-parse", "--abbrev-ref", "HEAD"); cur != branch {
+		return refuse("this worktree is on '%s', but %s is branch '%s'", cur, from, branch)
+	}
+
+	doc, ok, err := ReadTask(o.Paths.Dir, branch)
+	if err != nil {
+		return refuse("%v", err)
+	}
+	if !ok {
+		return refuse("no dispatched task record at %s", TaskPath(o.Paths.Dir, branch))
+	}
+	items := acceptance.Parse(doc)
+	runnable := acceptance.Runnable(items)
+	if len(runnable) == 0 {
+		say(stdout, "crew verify: no runnable acceptance item in %s; nothing to run\n", TaskPath(o.Paths.Dir, branch))
+		return 0
+	}
+
+	if n := failingRuns(readLines(c.Log), crew, branch); n >= Cap {
+		return refuse("%d failing runs on %s since the dispatcher last wrote to it; not running again. Post crew status \"$CREW_WORKER_ID\" blocked \"verify: <item> keeps failing — <why>\" and await the dispatcher", n, branch)
+	}
+
+	dirty, err := porcelain(ctx, o.Git, top)
+	if err != nil {
+		return refuse("git status: %v", err)
+	}
+	if dirty != "" {
+		return refuse("the tree differs from HEAD; commit or remove these first:\n%s", dirty)
+	}
+	head := git.Output(ctx, o.Git, "", "-C", top, "rev-parse", "HEAD")
+	if head == "" {
+		return refuse("cannot read HEAD")
+	}
+	if err := os.MkdirAll(filepath.Dir(c.Log), 0o755); err != nil {
+		return refuse("%v", err)
+	}
+
+	sha := acceptance.ItemsHash(items)
+	runTS := o.Clock.RealMS()
+	start := o.Clock.Now()
+	post := func(b Body) error {
+		ts := o.Clock.RealMS()
+		build := func(tail string) string {
+			b.Tail = tail
+			return encodeLine(row{TS: ts, CrewID: crew, From: from, To: "dispatcher:" + crew, Kind: bus.KindVerify, Body: b})
+		}
+		return bus.Append(c.Log, bus.FitLine(build, b.Tail))
+	}
+
+	allPass := true
+	for _, it := range runnable {
+		res := runItem(ctx, top, it.Cmd, req.Timeout, o.Clock)
+		if ctx.Err() != nil {
+			say(stdout, "%s interrupted\n", it.ID)
+			return refuse("interrupted; the run is incomplete")
+		}
+		b := Body{Run: runTS, Head: head, TaskSHA: sha, ID: it.ID, Cmd: cutBytes(it.Cmd, cmdMax), Expect: it.Expect.String(), MS: res.elapsed.Milliseconds()}
+		switch {
+		case res.timedOut:
+			b.Result = "timeout"
+		case passes(it.Expect, res):
+			b.Result = "pass"
+		default:
+			b.Result = "fail"
+		}
+		if !res.timedOut {
+			code := res.exit
+			b.Exit = &code
+		}
+		if b.Result == "pass" {
+			say(stdout, "%s pass %s\n", it.ID, secs(res.elapsed))
+		} else {
+			allPass = false
+			b.Tail = lastLines(res.out.Bytes(), tailLines)
+			got := "timeout"
+			if !res.timedOut {
+				got = fmt.Sprintf("exit %d", res.exit)
+			}
+			say(stdout, "%s FAIL %s (want %s) %s\n  $ %s\n", it.ID, got, it.Expect, secs(res.elapsed), it.Cmd)
+			if b.Tail != "" {
+				say(stdout, "%s\n", indent(b.Tail))
+			}
+		}
+		if err := post(b); err != nil {
+			return refuse("%v", err)
+		}
+	}
+
+	closing := Body{Run: runTS, Head: head, TaskSHA: sha, ID: RunID, Result: "pass"}
+	dirty, err = porcelain(ctx, o.Git, top)
+	switch {
+	case err != nil:
+		closing.Result, closing.Tail = "fail", "git status: "+err.Error()
+	case dirty != "":
+		closing.Result, closing.Tail = "dirty", dirty
+		say(stdout, "the run left the tree differing from HEAD:\n%s\n", dirty)
+	case !allPass:
+		closing.Result = "fail"
+	}
+	closing.MS = o.Clock.Now().Sub(start).Milliseconds()
+	if err := post(closing); err != nil {
+		return refuse("%v", err)
+	}
+	if closing.Result != "pass" {
+		say(stdout, "crew verify: %s\n", closing.Result)
+		return exitFailure
+	}
+	say(stdout, "crew verify: pass\n")
+	return 0
+}
+
+// porcelain is `git status --porcelain` minus scaffold files. The flags override
+// git config (status.showUntrackedFiles, diff.ignoreSubmodules, core.fsmonitor,
+// core.ignoreStat) that could hide dirt; assume-unchanged and, outside a sparse
+// checkout, skip-worktree index entries are added since status skips them.
+func porcelain(ctx context.Context, c git.Client, top string) (string, error) {
+	out, err := c.Run(ctx, "", "-c", "core.fsmonitor=false", "-c", "core.ignoreStat=false", "-C", top, "status", "--porcelain", "--untracked-files=all", "--ignore-submodules=none")
+	if err != nil {
+		return "", err
+	}
+	var kept []string
+	for line := range strings.SplitSeq(out, "\n") {
+		if !git.ScaffoldRe.MatchString(line) {
+			kept = append(kept, line)
+		}
+	}
+	tags, err := c.Run(ctx, "", "-C", top, "ls-files", "-v")
+	if err != nil {
+		return "", err
+	}
+	sparse := git.Output(ctx, c, "", "-C", top, "config", "--bool", "core.sparseCheckout") == "true"
+	for line := range strings.SplitSeq(tags, "\n") {
+		switch {
+		case line == "":
+		case 'a' <= line[0] && line[0] <= 'z':
+			kept = append(kept, line+" (assume-unchanged)")
+		case line[0] == 'S' && !sparse:
+			kept = append(kept, line+" (skip-worktree)")
+		}
+	}
+	return strings.Trim(strings.Join(kept, "\n"), "\n"), nil
+}
+
+type result struct {
+	exit     int
+	timedOut bool
+	elapsed  time.Duration
+	out      *tailBuffer
+}
+
+// runItem runs cmd as `bash -c` in its own process group from dir, stdin
+// /dev/null. A timeout or a cancelled ctx kills the whole group, so a test
+// runner's children cannot outlive the item.
+func runItem(ctx context.Context, dir, cmdline string, timeout time.Duration, clk clock.Clock) result {
+	ictx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	out := &tailBuffer{}
+	cmd := exec.CommandContext(ictx, "bash", "-c", cmdline)
+	cmd.Dir = dir
+	cmd.Stdout, cmd.Stderr = out, out
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
+	cmd.WaitDelay = 5 * time.Second
+	start := clk.Now()
+	err := cmd.Run()
+	if cmd.Process != nil {
+		// A command's background children must not outlive its item.
+		if kerr := syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL); kerr != nil && !errors.Is(kerr, syscall.ESRCH) {
+			_, _ = fmt.Fprintf(out, "crew verify: kill process group: %v\n", kerr)
+		}
+	}
+	r := result{elapsed: clk.Now().Sub(start), out: out, exit: -1}
+	if cmd.ProcessState != nil {
+		r.exit = cmd.ProcessState.ExitCode()
+	} else if err != nil {
+		_, _ = fmt.Fprintf(out, "crew verify: %v\n", err)
+	}
+	r.timedOut = errors.Is(ictx.Err(), context.DeadlineExceeded) && ctx.Err() == nil
+	return r
+}
+
+func passes(e acceptance.Expect, r result) bool {
+	if e.Exit != nil && r.exit != *e.Exit {
+		return false
+	}
+	return !e.Empty || r.out.total == 0
+}
+
+// tailBuffer counts every byte written and keeps the last tailKeep of them.
+type tailBuffer struct {
+	total int64
+	buf   []byte
+}
+
+func (t *tailBuffer) Write(p []byte) (int, error) {
+	t.total += int64(len(p))
+	t.buf = append(t.buf, p...)
+	if over := len(t.buf) - tailKeep; over > 0 {
+		t.buf = append(t.buf[:0], t.buf[over:]...)
+	}
+	return len(p), nil
+}
+
+func (t *tailBuffer) Bytes() []byte { return t.buf }
+
+// lastLines is the last n lines of out, as valid UTF-8 without a trailing
+// newline.
+func lastLines(out []byte, n int) string {
+	lines := strings.Split(strings.TrimRight(strings.ToValidUTF8(string(out), "�"), "\n"), "\n")
+	if len(lines) > n {
+		lines = lines[len(lines)-n:]
+	}
+	return strings.Join(lines, "\n")
+}
+
+func indent(s string) string { return "    " + strings.ReplaceAll(s, "\n", "\n    ") }
+
+func secs(d time.Duration) string { return fmt.Sprintf("%.1fs", d.Seconds()) }
+
+// cutBytes is s cut to at most n bytes on a rune boundary.
+func cutBytes(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	for n > 0 && !utf8.RuneStart(s[n]) {
+		n--
+	}
+	return s[:n]
+}
+
+// readLines is the log's lines; none when it is missing or unreadable.
+func readLines(path string) []string {
+	data, err := os.ReadFile(path)
+	if err != nil || len(data) == 0 {
+		return nil
+	}
+	return strings.Split(strings.TrimSuffix(string(data), "\n"), "\n")
+}
+
+// encodeLine is v as one compact JSON line; unescaped <>& keep the measured
+// length equal to the written one.
+func encodeLine(v any) string {
+	var b bytes.Buffer
+	_ = jsonval.Encode(&b, v, false)
+	return strings.TrimSuffix(b.String(), "\n")
+}
