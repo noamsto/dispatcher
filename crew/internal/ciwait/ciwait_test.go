@@ -600,6 +600,24 @@ func TestNoRequiredChecksWaitsForAll(t *testing.T) {
 	}
 }
 
+func TestEmptyRequiredSetIsReadOnce(t *testing.T) {
+	g := withRequired(false, nil, optional(darwinRunning))
+	r := newRig(g)
+	r.opts.Watch = nil
+	if code, out := run(r, req()); code != 3 {
+		t.Fatalf("code = %d: %s", code, out)
+	}
+	n := 0
+	for _, c := range g.Calls() {
+		if strings.HasPrefix(c, "api ") {
+			n++
+		}
+	}
+	if n != 2 {
+		t.Fatalf("api calls = %d, want the two reads of one lookup: %v", n, g.Calls())
+	}
+}
+
 func TestRequiredSetIsReadPerBase(t *testing.T) {
 	onDev := strings.Replace(optional(darwinRunning), `"main"`, `"dev"`, 1)
 	pr := script(optional(darwinRunning), onDev, green)

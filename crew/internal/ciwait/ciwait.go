@@ -9,6 +9,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os/exec"
@@ -126,14 +127,21 @@ func Run(ctx context.Context, req Request, stdout, stderr io.Writer, o Options) 
 	var (
 		requiredSet  required.Set
 		requiredBase string
+		noneBase     string // a base known to require nothing: settled, not retried
 		warned       string
 	)
 	lookup := func(base string) (required.Set, error) {
 		if requiredSet != nil && requiredBase == base {
 			return requiredSet, nil
 		}
+		if noneBase == base {
+			return nil, required.ErrNoneRequired
+		}
 		set, err := required.Contexts(dctx, o.GH, repo, base)
 		if err != nil {
+			if errors.Is(err, required.ErrNoneRequired) {
+				noneBase = base
+			}
 			if msg := err.Error(); msg != warned {
 				warned = msg
 				say(stderr, "crew: ci wait: required checks of %s unreadable: %v; waiting for every check\n", base, err)
