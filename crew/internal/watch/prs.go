@@ -2,15 +2,18 @@ package watch
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/noamsto/dispatcher/crew/internal/bus"
 	"github.com/noamsto/dispatcher/crew/internal/gh"
+	"github.com/noamsto/dispatcher/crew/internal/invisible"
 	"github.com/noamsto/dispatcher/crew/internal/prmon"
 )
 
@@ -77,7 +80,7 @@ func startPRs(cdir, crew, log string, paths bus.Paths, o PRFollow, now func() in
 			seen[key] = true
 			mu.Unlock()
 			if fresh {
-				say(stderr, "crew: watch: %s\n", detail)
+				say(stderr, "%s\n", reportLine(detail))
 			}
 		},
 	}
@@ -90,4 +93,21 @@ func startPRs(cdir, crew, log string, paths bus.Paths, o PRFollow, now func() in
 		cancel()
 		wg.Wait()
 	}
+}
+
+// reportLine renders a report as one stderr line. The detail can carry bus- or
+// GitHub-sourced text that reaches the dispatcher model, so line breaks, other
+// control characters and hidden code points are made visible.
+func reportLine(detail string) string {
+	detail = strings.NewReplacer("\r", `\r`, "\n", `\n`).Replace(detail)
+	detail = invisible.Escape(detail)
+	var b strings.Builder
+	for _, r := range detail {
+		if r < 0x20 || (r >= 0x7f && r <= 0x9f) {
+			fmt.Fprintf(&b, `\x%02x`, r)
+			continue
+		}
+		b.WriteRune(r)
+	}
+	return "crew: watch: " + b.String()
 }

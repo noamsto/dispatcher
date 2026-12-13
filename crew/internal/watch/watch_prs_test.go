@@ -13,7 +13,9 @@ import (
 	"time"
 
 	"github.com/noamsto/dispatcher/crew/internal/bus"
+	"github.com/noamsto/dispatcher/crew/internal/gh"
 	"github.com/noamsto/dispatcher/crew/internal/gh/ghtest"
+	"github.com/noamsto/dispatcher/crew/internal/invisible"
 	"github.com/noamsto/dispatcher/crew/internal/prmon"
 )
 
@@ -32,9 +34,10 @@ func (nopSub) Close()                   {}
 
 // prAnswer is the scripted `pr view 7` answer; set swaps it mid-park.
 type prAnswer struct {
-	mu   sync.Mutex
-	out  string
-	fail bool
+	mu     sync.Mutex
+	out    string
+	fail   bool
+	served int
 }
 
 func (a *prAnswer) set(out string) {
@@ -49,7 +52,14 @@ func (a *prAnswer) answer(args []string) (string, error) {
 	if a.fail {
 		return "", errors.New("HTTP 502: bad gateway")
 	}
+	a.served++
 	return a.out, nil
+}
+
+func (a *prAnswer) servedCount() int {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.served
 }
 
 func prJSON(state, mergeable, rollup string) string {
@@ -205,7 +215,7 @@ func TestPRFollowMergeWakesAndStops(t *testing.T) {
 	done := make(chan struct{})
 	defer close(done)
 	go func() {
-		for pp.views() == 0 {
+		for a.servedCount() == 0 {
 			select {
 			case <-done:
 				return
@@ -267,6 +277,66 @@ func TestPRFollowGHErrorKeepsThePark(t *testing.T) {
 	}
 	if !strings.Contains(errOut, "crew: watch: pr monitor:") {
 		t.Fatalf("stderr lacks the read error: %q", errOut)
+	}
+}
+
+func TestPRFollowRateLimitPausesReads(t *testing.T) {
+	p := prFixture(t)
+	pp := &prPark{
+		fake: &ghtest.Fake{Func: func(args []string) (string, error) {
+			if args[0] == "pr" {
+				return "", &gh.RunError{Err: errors.New("exit 1"), Stderr: "HTTP 403: API rate limit exceeded"}
+			}
+			return "", errors.New("rate_limit unavailable")
+		}},
+		scanTick: make(chan time.Time),
+		pollTick: make(chan time.Time),
+	}
+	done := make(chan struct{})
+	defer close(done)
+	go func() {
+		for range 3 {
+			select {
+			case pp.pollTick <- time.Now():
+			case <-done:
+				return
+			}
+		}
+		select {
+		case <-done:
+			return
+		case <-time.After(200 * time.Millisecond):
+		}
+		f, err := os.OpenFile(p.Log, os.O_APPEND|os.O_WRONLY, 0o644)
+		if err != nil {
+			return
+		}
+		defer func() { _ = f.Close() }()
+		_, _ = f.WriteString(msg(time.Now().UnixMilli(), "worker:feat/y#s1", "dispatcher:c1") + "\n")
+	}()
+	out, errOut, code := pp.run(t, p, Request{Since: since(prSince)})
+	if code != 0 {
+		t.Fatalf("exit %d: %s", code, errOut)
+	}
+	b, evs := prEvents(t, out)
+	if len(evs) != 0 || len(b.Events) != 1 || b.Events[0]["kind"] != "msg" {
+		t.Fatalf("want the msg alone: %s", out)
+	}
+	if n := strings.Count(strings.ToLower(errOut), "rate limit"); n != 1 {
+		t.Fatalf("rate-limit line count = %d: %q", n, errOut)
+	}
+	if n := pp.views(); n != 1 {
+		t.Fatalf("pr view called %d times, want 1 (later reads paused)", n)
+	}
+}
+
+func TestReportLineIsOneInertLine(t *testing.T) {
+	got := reportLine("a\nb\r\x1b[2J\U000E0041c")
+	if strings.ContainsAny(got, "\n\r\x1b") || invisible.Has(got) {
+		t.Fatalf("raw control or hidden char survived: %q", got)
+	}
+	if !strings.HasPrefix(got, "crew: watch: a") {
+		t.Fatalf("got %q", got)
 	}
 }
 
