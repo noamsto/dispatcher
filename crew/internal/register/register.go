@@ -169,7 +169,7 @@ func Run(sub, pid string, paths bus.Paths, stderr io.Writer, o Options) int {
 	}
 	if bc.Layout == 2 {
 		// The dir, meta.json and log outlive the registration: they are the crew.
-		for _, name := range []string{"pid", "pid.start", "pane", "engine", "launch", "relaunch"} {
+		for _, name := range []string{"pid", "pid.start", "pane", "engine", "launch", "protocol", "relaunch"} {
 			if err := os.Remove(cdir + "/" + name); err != nil && !errors.Is(err, fs.ErrNotExist) {
 				say(stderr, "crew: deregister: %v\n", err)
 				return exitFailure

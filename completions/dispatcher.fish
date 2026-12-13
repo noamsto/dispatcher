@@ -26,6 +26,8 @@ complete -c dispatcher -l relaunch -r -f -a '(__dispatcher_crew_ids)' -d 'Restar
 complete -c dispatcher -l spawn -r -f -a '(__fish_complete_directories)' -d "Start a new crew's dispatcher in a repo (overseer.autoStart)"
 complete -c dispatcher -l overseer -d 'Start the one-per-host fleet session'
 complete -c dispatcher -l super -d 'Start the one super agent across your repos'
+complete -c dispatcher -l no-protocol-reload -d 'Never hand off on a protocol change'
+complete -c dispatcher -l protocol-id -d 'Print the installed protocol id and dir'
 complete -c dispatcher -l repo -r -f -a '(__fish_complete_directories)' -d "The crew's repo path, with --relaunch"
 
 complete -c dispatcher -n '__fish_use_subcommand' -a setup -d 'Detect this machine and write the user settings file'

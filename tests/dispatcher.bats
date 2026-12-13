@@ -2205,6 +2205,157 @@ _launch_record_row() { # want-json launcher-args...
   [ ! -e "$(_crew_dir c-l2rec)" ]
 }
 
+# ---- #2220: the protocol identity and the hand-off on a protocol change ----
+
+# _protocol_record_stub <bin> — an engine that copies its layout-2 crew's
+# protocol and launch records and the hand-off entry it was given.
+_protocol_record_stub() {
+  cat >"$STUB_DIR/$1" <<'STUB'
+#!/usr/bin/env bash
+dir="$("$CREW" where --dir --crew "$CREW_ID")"
+cp -- "$dir/protocol" "$STUB_DIR/protocol.json" || true
+cp -- "$dir/launch" "$STUB_DIR/launch.json"
+printf '%s\n' "${DISPATCHER_PROTOCOL_ENTRY-UNSET}" >"$STUB_DIR/entry.env"
+STUB
+  chmod +x "$STUB_DIR/$1"
+}
+
+_sha_of() { sha256sum -- "$1" | cut -d' ' -f1; }
+
+@test "2220: --protocol-id prints the launch text's sha256 and the dir, and launches nothing" {
+  printf 'super add-on\n' >"$DISPATCHER_PROTOCOL_DIR/SUPER_AGENT.claude.md"
+  run --separate-stderr run_launcher --protocol-id --agent claude
+  [ "$status" -eq 0 ]
+  [ "$output" = "$(printf '%s\t%s' "$(_sha_of "$DISPATCHER_PROTOCOL_DIR/DISPATCHER_PROTOCOL.claude.md")" "$DISPATCHER_PROTOCOL_DIR")" ]
+  run --separate-stderr run_launcher --protocol-id --agent codex
+  [ "$output" = "$(printf '%s\t%s' "$(_sha_of "$DISPATCHER_PROTOCOL_DIR/DISPATCHER_PROTOCOL.md")" "$DISPATCHER_PROTOCOL_DIR")" ]
+  # --super is answered from inside a repo too: nothing cds or refuses first.
+  run --separate-stderr run_launcher --protocol-id --agent claude --super
+  [ "$status" -eq 0 ]
+  want=$({
+    cat "$DISPATCHER_PROTOCOL_DIR/DISPATCHER_PROTOCOL.claude.md"
+    echo
+    cat "$DISPATCHER_PROTOCOL_DIR/SUPER_AGENT.claude.md"
+  } | sha256sum | cut -d' ' -f1)
+  [ "$output" = "$(printf '%s\t%s' "$want" "$DISPATCHER_PROTOCOL_DIR")" ]
+  [ ! -s "$STUB_LOG" ]
+  rm "$DISPATCHER_PROTOCOL_DIR/DISPATCHER_PROTOCOL.claude.md"
+  run --separate-stderr run_launcher --protocol-id --agent claude
+  [ "$status" -eq 1 ]
+  [ -z "$output" ]
+  [[ "$stderr" == *"missing protocol file"* ]]
+}
+
+@test "2220: the launch records the protocol identity, off under a dir override" {
+  _real_crew_logged
+  _protocol_record_stub claude
+  CREW_ID=c-pr run_launcher
+  [ "$(jq -cS . "$STUB_DIR/protocol.json")" = "$(jq -cnS --arg id "$(_sha_of "$DISPATCHER_PROTOCOL_DIR/DISPATCHER_PROTOCOL.claude.md")" --arg e "$STUB_DIR/dispatcher" \
+    '{id: $id, agent: "claude", super: false, entry: $e, reload: false, why: "protocol dir override"}')" ]
+  [ "$(cat "$STUB_DIR/entry.env")" = UNSET ]
+  [ "$(jq -c 'has("protocol_reload")' "$STUB_DIR/launch.json")" = false ]
+}
+
+@test "2220: a --super launch records super and the id of the composed text" {
+  _super_setup
+  _protocol_record_stub claude
+  CREW_ID=c-sp run --separate-stderr run_launcher --super
+  [ "$status" -eq 0 ]
+  want=$({
+    cat "$DISPATCHER_PROTOCOL_DIR/DISPATCHER_PROTOCOL.claude.md"
+    echo
+    cat "$SUPER_RENDERS/SUPER_AGENT.claude.md"
+  } | sha256sum | cut -d' ' -f1)
+  [ "$(jq -r '.id' "$STUB_DIR/protocol.json")" = "$want" ]
+  [ "$(jq -r '.super' "$STUB_DIR/protocol.json")" = true ]
+}
+
+@test "2220: an installed launcher records reload on and hands the engine its entry" {
+  _real_crew_logged
+  _store_launcher
+  unset DISPATCHER_PROTOCOL_DIR
+  _protocol_record_stub claude
+  CREW_ID=c-pr run bash -euo pipefail "$BATS_TEST_TMPDIR/launcher-store.sh"
+  [ "$status" -eq 0 ]
+  [ "$(jq -cS . "$STUB_DIR/protocol.json")" = "$(jq -cnS --arg id "$(_sha_of "$BAKED_PROTOCOLS/DISPATCHER_PROTOCOL.claude.md")" --arg e "$STUB_DIR/dispatcher" \
+    '{id: $id, agent: "claude", super: false, entry: $e, reload: true}')" ]
+  [ "$(cat "$STUB_DIR/entry.env")" = "$STUB_DIR/dispatcher" ]
+  [ "$(jq -c 'has("protocol_reload")' "$STUB_DIR/launch.json")" = false ]
+}
+
+@test "2220: --no-protocol-reload records why, withholds the entry and rides the launch record" {
+  _real_crew_logged
+  _store_launcher
+  unset DISPATCHER_PROTOCOL_DIR
+  _protocol_record_stub claude
+  CREW_ID=c-pr run bash -euo pipefail "$BATS_TEST_TMPDIR/launcher-store.sh" --no-protocol-reload
+  [ "$status" -eq 0 ]
+  [ "$(jq -c '[.reload, .why]' "$STUB_DIR/protocol.json")" = '[false,"--no-protocol-reload"]' ]
+  [ "$(cat "$STUB_DIR/entry.env")" = UNSET ]
+  [ "$(jq -c .protocol_reload "$STUB_DIR/launch.json")" = false ]
+}
+
+@test "2220: --no-protocol-reload is refused beside --spawn and --relaunch" {
+  run run_launcher --spawn "$TEST_REPO" --no-protocol-reload
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"--spawn takes no other flags"* ]]
+  run run_launcher --relaunch c1 --no-protocol-reload
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"--relaunch takes no other flags"* ]]
+}
+
+@test "2220: the crash-restore argv keeps --no-protocol-reload only when it is off" {
+  eval "$(sed -n '/^_relaunch_argv() {/,/^}/p' "$LAUNCHER")"
+  CREW_ID=c1
+  _relaunch_argv claude opus high auto 0 1
+  [[ " ${relaunch_cmd[*]} " != *" --no-protocol-reload "* ]]
+  _relaunch_argv claude opus high auto 1 0
+  [[ " ${relaunch_cmd[*]} " == *" --super --no-protocol-reload"* ]]
+}
+
+@test "2220: a hand-off relaunch re-resolves the protocol dir from the installed entry" {
+  _handoff_setup
+  _store_launcher
+  # The inner --fresh accepts an ancestor launcher whose args name the dispatcher.
+  cp "$BATS_TEST_TMPDIR/launcher-store.sh" "$BATS_TEST_TMPDIR/dispatcher-store.sh"
+  unset DISPATCHER_PROTOCOL_DIR
+  NEW_PROTOCOLS="$BATS_TEST_TMPDIR/h-newer-protocols"
+  _protocol_fixture "$NEW_PROTOCOLS" newer
+  cat >"$STUB_DIR/dispatcher" <<STUB
+#!/usr/bin/env bash
+case "\$1" in
+--protocol-id)
+  printf 'dir=%s\n' "\${DISPATCHER_PROTOCOL_DIR-UNSET}" >>"\$STUB_LOG"
+  printf '%s\t%s\n' "$(_sha_of "$NEW_PROTOCOLS/DISPATCHER_PROTOCOL.claude.md")" "$NEW_PROTOCOLS"
+  ;;
+esac
+STUB
+  chmod +x "$STUB_DIR/dispatcher"
+  _engine_stub claude "$_handoff_body"
+  CREW_ID=c1 run --separate-stderr bash -euo pipefail "$BATS_TEST_TMPDIR/dispatcher-store.sh"
+  [ "$status" -eq 0 ]
+  [ "$(_launches)" = 2 ]
+  grep -qxF "ARG $BAKED_PROTOCOLS/DISPATCHER_PROTOCOL.claude.md" "$STUB_DIR/argv.1"
+  grep -qxF "ARG $NEW_PROTOCOLS/DISPATCHER_PROTOCOL.claude.md" "$STUB_DIR/argv.2"
+  grep -qx 'dir=UNSET' "$STUB_LOG"
+  [ "$(jq -r .id "$(_crew_dir c1)/protocol")" = "$(_sha_of "$NEW_PROTOCOLS/DISPATCHER_PROTOCOL.claude.md")" ]
+}
+
+@test "2220: a hand-off relaunch keeps the current protocol when the entry predates --protocol-id" {
+  _handoff_setup
+  _store_launcher
+  # The inner --fresh accepts an ancestor launcher whose args name the dispatcher.
+  cp "$BATS_TEST_TMPDIR/launcher-store.sh" "$BATS_TEST_TMPDIR/dispatcher-store.sh"
+  unset DISPATCHER_PROTOCOL_DIR
+  printf '#!/usr/bin/env bash\nexit 0\n' >"$STUB_DIR/dispatcher"
+  _engine_stub claude "$_handoff_body"
+  CREW_ID=c1 run --separate-stderr bash -euo pipefail "$BATS_TEST_TMPDIR/dispatcher-store.sh"
+  [ "$status" -eq 0 ]
+  [ "$(_launches)" = 2 ]
+  grep -qxF "ARG $BAKED_PROTOCOLS/DISPATCHER_PROTOCOL.claude.md" "$STUB_DIR/argv.2"
+  [[ "$stderr" == *"predates --protocol-id"* ]]
+}
+
 _wait_for() { # path
   local _
   for _ in $(seq 100); do
@@ -2777,6 +2928,15 @@ _want_new_window_argv() { # wt
   grep -qx 'set-option -p -t %9 remain-on-exit off' "$STUB_LOG"
   [ ! -e "$C1/.relaunch.lock" ]
   [[ $(cat "$C1/relaunch") =~ ^[0-9]+$ ]]
+}
+
+@test "2220: --relaunch carries a launch record's protocol_reload:false as --no-protocol-reload" {
+  _relaunch_setup
+  _launch_record '{"agent":"claude","model":"sonnet","effort":"max","autocompact":"200000","protocol_reload":false}'
+  run run_launcher --relaunch c1 --repo "$TEST_REPO"
+  live_pid=$(cat "$STUB_DIR/dispatcher.pid")
+  [ "$status" -eq 0 ]
+  grep -qx -- '--no-protocol-reload' "$STUB_DIR/respawn-pane.argv"
 }
 
 @test "1420: --relaunch starts a cursor crew with the fixed recovery task and no --fresh" {
