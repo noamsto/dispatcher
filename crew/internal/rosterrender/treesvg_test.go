@@ -635,13 +635,40 @@ func TestCometRunsTheWholeRoute(t *testing.T) {
 				t.Errorf("comet-%s layer %d: %v (want dasharray %q)", i, k, l, want)
 			}
 		}
-		// Layer k draws [h-l, h) at group offset tl-h with dasharray 0 tl-l l p-tl.
-		h := r / 2
-		for k, l := range lens {
-			pos := math.Mod(tl-h+(period)*2, period) // pattern position of path start
-			dashStart := math.Mod(tl-l-pos+2*period, period)
-			if math.Abs(dashStart-(h-l)) > 1e-6 && math.Abs(dashStart-(h-l)-period) > 1e-6 {
-				t.Errorf("comet-%s layer %d dash starts at %g, want %g", i, k, dashStart, h-l)
+		// A layer's dash spans [a-off, a+l-off] along the path for the dasharray
+		// "0 a l b" and the group's dashoffset off, so its head is a+l-off.
+		first, last, ok := strings.Cut(an.attr("values"), ";")
+		if !ok {
+			t.Fatalf("comet-%s animate values %q", i, an.attr("values"))
+		}
+		restOff, err := strconv.ParseFloat(comet.attr("stroke-dashoffset"), 64)
+		if err != nil || restOff != tl-1 {
+			t.Errorf("comet-%s base dashoffset %q", i, comet.attr("stroke-dashoffset"))
+		}
+		for k, l := range layers {
+			f := strings.Fields(l.attr("stroke-dasharray"))
+			if len(f) != 4 {
+				t.Fatalf("comet-%s layer %d dasharray %q", i, k, l.attr("stroke-dasharray"))
+			}
+			var nums [4]float64
+			for j, v := range f {
+				if nums[j], err = strconv.ParseFloat(v, 64); err != nil {
+					t.Fatal(err)
+				}
+			}
+			a, dl, b := nums[1], nums[2], nums[3]
+			if dl < 1 {
+				t.Errorf("comet-%s layer %d draws %g px, want >= 1", i, k, dl)
+			}
+			p := a + dl + b
+			for _, c := range []struct {
+				off  string
+				want float64
+			}{{first, 1}, {last, r}} {
+				off, _ := strconv.ParseFloat(c.off, 64)
+				if head := math.Mod(a+dl-off+2*p, p); math.Abs(head-c.want) > 1e-3 {
+					t.Errorf("comet-%s layer %d head at offset %s is %g, want %g", i, k, c.off, head, c.want)
+				}
 			}
 		}
 		sw := sweep

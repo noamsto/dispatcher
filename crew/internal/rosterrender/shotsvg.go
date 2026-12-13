@@ -111,10 +111,37 @@ func writeMsgComets(s *strings.Builder, g treeGeom) {
 			}
 			if sh.kind == shotMsgOut {
 				writeMsgComet(s, id+"-out", colText, reversed(c.route), sh.age)
-				writeArrivalPulse(s, id+"-out-pulse", g.disp, 10, colText, sh.age)
+				box, rx := g.disp, 10.0
+				if len(c.route) > 0 {
+					box, rx = arrivalBox(g, c.route[0])
+				}
+				writeArrivalPulse(s, id+"-out-pulse", box, rx, colText, sh.age)
 			}
 		}
 	}
+}
+
+// arrivalBox is the box the reversed route ends on: the one holding the
+// route's start point p, with the corner radius its pulse follows.
+func arrivalBox(g treeGeom, p point) (rect, float64) {
+	const tol = 0.5
+	holds := func(r rect) bool {
+		return p.x >= r.x-tol && p.x <= r.x+r.w+tol && p.y >= r.y-tol && p.y <= r.y+r.h+tol
+	}
+	if holds(g.disp) {
+		return g.disp, 10
+	}
+	for _, c := range g.cards {
+		if holds(c.r) {
+			return c.r, 9
+		}
+	}
+	for _, gr := range g.groups {
+		if holds(gr.r) {
+			return gr.r, 12
+		}
+	}
+	return g.disp, 10
 }
 
 // writeBadges draws, after the cards, each live ping ring and check badge.

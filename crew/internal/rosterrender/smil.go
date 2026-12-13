@@ -123,7 +123,7 @@ func fitLoop(anims []smilAnim) int {
 func animsIn(svg string) [][]smilAnim {
 	var out [][]smilAnim
 	for _, m := range animatedRe.FindAllStringSubmatch(svg, -1) {
-		if m[4] != "" && m[1] != m[4] {
+		if m[4] != "" && m[1] != m[4] || strings.HasSuffix(strings.TrimSpace(m[2]), "/") {
 			continue
 		}
 		var as []smilAnim
@@ -161,7 +161,7 @@ func sampleSMIL(svg string, tMS float64) string {
 	next := 0
 	return animatedRe.ReplaceAllStringFunc(svg, func(el string) string {
 		m := animatedRe.FindStringSubmatch(el)
-		if m[4] != "" && m[1] != m[4] {
+		if m[4] != "" && m[1] != m[4] || strings.HasSuffix(strings.TrimSpace(m[2]), "/") {
 			return el
 		}
 		attrs := strings.TrimSpace(m[2])

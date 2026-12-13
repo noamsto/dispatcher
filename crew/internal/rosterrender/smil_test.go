@@ -9,6 +9,15 @@ func anim(attr, values, dur string) string {
 	return `<animate attributeName="` + attr + `" values="` + values + `" dur="` + dur + `" repeatCount="indefinite"/>`
 }
 
+func TestSampleSMILLeavesSelfClosingSiblingAlone(t *testing.T) {
+	svg := `<svg><rect x="1"/>
+<animate attributeName="opacity" values="0;1" dur="1s" repeatCount="indefinite"/>
+<path d="M0,0"/></svg>`
+	if got := sampleSMIL(svg, 500); !strings.Contains(got, `<rect x="1"/>`) {
+		t.Errorf("self-closing rect was rewritten: %s", got)
+	}
+}
+
 func TestSampleSMIL(t *testing.T) {
 	for _, tc := range []struct {
 		name string

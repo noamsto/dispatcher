@@ -532,3 +532,69 @@ func TestWorkingCardWithFalseExitedStaysBright(t *testing.T) {
 		}
 	}
 }
+
+// TestOutPulseSurroundsWhereTheRouteStarts checks the message-out pulse
+// lands on the box the reversed comet ends on.
+func TestOutPulseSurroundsWhereTheRouteStarts(t *testing.T) {
+	const out = 4.0
+	for _, tc := range []struct {
+		name string
+		mode treeMode
+		pick func(tr tree, g treeGeom) (idx int, box rect, rx float64)
+	}{
+		{"stacked worker pulses its parent card", modeTree, func(tr tree, g treeGeom) (int, rect, float64) {
+			for i, n := range tr.workers() {
+				if n.on == "" {
+					continue
+				}
+				for j, p := range tr.workers() {
+					if slices.Contains(p.kids, n) {
+						return i, g.cards[j].r, 9
+					}
+				}
+			}
+			t.Fatal("no stacked worker")
+			return 0, rect{}, 0
+		}},
+		{"tree root pulses the dispatcher", modeTree, func(tr tree, g treeGeom) (int, rect, float64) {
+			for i, n := range tr.workers() {
+				if n.on == "" {
+					return i, g.disp, 10
+				}
+			}
+			t.Fatal("no root worker")
+			return 0, rect{}, 0
+		}},
+		{"repos card pulses its group box", modeRepos, func(tr tree, g treeGeom) (int, rect, float64) {
+			if len(g.groups) == 0 {
+				t.Fatal("no groups")
+			}
+			for i, c := range g.cards {
+				for _, gr := range g.groups {
+					p := c.route[0]
+					if p.x >= gr.r.x && p.x <= gr.r.x+gr.r.w && p.y >= gr.r.y && p.y <= gr.r.y+gr.r.h {
+						return i, gr.r, 12
+					}
+				}
+			}
+			t.Fatal("no card routed from a group")
+			return 0, rect{}, 0
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tr, lg := fixtureB()
+			tr.mode = tc.mode
+			idx, box, rx := tc.pick(tr, layoutTree(tr))
+			tr.workers()[idx].shots = []shot{{shotMsgOut, 0.4}}
+			svg, _, _ := drawTree(tr, lg, selection{})
+			pulse, ok := elementByID(t, svg, "msg-"+strconv.Itoa(idx)+"-out-pulse")
+			if !ok {
+				t.Fatal("no out pulse")
+			}
+			if pulse.num(t, "x") != box.x-out || pulse.num(t, "y") != box.y-out || pulse.num(t, "width") != box.w+2*out ||
+				pulse.num(t, "height") != box.h+2*out || pulse.num(t, "rx") != rx+out {
+				t.Errorf("pulse %v, want around %v rx %g", pulse, box, rx)
+			}
+		})
+	}
+}
