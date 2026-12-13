@@ -70,8 +70,8 @@ func TestCanonIDs(t *testing.T) {
 			name:   "the current full id folds into its alias",
 			engine: "claude",
 			tier:   "deep",
-			ids:    []string{"fable", "claude-fable-5-1"},
-			want:   map[string]string{"fable": "fable", "claude-fable-5-1": "fable"},
+			ids:    []string{"fable", "claude-fable-5-2"},
+			want:   map[string]string{"fable": "fable", "claude-fable-5-2": "fable"},
 		},
 		{
 			name:   "the current full id folds with the older generation present",
@@ -128,8 +128,8 @@ func TestCanonIDs(t *testing.T) {
 			name:   "an alias only another tier lists folds nothing here",
 			engine: "claude",
 			tier:   "standard",
-			ids:    []string{"fable", "claude-fable-5-1"},
-			want:   map[string]string{"fable": "fable", "claude-fable-5-1": "claude-fable-5-1"},
+			ids:    []string{"fable", "claude-fable-5-2"},
+			want:   map[string]string{"fable": "fable", "claude-fable-5-2": "claude-fable-5-2"},
 		},
 		{
 			name:   "pi ids all map to themselves",
