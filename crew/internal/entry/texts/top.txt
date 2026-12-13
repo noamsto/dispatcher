@@ -11,6 +11,7 @@ Bus I/O:
   overseer        Post the overseer's message to a dispatcher in any repo
   await           Block until a message answers an outstanding question
   inbox           Print the messages addressed to one agent
+  peek            Print the messages this session was not yet handed
   log             Print every bus event for a crew
 
 Watching:

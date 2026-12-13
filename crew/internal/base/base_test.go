@@ -28,7 +28,7 @@ type rig struct {
 	longHeader bool // a header line over the scanner limit
 }
 
-func (r rig) resolve(t *testing.T) (Result, error, *gittest.Fake) {
+func (r rig) resolve(t *testing.T) (Result, *gittest.Fake, error) {
 	t.Helper()
 	dir := t.TempDir()
 	switch {
@@ -76,7 +76,7 @@ func (r rig) resolve(t *testing.T) (Result, error, *gittest.Fake) {
 		return "", &git.ExitError{Code: 128}
 	}}
 	res, err := Resolve(context.Background(), Options{GH: g, Git: gt, Dir: dir})
-	return res, err, gt
+	return res, gt, err
 }
 
 func TestResolve(t *testing.T) {
@@ -95,7 +95,7 @@ func TestResolve(t *testing.T) {
 		{"base in the body is not a header", rig{pr: "", header: "tier: x\n\nbase: late\n"}, "refs/remotes/origin/main", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			res, err, gt := tc.r.resolve(t)
+			res, gt, err := tc.r.resolve(t)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -130,7 +130,7 @@ func TestResolveRefuses(t *testing.T) {
 		{"unfetchable base", rig{header: "base: gone\n", fetchFails: true}, "cannot fetch 'gone'"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			_, err, gt := tc.r.resolve(t)
+			_, gt, err := tc.r.resolve(t)
 			if err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("err = %v, want %q", err, tc.want)
 			}

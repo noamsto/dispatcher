@@ -119,6 +119,14 @@ type inboxCmd struct {
 	Crew        string  `arg:"" optional:"" name:"crew"`
 }
 
+// peekCmd is `crew peek`: inbox --undelivered under a name that says what a
+// seam check is, with no flags to get wrong.
+type peekCmd struct {
+	CrewFlag *string `name:"crew"`
+	Agent    string  `arg:"" optional:"" name:"agent"`
+	Crew     string  `arg:"" optional:"" name:"crew"`
+}
+
 type rosterCmd struct {
 	Live     bool    `name:"live"`
 	Peers    bool    `name:"peers"`
@@ -1239,6 +1247,7 @@ var wordings = map[string]wording{
 		code:        exitUsage,
 	},
 	"inbox":      plain("inbox"),
+	"peek":       plain("peek"),
 	"register":   plain("register"),
 	"deregister": plain("deregister"),
 	"init":       plain("init"),
@@ -1482,6 +1491,15 @@ func validate(sub string, r *root) *refusal {
 		// Marks exist only for a session; the suffix check above covers any worker id.
 		if c.Undelivered && !strings.HasPrefix(c.Agent, "worker:") {
 			return fail("crew: inbox: --undelivered needs a worker session id ($CREW_WORKER_ID)")
+		}
+	case "peek":
+		c := r.Peek
+		if ref := crewNaming(c.CrewFlag, c.Crew); ref != nil {
+			return ref
+		}
+		// Marks exist only for a session: a branch-only id or a non-worker has none.
+		if !strings.HasPrefix(c.Agent, "worker:") || !bus.IsSessionID(c.Agent) {
+			return fail("crew: peek: needs a worker session id ($CREW_WORKER_ID)")
 		}
 	case "reap":
 		c := r.Reap

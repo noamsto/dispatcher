@@ -29,6 +29,8 @@ func readCrew(p crewArgs) (id string, reads bool) {
 		return cmp.Or(str(t.Log.CrewFlag), t.Log.Crew), true
 	case p.sub == "inbox":
 		return cmp.Or(str(t.Inbox.CrewFlag), t.Inbox.Crew), true
+	case p.sub == "peek":
+		return cmp.Or(str(t.Peek.CrewFlag), t.Peek.Crew), true
 	case p.sub == "rate":
 		r := t.Rate
 		return str(r.Crew), r.Report && !r.Pooled && !r.SweepAll && !r.Advise

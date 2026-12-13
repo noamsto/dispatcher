@@ -107,7 +107,7 @@ func headerBase(ctx context.Context, o Options) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("crew: base: cannot read WORKER_TASK.md: %v", err)
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 	sc := bufio.NewScanner(f)
 	for sc.Scan() {
 		line := sc.Text()

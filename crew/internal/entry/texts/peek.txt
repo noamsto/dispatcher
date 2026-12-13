@@ -1,0 +1,13 @@
+usage: crew peek <agent> [crew]
+
+Print the messages addressed to <agent> that this session has not been handed,
+oldest first, one JSON object per line; nothing when there are none. The cursor
+is kept for you (the session's delivered marks), so pass no --since.
+
+  <agent>        worker:<branch>#s… (the session suffix is required)
+  [crew]         Crew id; defaults to this repo's crew
+
+The first peek returns everything. What `crew await` handed over is not
+repeated, and the reverse. A relaunch under the same id keeps its cursor.
+
+  crew peek "$CREW_WORKER_ID"
