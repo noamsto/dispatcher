@@ -225,12 +225,12 @@ Wait for CI, then read PR comments once; repeat after each push until everything
 ### Wait for CI
 
 ```bash
-crew ci wait <PR-NUMBER> --head "$(git rev-parse HEAD)" --ignore "Apps Sanity Gate"
+crew ci wait <PR-NUMBER> --head "$(git rev-parse HEAD)"  # add --ignore "Apps Sanity Gate" only where finish-prs.md exempts it
 ```
 
 It blocks until checks finish (exit 0 green; 1 a check failed, the PR is closed/merged, or the call errored (read the stderr line); 3 timed out or the PR has no checks; 4 the PR conflicts with its base, so merge the base, push, and wait again). On exit 3 run `crew ci wait` once more; a second exit 3, or a PR with no checks, goes in the report as blocked.
 
-- **Ignore "Apps Sanity Gate"** — it's flaky, don't act on it (`--ignore` already skips it)
+- **Ignore "Apps Sanity Gate"** only where finish-prs.md exempts it: there it's flaky, don't act on it (`--ignore` already skips it). Elsewhere it is a normal required check.
 - For any other failing check: read the detail once (`forged pr view <PR-NUMBER> --json checkRuns,statusCheckRollup`, `gh run view <run-id> --log-failed`), diagnose, fix, and run affected checks. Behavioral fixes also pass the evidence and targeted review gates before push.
 
 ### Check PR Comments
@@ -248,7 +248,7 @@ forged pr view <PR-NUMBER> --json comments,reviewThreads,reviews
 ### Loop Exit Conditions
 
 Exit when ALL of these are true:
-- All CI checks green (except Apps Sanity Gate), for the current head
+- All CI checks green (except Apps Sanity Gate where finish-prs.md exempts it), for the current head
 - The `EVIDENCE_REVIEW.md` completion check passes for that same head
 
 **Safety cap:** Stop after 30 push-and-wait iterations. Report status and ask for guidance.
