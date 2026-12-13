@@ -180,6 +180,27 @@ func TestAskRepostsWhenTheQuestionWasAnsweredElsewhere(t *testing.T) {
 	}
 }
 
+func TestAskIgnoresWatchdogRowsWhenContinuing(t *testing.T) {
+	repo, logPath := blockedCycleBus(t)
+	if _, errOut, code := runCrew(t, repo, "ask", askMe, "why?", "--timeout", "0"); code != 75 {
+		t.Fatalf("first ask: code %d, stderr %q", code, errOut)
+	}
+	mustStatus(t, repo, askMe, "working")
+	watchdog := fmt.Sprintf(`{"ts":%d,"crew_id":"c1","from":"%s","to":"dispatcher:c1","kind":"status","body":{"state":"blocked","detail":"quiet: test","source":"watchdog"}}`, time.Now().UnixMilli(), askMe)
+	(&busSeed{t: t, log: logPath}).raw(watchdog)
+	if _, errOut, code := runCrew(t, repo, "ask", askMe, "why?", "--timeout", "0"); code != 75 {
+		t.Fatalf("second ask: code %d, stderr %q", code, errOut)
+	}
+	rows := askRows(t, logPath)
+	if n := countMsgs(rows, "dispatcher:c1"); n != 2 {
+		t.Errorf("msgs to the dispatcher = %d, want 2", n)
+	}
+	st := statusRows(rows)
+	if detail, _ := st[len(st)-1]["detail"].(string); !strings.HasSuffix(detail, "(cycle 1 of 24)") {
+		t.Errorf("last detail = %q, want the count at cycle 1 of 24", detail)
+	}
+}
+
 func TestAskBudgetExhaustion(t *testing.T) {
 	repo, logPath := blockedCycleBus(t)
 	for i := 1; i <= 24; i++ {

@@ -92,7 +92,7 @@ func (d dropAwaitEnd) Write(p []byte) (int, error) {
 
 // stillBlocked is whether the agent's latest status row is blocked: a reply
 // taken outside ask and a working re-stamp end the question even when the state
-// file survives.
+// file survives. Watchdog rows are skipped: they are not the worker's own state.
 func stillBlocked(log, crew, agent string) bool {
 	events, _ := bus.ReadEventsTolerant(log)
 	blocked := false
@@ -102,6 +102,9 @@ func stillBlocked(log, crew, agent string) bool {
 			continue
 		}
 		body, _ := m["body"].(map[string]any)
+		if body["source"] == "watchdog" {
+			continue
+		}
 		blocked = body["state"] == "blocked"
 	}
 	return blocked
@@ -183,8 +186,10 @@ func Run(ctx context.Context, req Request, paths bus.Paths, stdout, stderr io.Wr
 	}
 
 	if out.n > 0 {
-		rmErr := os.Remove(file)
-		if rmErr != nil && !errors.Is(rmErr, os.ErrNotExist) || setState("working", "", false) != 0 {
+		if err := os.Remove(file); err != nil && !errors.Is(err, os.ErrNotExist) {
+			say(stderr, "crew: ask: %v\n", err)
+		}
+		if setState("working", "", false) != 0 {
 			say(stderr, "crew: ask: reply printed but the working re-stamp failed\n")
 		}
 		return 0
