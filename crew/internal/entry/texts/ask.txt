@@ -15,8 +15,10 @@ Exit status:
   76  The budget of 24 windows is spent; `failed` was posted — stop
   1   Usage error or a failed bus write
 
-Running the same question again continues the count and posts nothing new; a
-different question starts over. The count lives in
-<crew state dir>/ask/<hash of crew and agent>.json and is removed on a reply.
+Running the same question with the same --permission again, while it is still
+blocked, continues the count and posts nothing new; anything else starts over.
+Each timeout prints a "run the same command again" line on stderr. The count
+lives in <crew dir>/ask/<hash of crew and agent>.json (the repo's bus dir for a
+layout-1 crew) and is removed on a reply.
 
   crew ask "$CREW_WORKER_ID" "Which base should I rebase onto?"

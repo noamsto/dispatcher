@@ -66,8 +66,14 @@ func TestAskReplyDuringTheWait(t *testing.T) {
 	row := `{"ts":1785951264000,"crew_id":"c1","kind":"msg","from":"dispatcher:c1","to":"` + askMe + `","body":"answer"}` + "\n"
 	appended := make(chan error, 1)
 	go func() {
-		// Late enough that ask has posted its question and entered the wait.
-		time.Sleep(300 * time.Millisecond)
+		deadline := time.Now().Add(5 * time.Second)
+		for !questionPosted(logPath) {
+			if time.Now().After(deadline) {
+				appended <- fmt.Errorf("ask never posted its question")
+				return
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
 		f, err := os.OpenFile(logPath, os.O_APPEND|os.O_WRONLY, 0o644)
 		if err == nil {
 			_, err = f.WriteString(row)
@@ -86,6 +92,13 @@ func TestAskReplyDuringTheWait(t *testing.T) {
 	if len(st) < 2 || st[0]["state"] != "blocked" || st[len(st)-1]["state"] != "working" {
 		t.Errorf("status rows = %v, want blocked first and working last", st)
 	}
+}
+
+// questionPosted is whether ask's msg to the dispatcher is in the log; it reads
+// raw so a poll never fails the test from a goroutine.
+func questionPosted(logPath string) bool {
+	data, err := os.ReadFile(logPath)
+	return err == nil && strings.Contains(string(data), `"to":"dispatcher:c1"`) && strings.Contains(string(data), `"kind":"msg"`)
 }
 
 func joinClose(f *os.File, err error) error {
@@ -115,6 +128,9 @@ func TestAskTimeoutRestampsAndExitsRetry(t *testing.T) {
 	if code != 75 || out != "" {
 		t.Fatalf("ask: code %d, stdout %q, stderr %q", code, out, errOut)
 	}
+	if !strings.Contains(errOut, "crew: ask: no reply after 0s (cycle 1 of 24) — run the same command again") || strings.Contains(errOut, "await ended") {
+		t.Errorf("stderr = %q, want ask's retry line and no await line", errOut)
+	}
 	st := statusRows(askRows(t, logPath))
 	last := st[len(st)-1]
 	detail, _ := last["detail"].(string)
@@ -142,6 +158,25 @@ func TestAskRerunDoesNotRepost(t *testing.T) {
 	}
 	if plain != 1 {
 		t.Errorf("non-restamp blocked rows = %d, want 1", plain)
+	}
+}
+
+func TestAskRepostsWhenTheQuestionWasAnsweredElsewhere(t *testing.T) {
+	repo, logPath := blockedCycleBus(t)
+	if _, errOut, code := runCrew(t, repo, "ask", askMe, "why?", "--timeout", "0"); code != 75 {
+		t.Fatalf("first ask: code %d, stderr %q", code, errOut)
+	}
+	mustStatus(t, repo, askMe, "working")
+	if _, errOut, code := runCrew(t, repo, "ask", askMe, "why?", "--timeout", "0"); code != 75 {
+		t.Fatalf("second ask: code %d, stderr %q", code, errOut)
+	}
+	rows := askRows(t, logPath)
+	if n := countMsgs(rows, "dispatcher:c1"); n != 2 {
+		t.Errorf("msgs to the dispatcher = %d, want 2", n)
+	}
+	st := statusRows(rows)
+	if detail, _ := st[len(st)-1]["detail"].(string); !strings.HasSuffix(detail, "(cycle 1 of 24)") {
+		t.Errorf("last detail = %q, want the count reset to cycle 1", detail)
 	}
 }
 

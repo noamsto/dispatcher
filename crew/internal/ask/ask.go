@@ -80,6 +80,33 @@ func (c *countWriter) Write(p []byte) (int, error) {
 	return n, err
 }
 
+// dropAwaitEnd hides await's own timeout line: ask prints its own, with the cycle.
+type dropAwaitEnd struct{ w io.Writer }
+
+func (d dropAwaitEnd) Write(p []byte) (int, error) {
+	if strings.HasPrefix(string(p), "crew: await ended after") {
+		return len(p), nil
+	}
+	return d.w.Write(p)
+}
+
+// stillBlocked is whether the agent's latest status row is blocked: a reply
+// taken outside ask and a working re-stamp end the question even when the state
+// file survives.
+func stillBlocked(log, crew, agent string) bool {
+	events, _ := bus.ReadEventsTolerant(log)
+	blocked := false
+	for _, ev := range events {
+		m, ok := ev.Doc.(map[string]any)
+		if !ok || ev.CrewID != crew || ev.Kind != bus.KindStatus || m["from"] != agent {
+			continue
+		}
+		body, _ := m["body"].(map[string]any)
+		blocked = body["state"] == "blocked"
+	}
+	return blocked
+}
+
 func say(w io.Writer, format string, args ...any) { _, _ = fmt.Fprintf(w, format, args...) }
 
 // Run is the arm. Exit 0 is a reply on stdout, ExitRetry and ExitExhausted are
@@ -120,7 +147,7 @@ func Run(ctx context.Context, req Request, paths bus.Paths, stdout, stderr io.Wr
 
 	file := stateFile(cr.State, crew, req.Agent)
 	cur, ok := load(file)
-	if ok && cur.Question == req.Question && cur.Permission == req.Permission {
+	if ok && cur.Question == req.Question && cur.Permission == req.Permission && (cur.Cycles >= CycleBudget || stillBlocked(cr.Log, crew, req.Agent)) {
 		if cur.Cycles >= CycleBudget {
 			say(stderr, "crew: ask: the budget of %d cycles is already spent; failed was posted\n", CycleBudget)
 			return ExitExhausted
@@ -145,7 +172,7 @@ func Run(ctx context.Context, req Request, paths bus.Paths, stdout, stderr io.Wr
 	}
 	out := &countWriter{w: stdout}
 	start := o.Clock.NowMS()
-	code := await.Run(await.Request{Me: req.Agent, From: from, Timeout: req.Timeout, Interval: req.Interval}, paths, out, stderr, await.Options{
+	code := await.Run(await.Request{Me: req.Agent, From: from, Timeout: req.Timeout, Interval: req.Interval}, paths, out, dropAwaitEnd{stderr}, await.Options{
 		CrewID: o.CrewID,
 		Flush:  o.Flush,
 		Clock:  o.Clock,
@@ -156,12 +183,9 @@ func Run(ctx context.Context, req Request, paths bus.Paths, stdout, stderr io.Wr
 	}
 
 	if out.n > 0 {
-		if err := os.Remove(file); err != nil && !errors.Is(err, os.ErrNotExist) {
-			say(stderr, "crew: ask: %v\n", err)
-			return 1
-		}
-		if setState("working", "", false) != 0 {
-			return 1
+		rmErr := os.Remove(file)
+		if rmErr != nil && !errors.Is(rmErr, os.ErrNotExist) || setState("working", "", false) != 0 {
+			say(stderr, "crew: ask: reply printed but the working re-stamp failed\n")
 		}
 		return 0
 	}
@@ -180,8 +204,10 @@ func Run(ctx context.Context, req Request, paths bus.Paths, stdout, stderr io.Wr
 		if setState("failed", "blocked, no dispatcher reply", false) != 0 {
 			return 1
 		}
+		say(stderr, "crew: ask: no reply after %d cycles — failed posted\n", CycleBudget)
 		return ExitExhausted
 	}
+	say(stderr, "crew: ask: no reply after %ds (cycle %d of %d) — run the same command again\n", waited, cur.Cycles, CycleBudget)
 	return ExitRetry
 }
 
