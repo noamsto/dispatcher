@@ -9,6 +9,7 @@ import (
 	"os"
 	"strings"
 
+	"github.com/noamsto/dispatcher/crew/internal/acceptance"
 	"github.com/noamsto/dispatcher/crew/internal/bus"
 	"github.com/noamsto/dispatcher/crew/internal/git"
 	"github.com/noamsto/dispatcher/crew/internal/invisible"
@@ -18,6 +19,7 @@ import (
 	"github.com/noamsto/dispatcher/crew/internal/rereview"
 	"github.com/noamsto/dispatcher/crew/internal/spill"
 	"github.com/noamsto/dispatcher/crew/internal/unread"
+	"github.com/noamsto/dispatcher/crew/internal/verify"
 )
 
 // jq's statuses for a fold that cannot run: 2 unreadable input, 5 a runtime error.
@@ -38,6 +40,7 @@ const planHint = `plan: required but no plan seam on the bus for this branch; ru
 type gate struct {
 	crew, from, state, detail string
 	log                       string
+	repoDir                   string // the repo's crew dir holding tasks/<branch>; "" outside a repo
 	o                         Options
 }
 
@@ -59,7 +62,10 @@ func (g gate) check(ctx context.Context) string {
 	if g.state != "pr_open" && g.state != "done" || !strings.HasPrefix(g.from, "worker:") {
 		return ""
 	}
-	doc, ok := g.o.taskDoc(ctx)
+	doc, ok, trusted, err := g.taskDoc(ctx)
+	if err != nil {
+		return fmt.Sprintf("crew: refusing %s for %s — cannot read the dispatched task record: %v", g.state, g.from, err)
+	}
 	if !ok {
 		return ""
 	}
@@ -70,6 +76,13 @@ func (g gate) check(ctx context.Context) string {
 	log := readLog(g.log)
 	if g.state == "pr_open" {
 		in := ledger.Input{From: g.from, Crew: g.crew, Detail: g.detail, TaskDoc: doc.text, TaskDocErr: doc.unreadable, Log: log.lines}
+		if trusted {
+			items := acceptance.Parse(doc.text)
+			if line := g.verified(ctx, log, items); line != "" {
+				return line
+			}
+			in.Verified, in.Manual = itemIDs(acceptance.Runnable(items)), itemIDs(acceptance.Manual(items))
+		}
 		if line := ledger.Check(in); line != "" {
 			return line
 		}
@@ -110,6 +123,48 @@ func (g gate) check(ctx context.Context) string {
 		return fmt.Sprintf("crew: refusing %s for %s session %s — %s", g.state, doc.tier, g.from, text)
 	}
 	return ""
+}
+
+// taskDoc is the branch's trusted task record when dispatch wrote one
+// (trusted), so a worktree doc the worker deleted or edited cannot pick the
+// gates; otherwise the worktree doc. A record that is there but will not read
+// is an error.
+func (g gate) taskDoc(ctx context.Context) (doc taskDoc, ok, trusted bool, err error) {
+	if branch, isWorker := verify.BranchOf(g.from); isWorker && g.repoDir != "" {
+		text, found, err := verify.ReadTask(g.repoDir, branch)
+		if err != nil {
+			return taskDoc{}, false, false, err
+		}
+		if found {
+			return parseTaskDoc(text), true, true, nil
+		}
+	}
+	doc, ok = g.o.taskDoc(ctx)
+	return doc, ok, false, nil
+}
+
+// verified refuses a pr_open whose trusted doc has a runnable item unless the
+// branch's latest crew verify run passed them all on the worktree's HEAD.
+func (g gate) verified(ctx context.Context, log logFile, items []acceptance.Item) string {
+	if len(acceptance.Runnable(items)) == 0 {
+		return ""
+	}
+	if log.err != nil {
+		return fmt.Sprintf("crew: refusing pr_open for %s — could not read the crew log for the verify check: %v", g.from, log.err)
+	}
+	head := git.Output(ctx, g.o.Git, "", "-C", g.o.Dir, "rev-parse", "HEAD")
+	if refusal := verify.Gate(verify.GateInput{Lines: log.lines, Crew: g.crew, From: g.from, Head: head, Items: items}); refusal != "" {
+		return fmt.Sprintf("crew: refusing pr_open for %s — %s", g.from, refusal)
+	}
+	return ""
+}
+
+func itemIDs(items []acceptance.Item) []string {
+	ids := make([]string, len(items))
+	for i, it := range items {
+		ids[i] = it.ID
+	}
+	return ids
 }
 
 // foldSeam runs one seam fold over the bus log: true when the log holds the
@@ -204,7 +259,11 @@ func readTaskDoc(path string) taskDoc {
 	if err != nil {
 		return taskDoc{unreadable: true}
 	}
-	d := taskDoc{text: string(data)}
+	return parseTaskDoc(string(data))
+}
+
+func parseTaskDoc(text string) taskDoc {
+	d := taskDoc{text: text}
 	field := func(name string) string { return ledger.HeaderField(d.text, name) }
 	d.tier, d.kind, d.engine = field("tier"), field("kind"), field("engine")
 	d.plan, d.resume = field("plan"), field("resume")

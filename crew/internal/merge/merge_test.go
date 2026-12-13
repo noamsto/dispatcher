@@ -1156,3 +1156,46 @@ func TestWaiveCheck(t *testing.T) {
 		})
 	}
 }
+
+func TestLedgerUsesTrustedTaskRecord(t *testing.T) {
+	run := func(t *testing.T, row, record, wtDoc string) (int, string) {
+		dir := t.TempDir()
+		if err := os.MkdirAll(filepath.Join(dir, "tasks", "feat"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "tasks", "feat", "x"), []byte(record), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		wt := filepath.Join(dir, "wt")
+		if err := os.Mkdir(wt, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(wt, "WORKER_TASK.md"), []byte(wtDoc), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		paths := bus.Paths{Common: dir, Dir: dir, Log: filepath.Join(dir, "events.jsonl")}
+		if err := os.WriteFile(paths.Log, []byte(row+"\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		g := &ghtest.Fake{Out: map[string]string{viewIn: view("OPEN", "false", "MERGEABLE", okRoll), runsIn: okRuns, mergeG: "merged"}}
+		gt := &gittest.Fake{Func: func(string, []string) (string, error) {
+			return "worktree " + wt + "\nHEAD x\nbranch refs/heads/feat/x\n", nil
+		}}
+		var stdout, stderr bytes.Buffer
+		code := merge.Run(context.Background(), merge.Request{PR: "7"}, paths, &stdout, &stderr, merge.Options{GH: g, Git: gt, Dir: dir, Reply: reply.Options{Clock: clock.FromEnv()}})
+		return code, stderr.String()
+	}
+
+	t.Run("an empty detail validates when every item is runnable", func(t *testing.T) {
+		row := strings.Replace(okRow, "AC1 pass(bats)", "", 1)
+		if code, msg := run(t, row, "tier: trivial\n## Acceptance\n- AC1: `go test` passes\n- AC2: `go vet` passes\n", "## Acceptance\n- AC1: x\n"); code != 0 {
+			t.Errorf("code %d stderr %q, want the ledger to validate", code, msg)
+		}
+	})
+	t.Run("coverage follows the record, not an edited worktree doc", func(t *testing.T) {
+		code, msg := run(t, okRow, "tier: trivial\n## Acceptance\n- AC1: `go test` passes\n- AC2: docs read well\n", "## Acceptance\n- AC1: x\n")
+		if code != 1 || !strings.Contains(msg, "AC2") {
+			t.Errorf("code %d stderr %q, want a refusal naming AC2", code, msg)
+		}
+	})
+}

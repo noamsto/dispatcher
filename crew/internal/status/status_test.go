@@ -33,6 +33,8 @@ const (
 	branch = "worker:feat/x"
 	rev    = "role:feat/x:reviewer"
 	tsText = `1700000000500`
+	// fixtureHead is the checkout's HEAD as the fixture's git answers it.
+	fixtureHead = "abc123"
 )
 
 type foldFunc = func(prog string, lines []string, vars map[string]any) (any, error)
@@ -81,7 +83,7 @@ func newFixture(t *testing.T) *fixture {
 func (f *fixture) opts() Options {
 	o := Options{
 		CrewID: func() string { return f.crew },
-		Git:    &gittest.Fake{Out: map[string]string{"-C . rev-parse --show-toplevel": f.top}},
+		Git:    &gittest.Fake{Out: map[string]string{"-C . rev-parse --show-toplevel": f.top, "-C . rev-parse HEAD": fixtureHead}},
 		Clock:  clock.Clock{Now: func() time.Time { return time.UnixMilli(1700000000500) }},
 		Fold:   f.fold,
 		Sender: sender.Probes{Getenv: func(k string) string { return f.env[k] }},

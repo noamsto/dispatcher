@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/noamsto/dispatcher/crew/internal/acceptance"
 	"github.com/noamsto/dispatcher/crew/internal/jqrun"
 	"github.com/noamsto/dispatcher/crew/internal/ledger"
 	"github.com/noamsto/dispatcher/crew/internal/rereview"
@@ -27,6 +28,7 @@ type gateCase struct {
 	ledger    string
 	from      string // the status caller; empty is the fixture's worker
 	noDoc     bool   // write no WORKER_TASK.md, the case where no gate applies
+	task      string // the branch's trusted task record; empty writes none
 }
 
 // caller is the session id the case posts its status as.
@@ -710,6 +712,77 @@ func rereviewCases() []gateCase {
 	}
 }
 
+// task writes the branch's trusted task record where dispatch keeps it.
+func (f *fixture) task(s string) {
+	f.t.Helper()
+	path := f.paths.Dir + "/tasks/feat/x"
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		f.t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(s), 0o600); err != nil {
+		f.t.Fatal(err)
+	}
+}
+
+// verifyRow is a crew verify row of the run stamped run, as verify writes it.
+func verifyRow(from string, run int, head, doc, id, result string) string {
+	sha := acceptance.ItemsHash(acceptance.Parse(doc))
+	return fmt.Sprintf(`{"ts":%d,"crew_id":"c1","from":%s,"to":"dispatcher:c1","kind":"verify","body":{"run":%d,"head":%s,"task_sha":%s,"id":%s,"cmd":"","expect":"","result":%s,"exit":0,"ms":1}}`,
+		run, jsonStr(from), run, jsonStr(head), jsonStr(sha), jsonStr(id), jsonStr(result))
+}
+
+// verifyRun is one verify run over doc's runnable items, each with result, closed
+// by a _run row with closing.
+func verifyRun(run int, head, doc, result, closing string) []string {
+	var rows []string
+	for _, it := range acceptance.Runnable(acceptance.Parse(doc)) {
+		rows = append(rows, verifyRow(worker, run, head, doc, it.ID, result))
+	}
+	return append(rows, verifyRow(worker, run, head, doc, "_run", closing))
+}
+
+// verifyCases run the pr_open gate against a trusted task record: its runnable
+// items need a passing crew verify run on the worktree's HEAD, its manual ones a
+// waiver, and it replaces the worktree doc whatever that doc says.
+func verifyCases() []gateCase {
+	const (
+		runnableDoc = "tier: trivial\nkind: implement\n\n## Acceptance\n- AC1: `go test ./...` passes\n"
+		manualDoc   = runnableDoc + "- AC2: (manual: eyeball the TUI)\n"
+		freeDoc     = "tier: trivial\nkind: implement\n\n## Acceptance\n- AC1 the gate refuses\n"
+		twoFreeDoc  = freeDoc + "- AC2 the docs say so\n"
+		reviewKind  = "tier: trivial\nkind: review\n\n## Acceptance\n- AC1: `go test ./...` passes\n"
+		refusing    = "crew: refusing pr_open for " + worker + " — "
+		noRun       = refusing + "no crew verify run for this branch: run crew verify\n"
+	)
+	passed := verifyRun(1, fixtureHead, runnableDoc, "pass", "pass")
+	manualPassed := verifyRun(1, fixtureHead, manualDoc, "pass", "pass")
+	waiver := msgRow("dispatcher:c1", worker, "waive AC2")
+	return []gateCase{
+		{name: "verified items need no ledger", task: runnableDoc, doc: runnableDoc, rows: passed, state: "pr_open"},
+		{name: "a failing verify run is refused", task: runnableDoc, doc: runnableDoc, state: "pr_open", code: 1,
+			rows:   verifyRun(1, fixtureHead, runnableDoc, "fail", "fail"),
+			stderr: refusing + "AC1 failed in the latest crew verify: fix, commit and re-run crew verify\n"},
+		{name: "no verify run is refused", task: runnableDoc, doc: runnableDoc, state: "pr_open", code: 1, stderr: noRun},
+		{name: "a verify run on another head is refused", task: runnableDoc, doc: runnableDoc, state: "pr_open", code: 1,
+			rows:   verifyRun(1, "old", runnableDoc, "pass", "pass"),
+			stderr: refusing + "head moved since the last crew verify (old→" + fixtureHead + "): re-run crew verify\n"},
+		{name: "a manual item self-reported as a pass is refused", task: manualDoc, doc: manualDoc, rows: manualPassed,
+			state: "pr_open", detail: "AC2 pass(looked)", code: 1, ledger: "is manual"},
+		{name: "a manual item waived without a waiver is refused", task: manualDoc, doc: manualDoc, rows: manualPassed,
+			state: "pr_open", detail: "AC2 waived(dispatcher)", code: 1, ledger: "needs a dispatcher waiver on the bus"},
+		{name: "a manual item with a dispatcher waiver passes", task: manualDoc, doc: manualDoc,
+			rows: append(manualPassed, waiver), state: "pr_open", detail: "AC2 waived(dispatcher)"},
+		{name: "a free-form trusted doc keeps today's ledger", task: freeDoc, doc: acceptDoc, state: "pr_open", detail: "AC1 pass(bats)"},
+		{name: "no trusted record keeps today's path on the worktree doc", doc: runnableDoc, state: "pr_open", detail: "AC1 pass(bats)"},
+		{name: "no trusted record: an empty ledger is refused as today", doc: runnableDoc, state: "pr_open", code: 1,
+			ledger: "the task doc has an acceptance list"},
+		{name: "the trusted doc beats an edited worktree doc", task: twoFreeDoc, doc: freeDoc, state: "pr_open",
+			detail: "AC1 pass(bats)", code: 1, ledger: "acceptance item(s) 'AC2' missing"},
+		{name: "a deleted worktree doc does not skip the gate", task: runnableDoc, noDoc: true, state: "pr_open", code: 1, stderr: noRun},
+		{name: "a worktree kind: review does not skip the gate", task: runnableDoc, doc: reviewKind, state: "pr_open", code: 1, stderr: noRun},
+	}
+}
+
 func TestGateCases(t *testing.T) {
 	groups := []struct {
 		name  string
@@ -722,6 +795,7 @@ func TestGateCases(t *testing.T) {
 		{"rereview", rereviewCases()},
 		{"ledger", ledgerCases()},
 		{"truth", ledgerTruthCases()},
+		{"verify", verifyCases()},
 	}
 	for _, g := range groups {
 		for _, tc := range g.cases {
@@ -729,6 +803,9 @@ func TestGateCases(t *testing.T) {
 				f := newFixture(t)
 				if !tc.noDoc {
 					f.doc(tc.doc)
+				}
+				if tc.task != "" {
+					f.task(tc.task)
 				}
 				f.log(tc.rows...)
 				f.markDelivered(worker)
@@ -739,6 +816,10 @@ func TestGateCases(t *testing.T) {
 					in := ledger.Input{From: tc.caller(), Crew: crewID, Detail: tc.detail, TaskDoc: tc.doc}
 					if len(tc.rows) > 0 {
 						in.Log = tc.rows
+					}
+					if tc.task != "" {
+						items := acceptance.Parse(tc.task)
+						in.TaskDoc, in.Verified, in.Manual = tc.task, itemIDs(acceptance.Runnable(items)), itemIDs(acceptance.Manual(items))
 					}
 					line := ledger.Check(in)
 					if !strings.Contains(line, tc.ledger) {
@@ -762,6 +843,27 @@ func TestGateCases(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// A trusted record that is there but is not a regular file fails closed, on
+// either gated verb, instead of falling back to the worktree doc.
+func TestGateTaskRecordUnreadable(t *testing.T) {
+	for _, state := range []string{"pr_open", "done"} {
+		t.Run(state, func(t *testing.T) {
+			f := newFixture(t)
+			f.doc(acceptDoc)
+			f.log()
+			if err := os.MkdirAll(f.paths.Dir+"/tasks/feat/x", 0o700); err != nil {
+				t.Fatal(err)
+			}
+			code, stderr := f.status(worker, state, "AC1 pass(bats)")
+			want := "crew: refusing " + state + " for " + worker + " — cannot read the dispatched task record: " + f.paths.Dir + "/tasks/feat/x is not a regular file\n"
+			if code != 1 || stderr != want {
+				t.Errorf("got %d %q\nwant 1 %q", code, stderr, want)
+			}
+			f.wantNoRow()
+		})
 	}
 }
 
