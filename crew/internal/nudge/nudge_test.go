@@ -29,6 +29,17 @@ func fixture(t *testing.T, name string) string {
 	return strings.TrimRight(string(data), "\n")
 }
 
+// agyFixture is an agy frame's colored capture: the fake answers plain and colored
+// reads alike, and the agy detectors strip CSI on the plain path.
+func agyFixture(t *testing.T, name string) string {
+	t.Helper()
+	data, err := os.ReadFile("../frame/testdata/agy/" + name + ".color.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return strings.TrimRight(string(data), "\n")
+}
+
 const (
 	idleReq = "worker:feat/x#s100-1"
 	idleTS  = "1700000000000"
@@ -313,6 +324,36 @@ func TestPaneRefusalsBeforeTyping(t *testing.T) {
 			pane: &fakePane{frames: []string{fixture(t, "nudge_pi_draft.txt")}, windows: wins, panes: panes}, bus: &fakeBus{},
 			want: "unsent input in the input box",
 		},
+		{
+			name: "agy workspace trust dialog",
+			req:  req("agy"),
+			pane: &fakePane{frames: []string{agyFixture(t, "trust_dialog")}, windows: wins, panes: panes}, bus: &fakeBus{},
+			want: "dialog on screen (option-select or workspace trust)",
+		},
+		{
+			name: "agy quota frame",
+			req:  req("agy"),
+			pane: &fakePane{frames: []string{agyFixture(t, "quota")}, windows: wins, panes: panes}, bus: &fakeBus{},
+			want: "quota frame on screen",
+		},
+		{
+			name: "agy live turn",
+			req:  req("agy"),
+			pane: &fakePane{frames: []string{agyFixture(t, "busy")}, windows: wins, panes: panes}, bus: &fakeBus{},
+			want: "live turn or no idle input box",
+		},
+		{
+			name: "agy vim normal mode",
+			req:  req("agy"),
+			pane: &fakePane{frames: []string{agyFixture(t, "idle_normal")}, windows: wins, panes: panes}, bus: &fakeBus{},
+			want: "live turn or no idle input box",
+		},
+		{
+			name: "agy draft",
+			req:  req("agy"),
+			pane: &fakePane{frames: []string{agyFixture(t, "typed_other")}, windows: wins, panes: panes}, bus: &fakeBus{},
+			want: "unsent input in the input box",
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			tc.pane.captures, tc.pane.colored = 0, 0
@@ -569,6 +610,59 @@ func TestPaneAcceptedPi(t *testing.T) {
 	if got := rowJSON(t, b.appended[0]); !strings.Contains(got, `"result":"accepted"`) ||
 		!strings.Contains(got, `"engine":"pi"`) {
 		t.Errorf("row %s, want accepted on pi", got)
+	}
+}
+
+// agyFrames scripts an agy nudge: idle twice for the two frame gates, then the
+// confirm and classify reads.
+func agyFrames(t *testing.T, confirm, after string) []string {
+	return []string{
+		agyFixture(t, "idle_fresh"), agyFixture(t, "idle_fresh"),
+		agyFixture(t, confirm), agyFixture(t, after),
+	}
+}
+
+func TestPaneAcceptedAgy(t *testing.T) {
+	wins, panes := anchored()
+	p := &fakePane{frames: agyFrames(t, "typed_inbox", "busy"), windows: wins, panes: panes}
+	b := &fakeBus{rows: sessionRows(t, idleReq, "working")}
+	out, rc := Pane(context.Background(), req("agy"), newDeps(p, b, nil))
+	if rc != 0 || !strings.HasPrefix(out, "nudge accepted: %9") {
+		t.Fatalf("Pane = (%q, %d), want accepted", out, rc)
+	}
+	if got := keys(p); !slices.Equal(got, typedArgv) {
+		t.Errorf("keys = %q, want %q", got, typedArgv)
+	}
+	if got := rowJSON(t, b.appended[0]); !strings.Contains(got, `"result":"accepted"`) ||
+		!strings.Contains(got, `"engine":"agy"`) {
+		t.Errorf("row %s, want accepted on agy", got)
+	}
+}
+
+func TestPaneHeldAgy(t *testing.T) {
+	wins, panes := anchored()
+	p := &fakePane{frames: agyFrames(t, "typed_inbox", "typed_inbox"), windows: wins, panes: panes}
+	b := &fakeBus{rows: sessionRows(t, idleReq, "working")}
+	out, rc := Pane(context.Background(), req("agy"), newDeps(p, b, nil))
+	if rc != exitTyped || !strings.HasPrefix(out, "nudge held: %9") {
+		t.Errorf("Pane = (%q, %d), want held at %d", out, rc, exitTyped)
+	}
+	if got := keys(p); !slices.Equal(got, typedArgv) {
+		t.Errorf("keys = %q, want %q", got, typedArgv)
+	}
+}
+
+// A box that reads back as something other than the line gets no Enter.
+func TestPaneUnconfirmedAgy(t *testing.T) {
+	wins, panes := anchored()
+	p := &fakePane{frames: agyFrames(t, "typed_other", "typed_other"), windows: wins, panes: panes}
+	b := &fakeBus{rows: sessionRows(t, idleReq, "working")}
+	out, rc := Pane(context.Background(), req("agy"), newDeps(p, b, nil))
+	if rc != exitTyped || !strings.HasPrefix(out, "nudge unconfirmed: %9") {
+		t.Errorf("Pane = (%q, %d), want unconfirmed at %d", out, rc, exitTyped)
+	}
+	if slices.Contains(p.tmux, "send-keys -t %9 Enter") {
+		t.Errorf("an unconfirmed box got an Enter: %q", keys(p))
 	}
 }
 

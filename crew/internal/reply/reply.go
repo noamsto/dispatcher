@@ -203,7 +203,7 @@ func nudgeAfter(stderr io.Writer, req Request, o Options, crew, dir, log, to str
 		docs[i] = ev.Doc
 	}
 	switch engine := nudge.EngineOf(docs, crew, to); engine {
-	case "claude", "pi":
+	case "claude", "pi", "agy":
 	case "":
 		if readErr != nil && !errors.Is(readErr, bus.ErrNoLog) {
 			say(stderr, "reply: no nudge (the bus log could not be read)\n")

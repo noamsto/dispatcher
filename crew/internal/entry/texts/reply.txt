@@ -5,11 +5,11 @@ Post a message as dispatcher:<crew>, so a dispatcher never rebuilds its own id.
 A reply to a worker dispatched to a remote host is posted on that host's bus,
 and never starts a local wait.
 
-A reply to a local claude or pi worker also backgrounds `crew nudge --wait` for
-that lead, so an idle lead reads the directive without the dispatcher waiting by
-hand. The wait's output goes to <crew dir>/nudge-wait.log; --no-nudge posts only.
-One stderr line names what happened: the started wait, or the reason none
-started.
+A reply to a local claude, pi or agy worker also backgrounds
+`crew nudge --wait` for that lead, so an idle lead reads the directive without
+the dispatcher waiting by hand. The wait's output goes to
+<crew dir>/nudge-wait.log; --no-nudge posts only. One stderr line names
+what happened: the started wait, or the reason none started.
 
   <to>        Recipient id (worker:<branch>#s…, role:<branch>:<role>)
   <body>      One argument

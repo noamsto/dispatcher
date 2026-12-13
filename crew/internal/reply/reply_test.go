@@ -944,6 +944,20 @@ func TestReplyStartsAWaitForAPiLead(t *testing.T) {
 	}
 }
 
+// An agy lead gets the same wait as a claude or pi lead.
+func TestReplyStartsAWaitForAgy(t *testing.T) {
+	tr := setup(t)
+	tr.write(t,
+		engineDispatch(1785950000000, "c1", "feat/x", "s1-1", "agy"),
+		status(1785951000000, "c1", "worker:feat/x#s1-1", "working"),
+	)
+	var calls []nudgeCall
+	errs, code := tr.run(t, Options{Nudge: nudgeRecorder(&calls, nil)}, "worker:feat/x", "go")
+	if code != 0 || len(calls) != 1 || strings.Contains(errs, "no nudge") {
+		t.Fatalf("code %d stderr %q calls %v, want one start", code, errs, calls)
+	}
+}
+
 // --no-nudge is the opt-out: the row lands, nothing is started.
 func TestReplyNoNudgePostsOnly(t *testing.T) {
 	tr := setup(t)
@@ -1003,7 +1017,7 @@ func TestReplyToAHeadlessLeadStartsTheSameWait(t *testing.T) {
 	}
 }
 
-// Only claude and pi have a wait loop worth starting; another engine is named
+// Only claude, pi and agy have a wait loop worth starting; another engine is named
 // in the skip line so the caller knows why nothing ran.
 func TestReplySkipsAnEngineWithoutAWait(t *testing.T) {
 	for _, engine := range []string{"codex", "cursor"} {
