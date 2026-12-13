@@ -813,6 +813,7 @@ type specLintCmd struct {
 	Issue        []string `name:"issue" sep:"none"`
 	NoHostChecks bool     `name:"no-host-checks"`
 	JSON         bool     `name:"json"`
+	Tier         string   `name:"tier"`
 	File         string   `arg:"" optional:"" name:"file"`
 }
 
@@ -992,7 +993,7 @@ const (
 	trialUsage        = "usage: crew trial start <engine> <tier> --cohort k=v,... --arms <class>,<class> [--per-arm N] [--max-days D] [--repo] | crew trial stop <id> | crew trial status [<id>] [--json]"
 	routeUsage        = "usage: crew route promote <engine> <tier> <cohort> <class> [--repo] | crew route revert <engine> <tier> <cohort> [--repo]"
 	migrateUsage      = "usage: crew migrate stop [--crew C] <branch> [--timeout S] | crew migrate snapshot [--crew C] <branch> | crew migrate mark [--crew C] <branch> --to-host H --mode coop|now --tip T --tree S --dir D [--patch P]"
-	specLintUsage     = "usage: crew spec-lint <file> [--issue N]... [--no-host-checks]"
+	specLintUsage     = "usage: crew spec-lint <file> [--issue N]... [--no-host-checks] [--tier <tier>]"
 	indexUsage        = "usage: crew index add --crew <id> | crew index rebuild"
 	gcUsage           = "usage: crew gc [--dry-run]"
 	ciUsage           = "usage: crew ci wait <N> [--repo owner/name] [--timeout D] [--interval D] [--head SHA] [--ignore NAME]..."

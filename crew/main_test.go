@@ -1990,7 +1990,7 @@ const (
 	wantPeerClaimsUsage  = "usage: crew peer-claims <issue>"
 	wantDecideUsage      = `usage: crew decide "<text>"`
 	wantDecisionsUsage   = "usage: crew decisions [--json] [--since <ms|duration> | --all]"
-	wantSpecLintUsage    = "usage: crew spec-lint <file> [--issue N]... [--no-host-checks]"
+	wantSpecLintUsage    = "usage: crew spec-lint <file> [--issue N]... [--no-host-checks] [--tier <tier>]"
 	wantCleanupUsage     = "usage: crew cleanup [--fleet] [--repo DIR] [--list] [--json] | --prune-archive [--older-than AGE] | --auto [--fleet] [--older-than AGE] [--dry-run] | --ask [--fleet | --repo DIR]"
 	wantFollowupsUsage   = "usage: crew followups <PR> (--entries FILE [--apply] [--tracker github|linear] | --draft [--crew ID])"
 	guardUsage           = "crew-go: git-guard: usage: crew-go git-guard check|check-cwd|init|commondir|pairs|union|show-url|show-key|show-pair|canon …"

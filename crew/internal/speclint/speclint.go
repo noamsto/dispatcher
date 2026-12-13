@@ -23,6 +23,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/noamsto/dispatcher/crew/internal/acceptance"
 	"github.com/noamsto/dispatcher/crew/internal/git"
 )
 
@@ -41,6 +42,9 @@ type Request struct {
 	Issues       []string
 	NoHostChecks bool
 	JSON         bool
+	// Tier is the task's tier; the acceptance check applies to standard, deep
+	// and unset.
+	Tier string
 }
 
 // Options are the seams: git, the executable lookup (name or repo-relative
@@ -199,7 +203,19 @@ func Lint(ctx context.Context, spec []byte, req Request, cwd string, o Options) 
 	if ref != "" {
 		out = append(out, ci(ctx, o.Git, top, ref, files, items)...)
 	}
-	return out
+	return append(out, acceptanceRunnable(string(spec), items, req.Tier)...)
+}
+
+// acceptanceRunnable warns when a standard or deep spec's list has nothing
+// `crew verify` can run.
+func acceptanceRunnable(spec string, items []item, tier string) []Finding {
+	if len(items) == 0 || (tier != "" && tier != "standard" && tier != "deep") {
+		return nil
+	}
+	if len(acceptance.Runnable(acceptance.Parse(spec))) > 0 {
+		return nil
+	}
+	return []Finding{{Level: "warn", Check: "acceptance", Message: "no runnable item — name a command and its outcome, e.g. \"AC1: `go test ./...` passes\" (or mark an item \"(manual: <reason>)\")"}}
 }
 
 // parse drops fenced code blocks, whose content is illustration rather than a
