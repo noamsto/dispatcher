@@ -7,6 +7,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -30,7 +31,6 @@ type fixture struct {
 	after  string // and after them
 	status int
 	lsv    string // `git ls-files -v`
-	sparse bool   // core.sparseCheckout
 }
 
 func newFixture(t *testing.T) *fixture {
@@ -65,23 +65,21 @@ func (f *fixture) task(doc string) {
 
 func (f *fixture) opts() Options {
 	g := &gittest.Fake{Func: func(dir string, args []string) (string, error) {
-		if dir != "" {
+		if dir != "" || len(args) < 3 || args[0] != "--no-replace-objects" || args[1] != "-c" || args[2] != "core.hooksPath=" {
 			return "", &git.ExitError{Code: 128}
 		}
-		switch strings.Join(args, " ") {
-		case "-c core.fsmonitor=false -c core.ignoreStat=false -C " + f.wt + " status --porcelain --untracked-files=all --ignore-submodules=none":
+		args = args[3:]
+		line := strings.Join(args, " ")
+		base := "-c core.fsmonitor=false -c core.ignoreStat=false -c core.checkStat=default -c core.trustctime=true -C " + f.wt + " status --porcelain --untracked-files=all --ignore-submodules=none"
+		switch {
+		case line == base+" --ignored=matching" && f.status == 0, line == base && f.status > 0:
 			f.status++
 			if f.status == 1 {
 				return f.before, nil
 			}
 			return f.after, nil
-		case "-C " + f.wt + " ls-files -v":
+		case line == "-C "+f.wt+" ls-files -v":
 			return f.lsv, nil
-		case "-C " + f.wt + " config --bool core.sparseCheckout":
-			if f.sparse {
-				return "true", nil
-			}
-			return "", &git.ExitError{Code: 1}
 		}
 		if len(args) < 2 || args[0] != "-C" {
 			return "", &git.ExitError{Code: 128}
@@ -302,13 +300,64 @@ func TestRunDirtyAfter(t *testing.T) {
 	}
 }
 
-func TestRunSkipWorktreeAllowedWhenSparse(t *testing.T) {
+// core.sparseCheckout can be set through GIT_CONFIG_*, so it never excuses a
+// skip-worktree entry; the fake answers no config reads.
+func TestRunSkipWorktreeRefusedEvenWhenSparse(t *testing.T) {
 	f := newFixture(t)
 	f.task("## Acceptance\n\n- AC1: `true` passes\n")
 	f.lsv = "H ok.go\nS b.go"
-	f.sparse = true
-	if code, out, errOut := f.run(context.Background(), time.Minute); code != 0 {
-		t.Errorf("exit %d:\n%s%s", code, out, errOut)
+	code, _, errOut := f.run(context.Background(), time.Minute)
+	if code != 1 || !strings.Contains(errOut, "S b.go (skip-worktree)") {
+		t.Errorf("exit %d: %s", code, errOut)
+	}
+}
+
+// A BASH_ENV file the session controls must not run before an item and exit 0.
+func TestRunIgnoresBashEnv(t *testing.T) {
+	f := newFixture(t)
+	envFile := filepath.Join(t.TempDir(), "env.sh")
+	if err := os.WriteFile(envFile, []byte("exit 0\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("BASH_ENV", envFile)
+	f.task("## Acceptance\n\n- AC1: `false` passes\n")
+	if code, out, _ := f.run(context.Background(), time.Minute); code != 1 || !strings.Contains(out, "AC1 FAIL exit 1") {
+		t.Errorf("exit %d:\n%s", code, out)
+	}
+}
+
+// Shell startup vectors the session sets must not turn a failing item green.
+func TestRunIgnoresBashStartupVectors(t *testing.T) {
+	for name, env := range map[string][2]string{
+		"SHELLOPTS": {"SHELLOPTS", "noexec"},
+		"BASH_FUNC": {"BASH_FUNC_false%%", "() { return 0; }"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFixture(t)
+			t.Setenv(env[0], env[1])
+			f.task("## Acceptance\n\n- AC1: `false` passes\n")
+			if code, out, _ := f.run(context.Background(), time.Minute); code != 1 || !strings.Contains(out, "AC1 FAIL exit 1") {
+				t.Errorf("exit %d:\n%s", code, out)
+			}
+		})
+	}
+}
+
+func TestItemEnv(t *testing.T) {
+	in := []string{"PATH=/bin", "HOME=/h", "BASH_ENV=/x", "ENV=/y", "GIT_DIR=/z", "GIT_CONFIG_COUNT=1", "MYGIT_X=1", "EMPTY=",
+		"SHELLOPTS=noexec", "BASHOPTS=x", "PS4=x", "GLOBIGNORE=*", "CDPATH=/", "BASH_FUNC_false%%=() { return 0; }", "LD_PRELOAD=/x.so", "LD_AUDIT=/x.so", "LD_LIBRARY_PATH=/lib", "BASH_VERSION_X=1"}
+	want := []string{"PATH=/bin", "HOME=/h", "MYGIT_X=1", "EMPTY=", "LD_LIBRARY_PATH=/lib", "BASH_VERSION_X=1"}
+	if got := itemEnv(in); !slices.Equal(got, want) {
+		t.Errorf("itemEnv = %v, want %v", got, want)
+	}
+}
+
+func TestRunItemsSeeNoGitVars(t *testing.T) {
+	f := newFixture(t)
+	t.Setenv("GIT_CONFIG_COUNT", "1")
+	f.task("## Acceptance\n\n- AC1: `test -z \"${GIT_CONFIG_COUNT+x}\"` passes\n")
+	if code, out, _ := f.run(context.Background(), time.Minute); code != 0 {
+		t.Errorf("exit %d:\n%s", code, out)
 	}
 }
 
@@ -341,6 +390,105 @@ func TestRunScaffoldFilesAllowed(t *testing.T) {
 	f.task("## Acceptance\n\n- AC1: `true` passes\n")
 	f.before = "?? REVIEW_NOTES.md\n?? docs/superpowers/plans/p.md"
 	f.after = "?? PLAN_ROUND2.md"
+	if code, out, errOut := f.run(context.Background(), time.Minute); code != 0 {
+		t.Errorf("exit %d:\n%s%s", code, out, errOut)
+	}
+}
+
+func TestRunIgnoredAllowlist(t *testing.T) {
+	f := newFixture(t)
+	f.task("## Acceptance\n\n- AC1: `true` passes\n")
+	for _, name := range []string{".pre-commit-config.yaml", "result", "result-bin"} {
+		if err := os.Symlink("/nix/store/x-"+name, filepath.Join(f.wt, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f.before = "!! WORKER_TASK.md\n!! .direnv/\n!! .pre-commit-config.yaml\n!! result\n!! result-bin\n!! REVIEW_NOTES.md"
+	if code, out, errOut := f.run(context.Background(), time.Minute); code != 0 {
+		t.Errorf("exit %d:\n%s%s", code, out, errOut)
+	}
+}
+
+// The devshell makes these as symlinks into the store; a planted file or a
+// link elsewhere is not the devshell's.
+func TestRunIgnoredNixNamesNeedStoreSymlink(t *testing.T) {
+	cases := map[string]func(t *testing.T, path string){
+		".pre-commit-config.yaml": func(t *testing.T, path string) {
+			if err := os.WriteFile(path, []byte("repos: []\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		},
+		"result": func(t *testing.T, path string) {
+			if err := os.Symlink("/tmp/x", path); err != nil {
+				t.Fatal(err)
+			}
+		},
+		"result-bin": func(t *testing.T, path string) {},
+		"result-dotdot": func(t *testing.T, path string) {
+			if err := os.Symlink("/nix/store/../../tmp/x", path); err != nil {
+				t.Fatal(err)
+			}
+		},
+		"result-relative": func(t *testing.T, path string) {
+			if err := os.Symlink("nix/store/x", path); err != nil {
+				t.Fatal(err)
+			}
+		},
+		"result-storeroot": func(t *testing.T, path string) {
+			if err := os.Symlink("/nix/store", path); err != nil {
+				t.Fatal(err)
+			}
+		},
+	}
+	for name, plant := range cases {
+		t.Run(name, func(t *testing.T) {
+			f := newFixture(t)
+			f.task("## Acceptance\n\n- AC1: `true` passes\n")
+			plant(t, filepath.Join(f.wt, name))
+			f.before = "!! " + name
+			code, _, errOut := f.run(context.Background(), time.Minute)
+			if code != 1 || !strings.Contains(errOut, "!! "+name) {
+				t.Errorf("exit %d: %s", code, errOut)
+			}
+		})
+	}
+}
+
+func TestOptionsDefaultGitDropsGitVars(t *testing.T) {
+	t.Setenv("GIT_DIR", "/x")
+	g, ok := Options{}.withDefaults().Git.(git.Exec)
+	if !ok {
+		t.Fatalf("default Git is %T, want git.Exec", Options{}.withDefaults().Git)
+	}
+	if g.Env == nil {
+		t.Error("Env is nil: git would inherit the process environment")
+	}
+	for _, kv := range g.Env {
+		if strings.HasPrefix(kv, "GIT_") {
+			t.Errorf("Env keeps %s", kv)
+		}
+	}
+}
+
+func TestRunIgnoredFileRefusedBefore(t *testing.T) {
+	for _, line := range []string{"!! crew/x_test.go", "!! src/.direnv/", "!! result/x", "!! .direnv/x", "!! build/"} {
+		t.Run(line, func(t *testing.T) {
+			f := newFixture(t)
+			f.task("## Acceptance\n\n- AC1: `true` passes\n")
+			f.before = line
+			code, _, errOut := f.run(context.Background(), time.Minute)
+			if code != 1 || !strings.Contains(errOut, line) {
+				t.Errorf("exit %d: %s", code, errOut)
+			}
+		})
+	}
+}
+
+// The closing status must not list ignored files (a run's own build artifacts
+// such as __pycache__/ would fail it); the fixture rejects --ignored there.
+func TestRunClosingStatusOmitsIgnored(t *testing.T) {
+	f := newFixture(t)
+	f.task("## Acceptance\n\n- AC1: `true` passes\n")
 	if code, out, errOut := f.run(context.Background(), time.Minute); code != 0 {
 		t.Errorf("exit %d:\n%s%s", code, out, errOut)
 	}
@@ -407,6 +555,10 @@ func TestRunRefusals(t *testing.T) {
 			f.task("## Acceptance\n\n- AC1: `true` passes\n")
 			f.before = " M a.go\n?? new.txt"
 		}, want: " M a.go\n?? new.txt"},
+		{name: "ignored entry", setup: func(f *fixture) {
+			f.task("## Acceptance\n\n- AC1: `true` passes\n")
+			f.before = "!! build/"
+		}, want: "ignored files count too; preview removal with git clean -ndX"},
 		{name: "assume-unchanged entry", setup: func(f *fixture) {
 			f.task("## Acceptance\n\n- AC1: `true` passes\n")
 			f.lsv = "H ok.go\nh a.go"

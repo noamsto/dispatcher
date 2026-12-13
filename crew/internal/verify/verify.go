@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"syscall"
 	"time"
@@ -50,7 +51,7 @@ type Options struct {
 
 func (o Options) withDefaults() Options {
 	if o.Git == nil {
-		o.Git = git.Exec{}
+		o.Git = git.Exec{Env: itemEnv(os.Environ())}
 	}
 	if o.Dir == "" {
 		o.Dir = "."
@@ -74,6 +75,7 @@ func say(w io.Writer, format string, args ...any) { _, _ = fmt.Fprintf(w, format
 // on a tree that stayed clean; 1 otherwise, on a refusal, or when ctx ends.
 func Run(ctx context.Context, req Request, o Options, stdout, stderr io.Writer) int {
 	o = o.withDefaults()
+	o.Git = hardened{o.Git}
 	refuse := func(format string, args ...any) int {
 		say(stderr, "crew: verify: "+format+"\n", args...)
 		return exitFailure
@@ -123,12 +125,16 @@ func Run(ctx context.Context, req Request, o Options, stdout, stderr io.Writer) 
 		return refuse("%d failing runs on %s since the dispatcher last wrote to it; not running again. Post crew status \"$CREW_WORKER_ID\" blocked \"verify: <item> keeps failing — <why>\" and await the dispatcher", n, branch)
 	}
 
-	dirty, err := porcelain(ctx, o.Git, top)
+	dirty, err := porcelain(ctx, o.Git, top, true)
 	if err != nil {
 		return refuse("git status: %v", err)
 	}
 	if dirty != "" {
-		return refuse("the tree differs from HEAD; commit or remove these first:\n%s", dirty)
+		hint := ""
+		if strings.Contains(dirty, "!! ") {
+			hint = "\nignored files count too; preview removal with git clean -ndX"
+		}
+		return refuse("the tree differs from HEAD; commit or remove these first:\n%s%s", dirty, hint)
 	}
 	head := git.Output(ctx, o.Git, "", "-C", top, "rev-parse", "HEAD")
 	if head == "" {
@@ -190,7 +196,7 @@ func Run(ctx context.Context, req Request, o Options, stdout, stderr io.Writer) 
 	}
 
 	closing := Body{Run: runTS, Head: head, TaskSHA: sha, ID: RunID, Result: "pass"}
-	dirty, err = porcelain(ctx, o.Git, top)
+	dirty, err = porcelain(ctx, o.Git, top, false)
 	switch {
 	case err != nil:
 		closing.Result, closing.Tail = "fail", "git status: "+err.Error()
@@ -214,16 +220,30 @@ func Run(ctx context.Context, req Request, o Options, stdout, stderr io.Writer) 
 
 // porcelain is `git status --porcelain` minus scaffold files. The flags override
 // git config (status.showUntrackedFiles, diff.ignoreSubmodules, core.fsmonitor,
-// core.ignoreStat) that could hide dirt; assume-unchanged and, outside a sparse
-// checkout, skip-worktree index entries are added since status skips them.
-func porcelain(ctx context.Context, c git.Client, top string) (string, error) {
-	out, err := c.Run(ctx, "", "-c", "core.fsmonitor=false", "-c", "core.ignoreStat=false", "-C", top, "status", "--porcelain", "--untracked-files=all", "--ignore-submodules=none")
+// core.ignoreStat, core.checkStat, core.trustctime) that could hide dirt;
+// assume-unchanged and skip-worktree index entries are added since status
+// skips them. Skip-worktree is refused even in a sparse checkout:
+// core.sparseCheckout is session-settable config (GIT_CONFIG_*), so it cannot
+// vouch for hidden entries.
+//
+// ignored also lists ignored files, since a .gitignore, .git/info/exclude or
+// core.excludesFile can hide a planted file. Only the pre-run check sets it: a
+// run's own build artifacts (__pycache__/) must not fail the closing check.
+// The check-run-check design sees only what is present at each check; a process
+// the session runs concurrently can plant and remove files between them, a
+// known limit like PATH.
+func porcelain(ctx context.Context, c git.Client, top string, ignored bool) (string, error) {
+	args := []string{"-c", "core.fsmonitor=false", "-c", "core.ignoreStat=false", "-c", "core.checkStat=default", "-c", "core.trustctime=true", "-C", top, "status", "--porcelain", "--untracked-files=all", "--ignore-submodules=none"}
+	if ignored {
+		args = append(args, "--ignored=matching")
+	}
+	out, err := c.Run(ctx, "", args...)
 	if err != nil {
 		return "", err
 	}
 	var kept []string
 	for line := range strings.SplitSeq(out, "\n") {
-		if !git.ScaffoldRe.MatchString(line) {
+		if !git.ScaffoldRe.MatchString(line) && !ignoredOK(top, line) {
 			kept = append(kept, line)
 		}
 	}
@@ -231,17 +251,55 @@ func porcelain(ctx context.Context, c git.Client, top string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	sparse := git.Output(ctx, c, "", "-C", top, "config", "--bool", "core.sparseCheckout") == "true"
 	for line := range strings.SplitSeq(tags, "\n") {
 		switch {
 		case line == "":
 		case 'a' <= line[0] && line[0] <= 'z':
 			kept = append(kept, line+" (assume-unchanged)")
-		case line[0] == 'S' && !sparse:
+		case line[0] == 'S':
 			kept = append(kept, line+" (skip-worktree)")
 		}
 	}
 	return strings.Trim(strings.Join(kept, "\n"), "\n"), nil
+}
+
+// ignoredOK is an `!! <path>` status line that is expected dirt-free: a
+// scaffold file (git.ScaffoldRe matches `?? <path>`, so the line is retried
+// under that prefix; WORKER_TASK.md is gitignored here), the devshell's
+// top-level .direnv/, and its .pre-commit-config.yaml and nix out-links, which
+// count only as symlinks into /nix/store so a planted regular file cannot hide
+// there. The check proves the link points into the store, not that the devshell
+// made it: content the session adds to the store itself (`nix store add-file`,
+// `builtins.toFile`) is a known limit. .direnv/ is allowed by name because
+// direnv recreates it constantly; an item running `direnv exec` can be
+// influenced through it, a known limit.
+func ignoredOK(top, line string) bool {
+	path, ok := strings.CutPrefix(line, "!! ")
+	if !ok {
+		return false
+	}
+	if git.ScaffoldRe.MatchString("?? "+path) || path == ".direnv/" {
+		return true
+	}
+	if !nixLink.MatchString(path) {
+		return false
+	}
+	target, err := os.Readlink(filepath.Join(top, path))
+	return err == nil && strings.HasPrefix(filepath.Clean(target), "/nix/store/")
+}
+
+var nixLink = regexp.MustCompile(`^(\.pre-commit-config\.yaml|result(-[^/]*)?)$`)
+
+// hardened runs every git call with replace refs ignored (a session-made
+// `git replace` would make status compare against other content than HEAD
+// names) and the hooks directory off (status can refresh the index and fire
+// post-index-change). core.hooksPath= leaves config-defined hooks
+// (hook.<name>.command) running, which gives the session no more than a
+// concurrent process already has.
+type hardened struct{ git.Client }
+
+func (h hardened) Run(ctx context.Context, dir string, args ...string) (string, error) {
+	return h.Client.Run(ctx, dir, append([]string{"--no-replace-objects", "-c", "core.hooksPath="}, args...)...)
 }
 
 type result struct {
@@ -249,6 +307,30 @@ type result struct {
 	timedOut bool
 	elapsed  time.Duration
 	out      *tailBuffer
+}
+
+// itemEnv is environ minus a partial denylist of the variables through which
+// the session could change what an item or verify's own git runs: shell startup
+// (BASH_ENV, ENV, SHELLOPTS, BASHOPTS, PS4, GLOBIGNORE, CDPATH, exported
+// BASH_FUNC_ functions), loader injection (LD_PRELOAD, LD_AUDIT) and every GIT_*
+// (config, hooks, index and object redirection). PATH and tool knobs (GOFLAGS,
+// PYTEST_ADDOPTS, LD_LIBRARY_PATH, NIX_CONFIG) stay inherited, a known limit:
+// the session controls them.
+func itemEnv(environ []string) []string {
+	kept := make([]string, 0, len(environ))
+	for _, kv := range environ {
+		name, _, _ := strings.Cut(kv, "=")
+		if shellVectors[name] || strings.HasPrefix(name, "GIT_") || strings.HasPrefix(name, "BASH_FUNC_") {
+			continue
+		}
+		kept = append(kept, kv)
+	}
+	return kept
+}
+
+var shellVectors = map[string]bool{
+	"BASH_ENV": true, "ENV": true, "SHELLOPTS": true, "BASHOPTS": true, "PS4": true,
+	"GLOBIGNORE": true, "CDPATH": true, "LD_PRELOAD": true, "LD_AUDIT": true,
 }
 
 // runItem runs cmd as `bash -c` in its own process group from dir, stdin
@@ -260,6 +342,7 @@ func runItem(ctx context.Context, dir, cmdline string, timeout time.Duration, cl
 	out := &tailBuffer{}
 	cmd := exec.CommandContext(ictx, "bash", "-c", cmdline)
 	cmd.Dir = dir
+	cmd.Env = itemEnv(os.Environ())
 	cmd.Stdout, cmd.Stderr = out, out
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }

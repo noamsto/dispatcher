@@ -68,7 +68,7 @@ type Item struct {
 
 var (
 	checkboxRe = regexp.MustCompile(`^\s*\[[ xX]\]\s*`)
-	idRe       = regexp.MustCompile(`^\**([A-Za-z]+[0-9]+[A-Za-z0-9_]*)\**:?`)
+	idRe       = regexp.MustCompile(`^[*_]*([A-Za-z]+[0-9]+(?:[A-Za-z0-9_]*[A-Za-z0-9])?)[*_]*:?`)
 	manualRe   = regexp.MustCompile(`^\s*\(manual:([^)]*)\)`)
 	spanRe     = regexp.MustCompile("^\\s*`([^`]+)`")
 	verbRe     = regexp.MustCompile(`(?i)^\s*(?:(passes|succeeds|is clean)\b|exits\s+([0-9]+)\b|(prints nothing)(?:\s*\(exit\s+([0-9]+)\)|\b))`)

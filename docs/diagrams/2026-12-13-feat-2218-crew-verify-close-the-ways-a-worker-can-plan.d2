@@ -1,0 +1,16 @@
+direction: down
+verify: "verify.Run\nverify.go"
+git: "verify git client\n-c core.hooksPath=\nGIT_* stripped"
+clean: "porcelain()\n+ --ignored=matching (pre-run)\nallowlist; every S refused" {style.fill: "#d5f5e3"}
+items: "runItem()\nenv minus BASH_ENV, ENV, GIT_*" {style.fill: "#d5f5e3"}
+parse: "acceptance.Parse"
+ledger: "ledger.acceptEntries\nopen carried across fences;\nafter blank, indented only" {style.fill: "#d5f5e3"}
+idre: "acceptance.idRe\nskips [*_]*" {style.fill: "#d5f5e3"}
+lint: "speclint.duplicateIDs"
+verify -> git {style.stroke: "#1e8449"}
+git -> clean
+verify -> items
+verify -> parse
+parse -> ledger
+parse -> idre
+lint -> idre: "_AC5_ = AC5\nduplicate flagged"
