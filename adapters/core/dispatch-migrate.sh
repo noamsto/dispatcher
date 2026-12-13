@@ -238,8 +238,7 @@ admin="${hits[0]#*$'\t'}"
 
 task_doc="$wt/WORKER_TASK.md"
 [ -f "$task_doc" ] && [ ! -L "$task_doc" ] || _die 2 "no WORKER_TASK.md in $wt"
-# The trusted record outranks the worker-editable worktree doc as the source of
-# the header fields and the task body that cross to the new host.
+# The trusted record outranks the worker-editable worktree doc.
 task_src="$task_doc"
 task_record="$crew_dir/tasks/$branch"
 [ -f "$task_record" ] && [ ! -L "$task_record" ] && task_src="$task_record"
@@ -247,10 +246,8 @@ task_record="$crew_dir/tasks/$branch"
 # looks like a header field never reads as one.
 header="$(sed '/^## /,$d' "$task_src")"
 _hdr() { grep -m1 "^$1: " <<<"$header" | cut -d' ' -f2- || true; }
-# Refusals read both files: dispatch stamps and worker edits in the worktree doc
-# must refuse even when the trusted record lacks them. A worker-edited line must
-# never mask the record's stamp, so a stamp is the first non-empty value across
-# both headers and `kind: review` is refused from either.
+# Refusals read both headers: a stamp is the first non-empty value across them,
+# so a worker-edited line cannot mask the record's stamp.
 guard_header="$(sed '/^## /,$d' "$task_doc")"
 [ "$task_src" = "$task_doc" ] || guard_header+=$'\n'"$header"
 _ghdr() { grep "^$1: " <<<"$guard_header" | cut -d' ' -f2- | grep -m1 . || true; }

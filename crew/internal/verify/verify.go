@@ -212,11 +212,10 @@ func Run(ctx context.Context, req Request, o Options, stdout, stderr io.Writer) 
 	return 0
 }
 
-// porcelain is `git status --porcelain`: untracked files count, ignored ones
-// do not, and the pipeline's own scaffold files never do. The flags pin what
+// porcelain is `git status --porcelain` minus scaffold files. The flags override
 // git config (status.showUntrackedFiles, diff.ignoreSubmodules, core.fsmonitor,
-// core.ignoreStat) could hide. Index entries status skips — assume-unchanged,
-// and skip-worktree outside a sparse checkout — count too.
+// core.ignoreStat) that could hide dirt; assume-unchanged and, outside a sparse
+// checkout, skip-worktree index entries are added since status skips them.
 func porcelain(ctx context.Context, c git.Client, top string) (string, error) {
 	out, err := c.Run(ctx, "", "-c", "core.fsmonitor=false", "-c", "core.ignoreStat=false", "-C", top, "status", "--porcelain", "--untracked-files=all", "--ignore-submodules=none")
 	if err != nil {

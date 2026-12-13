@@ -125,10 +125,8 @@ func (g gate) check(ctx context.Context) string {
 	return ""
 }
 
-// taskDoc is the branch's trusted task record when dispatch wrote one
-// (trusted), so a worktree doc the worker deleted or edited cannot pick the
-// gates; otherwise the worktree doc. A record that is there but will not read
-// is an error.
+// taskDoc prefers the dispatch-written task record (trusted) over the worktree
+// doc, which the worker can edit or delete. An unreadable record is an error.
 func (g gate) taskDoc(ctx context.Context) (doc taskDoc, ok, trusted bool, err error) {
 	if branch, isWorker := verify.BranchOf(g.from); isWorker && g.repoDir != "" {
 		text, found, err := verify.ReadTask(g.repoDir, branch)

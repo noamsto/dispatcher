@@ -6383,8 +6383,6 @@ fi
 # reading the old file inside it reads zero bytes.
 carried=""
 carried_from=""
-# The trusted record under tasks/ outranks the worker-editable worktree doc as the
-# source of the carried task.
 task_record="$crew_dir/tasks/$branch"
 if [ "$switch_mode" = resume ] && [ -z "${DISPATCH_SPEC:-}" ] && { [ -f "$task_record" ] && [ ! -L "$task_record" ] || [ -f "$wt_path/WORKER_TASK.md" ]; }; then
   if [ -f "$task_record" ] && [ ! -L "$task_record" ]; then
@@ -6472,8 +6470,7 @@ if [ -L "$grant_record" ] || { [ -e "$grant_record" ] && [ ! -f "$grant_record" 
   echo "dispatch: $grant_record is a symlink or not a regular file — refusing to use it as a grant record" >&2
   exit 1
 fi
-# The task record is rewritten after WORKER_TASK.md below; refuse an unsafe chain
-# now so no worktree is half set up.
+# Refuse an unsafe record path before any worktree is set up; the record is written later.
 task_parent="$crew_dir/tasks"
 IFS=/ read -ra task_parts <<<"$branch"
 for task_part in "" "${task_parts[@]:0:${#task_parts[@]}-1}"; do
@@ -6661,12 +6658,10 @@ task_dispatcher_host="${DISPATCH_ORIGIN_HOST:-}"
   fi
 } >"$wt_path/WORKER_TASK.md"
 
-# Trusted copy of the doc as generated: the worker edits WORKER_TASK.md, so
-# crew verify and resume read this one instead. Temp file + rename, as the grant
-# record above. Skipped when the text came from the worker-editable worktree doc,
-# and on a migration's landing host: the spec there was read from the source
-# worktree, and crew remote-run's env allowlist cannot carry a marker for a
-# record-backed source, so a migrated task stays on the legacy ledger path.
+# Trusted copy of the doc as generated, for crew verify and resume (the worker
+# edits WORKER_TASK.md). Skipped on a migration's landing host: crew remote-run's
+# env allowlist cannot carry a record-backed marker, so a migrated task stays on
+# the legacy ledger path.
 if [ "$carried_from" != worktree ] && [ -z "$migrate_dir" ]; then
   (
     umask 077

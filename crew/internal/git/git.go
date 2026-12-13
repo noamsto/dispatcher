@@ -11,14 +11,10 @@ import (
 	"time"
 )
 
-// ScaffoldRe is `reap_scaffold_re`: the untracked scaffold our own pipeline
-// writes into every worktree, which must never read as uncommitted work. Keep
-// it in sync with the writers or a new scaffold file pins the worktree
-// forever: WORKER_TASK.md (dispatch.sh), SPEC.md/PLAN.md/DECOMPOSITION.md (the
-// spec-plan-critic flow), REVIEW_NOTES.md (EVIDENCE_REVIEW.md's worktree-root
-// ledger), docs/superpowers/plans/*.md and PLAN_ROUND<N>.md (the superpowers
-// writing-plans skill). Anchored on the porcelain `?? ` prefix and the full
-// path so a real file merely named e.g. `src/PLAN.md` still counts as dirt.
+// ScaffoldRe is `reap_scaffold_re`: untracked files our own pipeline writes
+// into every worktree (dispatch.sh, the spec-plan-critic flow, EVIDENCE_REVIEW.md,
+// the superpowers writing-plans skill). Keep it in sync with those writers or a
+// new scaffold file pins the worktree. Full-path anchored so `src/PLAN.md` is dirt.
 var ScaffoldRe = regexp.MustCompile(`^\?\? (WORKER_TASK\.md|SPEC\.md|PLAN\.md|DECOMPOSITION\.md|REVIEW_NOTES\.md|PLAN_ROUND[0-9]+\.md|docs/superpowers/plans/[^/]*\.md)$`)
 
 // Client runs `git args…` in dir ("" keeps the cwd): stdout without trailing
