@@ -381,8 +381,8 @@ func crewBus(ctx context.Context, r data.Runner, cfg data.Config, id string) (bu
 }
 
 // resolveBus asks `crew where` for the bus of cfg.CrewID, else of the pane's
-// registered crew. A layout-2 crew
-// reads its log under crew state and a refused crew (exit 3) is an error;
+// registered crew. A layout-2 crew reads its log under crew state and a
+// refused crew (exit 3) is an error;
 // every other outcome (no crew, layout 1, a resolver failure or empty answer)
 // keeps the repo's git-common-dir bus. That fallback also polls every
 // layout-2 crew's log on the machine, so an overview re-collects on any
