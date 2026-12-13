@@ -209,12 +209,13 @@ func cometTailOpacity(k int) string {
 
 // mixWhite is hex ("#rrggbb") moved f of the way toward white.
 func mixWhite(hex string, f float64) string {
-	out := "#"
+	var out strings.Builder
+	out.WriteByte('#')
 	for i := 1; i < 7; i += 2 {
 		c, _ := strconv.ParseUint(hex[i:i+2], 16, 8)
-		out += fmt.Sprintf("%02x", int(math.Round(float64(c)+f*(255-float64(c)))))
+		fmt.Fprintf(&out, "%02x", int(math.Round(float64(c)+f*(255-float64(c)))))
 	}
-	return out
+	return out.String()
 }
 
 // cometLayers is the route length r, the tail t, the dash period and each
