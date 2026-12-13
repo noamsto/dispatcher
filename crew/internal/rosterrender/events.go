@@ -86,7 +86,7 @@ func branchEvents(evs []bus.Event, crew string) map[string]eventTimes {
 				out[branch] = e
 			}
 		// No animation: listed so the exhaustive linter sees every kind handled.
-		case bus.KindWindow, bus.KindNudge, bus.KindNudgeWait, bus.KindReap, bus.KindRelease, bus.KindClaim, bus.KindReclaim:
+		case bus.KindWindow, bus.KindNudge, bus.KindNudgeWait, bus.KindReap, bus.KindRelease, bus.KindClaim, bus.KindReclaim, bus.KindVerify:
 		}
 	}
 	return out

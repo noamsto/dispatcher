@@ -29,6 +29,8 @@ func (k Kind) String() string {
 		return "runnable"
 	case KindManual:
 		return "manual"
+	case KindFree:
+		return "free"
 	}
 	return "free"
 }
