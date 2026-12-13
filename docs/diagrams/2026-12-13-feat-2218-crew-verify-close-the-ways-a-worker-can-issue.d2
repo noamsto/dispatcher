@@ -1,0 +1,18 @@
+direction: down
+worker: "worker session\n(env, git config,\nignore files)"
+verify: "verify.Run\nverify.go"
+clean: "porcelain()\nstatus --untracked-files=all"
+items: "runItem()\nbash -c, inherited env"
+parse: "acceptance.Parse"
+ledger: "ledger.acceptEntries\nfence resets open"
+idre: "acceptance.idRe\nskips only *"
+lint: "speclint.duplicateIDs"
+worker -> clean: "GIT_CONFIG_* sets sparseCheckout:\nS entries pass" {style.stroke: "#c0392b"}
+worker -> clean: ".gitignore hides\nplanted _test.go" {style.stroke: "#c0392b"}
+worker -> items: "BASH_ENV=exit 0\npasses every item" {style.stroke: "#c0392b"}
+verify -> clean
+verify -> items
+verify -> parse
+parse -> ledger: "requirement after fence\nnot Extra" {style.stroke: "#c0392b"}
+parse -> idre
+lint -> idre: "_AC5_ / __AC5__\nno id, no dup warning" {style.stroke: "#c0392b"}
