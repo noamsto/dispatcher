@@ -499,6 +499,14 @@ type awaitCmd struct {
 	Agent    string  `arg:"" optional:"" name:"agent"`
 }
 
+type askCmd struct {
+	Permission bool    `name:"permission"`
+	Timeout    *string `name:"timeout"`
+	Interval   *string `name:"interval"`
+	Agent      string  `arg:"" optional:"" name:"agent"`
+	Question   string  `arg:"" optional:"" name:"question"`
+}
+
 type watchCmd struct {
 	Since    *string `name:"since"`
 	States   *string `name:"states"`
@@ -1162,6 +1170,11 @@ var wordings = map[string]wording{
 		extra:       func(w string) string { return fmt.Sprintf("crew: await: unknown arg '%s'", w) },
 		code:        exitFailure,
 	},
+	"ask": {
+		unknownFlag: func(f string) string { return fmt.Sprintf("crew: ask: unknown arg '%s'", f) },
+		extra:       func(w string) string { return fmt.Sprintf("crew: ask: unknown arg '%s'", w) },
+		code:        exitFailure,
+	},
 	"watch": {
 		unknownFlag: func(f string) string { return fmt.Sprintf("crew: watch: unknown arg '%s'", f) },
 		extra:       func(w string) string { return fmt.Sprintf("crew: watch: unknown arg '%s'", w) },
@@ -1545,6 +1558,16 @@ func validate(sub string, r *root) *refusal {
 			name string
 			v    *string
 		}{{"--from", c.From}, {"--timeout", c.Timeout}, {"--interval", c.Interval}} {
+			if given(f.v) {
+				return fail(fmt.Sprintf("crew: %s needs a value", f.name))
+			}
+		}
+	case "ask":
+		c := r.Ask
+		for _, f := range []struct {
+			name string
+			v    *string
+		}{{"--timeout", c.Timeout}, {"--interval", c.Interval}} {
 			if given(f.v) {
 				return fail(fmt.Sprintf("crew: %s needs a value", f.name))
 			}

@@ -1389,7 +1389,7 @@ func tmuxProbes(c tmux.Client) func(context.Context, string) roster.Probes {
 func TestAdmittedSubcommands(t *testing.T) {
 	// The `case` list of run() at 5e53264b, copied out of that revision.
 	admitted := []string{
-		"roster", "sessions", "crews", "log", "report", "inbox", "hold", "await",
+		"roster", "sessions", "crews", "log", "report", "inbox", "hold", "await", "ask",
 		"watch", "retro", "soak", "rate", "reply", "resolve-target", "pr-watch", "where",
 		"identity", "stream", "roster-render", "adopt", "nudge", "stall-watch",
 		"status", "msg", "register", "deregister", "fleet", "git-guard",
@@ -1401,7 +1401,7 @@ func TestAdmittedSubcommands(t *testing.T) {
 	for _, name := range []string{"engine-cmd", "id", "new", "occupants",
 		"where", "identity", "resolve-target", "crews", "register", "deregister", "log", "sessions", "inbox",
 		"roster", "report", "retro", "soak", "rate", "fleet", "stack", "roster-render", "pi-agent-dir", "gh-rate-limit",
-		"status", "msg", "reply", "hold", "nudge", "await", "watch", "relay", "stream", "git-guard", "git-baseline", "reap", "reap-autosweep", "adopt", "merge", "pr-watch", "role-watch", "stall-watch", "help",
+		"status", "msg", "reply", "hold", "nudge", "await", "ask", "watch", "relay", "stream", "git-guard", "git-baseline", "reap", "reap-autosweep", "adopt", "merge", "pr-watch", "role-watch", "stall-watch", "help",
 		"remote-run", "remote-exec", "dispatch-row", "peer-sync", "peer-claims", "decide", "decisions", "spec-lint", "followups", "class", "trial", "ci", "base", "route", "overseer", "completion", "queue", "policy", "notes", "migrate", "cleanup", "index", "gc", "init", "hosts"} {
 		if !typedSubcommands[name] {
 			t.Errorf("%s types no argv", name)
