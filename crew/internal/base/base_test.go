@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -38,7 +39,7 @@ func (r rig) resolve(t *testing.T) (Result, error, *gittest.Fake) {
 		case "rev-parse":
 			return dir, nil
 		case "check-ref-format":
-			if strings.HasPrefix(args[2], "-") || strings.ContainsAny(args[2], " ~^?*[\\") {
+			if strings.HasPrefix(args[2], "-") || strings.ContainsAny(args[2], " ~^?*[\\") || strings.Contains(args[2], "..") {
 				return "", &git.ExitError{Code: 1}
 			}
 			return args[2], nil
@@ -66,24 +67,31 @@ func (r rig) resolve(t *testing.T) (Result, error, *gittest.Fake) {
 func TestResolve(t *testing.T) {
 	const header = "tier: standard\nbase: parent\n\n## Task\nbase: nope\n"
 	for _, tc := range []struct {
-		name string
-		r    rig
-		want string
+		name    string
+		r       rig
+		want    string
+		fetched bool
 	}{
-		{"open own PR wins over the header", rig{pr: "feat/up", header: header}, "refs/remotes/origin/feat/up"},
-		{"closed or merged own PR is ignored", rig{pr: "", header: header}, "refs/remotes/origin/parent"},
-		{"no PR falls back to the header", rig{ghErr: &gh.RunError{Err: errors.New("exit status 1"), Stderr: "no pull requests found for branch x"}, header: header}, "refs/remotes/origin/parent"},
-		{"no header falls back to the default branch", rig{pr: "", header: "tier: standard\n", originHead: "refs/remotes/origin/trunk"}, "refs/remotes/origin/trunk"},
-		{"unset origin HEAD means main", rig{pr: ""}, "refs/remotes/origin/main"},
-		{"base in the body is not a header", rig{pr: "", header: "tier: x\n\nbase: late\n"}, "refs/remotes/origin/main"},
+		{"open own PR wins over the header", rig{pr: "feat/up", header: header}, "refs/remotes/origin/feat/up", true},
+		{"closed or merged own PR is ignored", rig{pr: "", header: header}, "refs/remotes/origin/parent", true},
+		{"no PR falls back to the header", rig{ghErr: &gh.RunError{Err: errors.New("exit status 1"), Stderr: "no pull requests found for branch x"}, header: header}, "refs/remotes/origin/parent", true},
+		{"no header falls back to the default branch", rig{pr: "", header: "tier: standard\n", originHead: "refs/remotes/origin/trunk"}, "refs/remotes/origin/trunk", false},
+		{"unset origin HEAD means main", rig{pr: ""}, "refs/remotes/origin/main", false},
+		{"base in the body is not a header", rig{pr: "", header: "tier: x\n\nbase: late\n"}, "refs/remotes/origin/main", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			res, err, _ := tc.r.resolve(t)
+			res, err, gt := tc.r.resolve(t)
 			if err != nil {
 				t.Fatal(err)
 			}
 			if res.Ref != tc.want || res.SHA != "sha-of-"+tc.want {
 				t.Fatalf("got %+v, want ref %s", res, tc.want)
+			}
+			if b, ok := strings.CutPrefix(tc.want, "refs/remotes/origin/"); ok && tc.fetched {
+				want := "fetch -q origin +refs/heads/" + b + ":refs/remotes/origin/" + b
+				if !slices.ContainsFunc(gt.Calls(), func(c string) bool { return strings.HasSuffix(c, ": "+want) }) {
+					t.Fatalf("calls %v lack %q", gt.Calls(), want)
+				}
 			}
 		})
 	}
@@ -96,6 +104,7 @@ func TestResolveRefuses(t *testing.T) {
 		want string
 	}{
 		{"gh error is fatal, header unused", rig{ghErr: &gh.RunError{Err: errors.New("exit status 1"), Stderr: "HTTP 502"}, header: "base: parent\n"}, "gh pr view failed: HTTP 502"},
+		{"invalid ref name", rig{header: "base: a..b\n"}, "not a plain branch name"},
 		{"dash base", rig{header: "base: --upload-pack=x\n"}, "not a plain branch name"},
 		{"plus base", rig{header: "base: +main\n"}, "not a plain branch name"},
 		{"colon base", rig{header: "base: a:b\n"}, "not a plain branch name"},

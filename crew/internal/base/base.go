@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -16,7 +17,8 @@ import (
 	"github.com/noamsto/dispatcher/crew/internal/git"
 )
 
-// Options are the seams: the gh and git on PATH when nil.
+// Options are the seams: the gh and git on PATH when nil. Dir is the worktree
+// and must be the process cwd, which is where gh looks up the branch's PR.
 type Options struct {
 	GH  gh.Client
 	Git git.Client
@@ -93,11 +95,14 @@ func reason(err error) string {
 func headerBase(ctx context.Context, o Options) (string, error) {
 	top, err := o.Git.Run(ctx, o.Dir, "rev-parse", "--show-toplevel")
 	if err != nil || top == "" {
-		return "", nil
+		return "", errors.New("crew: base: not in a git work tree")
 	}
 	f, err := os.Open(filepath.Join(top, "WORKER_TASK.md"))
-	if err != nil {
+	if errors.Is(err, fs.ErrNotExist) {
 		return "", nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("crew: base: cannot read WORKER_TASK.md: %v", err)
 	}
 	defer f.Close()
 	sc := bufio.NewScanner(f)
@@ -109,6 +114,9 @@ func headerBase(ctx context.Context, o Options) (string, error) {
 		if v, ok := strings.CutPrefix(line, "base: "); ok {
 			return strings.TrimSpace(v), nil
 		}
+	}
+	if err := sc.Err(); err != nil {
+		return "", fmt.Errorf("crew: base: cannot read WORKER_TASK.md: %v", err)
 	}
 	return "", nil
 }
