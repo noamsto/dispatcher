@@ -624,8 +624,9 @@ func TestRunNoRunnableItems(t *testing.T) {
 }
 
 // realRepo is a repo on branch with a base commit on main (origin/main and
-// origin/HEAD point at it) whose committed .gitignore files are the base rules.
-func realRepo(t *testing.T, env []string) string {
+// origin/HEAD point at it) whose committed .gitignore files are the base rules,
+// and a func running git in it.
+func realRepo(t *testing.T, env []string) (string, func(...string)) {
 	t.Helper()
 	repo, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
@@ -648,7 +649,7 @@ func realRepo(t *testing.T, env []string) string {
 	gitRun("update-ref", "refs/remotes/origin/main", "HEAD")
 	gitRun("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
 	gitRun("switch", "-q", "-c", branch)
-	return repo
+	return repo, gitRun
 }
 
 func write(t *testing.T, root, rel, content string) {
@@ -749,15 +750,7 @@ func TestRunBaseIgnore(t *testing.T) {
 					env = append(env, kv)
 				}
 			}
-			repo := realRepo(t, env)
-			gitRun := func(args ...string) {
-				t.Helper()
-				cmd := exec.Command("git", append([]string{"-C", repo, "-c", "user.name=t", "-c", "user.email=t@t"}, args...)...)
-				cmd.Env = env
-				if out, err := cmd.CombinedOutput(); err != nil {
-					t.Fatalf("git %v: %v\n%s", args, err, out)
-				}
-			}
+			repo, gitRun := realRepo(t, env)
 			tc.setup(t, repo, gitRun)
 
 			f := newFixture(t)
