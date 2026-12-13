@@ -57,7 +57,8 @@ cwd=$(jq -r 'if type == "object" and (.cwd | type) == "string" then .cwd else em
 cd "$cwd" 2>/dev/null || exit 0
 
 t=()
-command -v timeout >/dev/null 2>&1 && t=(timeout 2)
+# SUBAGENT_NOTIFY_TIMEOUT: seconds; a test raises it so a stalled runner does not drop the post.
+command -v timeout >/dev/null 2>&1 && t=(timeout "${SUBAGENT_NOTIFY_TIMEOUT:-2}")
 crew_id=$("${t[@]}" crew id 2>/dev/null)
 [[ -n $crew_id ]] || exit 0
 "${t[@]}" crew msg "$CREW_WORKER_ID" "subagent:$crew_id" "$body" >/dev/null 2>&1
