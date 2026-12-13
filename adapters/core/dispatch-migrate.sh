@@ -248,10 +248,12 @@ task_record="$crew_dir/tasks/$branch"
 header="$(sed '/^## /,$d' "$task_src")"
 _hdr() { grep -m1 "^$1: " <<<"$header" | cut -d' ' -f2- || true; }
 # Refusals read both files: dispatch stamps and worker edits in the worktree doc
-# must refuse even when the trusted record lacks them.
+# must refuse even when the trusted record lacks them. A worker-edited line must
+# never mask the record's stamp, so a stamp is the first non-empty value across
+# both headers and `kind: review` is refused from either.
 guard_header="$(sed '/^## /,$d' "$task_doc")"
 [ "$task_src" = "$task_doc" ] || guard_header+=$'\n'"$header"
-_ghdr() { grep -m1 "^$1: " <<<"$guard_header" | cut -d' ' -f2- || true; }
+_ghdr() { grep "^$1: " <<<"$guard_header" | cut -d' ' -f2- | grep -m1 . || true; }
 
 # Worker-writable values: each must be a plain word before it reaches argv.
 _require_safe() { # <label> <value> <regex>
@@ -273,7 +275,7 @@ _require_safe plan "$plan" '^(provided|required)$'
 [ -n "$title" ] || _die 2 "$branch's task doc has no title"
 
 # What does not exist, or cannot be re-asserted, on another host.
-[ "$(_ghdr kind)" != review ] || _die 2 "$branch is a review worker (kind: review) — re-dispatch the review on host $host instead"
+! grep -qx 'kind: review' <<<"$guard_header" || _die 2 "$branch is a review worker (kind: review) — re-dispatch the review on host $host instead"
 [ -z "$(_ghdr base)" ] || _die 2 "$branch is a stacked layer (base: $(_ghdr base)) — dispatch --host cannot carry a base"
 add_dirs="$(grep '^add_dir: ' <<<"$guard_header" | cut -d' ' -f2- | sort -u | paste -sd' ' - || true)"
 [ -z "$add_dirs" ] || _die 2 "--add-dir grants do not exist on host $host: $add_dirs"

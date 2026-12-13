@@ -1083,6 +1083,30 @@ EOF
   local_engine_live
 }
 
+@test "dispatch migrate refuses a record's base stamp the worktree doc blanks" {
+  start_local_worker
+  sed -i "/^crew_id: /a base: feat/parent" "${LBUS%/*}/tasks/$BRANCH"
+  sed -i "/^crew_id: /a base: " "$LWT/WORKER_TASK.md"
+
+  migrate 7 --host mini --now
+  [ "$status" -eq 2 ]
+  [[ $stderr == *"is a stacked layer (base: feat/parent)"* ]]
+  [ ! -s "$SSH_CMDS" ]
+  local_engine_live
+}
+
+@test "dispatch migrate refuses a record's review kind the worktree doc overrides" {
+  start_local_worker
+  sed -i "/^crew_id: /a kind: review" "${LBUS%/*}/tasks/$BRANCH"
+  sed -i "/^crew_id: /a kind: implement" "$LWT/WORKER_TASK.md"
+
+  migrate 7 --host mini --now
+  [ "$status" -eq 2 ]
+  [[ $stderr == *"is a review worker (kind: review)"* ]]
+  [ ! -s "$SSH_CMDS" ]
+  local_engine_live
+}
+
 @test "dispatch migrate refuses a worker with --read-repo reference copies, naming the flag" {
   start_local_worker
   mkdir -p "$TEST_REPO/.git/crew/artifacts/$BRANCH/refs/x"
