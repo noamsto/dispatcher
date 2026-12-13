@@ -222,6 +222,22 @@ func TestRunTimeout(t *testing.T) {
 	assertGroupGone(t, pidFile)
 }
 
+// A passing item that leaves a background child behind does not leak it.
+func TestRunKillsBackgroundChildren(t *testing.T) {
+	f := newFixture(t)
+	pidFile := filepath.Join(t.TempDir(), "pgid")
+	f.task("## Acceptance\n\n- AC1: `echo $$ > " + pidFile + "; sleep 30 & echo started` passes\n")
+	start := time.Now()
+	code, out, _ := f.run(context.Background(), time.Minute)
+	if took := time.Since(start); took > 15*time.Second {
+		t.Errorf("took %v", took)
+	}
+	if code != 0 {
+		t.Errorf("exit %d:\n%s", code, out)
+	}
+	assertGroupGone(t, pidFile)
+}
+
 func assertGroupGone(t *testing.T, pidFile string) {
 	t.Helper()
 	data, err := os.ReadFile(pidFile)

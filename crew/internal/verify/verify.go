@@ -240,6 +240,12 @@ func runItem(ctx context.Context, dir, cmdline string, timeout time.Duration, cl
 	cmd.WaitDelay = 5 * time.Second
 	start := clk.Now()
 	err := cmd.Run()
+	if cmd.Process != nil {
+		// A command's background children must not outlive its item.
+		if kerr := syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL); kerr != nil && !errors.Is(kerr, syscall.ESRCH) {
+			_, _ = fmt.Fprintf(out, "crew verify: kill process group: %v\n", kerr)
+		}
+	}
 	r := result{elapsed: clk.Now().Sub(start), out: out, exit: -1}
 	if cmd.ProcessState != nil {
 		r.exit = cmd.ProcessState.ExitCode()

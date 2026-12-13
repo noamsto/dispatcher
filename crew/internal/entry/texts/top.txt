@@ -6,6 +6,7 @@ Run 'crew <command> --help' for one command's flags and an example.
 
 Bus I/O:
   status          Post or update a session's state on the bus
+  verify          Run the task's runnable acceptance checks
   msg             Post a message from one agent to another
   reply           Post a message as dispatcher:<crew>
   overseer        Post the overseer's message to a dispatcher in any repo
