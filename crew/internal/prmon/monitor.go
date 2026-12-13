@@ -41,7 +41,7 @@ const (
 	PollEvery = ciwait.DefaultInterval
 )
 
-const prFields = "state,mergeable,headRefOid,statusCheckRollup,reviews,reviewDecision"
+const prFields = "state,mergeable,headRefOid,headRefName,baseRefName,statusCheckRollup,reviews,reviewDecision"
 
 type monitor struct {
 	o       Options
@@ -280,7 +280,7 @@ func (m *monitor) read(ctx context.Context, t Target, cached bool) {
 	}
 	next.NotFound = 0
 	for _, e := range evs {
-		if err := m.o.Post(m.row(t, e)); err != nil {
+		if err := m.o.Post(m.row(t, r.HeadRefName, e)); err != nil {
 			m.report("post", err)
 			return
 		}
@@ -350,6 +350,8 @@ type prView struct {
 	State             string        `json:"state"`
 	Mergeable         string        `json:"mergeable"`
 	HeadRefOid        string        `json:"headRefOid"`
+	HeadRefName       string        `json:"headRefName"`
+	BaseRefName       string        `json:"baseRefName"`
 	StatusCheckRollup ciwait.Rollup `json:"statusCheckRollup"`
 	ReviewDecision    string        `json:"reviewDecision"`
 	Reviews           []struct {
@@ -380,6 +382,7 @@ func (m *monitor) fetch(ctx context.Context, t Target) (PRRead, bool, error) {
 	}
 	r := PRRead{
 		State: v.State, Mergeable: v.Mergeable, HeadRefOid: v.HeadRefOid,
+		HeadRefName: v.HeadRefName, BaseRefName: v.BaseRefName,
 		Rollup: v.StatusCheckRollup, ReviewDecision: v.ReviewDecision,
 	}
 	for _, rv := range v.Reviews {
@@ -394,6 +397,7 @@ type eventBody struct {
 	PR     int    `json:"pr"`
 	Repo   string `json:"repo"`
 	URL    string `json:"url"`
+	Branch string `json:"branch"`
 	Head   string `json:"head"`
 	Worker string `json:"worker"`
 	Detail string `json:"detail"`
@@ -408,13 +412,13 @@ type eventRow struct {
 	Body   eventBody `json:"body"`
 }
 
-func (m *monitor) row(t Target, e Event) string {
+func (m *monitor) row(t Target, branch string, e Event) string {
 	ts := m.o.Now()
 	return bus.FitLine(func(detail string) string {
 		return encode(eventRow{
 			TS: ts, CrewID: m.o.Crew, From: "pr-monitor:" + string(t.ID), To: "dispatcher:" + m.o.Crew,
 			Kind: bus.KindPREvent,
-			Body: eventBody{Event: e.Kind, PR: t.Number, Repo: t.Repo, URL: t.URL, Head: e.Head, Worker: t.Worker, Detail: detail},
+			Body: eventBody{Event: e.Kind, PR: t.Number, Repo: t.Repo, URL: t.URL, Branch: branch, Head: e.Head, Worker: t.Worker, Detail: detail},
 		})
 	}, e.Detail)
 }

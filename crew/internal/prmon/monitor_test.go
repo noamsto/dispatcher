@@ -135,14 +135,14 @@ func (r *prReads) answer(args []string) (string, error) {
 }
 
 func prView(state, mergeable, head string) string {
-	return fmt.Sprintf(`{"state":%q,"mergeable":%q,"headRefOid":%q,"statusCheckRollup":[],"reviews":[],"reviewDecision":""}`, state, mergeable, head)
+	return fmt.Sprintf(`{"state":%q,"mergeable":%q,"headRefOid":%q,"headRefName":"feat/a","baseRefName":"main","statusCheckRollup":[],"reviews":[],"reviewDecision":""}`, state, mergeable, head)
 }
 
 const failingView = `{"state":"OPEN","mergeable":"MERGEABLE","headRefOid":"h1","reviewDecision":"",` +
 	`"statusCheckRollup":[{"__typename":"CheckRun","name":"build","status":"COMPLETED","conclusion":"FAILURE"}],"reviews":[]}`
 
 func viewArgs(n int) string {
-	return "pr view " + strconv.Itoa(n) + " --repo o/n --json state,mergeable,headRefOid,statusCheckRollup,reviews,reviewDecision"
+	return "pr view " + strconv.Itoa(n) + " --repo o/n --json state,mergeable,headRefOid,headRefName,baseRefName,statusCheckRollup,reviews,reviewDecision"
 }
 
 func dispatchLine(branch, worker string) string {
@@ -394,8 +394,8 @@ func TestMonitorHintPostsConflictRow(t *testing.T) {
 	want := map[string]any{
 		"ts": float64(fixedNow), "crew_id": "c1", "from": "pr-monitor:o/n#1", "to": "dispatcher:c1", "kind": "pr_event",
 		"body": map[string]any{
-			"event": "conflict", "pr": float64(1), "repo": "o/n", "url": "https://github.com/o/n/pull/1",
-			"head": "h1", "worker": workerA, "detail": "conflicts with its base",
+			"event": "conflict", "pr": float64(1), "repo": "o/n", "url": "https://github.com/o/n/pull/1", "branch": "feat/a",
+			"head": "h1", "worker": workerA, "detail": "conflicts with main",
 		},
 	}
 	if !reflect.DeepEqual(rows[0], want) {

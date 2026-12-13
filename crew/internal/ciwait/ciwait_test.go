@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -416,6 +417,22 @@ func TestClosedConflictingPRStillFails(t *testing.T) {
 	doc := strings.Replace(withMergeable(green, "CONFLICTING"), `"state":"OPEN"`, `"state":"MERGED"`, 1)
 	if code, out := run(newRig(script(doc)), req()); code != 1 {
 		t.Fatalf("code = %d: %s", code, out)
+	}
+}
+
+func TestFailedChecks(t *testing.T) {
+	r := Rollup{
+		{Typename: "CheckRun", Name: "ok", Status: "COMPLETED", Conclusion: "SUCCESS"},
+		{Typename: "CheckRun", Name: "build", Status: "COMPLETED", Conclusion: "FAILURE"},
+		{Typename: "StatusContext", Context: "ci/x", State: "ERROR"},
+		{Typename: "CheckRun", Name: "flaky", Status: "COMPLETED", Conclusion: "FAILURE"},
+		{Typename: "CheckRun", Name: "lint", Status: "COMPLETED", Conclusion: "FAILURE"},
+	}
+	if got, want := FailedChecks(r, []string{"flaky"}), []string{"build", "ci/x", "lint"}; !slices.Equal(got, want) {
+		t.Errorf("FailedChecks = %v, want %v", got, want)
+	}
+	if got := FailedChecks(nil, nil); got != nil {
+		t.Errorf("FailedChecks(nil) = %v, want nil", got)
 	}
 }
 
