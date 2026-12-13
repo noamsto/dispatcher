@@ -134,6 +134,13 @@ spec-lint, the dispatcher spec section and the docs.
 
 Behaviour does not change, so this needs tests, not an A/B.
 
+Test rule for this phase and phase 3: a bats test that pins protocol wording
+is deleted in the same PR as the wording it pins, and a Go test of the
+behaviour replaces it. A pin stays when code parses the string the protocol
+names (the `[voice` markers, the ledger format): that is a wire contract.
+Behaviour tests of guards, `dispatch` and resume are never removed or skipped
+to get a change merged.
+
 Size: 3 to 5 standard tasks.
 
 ### 3. Light render
