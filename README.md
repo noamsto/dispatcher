@@ -928,6 +928,7 @@ dispatcher --agent codex         # …running on a different engine
 dispatcher "fix the flaky test"  # …with a first task
 dispatcher --new                 # …minting a second crew on purpose
 dispatcher --fresh --note <file> # …handing this crew off to a fresh session
+dispatcher --no-protocol-reload  # …without handing off when the installed protocol changes
 dispatcher --overseer            # …the one-per-host overseer, from the folder holding your repos
 dispatcher --super               # …the one super agent, from the folder holding your repos
 overseer                         # …resolve the repos root and run dispatcher --overseer
@@ -1033,6 +1034,15 @@ launcher relaunches the engine in the same pane with the note, so context starts
 small again. With no launcher left, `CREW_ID=<id> dispatcher --fresh` restarts the
 crew from its stored note. See `DISPATCHER_PROTOCOL.md` → "Hand off to a fresh
 session".
+
+The launcher records a content hash of the protocol it launched. When the
+installed `dispatcher`'s protocol differs, the dispatcher's lane (`crew watch`)
+posts one `crew:protocol` msg, and the session hands off at a quiet point onto
+the new protocol. A launch from a checkout (the `DISPATCHER_PROTOCOL_DIR`
+override) or from a fixed store-path entry records reload off, and
+`dispatcher --no-protocol-reload` switches it off for that launch, across its hand-offs and crash relaunches (the launch record keeps it). Only the
+protocol text is re-resolved on hand-off: skills, pi extensions,
+reviewers/critics and the claude plugin need a cold restart.
 
 Before an unattended run the owner can leave a standing policy from their terminal, e.g.
 `crew policy set night 'merge when green and reviewed; then start the next issue by

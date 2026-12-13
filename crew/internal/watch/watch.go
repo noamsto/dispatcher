@@ -45,6 +45,7 @@ import (
 	"github.com/noamsto/dispatcher/crew/internal/jsonval"
 	"github.com/noamsto/dispatcher/crew/internal/lock"
 	"github.com/noamsto/dispatcher/crew/internal/playbook"
+	"github.com/noamsto/dispatcher/crew/internal/protoreload"
 	"github.com/noamsto/dispatcher/crew/internal/sender"
 	"github.com/noamsto/dispatcher/crew/internal/spill"
 	"github.com/noamsto/dispatcher/crew/internal/wake"
@@ -80,6 +81,8 @@ type Options struct {
 	Hosts *sender.OverseerHosts
 	// Repo, when set, is stamped onto the batch as top-level "repo".
 	Repo string
+	// Protocol is the protocol-change check's seams; the zero value is production.
+	Protocol protoreload.Options
 	// PRs is the PR follow's seam; the zero value follows through gh.
 	PRs PRFollow
 }
@@ -234,6 +237,8 @@ func Run(req Request, paths bus.Paths, stdout, stderr io.Writer, o Options) int 
 // deliver is one fold pass: a qualifying batch is printed, flushed and only
 // then does the cursor advance. found reports a batch; rc is the exit status.
 func deliver(paths bus.Paths, c call, o Options, stdout, stderr io.Writer, orphaned func() bool) (found bool, rc int) {
+	// Before the position is taken, so a row it posts is inside this pass's fold.
+	protoreload.Check(c.bc.Dir, c.bc.Log, c.crew, c.since, o.Protocol)
 	// Taken before the fold so the offset never passes the rows it folded.
 	pos, posErr := bus.Position(c.bc.Log)
 	folded, ok := fold(c.bc.Log, c)

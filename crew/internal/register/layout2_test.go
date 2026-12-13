@@ -252,7 +252,7 @@ func TestDeregisterLayout2KeepsTheCrew(t *testing.T) {
 	if got := readFile(t, dir+"/pid.start"); got != "888 tok\n" {
 		t.Fatalf("pid.start = %q", got)
 	}
-	for _, name := range []string{"launch", "relaunch", "engine", "events.jsonl", "keep"} {
+	for _, name := range []string{"launch", "protocol", "protocol.seen", "relaunch", "engine", "events.jsonl", "keep"} {
 		if err := os.WriteFile(dir+"/"+name, []byte("x\n"), 0o644); err != nil {
 			t.Fatal(err)
 		}
@@ -260,10 +260,10 @@ func TestDeregisterLayout2KeepsTheCrew(t *testing.T) {
 	if code, stderr := run("deregister", "", p, newWorld("c1")); code != 0 || stderr != "" {
 		t.Fatalf("deregister: code=%d stderr=%q", code, stderr)
 	}
-	for _, name := range []string{"pid", "pid.start", "pane", "launch", "relaunch", "engine"} {
+	for _, name := range []string{"pid", "pid.start", "pane", "launch", "protocol", "relaunch", "engine"} {
 		absent(t, dir+"/"+name)
 	}
-	for _, name := range []string{"meta.json", "events.jsonl", "keep"} {
+	for _, name := range []string{"meta.json", "events.jsonl", "keep", "protocol.seen"} {
 		readFile(t, dir+"/"+name)
 	}
 	if got := readFile(t, dir+"/pidfile.log"); !strings.Contains(got, " deregister removed crew=c1 old=888 ") {

@@ -5,10 +5,12 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/noamsto/dispatcher/crew/internal/bus"
 	"github.com/noamsto/dispatcher/crew/internal/lock"
+	"github.com/noamsto/dispatcher/crew/internal/protoreload"
 )
 
 func once(t *testing.T, p bus.Paths, o Options, req Request) (Outcome, string, string, int) {
@@ -157,5 +159,46 @@ func TestOnceRefusal(t *testing.T) {
 	}
 	if Validate(Request{Timeout: "x"}, Options{}) == "" || Validate(Request{Crew: "c1"}, Options{}) != "" {
 		t.Error("Validate disagrees with check")
+	}
+}
+
+func TestOnceDeliversProtocolChange(t *testing.T) {
+	p := fixture(t)
+	writeLog(t, p, status(5, "worker:feat/x#s1-1", "working", "", ""))
+	oldID, newID := strings.Repeat("a", 64), strings.Repeat("b", 64)
+	if err := os.MkdirAll(p.CrewDir("c1"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(p.CrewDir("c1"), "protocol"),
+		[]byte(`{"id":"`+oldID+`","agent":"claude","super":false,"reload":true}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	entry := filepath.Join(t.TempDir(), "dispatcher")
+	if err := os.WriteFile(entry, []byte("#!/bin/sh\n--protocol-id)\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	o := Options{Protocol: protoreload.Options{
+		Entry: entry,
+		Query: func(string, string, bool) (string, error) { return newID, nil },
+	}}
+
+	oc, stdout, stderr, rc := once(t, p, o, Request{})
+	if oc != Delivered || rc != 0 || stderr != "" {
+		t.Fatalf("outcome %v rc %d stderr %q", oc, rc, stderr)
+	}
+	var batch struct {
+		Events []struct {
+			From, Kind, Body string
+		}
+	}
+	if err := json.Unmarshal([]byte(stdout), &batch); err != nil {
+		t.Fatalf("stdout %q: %v", stdout, err)
+	}
+	if len(batch.Events) != 1 || batch.Events[0].From != "crew:protocol" || batch.Events[0].Kind != "msg" ||
+		!strings.Contains(batch.Events[0].Body, `"now":"`+newID+`"`) {
+		t.Errorf("events = %+v", batch.Events)
+	}
+	if oc, stdout, _, _ = once(t, p, o, Request{}); oc != Empty || stdout != "" {
+		t.Errorf("second pass outcome %v stdout %q", oc, stdout)
 	}
 }

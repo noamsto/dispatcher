@@ -91,7 +91,7 @@ Never approve a permission prompt and never relay an allow on the owner's behalf
 
 ## Handoff
 
-Run `dispatcher --fresh --note <file>` as usual. The launcher keeps `--super` and `CREW_SUPER`. The note also lists the repos in flight. On startup you read the crew's durable standing notes with `crew notes show` as well as the handoff note.
+Run `dispatcher --fresh --note <file>` as usual. The launcher keeps `--super` and `CREW_SUPER`. The note also lists the repos in flight. On startup you read the crew's durable standing notes with `crew notes show` as well as the handoff note. On a `crew:protocol` protocol-changed msg, never in the middle of a reply to the owner, tell the owner in one sentence that you are reloading on the new protocol, then hand off as the dispatcher protocol says (`--fresh` ends this session at once).
 <!-- only:claude -->
 The launcher also keeps the Remote Control marker.
 <!-- /only -->

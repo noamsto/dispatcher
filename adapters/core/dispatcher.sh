@@ -73,6 +73,10 @@ agent_set=0
 overseer=0
 # --super: the super agent, one crew spanning repos, from the folder holding them.
 super=0
+# --no-protocol-reload: never hand off when the installed protocol changes.
+protocol_reload=1
+# --protocol-id: print the installed protocol's id and dir, then exit.
+protocol_id_mode=0
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -158,6 +162,14 @@ while [ $# -gt 0 ]; do
     super=1
     shift
     ;;
+  --no-protocol-reload)
+    protocol_reload=0
+    shift
+    ;;
+  --protocol-id)
+    protocol_id_mode=1
+    shift
+    ;;
   --repo)
     relaunch_repo="${2:-}"
     [ -n "$relaunch_repo" ] || {
@@ -178,7 +190,7 @@ if [ "$super" = 1 ] && { [ "$overseer" = 1 ] || [ -n "$spawn_repo$relaunch_id" ]
   exit 2
 fi
 if [ -n "$spawn_repo" ] && { [ "$agent_set$overseer" != 00 ] ||
-  [ -n "$model$effort$autocompact$note_src$task$relaunch_id$relaunch_repo" ] || [ "$new_crew$fresh$no_note" != 000 ]; }; then
+  [ -n "$model$effort$autocompact$note_src$task$relaunch_id$relaunch_repo" ] || [ "$new_crew$fresh$no_note" != 000 ] || [ "$protocol_reload" = 0 ]; }; then
   echo "dispatcher: --spawn takes no other flags or task words — the new crew starts on the launcher's defaults; relay work to it afterwards as a request" >&2
   exit 2
 fi
@@ -187,7 +199,7 @@ if [ -n "$relaunch_repo" ] && [ -z "$relaunch_id" ]; then
   exit 2
 fi
 if [ -n "$relaunch_id" ] && { [ "$agent_set" = 1 ] || [ -n "$model$effort$autocompact$note_src$task" ] ||
-  [ "$new_crew$fresh$no_note" != 000 ]; }; then
+  [ "$new_crew$fresh$no_note" != 000 ] || [ "$protocol_reload" = 0 ]; }; then
   echo "dispatcher: --relaunch takes no other flags or task words — the crew's launch record decides the engine and its flags" >&2
   exit 2
 fi
@@ -205,6 +217,39 @@ if { [ "$super" = 1 ] && [ -n "${CREW_OVERSEER:-}" ]; } || { [ "$overseer" = 1 ]
   echo "dispatcher: a session is the super agent or the overseer, never both (CREW_SUPER, CREW_OVERSEER, --super, --overseer)" >&2
   exit 2
 fi
+# _protocol_paths <dir> — set protocol and super_protocol to the files the
+# launch hands the engine from <dir>.
+_protocol_paths() {
+  case "$agent" in
+  claude | pi) protocol="$1/DISPATCHER_PROTOCOL.$agent.md" ;;
+  *) protocol="$1/DISPATCHER_PROTOCOL.md" ;;
+  esac
+  super_protocol="$1/SUPER_AGENT.$agent.md"
+}
+
+# _compose_protocol — print the exact launch text: the protocol, plus the super
+# agent's file after a newline. The protocol id is the sha256 of this.
+_compose_protocol() {
+  cat -- "$protocol"
+  [ "$super" = 0 ] || {
+    echo
+    cat -- "$super_protocol"
+  }
+}
+
+# The installed protocol, for the hand-off check; before any crew or super-root
+# work, so a --super query never cds or refuses in a repo.
+if [ "$protocol_id_mode" = 1 ]; then
+  _protocol_paths "$PROTOCOL_DIR"
+  if [ ! -f "$protocol" ] || { [ "$super" = 1 ] && [ ! -f "$super_protocol" ]; }; then
+    echo "dispatcher: --protocol-id: missing protocol file ($protocol or $super_protocol)" >&2
+    exit 1
+  fi
+  protocol_sum=$(_compose_protocol | sha256sum)
+  printf '%s\t%s\n' "${protocol_sum%% *}" "$PROTOCOL_DIR"
+  exit 0
+fi
+
 # _enter_super_root — cd into superAgent.root when the settings set one; unset
 # leaves the launch folder. The resolved root stays in super_root.
 super_root=""
@@ -519,9 +564,9 @@ if [ "$fresh" = 1 ] && [ -n "${DISPATCHER_LAUNCHER_PID:-}" ]; then
   exit 1
 fi
 
-# _relaunch_argv <agent> <model> <effort> <autocompact> <super> — set
-# relaunch_cmd to the argv that restarts a crashed dispatcher crew in place;
-# <super> 1 keeps --super.
+# _relaunch_argv <agent> <model> <effort> <autocompact> <super> <protocol_reload>
+# — set relaunch_cmd to the argv that restarts a crashed dispatcher crew in
+# place; <super> 1 keeps --super, <protocol_reload> 0 keeps --no-protocol-reload.
 _relaunch_argv() {
   # env -u CREW_OVERSEER: the relaunched dispatcher must not inherit the
   # overseer's identity.
@@ -533,6 +578,7 @@ _relaunch_argv() {
   [ -z "$3" ] || relaunch_cmd+=(--effort "$3")
   relaunch_cmd+=(--autocompact "$4")
   [ "$5" = 0 ] || relaunch_cmd+=(--super)
+  [ "$6" = 1 ] || relaunch_cmd+=(--no-protocol-reload)
   # codex, cursor, and agy have no --fresh, so the recovery steps ride as the task.
   case "$1" in
   codex | cursor | agy)
@@ -698,6 +744,7 @@ if [ -n "$relaunch_id" ]; then
   rec_from="crew $CREW_ID's launch record"
   rec_super_raw=false
   rec_cwd=""
+  rec_protocol_reload=1
   # Only a missing record falls back: a present one that fails validation is
   # worker-written data gone wrong, and refuses as before.
   if [ ! -e "$record" ]; then
@@ -756,6 +803,7 @@ if [ -n "$relaunch_id" ]; then
     rec_effort=$(_record_field effort) || exit 1
     rec_autocompact=$(_record_field autocompact) || exit 1
     rec_super_raw=$(jq -c '.super // false' "$record")
+    rec_protocol_reload=$(jq -r 'if .protocol_reload == false then 0 else 1 end' "$record")
     rec_cwd=$(jq -r '.cwd // "" | if type == "string" then . else "" end' "$record")
   fi
   _bad_record() { # field value
@@ -831,7 +879,7 @@ if [ -n "$relaunch_id" ]; then
   mv -f -- "$marker_tmp" "$marker"
   old_pid=$(cat -- "$crew_dir/pid" 2>/dev/null) || old_pid=""
 
-  _relaunch_argv "$rec_agent" "$rec_model" "$rec_effort" "$rec_autocompact" "$rec_super"
+  _relaunch_argv "$rec_agent" "$rec_model" "$rec_effort" "$rec_autocompact" "$rec_super" "$rec_protocol_reload"
   _start_in_window --relaunch "$old_pid" "${relaunch_cmd[@]}"
   echo "dispatcher: relaunched crew $CREW_ID in pane $pane"
   exit 0
@@ -965,10 +1013,7 @@ fi
 
 # Checked before the crew is minted: pi's --append-system-prompt takes text or a
 # file, so a missing render path would be appended as literal text.
-case "$agent" in
-claude | pi) protocol="$PROTOCOL_DIR/DISPATCHER_PROTOCOL.$agent.md" ;;
-*) protocol="$PROTOCOL_DIR/DISPATCHER_PROTOCOL.md" ;;
-esac
+_protocol_paths "$PROTOCOL_DIR"
 if [ "$overseer" = 1 ]; then
   protocol="$PROTOCOL_DIR/OVERSEER_PROTOCOL.$agent.md"
   if [ ! -f "$protocol" ]; then
@@ -987,13 +1032,34 @@ if [ "$agent" = pi ] && [ "$overseer" != 1 ]; then
     fi
   done
 fi
-if [ "$super" = 1 ]; then
-  super_protocol="$PROTOCOL_DIR/SUPER_AGENT.$agent.md"
-  if [ ! -f "$super_protocol" ]; then
-    echo "dispatcher: SUPER_AGENT protocol missing: $super_protocol${DISPATCHER_PROTOCOL_DIR:+ (DISPATCHER_PROTOCOL_DIR=$DISPATCHER_PROTOCOL_DIR)}" >&2
-    exit 1
-  fi
+if [ "$super" = 1 ] && [ ! -f "$super_protocol" ]; then
+  echo "dispatcher: SUPER_AGENT protocol missing: $super_protocol${DISPATCHER_PROTOCOL_DIR:+ (DISPATCHER_PROTOCOL_DIR=$DISPATCHER_PROTOCOL_DIR)}" >&2
+  exit 1
 fi
+
+# Whether a protocol change hands this session off, decided once per launch
+# and kept across relaunches. The entry is the installed dispatcher the
+# check re-queries; a checkout override or an entry pinned to one store path
+# would never see a change.
+protocol_baked="@protocolDir@"
+protocol_entry=$(command -v dispatcher 2>/dev/null) || protocol_entry=""
+[[ $protocol_entry == /* ]] || protocol_entry=""
+if [ "$protocol_reload" = 0 ]; then
+  protocol_reload_why="--no-protocol-reload"
+elif [ "$overseer" = 1 ] || { [ "$agent" != claude ] && [ "$agent" != pi ]; }; then
+  protocol_reload_why="not a claude or pi dispatcher"
+elif [[ $protocol_baked != /* ]] ||
+  { [ "$PROTOCOL_DIR" != "$protocol_baked" ] && [[ $PROTOCOL_DIR != "${protocol_baked%/*}"/* ]]; }; then
+  protocol_reload_why="protocol dir override"
+elif [ -z "$protocol_entry" ]; then
+  protocol_reload_why="no dispatcher entry on PATH"
+elif [[ $protocol_entry == "${protocol_baked%/*}"/* ]]; then
+  protocol_reload_why="entry is a fixed store path"
+else
+  protocol_reload_why=""
+fi
+protocol_reload_on=1
+[ -z "$protocol_reload_why" ] || protocol_reload_on=0
 
 # Crew layout: the env wins for one launch, else the settings key (default 2).
 # Go's register reads only CREW_LAYOUT, so it gets it exported; CREW_ENGINE is
@@ -1476,6 +1542,8 @@ if [ "$registers" = 1 ]; then
     record_tmp=$(mktemp "$crew_dir/.launch.XXXXXX")
     super_json=false
     [ "$super" = 0 ] || super_json=true
+    reload_off=false
+    [ "$protocol_reload" = 1 ] || reload_off=true
     if [ "$super" = 1 ]; then
       super_tmp=$(mktemp "$crew_dir/.super.XXXXXX")
       pwd -P >"$super_tmp"
@@ -1485,9 +1553,10 @@ if [ "$registers" = 1 ]; then
     fi
     jq -n --arg agent "$agent" --arg model "${model:-$(orch_default model)}" \
       --arg effort "${effort:-$(orch_default effort)}" --arg autocompact "${ac:-auto}" \
-      --argjson super "$super_json" --arg cwd "$(pwd -P)" \
+      --argjson super "$super_json" --arg cwd "$(pwd -P)" --argjson reload_off "$reload_off" \
       '{agent: $agent, model: $model, effort: $effort, autocompact: $autocompact}
-        + (if $super then {super: true, cwd: $cwd} else {} end)' >"$record_tmp"
+        + (if $super then {super: true, cwd: $cwd} else {} end)
+        + (if $reload_off then {protocol_reload: false} else {} end)' >"$record_tmp"
     mv -f -- "$record_tmp" "$crew_dir/launch"
   fi
 
@@ -1519,9 +1588,14 @@ if [ "$registers" = 1 ]; then
     else
       unset DISPATCHER_HANDOFF_WARN_TOKENS
     fi
+    if [ "$protocol_reload_on" = 1 ]; then
+      export DISPATCHER_PROTOCOL_ENTRY="$protocol_entry"
+    else
+      unset DISPATCHER_PROTOCOL_ENTRY
+    fi
   else
     handoff_dir=""
-    unset DISPATCHER_LAUNCHER_PID DISPATCHER_HANDOFF_DIR DISPATCHER_HANDOFF_CREW DISPATCHER_HANDOFF_WARN_TOKENS
+    unset DISPATCHER_LAUNCHER_PID DISPATCHER_HANDOFF_DIR DISPATCHER_HANDOFF_CREW DISPATCHER_HANDOFF_WARN_TOKENS DISPATCHER_PROTOCOL_ENTRY
   fi
 
   # --new confirmation: minting next to crews the caller chose not to adopt is
@@ -1547,7 +1621,7 @@ if [ "$registers" = 1 ]; then
     } || true
   fi
 else
-  unset DISPATCHER_LAUNCHER_PID DISPATCHER_HANDOFF_DIR DISPATCHER_HANDOFF_CREW DISPATCHER_HANDOFF_WARN_TOKENS
+  unset DISPATCHER_LAUNCHER_PID DISPATCHER_HANDOFF_DIR DISPATCHER_HANDOFF_CREW DISPATCHER_HANDOFF_WARN_TOKENS DISPATCHER_PROTOCOL_ENTRY
 fi
 
 # #936: @launcherRuntimePath@, substituted by flake.nix's launcherPath, is this
@@ -1745,7 +1819,7 @@ super_tmp=""
 if [ -n "${TMUX:-}" ] && [ -n "${TMUX_PANE:-}" ] && [ "$overseer" = 0 ]; then
   remux_cmd=''
   if [ "$registered" = 1 ] && _plain_crew_id; then
-    _relaunch_argv "$agent" "${model:-$(orch_default model)}" "${effort:-$(orch_default effort)}" "${ac:-auto}" "$super"
+    _relaunch_argv "$agent" "${model:-$(orch_default model)}" "${effort:-$(orch_default effort)}" "${ac:-auto}" "$super" "$protocol_reload"
     if remux_command remux_cmd "$PWD" "$CREW_ID" "${relaunch_cmd[@]}"; then
       remux_stamp "$TMUX_PANE" "$remux_cmd"
     else
@@ -1770,6 +1844,49 @@ if [ "$overseer" = 0 ] && [ "$registered" = 1 ] && _dash_side_wanted "${TMUX_PAN
   _ensure_crew_dash "$TMUX_PANE"
 fi
 
+# _write_protocol_record — record the protocol this engine start launches with,
+# for the hand-off check; why only when reload is off.
+_write_protocol_record() {
+  local sum record_tmp super_json=false reload_json=true
+  sum=$(_compose_protocol | sha256sum)
+  [ "$super" = 0 ] || super_json=true
+  [ "$protocol_reload_on" = 1 ] || reload_json=false
+  record_tmp=$(mktemp "$crew_dir/.protocol.XXXXXX")
+  jq -n --arg id "${sum%% *}" --arg agent "$agent" --argjson super "$super_json" \
+    --arg entry "$protocol_entry" --argjson reload "$reload_json" --arg why "$protocol_reload_why" \
+    '{id: $id, agent: $agent, super: $super, entry: $entry, reload: $reload}
+      + (if $reload then {} else {why: $why} end)' >"$record_tmp"
+  mv -f -- "$record_tmp" "$crew_dir/protocol"
+}
+
+# _reresolve_protocol — before a hand-off relaunch, ask the installed dispatcher
+# where its protocol lives now, so the new session starts on the new text. Any
+# failure keeps the current files.
+_reresolve_protocol() {
+  local out dir old_protocol=$protocol old_super_protocol=$super_protocol why
+  local -a query=(--protocol-id --agent "$agent")
+  [ "$super" = 0 ] || query+=(--super)
+  if ! grep -qF -- '--protocol-id)' "$(readlink -f -- "$protocol_entry")" 2>/dev/null; then
+    why="$protocol_entry predates --protocol-id"
+  elif ! out=$(env -u DISPATCHER_PROTOCOL_DIR "$protocol_entry" "${query[@]}" 2>/dev/null); then
+    why="$protocol_entry --protocol-id failed"
+  else
+    dir=${out#*$'\t'}
+    _protocol_paths "$dir"
+    if [[ $out == *$'\t'/* && $dir =~ ^/[A-Za-z0-9._/+@-]*$ && -f $protocol ]] &&
+      { [ "$super" = 0 ] || [ -f "$super_protocol" ]; }; then
+      PROTOCOL_DIR=$dir
+      DISPATCHER_PROTOCOL_DIR=$dir
+      export DISPATCHER_PROTOCOL_DIR
+      return 0
+    fi
+    protocol=$old_protocol
+    super_protocol=$old_super_protocol
+    why="$protocol_entry reported no usable protocol dir"
+  fi
+  echo "dispatcher: $why; the relaunch keeps the current protocol" >&2
+}
+
 # Relaunch loop: an engine that ran `dispatcher --fresh` exits with a fresh
 # marker naming this launcher, and a new session takes its place. Inline, not a
 # function: a function left of || runs with errexit off for its whole body, and
@@ -1792,12 +1909,12 @@ while :; do
     # during a session never becomes the next session's system prompt.
     launch_protocol="$super_tmp/super-protocol.$agent.md"
     protocol_tmp=$(mktemp "$super_tmp/.protocol.XXXXXX")
-    {
-      cat -- "$protocol"
-      echo
-      cat -- "$super_protocol"
-    } >"$protocol_tmp"
+    _compose_protocol >"$protocol_tmp"
     mv -f -- "$protocol_tmp" "$launch_protocol"
+  fi
+  if [ "$registered" = 1 ] && [ "$overseer" = 0 ] && [ -n "${crew_dir:-}" ] && _plain_crew_id &&
+    { [ "$agent" = claude ] || [ "$agent" = pi ]; }; then
+    _write_protocol_record
   fi
   case "$agent" in
   claude)
@@ -1984,6 +2101,7 @@ while :; do
   # always writes one.
   no_note=0
   handoff_prompt=$(_handoff_prompt)
+  [ "$protocol_reload_on" = 0 ] || _reresolve_protocol
 done
 
 # The launches above are children, not exec — deregister so the bus doesn't
