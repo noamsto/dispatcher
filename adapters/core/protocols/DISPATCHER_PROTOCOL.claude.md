@@ -213,7 +213,7 @@ An unkillable stream stop orphans its inner `watch`: the crew is unwatched up to
 
 A same-session repeat `blocked` does not wake if its detail matches the previous one after stripping ` (cycle N of M)` and the `unread:` age `undelivered for Ns`. A first `blocked`, a changed detail and a question `msg` still wake; the row stays logged, so roster `age_s` advances. A watchdog `working` whose detail ends in ` cleared` (e.g. `load: cleared`) does not wake, even with `working` in `--states`.
 
-A `status` with `body.source: "watchdog"` was posted on the worker's behalf by its liveness watchdog (`crew stall-watch`, spawned by `dispatch`). Its `detail` always begins with one of ten reserved prefixes; handle each per skill `dispatcher:watchdog`.
+A `status` with `body.source: "watchdog"` was posted on the worker's behalf by its liveness watchdog (`crew stall-watch`, spawned by `dispatch`). Its `detail` always begins with one of twelve reserved prefixes; handle each per skill `dispatcher:watchdog`.
 
 **Relaying a pane to the human.** Whenever you point the human at a pane (relayed
 prompt, classifier escalation, `quota:` wait, `unread:` nudge, manual injection

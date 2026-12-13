@@ -148,7 +148,7 @@ admitted through the seed row, no longer a rung.
 Codex's tier-typical rung (deep→high, standard→medium, trivial→low) is the
 starting point, independent of which gpt model is chosen — not an automatic
 default: `--effort` is a required flag `dispatch` refuses to scaffold without
-(`dispatch.sh:532-533`), and the dispatcher departs from the tier-typical rung
+(a `--profile` can fill it), and the dispatcher departs from the tier-typical rung
 on the raise/hold signals in `DISPATCHER_PROTOCOL.md` → "Effort is a sixth
 lever". Above `xhigh` the ladder continues with `max` (both engines) and
 codex-only `ultra`
@@ -245,7 +245,7 @@ must supply a replacement; the lead cannot count self-replanning as independent.
 
 **Orchestration consult (worker-side, deep).** Decomposition help from a top-tier consultant — claude's premium **opus** (neutral-fit default) or **fable** (architecture-heavy decompositions), codex's premium, or cursor's Grok premium — is decided **in the worker's worktree** at the plan seam (whether *and* which), not by the dispatcher — the dispatcher's only lever is tiering the task `deep` (its existing "architectural / wide-blast" signal). Every consultant is reachable from any lead engine as a read-only shell one-shot gated on `dispatch --engines --in-budget` (the machine-local roster minus engines at ≥95% or a limit); the Agent-tool (fable) and codex-MCP (codex premium) forms stay claude-lead conveniences. See `WORKER_PLAN.md` → "Orchestration consult" and "Cross-engine one-shots". Every deep worker emits an outcome-metrics record to the bus at finish:
 `crew msg worker:<branch> metrics:<crew_id> '{"consulted":…,"consult_engine":…,"plan_critic_first_pass":…,"rework_count":…,"replanned":…,"review_high":…}'`.
-It rides `crew msg` (no `crew.sh` change) and never wakes the dispatcher. Consulted vs non-consulted deep workers are the A/B for whether the consult lever pays — `consult_engine` splits it by consultant — the counterfactual #86's oracle gate needs. Read it offline: `crew log <crew> | jq 'select(.to|startswith("metrics:"))'`.
+It rides `crew msg` (no new `crew` subcommand) and never wakes the dispatcher. Consulted vs non-consulted deep workers are the A/B for whether the consult lever pays — `consult_engine` splits it by consultant — the counterfactual #86's oracle gate needs. Read it offline: `crew log <crew> | jq 'select(.to|startswith("metrics:"))'`.
 
 Read `replanned` together with `rework_count`: it distinguishes ordinary mechanical gate convergence from an execute-time planning episode. Workers emit a complete latest-state metrics snapshot immediately before every stopping path; ratings select the latest timestamp. Old metrics bodies without `replanned` remain legacy-null in ratings.
 
@@ -740,8 +740,8 @@ the class below (`dispatcher` takes no `@class`); bump it when a model ships:
 
 | engine | model | effort | auto-compact window |
 | ------ | ----- | ------ | ------------------- |
-| claude | **premium** (opus) | **high** — not xhigh, for the same bounded-wait reason as codex | **300000** via `--autocompact` |
-| codex | **premium** | **high** — not xhigh: blocked workers wait on a bounded ~2h in-band window | **300000** via `-c model_auto_compact_token_limit` |
+| claude | **premium** (opus) | **high** — not xhigh, for the same bounded-wait reason as codex | **400000** via `--autocompact` |
+| codex | **premium** | **high** — not xhigh: blocked workers wait on a bounded ~2h in-band window | **400000** via `-c model_auto_compact_token_limit` |
 | cursor | **premium** (kimi) | fixed in the model id (no knob; `--model` overrides: composer, Grok) | none — no knob |
 | pi | **standard** | **high** through `--thinking` | none — no per-launch knob |
 | agy | **premium** (Neon) | fixed in the model id (no knob; `--model` overrides) | none — no knob |

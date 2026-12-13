@@ -57,7 +57,7 @@ forged pr view <N> --repo <OWNER/REPO> --json checkRuns,statusCheckRollup,review
 
 Classify each PR:
 
-- **Green** — all checks passing (except Apps Sanity Gate), no unaddressed comments → skip, no work needed
+- **Green** — all checks passing (except Apps Sanity Gate in the one repo it is exempt for; see below), no unaddressed comments → skip, no work needed
 - **Red** — failing check OR unaddressed reviewer comment → dispatch a teammate
 - **Stuck** — same failing state >24h with no new commits → flag in the report; still dispatch unless the user opted out
 
