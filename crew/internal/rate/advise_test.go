@@ -284,7 +284,7 @@ func adviseJSONRawModels(t *testing.T, out string) []map[string]any {
 func TestAdviseFoldsAliasAndCurrentFullID(t *testing.T) {
 	var rows []string
 	rows = append(rows, advRowsAt("acme/widgets", "claude", "deep", "fable", 3)...)
-	rows = append(rows, advRowsAt("acme/widgets", "claude", "deep", "claude-fable-5-1", 3)...)
+	rows = append(rows, advRowsAt("acme/widgets", "claude", "deep", "claude-fable-5-2", 3)...)
 	out, errb, code := runAdvise(t, storeOf(rows...), Request{Advise: true, Args: []string{"claude", "deep"}})
 	if code != 0 || errb != "" {
 		t.Fatalf("exit %d, stderr %q", code, errb)
@@ -293,13 +293,13 @@ func TestAdviseFoldsAliasAndCurrentFullID(t *testing.T) {
 	if line == "" {
 		t.Fatalf("no fable row:\n%s", out)
 	}
-	for _, want := range []string{"repo n=6", "| pooled n=6", " (folds claude-fable-5-1)"} {
+	for _, want := range []string{"repo n=6", "| pooled n=6", " (folds claude-fable-5-2)"} {
 		if !strings.Contains(line, want) {
 			t.Errorf("fable row lacks %q: %q", want, line)
 		}
 	}
-	if adviseRowLine(out, "claude-fable-5-1") != "" {
-		t.Errorf("claude-fable-5-1 kept its own row:\n%s", out)
+	if adviseRowLine(out, "claude-fable-5-2") != "" {
+		t.Errorf("claude-fable-5-2 kept its own row:\n%s", out)
 	}
 }
 

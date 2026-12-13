@@ -8,6 +8,7 @@ source "$BATS_TEST_DIRNAME/coverage.bash"
 
 setup() {
   GUARD="$BATS_TEST_DIRNAME/../adapters/core/public-leak-guard.sh"
+  unset CREW_WORKER_ID
   export XDG_CACHE_HOME="$BATS_TEST_TMPDIR/cache"
   mkdir -p "$XDG_CACHE_HOME/dispatcher"
   printf 'owner/secret\n' >"$XDG_CACHE_HOME/dispatcher/private-repos"
@@ -98,6 +99,14 @@ assert_silent() {
   assert_verdict deny "Rewrite it for an outside reader"
   assert_verdict deny "run the command again; the guard re-checks it"
   assert_verdict deny "ask the user in chat instead of retrying"
+}
+
+@test "public-leak-guard: a crew worker is told to block and message the dispatcher, not ask the user" {
+  export CREW_WORKER_ID=worker-1
+  run run_guard <<<"$(claude_bash "$LEAK")"
+  assert_verdict deny 'post crew status "$CREW_WORKER_ID" blocked "<why>" and message the dispatcher instead of retrying'
+  assert_verdict deny "Rewrite it for an outside reader"
+  jq -e '.hookSpecificOutput.permissionDecisionReason | contains("ask the user in chat") | not' <<<"$output" >/dev/null
 }
 
 @test "public-leak-guard: lets a post to a private repo through" {

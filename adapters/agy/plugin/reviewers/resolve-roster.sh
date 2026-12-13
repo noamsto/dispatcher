@@ -27,6 +27,17 @@
 # so it cannot be made to hang. Outside the framed body, the only repo text in
 # the output is a validated name, glob/shebang tokens from a fixed character
 # allowlist, and `when:` as a git hash, never its readable text.
+#
+# Routing: each reviewer also carries the changed files routed to it (`files`,
+# the review diff $base...HEAD) and whether it is to run (`run`, `run_reason`):
+# a worker spawns one reviewer per `run: true` entry. Glob and shebang routes
+# follow the worker protocol's code review gate. The fallback reviewer takes
+# the files no harness route covers. A reviewer with no routes of its own (the
+# security reviewer) takes every changed file and is gated by its `when:`.
+# A harness `when: "diff-contains: <ERE>"` is decided here against the changed
+# lines of the reviewer's files; any other harness `when:` needs judgement and
+# is passed through as `judgement` (run stays true for the worker to decide).
+# Repo `when:` never gates anything.
 set -euo pipefail
 export LC_ALL=C
 
@@ -153,23 +164,25 @@ _fm_json() {
   yq -p yaml -o json '.' "$1" >"$2" 2>/dev/null && jq -e 'type == "object"' "$2" >/dev/null
 }
 
-# Is $1 covered by some harness glob (bash pattern semantics, as the callers use).
-_covered_by_glob() {
-  local g
-  for g in "${harness_globs[@]}"; do
+# Does path $1 match one of the globs $2.. (bash pattern semantics, as the callers use).
+_matches_glob() {
+  local p=$1 g
+  shift
+  for g in "$@"; do
     # shellcheck disable=SC2053 # the glob is the point
-    [[ $1 == $g ]] && return 0
+    [[ $p == $g ]] && return 0
   done
   return 1
 }
 
-# Is interpreter $1 a harness shebang entry: equal, or plus a version suffix.
-# Prefix by glob compare so entry text never reaches a regex.
-_covered_by_shebang() {
-  local s
-  for s in "${harness_shebangs[@]}"; do
-    [[ $1 == "$s" ]] && return 0
-    [[ $1 == "$s"* ]] && [[ ${1#"$s"} =~ ^[-.]?[0-9]+([-.][0-9]+)*$ ]] && return 0
+# Is interpreter $1 one of the shebang entries $2..: equal, or plus a version
+# suffix. Prefix by glob compare so entry text never reaches a regex.
+_matches_shebang() {
+  local i=$1 s
+  shift
+  for s in "$@"; do
+    [[ $i == "$s" ]] && return 0
+    [[ $i == "$s"* ]] && [[ ${i#"$s"} =~ ^[-.]?[0-9]+([-.][0-9]+)*$ ]] && return 0
   done
   return 1
 }
@@ -405,37 +418,98 @@ jq -n --arg base "$base" \
       ignored_branch_changes: $ARGS.positional
     }' --args "${changes[@]}" >"$tmp/roster.json"
 
-# Per-file fallback (#864): emit the roster as-is unless every changed file in
-# the caller's review diff ($commit...HEAD — three-dot, not two-dot from the
-# discovery pin, so a moved default cannot swallow listed files) is covered by
-# a harness route: .harness_globs/.harness_shebang only, since a repo-local
-# route never suppresses the fallback. Unsafe paths count as uncovered and are
-# never printed; deleted files keep glob coverage by name but skip the probe.
-fallback_needed=true
+# Per-file routing. The fallback (#864) takes every changed file in the caller's
+# review diff ($commit...HEAD — three-dot, not two-dot from the discovery pin,
+# so a moved default cannot swallow listed files) that no harness route covers:
+# .harness_globs/.harness_shebang only, since a repo-local route never
+# suppresses the fallback. Unsafe paths count as uncovered, are routed only to
+# the fallback and only as a hash placeholder; deleted files keep glob coverage
+# by name but skip the shebang probe. An empty diff keeps the fallback.
 mapfile -d '' changed_files < <(git -C "$repo" diff --name-only --no-renames -z "$commit...HEAD" -- .)
-if [ ${#changed_files[@]} -gt 0 ]; then
-  mapfile -t harness_globs < <(jq -r '.reviewers[] | select(.fallback | not) | .harness_globs[]' "$tmp/roster.json")
-  mapfile -t harness_shebangs < <(jq -r '.reviewers[] | select(.fallback | not) | .harness_shebang[]' "$tmp/roster.json")
-  fallback_needed=false
-  for changed_path in "${changed_files[@]}"; do
-    if [[ ! $changed_path =~ ^[A-Za-z0-9._/-]+$ ]]; then
-      fallback_needed=true
-      break
-    fi
-    if ! _covered_by_glob "$changed_path"; then
-      file_name=${changed_path##*/}
-      # Extensionless = the basename carries no `.` after its first character.
-      if [[ ${file_name:1} == *.* ]] ||
-        ! _covered_by_shebang "$(_probe_interpreter "$repo/$changed_path" || true)"; then
-        fallback_needed=true
-        break
-      fi
+mapfile -t harness_globs < <(jq -r '.reviewers[] | select(.fallback | not) | .harness_globs[]' "$tmp/roster.json")
+mapfile -t harness_shebangs < <(jq -r '.reviewers[] | select(.fallback | not) | .harness_shebang[]' "$tmp/roster.json")
+mapfile -t fallback_names < <(jq -r '.reviewers[] | select(.fallback) | .name' "$tmp/roster.json")
+# name;globs;shebangs — tokens are allowlisted, none holds a space or `;`.
+mapfile -t route_specs < <(jq -r '.reviewers[] | select(.fallback | not) | [.name, (.globs | join(" ")), (.shebang | join(" "))] | join(";")' "$tmp/roster.json")
+
+: >"$tmp/routes.tsv"
+fallback_needed=false
+[ ${#changed_files[@]} -gt 0 ] || fallback_needed=true
+_route() { printf '%s\t%s\n' "$1" "$2" >>"$tmp/routes.tsv"; }
+for changed_path in "${changed_files[@]}"; do
+  if [[ ! $changed_path =~ ^[A-Za-z0-9._/-]+$ ]]; then
+    placeholder="<unsafe path, $(printf '%s' "$changed_path" | git -C "$repo" hash-object --stdin)>"
+    fallback_needed=true
+    for name in "${fallback_names[@]}"; do _route "$name" "$placeholder"; done
+    for spec in "${route_specs[@]}"; do
+      IFS=';' read -r name globs shebangs <<<"$spec"
+      [ -z "$globs$shebangs" ] && _route "$name" "$placeholder"
+    done
+    continue
+  fi
+  file_name=${changed_path##*/}
+  interp=""
+  # Extensionless = the basename carries no `.` after its first character.
+  [[ ${file_name:1} == *.* ]] || interp=$(_probe_interpreter "$repo/$changed_path" || true)
+  if ! _matches_glob "$changed_path" "${harness_globs[@]}" &&
+    ! _matches_shebang "$interp" "${harness_shebangs[@]}"; then
+    fallback_needed=true
+    for name in "${fallback_names[@]}"; do _route "$name" "$changed_path"; done
+  fi
+  for spec in "${route_specs[@]}"; do
+    IFS=';' read -r name globs shebangs <<<"$spec"
+    read -ra glob_list <<<"$globs"
+    read -ra shebang_list <<<"$shebangs"
+    if [ ${#glob_list[@]} -eq 0 ] && [ ${#shebang_list[@]} -eq 0 ] ||
+      _matches_glob "$changed_path" "${glob_list[@]}" ||
+      _matches_shebang "$interp" "${shebang_list[@]}"; then
+      _route "$name" "$changed_path"
     fi
   done
-fi
+done
 
-if $fallback_needed; then
-  cat "$tmp/roster.json"
-else
-  jq 'del(.reviewers[] | select(.fallback))' "$tmp/roster.json"
-fi
+# Decidable harness when: `diff-contains: <ERE>` holds when an added or removed
+# line of the reviewer's files matches. Only a harness reviewer's when: counts:
+# an override keeps the harness one, a new repo entry has none.
+: >"$tmp/whens.tsv"
+while IFS= read -r name; do
+  re=$(jq -r --arg n "$name" '.reviewers[] | select(.name == $n) | .when | ltrimstr("diff-contains: ")' "$tmp/roster.json")
+  mapfile -t routed < <(awk -F'\t' -v n="$name" '$1 == n && $2 !~ /^</ { print $2 }' "$tmp/routes.tsv")
+  [ -n "$re" ] || die "empty diff-contains pattern in the when: of $name"
+  decision=fail
+  # An unsafe path is never named to git, so its content cannot be checked:
+  # leave the reviewer to run rather than let a file name skip it.
+  if [ "$(awk -F'\t' -v n="$name" '$1 == n && $2 ~ /^</' "$tmp/routes.tsv" | wc -l)" -gt 0 ]; then
+    decision=pass
+  elif [ ${#routed[@]} -gt 0 ]; then
+    git -C "$repo" diff -U0 --no-renames "$commit...HEAD" -- "${routed[@]}" |
+      awk '/^diff --git /{h=0} /^@@/{h=1; next} h && /^[-+]/{print substr($0, 2)}' >"$tmp/when-diff"
+    rc=0
+    grep -Eq -e "$re" "$tmp/when-diff" || rc=$?
+    case $rc in
+    0) decision=pass ;;
+    1) ;;
+    *) die "invalid diff-contains pattern in the when: of $name" ;;
+    esac
+  fi
+  printf '%s\t%s\n' "$name" "$decision" >>"$tmp/whens.tsv"
+done < <(jq -r '.reviewers[] | select(.source == "harness" or .override != null) | select((.when // "") | startswith("diff-contains: ")) | .name' "$tmp/roster.json")
+
+drop_fallback=true
+! $fallback_needed || drop_fallback=false
+jq --rawfile routes "$tmp/routes.tsv" --rawfile whens "$tmp/whens.tsv" --argjson drop_fallback "$drop_fallback" '
+  def rows($s): $s | split("\n") | map(select(. != "") | split("\t"));
+  (reduce rows($routes)[] as $r ({}; .[$r[0]] += [$r[1]])) as $files
+  | (rows($whens) | map({key: .[0], value: .[1]}) | from_entries) as $decided
+  | .reviewers |= map(
+      .files = ($files[.name] // [])
+      | (if .fallback or (.when // "") == "" then "none"
+         elif $decided[.name] != null then $decided[.name]
+         else "judgement" end) as $when
+      | .judgement = (if $when == "judgement" and (.files | length) > 0 then .when else null end)
+      | if .fallback then .run = true | .run_reason = "files no other reviewer covers"
+        elif (.files | length) == 0 then .run = false | .run_reason = "no changed file routed"
+        elif $when == "fail" then .run = false | .run_reason = "when: not satisfied by the diff"
+        elif $when == "judgement" then .run = true | .run_reason = "when: needs judgement"
+        else .run = true | .run_reason = "routed" end)
+  | if $drop_fallback then del(.reviewers[] | select(.fallback)) else . end' "$tmp/roster.json"
