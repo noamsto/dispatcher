@@ -1,0 +1,30 @@
+usage: crew base [--ref | --sha]
+
+Print the base a worker's branch is compared against, run in its worktree.
+The base is the first of:
+
+  1. the base branch of this branch's own OPEN pull request;
+  2. the `base:` line in the header of WORKER_TASK.md (the lines before the
+     first blank line);
+  3. the repo's default branch (origin/HEAD, else origin/main).
+
+A stacked base is fetched from origin first. It must be a plain branch name:
+one that starts with `-` or `+`, contains `:`, or is not a valid branch name
+is refused, and so is one that cannot be fetched.
+
+Prints two lines:
+
+  base_ref=<full refs/remotes/... name>
+  base=<merge-base sha of HEAD and base_ref>
+
+  --ref  Print only the base ref
+  --sha  Print only the merge-base sha
+
+A failing `gh pr view` (anything but "no pull requests found") is an error:
+the header is not used as a fallback.
+
+Exit codes:
+  0  resolved
+  1  a refused or unfetchable base, a gh failure, a missing ref, or bad usage
+
+  git diff "$(crew base --sha)"
