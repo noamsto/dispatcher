@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+
+	"github.com/noamsto/dispatcher/crew/internal/status"
 )
 
 // `crew flag` at the argv boundary: a flag is one msg row to the flag: sink,
@@ -150,5 +152,21 @@ func TestRetroReportIgnoresHandPostedFlagKinds(t *testing.T) {
 	out, _, code := runCrew(t, repo, "retro", "--report")
 	if code != 0 || strings.Contains(out, "flags:") {
 		t.Fatalf("code %d, out %q, want no flags line", code, out)
+	}
+}
+
+// retro.jq spells the kinds out; this keeps it in step with FlagKinds.
+func TestRetroReportCountsEveryAcceptedFlagKind(t *testing.T) {
+	repo, _ := unanchoredBus(t)
+	for _, k := range status.FlagKinds {
+		if _, stderr, code := runCrew(t, repo, "flag", "worker:feat/x#s1", k, "d"); code != 0 {
+			t.Fatalf("flag %s: code %d, stderr %q", k, code, stderr)
+		}
+	}
+	out, _, _ := runCrew(t, repo, "retro", "--report")
+	for _, k := range status.FlagKinds {
+		if !strings.Contains(out, k+" 1") {
+			t.Errorf("retro --report does not count kind %q: %q", k, out)
+		}
 	}
 }
