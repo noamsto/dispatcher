@@ -335,6 +335,12 @@ type statusCmd struct {
 	PR      string `arg:"" optional:"" name:"pr"`
 }
 
+type flagCmd struct {
+	From   string `arg:"" optional:"" name:"from"`
+	Kind   string `arg:"" optional:"" name:"kind"`
+	Detail string `arg:"" optional:"" name:"detail"`
+}
+
 type replyCmd struct {
 	Crew    *string `name:"crew"`
 	NoNudge bool    `name:"no-nudge"`
@@ -1102,6 +1108,13 @@ var wordings = map[string]wording{
 			return fmt.Sprintf("crew: status: unknown arg '%s' (use -- before a detail that starts with dashes)", f)
 		},
 		extra: func(w string) string { return fmt.Sprintf("crew: status: unexpected argument '%s'", w) },
+		code:  exitFailure,
+	},
+	"flag": {
+		unknownFlag: func(f string) string {
+			return fmt.Sprintf("crew: flag: unknown arg '%s' (use -- before a detail that starts with dashes)", f)
+		},
+		extra: func(w string) string { return fmt.Sprintf("crew: flag: unexpected argument '%s'", w) },
 		code:  exitFailure,
 	},
 	"reply": {

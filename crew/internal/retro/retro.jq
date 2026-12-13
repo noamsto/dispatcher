@@ -193,6 +193,18 @@
     | (($groups | map(select(.known)) | sort_by(. as $g | $vocab | index($g.tag)))
        + ($groups | map(select(.known | not)) | sort_by(.tag))) as $sorted
     | ($sorted | map(select(.known | not)) | map(.tag)) as $unknown
+    # `crew flag` rows: a msg to the flag: sink, body {"kind","detail"}. Counted
+    # by kind over the whole log, only the kinds `crew flag` accepts (a hand-posted
+    # msg to the sink cannot add its own); they are not retro notes and join no run row.
+    | ($all | map(select(.kind == "msg"
+                         and ((.to // "") | startswith("flag:"))
+                         and ((.body | type) == "string")))
+            | map((.body | body_obj) | select(. != null and (.kind | type) == "string") | .kind
+                  | select(IN("missing-path", "credential", "tool-failure", "spec-problem", "other")))
+            | group_by(.)
+            | map({kind: .[0], count: length})
+            | sort_by([-.count, .kind])) as $flags
+    | ($flags | map("\(.kind) \(.count)") | join(", ")) as $flagline
     | if $want_notes then {notes: ($flat | map(select(.ts | valid_ms) | .ts |= floor)), run_ts: ($disp | map(.ts | select(valid_ms) | floor))}
       elif $want_json then
         { tags: $sorted, unknown: $unknown,
@@ -200,7 +212,9 @@
               kind: (if .is_run then "run" else "dispatcher" end),
               crew, repo, branch, engine, model, tier, outcome, t0,
               notes: (.notes | map({seam, tag, detail}))
-            })) }
+            }))
+          # Absent when empty, so a bus with no flag keeps the shape it had.
+        } + (if ($flags | length) > 0 then {flags: $flags} else {} end)
       elif $want_report then
         ["tag", "hits", "runs", "engines", "nondone", "sample"] as $headers
         | [true, false, false, true, false, true] as $left
@@ -223,5 +237,6 @@
                 then ["\($unknown | length) unrecognized tag(s): \($unknown | join(", "))"]
                 else [] end)) | join("\n")
           end
+        | . + (if ($flags | length) > 0 then "\nflags: " + $flagline else "" end)
       else [$rows[] | [.branch, .engine, .model, .tier, .outcome, (.notes | tagstr)] | @tsv] | join("\n")
       end
