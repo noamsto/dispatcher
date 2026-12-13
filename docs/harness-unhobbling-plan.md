@@ -84,7 +84,11 @@ Removed from the light protocol:
 - Phase files and the rule to re-read them at every stage.
 - The gate-thrash ledger, replan counters and bounded-recovery algorithm.
 - Prose that restates what a guard hook already refuses.
-- Mandatory issue and plan diagrams (owner decision below).
+- Mandatory issue and plan diagrams. The worker draws them when the change
+  is complex enough that a picture saves the reviewer reading: several
+  components or files interacting, a changed data or control flow, or a state
+  machine. A linear or single-file change gets none (owner decision,
+  2026-12-13).
 
 ## Phases
 
@@ -235,6 +239,5 @@ cheap and local models.
 
 ## Owner decisions
 
-1. Whether issue and plan diagrams stay mandatory.
-2. The tripwire threshold in phase 4.
-3. Whether to start with phase 1 alone or run phases 1 and 2 in parallel.
+1. The tripwire threshold in phase 4.
+2. Whether to start with phase 1 alone or run phases 1 and 2 in parallel.
