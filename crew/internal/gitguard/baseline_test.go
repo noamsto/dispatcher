@@ -82,7 +82,8 @@ func TestInitFresh(t *testing.T) {
 	if got != want {
 		t.Fatalf("note %q, want %q", got, want)
 	}
-	if strings.Contains(got, "SECRET") || strings.Contains(got, "tok") || strings.Contains(got, "u:") {
+	masked := strings.ReplaceAll(got, r.root, "<root>")
+	if strings.Contains(masked, "SECRET") || strings.Contains(masked, "tok") || strings.Contains(masked, "u:") {
 		t.Fatal("note shows a value")
 	}
 	recs, err := ReadBaseline(r.baseline())
@@ -203,8 +204,10 @@ func TestInitMigrationNoteMasksOrWithholdsValues(t *testing.T) {
 	if got != want {
 		t.Fatalf("note:\n%q\nwant:\n%q", got, want)
 	}
+	// The note names the random temp root; its letters must not trip the leak check.
+	masked := strings.ReplaceAll(got, r.root, "<root>")
 	for _, leak := range []string{"tok", "pw", "u:", "SECRET"} {
-		if strings.Contains(got, leak) {
+		if strings.Contains(masked, leak) {
 			t.Fatalf("note shows %q: %q", leak, got)
 		}
 	}
