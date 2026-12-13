@@ -208,6 +208,7 @@ func readSeen(path string) seen {
 }
 
 // writeSeen reports whether the record landed. Callers that post depend on it;
+// a lost clear after a post re-posts once the pending entry ages out, and
 // elsewhere a lost write only costs one repeated query.
 func writeSeen(dir, path string, s seen) bool {
 	b, _ := json.Marshal(s)
