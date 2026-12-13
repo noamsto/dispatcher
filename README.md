@@ -240,11 +240,12 @@ hooks — see the prerequisites below.
 `protocols/`, `reviewers/`, `critics/`). Like Codex, `agy` ships commands as
 skills and encodes effort in the model ID (`gemini-4-neon-high`, etc.).
 ⁸ hookyard supports `agy` since v1.4.0 and renders its hooks into
-`~/.gemini/config/hooks.json` (`hookyard install --agy-hooks`; the home-manager
-module passes the flag by default). This repo's `hookyard.json` registers one
-handler for `agy`: `await-guard` on `turn_end`, which makes a dispatched lead
-whose latest own status is `blocked` run `crew await "$CREW_WORKER_ID"
---timeout 300` instead of stopping. The guards stay pi-only: hookyard renders
+`~/.gemini/config/hooks.json` (`hookyard install --manifest
+<repo>/hookyard.json`; the home-manager module does this by default). This
+repo's `hookyard.json` registers one handler for `agy`: `await-guard` on
+`turn_end`, which makes a dispatched lead whose latest own status is
+`blocked` run `crew await "$CREW_WORKER_ID" --timeout 300` instead of
+stopping. The guards stay pi-only: hookyard renders
 nothing for `agy` `pre_tool` (a non-JSON or killed hook blocks the tool, so
 there is no safe deny output), and `agy` has no `prompt_submit`, `pre_compact`
 or session-end event. `crew`'s process-name watchdog still covers `agy`
@@ -834,8 +835,9 @@ For Claude Code, pass the plugin directory to `claude`:
 - **The agy hookyard hooks.** `agy`'s hooks live in
   `~/.gemini/config/hooks.json`. The consumer's hookyard package must be
   v1.4.0 or newer and must re-render this repo's `hookyard.json` with
-  `hookyard install --agy-hooks` (the home-manager module passes it by
-  default); until it does, `await-guard` does not run for `agy` leads.
+  `hookyard install --manifest <repo>/hookyard.json` (the home-manager
+  module does this by default); until it does, `await-guard` does not run
+  for `agy` leads.
 
 - **The Cursor `stop` hook.** `~/.cursor/hooks.json` is a single shared file
   several tools write, so this module does not own it. Without the stanza below

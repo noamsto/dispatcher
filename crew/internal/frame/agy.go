@@ -9,7 +9,7 @@ var (
 	reAgyMarker  = posix(`^[[:space:]]*>`)
 	reAgyVimMode = posix(`--[[:space:]]+([^-[:space:]][^-]*?)[[:space:]]+--`)
 	reAgySpinner = posix(`^[[:space:]]*[\x{2800}-\x{28FF}]`)
-	reAgyQuota   = regexp.MustCompile(`(?i)RESOURCE_EXHAUSTED|exhausted your quota`)
+	reAgyQuota   = regexp.MustCompile(`(?i)RESOURCE_EXHAUSTED|resource has been exhausted|exhausted your quota|exceeded your current quota|quota exceeded`)
 )
 
 const agyDim = "\x1b[90m"
@@ -119,8 +119,9 @@ func AgyDialog(plain string) bool {
 }
 
 // AgyQuotaFrame reports a quota error in the transcript just above agy's
-// input box. The wording (`RESOURCE_EXHAUSTED`, `exhausted your quota`) is
-// assumed from the Gemini API's quota error, not observed in agy 1.5.30.
+// input box. The wordings matched (`RESOURCE_EXHAUSTED`, `exhausted your
+// quota`, `quota exceeded`, ...) are assumed from the Gemini API's quota
+// errors, not observed in agy 1.5.30.
 func AgyQuotaFrame(plain string) bool {
 	_, _, above, _, _, _, ok := agyBox(plain)
 	return ok && anyMatch(above, reAgyQuota)

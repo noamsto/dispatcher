@@ -645,6 +645,32 @@ func TestPaneAcceptedAgy(t *testing.T) {
 	}
 }
 
+func TestPaneAcceptedAgyEmptiedBox(t *testing.T) {
+	wins, panes := anchored()
+	p := &fakePane{frames: agyFrames(t, "typed_inbox", "idle_after_turn"), windows: wins, panes: panes}
+	b := &fakeBus{rows: sessionRows(t, idleReq, "working")}
+	out, rc := Pane(context.Background(), req("agy"), newDeps(p, b, nil))
+	if rc != 0 || !strings.HasPrefix(out, "nudge accepted: %9") {
+		t.Fatalf("Pane = (%q, %d), want accepted", out, rc)
+	}
+	if got := rowJSON(t, b.appended[0]); !strings.Contains(got, `"result":"accepted"`) {
+		t.Errorf("row %s, want accepted", got)
+	}
+}
+
+func TestPaneUnknownAgyOtherText(t *testing.T) {
+	wins, panes := anchored()
+	p := &fakePane{frames: agyFrames(t, "typed_inbox", "typed_other"), windows: wins, panes: panes}
+	b := &fakeBus{rows: sessionRows(t, idleReq, "working")}
+	out, rc := Pane(context.Background(), req("agy"), newDeps(p, b, nil))
+	if rc != exitTyped || !strings.HasPrefix(out, "nudge unknown: %9") {
+		t.Errorf("Pane = (%q, %d), want unknown at %d", out, rc, exitTyped)
+	}
+	if got := rowJSON(t, b.appended[0]); !strings.Contains(got, `"result":"unknown"`) {
+		t.Errorf("row %s, want unknown", got)
+	}
+}
+
 func TestPaneHeldAgy(t *testing.T) {
 	wins, panes := anchored()
 	p := &fakePane{frames: agyFrames(t, "typed_inbox", "typed_inbox"), windows: wins, panes: panes}

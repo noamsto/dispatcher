@@ -5,7 +5,8 @@
 - Terminal size: 160x45 (tmux `new-session -x 160 -y 45`)
 - Command: `agy --model gemini-4-hydrogen-low` in a fresh `git init`
   workspace, inside a scratch tmux server, with the CREW_* worker
-  variables unset. Workspace trust accepted with Enter.
+  variables unset (except permission_dialog, below). Workspace trust
+  accepted with Enter.
 - Each frame has `<name>.txt` (`tmux capture-pane -p`) and
   `<name>.color.txt` (`capture-pane -p -e`).
 
@@ -16,7 +17,8 @@ idle_after_turn. No NORMAL footer appeared live (Ctrl-U cleared the
 box and the footer stayed `-- INSERT --`).
 
 permission_dialog: live tool-permission dialog for a shell command
-(`crew status ... done`), footer `↑/↓ Navigate · tab Amend · ctrl+g
+(`crew status ... done`) from a live hook run with CREW_* set to a
+scratch crew, footer `↑/↓ Navigate · tab Amend · ctrl+g
 edit/expand command` with no `Confirm`.
 
 ## Hand-derived

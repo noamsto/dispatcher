@@ -115,3 +115,34 @@ func TestAgyEdgeFrames(t *testing.T) {
 		})
 	}
 }
+
+func TestAgyQuotaWordings(t *testing.T) {
+	// withLine mirrors the hand-derived quota fixture: one transcript line
+	// inserted above the upper input-box rule of idle_after_turn.
+	withLine := func(frame, line string) string {
+		rows := strings.Split(frame, "\n")
+		return strings.Join(append(rows[:16:16], append([]string{"  " + line}, rows[16:]...)...), "\n")
+	}
+	cases := []struct {
+		line string
+		want bool
+	}{
+		{"Error: RESOURCE_EXHAUSTED: try later", true},
+		{"Error: Resource has been exhausted (e.g. check quota).", true},
+		{"Error: You have exhausted your quota for this model.", true},
+		{"Error: You exceeded your current quota, please check your plan.", true},
+		{"Error: Quota exceeded for this model.", true},
+		{"Error: connection reset", false},
+	}
+	plain, colored := agyFixture(t, "idle_after_turn")
+	for _, tc := range cases {
+		t.Run(tc.line, func(t *testing.T) {
+			if got := AgyQuotaFrame(withLine(plain, tc.line)); got != tc.want {
+				t.Errorf("plain: AgyQuotaFrame = %v, want %v", got, tc.want)
+			}
+			if got := AgyQuotaFrame(withLine(colored, tc.line)); got != tc.want {
+				t.Errorf("colored: AgyQuotaFrame = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}

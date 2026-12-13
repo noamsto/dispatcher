@@ -141,6 +141,11 @@ abstains() {
   abstains
 }
 
+@test "abstains when the process listing fails" {
+  row "$LOG" "$ME" blocked
+  CREW_AWAIT_GUARD_PS_CMD=false abstains
+}
+
 @test "another worker's crew await does not suppress the deny" {
   row "$LOG" "$ME" blocked
   printf '%s\n' 'crew await worker:feat/y#s2-2 --timeout 300' >"$PSOUT"

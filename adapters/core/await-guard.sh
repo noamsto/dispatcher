@@ -78,7 +78,8 @@ state=$(tail -n 2000 "$log" 2>/dev/null |
 
 # Already awaiting: a `crew await <this worker id>` process is running.
 # CREW_AWAIT_GUARD_PS_CMD overrides the process listing for tests.
-found=$(eval "${CREW_AWAIT_GUARD_PS_CMD:-ps -A -ww -o args=}" 2>/dev/null |
+ps_out=$(eval "${CREW_AWAIT_GUARD_PS_CMD:-ps -A -ww -o args=}" 2>/dev/null) || exit 0
+found=$(printf '%s\n' "$ps_out" |
   awk -v id="$CREW_WORKER_ID" '
     {
       for (i = 1; i < NF; i++) {
@@ -91,5 +92,5 @@ found=$(eval "${CREW_AWAIT_GUARD_PS_CMD:-ps -A -ww -o args=}" 2>/dev/null |
 [[ -z $found ]] || exit 0
 
 # shellcheck disable=SC2016
-reason='Your latest crew status is blocked and no crew await is running, so do not end your turn idle: run `crew await "$CREW_WORKER_ID" --timeout 300` now with a shell tool timeout above 300s, then handle its result per the worker protocol'"'"'s block-then-await rules.'
+reason='Your latest crew status is blocked and no crew await is running, so do not end your turn idle: run `crew await "$CREW_WORKER_ID" --timeout 300` now (for a `permission:` block, add `--from "dispatcher:<crew_id>"`) with a shell tool timeout above 300s, then handle its result per the worker protocol'"'"'s "Report to the bus" rules.'
 jq -nc --arg r "$reason" '{hookSpecificOutput:{permissionDecision:"deny",permissionDecisionReason:$r}}'
