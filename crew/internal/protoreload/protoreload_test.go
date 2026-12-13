@@ -344,11 +344,38 @@ func TestAppendFailureRollsBackAndRetriesAfterWindow(t *testing.T) {
 	if f.seen().Target != f.targets["entry"] || f.seen().ID != "" || len(f.rows()) != 0 {
 		t.Fatalf("seen %+v rows %v", f.seen(), f.rows())
 	}
+	if !strings.HasPrefix(f.seen().Err, "append: ") {
+		t.Errorf("rollback did not record the append error: %+v", f.seen())
+	}
 	f.now = f.now.Add(301 * time.Second)
 	if !f.check() {
 		t.Fatal("retry after the window did not post")
 	}
 	if rows := f.rows(); len(rows) != 1 {
 		t.Fatalf("rows = %v", rows)
+	}
+}
+
+// A kill between the pending write and the append leaves this record behind.
+func TestKilledBeforeAppendPostsAfterWindow(t *testing.T) {
+	f := newFixture(t)
+	f.ids["entry"] = newID
+	writeSeen(f.dir, filepath.Join(f.dir, "protocol.seen"),
+		seen{Target: f.targets["entry"], ID: newID, Pending: true, MS: f.now.UnixMilli()})
+	if f.check() || len(f.rows()) != 0 {
+		t.Fatal("posted inside the pending window")
+	}
+	f.now = f.now.Add(301 * time.Second)
+	if !f.check() {
+		t.Fatal("pending entry past the window did not post")
+	}
+	if rows := f.rows(); len(rows) != 1 {
+		t.Fatalf("rows = %v", rows)
+	}
+	if s := f.seen(); s.Pending || s.ID != newID {
+		t.Errorf("seen = %+v", s)
+	}
+	if f.check() || len(f.rows()) != 1 {
+		t.Error("posted again after the pending entry cleared")
 	}
 }

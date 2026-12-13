@@ -46,11 +46,14 @@ type Record struct {
 
 // seen is the watch-written `protocol.seen`: the entry target last queried and
 // the id it reported ("" when the query failed, at ms, with the reason in Err).
+// Pending marks an id whose event is written but not yet appended; a pass past
+// retryAfterMS re-posts it.
 type seen struct {
-	Target string `json:"target"`
-	ID     string `json:"id"`
-	MS     int64  `json:"ms"`
-	Err    string `json:"err,omitempty"`
+	Target  string `json:"target"`
+	ID      string `json:"id"`
+	Pending bool   `json:"pending,omitempty"`
+	MS      int64  `json:"ms"`
+	Err     string `json:"err,omitempty"`
 }
 
 // Options are the check's seams; the zero value is production.
@@ -117,7 +120,9 @@ func Check(dir, log, crew string, since int64, o Options) bool {
 	nowMS := now().UnixMilli()
 	seenPath := filepath.Join(dir, "protocol.seen")
 	last := readSeen(seenPath)
-	if target == last.Target && (last.ID != "" || nowMS-last.MS < retryAfterMS) {
+	// A pending entry younger than the window is a concurrent pass's post in flight.
+	stalePending := last.Pending && nowMS-last.MS >= retryAfterMS
+	if target == last.Target && !stalePending && (last.ID != "" || nowMS-last.MS < retryAfterMS) {
 		return false
 	}
 	query := o.Query
@@ -129,13 +134,13 @@ func Check(dir, log, crew string, since int64, o Options) bool {
 		writeSeen(dir, seenPath, seen{Target: target, MS: nowMS, Err: err.Error()})
 		return false
 	}
-	if id == rec.ID || id == last.ID {
+	if id == rec.ID || (id == last.ID && !last.Pending) {
 		writeSeen(dir, seenPath, seen{Target: target, ID: id, MS: nowMS})
 		return false
 	}
-	// Record the id before posting: a lost write after the post would re-post
-	// on every pass, while a crash between the two drops this identity's event.
-	if !writeSeen(dir, seenPath, seen{Target: target, ID: id, MS: nowMS}) {
+	// Record the id before posting: a crash between the two leaves a pending
+	// entry that a later pass past the window posts again.
+	if !writeSeen(dir, seenPath, seen{Target: target, ID: id, Pending: true, MS: nowMS}) {
 		return false
 	}
 	body, _ := json.Marshal(changed{Event: "protocol_changed", Was: rec.ID, Now: id})
@@ -146,10 +151,11 @@ func Check(dir, log, crew string, since int64, o Options) bool {
 		})
 		return string(b)
 	}, string(body))
-	if bus.Append(log, line) != nil {
-		writeSeen(dir, seenPath, seen{Target: target, MS: nowMS})
+	if err := bus.Append(log, line); err != nil {
+		writeSeen(dir, seenPath, seen{Target: target, MS: nowMS, Err: "append: " + err.Error()})
 		return false
 	}
+	writeSeen(dir, seenPath, seen{Target: target, ID: id, MS: nowMS})
 	return true
 }
 
@@ -202,6 +208,7 @@ func readSeen(path string) seen {
 }
 
 // writeSeen reports whether the record landed. Callers that post depend on it;
+// a lost clear after a post re-posts once the pending entry ages out, and
 // elsewhere a lost write only costs one repeated query.
 func writeSeen(dir, path string, s seen) bool {
 	b, _ := json.Marshal(s)
