@@ -38,7 +38,7 @@ func ProcessNames() []string {
 		}
 		for _, n := range names {
 			// hookyard lists grok as cursor's second argv0, but dispatch
-			// launches cursor as cursor-agent; grok panes are a separate change.
+			// launches cursor as cursor-agent.
 			if n == "grok" {
 				continue
 			}

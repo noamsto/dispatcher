@@ -944,7 +944,6 @@ func TestReplyStartsAWaitForAPiLead(t *testing.T) {
 	}
 }
 
-// An agy lead gets the same wait as a claude or pi lead.
 func TestReplyStartsAWaitForAgy(t *testing.T) {
 	tr := setup(t)
 	tr.write(t,
