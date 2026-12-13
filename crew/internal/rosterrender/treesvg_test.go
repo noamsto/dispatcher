@@ -644,7 +644,7 @@ func TestCometRunsTheWholeRoute(t *testing.T) {
 				t.Errorf("comet-%s layer %d dash starts at %g, want %g", i, k, dashStart, h-l)
 			}
 		}
-		var sw xnode = sweep
+		sw := sweep
 		if sw.num(t, "x") != c.r.x || sw.num(t, "y") != c.r.y || sw.num(t, "width") != c.r.w || sw.num(t, "height") != c.r.h {
 			t.Errorf("sweep-%s is not the card rect: %v", i, sw)
 		}
