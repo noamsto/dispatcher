@@ -193,9 +193,10 @@ var (
 
 // cometLayers is the route length r, the tail t, the dash period and each
 // layer's dash length. The tail is t = min(160, r/2) long and the period is
-// t+1 past r, so the next dash never wraps onto the route; every layer draws
-// at least 1 px; tail and lengths are rounded to the 0.01 px the SVG prints
-// so the printed numbers still add up (resvg warns "path dashing failed" otherwise).
+// t+1 past r, so the next dash never wraps onto the route. Every layer draws
+// at least 1 px (resvg warns "path dashing failed" otherwise). Tail and
+// lengths are rounded to the 0.01 px the SVG prints, so the printed numbers
+// still add up.
 func cometLayers(route []point) (r, tail, period float64, lens [cometLayerCount]float64) {
 	for i := 1; i < len(route); i++ {
 		r += math.Hypot(route[i].x-route[i-1].x, route[i].y-route[i-1].y)
