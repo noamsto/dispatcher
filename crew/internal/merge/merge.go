@@ -33,6 +33,7 @@ import (
 	"github.com/noamsto/dispatcher/crew/internal/policy"
 	"github.com/noamsto/dispatcher/crew/internal/prmon"
 	"github.com/noamsto/dispatcher/crew/internal/reply"
+	"github.com/noamsto/dispatcher/crew/internal/required"
 	"github.com/noamsto/dispatcher/crew/internal/rereview"
 	"github.com/noamsto/dispatcher/crew/internal/sender"
 	"github.com/noamsto/dispatcher/crew/internal/sessions"
@@ -439,7 +440,8 @@ func parseWaivers(raw []string) ([]waiver, string) {
 }
 
 // headChecks is the head-checks gate: every rollup entry finished green, except
-// a pending or never-started one a waiver names. used is the waivers that
+// a pending or never-started one a waiver names, or one the base does not
+// require (a pending one, or a failure whose job never got a runner). used is the waivers that
 // waived at least one entry, in the order given.
 func headChecks(ctx context.Context, p pr, waivers []waiver, o Options, refuse func(string, ...any) int, pass func(string, ...any)) ([]waiver, int) {
 	var labels []string
@@ -472,16 +474,56 @@ func headChecks(ctx context.Context, p pr, waivers []waiver, o Options, refuse f
 		}
 	}
 	waived := map[string]string{}
+	var (
+		set    required.Set
+		setErr error
+		looked bool
+		note   string
+	)
+	// Lazy and memoised: a head whose checks are all finished green never pays
+	// for the read.
+	requiredSet := func() (required.Set, error) {
+		if !looked {
+			set, setErr = required.Contexts(ctx, o.GH, "{owner}/{repo}", p.BaseRefName)
+			looked = true
+		}
+		return set, setErr
+	}
 	for _, c := range p.Rollup {
 		outcome, pending := c.result()
+		note = ""
 		green := isGreen(outcome)
 		w, ok := byLabel[c.label()]
 		if !ok {
+			if pending || outcome == "FAILURE" && c.Typename != "StatusContext" && c.Context == "" {
+				set, err := requiredSet()
+				if code, limited := refuseRateLimit(ctx, err, o, refuse); limited {
+					return nil, code
+				}
+				if err == nil && !set[c.label()] {
+					skipped := "still running"
+					if !pending {
+						never, nerr := neverStarted(ctx, o.GH, c.DetailsURL)
+						if code, limited := refuseRateLimit(ctx, nerr, o, refuse); limited {
+							return nil, code
+						}
+						if !never {
+							return nil, refuse("head check %s is %s; fix it or wait for a green re-run", c.label(), strings.ToLower(outcome))
+						}
+						skipped = "never started"
+					}
+					pass("head check %s: %s, not required by %s — not waited for", c.label(), skipped, p.BaseRefName)
+					continue
+				}
+				if err != nil {
+					note = fmt.Sprintf(" (required checks of %s could not be read: %v; treating every check as required)", p.BaseRefName, err)
+				}
+			}
 			switch {
 			case pending:
-				return nil, refuse("checks still running (%s); retry when they finish", c.label())
+				return nil, refuse("checks still running (%s); retry when they finish%s", c.label(), note)
 			case !green:
-				return nil, refuse("head check %s is %s; fix it or wait for a green re-run", c.label(), strings.ToLower(outcome))
+				return nil, refuse("head check %s is %s; fix it or wait for a green re-run%s", c.label(), strings.ToLower(outcome), note)
 			}
 			pass("head check %s: %s", c.label(), strings.ToLower(outcome))
 			continue

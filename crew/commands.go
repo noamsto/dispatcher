@@ -881,7 +881,7 @@ type baseCmd struct {
 }
 
 type ciCmd struct {
-	Wait ciWaitCmd `cmd:"" name:"wait" help:"Block until a PR's checks pass, fail or time out."`
+	Wait ciWaitCmd `cmd:"" name:"wait" help:"Block until a PR's required checks pass, fail or time out."`
 }
 
 type ciWaitCmd struct {

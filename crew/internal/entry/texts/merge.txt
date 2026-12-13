@@ -6,7 +6,11 @@ with exit 1 and one line naming it:
   1. the PR is open, not a draft, and mergeable (GitHub still computing it:
      re-read for up to 60 s, unless --no-wait)
   2. every check on the head commit finished green (none: needs --allow-no-ci),
-     except a pending or never-started one --waive-check names
+     except a pending or never-started one --waive-check names, and a check
+     the base branch does not require (rulesets, branch protection) that is
+     still running or never got a runner: it is reported, not waited for. A
+     non-required check that finished red still refuses, and when the
+     required set cannot be read every check counts as required
   3. the base branch's tip has no failing check run
   4. the worker's newest pr_open ledger for this PR still validates
   5. no dispatcher:<crew> message to the PR's worker session is undelivered

@@ -77,7 +77,7 @@ Super agent:
   notes           Read or write a crew's durable standing notes
 
 Maintenance:
-  merge           Merge a PR only when head, base and ledger are green
+  merge           Merge a PR only when head, base and ledger are green; checks the base does not require may still be running
   followups       Plan or apply a PR's follow-up batch
   reap            Reclaim the window and worktree of a landed PR
   cleanup         Review and clean up the stale worktrees reap keeps

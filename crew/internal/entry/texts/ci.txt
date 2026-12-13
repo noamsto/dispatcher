@@ -1,7 +1,7 @@
 usage: crew ci wait <N> [--repo owner/name] [--timeout D] [--interval D]
                     [--head SHA] [--ignore NAME]...
 
-Block until PR <N>'s checks are all green, one fails, the PR conflicts with
+Block until PR <N>'s required checks are all green, a check fails, the PR conflicts with
 its base, or the timeout passes.
 A forged watch stream (when forged is on PATH) wakes it early; every wake
 re-reads the PR, and the slow poll is the backstop when forged is absent.
@@ -16,11 +16,14 @@ re-reads the PR, and the slow poll is the backstop when forged is absent.
   --ignore    Skip the check with this exact name (neither pending nor
               failed); repeatable
 
-The check rollup cannot tell required checks apart, so every check counts.
+Required means the base branch's rulesets and branch protection. A check they
+do not require may still be running when the wait returns; it is named in the
+output. A failed check always counts, and when the required set cannot be read
+every check counts.
 A PR with zero checks, or none left after --ignore, never goes green: it ends in exit 3.
 
 Exit codes:
-  0  every check finished and passed (success, neutral or skipped)
+  0  every required check finished and passed (success, neutral or skipped)
   1  a check failed (returned at once), the PR is closed or merged, bad
      usage, the first read of the PR failed, or the wait timed out with the
      latest read failed (checks unknown; each failed read is on stderr)
