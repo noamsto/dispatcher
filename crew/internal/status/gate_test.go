@@ -804,6 +804,7 @@ func TestGateCases(t *testing.T) {
 		{"ledger", ledgerCases()},
 		{"truth", ledgerTruthCases()},
 		{"verify", verifyCases()},
+		{"protocol", protocolCases()},
 	}
 	for _, g := range groups {
 		for _, tc := range g.cases {
@@ -894,4 +895,193 @@ func TestReadTaskDocEmptyHeaderKeepsFirstMatch(t *testing.T) {
 			}
 		})
 	}
+}
+
+func protocolCases() []gateCase {
+	const (
+		dispatchLight = `{"ts":1,"crew_id":"c1","kind":"dispatch","branch":"feat/x","protocol":"light"}`
+		dispatchFull  = `{"ts":1,"crew_id":"c1","kind":"dispatch","branch":"feat/x","protocol":"full"}`
+		resumeLight   = `{"ts":2,"crew_id":"c1","kind":"resume","branch":"feat/x","protocol":"light"}`
+		resumeFull    = `{"ts":2,"crew_id":"c1","kind":"resume","branch":"feat/x","protocol":"full"}`
+	)
+	fixed := msgRow(worker, "review:c1", `{"seam":"review","review_mode":"full","review_high":1,"head":"aaa"}`)
+	rereviewRefused := func(state string) string {
+		return "crew: refusing " + state + " for standard session " + worker + " — " + rereview.Refusal("c1") + "\n"
+	}
+	tamperedPlan := planDoc + "protocol: light\n"
+	tamperedStandard := standardDoc + "protocol: light\n"
+
+	return []gateCase{
+		openPass("light dispatch exempts plan required on pr_open", planDoc, dispatchLight, reviewSeam, deslopSeam),
+		seamPass("light dispatch exempts plan required on done", planDoc, dispatchLight, reviewSeam, deslopSeam),
+		openPass("light dispatch skips rereview check on pr_open", standardDoc, dispatchLight, fixed, deslopSeam),
+		seamPass("light dispatch skips rereview check on done", standardDoc, dispatchLight, fixed, deslopSeam),
+		openRefuse("full dispatch cannot be bypassed by worktree protocol light on plan", tamperedPlan,
+			noPlan("pr_open", "standard"), dispatchFull, reviewSeam, deslopSeam),
+		seamRefuse("full dispatch cannot be bypassed by worktree protocol light on plan done", tamperedPlan,
+			noPlan("done", "standard"), dispatchFull, reviewSeam, deslopSeam),
+		openRefuse("absent bus protocol cannot be bypassed by worktree protocol light on plan", tamperedPlan,
+			noPlan("pr_open", "standard"), reviewSeam, deslopSeam),
+		openRefuse("full dispatch cannot be bypassed by worktree protocol light on rereview", tamperedStandard,
+			rereviewRefused("pr_open"), dispatchFull, fixed, deslopSeam),
+		seamRefuse("absent bus protocol cannot be bypassed by worktree protocol light on rereview", tamperedStandard,
+			rereviewRefused("done"), fixed, deslopSeam),
+		{name: "full dispatch with trusted record cannot be bypassed by worktree protocol light",
+			task: planDoc, doc: tamperedPlan, rows: []string{dispatchFull, reviewSeam, deslopSeam},
+			state: "pr_open", code: 1, stderr: noPlan("pr_open", "standard")},
+		{name: "full dispatch overrides stale trusted record protocol light on plan",
+			task: tamperedPlan, doc: tamperedPlan, rows: []string{dispatchFull, reviewSeam, deslopSeam},
+			state: "pr_open", code: 1, stderr: noPlan("pr_open", "standard")},
+		{name: "resume full overrides earlier dispatch light and trusted protocol light on rereview",
+			task: tamperedStandard, doc: tamperedStandard, rows: []string{dispatchLight, resumeFull, fixed, deslopSeam},
+			state: "pr_open", code: 1, stderr: rereviewRefused("pr_open")},
+		{name: "resume light overrides earlier dispatch full and trusted protocol full",
+			task: planDoc + "protocol: full\n", doc: planDoc + "protocol: full\n",
+			rows: []string{dispatchFull, resumeLight, fixed, deslopSeam}, state: "pr_open"},
+	}
+}
+
+func TestMsgReviewSeamProtocol(t *testing.T) {
+	const (
+		review        = `{"seam":"review","review_mode":"full"}`
+		dispatchLight = `{"ts":1,"crew_id":"c1","kind":"dispatch","branch":"feat/x","protocol":"light"}`
+		dispatchFull  = `{"ts":1,"crew_id":"c1","kind":"dispatch","branch":"feat/x","protocol":"full"}`
+		resumeLight   = `{"ts":1,"crew_id":"c1","kind":"resume","branch":"feat/x","protocol":"light"}`
+	)
+	cases := []struct {
+		name string
+		doc  string
+		task string
+		rows []string
+		code int
+		want string
+	}{
+		{
+			name: "light dispatch exempts plan required on review seam",
+			doc:  planDoc, rows: []string{dispatchLight}, code: 0,
+		},
+		{
+			name: "full dispatch cannot be bypassed by worktree protocol light",
+			doc:  planDoc + "protocol: light\n", rows: []string{dispatchFull}, code: 1, want: noPlanMsg,
+		},
+		{
+			name: "absent bus protocol cannot be bypassed by worktree protocol light",
+			doc:  planDoc + "protocol: light\n", rows: nil, code: 1, want: noPlanMsg,
+		},
+		{
+			name: "full dispatch overrides stale trusted record protocol light",
+			doc:  planDoc + "protocol: light\n", task: planDoc + "protocol: light\n",
+			rows: []string{dispatchFull}, code: 1, want: noPlanMsg,
+		},
+		{
+			name: "resume light overrides earlier dispatch full",
+			doc:  planDoc + "protocol: full\n", task: planDoc + "protocol: full\n",
+			rows: []string{dispatchFull, `{"ts":2,"crew_id":"c1","kind":"resume","branch":"feat/x","protocol":"light"}`}, code: 0,
+		},
+		{
+			name: "later dispatch full overrides earlier resume light and trusted protocol light",
+			doc:  planDoc + "protocol: light\n", task: planDoc + "protocol: light\n",
+			rows: []string{resumeLight, `{"ts":2,"crew_id":"c1","kind":"dispatch","branch":"feat/x","protocol":"full"}`}, code: 1, want: noPlanMsg,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newFixture(t)
+			f.doc(tc.doc)
+			if tc.task != "" {
+				f.task(tc.task)
+			}
+			f.log(tc.rows...)
+			before := len(f.lines())
+			code, stderr := f.msg(worker, "review:c1", review)
+			if code != tc.code || stderr != tc.want {
+				t.Errorf("got %d %q, want %d %q", code, stderr, tc.code, tc.want)
+			}
+			if tc.code == 0 && len(f.lines()) != before+1 {
+				t.Errorf("row not appended: %d lines, want %d", len(f.lines()), before+1)
+			}
+			if tc.code != 0 && len(f.lines()) != before {
+				t.Errorf("refused call appended a row: %q", f.lines()[before:])
+			}
+		})
+	}
+}
+
+func TestMsgReviewSeamTrustedRecord(t *testing.T) {
+	const review = `{"seam":"review","review_mode":"full"}`
+	t.Run("prefers trusted task record over edited worktree doc", func(t *testing.T) {
+		f := newFixture(t)
+		f.task(planDoc)
+		f.doc("tier: trivial\nkind: implement\nprotocol: light\nplan: provided\n")
+		f.log()
+		code, stderr := f.msg(worker, "review:c1", review)
+		if code != 1 || stderr != noPlanMsg {
+			t.Errorf("got %d %q, want 1 %q", code, stderr, noPlanMsg)
+		}
+		f.wantNoRow()
+	})
+	t.Run("fails closed when trusted task record is a directory", func(t *testing.T) {
+		f := newFixture(t)
+		f.doc("tier: trivial\nkind: implement\n")
+		f.log()
+		if err := os.MkdirAll(f.paths.Dir+"/tasks/feat/x", 0o700); err != nil {
+			t.Fatal(err)
+		}
+		code, stderr := f.msg(worker, "review:c1", review)
+		want := "crew: msg: refusing the review seam for " + worker + " — cannot read the dispatched task record: " + f.paths.Dir + "/tasks/feat/x is not a regular file\n"
+		if code != 1 || stderr != want {
+			t.Errorf("got %d %q, want 1 %q", code, stderr, want)
+		}
+		f.wantNoRow()
+	})
+	t.Run("fails closed on unreadable log even when trusted record says protocol light", func(t *testing.T) {
+		skipIfRoot(t)
+		f := newFixture(t)
+		f.task(planDoc + "protocol: light\n")
+		f.doc(planDoc + "protocol: light\n")
+		f.log(msgRow(worker, "review:c1", `{"seam":"plan","plan_critic_first_pass":"accept"}`))
+		if err := os.Chmod(f.paths.Log, 0o000); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.Chmod(f.paths.Log, 0o644) })
+		code, stderr := f.msg(worker, "review:c1", review)
+		if code != 1 || !strings.HasPrefix(stderr, "crew: msg: refusing the review seam for standard session "+worker+" — could not read the crew log for the plan seam") {
+			t.Fatalf("got %d %q", code, stderr)
+		}
+	})
+}
+
+func TestPhasePointerProtocol(t *testing.T) {
+	t.Run("header protocol light suppresses phase pointer", func(t *testing.T) {
+		f := newFixture(t)
+		dir := t.TempDir()
+		f.doc(phaseDoc(dir, "claude") + "protocol: light\n")
+		phaseFile(t, dir, "WORKER_PLAN.claude.md")
+		code, stderr := f.status(worker, "working", "plan")
+		if code != 0 || stderr != "" {
+			t.Errorf("got %d %q, want 0 with empty stderr", code, stderr)
+		}
+	})
+	t.Run("body protocol light after blank line still emits phase pointer", func(t *testing.T) {
+		f := newFixture(t)
+		dir := t.TempDir()
+		f.doc(phaseDoc(dir, "claude") + "\n## Task\nprotocol: light\n")
+		phaseFile(t, dir, "WORKER_PLAN.claude.md")
+		code, stderr := f.status(worker, "working", "plan")
+		want := "crew: read " + dir + "/WORKER_PLAN.claude.md before this stage\n"
+		if code != 0 || stderr != want {
+			t.Errorf("got %d %q, want 0 %q", code, stderr, want)
+		}
+	})
+	t.Run("header protocol full emits phase pointer", func(t *testing.T) {
+		f := newFixture(t)
+		dir := t.TempDir()
+		f.doc(phaseDoc(dir, "claude") + "protocol: full\n")
+		phaseFile(t, dir, "WORKER_PLAN.claude.md")
+		code, stderr := f.status(worker, "working", "plan")
+		want := "crew: read " + dir + "/WORKER_PLAN.claude.md before this stage\n"
+		if code != 0 || stderr != want {
+			t.Errorf("got %d %q, want 0 %q", code, stderr, want)
+		}
+	})
 }

@@ -551,6 +551,16 @@
     },
     "agy": { "model": "gemini-4-neon-high" }
   },
+  "protocolDefaults": {
+    "default": "full",
+    "byEngine": {
+      "claude": { "default": "light" },
+      "codex": { "classes": ["premium"] },
+      "cursor": { "classes": ["premium"] },
+      "agy": { "classes": ["premium"] },
+      "pi": { "models": ["anthropic/*", "openrouter/anthropic/*"] }
+    }
+  },
   "rosterDiagram": { "autoOpen": true },
   "workerDeniedMcpServers": [
     "plugin_hm_playwright",

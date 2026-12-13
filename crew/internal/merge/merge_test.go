@@ -1237,3 +1237,118 @@ func TestLedgerUsesTrustedTaskRecord(t *testing.T) {
 		}
 	})
 }
+
+func TestReReviewByProtocol(t *testing.T) {
+	const (
+		dispatchLight = `{"ts":0,"crew_id":"c1","kind":"dispatch","branch":"feat/x","session":"s1-1","worker_id":"worker:feat/x#s1-1","protocol":"light"}`
+		dispatchFull  = `{"ts":0,"crew_id":"c1","kind":"dispatch","branch":"feat/x","session":"s1-1","worker_id":"worker:feat/x#s1-1","protocol":"full"}`
+		resumeLight   = `{"ts":2,"crew_id":"c1","kind":"resume","branch":"feat/x","session":"s2-2","worker_id":"worker:feat/x#s2-2","protocol":"light"}`
+		resumeFull    = `{"ts":2,"crew_id":"c1","kind":"resume","branch":"feat/x","session":"s2-2","worker_id":"worker:feat/x#s2-2","protocol":"full"}`
+		okRowResumed  = `{"ts":3,"crew_id":"c1","from":"worker:feat/x#s2-2","to":"dispatcher:c1","kind":"status","body":{"state":"pr_open","detail":"AC1 pass(bats)","pr_url":"` + prURL + `"}}`
+	)
+	tests := []struct {
+		name   string
+		rows   []string
+		record string
+		wtDoc  string
+		noWT   bool
+		code   int
+		want   string
+	}{
+		{
+			name: "migrated light run with no task record and no worktree skips rereview",
+			rows: []string{dispatchLight, okRow, fixedSeam},
+			noWT: true,
+			code: 0,
+		},
+		{
+			name:   "light dispatch skips rereview even with standard task record",
+			rows:   []string{dispatchLight, okRow, fixedSeam},
+			record: "tier: standard\nkind: implement\n",
+			code:   0,
+		},
+		{
+			name:   "full dispatch enforces rereview",
+			rows:   []string{dispatchFull, okRow, fixedSeam},
+			record: "tier: standard\nkind: implement\n",
+			code:   1,
+			want:   "the re-review gate of worker:feat/x#s1-1 no longer passes",
+		},
+		{
+			name:  "full dispatch cannot be bypassed by tampered worktree protocol light",
+			rows:  []string{dispatchFull, okRow, fixedSeam},
+			wtDoc: "tier: standard\nkind: implement\nprotocol: light\n",
+			code:  1,
+			want:  "the re-review gate of worker:feat/x#s1-1 no longer passes",
+		},
+		{
+			name:  "absent bus protocol cannot be bypassed by tampered worktree protocol light",
+			rows:  []string{okRow, fixedSeam},
+			wtDoc: "tier: standard\nkind: implement\nprotocol: light\n",
+			code:  1,
+			want:  "the re-review gate of worker:feat/x#s1-1 no longer passes",
+		},
+		{
+			name:   "resume full overrides earlier dispatch light and trusted protocol light",
+			rows:   []string{dispatchLight, fixedSeam, resumeFull, okRowResumed},
+			record: "tier: standard\nkind: implement\nprotocol: light\n",
+			code:   1,
+			want:   "the re-review gate of worker:feat/x#s2-2 no longer passes",
+		},
+		{
+			name:   "resume light overrides earlier dispatch full and trusted protocol full",
+			rows:   []string{dispatchFull, fixedSeam, resumeLight, okRowResumed},
+			record: "tier: standard\nkind: implement\nprotocol: full\n",
+			code:   0,
+		},
+		{
+			name:   "legacy trusted record with body protocol light still enforces rereview",
+			rows:   []string{okRow, fixedSeam},
+			record: "tier: standard\nkind: implement\n\n## Task\nprotocol: light\n",
+			code:   1,
+			want:   "the re-review gate of worker:feat/x#s1-1 no longer passes",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			if tt.record != "" {
+				if err := os.MkdirAll(filepath.Join(dir, "tasks", "feat"), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(filepath.Join(dir, "tasks", "feat", "x"), []byte(tt.record), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			wtList := ""
+			if !tt.noWT {
+				wt := filepath.Join(dir, "wt")
+				if err := os.Mkdir(wt, 0o755); err != nil {
+					t.Fatal(err)
+				}
+				doc := tt.wtDoc
+				if doc == "" {
+					doc = "tier: standard\nkind: implement\n"
+				}
+				if err := os.WriteFile(filepath.Join(wt, "WORKER_TASK.md"), []byte(doc), 0o644); err != nil {
+					t.Fatal(err)
+				}
+				wtList = "worktree " + wt + "\nHEAD x\nbranch refs/heads/feat/x\n"
+			}
+			paths := bus.Paths{Common: dir, Dir: dir, Log: filepath.Join(dir, "events.jsonl")}
+			if err := os.WriteFile(paths.Log, []byte(strings.Join(tt.rows, "\n")+"\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			g := &ghtest.Fake{Out: map[string]string{viewIn: view("OPEN", "false", "MERGEABLE", okRoll), runsIn: okRuns, mergeG: "merged"}}
+			gt := &gittest.Fake{Func: func(string, []string) (string, error) { return wtList, nil }}
+			var stdout, stderr bytes.Buffer
+			code := merge.Run(context.Background(), merge.Request{PR: "7"}, paths, &stdout, &stderr, merge.Options{GH: g, Git: gt, Dir: dir, Reply: reply.Options{Clock: clock.FromEnv()}})
+			if code != tt.code {
+				t.Errorf("code = %d, want %d (stderr %q)", code, tt.code, stderr.String())
+			}
+			if tt.want != "" && !strings.Contains(stderr.String(), tt.want) {
+				t.Errorf("stderr = %q, want it to contain %q", stderr.String(), tt.want)
+			}
+		})
+	}
+}

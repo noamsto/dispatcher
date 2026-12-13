@@ -3075,7 +3075,7 @@ _phase_stems() {
   for source in "$ROOT"/adapters/core/protocols/WORKER_*.md; do
     name="$(basename "$source" .md)"
     case "$name" in
-    WORKER_PROTOCOL | *.claude | *.pi) continue ;;
+    WORKER_PROTOCOL | WORKER_PROTOCOL_LIGHT | *.claude | *.pi) continue ;;
     esac
     grep -qx "$name" <<<"$stems" || { echo "$name is not in the Phase files table" >&2; return 1; }
   done
@@ -3129,6 +3129,66 @@ _phase_stems() {
       grep -qF "$stem" "$ROOT/adapters/core/protocols/$file" || { echo "$file does not mention $stem" >&2; return 1; }
     done
   done
+}
+
+# ── WORKER_PROTOCOL_LIGHT ─────────────────────────────────────
+
+@test "WORKER_PROTOCOL_LIGHT renders are in sync with core" {
+  local core="$ROOT/adapters/core/protocols"
+  bash "$ROOT/scripts/render-engine.sh" claude "$core/WORKER_PROTOCOL_LIGHT.md" >"$BATS_TEST_TMPDIR/claude.md"
+  cmp "$BATS_TEST_TMPDIR/claude.md" "$core/WORKER_PROTOCOL_LIGHT.claude.md"
+  bash "$ROOT/scripts/render-engine.sh" pi "$core/WORKER_PROTOCOL_LIGHT.md" >"$BATS_TEST_TMPDIR/pi.md"
+  cmp "$BATS_TEST_TMPDIR/pi.md" "$core/WORKER_PROTOCOL_LIGHT.pi.md"
+}
+
+@test "WORKER_PROTOCOL_LIGHT projects to every adapter tree without engine block leaks" {
+  local core="$ROOT/adapters/core/protocols" dir engine render
+  cmp "$core/WORKER_PROTOCOL_LIGHT.claude.md" "$ROOT/adapters/claude-code/plugin/protocols/WORKER_PROTOCOL_LIGHT.md"
+  cmp "$core/WORKER_PROTOCOL_LIGHT.claude.md" "$ROOT/adapters/claude-code/plugin/protocols/WORKER_PROTOCOL_LIGHT.claude.md"
+  [ ! -e "$ROOT/adapters/claude-code/plugin/protocols/WORKER_PROTOCOL_LIGHT.pi.md" ]
+  for dir in "$ROOT/adapters/codex/plugin/protocols" "$ROOT/adapters/agy/plugin/protocols" "$ROOT/adapters/cursor/protocols"; do
+    cmp "$core/WORKER_PROTOCOL_LIGHT.md" "$dir/WORKER_PROTOCOL_LIGHT.md"
+    [ ! -e "$dir/WORKER_PROTOCOL_LIGHT.claude.md" ]
+    [ ! -e "$dir/WORKER_PROTOCOL_LIGHT.pi.md" ]
+  done
+
+  _lacks "$core/WORKER_PROTOCOL_LIGHT.claude.md" \
+    '<!-- only:' '<!-- /only -->' \
+    'tmux show-environment' '$deslop' 'This is the pi render'
+  _has "$core/WORKER_PROTOCOL_LIGHT.claude.md" \
+    'dispatcher:deslop' 'mcp__claude-in-chrome' 'This is the claude render'
+
+  _lacks "$core/WORKER_PROTOCOL_LIGHT.pi.md" \
+    '<!-- only:' '<!-- /only -->' \
+    'dispatcher:deslop' 'mcp__claude-in-chrome' '$deslop' 'This is the claude render'
+  _has "$core/WORKER_PROTOCOL_LIGHT.pi.md" \
+    'tmux show-environment' 'This is the pi render'
+
+  for engine in codex cursor agy; do
+    render="$BATS_TEST_TMPDIR/light-$engine.md"
+    bash "$ROOT/scripts/render-engine.sh" "$engine" "$core/WORKER_PROTOCOL_LIGHT.md" >"$render"
+    _lacks "$render" \
+      '<!-- only:' '<!-- /only -->' \
+      'dispatcher:deslop' 'mcp__claude-in-chrome' 'This is the claude render' 'This is the pi render'
+    _has "$render" 'tmux show-environment'
+    if [ "$engine" = codex ]; then
+      _has "$render" '$deslop'
+    else
+      _lacks "$render" '$deslop'
+    fi
+  done
+}
+
+@test "WORKER_PROTOCOL_LIGHT claude render is at most a quarter of the full standard-tier reading" {
+  local core="$ROOT/adapters/core/protocols" light_bytes full_bytes=0 f bytes
+  light_bytes=$(wc -c <"$core/WORKER_PROTOCOL_LIGHT.claude.md")
+  for f in WORKER_PROTOCOL.claude.md WORKER_PLAN.claude.md WORKER_EXECUTE.claude.md WORKER_REVIEW.claude.md WORKER_SHIP.claude.md; do
+    bytes=$(wc -c <"$core/$f")
+    full_bytes=$((full_bytes + bytes))
+  done
+  [ "$light_bytes" -gt 0 ]
+  [ "$full_bytes" -gt 0 ]
+  [ "$light_bytes" -le $((full_bytes / 4)) ]
 }
 
 @test "pi subagent contract: the pinned copy matches its contract" {

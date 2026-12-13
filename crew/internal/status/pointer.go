@@ -41,7 +41,7 @@ func pointToPhase(ctx context.Context, o Options, state, detail string, stderr i
 		return
 	}
 	doc, ok := o.taskDoc(ctx)
-	if !ok || doc.kind == "review" || doc.protocolDir == "" || doc.engine == "" {
+	if !ok || doc.kind == "review" || doc.protocol == "light" || doc.protocolDir == "" || doc.engine == "" {
 		return
 	}
 	path := doc.protocolDir + "/" + stem + phaseSuffix(doc.engine)

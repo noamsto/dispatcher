@@ -1,6 +1,6 @@
 # Harness unhobbling plan
 
-Status: proposal, 2026-12-13. Nothing here is built yet.
+Status: in progress, 2026-12-13 — Phase 3 (`WORKER_PROTOCOL_LIGHT`) and the Phase 0 `protocol` recording/`crew rate --report` slice are implemented; the remaining phases are not built yet.
 
 ## Why
 
@@ -164,6 +164,8 @@ Size: 3 to 5 standard tasks.
 
 Size: 1 deep task. Protocol text edits go to pi or local workers, because the
 claude classifier blocks them.
+
+Status: implemented (including the Phase 0 `protocol: light|full` recording in `WORKER_TASK.md` and `dispatch`/`resume` bus rows, plus `crew rate --report`).
 
 ### 4. Rollout
 

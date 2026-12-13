@@ -6042,3 +6042,115 @@ EOF
   [ "$(jq -r 'select(.kind == "resume") | .continued' "$(bus_log)" | tail -1)" = false ]
   [ "$(cat "$(lead_rec)")" = "agy -" ]
 }
+
+@test "protocol: resume keeps recorded light from dispatch bus row even when WORKER_TASK.md was edited to full" {
+  setup_worker_wt 'protocol: full'
+  stub_tmux_with_pane_at_wt '@4' '%8' iris
+  mkdir -p "$TEST_REPO/.git/crew"
+  jq -nc '{ts: 1, crew_id: "c1", kind: "dispatch", branch: "feat/7-a-thing", engine: "claude", model: "sonnet", effort: "medium", protocol: "light"}' >>"$(bus_log)"
+  cd "$WT"
+  run --separate-stderr run_resume
+  [ "$status" -eq 0 ]
+  grep -q -- "--append-system-prompt-file $DISPATCHER_PROTOCOL_DIR/WORKER_PROTOCOL_LIGHT.claude.md" <(launch_log)
+  run ! grep -q -- "WORKER_PROTOCOL\.claude\.md" <(launch_log)
+  grep -qx 'protocol: light' "$WT/WORKER_TASK.md"
+  run ! grep -qx 'protocol: full' "$WT/WORKER_TASK.md"
+  [ "$(jq -r 'select(.kind == "resume") | .protocol' "$(bus_log)" | tail -1)" = light ]
+}
+
+@test "protocol: resume ignores worker-tampered protocol: light in WORKER_TASK.md when dispatch row recorded full" {
+  setup_worker_wt 'protocol: light'
+  stub_tmux_with_pane_at_wt '@4' '%8' iris
+  mkdir -p "$TEST_REPO/.git/crew"
+  jq -nc '{ts: 1, crew_id: "c1", kind: "dispatch", branch: "feat/7-a-thing", engine: "claude", model: "sonnet", effort: "medium", protocol: "full"}' >>"$(bus_log)"
+  cd "$WT"
+  run --separate-stderr run_resume
+  [ "$status" -eq 0 ]
+  grep -q -- "--append-system-prompt-file $DISPATCHER_PROTOCOL_DIR/WORKER_PROTOCOL.claude.md" <(launch_log)
+  run ! grep -q -- "WORKER_PROTOCOL_LIGHT\.claude\.md" <(launch_log)
+  grep -qx 'protocol: full' "$WT/WORKER_TASK.md"
+  [ "$(jq -r 'select(.kind == "resume") | .protocol' "$(bus_log)" | tail -1)" = full ]
+}
+
+@test "protocol: resume ignores worker-tampered protocol: light in WORKER_TASK.md when pre-change dispatch row omitted protocol" {
+  setup_worker_wt 'protocol: light'
+  stub_tmux_with_pane_at_wt '@4' '%8' iris
+  mkdir -p "$TEST_REPO/.git/crew"
+  jq -nc '{ts: 1, crew_id: "c1", kind: "dispatch", branch: "feat/7-a-thing", engine: "claude", model: "sonnet", effort: "medium"}' >>"$(bus_log)"
+  cd "$WT"
+  run --separate-stderr run_resume
+  [ "$status" -eq 0 ]
+  grep -q -- "--append-system-prompt-file $DISPATCHER_PROTOCOL_DIR/WORKER_PROTOCOL.claude.md" <(launch_log)
+  run ! grep -q -- "WORKER_PROTOCOL_LIGHT\.claude\.md" <(launch_log)
+  grep -qx 'protocol: full' "$WT/WORKER_TASK.md"
+  [ "$(jq -r 'select(.kind == "resume") | .protocol' "$(bus_log)" | tail -1)" = full ]
+}
+
+@test "protocol: resume falls back to trusted tasks/<branch> protocol: light when bus omits protocol" {
+  setup_worker_wt 'protocol: full'
+  stub_tmux_with_pane_at_wt '@4' '%8' iris
+  mkdir -p "$TEST_REPO/.git/crew/tasks/feat"
+  jq -nc '{ts: 1, crew_id: "c1", kind: "dispatch", branch: "feat/7-a-thing", engine: "claude", model: "sonnet", effort: "medium"}' >>"$(bus_log)"
+  printf 'tier: standard\nprotocol: light\n\n## Task\n\nbody\n' >"$TEST_REPO/.git/crew/tasks/feat/7-a-thing"
+  cd "$WT"
+  run --separate-stderr run_resume
+  [ "$status" -eq 0 ]
+  grep -q -- "--append-system-prompt-file $DISPATCHER_PROTOCOL_DIR/WORKER_PROTOCOL_LIGHT.claude.md" <(launch_log)
+  run ! grep -q -- "WORKER_PROTOCOL\.claude\.md" <(launch_log)
+  grep -qx 'protocol: light' "$WT/WORKER_TASK.md"
+  [ "$(jq -r 'select(.kind == "resume") | .protocol' "$(bus_log)" | tail -1)" = light ]
+}
+
+@test "protocol: resume ignores protocol: light inside ## Task body when bus and tasks/<branch> header omit protocol" {
+  setup_worker_wt
+  stub_tmux_with_pane_at_wt '@4' '%8' iris
+  mkdir -p "$TEST_REPO/.git/crew/tasks/feat"
+  jq -nc '{ts: 1, crew_id: "c1", kind: "dispatch", branch: "feat/7-a-thing", engine: "claude", model: "sonnet", effort: "medium"}' >>"$(bus_log)"
+  printf 'tier: standard\nengine: claude\nmodel: sonnet\neffort: medium\n\n## Task\n\nprotocol: light\n' >"$TEST_REPO/.git/crew/tasks/feat/7-a-thing"
+  printf 'protocol: light\n' >>"$WT/WORKER_TASK.md"
+  cd "$WT"
+  run --separate-stderr run_resume
+  [ "$status" -eq 0 ]
+  grep -q -- "--append-system-prompt-file $DISPATCHER_PROTOCOL_DIR/WORKER_PROTOCOL.claude.md" <(launch_log)
+  run ! grep -q -- "WORKER_PROTOCOL_LIGHT\.claude\.md" <(launch_log)
+  [ "$(jq -r 'select(.kind == "resume") | .protocol' "$(bus_log)" | tail -1)" = full ]
+}
+
+@test "protocol: --protocol full overrides light and --protocol light overrides full" {
+  setup_worker_wt 'protocol: light'
+  stub_tmux_with_pane_at_wt '@4' '%8' iris
+  mkdir -p "$TEST_REPO/.git/crew"
+  jq -nc '{ts: 1, crew_id: "c1", kind: "dispatch", branch: "feat/7-a-thing", engine: "claude", model: "sonnet", effort: "medium", protocol: "light"}' >>"$(bus_log)"
+  cd "$WT"
+  run --separate-stderr run_resume --protocol full
+  [ "$status" -eq 0 ]
+  grep -q -- "--append-system-prompt-file $DISPATCHER_PROTOCOL_DIR/WORKER_PROTOCOL.claude.md" <(launch_log)
+  run ! grep -q -- "WORKER_PROTOCOL_LIGHT\.claude\.md" <(launch_log)
+  grep -qx 'protocol: full' "$WT/WORKER_TASK.md"
+  run ! grep -qx 'protocol: light' "$WT/WORKER_TASK.md"
+  [ "$(jq -r 'select(.kind == "resume") | .protocol' "$(bus_log)" | tail -1)" = full ]
+
+  : >"$STUB_LOG"
+  run --separate-stderr run_resume --protocol light
+  [ "$status" -eq 0 ]
+  grep -q -- "--append-system-prompt-file $DISPATCHER_PROTOCOL_DIR/WORKER_PROTOCOL_LIGHT.claude.md" <(launch_log)
+  run ! grep -q -- "WORKER_PROTOCOL\.claude\.md" <(launch_log)
+  grep -qx 'protocol: light' "$WT/WORKER_TASK.md"
+  run ! grep -qx 'protocol: full' "$WT/WORKER_TASK.md"
+  [ "$(jq -r 'select(.kind == "resume") | .protocol' "$(bus_log)" | tail -1)" = light ]
+}
+
+@test "protocol: --protocol invalid is refused, and --protocol cannot combine with --takeover-line or --rearm-roles" {
+  _takeover_fixture
+  run --separate-stderr run_resume --protocol invalid
+  [ "$status" -ne 0 ]
+  [[ $stderr == *"--protocol must be light or full"* ]]
+
+  run --separate-stderr run_resume --protocol light --takeover-line feat/7-a-thing --session-id "$_takeover_sid"
+  [ "$status" -ne 0 ]
+  [[ $stderr == *"does not combine with"*"--protocol"* ]]
+
+  run --separate-stderr run_resume --protocol light --rearm-roles
+  [ "$status" -ne 0 ]
+  [[ $stderr == *"usage: dispatch resume"* ]]
+}

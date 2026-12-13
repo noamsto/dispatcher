@@ -1306,3 +1306,67 @@ EOF
   [ "$status" -eq 2 ]
   [[ $stderr == *"$BRANCH is marked migrating to host mini — retry: dispatch migrate $BRANCH --host mini"* ]]
 }
+
+@test "dispatch migrate forwards --protocol light when the bus dispatch row recorded light" {
+  start_local_worker
+  [ "$(jq -r 'select(.kind == "dispatch" and .remote != true) | .protocol' "$LBUS")" = light ]
+  sed -i 's/^protocol: .*/protocol: full/' "$LWT/WORKER_TASK.md"
+
+  migrate 7 --host mini --now
+  migrated_ok
+  jq -s -e 'any(.[]; .argv[0] == "dispatch" and .argv[1] != "--engines" and ((.argv | index("--protocol")) as $i | $i != null and .argv[$i + 1] == "light"))' "$SSH_REQS"
+  jq -e '.protocol == "light"' <<<"$(remote_rows)"
+  grep -qx 'protocol: light' "$(remote_wt "$BRANCH")/WORKER_TASK.md"
+  lead_launch | grep -qF '/WORKER_PROTOCOL_LIGHT.claude.md'
+}
+
+@test "dispatch migrate forwards --protocol full when the bus dispatch row recorded full on claude" {
+  printf '#!/usr/bin/env bash\nexec -a claude bash -c "while :; do sleep 1; done"\n' >"$STUB_DIR/claude"
+  run --separate-stderr dispatch standard opus --effort medium --protocol full --crew-id c1 7 -- x
+  [ "$status" -eq 0 ] || {
+    echo "$stderr" >&2
+    false
+  }
+  WID="$(sed -n 's/^worker_id: //p' <<<"$output")"
+  LWT="$(git -C "$TEST_REPO" worktree list --porcelain | awk -v b="branch refs/heads/$BRANCH" '/^worktree /{p = $2} $0 == b {print p}')"
+  poll_for 100 local_engine_live
+  sed -i 's/^protocol: .*/protocol: light/' "$LWT/WORKER_TASK.md"
+
+  migrate 7 --host mini --now
+  migrated_ok
+  jq -s -e 'any(.[]; .argv[0] == "dispatch" and .argv[1] != "--engines" and ((.argv | index("--protocol")) as $i | $i != null and .argv[$i + 1] == "full"))' "$SSH_REQS"
+  jq -e '.protocol == "full"' <<<"$(remote_rows)"
+  grep -qx 'protocol: full' "$(remote_wt "$BRANCH")/WORKER_TASK.md"
+  lead_launch | grep -qF '/WORKER_PROTOCOL.claude.md'
+  run ! grep -qF '/WORKER_PROTOCOL_LIGHT.claude.md' <<<"$(lead_launch)"
+}
+
+@test "dispatch migrate forwards --protocol full when a resume row recorded full over an earlier light dispatch row on claude" {
+  start_local_worker
+  jq -nc --arg b "$BRANCH" --arg w "$WID" '{ts: (now * 1000 | floor), crew_id: "c1", kind: "resume", branch: $b, worker_id: $w, prev_worker_id: $w, protocol: "full"}' >>"$LBUS"
+  sed -i 's/^protocol: .*/protocol: light/' "$LWT/WORKER_TASK.md"
+
+  migrate 7 --host mini --now
+  migrated_ok
+  jq -s -e 'any(.[]; .argv[0] == "dispatch" and .argv[1] != "--engines" and ((.argv | index("--protocol")) as $i | $i != null and .argv[$i + 1] == "full"))' "$SSH_REQS"
+  jq -e '.protocol == "full"' <<<"$(remote_rows)"
+  grep -qx 'protocol: full' "$(remote_wt "$BRANCH")/WORKER_TASK.md"
+  lead_launch | grep -qF '/WORKER_PROTOCOL.claude.md'
+  run ! grep -qF '/WORKER_PROTOCOL_LIGHT.claude.md' <<<"$(lead_launch)"
+}
+
+@test "dispatch migrate ignores worker-writable protocol: light in WORKER_TASK.md when bus and task record omit it, forwarding --protocol full" {
+  start_local_worker
+  jq -c 'if .kind == "dispatch" then del(.protocol) else . end' "$LBUS" >"$LBUS.new"
+  mv -f "$LBUS.new" "$LBUS"
+  sed -i '/^protocol: /d' "${LBUS%/*}/tasks/$BRANCH"
+  sed -i 's/^protocol: .*/protocol: light/' "$LWT/WORKER_TASK.md"
+
+  migrate 7 --host mini --now
+  migrated_ok
+  jq -s -e 'any(.[]; .argv[0] == "dispatch" and .argv[1] != "--engines" and ((.argv | index("--protocol")) as $i | $i != null and .argv[$i + 1] == "full"))' "$SSH_REQS"
+  jq -e '.protocol == "full"' <<<"$(remote_rows)"
+  grep -qx 'protocol: full' "$(remote_wt "$BRANCH")/WORKER_TASK.md"
+  lead_launch | grep -qF '/WORKER_PROTOCOL.claude.md'
+  run ! grep -qF '/WORKER_PROTOCOL_LIGHT.claude.md' <<<"$(lead_launch)"
+}

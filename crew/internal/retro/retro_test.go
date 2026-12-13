@@ -812,3 +812,37 @@ func TestReportCrewScopesALayout1SharedLog(t *testing.T) {
 		t.Errorf("branches = %v, want %v", branches, want)
 	}
 }
+
+func TestPlanRequiredUnauditedByProtocol(t *testing.T) {
+	runWithProtocol := func(protoField string) string {
+		disp := `{"ts":1000,"crew_id":"c1","kind":"dispatch","branch":"feat/a","engine":"claude","model":"sonnet","tier":"standard","plan":"required"` + protoField + `,"title":"t"}`
+		metrics := `{"ts":1100,"crew_id":"c1","kind":"msg","from":"worker:feat/a#s1","to":"metrics:c1","body":"{\"review_mode\":\"full\",\"plan_critic_first_pass\":null,\"notes\":[]}"}`
+		status := `{"ts":1200,"crew_id":"c1","kind":"status","from":"worker:feat/a#s1","to":"dispatcher:c1","body":{"state":"done"}}`
+		out, errb, code := run(t, disp+"\n"+metrics+"\n"+status+"\n", Request{})
+		if code != 0 {
+			t.Fatalf("exit %d, stderr: %s", code, errb)
+		}
+		return out
+	}
+
+	t.Run("light omits plan_required_unaudited", func(t *testing.T) {
+		out := runWithProtocol(`,"protocol":"light"`)
+		if strings.Contains(out, "plan_required_unaudited") {
+			t.Errorf("expected no plan_required_unaudited for light protocol, got:\n%s", out)
+		}
+	})
+
+	t.Run("full emits plan_required_unaudited", func(t *testing.T) {
+		out := runWithProtocol(`,"protocol":"full"`)
+		if !strings.Contains(out, "plan_required_unaudited") {
+			t.Errorf("expected plan_required_unaudited for full protocol, got:\n%s", out)
+		}
+	})
+
+	t.Run("absent protocol emits plan_required_unaudited", func(t *testing.T) {
+		out := runWithProtocol("")
+		if !strings.Contains(out, "plan_required_unaudited") {
+			t.Errorf("expected plan_required_unaudited when protocol is absent, got:\n%s", out)
+		}
+	})
+}

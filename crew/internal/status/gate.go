@@ -50,6 +50,7 @@ type taskDoc struct {
 	unreadable         bool
 	tier, kind, engine string
 	plan, resume       string
+	protocol           string
 	protocolDir        string
 }
 
@@ -91,6 +92,12 @@ func (g gate) check(ctx context.Context) string {
 		return ""
 	}
 
+	trustedText := ""
+	if trusted {
+		trustedText = doc.text
+	}
+	proto := Protocol(log.lines, g.crew, g.from, trustedText)
+
 	vars := seamVars(g.crew, g.from, doc)
 	type seam struct {
 		name, prog, refusal string
@@ -101,7 +108,7 @@ func (g gate) check(ctx context.Context) string {
 		{"deslop", deslopProg, fmt.Sprintf(`crew: refusing %s for %s session %s — no deslop seam on the bus for this branch; run the harness deslop skill (dispatcher:deslop on claude, $deslop on codex, deslop on cursor and pi) over the diff you are about to push, commit its cleanup, then crew msg "$CREW_WORKER_ID" "review:%s" '{"seam":"deslop"}' and retry. The seam records that the skill ran — never post it just to get past this gate`,
 			g.state, doc.tier, g.from, g.crew)},
 	}
-	if planGated(doc) {
+	if planGated(doc, proto) {
 		seams = append(seams, seam{"plan", planProg, fmt.Sprintf("crew: refusing %s for %s session %s — %s",
 			g.state, doc.tier, g.from, fmt.Sprintf(planHint, g.crew))})
 	}
@@ -119,17 +126,20 @@ func (g gate) check(ctx context.Context) string {
 			return s.refusal
 		}
 	}
-	if text := rereview.Check(log.lines, g.crew, g.from); text != "" {
-		return fmt.Sprintf("crew: refusing %s for %s session %s — %s", g.state, doc.tier, g.from, text)
+	if proto != "light" {
+		if text := rereview.Check(log.lines, g.crew, g.from); text != "" {
+			return fmt.Sprintf("crew: refusing %s for %s session %s — %s", g.state, doc.tier, g.from, text)
+		}
 	}
 	return ""
 }
 
-// taskDoc prefers the dispatch-written task record (trusted) over the worktree
-// doc, which the worker can edit or delete. An unreadable record is an error.
-func (g gate) taskDoc(ctx context.Context) (doc taskDoc, ok, trusted bool, err error) {
-	if branch, isWorker := verify.BranchOf(g.from); isWorker && g.repoDir != "" {
-		text, found, err := verify.ReadTask(g.repoDir, branch)
+// loadTaskDoc prefers the dispatch-written task record (trusted) over the
+// worktree doc, which the worker can edit or delete. An unreadable record is an
+// error.
+func loadTaskDoc(ctx context.Context, repoDir, from string, o Options) (doc taskDoc, ok, trusted bool, err error) {
+	if branch, isWorker := verify.BranchOf(from); isWorker && repoDir != "" {
+		text, found, err := verify.ReadTask(repoDir, branch)
 		if err != nil {
 			return taskDoc{}, false, false, err
 		}
@@ -137,8 +147,14 @@ func (g gate) taskDoc(ctx context.Context) (doc taskDoc, ok, trusted bool, err e
 			return parseTaskDoc(text), true, true, nil
 		}
 	}
-	doc, ok = g.o.taskDoc(ctx)
+	doc, ok = o.taskDoc(ctx)
 	return doc, ok, false, nil
+}
+
+// taskDoc prefers the dispatch-written task record (trusted) over the worktree
+// doc, which the worker can edit or delete. An unreadable record is an error.
+func (g gate) taskDoc(ctx context.Context) (doc taskDoc, ok, trusted bool, err error) {
+	return loadTaskDoc(ctx, g.repoDir, g.from, g.o)
 }
 
 // verified refuses a pr_open whose trusted doc has a runnable item unless the
@@ -183,10 +199,13 @@ func foldSeam(o Options, prog string, log logFile, vars map[string]any) (bool, e
 	return v == json.Number("1"), nil
 }
 
-// planGated reports whether a session reading this task doc is gated on a plan
-// seam: a standard or deep implement session whose doc says `plan: required`
-// and that is not a resume of the branch.
-func planGated(doc taskDoc) bool {
+// planGated reports whether a session reading this task doc under protocol is
+// gated on a plan seam: a non-light standard or deep implement session whose
+// doc says `plan: required` and that is not a resume of the branch.
+func planGated(doc taskDoc, protocol string) bool {
+	if protocol == "light" {
+		return false
+	}
 	if doc.kind != "" && doc.kind != "implement" {
 		return false
 	}
@@ -265,6 +284,7 @@ func parseTaskDoc(text string) taskDoc {
 	field := func(name string) string { return ledger.HeaderField(d.text, name) }
 	d.tier, d.kind, d.engine = field("tier"), field("kind"), field("engine")
 	d.plan, d.resume = field("plan"), field("resume")
+	d.protocol = headerOnlyField(d.text, "protocol")
 	d.protocolDir = field("protocol_dir")
 	return d
 }

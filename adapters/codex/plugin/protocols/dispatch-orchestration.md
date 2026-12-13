@@ -249,6 +249,10 @@ It rides `crew msg` (no new `crew` subcommand) and never wakes the dispatcher. C
 
 Read `replanned` together with `rework_count`: it distinguishes ordinary mechanical gate convergence from an execute-time planning episode. Workers emit a complete latest-state metrics snapshot immediately before every stopping path; ratings select the latest timestamp. Old metrics bodies without `replanned` remain legacy-null in ratings.
 
+### Worker protocol
+
+`dispatch` accepts `--protocol light|full` to select the baked worker protocol (`WORKER_PROTOCOL_LIGHT` vs `WORKER_PROTOCOL`). When omitted, the single-source class→default mapping in `adapters/core/defaults.json` (`protocolDefaults`) selects `light` for claude (any model), pi on Anthropic model ids (`anthropic/*`, `openrouter/anthropic/*`), and codex, agy, and cursor `premium` models, and `full` for cheap, local, and other models; `dispatch resume` preserves the branch's recorded protocol unless overridden with `--protocol`.
+
 ### Model gate
 
 `dispatch` validates `<model>` against `--agent` **before** it scaffolds

@@ -237,12 +237,13 @@ func report(fl Request, cwd string, stdout, stderr io.Writer, o Options) int {
 		currentRepo = currentRepoScope(o.Git, cwd)
 	}
 	out, err := jqrun.RunAny(program, list, 0, map[string]any{
-		"want_json":    fl.JSON,
-		"current_repo": currentRepo,
-		"pooled":       fl.Pooled,
-		"cohort":       fl.Cohort,
-		"crew":         fl.Crew != "",
-		"repos":        repos,
+		"want_json":      fl.JSON,
+		"current_repo":   currentRepo,
+		"pooled":         fl.Pooled,
+		"cohort":         fl.Cohort,
+		"crew":           fl.Crew != "",
+		"repos":          repos,
+		"split_protocol": true,
 	})
 	if err != nil {
 		say(stderr, "crew: rate: %s: %v\n", store, err)
