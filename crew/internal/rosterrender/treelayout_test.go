@@ -78,7 +78,7 @@ var rowConnRe = regexp.MustCompile(`^M([\d.]+),([\d.]+) (?:H([\d.]+) )?V([\d.]+)
 func TestEveryRowHasAConnector(t *testing.T) {
 	for _, f := range []treeFixture{treeFixtures[1], treeFixtures[2], manyRepos(6, 2)} {
 		t.Run(f.name, func(t *testing.T) {
-			svg, tr, g := f.render(selection{})
+			svg, _, g := f.renderAs(modeRepos, selection{})
 			if len(g.rows) < 2 {
 				t.Fatalf("fixture has %d rows; it must have several", len(g.rows))
 			}
@@ -109,14 +109,6 @@ func TestEveryRowHasAConnector(t *testing.T) {
 				}
 				if p.attr("stroke") != stroke || p.attr("stroke-width") != width || p.attr("stroke-dasharray") != "" {
 					t.Errorf("row %d: stroke %q/%q differs from row 0 (%q/%q)", i, p.attr("stroke"), p.attr("stroke-width"), stroke, width)
-				}
-			}
-			if tr.mode == modeTree {
-				want := point{g.disp.x, g.disp.y + g.disp.h/2}
-				for i, row := range g.rows {
-					if row.from != want {
-						t.Errorf("row %d starts at %v, not the dispatcher's anchor %v", i, row.from, want)
-					}
 				}
 			}
 		})
@@ -271,6 +263,7 @@ func TestCardRoutes(t *testing.T) {
 		mode treeMode
 	}{
 		{"tree", treeFixtures[0], modeTree},
+		{"tree-many", manyWorkers(5), modeTree},
 		{"repos", treeFixtures[2], modeRepos},
 		{"tree-stacked", treeFixtures[1], modeTree},
 		{"repos-stacked", treeFixtures[1], modeRepos},
@@ -300,7 +293,11 @@ func TestCardRoutes(t *testing.T) {
 					continue
 				}
 				roots++
-				checkRootRoute(t, tr.mode, g, i)
+				if tr.mode == modeTree {
+					checkTrunkRoute(t, g, i)
+					continue
+				}
+				checkRootRoute(t, g, i)
 			}
 			if roots == 0 || (tc.f.name == "b" && kids == 0) {
 				t.Errorf("%d root and %d stacked cards checked", roots, kids)
@@ -309,7 +306,7 @@ func TestCardRoutes(t *testing.T) {
 	}
 }
 
-func checkRootRoute(t *testing.T, mode treeMode, g treeGeom, i int) {
+func checkRootRoute(t *testing.T, g treeGeom, i int) {
 	t.Helper()
 	c := g.cards[i]
 	cx := c.r.x + c.r.w/2
@@ -327,13 +324,7 @@ func checkRootRoute(t *testing.T, mode treeMode, g treeGeom, i int) {
 	if row == nil {
 		t.Fatalf("card %d: route starts at %v, no row with bus %g starts there", i, r[0], bus)
 	}
-	if mode == modeTree && r[0] != (point{g.disp.x, g.disp.y + g.disp.h/2}) {
-		t.Errorf("card %d: route starts at %v, not the dispatcher anchor", i, r[0])
-	}
 	trunk := r[0].x
-	if mode == modeTree {
-		trunk = 16
-	}
 	if last := r[len(r)-1]; last != (point{cx, c.r.y}) {
 		t.Errorf("card %d: route ends at %v, want %v", i, last, point{cx, c.r.y})
 	}
@@ -346,5 +337,177 @@ func checkRootRoute(t *testing.T, mode treeMode, g treeGeom, i int) {
 		if !slices.Contains(r, want) {
 			t.Errorf("card %d: route %v misses %v", i, r, want)
 		}
+	}
+}
+
+func checkTrunkRoute(t *testing.T, g treeGeom, i int) {
+	t.Helper()
+	c := g.cards[i]
+	r := c.route
+	if len(r) != 3 {
+		t.Fatalf("card %d: route %v, want 3 points", i, r)
+	}
+	if want := (point{g.disp.x + g.disp.w/2, g.disp.y + g.disp.h}); r[0] != want {
+		t.Errorf("card %d: route starts at %v, want the dispatcher's bottom centre %v", i, r[0], want)
+	}
+	last := r[len(r)-1]
+	left := c.r.x+c.r.w < r[0].x
+	if (left && last.x != c.r.x+c.r.w) || (!left && last.x != c.r.x) || last.y <= c.r.y || last.y >= c.r.y+c.r.h {
+		t.Errorf("card %d: route ends at %v, off the card %+v's inner side", i, last, c.r)
+	}
+	for j := 1; j < len(r); j++ {
+		if r[j].x != r[j-1].x && r[j].y != r[j-1].y {
+			t.Errorf("card %d: segment %v -> %v is not axis-parallel", i, r[j-1], r[j])
+		}
+	}
+}
+
+func trunkFixtures() []treeFixture {
+	fs := []treeFixture{}
+	for _, n := range []int{1, 2, 3, 6, 9} {
+		fs = append(fs, manyWorkers(n))
+	}
+	fs = append(fs, treeFixture{"workers-1-waits", func() (tree, legend) {
+		p := fixtureWorker(0, 3000, repoMain, labelMain, "work item 0", "working", "standard", "claude", "haiku")
+		return buildFixture([]planet{p},
+			[]queuedHold{{id: "h1", label: "1890", engine: "claude", window: "5h"}},
+			[]queuedTask{{id: "q1", label: "1893", repo: repoMain, repoLabel: labelMain}})
+	}}, treeFixture{"waits-only", func() (tree, legend) {
+		return buildFixture(nil,
+			[]queuedHold{{id: "h1", label: "1890", engine: "claude", window: "5h"}},
+			[]queuedTask{{id: "q1", label: "1893", repo: repoMain, repoLabel: labelMain}})
+	}}, treeFixtures[1])
+	return fs
+}
+
+func TestTrunkTwoColumns(t *testing.T) {
+	for _, n := range []int{1, 2, 3, 6, 9} {
+		t.Run(strconv.Itoa(n), func(t *testing.T) {
+			_, _, g := manyWorkers(n).renderAs(modeTree, selection{})
+			trunkX := g.disp.x + g.disp.w/2
+			if len(g.cards) != n {
+				t.Fatalf("%d cards, want %d", len(g.cards), n)
+			}
+			for i, c := range g.cards {
+				if i%2 == 0 && c.r.x+c.r.w >= trunkX {
+					t.Errorf("card %d %+v is not left of the trunk %g", i, c.r, trunkX)
+				}
+				if i%2 == 1 && c.r.x <= trunkX {
+					t.Errorf("card %d %+v is not right of the trunk %g", i, c.r, trunkX)
+				}
+				if i%2 == 1 && c.r.y != g.cards[i-1].r.y {
+					t.Errorf("card %d y %g differs from its row mate's %g", i, c.r.y, g.cards[i-1].r.y)
+				}
+				if i >= 2 && i%2 == 0 && c.r.y <= g.cards[i-1].r.y {
+					t.Errorf("card %d starts no lower than the row above", i)
+				}
+			}
+			if n%2 == 1 && g.cards[n-1].r.x+g.cards[n-1].r.w >= trunkX {
+				t.Errorf("odd last card %+v is not on the left", g.cards[n-1].r)
+			}
+			for i, c := range g.cards {
+				if c.route[0].x != trunkX {
+					t.Errorf("card %d route leaves the trunk at x %g, want %g", i, c.route[0].x, trunkX)
+				}
+			}
+		})
+	}
+}
+
+type seg struct{ x1, y1, x2, y2 float64 }
+
+// pathSegs reads an M/H/V path into axis-parallel segments.
+func pathSegs(t *testing.T, d string) []seg {
+	t.Helper()
+	var out []seg
+	var cur point
+	f := strings.Fields(strings.NewReplacer("M", " M", "H", " H", "V", " V").Replace(d))
+	for _, tok := range f {
+		v, err := strconv.ParseFloat(strings.NewReplacer("M", "", "H", "", "V", "", ",", " ").Replace(tok[1:]), 64)
+		switch tok[0] {
+		case 'M':
+			xy := strings.Split(tok[1:], ",")
+			if len(xy) != 2 {
+				t.Fatalf("bad M in %q", d)
+			}
+			x, _ := strconv.ParseFloat(xy[0], 64)
+			y, _ := strconv.ParseFloat(xy[1], 64)
+			cur = point{x, y}
+		case 'H':
+			if err != nil {
+				t.Fatalf("bad H in %q", d)
+			}
+			out = append(out, seg{cur.x, cur.y, v, cur.y})
+			cur.x = v
+		case 'V':
+			if err != nil {
+				t.Fatalf("bad V in %q", d)
+			}
+			out = append(out, seg{cur.x, cur.y, cur.x, v})
+			cur.y = v
+		default:
+			t.Fatalf("unsupported %q in %q", tok, d)
+		}
+	}
+	return out
+}
+
+func (s seg) crosses(r rect) bool {
+	x1, x2 := min(s.x1, s.x2), max(s.x1, s.x2)
+	y1, y2 := min(s.y1, s.y2), max(s.y1, s.y2)
+	return x1 < r.x+r.w && x2 > r.x && y1 < r.y+r.h && y2 > r.y
+}
+
+func TestNoConnectorCrossesACard(t *testing.T) {
+	for _, f := range trunkFixtures() {
+		t.Run(f.name, func(t *testing.T) {
+			_, _, g := f.renderAs(modeTree, selection{})
+			var rs []rect
+			for _, c := range g.cards {
+				rs = append(rs, c.r)
+			}
+			for _, w := range g.waits {
+				rs = append(rs, w.r)
+			}
+			var segs []seg
+			for _, e := range g.edges {
+				if e.kind == edgeSpine {
+					continue
+				}
+				segs = append(segs, pathSegs(t, e.d)...)
+			}
+			for _, s := range g.stacks {
+				segs = append(segs, seg{s.x, s.y1, s.x, s.y2})
+			}
+			if len(segs) == 0 {
+				t.Fatal("no connectors")
+			}
+			for _, s := range segs {
+				for _, r := range rs {
+					if s.crosses(r) {
+						t.Errorf("segment %+v crosses card %+v", s, r)
+					}
+				}
+			}
+		})
+	}
+}
+
+func TestTreeRoutesFromDispatcherBottom(t *testing.T) {
+	for _, f := range trunkFixtures() {
+		t.Run(f.name, func(t *testing.T) {
+			_, _, g := f.renderAs(modeTree, selection{})
+			stacked := map[*node]bool{}
+			for _, c := range g.cards {
+				for _, k := range c.n.kids {
+					stacked[k] = true
+				}
+			}
+			for i, c := range g.cards {
+				if !stacked[c.n] {
+					checkTrunkRoute(t, g, i)
+				}
+			}
+		})
 	}
 }

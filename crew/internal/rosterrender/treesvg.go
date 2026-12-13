@@ -137,6 +137,12 @@ func writeEdge(s *strings.Builder, e edgeGeom, g treeGeom) {
 		element(s, "path", `id="row-conn-`+strconv.Itoa(e.row)+`" `+pathAttrs(e.d, colLegend, rowStroke, ""))
 	case edgeSpine:
 		element(s, "path", pathAttrs(e.d, colEdge, 1.4, ""))
+	case edgeTrunk:
+		if e.dim {
+			element(s, "path", pathAttrs(e.d, colDim, rowStroke, waitingEdgeDsh))
+			return
+		}
+		element(s, "path", pathAttrs(e.d, colLegend, rowStroke, ""))
 	case edgeGroup:
 		if e.dim {
 			element(s, "path", pathAttrs(e.d, colDim, edgeStroke, waitingEdgeDsh))
