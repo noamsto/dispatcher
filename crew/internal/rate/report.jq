@@ -121,6 +121,84 @@
         else "unknown" end;
       def with_cohort(a; c): if $cohort then (a | .[:3] + [c] + .[3:]) else a end;
 
+      # Plan-arm breakdown: whether the plan critic pays for itself. One row per
+      # arm over a group's owned-PR implement runs, trivial excluded.
+      def plan_arm_names: ["provided", "required/accept", "required/revise-reject", "required/skipped"];
+      def plan_arm_of:
+        if .plan == "provided" then "provided"
+        elif .plan == "required" then
+          (if .plan_critic_first_pass == "accept" then "required/accept"
+           elif .plan_critic_first_pass == "revise" or .plan_critic_first_pass == "reject" then "required/revise-reject"
+           elif .plan_critic_first_pass == null then "required/skipped"
+           else null end)
+        else null end;
+      def rate_agg(k; num; n): agg(k; n; (if k == 0 then null else ((num / k) * 100 | round) end));
+      def plan_arms($g):
+        ($g | map(select(.tier != "trivial" and .owns_pr == true and .task_kind != "review"))) as $rows
+        | plan_arm_names
+        | map(. as $arm
+            | ($rows | map(select(plan_arm_of == $arm)) | nrows) as $a
+            | ($a | length) as $n
+            | select($n > 0)
+            | {
+                arm: $arm,
+                n: agg($n; $n; $n),
+                merge_pct: (
+                  ($a | map(select(.merged != null))) as $m
+                  | rate_agg(($m | length); ($m | map(select(.merged == true)) | length); $n)
+                ),
+                ci1_pct: (
+                  ($a | map(select(.first_ci_green != null))) as $m
+                  | rate_agg(($m | length); ($m | map(select(.first_ci_green == true)) | length); $n)
+                ),
+                rework: (
+                  ($a | map(.rework_count) | map(select(. != null))) as $vals
+                  | agg(($vals|length); $n; ($vals | mean))
+                ),
+                high: (
+                  ($a | map(select((.review_mode != null) and (.review_mode != "none") and (.review_high != null))) | map(.review_high)) as $vals
+                  | agg(($vals|length); $n; ($vals | mean))
+                ),
+                cost_median: (
+                  ($a | map(.cost_proxy) | map(select(. != null))) as $vals
+                  | agg(($vals|length); $n; (($vals | median) | if . == null then null else . / 3600000 end))
+                ),
+                ttpr_ms: (
+                  ($a | map(.time_to_pr_ms) | map(select(. != null))) as $vals
+                  | agg(($vals|length); $n; ($vals | median))
+                ),
+                revert_pct: (
+                  ($a | map(select(.merged == true and .reverted != null))) as $m
+                  | rate_agg(($m | length); ($m | map(select(.reverted == true)) | length); $n)
+                )
+              });
+
+      # The text section as lines, or [] when no group has an arm row.
+      def plan_arm_lines($groups):
+        ($groups | map(. as $g | (.plan_arms // [])[] | . as $a | [
+            $g.engine, $g.model, $g.tier, $a.arm,
+            render_agg($a.n.k; $a.n.n; ($a.n.value|tostring)),
+            render_agg($a.merge_pct.k; $a.merge_pct.n; ($a.merge_pct.value|tostring)),
+            render_agg($a.ci1_pct.k; $a.ci1_pct.n; ($a.ci1_pct.value|tostring)),
+            render_agg($a.rework.k; $a.rework.n; ($a.rework.value|fmt1)),
+            render_agg($a.high.k; $a.high.n; ($a.high.value|fmt1)),
+            render_agg($a.cost_median.k; $a.cost_median.n; ($a.cost_median.value|fmt1)),
+            render_agg($a.ttpr_ms.k; $a.ttpr_ms.n; ($a.ttpr_ms.value|humanize_ms)),
+            render_agg($a.revert_pct.k; $a.revert_pct.n; ($a.revert_pct.value|tostring))
+          ])) as $rows
+        | if ($rows | length) == 0 then []
+          else
+            ["engine","model","tier","plan arm","n","merge%","ci1","rework","high","cost med","ttpr","revert%"] as $h
+            | [true,true,true,true,false,false,false,false,false,false,false,false] as $l
+            | ([$h] + $rows) as $all
+            | ([range(0; $h | length) | . as $c | ($all | map(.[$c] | length) | max)]) as $w
+            | def padrow($row): [range(0; $h | length) | . as $c
+                | $row[$c] as $cell | ($w[$c] - ($cell|length)) as $pad
+                | if $l[$c] then ($cell + (" " * $pad)) else ((" " * $pad) + $cell) end] | join("  ");
+              [""] + ["Plan arms (owned-PR implement runs, trivial excluded; revert% over merged runs):"]
+              + [padrow($h)] + ($rows | map(padrow(.)))
+          end;
+
       def stats:
         $recs
         | group_by([.engine, .model, .tier, (.code_mode // false)] + (if $cohort then [cohort_of] else [] end))
@@ -187,6 +265,7 @@
                   | agg(($vals|length); $ncount; ($vals | mean))
                 ),
                 rev: ($g | map(select(.reverted == true)) | length),
+                plan_arms: plan_arms($g),
                 cost_hours: (
                   ($n | map(.cost_proxy) | map(select(. != null))) as $vals
                   | agg(($vals|length); $ncount; (($vals | mean) | if . == null then null else . / 3600000 end))
@@ -276,6 +355,7 @@
                  + ["\($flagged_count) of \($total) rows carry at least one small-sample quantity."]
                  + [footer_line]
                  + cross_tab_lines
+                 + plan_arm_lines($groups)
                 ) | join("\n")
             end
         end
