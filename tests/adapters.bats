@@ -1017,6 +1017,103 @@ globs: ["*.rs"]' 'REPO-GENERAL-BODY'
   [ "$(jq -r '[.reviewers[] | select(.fallback)] | length' "$ROSTER")" -eq 0 ]
 }
 
+# _files <name> — the changed files routed to that roster entry, comma-joined.
+_files() {
+  _reviewer "$1" '.files | join(",")'
+}
+
+@test "resolver: a file routed by glob names its reviewers and runs them" {
+  _roster_repo
+  base="$(git rev-parse HEAD)"
+  mkdir -p cmd
+  echo 'package main' >cmd/x.go
+  echo 'echo a' >a.sh
+  _roster_commit routed
+  _resolve "$base"
+  [ "$(_files go-reviewer)" = "cmd/x.go" ]
+  [ "$(_reviewer go-reviewer .run)" = true ]
+  [ "$(_files shell-reviewer)" = "a.sh" ]
+  [ "$(_reviewer typescript-reviewer .run)" = false ]
+  [ "$(_files typescript-reviewer)" = "" ]
+}
+
+@test "resolver: extensionless scripts route by shebang, env -S and versioned interpreters included" {
+  _roster_repo
+  base="$(git rev-parse HEAD)"
+  mkdir -p bin
+  printf '#!/usr/bin/env -S bash -u\necho a\n' >bin/a
+  printf '#!/usr/bin/python3.12\nprint(1)\n' >bin/b
+  printf '#!/usr/bin/env python3\nprint(2)\n' >bin/c
+  printf 'no shebang\n' >bin/d
+  _roster_commit shebangs
+  _resolve "$base"
+  [ "$(_files shell-reviewer)" = "bin/a" ]
+  [ "$(_files python-reviewer)" = "bin/b,bin/c" ]
+  [ "$(_files general-reviewer)" = "bin/d" ]
+}
+
+@test "resolver: a deleted file and a symlink are not shebang-probed" {
+  _roster_repo
+  mkdir -p bin
+  printf '#!/bin/bash\necho run\n' >bin/gone
+  printf '#!/bin/bash\necho run\n' >bin/target
+  _roster_commit script
+  base="$(git rev-parse HEAD)"
+  git rm -q bin/gone
+  ln -s target bin/link
+  _roster_commit deleted-and-link
+  _resolve "$base"
+  [ "$(_files shell-reviewer)" = "" ]
+  [ "$(_reviewer shell-reviewer .run)" = false ]
+  [ "$(_files general-reviewer)" = "bin/gone,bin/link" ]
+}
+
+# _resolve_with <base> <harness-dir> — the resolver against a custom harness.
+_resolve_with() {
+  ROSTER="$BATS_TEST_TMPDIR/roster.json"
+  bash "$ROOT/adapters/core/reviewers/resolve-roster.sh" --base "$1" --repo "$TEST_REPO" \
+    --harness "$2" --default HEAD >"$ROSTER"
+}
+
+@test "resolver: a decidable when is applied and a judgement when is passed through" {
+  _roster_repo
+  harness="$BATS_TEST_TMPDIR/harness"
+  cp -r "$ROOT/adapters/core/reviewers" "$harness"
+  sed -i 's/^when: .*/when: "diff-contains: charmbracelet\/lipgloss"/' "$harness/charm-tui-reviewer.md"
+  base="$(git rev-parse HEAD)"
+  mkdir -p ui
+  printf 'package ui\n' >ui/a.go
+  _roster_commit plain
+  _resolve_with "$base" "$harness"
+  [ "$(_files charm-tui-reviewer)" = "ui/a.go" ]
+  [ "$(_reviewer charm-tui-reviewer .run)" = false ]
+  [ "$(_reviewer charm-tui-reviewer .judgement)" = null ]
+  base="$(git rev-parse HEAD)"
+  printf 'package ui\nimport "github.com/charmbracelet/lipgloss"\n' >ui/a.go
+  _roster_commit import
+  _resolve_with "$base" "$harness"
+  [ "$(_reviewer charm-tui-reviewer .run)" = true ]
+  [ "$(_reviewer charm-tui-reviewer .run_reason)" = routed ]
+  # Prose when: needs judgement; the security reviewer has no routes and takes every file.
+  [ "$(_reviewer go-reviewer .run)" = true ]
+  [ "$(_reviewer go-reviewer .judgement)" = "$(_reviewer go-reviewer .when)" ]
+  [ "$(_files security-reviewer)" = "ui/a.go" ]
+  [ "$(_reviewer security-reviewer .run)" = true ]
+  [ "$(_reviewer security-reviewer '.judgement | startswith("the diff touches")')" = true ]
+}
+
+@test "resolver: an unmatched file is routed to the fallback only" {
+  _roster_repo
+  base="$(git rev-parse HEAD)"
+  echo 'notes' >notes.xyz
+  echo 'echo a' >a.sh
+  _roster_commit unmatched
+  _resolve "$base"
+  [ "$(_files general-reviewer)" = "notes.xyz" ]
+  [ "$(_reviewer general-reviewer .run)" = true ]
+  [ "$(_files shell-reviewer)" = "a.sh" ]
+}
+
 @test "resolver: a repo-local route covers no file for fallback purposes" {
   _roster_repo
   _roster_entry rust-fan 'name: rust-fan
