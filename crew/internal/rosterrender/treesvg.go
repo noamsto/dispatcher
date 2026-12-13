@@ -195,7 +195,6 @@ const (
 	cometHaloAlpha  = 0.45
 	cometHaloStep   = 4.0
 	cometHeadLen    = 0.01
-	cometHeadSlack  = 32.0
 )
 
 // rampOpacity is layer k's opacity of n, solved so the stacked alpha after
@@ -223,10 +222,10 @@ func mixWhite(hex string, f float64) string {
 
 // cometLayers is the route length r, the tail t, the dash period and each
 // tail layer's dash length. The tail is t = min(160, r/2) long and the period
-// is t+1 past r, so the next dash never wraps onto the route. Every layer draws
-// at least 1 px (resvg warns "path dashing failed" otherwise). Tail and
-// lengths are rounded to the 0.01 px the SVG prints, so the printed numbers
-// still add up.
+// is t+1 past r, so no neighbouring dash reaches the route (resvg warns "path
+// dashing failed" for a dash with no part on it). Tail layers draw at least 1 px
+// so the steps stay visible. Tail and lengths are rounded to the 0.01 px the SVG
+// prints, so the printed numbers still add up.
 func cometLayers(route []point) (r, tail, period float64, lens [cometTailLayers]float64) {
 	for i := 1; i < len(route); i++ {
 		r += math.Hypot(route[i].x-route[i-1].x, route[i].y-route[i-1].y)
@@ -245,8 +244,7 @@ func cometLayers(route []point) (r, tail, period float64, lens [cometTailLayers]
 // route's start, and the group's animation is the only one. The tail layers
 // (butt caps, 3 px to 0.6 head wide) trail the head. The halo rings and the
 // core are point dashes whose round caps draw circles, so the head is round and
-// its glow falls off in rings, not squares; their period keeps the neighbouring
-// dashes' caps off the route.
+// its glow falls off in rings, not squares.
 func writeCometLayers(s *strings.Builder, open, col string, route []point, head float64, anims ...string) {
 	_, _, period, lens := cometLayers(route)
 	fmt.Fprintf(s, "<g %s>\n", open)
@@ -263,9 +261,9 @@ func writeCometLayers(s *strings.Builder, open, col string, route []point, head 
 	}
 	const round = ` stroke-linecap="round"`
 	for i := range cometHaloLayers {
-		layer(round, head+cometHaloStep*float64(cometHaloLayers-i), rampOpacity(i, cometHaloLayers, cometHaloAlpha), cometHeadLen, period+cometHeadSlack)
+		layer(round, head+cometHaloStep*float64(cometHaloLayers-i), rampOpacity(i, cometHaloLayers, cometHaloAlpha), cometHeadLen, period-cometHeadLen)
 	}
-	layer(round+` stroke="`+mixWhite(col, 0.8)+`"`, head, "1", cometHeadLen, period+cometHeadSlack)
+	layer(round+` stroke="`+mixWhite(col, 0.8)+`"`, head, "1", cometHeadLen, period-cometHeadLen)
 	s.WriteString("</g>\n")
 }
 

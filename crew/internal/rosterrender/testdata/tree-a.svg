@@ -22,11 +22,11 @@
 <path d="M 408 295 L 380 295 L 380 198" fill="none" stroke-width="4.87" stroke-opacity="0.21" stroke-dasharray="18.75 169.75"/>
 <path d="M 408 295 L 380 295 L 380 198" fill="none" stroke-width="5.13" stroke-opacity="0.27" stroke-dasharray="12.5 176"/>
 <path d="M 408 295 L 380 295 L 380 198" fill="none" stroke-width="5.4" stroke-opacity="0.36" stroke-dasharray="6.25 182.25"/>
-<path d="M 408 295 L 380 295 L 380 198" fill="none" stroke-linecap="round" stroke-width="25" stroke-opacity="0.11" stroke-dasharray="0.01 220.5"/>
-<path d="M 408 295 L 380 295 L 380 198" fill="none" stroke-linecap="round" stroke-width="21" stroke-opacity="0.13" stroke-dasharray="0.01 220.5"/>
-<path d="M 408 295 L 380 295 L 380 198" fill="none" stroke-linecap="round" stroke-width="17" stroke-opacity="0.15" stroke-dasharray="0.01 220.5"/>
-<path d="M 408 295 L 380 295 L 380 198" fill="none" stroke-linecap="round" stroke-width="13" stroke-opacity="0.17" stroke-dasharray="0.01 220.5"/>
-<path d="M 408 295 L 380 295 L 380 198" fill="none" stroke-linecap="round" stroke="#edf9ec" stroke-width="9" stroke-opacity="1" stroke-dasharray="0.01 220.5"/>
+<path d="M 408 295 L 380 295 L 380 198" fill="none" stroke-linecap="round" stroke-width="25" stroke-opacity="0.11" stroke-dasharray="0.01 188.49"/>
+<path d="M 408 295 L 380 295 L 380 198" fill="none" stroke-linecap="round" stroke-width="21" stroke-opacity="0.13" stroke-dasharray="0.01 188.49"/>
+<path d="M 408 295 L 380 295 L 380 198" fill="none" stroke-linecap="round" stroke-width="17" stroke-opacity="0.15" stroke-dasharray="0.01 188.49"/>
+<path d="M 408 295 L 380 295 L 380 198" fill="none" stroke-linecap="round" stroke-width="13" stroke-opacity="0.17" stroke-dasharray="0.01 188.49"/>
+<path d="M 408 295 L 380 295 L 380 198" fill="none" stroke-linecap="round" stroke="#edf9ec" stroke-width="9" stroke-opacity="1" stroke-dasharray="0.01 188.49"/>
 </g>
 <rect x="260" y="146" width="240" height="52" rx="10" fill="#313244" stroke="#f9e2af" stroke-width="3"/>
 <text x="380" y="168" font-size="16" fill="#f9e2af" text-anchor="middle" font-weight="700">dispatcher</text>
@@ -121,11 +121,11 @@
 <path d="M 352 551 L 380 551 L 380 198" fill="none" stroke-width="4.87" stroke-opacity="0.21" stroke-dasharray="48 494"/>
 <path d="M 352 551 L 380 551 L 380 198" fill="none" stroke-width="5.13" stroke-opacity="0.27" stroke-dasharray="32 510"/>
 <path d="M 352 551 L 380 551 L 380 198" fill="none" stroke-width="5.4" stroke-opacity="0.36" stroke-dasharray="16 526"/>
-<path d="M 352 551 L 380 551 L 380 198" fill="none" stroke-linecap="round" stroke-width="25" stroke-opacity="0.11" stroke-dasharray="0.01 574"/>
-<path d="M 352 551 L 380 551 L 380 198" fill="none" stroke-linecap="round" stroke-width="21" stroke-opacity="0.13" stroke-dasharray="0.01 574"/>
-<path d="M 352 551 L 380 551 L 380 198" fill="none" stroke-linecap="round" stroke-width="17" stroke-opacity="0.15" stroke-dasharray="0.01 574"/>
-<path d="M 352 551 L 380 551 L 380 198" fill="none" stroke-linecap="round" stroke-width="13" stroke-opacity="0.17" stroke-dasharray="0.01 574"/>
-<path d="M 352 551 L 380 551 L 380 198" fill="none" stroke-linecap="round" stroke="#fef9ef" stroke-width="9" stroke-opacity="1" stroke-dasharray="0.01 574"/>
+<path d="M 352 551 L 380 551 L 380 198" fill="none" stroke-linecap="round" stroke-width="25" stroke-opacity="0.11" stroke-dasharray="0.01 541.99"/>
+<path d="M 352 551 L 380 551 L 380 198" fill="none" stroke-linecap="round" stroke-width="21" stroke-opacity="0.13" stroke-dasharray="0.01 541.99"/>
+<path d="M 352 551 L 380 551 L 380 198" fill="none" stroke-linecap="round" stroke-width="17" stroke-opacity="0.15" stroke-dasharray="0.01 541.99"/>
+<path d="M 352 551 L 380 551 L 380 198" fill="none" stroke-linecap="round" stroke-width="13" stroke-opacity="0.17" stroke-dasharray="0.01 541.99"/>
+<path d="M 352 551 L 380 551 L 380 198" fill="none" stroke-linecap="round" stroke="#fef9ef" stroke-width="9" stroke-opacity="1" stroke-dasharray="0.01 541.99"/>
 </g>
 <rect id="msg-2-in-pulse" x="12" y="494" width="344" height="114" rx="13" fill="none" stroke="#f9e2af" stroke-width="2" stroke-opacity="0">
 <animate attributeName="stroke-opacity" values="0;0;0.9;0" keyTimes="0;0.5;0.75;1" begin="-0.9s" dur="1.8s" repeatCount="1" fill="freeze"/>

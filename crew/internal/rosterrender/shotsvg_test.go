@@ -149,7 +149,7 @@ func TestMessageCometRunsTheRoute(t *testing.T) {
 			t.Fatalf("%s has %d layer paths, want %d", tc.id, len(layers), cometLayerCount)
 		}
 		for i, l := range layers {
-			want := fmtNum(cometHeadLen) + " " + fmtNum(period+cometHeadSlack)
+			want := fmtNum(cometHeadLen) + " " + fmtNum(period-cometHeadLen)
 			if i < cometTailLayers {
 				want = fmtNum(lens[i]) + " " + fmtNum(period-lens[i])
 			}

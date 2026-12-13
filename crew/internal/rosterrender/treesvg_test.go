@@ -634,9 +634,12 @@ func TestCometRunsTheWholeRoute(t *testing.T) {
 		// dashoffset off starts at -off along it, so its head is r-(-off mod l+g)
 		// from the route's start.
 		for k, l := range layers {
-			dash, gap := cometHeadLen, period+cometHeadSlack
+			dash, gap := cometHeadLen, period-cometHeadLen
 			if k < cometTailLayers {
 				dash, gap = lens[k], period-lens[k]
+			}
+			if gap < r {
+				t.Errorf("comet-%s layer %d gap %g < route %g: a neighbouring dash reaches the route", i, k, gap, r)
 			}
 			if l.attr("d") != routeD(reversed(c.route)) || l.attr("stroke-dasharray") != fmtNum(dash)+" "+fmtNum(gap) || l.attr("id") != "" || l.attr("stroke-dashoffset") != "" {
 				t.Errorf("comet-%s layer %d: %v (want dasharray %q)", i, k, l, fmtNum(dash)+" "+fmtNum(gap))
@@ -721,7 +724,7 @@ func TestCometTailFadesSmoothly(t *testing.T) {
 		prevW, haloAlpha := math.Inf(1), 0.0
 		for k := tails; k < tails+halos; k++ {
 			w := num(k, "stroke-width")
-			if layers[k].attr("stroke-linecap") != "round" || layers[k].attr("stroke-dasharray") != fmtNum(cometHeadLen)+" "+fmtNum(length+tail+1+cometHeadSlack) {
+			if layers[k].attr("stroke-linecap") != "round" || layers[k].attr("stroke-dasharray") != fmtNum(cometHeadLen)+" "+fmtNum(length+tail+1-cometHeadLen) {
 				t.Errorf("route %g: halo layer %d caps %q dasharray %q, want a point round-capped dash", length, k, layers[k].attr("stroke-linecap"), layers[k].attr("stroke-dasharray"))
 			}
 			if w >= prevW || w <= head || w <= widest {
@@ -764,7 +767,7 @@ func TestMixWhite(t *testing.T) {
 	}
 }
 
-// TestShortRouteCometLayersDrawAPixel pins the 1 px floor on the routes short
+// TestShortRouteCometLayersDrawAPixel pins the 1 px tail-layer floor on the routes short
 // enough to need it, such as a compact stacked card's 30 px arrow.
 func TestShortRouteCometLayersDrawAPixel(t *testing.T) {
 	for _, length := range []float64{4, 10, 30, 33} {
