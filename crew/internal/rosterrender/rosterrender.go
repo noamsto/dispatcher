@@ -197,7 +197,8 @@ type mapOut struct {
 	View mapView `json:"view"`
 	// Frames lists every animation frame, the first being PNG, and PeriodMS the
 	// loop's length (the LCM of the SVG's animation durations, capped at 4000
-	// ms); both are absent when nothing animates.
+	// ms); both are absent when nothing animates. The frame count is the
+	// requested one scaled with the period (framesFor).
 	Frames   []string `json:"frames,omitempty"`
 	PeriodMS int      `json:"period_ms,omitempty"`
 }
@@ -210,6 +211,18 @@ type mapView struct {
 	FY   float64 `json:"fy"`
 	FW   float64 `json:"fw"`
 	FH   float64 `json:"fh"`
+}
+
+// baseLoopMS is the loop the requested frame count is for; a longer loop gets
+// proportionally more frames, so motion keeps its pace, up to maxSampledFrames.
+// --frames stays capped at maxFrames: the scaled count is internal and the
+// viewer reads len(frames).
+const baseLoopMS, maxSampledFrames = 1800, 32
+
+// framesFor is how many frames to sample for a loop of periodMS when
+// requested frames were asked for: never fewer than requested.
+func framesFor(requested, periodMS int) int {
+	return min(max(requested, (requested*periodMS+baseLoopMS-1)/baseLoopMS), maxSampledFrames)
 }
 
 // renderFrames rasterizes n samples of the animated svg across one period in
@@ -295,7 +308,7 @@ func runMap(ctx context.Context, c call, paths bus.Paths, o Options) int {
 	svg := renderTreeSVG(fr.b, g, hdr, sel)
 	var pngs [][]byte
 	if period := smilPeriodMS(svg); c.frames > 0 && period > 0 {
-		pngs, err = renderFrames(ctx, o, svg, period, crop, c.pxW, c.pxH, c.frames)
+		pngs, err = renderFrames(ctx, o, svg, period, crop, c.pxW, c.pxH, framesFor(c.frames, period))
 		for i := range pngs {
 			mo.Frames = append(mo.Frames, framePath(out, i))
 		}
