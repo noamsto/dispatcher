@@ -1284,3 +1284,23 @@ func TestResolveBusOutsideRepoPaneOnly(t *testing.T) {
 		t.Fatalf("bus = %+v, want the crew's layout-2 log %s", b, log)
 	}
 }
+
+func TestResolveBusInsideRepoWindowScopedLayout2(t *testing.T) {
+	ctx := context.Background()
+	cfg := data.Config{Crew: []string{"crew"}, Git: "git", Pane: "%9", Dirs: data.NewCrewDirs()}
+	dir := t.TempDir()
+	log := filepath.Join(dir, "events.jsonl")
+	if err := os.WriteFile(log, []byte(layout2Rows), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	r := &data.FakeRunner{Responses: map[string]data.FakeResponse{
+		"git rev-parse --path-format=absolute --git-common-dir":    {Stdout: []byte(t.TempDir() + "/.git\n")},
+		"tmux display-message -p -t %9 #{@crew_id}\t#{start_time}": {Stdout: []byte("c2\t0\n")},
+		"crew crews":                  {Stdout: []byte("crew_id\tlast_event_s\tfirst_event_s\tworkers\tpid\talive\n")},
+		"crew where --json --crew c2": {Stdout: []byte(`{"crew_id":"c2","layout":2,"dir":"` + dir + `","log":"` + log + `","repo_dir":null}`)},
+	}}
+	b := resolveBus(ctx, r, cfg)
+	if b.err != nil || b.eventsPath != log {
+		t.Fatalf("bus = %+v, want the crew's layout-2 log %s", b, log)
+	}
+}

@@ -233,6 +233,31 @@ func TestScopeUnknownCrew(t *testing.T) {
 	}
 }
 
+func TestScopeLayout2CrewMissingFromRowsIsKnown(t *testing.T) {
+	where := `{"crew_id":"s1","layout":%d,"dir":"/x","log":"/x/events.jsonl","repo_dir":null}`
+	cases := []struct {
+		name string
+		resp FakeResponse
+		want bool
+	}{
+		{"layout2", FakeResponse{Stdout: []byte(strings.Replace(where, "%d", "2", 1))}, true},
+		{"layout1", FakeResponse{Stdout: []byte(strings.Replace(where, "%d", "1", 1))}, false},
+		{"error", FakeResponse{Err: FakeExitError{Code: 3}}, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			r := scopeRunner(t)
+			r.Responses["crew where --json --crew s1"] = tc.resp
+			cfg := baseConfig()
+			cfg.CrewID, cfg.CrewIDSource = "s1", "env"
+			sc := resolveScope(context.Background(), r, cfg, parseCrewRows([]byte(scopeHeader+"c1\t0\t0\t1\t1\tyes\n")))
+			if sc.Known != tc.want {
+				t.Errorf("Known = %v, want %v", sc.Known, tc.want)
+			}
+		})
+	}
+}
+
 func TestUnscopedRosterIsTheUnion(t *testing.T) {
 	r := scopeRunner(t)
 	sec := CollectRoster(context.Background(), r, baseConfig())
