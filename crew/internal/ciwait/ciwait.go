@@ -1,8 +1,9 @@
 // Package ciwait is `crew ci wait`: block until a PR's required checks are all
 // green, one check fails, or the timeout passes. A check the base branch does
-// not require never holds the wait while it is still running. A forged watch stream is only a wake hint:
-// every wake re-reads the PR, and the read decides. The timer is the backstop
-// and the only wake when forged is absent or its stream ends.
+// not require never holds the wait while it is still running. A forged watch
+// stream is only a wake hint: every wake re-reads the PR, and the read
+// decides. The timer is the backstop and the only wake when forged is absent
+// or its stream ends.
 package ciwait
 
 import (
@@ -85,8 +86,8 @@ const (
 )
 
 // Run waits for PR checks. Exit 0: every required check green; a check the
-// base does not require may still be running, and is named in the output. 1: a check failed, the PR
-// is closed, bad usage, an unreadable PR on the first read, or timed out with
+// base does not require may still be running, and is named in the output. 1: a
+// check failed, the PR is closed, bad usage, an unreadable PR on the first read, or timed out with
 // the latest read failed. 3: timed out with checks pending. 4: the PR conflicts
 // with its base, so no green could merge.
 func Run(ctx context.Context, req Request, stdout, stderr io.Writer, o Options) int {

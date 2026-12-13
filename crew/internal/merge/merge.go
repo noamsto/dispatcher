@@ -441,8 +441,8 @@ func parseWaivers(raw []string) ([]waiver, string) {
 
 // headChecks is the head-checks gate: every rollup entry finished green, except
 // a pending or never-started one a waiver names, or one the base does not
-// require (a pending one, or a failure whose job never got a runner). used is the waivers that
-// waived at least one entry, in the order given.
+// require (a pending one, or a failure whose job never got a runner). used is
+// the waivers that waived at least one entry, in the order given.
 func headChecks(ctx context.Context, p pr, waivers []waiver, o Options, refuse func(string, ...any) int, pass func(string, ...any)) ([]waiver, int) {
 	var labels []string
 	for _, c := range p.Rollup {
