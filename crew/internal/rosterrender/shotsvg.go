@@ -14,9 +14,6 @@ const (
 	rippleFrom   = 2.0
 	rippleTo     = 10.0
 	ripplePeak   = 0.9
-	dotRadius    = 4
-	trailWidth   = 3
-	trailPeak    = 0.8
 	dotRunFrac   = 0.75
 	dotHoldAt    = "0.75"
 	pingOut      = 16.0
@@ -102,16 +99,20 @@ func writeRipple(s *strings.Builder, disp rect, age float64) {
 		oneShot("stroke-opacity", fmtNum(ripplePeak)+";0", "", age))
 }
 
-// writeDots draws each live message dot running its card's connector route,
-// into the card for a reply and out of it for a message the worker sent.
-func writeDots(s *strings.Builder, g treeGeom) {
+// writeMsgComets draws each live message comet running its card's connector
+// route, into the card for a reply and out of it for a message the worker
+// sent.
+func writeMsgComets(s *strings.Builder, g treeGeom) {
 	for i, c := range g.cards {
 		for _, sh := range c.n.shots {
+			id := "msg-" + strconv.Itoa(i)
 			if sh.kind == shotMsgIn {
-				writeDot(s, "dot-"+strconv.Itoa(i)+"-in", colSun, c.route, sh.age)
+				writeMsgComet(s, id+"-in", colSun, c.route, sh.age)
+				writeArrivalPulse(s, id+"-in-pulse", c.r, 9, colSun, sh.age)
 			}
 			if sh.kind == shotMsgOut {
-				writeDot(s, "dot-"+strconv.Itoa(i)+"-out", classColour(c.n.p.class, c.n.p.failed), reversed(c.route), sh.age)
+				writeMsgComet(s, id+"-out", colText, reversed(c.route), sh.age)
+				writeArrivalPulse(s, id+"-out-pulse", g.disp, 10, colText, sh.age)
 			}
 		}
 	}
@@ -167,53 +168,29 @@ func reversed(route []point) []point {
 	return r
 }
 
-// writeDot draws one dot that runs route over the first dotRunFrac of the
-// one-shot window, then fades and rests, invisible, at the route's end.
-// keyTimes are the cumulative length fractions scaled to the run, so the dot
-// moves at a steady pace.
-func writeDot(s *strings.Builder, id, fill string, route []point, age float64) {
+// writeMsgComet draws one comet that runs route over the first dotRunFrac of
+// the one-shot window, then fades and rests, invisible, at the route's end.
+func writeMsgComet(s *strings.Builder, id, col string, route []point, age float64) {
 	if len(route) < 2 {
 		return
 	}
-	var total float64
-	along := make([]float64, len(route))
-	for i := 1; i < len(route); i++ {
-		total += math.Hypot(route[i].x-route[i-1].x, route[i].y-route[i-1].y)
-		along[i] = total
-	}
-	if total == 0 {
+	r, _, _ := cometLayers(route)
+	if r == 0 {
 		return
 	}
-	var xs, ys, kts []string
-	for i, p := range route {
-		xs, ys = append(xs, fmtNum(p.x)), append(ys, fmtNum(p.y))
-		kts = append(kts, strconv.FormatFloat(math.Round(along[i]/total*dotRunFrac*1e4)/1e4, 'f', -1, 64))
-	}
-	end := route[len(route)-1]
-	xs, ys, kts = append(xs, fmtNum(end.x)), append(ys, fmtNum(end.y)), append(kts, "1")
-	keyTimes := strings.Join(kts, ";")
-	// The viewer samples only a few frames per run; the trail grows behind the
-	// dot so each frame shows the travel so far. The gap is one past the length
-	// so the next dash never wraps onto the end of the path. The hidden offset
-	// leaves a 1 px dash at the start, under the dot: resvg warns "path dashing
-	// failed" when nothing at all would be drawn.
-	length, gap, hidden := fmtNum(total), fmtNum(total+1), fmtNum(total-1)
-	var d strings.Builder
-	for i, p := range route {
-		op := " L "
-		if i == 0 {
-			op = "M "
-		}
-		d.WriteString(op + fmtNum(p.x) + " " + fmtNum(p.y))
-	}
-	element(s, "path", fmt.Sprintf(`id="trail-%s" d="%s" fill="none" stroke="%s" stroke-width="%d" stroke-linecap="round" stroke-dasharray="%s %s" stroke-dashoffset="%s" stroke-opacity="0"`,
-		strings.TrimPrefix(id, "dot-"), d.String(), fill, trailWidth, length, gap, hidden),
-		oneShot("stroke-dashoffset", hidden+";0;0", "0;"+dotHoldAt+";1", age),
-		oneShot("stroke-opacity", fmtNum(trailPeak)+";"+fmtNum(trailPeak)+";0", "0;"+dotHoldAt+";1", age))
-	element(s, "circle", fmt.Sprintf(`id="%s" cx="%s" cy="%s" r="%d" fill="%s" opacity="0"`, id, fmtNum(end.x), fmtNum(end.y), dotRadius, fill),
-		oneShot("cx", strings.Join(xs, ";"), keyTimes, age),
-		oneShot("cy", strings.Join(ys, ";"), keyTimes, age),
-		oneShot("opacity", "1;1;0", "0;"+dotHoldAt+";1", age))
+	t := min(120, r/2)
+	writeCometLayers(s, fmt.Sprintf(`id="%s" stroke="%s" opacity="0" stroke-dashoffset="%s"`, id, col, fmtNum(t-r)), route, 6,
+		oneShot("opacity", "1;1;0", "0;"+dotHoldAt+";1", age),
+		oneShot("stroke-dashoffset", fmtNum(t-1)+";"+fmtNum(t-r)+";"+fmtNum(t-r), "0;"+dotHoldAt+";1", age))
+}
+
+// writeArrivalPulse draws the ring that swells around box as the comet
+// arrives; it rests invisible.
+func writeArrivalPulse(s *strings.Builder, id string, box rect, rx float64, col string, age float64) {
+	r := rect{box.x - rippleOut, box.y - rippleOut, box.w + 2*rippleOut, box.h + 2*rippleOut}
+	element(s, "rect", fmt.Sprintf(`id="%s" `, id)+rectAttrs(r, rx+rippleOut, "none", col, 2, ` stroke-opacity="0"`),
+		oneShot("stroke-opacity", "0;0;0.9;0", "0;0.5;0.75;1", age),
+		oneShot("stroke-width", "2;2;6;2", "0;0.5;0.75;1", age))
 }
 
 // writeLoopKeeper keeps aeye's loop at 3.6 s while a one-shot is drawn, so a

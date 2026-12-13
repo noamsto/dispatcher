@@ -73,6 +73,17 @@ func (n xnode) walk(f func(xnode)) {
 	}
 }
 
+// paths is the node's direct path children.
+func (n xnode) paths() []xnode {
+	var out []xnode
+	for _, c := range n.Nodes {
+		if c.XMLName.Local == "path" {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
 func decodeSVG(t *testing.T, svg string) xnode {
 	t.Helper()
 	var root xnode
