@@ -1037,8 +1037,8 @@ if [ "$super" = 1 ] && [ ! -f "$super_protocol" ]; then
   exit 1
 fi
 
-# Whether a protocol change hands this session off (#2220), decided once per
-# launch and kept across relaunches. The entry is the installed dispatcher the
+# Whether a protocol change hands this session off, decided once per launch
+# and kept across relaunches. The entry is the installed dispatcher the
 # check re-queries; a checkout override or an entry pinned to one store path
 # would never see a change.
 protocol_baked="@protocolDir@"
