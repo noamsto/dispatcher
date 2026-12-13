@@ -222,9 +222,9 @@ func Run(ctx context.Context, req Request, o Options, stdout, stderr io.Writer) 
 // git config (status.showUntrackedFiles, diff.ignoreSubmodules, core.fsmonitor,
 // core.ignoreStat, core.checkStat, core.trustctime) that could hide dirt;
 // assume-unchanged and skip-worktree index entries are added since status
-// skips them. Skip-worktree is refused
-// even in a sparse checkout: core.sparseCheckout is session-settable config
-// (GIT_CONFIG_*), so it cannot vouch for hidden entries.
+// skips them. Skip-worktree is refused even in a sparse checkout:
+// core.sparseCheckout is session-settable config (GIT_CONFIG_*), so it cannot
+// vouch for hidden entries.
 //
 // ignored also lists ignored files, since a .gitignore, .git/info/exclude or
 // core.excludesFile can hide a planted file. Only the pre-run check sets it: a

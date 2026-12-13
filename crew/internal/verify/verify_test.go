@@ -70,8 +70,7 @@ func (f *fixture) opts() Options {
 		}
 		args = args[3:]
 		line := strings.Join(args, " ")
-		const status = "-c core.fsmonitor=false -c core.ignoreStat=false -c core.checkStat=default -c core.trustctime=true -C %s status --porcelain --untracked-files=all --ignore-submodules=none"
-		base := strings.Replace(status, "%s", f.wt, 1)
+		base := "-c core.fsmonitor=false -c core.ignoreStat=false -c core.checkStat=default -c core.trustctime=true -C " + f.wt + " status --porcelain --untracked-files=all --ignore-submodules=none"
 		switch {
 		case line == base+" --ignored=matching" && f.status == 0, line == base && f.status > 0:
 			f.status++
