@@ -331,6 +331,12 @@ func TestPaneRefusalsBeforeTyping(t *testing.T) {
 			want: "dialog on screen (option-select or workspace trust)",
 		},
 		{
+			name: "agy tool permission dialog",
+			req:  req("agy"),
+			pane: &fakePane{frames: []string{agyFixture(t, "permission_dialog")}, windows: wins, panes: panes}, bus: &fakeBus{},
+			want: "dialog on screen (option-select or workspace trust)",
+		},
+		{
 			name: "agy quota frame",
 			req:  req("agy"),
 			pane: &fakePane{frames: []string{agyFixture(t, "quota")}, windows: wins, panes: panes}, bus: &fakeBus{},

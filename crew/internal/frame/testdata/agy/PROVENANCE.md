@@ -15,6 +15,10 @@ trust_dialog, idle_fresh, typed_inbox, typed_other, busy,
 idle_after_turn. No NORMAL footer appeared live (Ctrl-U cleared the
 box and the footer stayed `-- INSERT --`).
 
+permission_dialog: live tool-permission dialog for a shell command
+(`crew status ... done`), footer `↑/↓ Navigate · tab Amend · ctrl+g
+edit/expand command` with no `Confirm`.
+
 ## Hand-derived
 
 - idle_novim: idle_fresh with `-- INSERT -- ` removed from the footer

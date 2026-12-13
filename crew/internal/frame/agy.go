@@ -104,10 +104,13 @@ func AgyLiveTurn(plain string) bool {
 }
 
 // AgyDialog reports an agy selection dialog (agy 1.5.30), such as workspace
-// trust: a `↑/↓ Navigate · enter Confirm` hint row, or the trust question.
+// trust or a tool permission: a `↑/↓ Navigate` hint row (the permission
+// footer has no `Confirm`), or the trust question. The words are matched
+// apart because a colored capture splits them with SGR.
 func AgyDialog(plain string) bool {
 	for _, l := range Tail(plain, 7) {
 		if strings.Contains(l, "Navigate") && strings.Contains(l, "Confirm") ||
+			strings.Contains(l, "↑/↓") && strings.Contains(l, "Navigate") ||
 			strings.Contains(l, "Do you trust the contents of this project?") {
 			return true
 		}

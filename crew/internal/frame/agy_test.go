@@ -83,6 +83,16 @@ func TestAgyFrames(t *testing.T) {
 	}
 }
 
+func TestAgyPermissionDialog(t *testing.T) {
+	plain, colored := agyFixture(t, "permission_dialog")
+	if !AgyDialog(plain) {
+		t.Error("AgyDialog(permission_dialog) = false, want true")
+	}
+	if AgyIdleBox(plain, colored) {
+		t.Error("AgyIdleBox(permission_dialog) = true, want false")
+	}
+}
+
 func TestAgyBoxTextWithoutColorFailsClosed(t *testing.T) {
 	plain, _ := agyFixture(t, "idle_fresh")
 	if got := AgyBoxText(plain, ""); got == "" {
