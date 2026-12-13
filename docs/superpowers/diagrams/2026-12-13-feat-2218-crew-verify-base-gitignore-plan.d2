@@ -1,0 +1,14 @@
+direction: down
+run: "verify.Run\nverify.go"
+status: "porcelain(ignored=true)\ngit status --ignored=matching"
+ok: "ignoredOK\nscaffold, .direnv/, nix links"
+base: "baseIgnored (new)\nmirror of origin default\nbranch .gitignore blobs" {style.fill: "#d5f5e3"}
+ci: "git check-ignore --no-index\nexcludesFile=/dev/null\nno info/exclude" {style.fill: "#d5f5e3"}
+pass: "node_modules/ .venv/\ntarget/ pass" {style.fill: "#d5f5e3"}
+refuse: "refuse: info/exclude,\nexcludesFile, branch\n.gitignore, quoted, ':'"
+run -> status
+status -> ok
+ok -> base: "not allowlisted"
+base -> ci
+ci -> pass: "printed"
+ci -> refuse: "not printed"
