@@ -213,7 +213,7 @@ var subcommands = []string{
 	"where", "identity", "resolve-target", "crews", "register", "deregister", "init", "log", "sessions", "inbox", "peek",
 	"roster", "report", "retro", "soak", "rate", "fleet", "stack", "roster-render", "pi-agent-dir", "gh-rate-limit",
 	"adopt", "index", "gc", "await", "ask", "dash", "git-baseline", "merge",
-	"git-guard", "help", "hold", "msg", "nudge", "queue", "policy", "notes",
+	"git-guard", "help", "hold", "msg", "flag", "nudge", "queue", "policy", "notes",
 	"pr-watch", "reap", "reap-autosweep", "cleanup",
 	"relay", "reply", "role-watch", "stall-watch", "status", "stream", "watch",
 	"remote-run", "remote-exec", "dispatch-row", "peer-sync", "peer-claims", "decide", "decisions", "spec-lint", "followups", "class", "trial", "ci", "route", "overseer", "sup", "migrate", "completion", "hosts", "base",
@@ -227,7 +227,7 @@ var typedSubcommands = map[string]bool{
 	"deregister": true, "init": true, "log": true, "sessions": true, "inbox": true, "peek": true,
 	"roster": true, "report": true, "retro": true, "soak": true, "rate": true, "fleet": true,
 	"stack": true, "roster-render": true, "pi-agent-dir": true, "gh-rate-limit": true,
-	"status": true, "msg": true, "reply": true, "hold": true, "queue": true, "policy": true, "notes": true,
+	"status": true, "msg": true, "flag": true, "reply": true, "hold": true, "queue": true, "policy": true, "notes": true,
 	"nudge": true, "await": true, "ask": true, "watch": true, "relay": true, "stream": true,
 	"git-guard": true, "git-baseline": true, "reap": true, "reap-autosweep": true, "cleanup": true,
 	"adopt": true, "index": true, "gc": true, "merge": true, "pr-watch": true, "role-watch": true, "stall-watch": true, "help": true,
@@ -288,6 +288,7 @@ type root struct {
 
 	Status statusCmd `cmd:"" name:"status" help:"Post a worker's state."`
 	Msg    argvCmd   `cmd:"" name:"msg" help:"Post a message."`
+	Flag   flagCmd   `cmd:"" name:"flag" help:"Report a problem without blocking."`
 	Reply  replyCmd  `cmd:"" name:"reply" help:"Answer a worker as the dispatcher."`
 	Hold   holdCmd   `cmd:"" name:"hold" help:"Queued dispatches waiting on a quota window."`
 	Queue  queueCmd  `cmd:"" name:"queue" help:"Filed tasks not yet dispatched."`
@@ -1680,7 +1681,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, e env) in
 
 	// status and msg append one row each as the caller; the stamp is real time,
 	// never CREW_CLOCK, as jq's `now` was.
-	if sub == "status" || sub == "msg" {
+	if sub == "status" || sub == "msg" || sub == "flag" {
 		// msg's words are data: the first three are from, to and body, the rest ignored.
 		words := parsed.typed.Msg.Args
 		word := func(i int) string {
@@ -1700,6 +1701,10 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, e env) in
 		if sub == "status" {
 			c := parsed.typed.Status
 			return status.RunStatus(ctx, status.StatusRequest{From: c.From, State: c.State, Detail: c.Detail, PR: c.PR, Restamp: c.Restamp, ToHost: c.ToHost}, paths, stderr, o)
+		}
+		if sub == "flag" {
+			c := parsed.typed.Flag
+			return status.RunFlag(ctx, status.FlagRequest{From: c.From, Kind: c.Kind, Detail: c.Detail}, paths, stderr, o)
 		}
 		return status.RunMsg(ctx, status.MsgRequest{From: word(0), To: word(1), Body: word(2)}, paths, stderr, o)
 	}

@@ -1,0 +1,20 @@
+usage: crew flag <agent-id> <kind> <detail> [--]
+
+Record a problem with your task or surroundings on the crew bus and carry on.
+It returns at once: it posts no state change, wakes nobody and needs no reply.
+Use it for what should be known but does not stop you; use `crew status ...
+blocked` plus `crew await` when you cannot go on without an answer.
+
+  <agent-id>  The reporting session, e.g. "$CREW_WORKER_ID"
+  <kind>      missing-path  a file or path the task names is not there
+              credential    a credential or login that does not work
+              tool-failure  a tool that fails, or fails without an error
+              spec-problem  the task text is wrong, unclear or contradicts the repo
+              other         anything else
+  <detail>    What happened, at most 500 bytes; longer is refused, not cut
+  --          Everything after this is positional
+
+The same kind and detail from the same session is recorded once. `crew retro
+--report` counts the recorded flags by kind.
+
+  crew flag "$CREW_WORKER_ID" missing-path "docs/plan.md named in the task is not in the tree"
