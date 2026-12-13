@@ -24,8 +24,10 @@ func armRow(runID, plan, verdict, extra string) string {
 func TestReportPlanArmsCountsAndRatesPerArm(t *testing.T) {
 	store := storeOf(
 		armRow("p1", "provided", "", ""),
-		armRow("p2", "provided", "", `"merged":false,"first_ci_green":false`),
+		armRow("p2", "provided", "", `"pr_state":"CLOSED","merged":false,"first_ci_green":false`),
 		armRow("a1", "required", "accept", ""),
+		// an open PR is unsettled: out of the merge% denominator.
+		armRow("o1", "required", "accept", `"pr_state":"OPEN","merged":false`),
 		armRow("v1", "required", "revise", `"reverted":true`),
 		armRow("v2", "required", "reject", ""),
 		// the store appends a row per sweep: only the latest swept_at counts.
@@ -45,7 +47,7 @@ func TestReportPlanArmsCountsAndRatesPerArm(t *testing.T) {
 	// n, merge%, ci1, rework, high, cost median (h), ttpr, revert%
 	for arm, want := range map[string][]string{
 		"provided":               {"2!", "50!", "50!", "1.0!", "2.0!", "2.0!", "60m!", "0(1)!"},
-		"required/accept":        {"1!", "100!", "100!", "1.0!", "2.0!", "2.0!", "60m!", "0!"},
+		"required/accept":        {"2!", "100(1)!", "100!", "1.0!", "2.0!", "2.0!", "60m!", "0(1)!"},
 		"required/revise-reject": {"2!", "100!", "100!", "1.0!", "2.0!", "2.0!", "60m!", "50!"},
 		"required/skipped":       {"1!", "100!", "100!", "3.0!", "2.0!", "2.0!", "60m!", "0!"},
 	} {

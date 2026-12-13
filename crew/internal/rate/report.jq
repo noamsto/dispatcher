@@ -144,8 +144,8 @@
                 arm: $arm,
                 n: agg($n; $n; $n),
                 merge_pct: (
-                  ($a | map(select(.merged != null))) as $m
-                  | rate_agg(($m | length); ($m | map(select(.merged == true)) | length); $n)
+                  ($a | map(select(.pr_state == "MERGED" or .pr_state == "CLOSED"))) as $m
+                  | rate_agg(($m | length); ($m | map(select(.pr_state == "MERGED")) | length); $n)
                 ),
                 ci1_pct: (
                   ($a | map(select(.first_ci_green != null))) as $m
