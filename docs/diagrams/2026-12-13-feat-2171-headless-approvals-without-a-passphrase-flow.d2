@@ -1,0 +1,42 @@
+direction: down
+
+request: "engine request"
+decide: "crew sup: Decide"
+rundecide: "Run.decide (new conversion)" {
+  style.fill: "#ffe9a8"
+}
+request -> decide
+
+denials: "deny outcomes" {
+  guard: "protected target / guard → deny"
+  reason: "anything else → deny\nwith reason (new)" {
+    style.fill: "#ffe9a8"
+  }
+}
+
+allow: "baseline allow, or section-1 class (new): G1–G4, P\npinned scope → allow" {
+  style.fill: "#ffe9a8"
+}
+
+escalate: "question → escalate\n→ dispatcher answers"
+
+decide -> denials.guard: "protected target / guard"
+decide -> allow: "baseline or section-1 class"
+decide -> rundecide: "escalate"
+rundecide -> denials.reason: "permission"
+rundecide -> escalate: "question"
+
+blocked: "worker posts\nblocked permission:"
+denials.reason -> blocked
+
+dispatcher: "dispatcher"
+blocked -> dispatcher
+
+redispatch: "re-dispatch with --add-dir\n/ --owner-auth (existing levers)"
+ask: "ask the owner in chat"
+dispatcher -> redispatch: "scoped grant"
+dispatcher -> ask: "no grant"
+
+takeover: "take-over: manual escape hatch,\nnot an approval path" {
+  style.stroke-dash: 3
+}
