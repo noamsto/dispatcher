@@ -94,7 +94,10 @@ func reason(err error) string {
 // at the first blank line. A missing file or line is no stacked base.
 func headerBase(ctx context.Context, o Options) (string, error) {
 	top, err := o.Git.Run(ctx, o.Dir, "rev-parse", "--show-toplevel")
-	if err != nil || top == "" {
+	if err != nil {
+		return "", fmt.Errorf("crew: base: git rev-parse --show-toplevel failed: %v", err)
+	}
+	if top == "" {
 		return "", errors.New("crew: base: not in a git work tree")
 	}
 	f, err := os.Open(filepath.Join(top, "WORKER_TASK.md"))

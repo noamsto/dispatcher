@@ -23,12 +23,24 @@ type rig struct {
 	header     string // WORKER_TASK.md text, "" for none
 	originHead string // symbolic-ref answer, "" for unset
 	fetchFails bool
+	noRevParse bool
+	headerDir  bool // WORKER_TASK.md is a directory
+	longHeader bool // a header line over the scanner limit
 }
 
 func (r rig) resolve(t *testing.T) (Result, error, *gittest.Fake) {
 	t.Helper()
 	dir := t.TempDir()
-	if r.header != "" {
+	switch {
+	case r.headerDir:
+		if err := os.Mkdir(filepath.Join(dir, "WORKER_TASK.md"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	case r.longHeader:
+		if err := os.WriteFile(filepath.Join(dir, "WORKER_TASK.md"), []byte("x: "+strings.Repeat("a", 1<<17)+"\nbase: p\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	case r.header != "":
 		if err := os.WriteFile(filepath.Join(dir, "WORKER_TASK.md"), []byte(r.header), 0o644); err != nil {
 			t.Fatal(err)
 		}
@@ -37,6 +49,9 @@ func (r rig) resolve(t *testing.T) (Result, error, *gittest.Fake) {
 	gt := &gittest.Fake{Func: func(_ string, args []string) (string, error) {
 		switch args[0] {
 		case "rev-parse":
+			if r.noRevParse {
+				return "", &git.ExitError{Code: 128}
+			}
 			return dir, nil
 		case "check-ref-format":
 			if strings.HasPrefix(args[2], "-") || strings.ContainsAny(args[2], " ~^?*[\\") || strings.Contains(args[2], "..") {
@@ -105,6 +120,9 @@ func TestResolveRefuses(t *testing.T) {
 	}{
 		{"gh error is fatal, header unused", rig{ghErr: &gh.RunError{Err: errors.New("exit status 1"), Stderr: "HTTP 502"}, header: "base: parent\n"}, "gh pr view failed: HTTP 502"},
 		{"invalid ref name", rig{header: "base: a..b\n"}, "not a plain branch name"},
+		{"rev-parse failure", rig{noRevParse: true}, "rev-parse --show-toplevel failed"},
+		{"unreadable task doc", rig{headerDir: true}, "cannot read WORKER_TASK.md"},
+		{"overlong header line", rig{longHeader: true}, "cannot read WORKER_TASK.md"},
 		{"dash base", rig{header: "base: --upload-pack=x\n"}, "not a plain branch name"},
 		{"plus base", rig{header: "base: +main\n"}, "not a plain branch name"},
 		{"colon base", rig{header: "base: a:b\n"}, "not a plain branch name"},
@@ -117,7 +135,7 @@ func TestResolveRefuses(t *testing.T) {
 				t.Fatalf("err = %v, want %q", err, tc.want)
 			}
 			for _, c := range gt.Calls() {
-				if strings.Contains(c, "fetch") && strings.Contains(tc.name, "base") && !strings.Contains(tc.name, "unfetchable") {
+				if strings.Contains(c, ": fetch ") && !tc.r.fetchFails {
 					t.Fatalf("a rejected base reached fetch: %s", c)
 				}
 			}
