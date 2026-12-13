@@ -1,0 +1,22 @@
+usage: crew ask <agent> <question> [--permission] [--timeout S] [--interval S]
+
+Post <question> as blocked and as a message to the dispatcher, then wait for its
+reply. One call is one wait window; the count of spent windows is kept for you.
+
+  <agent>       The id that asks — usually "$CREW_WORKER_ID"
+  <question>    The question, posted verbatim as the blocked detail and the msg
+  --permission  Accept a reply only from the dispatcher; any other sender is ignored
+  --timeout     Seconds one window waits (default 300, capped at 600)
+  --interval    Poll interval in seconds (default 2)
+
+Exit status:
+  0   A reply is on stdout (same lines as `crew await`); status is back to working
+  75  No reply this window, stdout empty — run the same command again
+  76  The budget of 24 windows is spent; `failed` was posted — stop
+  1   Usage error or a failed bus write
+
+Running the same question again continues the count and posts nothing new; a
+different question starts over. The count lives in
+<crew state dir>/ask/<hash of crew and agent>.json and is removed on a reply.
+
+  crew ask "$CREW_WORKER_ID" "Which base should I rebase onto?"

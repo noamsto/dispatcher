@@ -25,6 +25,7 @@ import (
 
 	"github.com/alecthomas/kong"
 	"github.com/noamsto/dispatcher/crew/internal/adopt"
+	"github.com/noamsto/dispatcher/crew/internal/ask"
 	"github.com/noamsto/dispatcher/crew/internal/await"
 	"github.com/noamsto/dispatcher/crew/internal/bus"
 	"github.com/noamsto/dispatcher/crew/internal/classes"
@@ -211,7 +212,7 @@ var subcommands = []string{
 	"id", "new", "engine-cmd", "occupants",
 	"where", "identity", "resolve-target", "crews", "register", "deregister", "init", "log", "sessions", "inbox",
 	"roster", "report", "retro", "soak", "rate", "fleet", "stack", "roster-render", "pi-agent-dir", "gh-rate-limit",
-	"adopt", "index", "gc", "await", "dash", "git-baseline", "merge",
+	"adopt", "index", "gc", "await", "ask", "dash", "git-baseline", "merge",
 	"git-guard", "help", "hold", "msg", "nudge", "queue", "policy", "notes",
 	"pr-watch", "reap", "reap-autosweep", "cleanup",
 	"relay", "reply", "role-watch", "stall-watch", "status", "stream", "watch",
@@ -227,7 +228,7 @@ var typedSubcommands = map[string]bool{
 	"roster": true, "report": true, "retro": true, "soak": true, "rate": true, "fleet": true,
 	"stack": true, "roster-render": true, "pi-agent-dir": true, "gh-rate-limit": true,
 	"status": true, "msg": true, "reply": true, "hold": true, "queue": true, "policy": true, "notes": true,
-	"nudge": true, "await": true, "watch": true, "relay": true, "stream": true,
+	"nudge": true, "await": true, "ask": true, "watch": true, "relay": true, "stream": true,
 	"git-guard": true, "git-baseline": true, "reap": true, "reap-autosweep": true, "cleanup": true,
 	"adopt": true, "index": true, "gc": true, "merge": true, "pr-watch": true, "role-watch": true, "stall-watch": true, "help": true,
 	"remote-run": true, "remote-exec": true, "dispatch-row": true, "peer-sync": true, "peer-claims": true, "decide": true, "decisions": true, "spec-lint": true,
@@ -293,6 +294,7 @@ type root struct {
 	Notes  notesCmd  `cmd:"" name:"notes" help:"Read or write a crew's durable standing notes."`
 	Nudge  nudgeCmd  `cmd:"" name:"nudge" help:"Type into a lead's pane."`
 	Await  awaitCmd  `cmd:"" name:"await" help:"Block until a msg answers an agent."`
+	Ask    askCmd    `cmd:"" name:"ask" help:"Ask the dispatcher and block for its reply."`
 	Watch  watchCmd  `cmd:"" name:"watch" help:"Park until a worker event qualifies."`
 	Relay  relayCmd  `cmd:"" name:"relay" help:"Follow this bus and print watch batches, for a remote dispatcher."`
 	Stream streamCmd `cmd:"" name:"stream" help:"The long-lived lane that pushes batches."`
@@ -1215,6 +1217,28 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, e env) in
 			Flush:  out.Flush,
 			Hosts:  sender.NewOverseerHosts(overseerProbes(e)),
 			Clock:  clock.FromEnv(),
+		})
+		return flush(out, stderr, code)
+	}
+
+	// ask posts the blocked question, then waits like await, so it shares await's
+	// clock and flush; its rows are real-time stamped like status and msg.
+	if sub == "ask" {
+		a := parsed.typed.Ask
+		out := bufio.NewWriterSize(stdout, 64<<10)
+		crewID := func() string { return e.crewID(ctx, cwd, "", false) }
+		code := ask.Run(ctx, ask.Request{Agent: a.Agent, Question: a.Question, Permission: a.Permission, Timeout: str(a.Timeout), Interval: str(a.Interval)}, paths, out, stderr, ask.Options{
+			CrewID: crewID,
+			Flush:  out.Flush,
+			Hosts:  sender.NewOverseerHosts(overseerProbes(e)),
+			Clock:  clock.FromEnv(),
+			Status: status.Options{
+				Dir:       cwd,
+				Clock:     clock.FromEnv(),
+				Sender:    senderProbes(e.proc),
+				Tmux:      tmux.Exec{},
+				PeerHosts: e.peerHosts,
+			},
 		})
 		return flush(out, stderr, code)
 	}

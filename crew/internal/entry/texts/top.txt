@@ -10,6 +10,7 @@ Bus I/O:
   reply           Post a message as dispatcher:<crew>
   overseer        Post the overseer's message to a dispatcher in any repo
   await           Block until a message answers an outstanding question
+  ask             Post a blocked question to the dispatcher and wait for its reply
   inbox           Print the messages addressed to one agent
   log             Print every bus event for a crew
 
