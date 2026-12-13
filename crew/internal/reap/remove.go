@@ -16,6 +16,7 @@ import (
 	"github.com/noamsto/dispatcher/crew/internal/claimindex"
 	"github.com/noamsto/dispatcher/crew/internal/filekind"
 	"github.com/noamsto/dispatcher/crew/internal/gh"
+	"github.com/noamsto/dispatcher/crew/internal/git"
 	"github.com/noamsto/dispatcher/crew/internal/gitguard"
 	"github.com/noamsto/dispatcher/crew/internal/proc"
 	"github.com/noamsto/dispatcher/crew/internal/tmux"
@@ -204,7 +205,7 @@ func killLeftovers(ctx context.Context, pt proc.Table, wt string, dry bool, say 
 func (r *run) trashScaffold(ctx context.Context, c *candidate) {
 	st, _ := wtgit.Status(ctx, c.admin, c.wtpath, wtgit.Opts{Stderr: r.stderr}, "--untracked-files=all")
 	for line := range strings.SplitSeq(st, "\n") {
-		if !scaffoldRe.MatchString(line) {
+		if !git.ScaffoldRe.MatchString(line) {
 			continue
 		}
 		r.p.Gtrash(ctx, c.wtpath+"/"+strings.TrimPrefix(line, "?? "))
@@ -250,7 +251,7 @@ func (r *run) discardRecheck(ctx context.Context, c *candidate, st string) strin
 }
 
 // ignoredScaffoldRe is the root scaffold a scratch tree carries even when the
-// repo gitignores it: scaffoldRe's root names minus WORKER_TASK.md, which a
+// repo gitignores it: git.ScaffoldRe's root names minus WORKER_TASK.md, which a
 // migrated worker's destination writes itself.
 var ignoredScaffoldRe = regexp.MustCompile(`^(SPEC|PLAN|DECOMPOSITION|REVIEW_NOTES|PLAN_ROUND[0-9]+)\.md$`)
 

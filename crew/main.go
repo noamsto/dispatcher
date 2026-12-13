@@ -15,6 +15,7 @@ import (
 	"maps"
 	"math/rand/v2"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -25,6 +26,7 @@ import (
 
 	"github.com/alecthomas/kong"
 	"github.com/noamsto/dispatcher/crew/internal/adopt"
+	"github.com/noamsto/dispatcher/crew/internal/ask"
 	"github.com/noamsto/dispatcher/crew/internal/await"
 	"github.com/noamsto/dispatcher/crew/internal/bus"
 	"github.com/noamsto/dispatcher/crew/internal/classes"
@@ -82,9 +84,13 @@ import (
 	"github.com/noamsto/dispatcher/crew/internal/style"
 	"github.com/noamsto/dispatcher/crew/internal/sup"
 	"github.com/noamsto/dispatcher/crew/internal/tmux"
+	"github.com/noamsto/dispatcher/crew/internal/verify"
 	"github.com/noamsto/dispatcher/crew/internal/watch"
 	"github.com/noamsto/dispatcher/crew/internal/where"
 )
+
+// verifyDefaultTimeout bounds each acceptance item when --timeout is absent.
+const verifyDefaultTimeout = 30 * time.Minute
 
 const (
 	sessionsUsage = "crew: sessions <branch> [--crew ID]"
@@ -211,11 +217,11 @@ var subcommands = []string{
 	"id", "new", "engine-cmd", "occupants",
 	"where", "identity", "resolve-target", "crews", "register", "deregister", "init", "log", "sessions", "inbox", "peek",
 	"roster", "report", "retro", "soak", "rate", "fleet", "stack", "roster-render", "pi-agent-dir", "gh-rate-limit",
-	"adopt", "index", "gc", "await", "dash", "git-baseline", "merge",
-	"git-guard", "help", "hold", "msg", "nudge", "queue", "policy", "notes",
+	"adopt", "index", "gc", "await", "ask", "dash", "git-baseline", "merge",
+	"git-guard", "help", "hold", "msg", "flag", "nudge", "queue", "policy", "notes",
 	"pr-watch", "reap", "reap-autosweep", "cleanup",
 	"relay", "reply", "role-watch", "stall-watch", "status", "stream", "watch",
-	"remote-run", "remote-exec", "dispatch-row", "peer-sync", "peer-claims", "decide", "decisions", "spec-lint", "followups", "class", "trial", "ci", "route", "overseer", "sup", "migrate", "completion", "hosts",
+	"remote-run", "remote-exec", "dispatch-row", "peer-sync", "peer-claims", "decide", "decisions", "spec-lint", "followups", "class", "trial", "ci", "route", "overseer", "sup", "migrate", "completion", "hosts", "base", "verify",
 }
 
 // typedSubcommands are the subcommands whose argv root binds: every name but
@@ -226,12 +232,12 @@ var typedSubcommands = map[string]bool{
 	"deregister": true, "init": true, "log": true, "sessions": true, "inbox": true, "peek": true,
 	"roster": true, "report": true, "retro": true, "soak": true, "rate": true, "fleet": true,
 	"stack": true, "roster-render": true, "pi-agent-dir": true, "gh-rate-limit": true,
-	"status": true, "msg": true, "reply": true, "hold": true, "queue": true, "policy": true, "notes": true,
-	"nudge": true, "await": true, "watch": true, "relay": true, "stream": true,
+	"status": true, "msg": true, "flag": true, "reply": true, "hold": true, "queue": true, "policy": true, "notes": true,
+	"nudge": true, "await": true, "ask": true, "watch": true, "relay": true, "stream": true,
 	"git-guard": true, "git-baseline": true, "reap": true, "reap-autosweep": true, "cleanup": true,
 	"adopt": true, "index": true, "gc": true, "merge": true, "pr-watch": true, "role-watch": true, "stall-watch": true, "help": true,
 	"remote-run": true, "remote-exec": true, "dispatch-row": true, "peer-sync": true, "peer-claims": true, "decide": true, "decisions": true, "spec-lint": true,
-	"followups": true, "class": true, "trial": true, "ci": true, "route": true, "overseer": true, "sup": true, "migrate": true, "completion": true, "hosts": true,
+	"followups": true, "class": true, "trial": true, "ci": true, "route": true, "overseer": true, "sup": true, "migrate": true, "completion": true, "hosts": true, "base": true, "verify": true,
 }
 
 // passthroughCmd is dash to kong: its name, then whatever words it wants, kept
@@ -287,6 +293,7 @@ type root struct {
 
 	Status statusCmd `cmd:"" name:"status" help:"Post a worker's state."`
 	Msg    argvCmd   `cmd:"" name:"msg" help:"Post a message."`
+	Flag   flagCmd   `cmd:"" name:"flag" help:"Report a problem without blocking."`
 	Reply  replyCmd  `cmd:"" name:"reply" help:"Answer a worker as the dispatcher."`
 	Hold   holdCmd   `cmd:"" name:"hold" help:"Queued dispatches waiting on a quota window."`
 	Queue  queueCmd  `cmd:"" name:"queue" help:"Filed tasks not yet dispatched."`
@@ -294,6 +301,7 @@ type root struct {
 	Notes  notesCmd  `cmd:"" name:"notes" help:"Read or write a crew's durable standing notes."`
 	Nudge  nudgeCmd  `cmd:"" name:"nudge" help:"Type into a lead's pane."`
 	Await  awaitCmd  `cmd:"" name:"await" help:"Block until a msg answers an agent."`
+	Ask    askCmd    `cmd:"" name:"ask" help:"Ask the dispatcher and block for its reply."`
 	Watch  watchCmd  `cmd:"" name:"watch" help:"Park until a worker event qualifies."`
 	Relay  relayCmd  `cmd:"" name:"relay" help:"Follow this bus and print watch batches, for a remote dispatcher."`
 	Stream streamCmd `cmd:"" name:"stream" help:"The long-lived lane that pushes batches."`
@@ -307,6 +315,7 @@ type root struct {
 	Decisions   decisionsCmd   `cmd:"" name:"decisions" help:"List the decisions announced here and by peer hosts."`
 	Class       classCmd       `cmd:"" name:"class" help:"Revert or promote a model class default."`
 	Hosts       hostsCmd       `cmd:"" name:"hosts" help:"Live map of every host: reachable, engines, load, repos."`
+	Base        baseCmd        `cmd:"" name:"base" help:"Print the base ref this branch is compared against."`
 	CI          ciCmd          `cmd:"" name:"ci" help:"Wait on a PR's CI checks."`
 	Trial       trialCmd       `cmd:"" name:"trial" help:"Declare, stop or list routing trials."`
 	Route       routeCmd       `cmd:"" name:"route" help:"Promote or revert a cohort's routed class."`
@@ -315,6 +324,7 @@ type root struct {
 	Migrate     migrateCmd     `cmd:"" name:"migrate" help:"Stop, snapshot and release a worker moving to another host."`
 
 	SpecLint specLintCmd `cmd:"" name:"spec-lint" help:"Lint a dispatcher task spec."`
+	Verify   verifyCmd   `cmd:"" name:"verify" help:"Run the task's runnable acceptance checks."`
 
 	GitGuard    gitGuardCmd    `cmd:"" name:"git-guard" help:"The git-config guard worktree-git.sh runs."`
 	GitBaseline gitBaselineCmd `cmd:"" name:"git-baseline" help:"List or accept the git-config baseline."`
@@ -1234,6 +1244,28 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, e env) in
 		return flush(out, stderr, code)
 	}
 
+	// ask posts the blocked question, then waits like await, so it shares await's
+	// clock and flush; its rows are real-time stamped like status and msg.
+	if sub == "ask" {
+		a := parsed.typed.Ask
+		out := bufio.NewWriterSize(stdout, 64<<10)
+		crewID := func() string { return e.crewID(ctx, cwd, "", false) }
+		code := ask.Run(ctx, ask.Request{Agent: a.Agent, Question: a.Question, Permission: a.Permission, Timeout: str(a.Timeout), Interval: str(a.Interval)}, paths, out, stderr, ask.Options{
+			CrewID: crewID,
+			Flush:  out.Flush,
+			Hosts:  sender.NewOverseerHosts(overseerProbes(e)),
+			Clock:  clock.FromEnv(),
+			Status: status.Options{
+				Dir:       cwd,
+				Clock:     clock.FromEnv(),
+				Sender:    senderProbes(e.proc),
+				Tmux:      tmux.Exec{},
+				PeerHosts: e.peerHosts,
+			},
+		})
+		return flush(out, stderr, code)
+	}
+
 	// watch parks on the bus with its own clock and its own lock, and prints one
 	// batch value rather than lines, so it owns its run like await does. Its
 	// cursor file moves once that value is on the wire.
@@ -1241,7 +1273,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, e env) in
 		w := parsed.typed.Watch
 		out := bufio.NewWriterSize(stdout, 64<<10)
 		code := watch.Run(watch.Request{
-			Since: w.Since, States: str(w.States), Timeout: str(w.Timeout), Interval: str(w.Interval), Crew: str(w.Crew),
+			Since: w.Since, States: str(w.States), Timeout: str(w.Timeout), Interval: str(w.Interval), Crew: str(w.Crew), NoPRs: w.NoPRs,
 		}, paths, out, stderr, watch.Options{
 			CrewID: func() string { return e.crewID(ctx, cwd, "", false) },
 			Flush:  out.Flush,
@@ -1352,7 +1384,22 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, e env) in
 		for i, n := range c.Issue {
 			issues[i], _ = speclint.ParseIssue(n)
 		}
-		return speclint.Run(ctx, speclint.Request{File: c.File, Issues: issues, NoHostChecks: c.NoHostChecks, JSON: c.JSON}, cwd, stdout, stderr, speclint.DefaultOptions())
+		return speclint.Run(ctx, speclint.Request{File: c.File, Issues: issues, NoHostChecks: c.NoHostChecks, JSON: c.JSON, Tier: c.Tier}, cwd, stdout, stderr, speclint.DefaultOptions())
+	}
+
+	if sub == "verify" {
+		d := verifyDefaultTimeout
+		if t := parsed.typed.Verify.Timeout; t != "" {
+			d, _ = time.ParseDuration(t)
+		}
+		ctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+		defer stop()
+		return verify.Run(ctx, verify.Request{Timeout: d}, verify.Options{
+			Dir:    cwd,
+			CrewID: func() string { return e.crewID(ctx, cwd, "", false) },
+			Paths:  paths,
+			Clock:  clock.FromEnv(),
+		}, stdout, stderr)
 	}
 
 	// stream runs for as long as the lane lives and prints one protocol line at
@@ -1576,6 +1623,9 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, e env) in
 			Clock:  clock.FromEnv(),
 		})
 	}
+	if sub == "base" {
+		return runBase(ctx, parsed.typed.Base, cwd, stdout, stderr)
+	}
 	if sub == "ci" {
 		return runCIWait(ctx, parsed.typed.CI.Wait, cwd, stdout, stderr)
 	}
@@ -1652,7 +1702,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, e env) in
 
 	// status and msg append one row each as the caller; the stamp is real time,
 	// never CREW_CLOCK, as jq's `now` was.
-	if sub == "status" || sub == "msg" {
+	if sub == "status" || sub == "msg" || sub == "flag" {
 		// msg's words are data: the first three are from, to and body, the rest ignored.
 		words := parsed.typed.Msg.Args
 		word := func(i int) string {
@@ -1672,6 +1722,10 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, e env) in
 		if sub == "status" {
 			c := parsed.typed.Status
 			return status.RunStatus(ctx, status.StatusRequest{From: c.From, State: c.State, Detail: c.Detail, PR: c.PR, Restamp: c.Restamp, ToHost: c.ToHost}, paths, stderr, o)
+		}
+		if sub == "flag" {
+			c := parsed.typed.Flag
+			return status.RunFlag(ctx, status.FlagRequest{From: c.From, Kind: c.Kind, Detail: c.Detail}, paths, stderr, o)
 		}
 		return status.RunMsg(ctx, status.MsgRequest{From: word(0), To: word(1), Body: word(2)}, paths, stderr, o)
 	}

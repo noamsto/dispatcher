@@ -6,10 +6,13 @@ Run 'crew <command> --help' for one command's flags and an example.
 
 Bus I/O:
   status          Post or update a session's state on the bus
+  verify          Run the task's runnable acceptance checks
   msg             Post a message from one agent to another
+  flag            Report a problem without blocking
   reply           Post a message as dispatcher:<crew>
   overseer        Post the overseer's message to a dispatcher in any repo
   await           Block until a message answers an outstanding question
+  ask             Post a blocked question to the dispatcher and wait for its reply
   inbox           Print the messages addressed to one agent
   peek            Print the messages this session was not yet handed
   log             Print every bus event for a crew
@@ -21,6 +24,7 @@ Watching:
   stall-watch     Per-pane liveness watchdog, spawned per worker
   role-watch      Type lead assignments into a role pane when it is idle
   pr-watch        Park until a PR changes, then post the event
+  base            Print the base ref and merge-base of this worker branch
   ci              Wait for a PR's CI checks to pass, fail or time out
   nudge           Type a wake-up line into an idle lead's input box
 

@@ -79,6 +79,7 @@ type Kind string
 const (
 	KindStatus    Kind = "status"
 	KindMsg       Kind = "msg"
+	KindVerify    Kind = "verify"
 	KindDispatch  Kind = "dispatch"
 	KindResume    Kind = "resume"
 	KindWindow    Kind = "window"

@@ -335,6 +335,12 @@ type statusCmd struct {
 	PR      string `arg:"" optional:"" name:"pr"`
 }
 
+type flagCmd struct {
+	From   string `arg:"" optional:"" name:"from"`
+	Kind   string `arg:"" optional:"" name:"kind"`
+	Detail string `arg:"" optional:"" name:"detail"`
+}
+
 type replyCmd struct {
 	Crew    *string `name:"crew"`
 	NoNudge bool    `name:"no-nudge"`
@@ -499,12 +505,21 @@ type awaitCmd struct {
 	Agent    string  `arg:"" optional:"" name:"agent"`
 }
 
+type askCmd struct {
+	Permission bool    `name:"permission"`
+	Timeout    *string `name:"timeout"`
+	Interval   *string `name:"interval"`
+	Agent      string  `arg:"" optional:"" name:"agent"`
+	Question   string  `arg:"" optional:"" name:"question"`
+}
+
 type watchCmd struct {
 	Since    *string `name:"since"`
 	States   *string `name:"states"`
 	Timeout  *string `name:"timeout"`
 	Interval *string `name:"interval"`
 	Crew     *string `name:"crew"`
+	NoPRs    bool    `name:"no-prs"`
 }
 
 type relayCmd struct {
@@ -821,7 +836,12 @@ type specLintCmd struct {
 	Issue        []string `name:"issue" sep:"none"`
 	NoHostChecks bool     `name:"no-host-checks"`
 	JSON         bool     `name:"json"`
+	Tier         string   `name:"tier"`
 	File         string   `arg:"" optional:"" name:"file"`
+}
+
+type verifyCmd struct {
+	Timeout string `name:"timeout"`
 }
 
 type reapCmd struct {
@@ -853,6 +873,11 @@ type prWatchCmd struct {
 	Timeout  *string `name:"timeout"`
 	Interval *string `name:"interval"`
 	PR       string  `arg:"" optional:"" name:"pr"`
+}
+
+type baseCmd struct {
+	Ref bool `name:"ref" xor:"one" help:"Print only the base ref."`
+	SHA bool `name:"sha" xor:"one" help:"Print only the merge-base sha."`
 }
 
 type ciCmd struct {
@@ -1000,9 +1025,11 @@ const (
 	trialUsage        = "usage: crew trial start <engine> <tier> --cohort k=v,... --arms <class>,<class> [--per-arm N] [--max-days D] [--repo] | crew trial stop <id> | crew trial status [<id>] [--json]"
 	routeUsage        = "usage: crew route promote <engine> <tier> <cohort> <class> [--repo] | crew route revert <engine> <tier> <cohort> [--repo]"
 	migrateUsage      = "usage: crew migrate stop [--crew C] <branch> [--timeout S] | crew migrate snapshot [--crew C] <branch> | crew migrate mark [--crew C] <branch> --to-host H --mode coop|now --tip T --tree S --dir D [--patch P]"
-	specLintUsage     = "usage: crew spec-lint <file> [--issue N]... [--no-host-checks]"
+	verifyUsage       = "usage: crew verify [--timeout <duration>]"
+	specLintUsage     = "usage: crew spec-lint <file> [--issue N]... [--no-host-checks] [--tier <tier>]"
 	indexUsage        = "usage: crew index add --crew <id> | crew index rebuild"
 	gcUsage           = "usage: crew gc [--dry-run]"
+	baseUsage         = "usage: crew base [--ref | --sha]"
 	ciUsage           = "usage: crew ci wait <N> [--repo owner/name] [--timeout D] [--interval D] [--head SHA] [--ignore NAME]..."
 	supUsage          = "usage: crew sup <run|status|send|interrupt|show|respond|approver|pause|resume|stop> ... (crew sup --help)"
 )
@@ -1084,6 +1111,13 @@ var wordings = map[string]wording{
 		extra: func(w string) string { return fmt.Sprintf("crew: status: unexpected argument '%s'", w) },
 		code:  exitFailure,
 	},
+	"flag": {
+		unknownFlag: func(f string) string {
+			return fmt.Sprintf("crew: flag: unknown arg '%s' (use -- before a detail that starts with dashes)", f)
+		},
+		extra: func(w string) string { return fmt.Sprintf("crew: flag: unexpected argument '%s'", w) },
+		code:  exitFailure,
+	},
 	"reply": {
 		unknownFlag: func(f string) string {
 			return fmt.Sprintf("crew: reply: unknown arg '%s' (use -- before a body that starts with dashes)", f)
@@ -1095,6 +1129,7 @@ var wordings = map[string]wording{
 	"class": {all: classUsage, code: exitFailure},
 	"trial": {all: trialUsage, code: exitFailure},
 	"ci":    {all: ciUsage, code: exitFailure},
+	"base":  {all: baseUsage, code: exitFailure},
 	"route": {all: routeUsage, code: exitFailure},
 	"hold add": {
 		unknownFlag: func(f string) string { return fmt.Sprintf("crew: hold add: unknown arg '%s'", f) },
@@ -1155,6 +1190,11 @@ var wordings = map[string]wording{
 		extra:       func(w string) string { return fmt.Sprintf("crew: await: unknown arg '%s'", w) },
 		code:        exitFailure,
 	},
+	"ask": {
+		unknownFlag: func(f string) string { return fmt.Sprintf("crew: ask: unknown arg '%s'", f) },
+		extra:       func(w string) string { return fmt.Sprintf("crew: ask: unknown arg '%s'", w) },
+		code:        exitFailure,
+	},
 	"watch": {
 		unknownFlag: func(f string) string { return fmt.Sprintf("crew: watch: unknown arg '%s'", f) },
 		extra:       func(w string) string { return fmt.Sprintf("crew: watch: unknown arg '%s'", w) },
@@ -1205,6 +1245,7 @@ var wordings = map[string]wording{
 	"decide":    usageWording("decide", decideUsage),
 	"decisions": usageWording("decisions", decisionsUsage),
 	"spec-lint": {all: specLintUsage, code: exitRemoteUsage},
+	"verify":    {all: verifyUsage, code: exitRemoteUsage},
 	"stream": {
 		unknownFlag: func(f string) string { return fmt.Sprintf("crew: stream: unknown arg '%s'", f) },
 		extra:       func(w string) string { return fmt.Sprintf("crew: stream: unknown arg '%s'", w) },
@@ -1542,6 +1583,16 @@ func validate(sub string, r *root) *refusal {
 				return fail(fmt.Sprintf("crew: %s needs a value", f.name))
 			}
 		}
+	case "ask":
+		c := r.Ask
+		for _, f := range []struct {
+			name string
+			v    *string
+		}{{"--timeout", c.Timeout}, {"--interval", c.Interval}} {
+			if given(f.v) {
+				return fail(fmt.Sprintf("crew: %s needs a value", f.name))
+			}
+		}
 	case "watch":
 		c := r.Watch
 		for _, f := range []struct {
@@ -1586,8 +1637,15 @@ func validate(sub string, r *root) *refusal {
 		}
 	case "spec-lint":
 		c := r.SpecLint
-		if c.File == "" || slices.ContainsFunc(c.Issue, func(n string) bool { _, ok := speclint.ParseIssue(n); return !ok }) {
+		if c.File == "" || slices.ContainsFunc(c.Issue, func(n string) bool { _, ok := speclint.ParseIssue(n); return !ok }) ||
+			(c.Tier != "" && !slices.Contains([]string{"trivial", "standard", "deep"}, c.Tier)) {
 			return &refusal{specLintUsage, exitRemoteUsage}
+		}
+	case "verify":
+		if t := r.Verify.Timeout; t != "" {
+			if d, err := time.ParseDuration(t); err != nil || d <= 0 {
+				return &refusal{verifyUsage, exitRemoteUsage}
+			}
 		}
 	case "hold add":
 		c := r.Hold.Add

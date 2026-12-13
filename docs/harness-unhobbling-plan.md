@@ -132,6 +132,19 @@ spec-lint, the dispatcher spec section and the docs.
   and the quota window, so the worker can pace itself.
 - Delete the matching prose from every render.
 
+After `pr_open`, a PR has no owner today: the worker exits, and a failed check
+or a merge conflict reaches nobody unless the dispatcher remembered to arm
+`crew pr-watch`. Three additions close that gap:
+
+- `crew watch` follows every open PR of the crew and wakes on a failed check,
+  a conflict or a merge, with no arming step.
+- A failed check or a conflict goes back to the worker that owns the PR, with
+  the specific failure, for a capped number of rounds, then to the dispatcher.
+  Reuse the mechanism that lets a session act on an event after it would have
+  stopped (#2220).
+- `dispatch` warns when two specs in one batch will touch the same files, so
+  the dispatcher stacks them or merges them one at a time.
+
 Behaviour does not change, so this needs tests, not an A/B.
 
 Test rule for this phase and phase 3: a bats test that pins protocol wording

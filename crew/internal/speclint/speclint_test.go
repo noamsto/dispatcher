@@ -80,6 +80,7 @@ func lookIn(names ...string) func(string, string) bool {
 func TestLint(t *testing.T) {
 	workflow := map[string]string{".github/workflows/ci.yml": "steps:\n  - run: nix flake check\n  - run: bash scripts/help-parity.sh\n"}
 	wfTree := []string{".github/workflows/ci.yml"}
+	const noRunnable = "warn acceptance: no runnable item — name a command and its outcome, e.g. \"AC1: `go test ./...` passes\"; mark only what no command can settle \"(manual: <reason>)\""
 	const noCIWords = "CI without naming its exact command in backticks"
 	for _, tc := range []struct {
 		name string
@@ -89,6 +90,9 @@ func TestLint(t *testing.T) {
 		look []string
 		goos string
 		want []string
+		// untiered keeps req.Tier unset; other rows run as trivial so the
+		// acceptance check stays out of their findings.
+		untiered bool
 	}{
 		{name: "clean spec", spec: head + "- AC1: it works\n"},
 		{
@@ -238,10 +242,22 @@ func TestLint(t *testing.T) {
 			name: "ci without workflows skips command half", spec: head + "- AC3: CI runs `nix flake check`\n",
 			w: world{tree: []string{"a.go"}}, look: []string{"nix"},
 		},
+		{name: "acceptance free-form standard", spec: head + "- it works\n", req: Request{Tier: "standard"}, want: []string{noRunnable}},
+		{name: "acceptance free-form deep", spec: head + "- it works\n", req: Request{Tier: "deep"}, want: []string{noRunnable}},
+		{name: "acceptance free-form tier unset", spec: head + "- it works\n", untiered: true, want: []string{noRunnable}},
+		{name: "acceptance free-form trivial", spec: head + "- it works\n", req: Request{Tier: "trivial"}},
+		{name: "acceptance runnable standard", spec: head + "- AC1: `go test ./...` passes\n", req: Request{Tier: "standard"}, look: []string{"go"}},
+		{name: "duplicate acceptance id", spec: head + "- AC5: it works\n- ac5: it also works\n- AC6: fine\n", want: []string{"warn acceptance: duplicate acceptance id ac5: give each item its own id"}},
+		{name: "duplicate colon-less acceptance id", spec: head + "- AC5 `go test` passes\n- AC5 (manual: eyes)\n", look: []string{"go"}, want: []string{"warn acceptance: duplicate acceptance id AC5: give each item its own id"}},
+		{name: "duplicate suffixed acceptance id", spec: head + "- AC5a: it works\n- AC5a: it also works\n", want: []string{"warn acceptance: duplicate acceptance id AC5a: give each item its own id"}},
+		{name: "acceptance manual only standard", spec: head + "- AC1: (manual: eyeball the pane)\n", req: Request{Tier: "standard"}, want: []string{noRunnable}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if tc.goos == "" {
 				tc.goos = "linux"
+			}
+			if tc.req.Tier == "" && !tc.untiered {
+				tc.req.Tier = "trivial"
 			}
 			o := Options{Git: tc.w.git(), LookPath: lookIn(tc.look...), GOOS: tc.goos}
 			var got []string
@@ -326,7 +342,7 @@ func TestRunExit(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var stderr bytes.Buffer
-			code := Run(context.Background(), Request{File: tc.file}, "/repo", io.Discard, &stderr, o)
+			code := Run(context.Background(), Request{File: tc.file, Tier: "trivial"}, "/repo", io.Discard, &stderr, o)
 			if code != tc.code {
 				t.Errorf("exit %d, want %d (stderr %q)", code, tc.code, stderr.String())
 			}
@@ -390,7 +406,7 @@ func TestRunJSON(t *testing.T) {
 	}
 	o := Options{Git: world{tree: []string{"a.go"}}.git(), LookPath: lookIn(), GOOS: "linux"}
 	var stdout, stderr bytes.Buffer
-	code := Run(context.Background(), Request{File: p, JSON: true}, "/repo", &stdout, &stderr, o)
+	code := Run(context.Background(), Request{File: p, JSON: true, Tier: "trivial"}, "/repo", &stdout, &stderr, o)
 	if code != exitErrors {
 		t.Fatalf("exit %d, want %d (stderr %q)", code, exitErrors, stderr.String())
 	}

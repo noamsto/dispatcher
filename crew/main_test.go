@@ -601,7 +601,7 @@ func TestRunBusSubsRefuseOutsideRepo(t *testing.T) {
 		"log", "report", "sessions", "roster", "identity", "inbox", "hold", "await", "watch",
 		"retro", "reply", "resolve-target", "pr-watch", "merge", "where", "stream", "roster-render", "adopt",
 		"status", "msg", "rate", "git-baseline", "reap", "stack", "nudge", "stall-watch",
-		"remote-run", "dispatch-row", "peer-sync", "peer-claims", "decide", "decisions", "spec-lint", "followups", "policy",
+		"remote-run", "dispatch-row", "peer-sync", "peer-claims", "decide", "decisions", "spec-lint", "followups", "policy", "verify",
 	} {
 		var stdout, stderr bytes.Buffer
 		code := run(context.Background(), []string{sub}, &stdout, &stderr, e)
@@ -1389,20 +1389,20 @@ func tmuxProbes(c tmux.Client) func(context.Context, string) roster.Probes {
 func TestAdmittedSubcommands(t *testing.T) {
 	// The `case` list of run() at 5e53264b, copied out of that revision.
 	admitted := []string{
-		"roster", "sessions", "crews", "log", "report", "inbox", "hold", "await",
+		"roster", "sessions", "crews", "log", "report", "inbox", "hold", "await", "ask",
 		"watch", "retro", "soak", "rate", "reply", "resolve-target", "pr-watch", "where",
 		"identity", "stream", "roster-render", "adopt", "nudge", "stall-watch",
 		"status", "msg", "register", "deregister", "fleet", "git-guard",
 		"git-baseline", "occupants", "reap", "reap-autosweep", "stack", "help",
 		"id", "new", "engine-cmd", "dash", "pi-agent-dir", "gh-rate-limit", "relay",
-		"remote-run", "remote-exec", "dispatch-row", "spec-lint",
-		"merge", "followups", "peer-sync", "peer-claims", "decide", "decisions", "class", "trial", "ci", "route", "overseer", "completion", "role-watch", "queue", "policy", "migrate", "cleanup", "index", "gc", "init", "sup", "notes", "hosts", "peek", // added after that revision
+		"remote-run", "remote-exec", "dispatch-row", "spec-lint", "verify",
+		"merge", "followups", "peer-sync", "peer-claims", "decide", "decisions", "class", "trial", "ci", "base", "route", "overseer", "completion", "role-watch", "queue", "policy", "migrate", "cleanup", "index", "gc", "init", "sup", "notes", "hosts", "peek", "flag", // added after that revision
 	}
 	for _, name := range []string{"engine-cmd", "id", "new", "occupants",
 		"where", "identity", "resolve-target", "crews", "register", "deregister", "log", "sessions", "inbox",
 		"roster", "report", "retro", "soak", "rate", "fleet", "stack", "roster-render", "pi-agent-dir", "gh-rate-limit",
-		"status", "msg", "reply", "hold", "nudge", "await", "watch", "relay", "stream", "git-guard", "git-baseline", "reap", "reap-autosweep", "adopt", "merge", "pr-watch", "role-watch", "stall-watch", "help",
-		"remote-run", "remote-exec", "dispatch-row", "peer-sync", "peer-claims", "decide", "decisions", "spec-lint", "followups", "class", "trial", "ci", "route", "overseer", "completion", "queue", "policy", "notes", "migrate", "cleanup", "index", "gc", "init", "hosts"} {
+		"status", "msg", "reply", "hold", "nudge", "await", "ask", "watch", "relay", "stream", "git-guard", "git-baseline", "reap", "reap-autosweep", "adopt", "merge", "pr-watch", "role-watch", "stall-watch", "help",
+		"remote-run", "remote-exec", "dispatch-row", "peer-sync", "peer-claims", "decide", "decisions", "spec-lint", "followups", "class", "trial", "ci", "base", "route", "overseer", "completion", "queue", "policy", "notes", "migrate", "cleanup", "index", "gc", "init", "hosts", "flag", "verify"} {
 		if !typedSubcommands[name] {
 			t.Errorf("%s types no argv", name)
 		}
@@ -1871,6 +1871,9 @@ var refusalRows = []struct {
 	{"spec-lint bad issue", []string{"spec-lint", "f.md", "--issue", "x1"}, wantSpecLintUsage, 2},
 	{"spec-lint issue missing value", []string{"spec-lint", "f.md", "--issue"}, wantSpecLintUsage, 2},
 	{"spec-lint unknown flag", []string{"spec-lint", "f.md", "--bogus"}, wantSpecLintUsage, 2},
+	{"verify bad timeout", []string{"verify", "--timeout", "soon"}, wantVerifyUsage, 2},
+	{"verify zero timeout", []string{"verify", "--timeout", "0s"}, wantVerifyUsage, 2},
+	{"spec-lint bad tier", []string{"spec-lint", "f.md", "--tier", "huge"}, wantSpecLintUsage, 2},
 	{"spec-lint extra positional", []string{"spec-lint", "f.md", "g.md"}, wantSpecLintUsage, 2},
 	{"followups no pr", []string{"followups", "--entries", "f.json"}, wantFollowupsUsage, 1},
 	{"followups no entries or draft", []string{"followups", "7"}, wantFollowupsUsage, 1},
@@ -1990,7 +1993,8 @@ const (
 	wantPeerClaimsUsage  = "usage: crew peer-claims <issue>"
 	wantDecideUsage      = `usage: crew decide "<text>"`
 	wantDecisionsUsage   = "usage: crew decisions [--json] [--since <ms|duration> | --all]"
-	wantSpecLintUsage    = "usage: crew spec-lint <file> [--issue N]... [--no-host-checks]"
+	wantVerifyUsage      = "usage: crew verify [--timeout <duration>]"
+	wantSpecLintUsage    = "usage: crew spec-lint <file> [--issue N]... [--no-host-checks] [--tier <tier>]"
 	wantCleanupUsage     = "usage: crew cleanup [--fleet] [--repo DIR] [--list] [--json] | --prune-archive [--older-than AGE] | --auto [--fleet] [--older-than AGE] [--dry-run] | --ask [--fleet | --repo DIR]"
 	wantFollowupsUsage   = "usage: crew followups <PR> (--entries FILE [--apply] [--tracker github|linear] | --draft [--crew ID])"
 	guardUsage           = "crew-go: git-guard: usage: crew-go git-guard check|check-cwd|init|commondir|pairs|union|show-url|show-key|show-pair|canon …"

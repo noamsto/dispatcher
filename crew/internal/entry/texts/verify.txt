@@ -1,0 +1,20 @@
+usage: crew verify [--timeout <duration>]
+
+Run each runnable acceptance item of the task as dispatched ("AC1: `<command>`
+passes", "exits N", "prints nothing (exit N)"). The items come from
+<crew dir>/tasks/<branch>, never the worktree's WORKER_TASK.md. Each runs
+against HEAD on a clean tree, from the worktree root, one at a time and under
+the timeout. Each failure prints its command and the tail of its output.
+
+It records one bus row per item plus a closing row. `crew status ... pr_open`
+requires the closing row to cover the current head with every item passing.
+Files the pipeline itself writes at the worktree root (SPEC.md, PLAN.md,
+REVIEW_NOTES.md and the like) do not count as a dirty tree. After five failing
+runs on the branch, across its sessions, since the dispatcher last wrote to it,
+it stops until the dispatcher answers.
+
+Exits 0 when every item passes, 1 otherwise, and 2 for a bad argument.
+
+  --timeout   Per-item limit (Go duration, default 30m)
+
+  crew verify

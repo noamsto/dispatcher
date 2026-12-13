@@ -55,6 +55,8 @@ type Input struct {
 	TaskDoc    string   // WORKER_TASK.md content
 	TaskDocErr bool     // WORKER_TASK.md exists but could not be read
 	Log        []string // raw bus lines; nil when the log file does not exist
+	Verified   []string // ids `crew verify` covers: exempt from coverage and the empty-detail rule
+	Manual     []string // ids only a dispatcher waiver settles: a pass item naming one is refused
 }
 
 const hint = `every acceptance ledger item must read <id> pass(<evidence>) or <id> waived(dispatcher), e.g. "AC1 pass(bats 12/12); AC2 waived(dispatcher)", with any note inside those parentheses; pending, not run, skipped, n/a, partial, or a note after the parentheses is refused. An item you cannot run is not a pass: post blocked "acceptance: <item> — <why>" and await the dispatcher, who alone waives it.`
@@ -71,15 +73,15 @@ func Check(in Input) string {
 		}
 		return refuse(`this task doc has no acceptance list (no heading, bold, or line-start spelling of Acceptance), so an empty detail is the correct pr_open: crew status "$CREW_WORKER_ID" pr_open "" <url>. Do not invent a pass(...) item. (` + hint + ")")
 	}
-	if blank(in.Detail) && hasList {
+	if blank(in.Detail) && hasList && unverified(in) {
 		return refuse("the task doc has an acceptance list, so the pr_open detail must carry its ledger: " + hint)
 	}
 	if in.TaskDocErr {
 		return refuse("could not read the task doc's acceptance list")
 	}
-	entries := acceptItems(in.TaskDoc)
+	entries := AcceptItems(in.TaskDoc)
 	idx := 0
-	var ids []string
+	var ids, waived []string
 	for _, it := range items(in.Detail) {
 		// The arm reads jq's `id<US>kind<US>ev` lines back with IFS=$'\x1f', so a
 		// US inside the id shifts the fields.
@@ -91,6 +93,9 @@ func Check(in Input) string {
 		idx++
 		ids = append(ids, iid)
 		if ikind == "pass" {
+			if m, ok := manualFor(in.Manual, entries, iid, idx); ok {
+				return refuse("acceptance item '" + m + "' is manual: it needs " + m + " waived(dispatcher) and a dispatcher waiver on the bus, not a self-reported pass")
+			}
 			isCI := ciRe.MatchString(iev) || slices.ContainsFunc(entriesFor(entries, iid, idx), ciRe.MatchString)
 			if isCI && !runRe.MatchString(iev) {
 				return refuse("acceptance item '" + orDefault(iid, "?") + "' is a CI item, so its pass(...) must carry a CI run id or an actions/runs/<id> URL (for the PR's current head); a local gate (pre-push, bats-affected, shellcheck, nix flake check) is never CI evidence. If CI has not finished, wait for it, or block and ask the dispatcher to waive the item.")
@@ -101,12 +106,21 @@ func Check(in Input) string {
 			return refuse("a waived(dispatcher) item needs its acceptance id (e.g. AC3 waived(dispatcher)) so the dispatcher's waiver can name it.")
 		}
 		if in.Log != nil && Waived(in.Log, in.Crew, in.From, iid) {
+			waived = append(waived, iid)
 			continue
 		}
 		return refuse("waived(dispatcher) needs a dispatcher waiver on the bus: a crew reply to this session (" + in.From + ") that names the item ('" + iid + `') in a waive phrase, e.g. "waive ` + iid + `"; a negation ("will not waive") does not count (a reply sent to an earlier session does not carry over). Block and ask the dispatcher to waive the item; do not write the waiver yourself.`)
 	}
+	// Coverage below can excuse an unnamed entry (an id-less doc), so a manual
+	// item is held to its own waiver here.
+	for _, m := range in.Manual {
+		if !inIDs(waived, m) {
+			return refuse("acceptance item '" + m + "' is manual: it needs " + m + " waived(dispatcher) and a dispatcher waiver on the bus, not a self-reported pass")
+		}
+	}
 	if hasList {
-		if missing := missingEntries(entries, ids); len(missing) > 0 {
+		missing := slices.DeleteFunc(missingEntries(entries, ids), func(id string) bool { return inIDs(in.Verified, id) })
+		if len(missing) > 0 {
 			q := make([]string, len(missing))
 			for i, id := range missing {
 				q[i] = "'" + id + "'"
@@ -115,6 +129,60 @@ func Check(in Input) string {
 		}
 	}
 	return ""
+}
+
+// inIDs reports whether id is in set, ignoring case.
+func inIDs(set []string, id string) bool {
+	return slices.ContainsFunc(set, func(s string) bool { return strings.EqualFold(s, id) })
+}
+
+// manualFor is the manual id a pass item names, if any: the item's own id, or
+// the name of an entry it resolves to the way coverage does — by entriesFor or
+// by a run id spanning it.
+func manualFor(manual, entries []string, iid string, idx int) (string, bool) {
+	if len(manual) == 0 {
+		return "", false
+	}
+	if inIDs(manual, iid) {
+		return iid, true
+	}
+	for _, e := range entriesFor(entries, iid, idx) {
+		if name := entryName(e); inIDs(manual, name) {
+			return name, true
+		}
+	}
+	run := idRunRe.FindStringSubmatch(awkUnescape(iid))
+	if run == nil {
+		return "", false
+	}
+	for _, e := range entries {
+		if name := entryName(e); spanned(run, name) && inIDs(manual, name) {
+			return name, true
+		}
+	}
+	return "", false
+}
+
+func entryName(e string) string {
+	return entryNameRe.FindString(strings.TrimLeft(checkboxRe.ReplaceAllString(e, ""), "*_"))
+}
+
+// checkboxRe is the `[ ]`/`[x]` a task-list entry may open with.
+var checkboxRe = regexp.MustCompile(`^\s*\[[ xX]\]\s*`)
+
+// unverified reports whether the list holds an entry crew verify does not
+// cover. An empty list, or one with an id-less entry, counts as unverified.
+func unverified(in Input) bool {
+	if len(in.Verified) == 0 {
+		return true
+	}
+	entries := AcceptItems(in.TaskDoc)
+	if len(entries) == 0 {
+		return true
+	}
+	return slices.ContainsFunc(entries, func(e string) bool {
+		return !inIDs(in.Verified, entryName(e))
+	})
 }
 
 const missingHint = `every acceptance item needs <id> pass(<evidence>) or <id> waived(dispatcher); an item you cannot run is not a pass — block and ask the dispatcher to waive it.`
@@ -168,7 +236,7 @@ func missingEntries(entries, ids []string) []string {
 	names := make([]string, len(entries))
 	indexes := make(map[string][]int, len(entries))
 	for i, e := range entries {
-		text := strings.TrimLeft(e, "*_")
+		text := strings.TrimLeft(checkboxRe.ReplaceAllString(e, ""), "*_")
 		if !entryIDRe.MatchString(text) {
 			return nil
 		}
@@ -344,15 +412,27 @@ func GlibcSpace(r rune) bool {
 	return false
 }
 
-// acceptItems is the arm's awk program: the list items under the acceptance
+// AcceptItems is the arm's awk program: the list items under the acceptance
 // heading, outside fenced code, until the next heading or an out-of-scope line,
 // with the list marker stripped.
-func acceptItems(doc string) []string {
-	var out []string
-	fence, on := false, false
+func AcceptItems(doc string) []string {
+	out, _ := acceptEntries(doc)
+	return out
+}
+
+// AcceptContinued reports, per AcceptItems entry, whether a non-blank line that
+// is not itself an item (a wrapped line, an indented sub-bullet) follows it
+// before the next item, heading or fence: text the entry's first line omits.
+func AcceptContinued(doc string) []bool {
+	_, cont := acceptEntries(doc)
+	return cont
+}
+
+func acceptEntries(doc string) (items []string, cont []bool) {
+	fence, on, open := false, false, false
 	for line := range strings.SplitSeq(doc, "\n") {
 		if awkFence.MatchString(line) {
-			fence = !fence
+			fence, open = !fence, false
 			continue
 		}
 		if fence {
@@ -360,7 +440,7 @@ func acceptItems(doc string) []string {
 		}
 		lower := strings.ToLower(line)
 		if awkOn.MatchString(lower) {
-			on = true
+			on, open = true, false
 			continue
 		}
 		if on && awkHeading.MatchString(line) {
@@ -369,12 +449,24 @@ func acceptItems(doc string) []string {
 		if on && awkOff.MatchString(lower) {
 			on = false
 		}
-		if loc := awkItem.FindStringIndex(line); on && loc != nil {
-			out = append(out, line[loc[1]:])
+		if !on {
+			open = false
+			continue
+		}
+		if loc := awkItem.FindStringIndex(line); loc != nil {
+			items, cont, open = append(items, line[loc[1]:]), append(cont, false), true
+			continue
+		}
+		if open && !blank(line) {
+			cont[len(cont)-1] = true
 		}
 	}
-	return out
+	return items, cont
 }
+
+// IsCI reports whether an acceptance text names CI, the test the CI-evidence
+// rule applies.
+func IsCI(s string) bool { return ciRe.MatchString(s) }
 
 // entriesFor is the task-doc entries a pass item may name: by id, else by the
 // id's number, else by ledger position — the number and position lookups only

@@ -83,6 +83,8 @@ type Options struct {
 	Repo string
 	// Protocol is the protocol-change check's seams; the zero value is production.
 	Protocol protoreload.Options
+	// PRs is the PR follow's seam; the zero value follows through gh.
+	PRs PRFollow
 }
 
 // call is one parsed invocation. sinceText and timeoutText stay the caller's
@@ -168,6 +170,12 @@ func Run(req Request, paths bus.Paths, stdout, stderr io.Writer, o Options) int 
 	}
 	defer lock.Release(wlock)
 	afterLockAcquire()
+	if followPRs(req, os.Getenv) {
+		lw := &lockedWriter{w: stderr}
+		stderr = lw
+		stop := startPRs(cdir, c.crew, c.bc.Log, paths, o.PRs, o.Clock.RealMS, lw)
+		defer stop()
+	}
 
 	// Without --since the cursor self-seeds from the crew's file, so a stale
 	// caller cursor cannot re-deliver. A file that is missing, empty or not all
@@ -323,6 +331,8 @@ func Once(req Request, paths bus.Paths, stdout, stderr io.Writer, o Options) (Ou
 type Request struct {
 	Since                           *string
 	States, Timeout, Interval, Crew string
+	// NoPRs turns off the follow of the crew's open PRs for this park.
+	NoPRs bool
 }
 
 // check judges a request in the arm's order: since, timeout (digits, then > 0),

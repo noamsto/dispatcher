@@ -2,6 +2,7 @@ package prmon
 
 import (
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/noamsto/dispatcher/crew/internal/ciwait"
@@ -34,6 +35,8 @@ type PRRead struct {
 	State          string // OPEN|MERGED|CLOSED
 	Mergeable      string // MERGEABLE|CONFLICTING|UNKNOWN|""
 	HeadRefOid     string
+	HeadRefName    string
+	BaseRefName    string
 	Rollup         ciwait.Rollup
 	ReviewDecision string
 	Reviews        []Review
@@ -93,16 +96,27 @@ func Decide(rec *Record, r PRRead, crewMerged bool) (Record, []Event) {
 	case ciwait.Conflicting(r.Mergeable):
 		if out.MergeableEvent != "conflict" || out.ConflictHead != head {
 			out.MergeableEvent, out.ConflictHead = "conflict", head
-			evs = append(evs, Event{"conflict", head, "conflicts with its base"})
+			base := "its base"
+			if r.BaseRefName != "" {
+				base = invisible.Escape(r.BaseRefName)
+			}
+			evs = append(evs, Event{"conflict", head, "conflicts with " + base})
 		}
 	case r.Mergeable == "MERGEABLE" && out.MergeableEvent == "conflict":
 		out.MergeableEvent = "conflict_resolved"
 		evs = append(evs, Event{"conflict_resolved", head, "no longer conflicts"})
 	}
 
-	if detail, failed := ciwait.FailedCheck(r.Rollup, nil); failed && out.FailedHead != head {
+	if names := ciwait.FailedChecks(r.Rollup, nil); len(names) > 0 && out.FailedHead != head {
 		out.FailedHead = head
-		evs = append(evs, Event{"check_failed", head, invisible.Escape(detail)})
+		for i, n := range names {
+			names[i] = invisible.Escape(n)
+		}
+		detail := "check " + names[0] + " failed"
+		if len(names) > 1 {
+			detail = "checks " + strings.Join(names, ", ") + " failed"
+		}
+		evs = append(evs, Event{"check_failed", head, detail})
 	}
 
 	return out, append(evs, decideReviews(&out, r, first)...)

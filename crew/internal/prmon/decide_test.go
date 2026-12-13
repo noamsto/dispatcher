@@ -286,8 +286,23 @@ func TestDecideEventShape(t *testing.T) {
 	_, evs := Decide(nil, r, false)
 	want := []Event{
 		{"conflict", "abc", "conflicts with its base"},
-		{"check_failed", "abc", `check bu\u{200B}ild: failure`},
+		{"check_failed", "abc", `check bu\u{200B}ild failed`},
 		{"changes_requested", "abc", `changes requested by bo\u{200B}b`},
+	}
+	if !reflect.DeepEqual(evs, want) {
+		t.Fatalf("events = %+v, want %+v", evs, want)
+	}
+
+	r = open("CONFLICTING", "abc")
+	r.BaseRefName = "ma\u200bin"
+	r.Rollup = ciwait.Rollup{
+		{Typename: "CheckRun", Name: "build", Status: "COMPLETED", Conclusion: "FAILURE"},
+		{Typename: "CheckRun", Name: "lint", Status: "COMPLETED", Conclusion: "TIMED_OUT"},
+	}
+	_, evs = Decide(nil, r, false)
+	want = []Event{
+		{"conflict", "abc", `conflicts with ma\u{200B}in`},
+		{"check_failed", "abc", "checks build, lint failed"},
 	}
 	if !reflect.DeepEqual(evs, want) {
 		t.Fatalf("events = %+v, want %+v", evs, want)

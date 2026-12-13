@@ -1,0 +1,33 @@
+direction: down
+
+dispatch: {
+  label: "dispatch.sh\nwrites WORKER_TASK.md"
+}
+doc: {
+  label: "worktree WORKER_TASK.md\n## Acceptance\n(worker-editable)"
+}
+worker: {
+  label: "worker\nruns checks itself"
+}
+ledger_str: {
+  label: "crew status pr_open\n\"AC1 pass(bats); …\""
+}
+gate: {
+  label: "status/gate.go\nledger.Check:\nform, coverage, CI, waiver"
+}
+dispatcher: {
+  label: "dispatcher\nchecks ledger by eye"
+}
+gap: {
+  label: "missing: nobody runs\nthe checks on HEAD"
+  style.stroke: "#c0392b"
+  style.font-color: "#c0392b"
+}
+
+dispatch -> doc
+doc -> worker: reads (and can edit)
+worker -> ledger_str: self-report
+ledger_str -> gate
+doc -> gate: acceptance list
+gate -> dispatcher: pr_open row
+gate -> gap {style.stroke-dash: 4}
