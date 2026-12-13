@@ -216,7 +216,7 @@ var subcommands = []string{
 	"git-guard", "help", "hold", "msg", "flag", "nudge", "queue", "policy", "notes",
 	"pr-watch", "reap", "reap-autosweep", "cleanup",
 	"relay", "reply", "role-watch", "stall-watch", "status", "stream", "watch",
-	"remote-run", "remote-exec", "dispatch-row", "peer-sync", "peer-claims", "decide", "decisions", "spec-lint", "followups", "class", "trial", "ci", "route", "overseer", "sup", "migrate", "completion", "hosts",
+	"remote-run", "remote-exec", "dispatch-row", "peer-sync", "peer-claims", "decide", "decisions", "spec-lint", "followups", "class", "trial", "ci", "route", "overseer", "sup", "migrate", "completion", "hosts", "base",
 }
 
 // typedSubcommands are the subcommands whose argv root binds: every name but
@@ -232,7 +232,7 @@ var typedSubcommands = map[string]bool{
 	"git-guard": true, "git-baseline": true, "reap": true, "reap-autosweep": true, "cleanup": true,
 	"adopt": true, "index": true, "gc": true, "merge": true, "pr-watch": true, "role-watch": true, "stall-watch": true, "help": true,
 	"remote-run": true, "remote-exec": true, "dispatch-row": true, "peer-sync": true, "peer-claims": true, "decide": true, "decisions": true, "spec-lint": true,
-	"followups": true, "class": true, "trial": true, "ci": true, "route": true, "overseer": true, "sup": true, "migrate": true, "completion": true, "hosts": true,
+	"followups": true, "class": true, "trial": true, "ci": true, "route": true, "overseer": true, "sup": true, "migrate": true, "completion": true, "hosts": true, "base": true,
 }
 
 // passthroughCmd is dash to kong: its name, then whatever words it wants, kept
@@ -310,6 +310,7 @@ type root struct {
 	Decisions   decisionsCmd   `cmd:"" name:"decisions" help:"List the decisions announced here and by peer hosts."`
 	Class       classCmd       `cmd:"" name:"class" help:"Revert or promote a model class default."`
 	Hosts       hostsCmd       `cmd:"" name:"hosts" help:"Live map of every host: reachable, engines, load, repos."`
+	Base        baseCmd        `cmd:"" name:"base" help:"Print the base ref this branch is compared against."`
 	CI          ciCmd          `cmd:"" name:"ci" help:"Wait on a PR's CI checks."`
 	Trial       trialCmd       `cmd:"" name:"trial" help:"Declare, stop or list routing trials."`
 	Route       routeCmd       `cmd:"" name:"route" help:"Promote or revert a cohort's routed class."`
@@ -1600,6 +1601,9 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, e env) in
 			CrewID: func() string { return e.crewID(ctx, cwd, "", false) },
 			Clock:  clock.FromEnv(),
 		})
+	}
+	if sub == "base" {
+		return runBase(ctx, parsed.typed.Base, cwd, stdout, stderr)
 	}
 	if sub == "ci" {
 		return runCIWait(ctx, parsed.typed.CI.Wait, cwd, stdout, stderr)

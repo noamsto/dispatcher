@@ -869,6 +869,11 @@ type prWatchCmd struct {
 	PR       string  `arg:"" optional:"" name:"pr"`
 }
 
+type baseCmd struct {
+	Ref bool `name:"ref" xor:"one" help:"Print only the base ref."`
+	SHA bool `name:"sha" xor:"one" help:"Print only the merge-base sha."`
+}
+
 type ciCmd struct {
 	Wait ciWaitCmd `cmd:"" name:"wait" help:"Block until a PR's checks pass, fail or time out."`
 }
@@ -1017,6 +1022,7 @@ const (
 	specLintUsage     = "usage: crew spec-lint <file> [--issue N]... [--no-host-checks]"
 	indexUsage        = "usage: crew index add --crew <id> | crew index rebuild"
 	gcUsage           = "usage: crew gc [--dry-run]"
+	baseUsage         = "usage: crew base [--ref | --sha]"
 	ciUsage           = "usage: crew ci wait <N> [--repo owner/name] [--timeout D] [--interval D] [--head SHA] [--ignore NAME]..."
 	supUsage          = "usage: crew sup <run|status|send|interrupt|show|respond|approver|pause|resume|stop> ... (crew sup --help)"
 )
@@ -1116,6 +1122,7 @@ var wordings = map[string]wording{
 	"class": {all: classUsage, code: exitFailure},
 	"trial": {all: trialUsage, code: exitFailure},
 	"ci":    {all: ciUsage, code: exitFailure},
+	"base":  {all: baseUsage, code: exitFailure},
 	"route": {all: routeUsage, code: exitFailure},
 	"hold add": {
 		unknownFlag: func(f string) string { return fmt.Sprintf("crew: hold add: unknown arg '%s'", f) },
