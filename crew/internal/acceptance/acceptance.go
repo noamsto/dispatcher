@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -54,12 +55,15 @@ func (e Expect) String() string {
 }
 
 // Item is one acceptance list entry. Text is the entry after its list marker.
+// Extra marks a runnable item whose text asks for more than its command's
+// outcome, so a verify pass alone does not settle it.
 type Item struct {
 	ID, Text string
 	Kind     Kind
 	Cmd      string
 	Expect   Expect
 	Reason   string
+	Extra    bool
 }
 
 var (
@@ -68,6 +72,7 @@ var (
 	manualRe   = regexp.MustCompile(`^\s*\(manual:([^)]*)\)`)
 	spanRe     = regexp.MustCompile("^\\s*`([^`]+)`")
 	verbRe     = regexp.MustCompile(`(?i)^\s*(?:(passes|succeeds|is clean)\b|exits\s+([0-9]+)\b|(prints nothing)(?:\s*\(exit\s+([0-9]+)\)|\b))`)
+	tailRe     = regexp.MustCompile(`^[\s.,;:]*$`)
 )
 
 // Parse classifies every item of the doc's acceptance list, in list order.
@@ -106,6 +111,7 @@ func parseItem(text string) Item {
 	if cmd == "" || v == nil {
 		return it
 	}
+	extra := !tailRe.MatchString(rest[len(sp[0])+len(v[0]):])
 	exit := 0
 	switch {
 	case v[2] != "":
@@ -117,7 +123,7 @@ func parseItem(text string) Item {
 	case v[3] != "":
 		it.Expect.Empty = true
 		if v[4] == "" {
-			it.Kind, it.Cmd = KindRunnable, cmd
+			it.Kind, it.Cmd, it.Extra = KindRunnable, cmd, extra
 			return it
 		}
 		n, err := strconv.Atoi(v[4])
@@ -126,7 +132,7 @@ func parseItem(text string) Item {
 		}
 		exit = n
 	}
-	it.Kind, it.Cmd = KindRunnable, cmd
+	it.Kind, it.Cmd, it.Extra = KindRunnable, cmd, extra
 	it.Expect.Exit = &exit
 	return it
 }
@@ -147,13 +153,36 @@ func only(items []Item, k Kind) []Item {
 	return out
 }
 
+// VerifiedIDs are the ids a passing `crew verify` run settles on its own: those
+// of runnable items without Extra, less any id another item also carries, since
+// the ledger cannot tell which of the two an entry names.
+func VerifiedIDs(items []Item) []string {
+	settled := func(it Item) bool { return it.Kind == KindRunnable && !it.Extra }
+	var out []string
+	for _, it := range items {
+		if !settled(it) || slices.ContainsFunc(items, func(o Item) bool { return !settled(o) && strings.EqualFold(o.ID, it.ID) }) {
+			continue
+		}
+		out = append(out, it.ID)
+	}
+	return out
+}
+
 // ItemsHash fingerprints the runnable and manual items, so edits to the rest of
-// the doc leave it unchanged.
+// the doc leave it unchanged. Extra joins the fingerprint only when set, so a
+// doc without it keeps the hash it had before Extra existed.
 func ItemsHash(items []Item) string {
 	h := sha256.New()
 	enc := json.NewEncoder(h)
 	for _, it := range items {
 		if it.Kind == KindFree {
+			continue
+		}
+		if it.Extra {
+			_ = enc.Encode(struct {
+				ID, Kind, Cmd, Expect string
+				Extra                 bool
+			}{it.ID, it.Kind.String(), it.Cmd, it.Expect.String(), true})
 			continue
 		}
 		_ = enc.Encode(struct{ ID, Kind, Cmd, Expect string }{it.ID, it.Kind.String(), it.Cmd, it.Expect.String()})

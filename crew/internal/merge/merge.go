@@ -292,7 +292,7 @@ func Run(ctx context.Context, req Request, paths bus.Paths, stdout, stderr io.Wr
 		pass("ledger: skipped (--no-ledger)")
 	} else {
 		var code int
-		if opened, code = checkLedger(ctx, req, grant.Preset, p.URL, lines, paths, o, refuse, pass); code != 0 {
+		if opened, code = checkLedger(ctx, req, grant.Preset, p.URL, p.HeadRefOid, lines, paths, o, refuse, pass); code != 0 {
 			return code
 		}
 	}
@@ -1027,9 +1027,9 @@ func excerpt(body any) string {
 	return text
 }
 
-// checkLedger re-runs the pr_open gate on the newest pr_open row for this PR
-// and returns that row.
-func checkLedger(ctx context.Context, req Request, preset bool, url string, lines []string, paths bus.Paths, o Options, refuse func(string, ...any) int, pass func(string, ...any)) (*statusRow, int) {
+// checkLedger re-runs the pr_open gate on the newest pr_open row for this PR,
+// whose head is head, and returns that row.
+func checkLedger(ctx context.Context, req Request, preset bool, url, head string, lines []string, paths bus.Paths, o Options, refuse func(string, ...any) int, pass func(string, ...any)) (*statusRow, int) {
 	found := newestPROpen(lines, url, req.Crew)
 	if found == nil {
 		return nil, refuse("no pr_open ledger on this bus for %s; check --crew, or pass --no-ledger for a PR no worker opened", url)
@@ -1037,12 +1037,14 @@ func checkLedger(ctx context.Context, req Request, preset bool, url string, line
 
 	in := ledger.Input{From: found.From, Crew: found.CrewID, Detail: found.Body.Detail, Log: lines}
 	var doc doc
+	var trusted bool
 	branch, ok := verify.BranchOf(found.From)
 	if ok {
 		text, present, err := verify.ReadTask(paths.Dir, branch)
 		if err != nil {
 			return nil, refuse("could not read the dispatched task record of %s: %v", found.From, err)
 		}
+		trusted = present
 		if present {
 			doc = parseDoc(text)
 		} else {
@@ -1059,16 +1061,23 @@ func checkLedger(ctx context.Context, req Request, preset bool, url string, line
 		return nil, refuse("cannot read the task doc of %s, so its review gate cannot be re-checked — the owner decides", plain(found.From))
 	}
 	in.TaskDoc = doc.text
-	items := acceptance.Parse(doc.text)
-	for _, it := range acceptance.Runnable(items) {
-		in.Verified = append(in.Verified, it.ID)
-	}
-	for _, it := range acceptance.Manual(items) {
-		in.Manual = append(in.Manual, it.ID)
-	}
 	if doc.kind != "" && doc.kind != "implement" {
 		pass("ledger: skipped (kind %s)", doc.kind)
 		return found, 0
+	}
+	// Only the dispatched record earns the verify exemption: a worktree doc is
+	// the worker's to edit.
+	if trusted {
+		items := acceptance.Parse(doc.text)
+		if len(acceptance.Runnable(items)) > 0 {
+			if msg := verify.Gate(verify.GateInput{Lines: lines, Crew: found.CrewID, From: found.From, Head: head, Items: items}); msg != "" {
+				return nil, refuse("the verify gate of %s no longer passes on the PR head: %s", found.From, msg)
+			}
+		}
+		in.Verified = acceptance.VerifiedIDs(items)
+		for _, it := range acceptance.Manual(items) {
+			in.Manual = append(in.Manual, it.ID)
+		}
 	}
 	if msg := ledger.Check(in); msg != "" {
 		return nil, refuse("the ledger of %s no longer validates: %s", found.From, msg)

@@ -1183,6 +1183,7 @@ func TestHeaderField(t *testing.T) {
 
 func TestCheckVerifiedManual(t *testing.T) {
 	const doc = "tier: standard\nkind: implement\n\n## Acceptance\n- AC1 `go test` passes\n- AC2 docs read well\n"
+	const manualDoc = "## Acceptance\n- AC1 `go test` passes\n- AC2 (manual: eyeball): the TUI\n"
 	const manualLine = prefix + "acceptance item 'AC2' is manual: it needs AC2 waived(dispatcher) and a dispatcher waiver on the bus, not a self-reported pass"
 	cases := []struct {
 		name string
@@ -1199,6 +1200,9 @@ func TestCheckVerifiedManual(t *testing.T) {
 		{name: "an unverified entry keeps the empty-detail refusal", in: Input{Detail: "", Verified: []string{"AC1"}}, want: mustLed},
 		{name: "checkbox entries count as verified by id", in: Input{Detail: "", Verified: []string{"AC1", "AC2"}, TaskDoc: "## Acceptance\n- [ ] AC1: `x` passes\n- [x] **AC2** `y` passes\n"}},
 		{name: "no verified ids keep the empty-detail refusal", in: Input{Detail: ""}, want: mustLed},
+		{name: "a run id spanning a manual entry refuses", in: Input{Detail: "AC1-2 pass(bats)", Verified: []string{"AC1"}, Manual: []string{"AC2"}, TaskDoc: manualDoc}, want: manualLine},
+		{name: "a numbered id naming a manual entry refuses", in: Input{Detail: "AC1 pass(x); AC-02 pass(y)", Verified: []string{"AC1"}, Manual: []string{"AC2"}, TaskDoc: manualDoc}, want: manualLine},
+		{name: "an id-less item at a manual entry's position refuses", in: Input{Detail: "AC1 pass(x); pass(y)", Verified: []string{"AC1"}, Manual: []string{"AC2"}, TaskDoc: manualDoc}, want: manualLine},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

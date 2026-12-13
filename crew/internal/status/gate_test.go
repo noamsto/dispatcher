@@ -750,12 +750,14 @@ func verifyCases() []gateCase {
 		manualDoc   = runnableDoc + "- AC2: (manual: eyeball the TUI)\n"
 		freeDoc     = "tier: trivial\nkind: implement\n\n## Acceptance\n- AC1 the gate refuses\n"
 		twoFreeDoc  = freeDoc + "- AC2 the docs say so\n"
+		extraDoc    = "tier: trivial\nkind: implement\n\n## Acceptance\n- AC1: `go test ./...` passes and the README documents the flag\n"
 		reviewKind  = "tier: trivial\nkind: review\n\n## Acceptance\n- AC1: `go test ./...` passes\n"
 		refusing    = "crew: refusing pr_open for " + worker + " — "
 		noRun       = refusing + "no crew verify run for this branch: run crew verify\n"
 	)
 	passed := verifyRun(1, fixtureHead, runnableDoc, "pass", "pass")
 	manualPassed := verifyRun(1, fixtureHead, manualDoc, "pass", "pass")
+	extraPassed := verifyRun(1, fixtureHead, extraDoc, "pass", "pass")
 	waiver := msgRow("dispatcher:c1", worker, "waive AC2")
 	return []gateCase{
 		{name: "verified items need no ledger", task: runnableDoc, doc: runnableDoc, rows: passed, state: "pr_open"},
@@ -772,6 +774,12 @@ func verifyCases() []gateCase {
 			state: "pr_open", detail: "AC2 waived(dispatcher)", code: 1, ledger: "needs a dispatcher waiver on the bus"},
 		{name: "a manual item with a dispatcher waiver passes", task: manualDoc, doc: manualDoc,
 			rows: append(manualPassed, waiver), state: "pr_open", detail: "AC2 waived(dispatcher)"},
+		{name: "an item with trailing requirements needs a ledger entry", task: extraDoc, doc: extraDoc, rows: extraPassed, state: "pr_open", code: 1,
+			ledger: "the task doc has an acceptance list"},
+		{name: "an item with trailing requirements passes with verify and its ledger entry", task: extraDoc, doc: extraDoc, rows: extraPassed,
+			state: "pr_open", detail: "AC1 pass(tests added)"},
+		{name: "an item with trailing requirements still needs its verify pass", task: extraDoc, doc: extraDoc, state: "pr_open",
+			detail: "AC1 pass(tests added)", code: 1, stderr: noRun},
 		{name: "a free-form trusted doc keeps today's ledger", task: freeDoc, doc: acceptDoc, state: "pr_open", detail: "AC1 pass(bats)"},
 		{name: "no trusted record keeps today's path on the worktree doc", doc: runnableDoc, state: "pr_open", detail: "AC1 pass(bats)"},
 		{name: "no trusted record: an empty ledger is refused as today", doc: runnableDoc, state: "pr_open", code: 1,
@@ -819,7 +827,7 @@ func TestGateCases(t *testing.T) {
 					}
 					if tc.task != "" {
 						items := acceptance.Parse(tc.task)
-						in.TaskDoc, in.Verified, in.Manual = tc.task, itemIDs(acceptance.Runnable(items)), itemIDs(acceptance.Manual(items))
+						in.TaskDoc, in.Verified, in.Manual = tc.task, acceptance.VerifiedIDs(items), itemIDs(acceptance.Manual(items))
 					}
 					line := ledger.Check(in)
 					if !strings.Contains(line, tc.ledger) {

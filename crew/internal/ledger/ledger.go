@@ -93,8 +93,8 @@ func Check(in Input) string {
 		idx++
 		ids = append(ids, iid)
 		if ikind == "pass" {
-			if inIDs(in.Manual, iid) {
-				return refuse("acceptance item '" + iid + "' is manual: it needs " + iid + " waived(dispatcher) and a dispatcher waiver on the bus, not a self-reported pass")
+			if m, ok := manualFor(in.Manual, entries, iid, idx); ok {
+				return refuse("acceptance item '" + m + "' is manual: it needs " + m + " waived(dispatcher) and a dispatcher waiver on the bus, not a self-reported pass")
 			}
 			isCI := ciRe.MatchString(iev) || slices.ContainsFunc(entriesFor(entries, iid, idx), ciRe.MatchString)
 			if isCI && !runRe.MatchString(iev) {
@@ -128,6 +128,37 @@ func inIDs(set []string, id string) bool {
 	return slices.ContainsFunc(set, func(s string) bool { return strings.EqualFold(s, id) })
 }
 
+// manualFor is the manual id a pass item names, if any: the item's own id, or
+// the name of an entry it resolves to the way coverage does — by entriesFor or
+// by a run id spanning it.
+func manualFor(manual, entries []string, iid string, idx int) (string, bool) {
+	if len(manual) == 0 {
+		return "", false
+	}
+	if inIDs(manual, iid) {
+		return iid, true
+	}
+	for _, e := range entriesFor(entries, iid, idx) {
+		if name := entryName(e); inIDs(manual, name) {
+			return name, true
+		}
+	}
+	run := idRunRe.FindStringSubmatch(awkUnescape(iid))
+	if run == nil {
+		return "", false
+	}
+	for _, e := range entries {
+		if name := entryName(e); spanned(run, name) && inIDs(manual, name) {
+			return name, true
+		}
+	}
+	return "", false
+}
+
+func entryName(e string) string {
+	return entryNameRe.FindString(strings.TrimLeft(checkboxRe.ReplaceAllString(e, ""), "*_"))
+}
+
 // checkboxRe is the `[ ]`/`[x]` a task-list entry may open with.
 var checkboxRe = regexp.MustCompile(`^\s*\[[ xX]\]\s*`)
 
@@ -142,7 +173,7 @@ func unverified(in Input) bool {
 		return true
 	}
 	return slices.ContainsFunc(entries, func(e string) bool {
-		return !inIDs(in.Verified, entryNameRe.FindString(strings.TrimLeft(checkboxRe.ReplaceAllString(e, ""), "*_")))
+		return !inIDs(in.Verified, entryName(e))
 	})
 }
 

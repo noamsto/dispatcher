@@ -16,6 +16,7 @@ func TestParse(t *testing.T) {
 		cmd    string
 		expect Expect
 		reason string
+		extra  bool
 	}{
 		{name: "passes", item: "AC1: `go test ./...` passes.", id: "AC1", kind: KindRunnable, cmd: "go test ./...", expect: Expect{Exit: intp(0)}},
 		{name: "bold id and is clean", item: "**AC2**: `x` is clean", id: "AC2", kind: KindRunnable, cmd: "x", expect: Expect{Exit: intp(0)}},
@@ -24,7 +25,11 @@ func TestParse(t *testing.T) {
 		{name: "checked checkbox", item: "[x] AC3: `true` passes", id: "AC3", kind: KindRunnable, cmd: "true", expect: Expect{Exit: intp(0)}},
 		{name: "prints nothing, any status", item: "AC4: `rg foo` prints nothing", id: "AC4", kind: KindRunnable, cmd: "rg foo", expect: Expect{Empty: true}},
 		{name: "exits N", item: "AC5: `f` exits 2", id: "AC5", kind: KindRunnable, cmd: "f", expect: Expect{Exit: intp(2)}},
-		{name: "trailing text", item: "AC5: `f` passes on a clean tree", id: "AC5", kind: KindRunnable, cmd: "f", expect: Expect{Exit: intp(0)}},
+		{name: "trailing text", item: "AC5: `f` passes on a clean tree", id: "AC5", kind: KindRunnable, cmd: "f", expect: Expect{Exit: intp(0)}, extra: true},
+		{name: "trailing requirement", item: "AC1: `make build` succeeds and the binary prints its version", id: "AC1", kind: KindRunnable, cmd: "make build", expect: Expect{Exit: intp(0)}, extra: true},
+		{name: "trailing period only", item: "AC2: `x` passes.", id: "AC2", kind: KindRunnable, cmd: "x", expect: Expect{Exit: intp(0)}},
+		{name: "trailing punctuation after exit", item: "AC3: `rg y` prints nothing (exit 1).", id: "AC3", kind: KindRunnable, cmd: "rg y", expect: Expect{Empty: true, Exit: intp(1)}},
+		{name: "trailing text after exits N", item: "AC4: `f` exits 2 twice", id: "AC4", kind: KindRunnable, cmd: "f", expect: Expect{Exit: intp(2)}, extra: true},
 		{name: "no verb", item: "AC6: `crew verify --help` prints usage", id: "AC6", kind: KindFree},
 		{name: "pass is not passes", item: "AC6: `a` pass", id: "AC6", kind: KindFree},
 		{name: "CI item is never runnable", item: "AC7: CI `check` passes", id: "AC7", kind: KindFree},
@@ -45,7 +50,7 @@ func TestParse(t *testing.T) {
 				t.Fatalf("got %d items, want 1", len(items))
 			}
 			got := items[0]
-			if got.Text != tc.item || got.ID != tc.id || got.Kind != tc.kind || got.Cmd != tc.cmd || got.Reason != tc.reason {
+			if got.Text != tc.item || got.ID != tc.id || got.Kind != tc.kind || got.Cmd != tc.cmd || got.Reason != tc.reason || got.Extra != tc.extra {
 				t.Errorf("got %+v", got)
 			}
 			if got.Expect.String() != tc.expect.String() || (got.Expect.Exit == nil) != (tc.expect.Exit == nil) {
@@ -101,7 +106,17 @@ func TestItemsHash(t *testing.T) {
 	if base == ItemsHash(Parse(doc("tier: standard", "go vet"))) {
 		t.Error("a command change kept the hash")
 	}
+	if base == ItemsHash(Parse(doc("tier: standard", "go test` passes and more `x"))) {
+		t.Error("adding a trailing requirement kept the hash")
+	}
 	if ItemsHash(nil) == base {
 		t.Error("an empty list hashes like a full one")
+	}
+}
+
+func TestVerifiedIDs(t *testing.T) {
+	doc := "## Acceptance\n- AC1: `a` passes\n- AC2: `b` passes and the log is tidy\n- AC3 (manual: eyes)\n- AC4 free text\n- AC5: `c` passes\n- ac5: the pane redraws\n- AC6: `d` exits 1.\n- AC7: `e` passes\n- AC7: `f` passes then more\n"
+	if got := strings.Join(VerifiedIDs(Parse(doc)), ","); got != "AC1,AC6" {
+		t.Errorf("VerifiedIDs = %q, want AC1,AC6", got)
 	}
 }

@@ -81,7 +81,7 @@ func (g gate) check(ctx context.Context) string {
 			if line := g.verified(ctx, log, items); line != "" {
 				return line
 			}
-			in.Verified, in.Manual = itemIDs(acceptance.Runnable(items)), itemIDs(acceptance.Manual(items))
+			in.Verified, in.Manual = acceptance.VerifiedIDs(items), itemIDs(acceptance.Manual(items))
 		}
 		if line := ledger.Check(in); line != "" {
 			return line
