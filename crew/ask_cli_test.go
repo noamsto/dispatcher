@@ -141,7 +141,7 @@ func TestAskTimeoutRestampsAndExitsRetry(t *testing.T) {
 
 func TestAskRerunDoesNotRepost(t *testing.T) {
 	repo, logPath := blockedCycleBus(t)
-	for i := 0; i < 2; i++ {
+	for i := range 2 {
 		if _, errOut, code := runCrew(t, repo, "ask", askMe, "why?", "--timeout", "0"); code != 75 {
 			t.Fatalf("run %d: code %d, stderr %q", i+1, code, errOut)
 		}
