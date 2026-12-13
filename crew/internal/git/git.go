@@ -34,11 +34,17 @@ func (e *ExitError) Error() string { return fmt.Sprintf("exit status %d: %s", e.
 func (e *ExitError) ExitCode() int { return e.Code }
 
 // Exec runs the git on PATH; WaitDelay bounds Wait if a stub's child holds stdout.
-type Exec struct{}
+type Exec struct {
+	// Env replaces the inherited environment when non-nil.
+	Env []string
+}
 
-func (Exec) Run(ctx context.Context, dir string, args ...string) (string, error) {
+func (e Exec) Run(ctx context.Context, dir string, args ...string) (string, error) {
 	cmd := exec.CommandContext(ctx, "git", args...)
 	cmd.Dir = dir
+	if e.Env != nil {
+		cmd.Env = e.Env
+	}
 	cmd.WaitDelay = 2 * time.Second
 	out, err := cmd.Output()
 	stdout := strings.TrimRight(string(out), "\n")

@@ -250,6 +250,8 @@ func TestLint(t *testing.T) {
 		{name: "duplicate acceptance id", spec: head + "- AC5: it works\n- ac5: it also works\n- AC6: fine\n", want: []string{"warn acceptance: duplicate acceptance id ac5: give each item its own id"}},
 		{name: "duplicate colon-less acceptance id", spec: head + "- AC5 `go test` passes\n- AC5 (manual: eyes)\n", look: []string{"go"}, want: []string{"warn acceptance: duplicate acceptance id AC5: give each item its own id"}},
 		{name: "duplicate suffixed acceptance id", spec: head + "- AC5a: it works\n- AC5a: it also works\n", want: []string{"warn acceptance: duplicate acceptance id AC5a: give each item its own id"}},
+		{name: "duplicate underscore-emphasis acceptance id", spec: head + "- AC5: it works\n- _AC5_: it also works\n", want: []string{"warn acceptance: duplicate acceptance id AC5: give each item its own id"}},
+		{name: "duplicate double-underscore acceptance id", spec: head + "- AC6: it works\n- __AC6__: it also works\n", want: []string{"warn acceptance: duplicate acceptance id AC6: give each item its own id"}},
 		{name: "acceptance manual only standard", spec: head + "- AC1: (manual: eyeball the pane)\n", req: Request{Tier: "standard"}, want: []string{noRunnable}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

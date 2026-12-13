@@ -421,18 +421,32 @@ func AcceptItems(doc string) []string {
 }
 
 // AcceptContinued reports, per AcceptItems entry, whether a non-blank line that
-// is not itself an item (a wrapped line, an indented sub-bullet) follows it
-// before the next item, heading or fence: text the entry's first line omits.
+// is not itself an item (a wrapped line, an indented sub-bullet, a fence
+// opener) follows it before the next item or heading: text the entry's first
+// line omits. After a blank line only an indented line continues the entry; an
+// unindented one closes it.
 func AcceptContinued(doc string) []bool {
 	_, cont := acceptEntries(doc)
 	return cont
 }
 
 func acceptEntries(doc string) (items []string, cont []bool) {
-	fence, on, open := false, false, false
+	fence, on, open, gap := false, false, false, false
+	// continues marks the open entry continued by a non-item line, or closes
+	// it when an unindented line follows a blank one.
+	continues := func(line string) {
+		if gap && !strings.HasPrefix(line, " ") && !strings.HasPrefix(line, "\t") {
+			open = false
+			return
+		}
+		cont[len(cont)-1], gap = true, false
+	}
 	for line := range strings.SplitSeq(doc, "\n") {
 		if awkFence.MatchString(line) {
-			fence, open = !fence, false
+			if !fence && on && open {
+				continues(line)
+			}
+			fence = !fence
 			continue
 		}
 		if fence {
@@ -454,12 +468,17 @@ func acceptEntries(doc string) (items []string, cont []bool) {
 			continue
 		}
 		if loc := awkItem.FindStringIndex(line); loc != nil {
-			items, cont, open = append(items, line[loc[1]:]), append(cont, false), true
+			items, cont, open, gap = append(items, line[loc[1]:]), append(cont, false), true, false
 			continue
 		}
-		if open && !blank(line) {
-			cont[len(cont)-1] = true
+		if !open {
+			continue
 		}
+		if blank(line) {
+			gap = true
+			continue
+		}
+		continues(line)
 	}
 	return items, cont
 }

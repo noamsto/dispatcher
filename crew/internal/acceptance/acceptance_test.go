@@ -87,6 +87,12 @@ func TestParseContinuationIsExtra(t *testing.T) {
 		{name: "wrapped line", doc: "## Acceptance\n- AC1: `go test ./...` passes\n  and the README documents the new flag\n", extra: []bool{true}},
 		{name: "sub-bullet", doc: "## Acceptance\n- AC2: `x` passes\n  - and the output names every file\n- AC3: `y` passes\n", extra: []bool{true, false}},
 		{name: "next item follows", doc: "## Acceptance\n- AC1: `a` passes\n- AC2: `b` passes\n\n## Notes\nprose\n", extra: []bool{false, false}},
+		{name: "requirement after fence", doc: "## Acceptance\n- AC1: `a` passes\n  ```\n  out\n  ```\n  and the README documents it\n", extra: []bool{true}},
+		{name: "fence then next item", doc: "## Acceptance\n- AC1: `a` passes\n  ```\n  out\n  ```\n- AC2: `b` passes\n", extra: []bool{true, false}},
+		{name: "blank then unindented prose", doc: "## Acceptance\n- AC1: `a` passes\n\nSome closing prose.\n", extra: []bool{false}},
+		{name: "blank then indented paragraph", doc: "## Acceptance\n- AC1: `a` passes\n\n  and the README documents it\n", extra: []bool{true}},
+		{name: "blank then unindented fence", doc: "## Acceptance\n- AC1: `a` passes\n\n```\nout\n```\n", extra: []bool{false}},
+		{name: "unindented after indented paragraph", doc: "## Acceptance\n- AC1: `a` passes\n\n  more\nlazy\n", extra: []bool{true}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
