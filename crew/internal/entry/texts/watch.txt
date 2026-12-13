@@ -1,6 +1,11 @@
-usage: crew watch [--since TS] [--states a,b,c] [--timeout S] [--interval S] [--crew ID]
+usage: crew watch [--since TS] [--states a,b,c] [--timeout S] [--interval S] [--crew ID] [--no-prs]
 
 Park until any worker event qualifies, then print {"cursor":TS,"events":[…]}.
+
+While parked it also follows every open PR a worker of this crew posted with
+pr_open, and wakes with a pr_event when a check fails, the PR conflicts with
+its base, merges outside crew merge, or closes — once per change. GitHub
+errors and rate limits never end the park; reads resume later.
 
   --since     Cursor to read from; omitted, it self-seeds from the crew's cursor
               file so a stale caller cursor cannot re-deliver
@@ -10,6 +15,7 @@ Park until any worker event qualifies, then print {"cursor":TS,"events":[…]}.
               rejected: a reaped indefinite watch is undetectable
   --interval  Poll interval in seconds (default 2)
   --crew      Crew id when the caller's env carries no CREW_ID
+  --no-prs    Do not follow the crew's PRs for this park
 
 An expired park exits 0 with empty stdout — that is the marker, not a failure.
 

@@ -69,14 +69,14 @@ func TestBackoffUnknownReset(t *testing.T) {
 	now := backoffStart
 	b := &gh.Backoff{Client: f, Now: func() time.Time { return now }, Unknown: 2 * time.Minute}
 
-	b.Run(context.Background(), "pr", "list")
+	_, _ = b.Run(context.Background(), "pr", "list")
 	now = backoffStart.Add(119 * time.Second)
-	b.Run(context.Background(), "pr", "list")
+	_, _ = b.Run(context.Background(), "pr", "list")
 	if got := countPRCalls(f); got != 1 {
 		t.Errorf("pr calls inside Unknown = %d, want 1", got)
 	}
 	now = backoffStart.Add(121 * time.Second)
-	b.Run(context.Background(), "pr", "list")
+	_, _ = b.Run(context.Background(), "pr", "list")
 	if got := countPRCalls(f); got != 2 {
 		t.Errorf("pr calls after Unknown = %d, want 2", got)
 	}
@@ -88,8 +88,8 @@ func TestBackoffPassesOtherErrorsThrough(t *testing.T) {
 	}}
 	b := &gh.Backoff{Client: f, Now: func() time.Time { return backoffStart }, Unknown: time.Minute}
 
-	b.Run(context.Background(), "pr", "view")
-	b.Run(context.Background(), "pr", "view")
+	_, _ = b.Run(context.Background(), "pr", "view")
+	_, _ = b.Run(context.Background(), "pr", "view")
 	if got := len(f.Calls()); got != 2 {
 		t.Errorf("calls = %d, want 2", got)
 	}
@@ -99,7 +99,7 @@ func TestBackoffPausesCombined(t *testing.T) {
 	f := limitedFake("1795000060")
 	b := &gh.Backoff{Client: f, Now: func() time.Time { return backoffStart }, Unknown: time.Minute}
 
-	b.Run(context.Background(), "pr", "list")
+	_, _ = b.Run(context.Background(), "pr", "list")
 	before := len(f.Calls())
 	_, err := b.Combined(context.Background(), "pr", "list")
 	var re *gh.RunError

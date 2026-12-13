@@ -1265,7 +1265,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, e env) in
 		w := parsed.typed.Watch
 		out := bufio.NewWriterSize(stdout, 64<<10)
 		code := watch.Run(watch.Request{
-			Since: w.Since, States: str(w.States), Timeout: str(w.Timeout), Interval: str(w.Interval), Crew: str(w.Crew),
+			Since: w.Since, States: str(w.States), Timeout: str(w.Timeout), Interval: str(w.Interval), Crew: str(w.Crew), NoPRs: w.NoPRs,
 		}, paths, out, stderr, watch.Options{
 			CrewID: func() string { return e.crewID(ctx, cwd, "", false) },
 			Flush:  out.Flush,

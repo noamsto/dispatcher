@@ -2,7 +2,9 @@ package stream
 
 import (
 	"context"
+	"os"
 	"path/filepath"
+	"strconv"
 	"sync"
 
 	"github.com/noamsto/dispatcher/crew/internal/bus"
@@ -12,7 +14,7 @@ import (
 )
 
 // prmonHooks are the PR monitor's seam, in Options so a test can supply it.
-// A nil run is prmon.Run.
+// A nil run is prmon.RunLocked on the crew's prmon.lock.d.
 type prmonHooks struct {
 	run func(ctx context.Context, o prmon.Options)
 }
@@ -33,7 +35,10 @@ type prmonLink struct {
 func newPRMonLink(l *loop, bc bus.Crew, paths bus.Paths) *prmonLink {
 	run := l.o.prmon.run
 	if run == nil {
-		run = prmon.Run
+		lockDir, owner := filepath.Join(l.cdir, "prmon.lock.d"), strconv.Itoa(os.Getpid())
+		run = func(ctx context.Context, o prmon.Options) {
+			prmon.RunLocked(ctx, o, lockDir, owner, prmon.ScanEvery)
+		}
 	}
 	pl := &prmonLink{run: run, sup: &suppress{key: map[string]string{}, ts: map[string]int64{}}}
 	pl.opts = prmon.Options{

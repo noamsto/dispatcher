@@ -20,6 +20,8 @@ import (
 	"github.com/noamsto/dispatcher/crew/internal/ciwait"
 	"github.com/noamsto/dispatcher/crew/internal/gh"
 	"github.com/noamsto/dispatcher/crew/internal/git"
+	"github.com/noamsto/dispatcher/crew/internal/invisible"
+	"github.com/noamsto/dispatcher/crew/internal/lock"
 )
 
 // Options configures Run.
@@ -418,7 +420,7 @@ func (m *monitor) row(t Target, branch string, e Event) string {
 		return encode(eventRow{
 			TS: ts, CrewID: m.o.Crew, From: "pr-monitor:" + string(t.ID), To: "dispatcher:" + m.o.Crew,
 			Kind: bus.KindPREvent,
-			Body: eventBody{Event: e.Kind, PR: t.Number, Repo: t.Repo, URL: t.URL, Branch: branch, Head: e.Head, Worker: t.Worker, Detail: detail},
+			Body: eventBody{Event: e.Kind, PR: t.Number, Repo: t.Repo, URL: t.URL, Branch: invisible.Escape(branch), Head: e.Head, Worker: t.Worker, Detail: detail},
 		})
 	}, e.Detail)
 }
@@ -514,4 +516,22 @@ func readRows(path string, from int64) ([]map[string]any, bus.OffsetCursor, erro
 		}
 	}
 	return rows, bus.OffsetCursor{Gen: gen, Off: off}, nil
+}
+
+// RunLocked runs Run once it holds lockDir, retrying every retryEvery, so one
+// monitor per crew posts. It returns without running when ctx ends first.
+// owner is the pid in production, so the exclusion is between processes:
+// lock.Acquire lets the same owner re-acquire in-process.
+func RunLocked(ctx context.Context, o Options, lockDir, owner string, retryEvery time.Duration) {
+	tk := time.NewTicker(retryEvery)
+	defer tk.Stop()
+	for !lock.Acquire(lockDir, owner) {
+		select {
+		case <-ctx.Done():
+			return
+		case <-tk.C:
+		}
+	}
+	defer lock.Release(lockDir)
+	Run(ctx, o)
 }

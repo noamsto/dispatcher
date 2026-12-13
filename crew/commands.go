@@ -513,6 +513,7 @@ type watchCmd struct {
 	Timeout  *string `name:"timeout"`
 	Interval *string `name:"interval"`
 	Crew     *string `name:"crew"`
+	NoPRs    bool    `name:"no-prs"`
 }
 
 type relayCmd struct {
