@@ -40,7 +40,7 @@ shellcheck the changed script and every library it sources (`-x`); a `.bats` fil
 - **`sort_by`/`group_by` stability and type ordering**: jq's sort is stable but its ordering across mixed types (null < false/true < numbers < strings) is not what a UI or fold expects; group keys of mixed types group surprisingly
 - **`fromjson` on non-strings**: throws on an already-decoded value — know whether the field arrives as text or as parsed JSON before parsing it
 - **`--arg` vs `--argjson`**: `--arg` always produces a string, so a numeric or boolean variable becomes `"3"` and comparisons silently misbehave; use `--argjson` for non-strings
-- **`crew/internal/*.jq` is a verbatim copy** of a crew.sh program with only documented gojq patches (one output value per jqrun call, Go regexp anchors): an undocumented rewrite of the jq — even one that looks equivalent — is a divergence from the bash arm, not a cleanup
+- **`crew/internal/*/*.jq` runs through gojq, not jq**: each program is embedded in its Go package and run by `crew/internal/jqrun`, which takes the first output value per call (no output is an error; extra outputs are silently dropped) and matches regexps with Go's engine (anchors included): a program that emits several values or leans on jq-only behaviour silently truncates or diverges there even when command-line `jq` accepts it
 
 ### HIGH
 
