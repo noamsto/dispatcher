@@ -175,7 +175,7 @@ calls this way; if any protocol command form must change to match, phase H4 chan
   `HEAD:refs/heads/<branch>` (explicit destination, no `+`) and `<branch>` = `Context.Branch` (full refs, so a same-named
   tag cannot stand in). A bare `HEAD` or bare `refs/heads/<branch>` is refused: a refspec without `:<dst>` takes its
   destination from `remote.origin.push`, and that mapping keeps a `+`, so a planted `+refs/heads/<branch>:refs/heads/main`
-  turns an allowed push into a force-push to `main` (tested in a temp repo by the review, git 2.56). `git symbolic-ref HEAD`
+  turns an allowed push into a force-push to `main` (tested in a temp repo, git 2.56). `git symbolic-ref HEAD`
   must equal `refs/heads/<branch>` at decide time (HEAD is still the source).
   `git remote get-url --push --all origin` (which applies `insteadOf`) must print exactly one line, equal to the pinned
   URL; plain `--push` shows only the first push URL while `git push` pushes to every one. The effective config must set
