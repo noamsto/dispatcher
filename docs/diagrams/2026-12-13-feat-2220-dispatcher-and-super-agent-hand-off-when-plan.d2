@@ -1,0 +1,21 @@
+direction: down
+switch: "home-manager switch\nrepoints dispatcher entry" {shape: oval}
+launcher: "dispatcher.sh (launcher)" {
+  rec: "NEW: crew dir 'protocol' record\nid = sha256(launch text)\nreload / why"
+  env: "NEW: export\nDISPATCHER_PROTOCOL_ENTRY"
+  loop: "relaunch loop\nCHANGED: re-resolve via\nentry --protocol-id"
+}
+lane: "crew stream → crew watch\nwatch.deliver" {
+  check: "NEW: protoreload.Check\nentry target changed?\nmarker → query id"
+  fold: "watch.jq fold\n(unchanged)"
+  check -> fold: "appends msg\nfrom crew:protocol"
+}
+session: "dispatcher / super session\nprotocol rule (NEW text)"
+switch -> lane.check: "target moves"
+launcher.env -> lane.check
+launcher.rec -> lane.check: "launch id\n(data only)"
+lane.fold -> session: "one event per\nnew identity"
+session -> launcher.loop: "dispatcher --fresh\nat a quiet point"
+launcher.loop -> launcher.rec: "rewrite with\nnew id"
+off: "--no-protocol-reload\nreload:false" {style.fill: "#e2f0fd"}
+off -> launcher.rec

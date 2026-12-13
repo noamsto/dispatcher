@@ -1,0 +1,17 @@
+direction: down
+switch: "home-manager switch\nnew store protocols" {shape: oval}
+launcher: "dispatcher.sh\nrelaunch loop" {
+  pick: "protocol=\nPROTOCOL_DIR/…claude.md\n(old store path)"
+  engine: "claude / pi\n--append-system-prompt"
+  pick -> engine: "fixed at launch"
+}
+lane: "crew stream → crew watch\nwatch.deliver fold"
+session: "dispatcher / super\nsession"
+handoff: "dispatcher --fresh\n(relaunch loop)"
+switch -> launcher.pick: "never re-read" {style.stroke-dash: 3}
+launcher.engine -> session
+lane -> session: "worker events only"
+session -> handoff: "only at batch end\nor context pressure"
+handoff -> launcher.pick: "reuses old protocol path"
+gap: "missing: no signal that\nthe installed protocol changed" {style.fill: "#fde2e2"}
+lane -> gap {style.stroke-dash: 3}
