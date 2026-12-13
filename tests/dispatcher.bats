@@ -2356,6 +2356,75 @@ STUB
   [[ "$stderr" == *"predates --protocol-id"* ]]
 }
 
+@test "2220: an installed launcher under a checkout protocol dir records the override" {
+  _real_crew_logged
+  _store_launcher
+  _protocol_fixture "$BATS_TEST_TMPDIR/checkout-protocols" checkout
+  export DISPATCHER_PROTOCOL_DIR="$BATS_TEST_TMPDIR/checkout-protocols"
+  _protocol_record_stub claude
+  CREW_ID=c-pr run bash -euo pipefail "$BATS_TEST_TMPDIR/launcher-store.sh"
+  [ "$status" -eq 0 ]
+  [ "$(jq -c '[.reload, .why]' "$STUB_DIR/protocol.json")" = '[false,"protocol dir override"]' ]
+  [ "$(cat "$STUB_DIR/entry.env")" = UNSET ]
+}
+
+@test "2220: an installed launcher whose entry is a fixed store path records reload off" {
+  _real_crew_logged
+  _store_launcher
+  unset DISPATCHER_PROTOCOL_DIR
+  rm -f "$STUB_DIR/dispatcher"
+  mkdir -p "$STORE/h-pinned/bin"
+  printf '#!/usr/bin/env bash\nexit 0\n' >"$STORE/h-pinned/bin/dispatcher"
+  chmod +x "$STORE/h-pinned/bin/dispatcher"
+  _protocol_record_stub claude
+  PATH="$STORE/h-pinned/bin:$PATH" CREW_ID=c-pr run bash -euo pipefail "$BATS_TEST_TMPDIR/launcher-store.sh"
+  [ "$status" -eq 0 ]
+  [ "$(jq -c '[.reload, .why]' "$STUB_DIR/protocol.json")" = '[false,"entry is a fixed store path"]' ]
+  [ "$(cat "$STUB_DIR/entry.env")" = UNSET ]
+}
+
+@test "2220: a hand-off relaunch keeps the current protocol when the entry names no usable dir" {
+  _handoff_setup
+  _store_launcher
+  # The inner --fresh accepts an ancestor launcher whose args name the dispatcher.
+  cp "$BATS_TEST_TMPDIR/launcher-store.sh" "$BATS_TEST_TMPDIR/dispatcher-store.sh"
+  unset DISPATCHER_PROTOCOL_DIR
+  cat >"$STUB_DIR/dispatcher" <<STUB
+#!/usr/bin/env bash
+case "\$1" in
+--protocol-id) printf '%s\t/no/such/dir\n' "$(printf '%064d' 0)" ;;
+esac
+STUB
+  chmod +x "$STUB_DIR/dispatcher"
+  _engine_stub claude "$_handoff_body"
+  CREW_ID=c1 run --separate-stderr bash -euo pipefail "$BATS_TEST_TMPDIR/dispatcher-store.sh"
+  [ "$status" -eq 0 ]
+  [ "$(_launches)" = 2 ]
+  grep -qxF "ARG $BAKED_PROTOCOLS/DISPATCHER_PROTOCOL.claude.md" "$STUB_DIR/argv.2"
+  [[ "$stderr" == *"no usable protocol dir"* ]]
+}
+
+@test "2220: a hand-off relaunch keeps the current protocol when the entry's --protocol-id fails" {
+  _handoff_setup
+  _store_launcher
+  # The inner --fresh accepts an ancestor launcher whose args name the dispatcher.
+  cp "$BATS_TEST_TMPDIR/launcher-store.sh" "$BATS_TEST_TMPDIR/dispatcher-store.sh"
+  unset DISPATCHER_PROTOCOL_DIR
+  cat >"$STUB_DIR/dispatcher" <<'STUB'
+#!/usr/bin/env bash
+case "$1" in
+--protocol-id) exit 1 ;;
+esac
+STUB
+  chmod +x "$STUB_DIR/dispatcher"
+  _engine_stub claude "$_handoff_body"
+  CREW_ID=c1 run --separate-stderr bash -euo pipefail "$BATS_TEST_TMPDIR/dispatcher-store.sh"
+  [ "$status" -eq 0 ]
+  [ "$(_launches)" = 2 ]
+  grep -qxF "ARG $BAKED_PROTOCOLS/DISPATCHER_PROTOCOL.claude.md" "$STUB_DIR/argv.2"
+  [[ "$stderr" == *"--protocol-id failed"* ]]
+}
+
 _wait_for() { # path
   local _
   for _ in $(seq 100); do

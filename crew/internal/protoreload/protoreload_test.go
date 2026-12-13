@@ -11,8 +11,9 @@ import (
 )
 
 var (
-	oldID = strings.Repeat("a", 64)
-	newID = strings.Repeat("b", 64)
+	oldID   = strings.Repeat("a", 64)
+	newID   = strings.Repeat("b", 64)
+	thirdID = strings.Repeat("c", 64)
 )
 
 type fixture struct {
@@ -188,7 +189,7 @@ func TestQueryErrorRetriesAfterWindow(t *testing.T) {
 	if f.check() || len(f.rows()) != 0 {
 		t.Fatal("failed query posted")
 	}
-	if s := f.seen(); s.Target != f.targets["entry"] || s.ID != "" || s.MS != 1_000_000 {
+	if s := f.seen(); s.Target != f.targets["entry"] || s.ID != "" || s.MS != 1_000_000 || s.Err != "boom" {
 		t.Fatalf("seen = %+v", s)
 	}
 	f.check()
@@ -281,5 +282,53 @@ func TestDefaultQueryMalformedOutput(t *testing.T) {
 	}
 	if f.seen().ID != "" {
 		t.Errorf("seen = %+v", f.seen())
+	}
+}
+
+func TestNonHexRecordIDNeverQueries(t *testing.T) {
+	f := newFixture(t)
+	f.ids["entry"] = newID
+	f.record(`{"id":"../../etc/passwd","agent":"claude","reload":true}`)
+	if f.check() || f.queries != 0 || len(f.rows()) != 0 {
+		t.Fatalf("queries %d rows %v", f.queries, f.rows())
+	}
+}
+
+func TestUnwritableSeenNeverPosts(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root ignores directory permissions")
+	}
+	f := newFixture(t)
+	f.log = filepath.Join(t.TempDir(), "events.jsonl")
+	f.ids["entry"] = newID
+	if err := os.Chmod(f.dir, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(f.dir, 0o700) })
+	if f.check() || len(f.rows()) != 0 {
+		t.Fatalf("posted without a durable seen: rows %v", f.rows())
+	}
+}
+
+func TestSecondIdentityAfterHandOff(t *testing.T) {
+	f := newFixture(t)
+	f.ids["entry"] = newID
+	if !f.check() {
+		t.Fatal("first change did not post")
+	}
+	f.record(`{"id":"` + newID + `","agent":"claude","super":false,"reload":true}`)
+	f.target("t2", "#!/bin/sh\n--protocol-id)\n")
+	f.targets["entry"] = f.targets["t2"]
+	f.ids["entry"] = thirdID
+	if !f.check() {
+		t.Fatal("second change did not post")
+	}
+	rows := f.rows()
+	if len(rows) != 2 {
+		t.Fatalf("rows = %v", rows)
+	}
+	want := `{"event":"protocol_changed","was":"` + newID + `","now":"` + thirdID + `"}`
+	if rows[1]["body"] != want {
+		t.Errorf("body = %v", rows[1]["body"])
 	}
 }

@@ -1040,7 +1040,7 @@ installed `dispatcher`'s protocol differs, the dispatcher's lane (`crew watch`)
 posts one `crew:protocol` msg, and the session hands off at a quiet point onto
 the new protocol. A launch from a checkout (the `DISPATCHER_PROTOCOL_DIR`
 override) or from a fixed store-path entry records reload off, and
-`dispatcher --no-protocol-reload` switches it off for a session. Only the
+`dispatcher --no-protocol-reload` switches it off for that launch, across its hand-offs and crash relaunches (the launch record keeps it). Only the
 protocol text is re-resolved on hand-off: skills, pi extensions,
 reviewers/critics and the claude plugin need a cold restart.
 

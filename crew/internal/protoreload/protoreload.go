@@ -45,11 +45,12 @@ type Record struct {
 }
 
 // seen is the watch-written `protocol.seen`: the entry target last queried and
-// the id it reported ("" when the query failed, at ms).
+// the id it reported ("" when the query failed, at ms, with the reason in Err).
 type seen struct {
 	Target string `json:"target"`
 	ID     string `json:"id"`
 	MS     int64  `json:"ms"`
+	Err    string `json:"err,omitempty"`
 }
 
 // Options are the check's seams; the zero value is production.
@@ -90,7 +91,8 @@ func Check(dir, log, crew string, since int64, o Options) bool {
 		return false
 	}
 	var rec Record
-	if json.Unmarshal(data, &rec) != nil || !rec.Reload || !slices.Contains([]string{"claude", "pi"}, rec.Agent) {
+	if json.Unmarshal(data, &rec) != nil || !rec.Reload ||
+		!slices.Contains([]string{"claude", "pi"}, rec.Agent) || !idPattern.MatchString(rec.ID) {
 		return false
 	}
 	entry := o.Entry
@@ -124,26 +126,31 @@ func Check(dir, log, crew string, since int64, o Options) bool {
 	}
 	id, err := queryID(target, entry, rec, query)
 	if err != nil {
+		writeSeen(dir, seenPath, seen{Target: target, MS: nowMS, Err: err.Error()})
+		return false
+	}
+	if id == rec.ID || id == last.ID {
+		writeSeen(dir, seenPath, seen{Target: target, ID: id, MS: nowMS})
+		return false
+	}
+	// Record the id before posting: a lost write after the post would re-post
+	// on every pass.
+	if !writeSeen(dir, seenPath, seen{Target: target, ID: id, MS: nowMS}) {
+		return false
+	}
+	body, _ := json.Marshal(changed{Event: "protocol_changed", Was: rec.ID, Now: id})
+	line := bus.FitLine(func(text string) string {
+		b, _ := json.Marshal(busRow{
+			TS: max(nowMS, since+1), CrewID: crew, From: "crew:protocol",
+			To: "dispatcher:" + crew, Kind: "msg", Body: text,
+		})
+		return string(b)
+	}, string(body))
+	if bus.Append(log, line) != nil {
 		writeSeen(dir, seenPath, seen{Target: target, MS: nowMS})
 		return false
 	}
-	posted := false
-	if id != rec.ID && id != last.ID {
-		body, _ := json.Marshal(changed{Event: "protocol_changed", Was: rec.ID, Now: id})
-		line := bus.FitLine(func(text string) string {
-			b, _ := json.Marshal(busRow{
-				TS: max(nowMS, since+1), CrewID: crew, From: "crew:protocol",
-				To: "dispatcher:" + crew, Kind: "msg", Body: text,
-			})
-			return string(b)
-		}, string(body))
-		if bus.Append(log, line) != nil {
-			return false
-		}
-		posted = true
-	}
-	writeSeen(dir, seenPath, seen{Target: target, ID: id, MS: nowMS})
-	return posted
+	return true
 }
 
 // queryID refuses an entry that predates --protocol-id before running it: an
@@ -194,15 +201,18 @@ func readSeen(path string) seen {
 	return s
 }
 
-// writeSeen is best effort: a lost write costs one repeated query.
-func writeSeen(dir, path string, s seen) {
+// writeSeen reports whether the record landed. Callers that post depend on it;
+// elsewhere a lost write only costs one repeated query.
+func writeSeen(dir, path string, s seen) bool {
 	b, _ := json.Marshal(s)
 	tmp, err := os.CreateTemp(dir, ".protocol.seen.")
 	if err != nil {
-		return
+		return false
 	}
 	_, werr := tmp.Write(append(b, '\n'))
 	if cerr := tmp.Close(); werr != nil || cerr != nil || os.Rename(tmp.Name(), path) != nil {
 		_ = os.Remove(tmp.Name())
+		return false
 	}
+	return true
 }
