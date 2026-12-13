@@ -1114,6 +1114,32 @@ _resolve_with() {
   [ "$(_reviewer charm-tui-reviewer .run)" = true ]
 }
 
+@test "resolver: a diff-contains when passes for an unsafe-named file it cannot check" {
+  _roster_repo
+  harness="$BATS_TEST_TMPDIR/harness"
+  cp -r "$ROOT/adapters/core/reviewers" "$harness"
+  sed -i 's/^when: .*/when: "diff-contains: NEVERPRESENT"/' "$harness/security-reviewer.md"
+  base="$(git rev-parse HEAD)"
+  echo 'x' >"a b.txt"
+  _roster_commit unsafe
+  _resolve_with "$base" "$harness"
+  [ "$(_reviewer security-reviewer .run)" = true ]
+}
+
+@test "resolver: an empty diff-contains pattern is refused" {
+  _roster_repo
+  harness="$BATS_TEST_TMPDIR/harness"
+  cp -r "$ROOT/adapters/core/reviewers" "$harness"
+  sed -i 's/^when: .*/when: "diff-contains: "/' "$harness/charm-tui-reviewer.md"
+  base="$(git rev-parse HEAD)"
+  echo 'package x' >a.go
+  _roster_commit empty
+  run bash "$ROOT/adapters/core/reviewers/resolve-roster.sh" --base "$base" --repo "$TEST_REPO" \
+    --harness "$harness" --default HEAD
+  [ "$status" -ne 0 ]
+  [[ $output == *"empty diff-contains pattern"* ]]
+}
+
 @test "resolver: an unmatched file is routed to the fallback only" {
   _roster_repo
   base="$(git rev-parse HEAD)"
