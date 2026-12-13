@@ -194,11 +194,13 @@
        + ($groups | map(select(.known | not)) | sort_by(.tag))) as $sorted
     | ($sorted | map(select(.known | not)) | map(.tag)) as $unknown
     # `crew flag` rows: a msg to the flag: sink, body {"kind","detail"}. Counted
-    # by kind over the whole log; they are not retro notes and join no run row.
+    # by kind over the whole log, only the kinds `crew flag` accepts (a hand-posted
+    # msg to the sink cannot add its own); they are not retro notes and join no run row.
     | ($all | map(select(.kind == "msg"
                          and ((.to // "") | startswith("flag:"))
                          and ((.body | type) == "string")))
-            | map((.body | body_obj) | select(. != null and (.kind | type) == "string") | .kind | clean)
+            | map((.body | body_obj) | select(. != null and (.kind | type) == "string") | .kind
+                  | select(IN("missing-path", "credential", "tool-failure", "spec-problem", "other")))
             | group_by(.)
             | map({kind: .[0], count: length})
             | sort_by([-.count, .kind])) as $flags

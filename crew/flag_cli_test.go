@@ -143,3 +143,12 @@ func TestRetroReportCountsFlagsByKind(t *testing.T) {
 		t.Errorf("flags = %+v", r.Flags)
 	}
 }
+
+func TestRetroReportIgnoresHandPostedFlagKinds(t *testing.T) {
+	repo, _ := unanchoredBus(t)
+	runCrew(t, repo, "msg", "worker", "flag:c1", `{"kind":"bogus","detail":"x"}`)
+	out, _, code := runCrew(t, repo, "retro", "--report")
+	if code != 0 || strings.Contains(out, "flags:") {
+		t.Fatalf("code %d, out %q, want no flags line", code, out)
+	}
+}
