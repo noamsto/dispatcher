@@ -36,10 +36,6 @@ const planetPenwidth = 3.0
 // nothing else.
 const diagramFont = "Source Sans 3"
 
-// flowDash is the resting dash of a working card's flow edge: static in the
-// first frame, moved by the SMIL animation.
-const flowDash = ` stroke-dasharray="0.01 12" stroke-linecap="round"`
-
 // maxAnimated caps each animated class. Motion should mark what is live and
 // recent; past about eight elements it turns into noise and costs per-frame
 // render time. The header legend and group counts carry the totals.

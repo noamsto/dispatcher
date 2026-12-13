@@ -9,6 +9,15 @@ func anim(attr, values, dur string) string {
 	return `<animate attributeName="` + attr + `" values="` + values + `" dur="` + dur + `" repeatCount="indefinite"/>`
 }
 
+func TestSampleSMILLeavesSelfClosingSiblingAlone(t *testing.T) {
+	svg := `<svg><rect x="1"/>
+<animate attributeName="opacity" values="0;1" dur="1s" repeatCount="indefinite"/>
+<path d="M0,0"/></svg>`
+	if got := sampleSMIL(svg, 500); !strings.Contains(got, `<rect x="1"/>`) {
+		t.Errorf("self-closing rect was rewritten: %s", got)
+	}
+}
+
 func TestSampleSMIL(t *testing.T) {
 	for _, tc := range []struct {
 		name string
@@ -71,6 +80,47 @@ func TestSampleSMILFreezesOverCap(t *testing.T) {
 	}
 	if strings.Contains(got, "<animate") {
 		t.Error("animate left behind")
+	}
+}
+
+func TestSampledFramesGrowWithThePeriod(t *testing.T) {
+	for _, tc := range []struct{ requested, period, want int }{
+		{12, 1800, 12},
+		{12, 3600, 24},
+		{12, 900, 12},
+		{16, 4000, maxSampledFrames},
+		{8, 3600, 16},
+	} {
+		if got := framesFor(tc.requested, tc.period); got != tc.want {
+			t.Errorf("framesFor(%d, %d) = %d, want %d", tc.requested, tc.period, got, tc.want)
+		}
+	}
+	prev := framesFor(12, 900)
+	for p := 900; p <= 4000; p += 100 {
+		got := framesFor(12, p)
+		if got < prev {
+			t.Errorf("framesFor(12, %d) = %d drops below %d", p, got, prev)
+		}
+		prev = got
+	}
+}
+
+func TestSampleKeepsAGroupsOtherChildren(t *testing.T) {
+	svg := `<svg><g id="comet-0" stroke-dashoffset="10">
+<animate attributeName="stroke-dashoffset" values="10;0" dur="1s" repeatCount="indefinite"/>
+<path d="M0,0 L10,0"/>
+</g></svg>`
+	got := sampleSMIL(svg, 500)
+	for _, w := range []string{`<g id="comet-0" stroke-dashoffset="5">`, `<path d="M0,0 L10,0"/>`, `</g>`} {
+		if !strings.Contains(got, w) {
+			t.Errorf("missing %s in %s", w, got)
+		}
+	}
+	if strings.Contains(got, "<animate") {
+		t.Error("animate left behind")
+	}
+	if p := smilPeriodMS(svg); p != 1000 {
+		t.Errorf("smilPeriodMS = %d, want 1000", p)
 	}
 }
 

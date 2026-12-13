@@ -15,7 +15,6 @@ type layoutMetrics struct {
 	dispH        float64
 	treeCardW    float64
 	treeCardH    float64
-	treeGapX     float64
 	treeGapY     float64
 	compactCardW float64
 	compactCardH float64
@@ -41,7 +40,6 @@ func metricsFor(orient orientation) layoutMetrics {
 			dispH:        52.0,
 			treeCardW:    252.0,
 			treeCardH:    114.0,
-			treeGapX:     16.0,
 			treeGapY:     44.0,
 			compactCardW: 236.0,
 			compactCardH: 96.0,
@@ -65,7 +63,6 @@ func metricsFor(orient orientation) layoutMetrics {
 		dispH:        52.0,
 		treeCardW:    336.0,
 		treeCardH:    106.0,
-		treeGapX:     24.0,
 		treeGapY:     30.0,
 		compactCardW: 324.0,
 		compactCardH: 88.0,
@@ -90,6 +87,9 @@ const (
 	compactChipPitch       = 24.0
 	compactStackGap        = 30.0
 
+	trunkGap    = 56.0 // the tree mode's trunk lane between the two card columns
+	trunkMargin = 16.0 // the canvas margin beside the outer columns
+
 	laneX    = 12.0 // the left lane the connectors of lower bands run down
 	maxChips = 6
 	busRise  = 22.0 // a row's bus above its cards
@@ -102,6 +102,7 @@ const (
 	edgeDrop                  // bus down to a worker card (card) or a waiting card (wait)
 	edgeGroup                 // dispatcher to a group box
 	edgeSpine                 // a worker's role chips
+	edgeTrunk                 // the tree mode's trunk down from the dispatcher
 )
 
 // edgeGeom is one connector. card and wait are -1 unless the edge leads to
@@ -137,7 +138,7 @@ type treeCardGeom struct {
 	r       rect
 	compact bool
 	chips   []chipGeom
-	route   []point // the connector path from its source to the card's top edge
+	route   []point // the connector path from its source to the card's edge (a side in tree mode, the top in repos)
 }
 
 type waitGeom struct {
@@ -276,10 +277,10 @@ func layoutTreeFor(t tree, orient orientation) treeGeom {
 
 func (l *layouter) single() {
 	g, m := &l.g, l.m
-	from := point{g.disp.x, g.disp.y + m.dispH/2}
-	const trunk, x0 = 16.0, 32.0
-	avail := m.canvasW - 2*x0
-	end := g.disp.y + m.dispH
+	cx := g.disp.x + m.dispW/2
+	dispBottom := g.disp.y + m.dispH
+	cw := min(m.treeCardW, (m.canvasW-2*trunkMargin-trunkGap)/2)
+	end, lastBy := dispBottom, dispBottom
 	var units []unit
 	for _, grp := range l.t.groups {
 		for _, r := range grp.roots {
@@ -287,26 +288,60 @@ func (l *layouter) single() {
 		}
 	}
 	if len(units) > 0 {
-		ux0, uavail := x0, avail
-		if len(units) == 1 && m.stackGroups {
-			ux0, uavail = (m.canvasW-m.treeCardW)/2, m.treeCardW
-		}
-		end = l.grid(units, ux0, end+60, uavail, m.treeCardW, m.treeGapX, m.treeGapY, from, trunk)
+		end, lastBy = l.trunk(units, dispBottom+44, cw, m.treeCardH/2)
+		g.edges = append(g.edges, trunkEdge(cx, dispBottom, lastBy, false))
 	}
 	if units := l.waitUnits(m.waitTreeH); len(units) > 0 {
-		g.waitLabel = point{x0, end + 44}
-		ux0, uavail := x0, avail
-		if len(units) == 1 && m.stackGroups {
-			ux0, uavail = (m.canvasW-m.treeCardW)/2, m.treeCardW
-		}
-		end = l.grid(units, ux0, end+44+40, uavail, m.treeCardW, m.treeGapX, m.treeGapY, from, trunk)
+		g.waitLabel = point{cx - trunkGap/2 - cw, end + 44}
+		var waitBy float64
+		end, waitBy = l.trunk(units, end+44+20, cw, m.waitTreeH/2)
+		g.edges = append(g.edges, trunkEdge(cx, lastBy, waitBy, true))
 	}
 	g.H = end + 36
 }
 
+func trunkEdge(cx, from, to float64, dim bool) edgeGeom {
+	return edgeGeom{kind: edgeTrunk, d: fmt.Sprintf("M%s,%s V%s", fmtNum(cx), fmtNum(from), fmtNum(to)), card: -1, wait: -1, dim: dim}
+}
+
+// trunk lays units into two columns either side of the trunk that runs down
+// from the dispatcher's bottom centre, the left column first. Each unit gets a
+// branch from the trunk to its inner side, branchDY below its top. It returns
+// the section's bottom and its last branch's y.
+func (l *layouter) trunk(units []unit, y0, cw, branchDY float64) (end, lastBy float64) {
+	g, m := &l.g, l.m
+	cx := g.disp.x + m.dispW/2
+	top := g.disp.y + m.dispH
+	y := y0
+	for i := 0; i < len(units); i += 2 {
+		row := units[i:min(i+2, len(units))]
+		rowH := 0.0
+		for _, u := range row {
+			rowH = max(rowH, u.h)
+		}
+		by := y + branchDY
+		for j, u := range row {
+			x, edgeX := cx+trunkGap/2, cx+trunkGap/2
+			if j == 0 {
+				x = cx - trunkGap/2 - cw
+				edgeX = x + cw
+			}
+			e := u.place(x, y)
+			if e.card >= 0 {
+				g.cards[e.card].route = []point{{cx, top}, {cx, by}, {edgeX, by}}
+			}
+			e.d = fmt.Sprintf("M%s,%s H%s", fmtNum(cx), fmtNum(by), fmtNum(edgeX))
+			g.edges = append(g.edges, e)
+		}
+		lastBy = by
+		y += rowH + m.treeGapY
+	}
+	return y - m.treeGapY, lastBy
+}
+
 // grid lays units into rows of equal-width cells. Each row has its own
-// connector from `from` along the trunk, drawn identically for every row.
-func (l *layouter) grid(units []unit, x0, y0, avail, cw, gapX, gapY float64, from point, trunk float64) float64 {
+// connector from `from`, drawn identically for every row.
+func (l *layouter) grid(units []unit, x0, y0, avail, cw, gapX, gapY float64, from point) float64 {
 	g := &l.g
 	perRow := max(1, int((avail+gapX)/(cw+gapX)))
 	y := y0
@@ -319,23 +354,14 @@ func (l *layouter) grid(units []unit, x0, y0, avail, cw, gapX, gapY float64, fro
 		bus := y - busRise
 		lastCx := x0 + float64(len(row)-1)*(cw+gapX) + cw/2
 		g.rows = append(g.rows, rowGeom{from, bus, lastCx})
-		var d string
-		if from.x == trunk {
-			d = fmt.Sprintf("M%s,%s V%s H%s", fmtNum(from.x), fmtNum(from.y), fmtNum(bus), fmtNum(lastCx))
-		} else {
-			d = fmt.Sprintf("M%s,%s H%s V%s H%s", fmtNum(from.x), fmtNum(from.y), fmtNum(trunk), fmtNum(bus), fmtNum(lastCx))
-		}
+		d := fmt.Sprintf("M%s,%s V%s H%s", fmtNum(from.x), fmtNum(from.y), fmtNum(bus), fmtNum(lastCx))
 		g.edges = append(g.edges, edgeGeom{kind: edgeRow, d: d, card: -1, wait: -1, row: len(g.rows) - 1})
 		for j, u := range row {
 			x := x0 + float64(j)*(cw+gapX)
 			e := u.place(x, y)
 			if e.card >= 0 {
 				cx := x + cw/2
-				route := []point{from}
-				if from.x != trunk {
-					route = append(route, point{trunk, from.y})
-				}
-				g.cards[e.card].route = append(route, point{trunk, bus}, point{cx, bus}, point{cx, y})
+				g.cards[e.card].route = []point{from, {from.x, bus}, {cx, bus}, {cx, y}}
 			}
 			e.d = fmt.Sprintf("M%s,%s V%s", fmtNum(x+cw/2), fmtNum(bus), fmtNum(y))
 			g.edges = append(g.edges, e)
@@ -629,7 +655,7 @@ func (l *layouter) repos() {
 			g.groups = append(g.groups, groupGeom{r: rect{x, gy, w, 0}, title: b.title, counts: b.counts, waiting: b.waiting})
 			from := point{x + 12, gy + 30}
 			avail := float64(cols)*(cw+gapX) - gapX
-			bandEnd = max(bandEnd, l.grid(b.units, x+24, gy+54, avail, cw, gapX, m.compactGapY, from, from.x))
+			bandEnd = max(bandEnd, l.grid(b.units, x+24, gy+54, avail, cw, gapX, m.compactGapY, from))
 			centres = append(centres, x+w/2)
 			bandEnd += 12
 		} else {
@@ -647,7 +673,7 @@ func (l *layouter) repos() {
 				g.groups = append(g.groups, groupGeom{r: rect{x, gy, w, 0}, title: b.title, counts: b.counts, waiting: b.waiting})
 				from := point{x + 12, gy + 36}
 				avail := float64(cols[k])*(cw+gapX) - gapX
-				bandEnd = max(bandEnd, l.grid(b.units, x+26, gy+36+36, avail, cw, gapX, m.compactGapY, from, from.x))
+				bandEnd = max(bandEnd, l.grid(b.units, x+26, gy+36+36, avail, cw, gapX, m.compactGapY, from))
 				centres = append(centres, x+w/2)
 				x += w + m.groupGap
 			}

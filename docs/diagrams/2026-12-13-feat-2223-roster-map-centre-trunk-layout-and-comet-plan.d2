@@ -1,0 +1,18 @@
+direction: down
+
+single: "treelayout.go single()\nworkers + waiting units"
+trunk: "trunk() (new)\ntwo columns either side\nof a centre trunk" {style.stroke: "#a6e3a1"}
+grid: "grid()\nrepos() only, unchanged"
+route: "card.route\ndispatcher bottom → trunk\n→ branch → card side" {style.stroke: "#a6e3a1"}
+comet: "writeComet (new)\nroute tint + 4 dash layers" {style.stroke: "#a6e3a1"}
+sweep: "writeSweep (new)\nborder highlight, 3.6 s" {style.stroke: "#a6e3a1"}
+frames: "framesFor (new)\nframes scale with loop period" {style.stroke: "#a6e3a1"}
+dash: "dash Map tab\nplays len(frames)"
+
+single -> trunk
+trunk -> route
+route -> comet
+comet -> frames
+sweep -> frames
+frames -> dash
+grid -> route: "repos only"

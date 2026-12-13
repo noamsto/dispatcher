@@ -108,129 +108,77 @@ func TestLaunchFadesInAndRipples(t *testing.T) {
 	wantOneShot(t, animateOf(ripple, "stroke-width"), "2;10", "-0.1s")
 }
 
-func TestMessageDotRunsTheRoute(t *testing.T) {
+func TestMessageCometRunsTheRoute(t *testing.T) {
 	svg, g := drawShots([]planet{shotWorker("feat/1-a", eventTimes{msgIn: shotNowMS - 200, msgOut: shotNowMS - 200})}, shotNowMS)
 	route := g.cards[0].route
 	if len(route) < 2 {
 		t.Fatalf("route %v", route)
 	}
-	var xs, ys []float64
-	for _, p := range route {
-		xs, ys = append(xs, p.x), append(ys, p.y)
-	}
+	card, disp := g.cards[0].r, g.disp
+	outset := func(r rect) rect { return rect{r.x - 4, r.y - 4, r.w + 8, r.h + 8} }
 	for _, tc := range []struct {
 		id   string
-		rev  bool
-		fill string
-	}{{"dot-0-in", false, colSun}, {"dot-0-out", true, colWorking}} {
-		dot, ok := elementByID(t, svg, tc.id)
+		path []point
+		col  string
+		box  rect
+		rx   float64
+	}{
+		{"msg-0-in", route, colSun, outset(card), 13},
+		{"msg-0-out", reversed(route), colText, outset(disp), 14},
+	} {
+		r, tl, _, lens := cometLayers(tc.path)
+		grp, ok := elementByID(t, svg, tc.id)
 		if !ok {
 			t.Fatalf("no %s", tc.id)
 		}
-		wx, wy := slices.Clone(xs), slices.Clone(ys)
-		if tc.rev {
-			slices.Reverse(wx)
-			slices.Reverse(wy)
+		if grp.XMLName.Local != "g" || grp.attr("opacity") != "0" || grp.attr("stroke") != tc.col ||
+			grp.attr("stroke-dashoffset") != fmtNum(tl-r) {
+			t.Errorf("%s at rest: %v", tc.id, grp)
 		}
-		if dot.attr("r") != "4" || dot.attr("opacity") != "0" || dot.attr("fill") != tc.fill {
-			t.Errorf("%s at rest: %v", tc.id, dot)
+		off := animateOf(grp, "stroke-dashoffset")
+		if off.attr("values") != fmtNum(tl-1)+";"+fmtNum(tl-r)+";"+fmtNum(tl-r) || off.attr("keyTimes") != "0;0.75;1" || off.attr("begin") != "-0.2s" {
+			t.Errorf("%s dashoffset animate: %v", tc.id, off)
 		}
-		for _, a := range []struct {
-			attr string
-			want []float64
-		}{{"cx", wx}, {"cy", wy}} {
-			an := animateOf(dot, a.attr)
-			if an.attr("begin") != "-0.2s" || an.attr("repeatCount") != "1" || an.attr("fill") != "freeze" {
-				t.Errorf("%s %s animate: %v", tc.id, a.attr, an)
-			}
-			got := floats(t, an.attr("values"))
-			want := append(slices.Clone(a.want), a.want[len(a.want)-1])
-			if !slices.Equal(got, want) {
-				t.Errorf("%s %s values %v, want %v", tc.id, a.attr, got, want)
-			}
-			if rest := dot.num(t, a.attr); rest != a.want[len(a.want)-1] {
-				t.Errorf("%s rest %s = %g, want %g", tc.id, a.attr, rest, a.want[len(a.want)-1])
-			}
-			kt := floats(t, an.attr("keyTimes"))
-			if len(kt) != len(got) || kt[0] != 0 || kt[len(kt)-1] != 1 || kt[len(kt)-2] != 0.75 || !slices.IsSorted(kt) {
-				t.Errorf("%s %s keyTimes %v", tc.id, a.attr, kt)
-			}
-		}
-		kt := floats(t, animateOf(dot, "cx").attr("keyTimes"))
-		var total float64
-		pts := make([]point, len(wx))
-		for i := range wx {
-			pts[i] = point{wx[i], wy[i]}
-			if i > 0 {
-				total += math.Hypot(pts[i].x-pts[i-1].x, pts[i].y-pts[i-1].y)
-			}
-		}
-		var run float64
-		for i := 1; i < len(pts); i++ {
-			run += math.Hypot(pts[i].x-pts[i-1].x, pts[i].y-pts[i-1].y)
-			if math.Abs(kt[i]-0.75*run/total) > 1e-3 {
-				t.Errorf("%s keyTimes[%d] = %g, want %g", tc.id, i, kt[i], run/total)
-			}
-		}
-		op := animateOf(dot, "opacity")
+		op := animateOf(grp, "opacity")
 		if op.attr("values") != "1;1;0" || op.attr("keyTimes") != "0;0.75;1" || op.attr("begin") != "-0.2s" {
 			t.Errorf("%s opacity animate: %v", tc.id, op)
+		}
+		layers := grp.paths()
+		if len(layers) != cometLayerCount {
+			t.Fatalf("%s has %d layer paths, want %d", tc.id, len(layers), cometLayerCount)
+		}
+		for i, l := range layers {
+			want := "0 " + fmtNum(tl-lens[i]) + " " + fmtNum(lens[i]) + " " + fmtNum(r+1)
+			if l.attr("d") != routeD(tc.path) || l.attr("stroke-dasharray") != want || l.attr("id") != "" {
+				t.Errorf("%s layer %d: %v (want dasharray %q)", tc.id, i, l, want)
+			}
+		}
+		if w := layers[cometLayerCount-1].attr("stroke-width"); w != "9" {
+			t.Errorf("%s head width %s, want 9", tc.id, w)
+		}
+		pulse, ok := elementByID(t, svg, tc.id+"-pulse")
+		if !ok {
+			t.Fatalf("no %s-pulse", tc.id)
+		}
+		if pulse.num(t, "x") != tc.box.x || pulse.num(t, "y") != tc.box.y || pulse.num(t, "width") != tc.box.w ||
+			pulse.num(t, "height") != tc.box.h || pulse.num(t, "rx") != tc.rx ||
+			pulse.attr("fill") != "none" || pulse.attr("stroke") != tc.col || pulse.attr("stroke-opacity") != "0" || pulse.attr("stroke-width") != "2" {
+			t.Errorf("%s-pulse at rest: %v (want box %v)", tc.id, pulse, tc.box)
+		}
+		if a := animateOf(pulse, "stroke-opacity"); a.attr("values") != "0;0;0.9;0" || a.attr("keyTimes") != "0;0.5;0.75;1" {
+			t.Errorf("%s-pulse opacity animate: %v", tc.id, a)
+		}
+		if a := animateOf(pulse, "stroke-width"); a.attr("values") != "2;2;6;2" || a.attr("keyTimes") != "0;0.5;0.75;1" {
+			t.Errorf("%s-pulse width animate: %v", tc.id, a)
 		}
 	}
 
 	g.cards[0].route = nil
 	var sb strings.Builder
 	g.cards[0].n.shots = []shot{{shotMsgIn, 0.2}, {shotMsgOut, 0.2}}
-	writeDots(&sb, g)
-	if sb.Len() != 0 {
-		t.Errorf("a card without a route drew %q", sb.String())
-	}
-}
-
-func TestMessageTrailLeadsTheDot(t *testing.T) {
-	svg, g := drawShots([]planet{shotWorker("feat/1-a", eventTimes{msgIn: shotNowMS - 200, msgOut: shotNowMS - 200})}, shotNowMS)
-	route := g.cards[0].route
-	var total float64
-	for i := 1; i < len(route); i++ {
-		total += math.Hypot(route[i].x-route[i-1].x, route[i].y-route[i-1].y)
-	}
-	for _, tc := range []struct {
-		suffix string
-		rev    bool
-		fill   string
-	}{{"0-in", false, colSun}, {"0-out", true, colWorking}} {
-		path := route
-		if tc.rev {
-			path = reversed(route)
-		}
-		var d strings.Builder
-		for i, p := range path {
-			op := " L "
-			if i == 0 {
-				op = "M "
-			}
-			d.WriteString(op + fmtNum(p.x) + " " + fmtNum(p.y))
-		}
-		l, gap, hidden := fmtNum(total), fmtNum(total+1), fmtNum(total-1)
-		trail, ok := elementByID(t, svg, "trail-"+tc.suffix)
-		if !ok {
-			t.Fatalf("no trail-%s", tc.suffix)
-		}
-		if trail.XMLName.Local != "path" || trail.attr("d") != d.String() || trail.attr("fill") != "none" ||
-			trail.attr("stroke") != tc.fill || trail.attr("stroke-width") != "3" || trail.attr("stroke-linecap") != "round" ||
-			trail.attr("stroke-dasharray") != l+" "+gap || trail.attr("stroke-dashoffset") != hidden || trail.attr("stroke-opacity") != "0" {
-			t.Errorf("trail-%s at rest: %v (want d %q, length %s)", tc.suffix, trail, d.String(), l)
-		}
-		off, op := animateOf(trail, "stroke-dashoffset"), animateOf(trail, "stroke-opacity")
-		if off.attr("values") != hidden+";0;0" || off.attr("keyTimes") != "0;0.75;1" || off.attr("begin") != "-0.2s" {
-			t.Errorf("trail-%s dashoffset animate: %v", tc.suffix, off)
-		}
-		if op.attr("values") != "0.8;0.8;0" || op.attr("keyTimes") != "0;0.75;1" || op.attr("begin") != "-0.2s" {
-			t.Errorf("trail-%s opacity animate: %v", tc.suffix, op)
-		}
-		if a, b := strings.Index(svg, `id="trail-`+tc.suffix+`"`), strings.Index(svg, `id="dot-`+tc.suffix+`"`); a < 0 || b < 0 || a > b {
-			t.Errorf("trail-%s is not drawn before its dot (%d, %d)", tc.suffix, a, b)
-		}
+	writeMsgComets(&sb, g)
+	if strings.Contains(sb.String(), `<g `) || strings.Contains(sb.String(), "stroke-dasharray") {
+		t.Errorf("a card without a route drew a comet: %q", sb.String())
 	}
 }
 
@@ -304,9 +252,9 @@ func TestOneShotsLeaveTheMapPeriodAlone(t *testing.T) {
 	if a, b := smilPeriodMS(with), smilPeriodMS(without); a != b {
 		t.Errorf("period %d with one-shots, %d without", a, b)
 	}
-	dot, ok := elementByID(t, sampleSMIL(with, 900), "dot-0-in")
-	if !ok || dot.attr("opacity") != "0" {
-		t.Errorf("sampled dot %v", dot)
+	msg, ok := elementByID(t, sampleSMIL(with, 900), "msg-0-in")
+	if !ok || msg.attr("opacity") != "0" {
+		t.Errorf("sampled message comet %v", msg)
 	}
 }
 
@@ -380,11 +328,11 @@ var shotKinds = []struct {
 	{"launch", "working", func(ts float64) eventTimes { return eventTimes{launch: ts} },
 		[]string{"card-0|animate|opacity", "ripple|animate|stroke-opacity", "ripple|animate|stroke-width"}},
 	{"msgIn", "working", func(ts float64) eventTimes { return eventTimes{msgIn: ts} },
-		[]string{"dot-0-in|animate|cx", "dot-0-in|animate|cy", "dot-0-in|animate|opacity",
-			"trail-0-in|animate|stroke-dashoffset", "trail-0-in|animate|stroke-opacity"}},
+		[]string{"msg-0-in|animate|opacity", "msg-0-in|animate|stroke-dashoffset",
+			"msg-0-in-pulse|animate|stroke-opacity", "msg-0-in-pulse|animate|stroke-width"}},
 	{"msgOut", "working", func(ts float64) eventTimes { return eventTimes{msgOut: ts} },
-		[]string{"dot-0-out|animate|cx", "dot-0-out|animate|cy", "dot-0-out|animate|opacity",
-			"trail-0-out|animate|stroke-dashoffset", "trail-0-out|animate|stroke-opacity"}},
+		[]string{"msg-0-out|animate|opacity", "msg-0-out|animate|stroke-dashoffset",
+			"msg-0-out-pulse|animate|stroke-opacity", "msg-0-out-pulse|animate|stroke-width"}},
 	{"phase", "working", func(ts float64) eventTimes { return eventTimes{phase: ts} },
 		[]string{
 			"ping-0|animate|height", "ping-0|animate|stroke-opacity", "ping-0|animate|width", "ping-0|animate|x", "ping-0|animate|y",
@@ -409,7 +357,7 @@ func shotTree(state string, ev eventTimes) []planet {
 }
 
 func TestShotKinds(t *testing.T) {
-	effectIDs := []string{`id="ripple"`, `id="dot-`, `id="trail-`, `id="ping-`, `id="slide-`, `id="check-`}
+	effectIDs := []string{`id="ripple"`, `id="msg-`, `id="ping-`, `id="slide-`, `id="check-`}
 	for _, k := range shotKinds {
 		t.Run(k.name, func(t *testing.T) {
 			ps := shotTree(k.state, k.ev(shotNowMS-400))
@@ -451,9 +399,6 @@ func TestShotKinds(t *testing.T) {
 			for _, sa := range sas {
 				restsAtItsEnd(t, sa)
 				for i, d := range swings(t, sa.a) {
-					if strings.HasPrefix(sa.parent.attr("id"), "dot-") && (sa.a.attr("attributeName") == "cx" || sa.a.attr("attributeName") == "cy") {
-						continue
-					}
 					if d < 0.45-1e-9 {
 						t.Errorf("%s swing %d lasts %g s, want at least 0.45", sa.key(), i, d)
 					}
@@ -479,9 +424,6 @@ func restsAtItsEnd(t *testing.T, sa shotAnim) {
 		return
 	}
 	attr := sa.a.attr("attributeName")
-	if attr == "stroke-dashoffset" && strings.HasPrefix(sa.parent.attr("id"), "trail-") {
-		return // the trail rests hidden by stroke-opacity, which is checked
-	}
 	plain := 1.0
 	if sa.parent.attr(attr) != "" {
 		plain = sa.parent.num(t, attr)
@@ -588,5 +530,71 @@ func TestWorkingCardWithFalseExitedStaysBright(t *testing.T) {
 		if strings.Contains(svg, `begin="-`) {
 			t.Errorf("a working card animates a one-shot for %+v", ev)
 		}
+	}
+}
+
+// TestOutPulseSurroundsWhereTheRouteStarts checks the message-out pulse
+// lands on the box the reversed comet ends on.
+func TestOutPulseSurroundsWhereTheRouteStarts(t *testing.T) {
+	const out = 4.0
+	for _, tc := range []struct {
+		name string
+		mode treeMode
+		pick func(tr tree, g treeGeom) (idx int, box rect, rx float64)
+	}{
+		{"stacked worker pulses its parent card", modeTree, func(tr tree, g treeGeom) (int, rect, float64) {
+			for i, n := range tr.workers() {
+				if n.on == "" {
+					continue
+				}
+				for j, p := range tr.workers() {
+					if slices.Contains(p.kids, n) {
+						return i, g.cards[j].r, 9
+					}
+				}
+			}
+			t.Fatal("no stacked worker")
+			return 0, rect{}, 0
+		}},
+		{"tree root pulses the dispatcher", modeTree, func(tr tree, g treeGeom) (int, rect, float64) {
+			for i, n := range tr.workers() {
+				if n.on == "" {
+					return i, g.disp, 10
+				}
+			}
+			t.Fatal("no root worker")
+			return 0, rect{}, 0
+		}},
+		{"repos card pulses its group box", modeRepos, func(tr tree, g treeGeom) (int, rect, float64) {
+			if len(g.groups) == 0 {
+				t.Fatal("no groups")
+			}
+			for i, c := range g.cards {
+				for _, gr := range g.groups {
+					p := c.route[0]
+					if p.x >= gr.r.x && p.x <= gr.r.x+gr.r.w && p.y >= gr.r.y && p.y <= gr.r.y+gr.r.h {
+						return i, gr.r, 12
+					}
+				}
+			}
+			t.Fatal("no card routed from a group")
+			return 0, rect{}, 0
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tr, lg := fixtureB()
+			tr.mode = tc.mode
+			idx, box, rx := tc.pick(tr, layoutTree(tr))
+			tr.workers()[idx].shots = []shot{{shotMsgOut, 0.4}}
+			svg, _, _ := drawTree(tr, lg, selection{})
+			pulse, ok := elementByID(t, svg, "msg-"+strconv.Itoa(idx)+"-out-pulse")
+			if !ok {
+				t.Fatal("no out pulse")
+			}
+			if pulse.num(t, "x") != box.x-out || pulse.num(t, "y") != box.y-out || pulse.num(t, "width") != box.w+2*out ||
+				pulse.num(t, "height") != box.h+2*out || pulse.num(t, "rx") != rx+out {
+				t.Errorf("pulse %v, want around %v rx %g", pulse, box, rx)
+			}
+		})
 	}
 }

@@ -347,7 +347,7 @@ func TestHostileTextCannotBreakOutOfTheSVG(t *testing.T) {
 		}
 	}
 	// The file is well-formed and every id is a generated one.
-	id := regexp.MustCompile(`\A(?:card|wait|flow|row-conn)-\d+\z`)
+	id := regexp.MustCompile(`\A(?:card|wait|route|sweep|comet|row-conn)-\d+\z`)
 	decodeSVG(t, out).walk(func(n xnode) {
 		if v := n.attr("id"); v != "" && !id.MatchString(v) {
 			t.Errorf("id %q is not a generated one", v)

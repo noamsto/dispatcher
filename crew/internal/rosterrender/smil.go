@@ -13,7 +13,10 @@ import (
 const maxLoopMS = 4000
 
 var (
-	animatedRe = regexp.MustCompile(`<([a-z]+)((?: [^<>]*)?)>\s*((?:<animate [^<>]*/>\s*)+)</([a-z]+)>`)
+	// animatedRe is an element whose first children are <animate>s: the whole
+	// element when they are all its children, else just its open tag and them
+	// (a comet group holds its layer paths after its one animate).
+	animatedRe = regexp.MustCompile(`<([a-z]+)((?: [^<>]*)?)>\s*((?:<animate [^<>]*/>\s*)+)(?:</([a-z]+)>)?`)
 	animateRe  = regexp.MustCompile(`<animate [^<>]*/>`)
 	attrRe     = regexp.MustCompile(`([a-zA-Z][a-zA-Z-]*)="([^"]*)"`)
 )
@@ -120,7 +123,7 @@ func fitLoop(anims []smilAnim) int {
 func animsIn(svg string) [][]smilAnim {
 	var out [][]smilAnim
 	for _, m := range animatedRe.FindAllStringSubmatch(svg, -1) {
-		if m[1] != m[4] {
+		if m[4] != "" && m[1] != m[4] || strings.HasSuffix(strings.TrimSpace(m[2]), "/") {
 			continue
 		}
 		var as []smilAnim
@@ -158,7 +161,7 @@ func sampleSMIL(svg string, tMS float64) string {
 	next := 0
 	return animatedRe.ReplaceAllStringFunc(svg, func(el string) string {
 		m := animatedRe.FindStringSubmatch(el)
-		if m[1] != m[4] {
+		if m[4] != "" && m[1] != m[4] || strings.HasSuffix(strings.TrimSpace(m[2]), "/") {
 			return el
 		}
 		attrs := strings.TrimSpace(m[2])
@@ -170,6 +173,9 @@ func sampleSMIL(svg string, tMS float64) string {
 				attrs = setAttr(attrs, a.attr, a.valueAt(tMS))
 				sampled = true
 			}
+		}
+		if m[4] == "" {
+			return "<" + m[1] + " " + attrs + ">"
 		}
 		if !sampled {
 			return "<" + m[1] + " " + attrs + "/>"

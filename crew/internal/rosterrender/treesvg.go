@@ -13,23 +13,20 @@ import (
 const (
 	colPanel = "#181825"
 
-	// flowGap is the dash period of the flow overlay; the animation moves the
-	// dash one period.
-	flowGap = 12
-
 	// heldGap is the dash period of waitingEdgeDsh ("5 4"), so the held-edge
 	// crawl loops seamlessly.
 	heldGap = 9
 
-	rowStroke    = 2.2
-	edgeStroke   = 1.6
-	glowBase     = 0.85
-	glowPeak     = 0.15
-	flowDur      = "0.9s"
-	blockedDur   = "1.8s"
-	blockedMinOp = 0.35
-	// 3.6s, not 3s: with the 0.9s and 1.8s loops the shared period stays at
-	// 3600ms, under smil.go's maxLoopMS, so the Map frames keep the crawl.
+	rowStroke  = 2.2
+	edgeStroke = 1.6
+	glowBase   = 0.85
+	glowPeak   = 0.15
+	blockedDur = "1.8s"
+	// The comet, glow and blocked loops are 1.8 s and the sweep and held loops
+	// 3.6 s: the loop LCM stays 3600 ms, under smil.go's maxLoopMS.
+	cometDur       = "1.8s"
+	sweepDur       = "3.6s"
+	blockedMinOp   = 0.35
 	heldDur        = "3.6s"
 	glowDur        = "1.8s"
 	waitingDash    = ` stroke-dasharray="6 4"`
@@ -54,6 +51,11 @@ func renderTreeSVG(t tree, g treeGeom, hdr headerInfo, sel selection) string {
 	for _, e := range g.edges {
 		writeEdge(&s, e, g)
 	}
+	for i, c := range g.cards {
+		if c.n.flow && len(c.route) >= 2 {
+			writeComet(&s, i, c.route)
+		}
+	}
 	for _, st := range g.stacks {
 		writeStack(&s, st)
 	}
@@ -75,7 +77,7 @@ func renderTreeSVG(t tree, g treeGeom, hdr headerInfo, sel selection) string {
 		selected := sel.branch != "" && c.n.p.branch == sel.branch && (sel.repo == "" || c.n.p.repoLabel == sel.repo)
 		writeWorker(&s, i, c, selected, g.orient)
 	}
-	writeDots(&s, g)
+	writeMsgComets(&s, g)
 	writeBadges(&s, g)
 	for i, w := range g.waits {
 		writeWait(&s, i, w, t.mode == modeRepos)
@@ -137,6 +139,12 @@ func writeEdge(s *strings.Builder, e edgeGeom, g treeGeom) {
 		element(s, "path", `id="row-conn-`+strconv.Itoa(e.row)+`" `+pathAttrs(e.d, colLegend, rowStroke, ""))
 	case edgeSpine:
 		element(s, "path", pathAttrs(e.d, colEdge, 1.4, ""))
+	case edgeTrunk:
+		if e.dim {
+			element(s, "path", pathAttrs(e.d, colDim, rowStroke, waitingEdgeDsh))
+			return
+		}
+		element(s, "path", pathAttrs(e.d, colLegend, rowStroke, ""))
 	case edgeGroup:
 		if e.dim {
 			element(s, "path", pathAttrs(e.d, colDim, edgeStroke, waitingEdgeDsh))
@@ -160,11 +168,88 @@ func writeEdge(s *strings.Builder, e edgeGeom, g treeGeom) {
 			stroke = colFailed
 		}
 		element(s, "path", pathAttrs(e.d, stroke, edgeStroke, ""))
-		if n.flow {
-			element(s, "path", `id="flow-`+strconv.Itoa(e.card)+`" `+pathAttrs(e.d, colWorking, 3, flowDash),
-				smil("stroke-dashoffset", "0;-"+strconv.Itoa(flowGap), flowDur))
-		}
 	}
+}
+
+// routeD is the SVG path of a route.
+func routeD(route []point) string {
+	var d strings.Builder
+	for i, p := range route {
+		op := " L "
+		if i == 0 {
+			op = "M "
+		}
+		d.WriteString(op + fmtNum(p.x) + " " + fmtNum(p.y))
+	}
+	return d.String()
+}
+
+const cometLayerCount = 4
+
+var (
+	cometLenFrac = [cometLayerCount]float64{1, 0.55, 0.25, 0.06}
+	cometOpacity = [cometLayerCount]string{"0.25", "0.45", "0.7", "1"}
+)
+
+// cometLayers is the route length r, the tail t, the dash period and each
+// layer's dash length. The tail is t = min(160, r/2) long and the period is
+// t+1 past r, so the next dash never wraps onto the route. Every layer draws
+// at least 1 px (resvg warns "path dashing failed" otherwise). Tail and
+// lengths are rounded to the 0.01 px the SVG prints, so the printed numbers
+// still add up.
+func cometLayers(route []point) (r, tail, period float64, lens [cometLayerCount]float64) {
+	for i := 1; i < len(route); i++ {
+		r += math.Hypot(route[i].x-route[i-1].x, route[i].y-route[i-1].y)
+	}
+	tail = math.Round(min(160, r/2)*100) / 100
+	for i, f := range cometLenFrac {
+		lens[i] = math.Round(min(tail, max(1, tail*f))*100) / 100
+	}
+	return r, tail, r + tail + 1, lens
+}
+
+// writeCometLayers writes the open <g> of one comet, its layer paths and the
+// closing tag. Layer i's dasharray is "0 (t-l) l (p-t)", so with the group's
+// stroke-dashoffset t-h every layer's dash ends at h along the route; the
+// group's animation is the only one. The head layer is widest. Caps stay
+// butt: the leading zero-length dash would draw a stray dot behind the comet
+// with round caps.
+func writeCometLayers(s *strings.Builder, open string, route []point, head float64, anims ...string) {
+	_, t, period, lens := cometLayers(route)
+	fmt.Fprintf(s, "<g %s>\n", open)
+	for _, a := range anims {
+		s.WriteString(a + "\n")
+	}
+	d := routeD(route)
+	for i, l := range lens {
+		w := 3 + float64(i)*(head-3)/(cometLayerCount-1)
+		fmt.Fprintf(s, `<path d="%s" fill="none" stroke-width="%s" stroke-opacity="%s" stroke-dasharray="0 %s %s %s"/>`+"\n",
+			d, fmtNum(w), cometOpacity[i], fmtNum(t-l), fmtNum(l), fmtNum(period-t))
+	}
+	s.WriteString("</g>\n")
+}
+
+// writeComet draws a working card's route: a faint tint under a comet that
+// runs from the dispatcher to the card.
+func writeComet(s *strings.Builder, idx int, route []point) {
+	r, t, _, _ := cometLayers(route)
+	if r == 0 {
+		return
+	}
+	i := strconv.Itoa(idx)
+	element(s, "path", `id="route-`+i+`" `+pathAttrs(routeD(route), colWorking, 3.5, ` stroke-opacity="0.35"`))
+	writeCometLayers(s, `id="comet-`+i+`" stroke="`+colWorking+`" stroke-dashoffset="`+fmtNum(t-1)+`"`, route, 6,
+		smil("stroke-dashoffset", fmtNum(t-1)+";"+fmtNum(t-r), cometDur))
+}
+
+// writeSweep draws the dash that circles a working card's border.
+func writeSweep(s *strings.Builder, idx int, r rect) {
+	const rx = 9.0
+	perim := 2*(r.w+r.h) - 8*rx + 2*math.Pi*rx
+	seg := perim / 5
+	element(s, "rect", fmt.Sprintf(`id="sweep-%d" `, idx)+rectAttrs(r, rx, "none", colText, 3,
+		` stroke-dasharray="`+fmtNum(seg)+" "+fmtNum(perim-seg)+`"`),
+		smil("stroke-dashoffset", "0;-"+fmtNum(perim), sweepDur))
 }
 
 func writeStack(s *strings.Builder, st stackGeom) {
@@ -236,6 +321,9 @@ func writeWorker(s *strings.Builder, idx int, c treeCardGeom, selected bool, ori
 		anims = append(anims, cardFlash(pen, flashAge))
 	}
 	element(s, "rect", rectAttrs(r, 9, colFill, col, pen, dash), anims...)
+	if c.n.flow {
+		writeSweep(s, idx, r)
+	}
 	ring := func(out, pen float64, stroke, extra string, anims ...string) {
 		element(s, "rect", rectAttrs(rect{r.x - out, r.y - out, r.w + 2*out, r.h + 2*out}, 9+out, "none", stroke, pen, extra), anims...)
 	}

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"image/png"
+	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -116,7 +117,7 @@ func TestAnimationKinds(t *testing.T) {
 	tr, lg := buildFixture(ps, nil, nil)
 	svg, _, _ := drawTree(tr, lg, selection{})
 	got := animates(t, svg)
-	want := map[string]int{"stroke-dashoffset": 3, "stroke-opacity": 2, "opacity": 2}
+	want := map[string]int{"stroke-dashoffset": 3 * 2, "stroke-opacity": 2, "opacity": 2}
 	if fmt.Sprint(got) != fmt.Sprint(want) {
 		t.Errorf("animations = %v, want %v", got, want)
 	}
@@ -132,8 +133,8 @@ func TestAnimationKinds(t *testing.T) {
 	recent := w("feat/50-recent", "working", 5)
 	tr, lg = buildFixture([]planet{recent}, nil, nil)
 	svg, _, _ = drawTree(tr, lg, selection{})
-	if got := animates(t, svg); got["stroke-dashoffset"] != 1 || got["opacity"] != 1 || len(got) != 2 {
-		t.Errorf("a recent working worker animates %v, want one flow and one glow", got)
+	if got := animates(t, svg); got["stroke-dashoffset"] != 2 || got["opacity"] != 1 || len(got) != 2 {
+		t.Errorf("a recent working worker animates %v, want a comet, a sweep and one glow", got)
 	}
 }
 
@@ -143,10 +144,10 @@ func TestFirstFrameIsComplete(t *testing.T) {
 	var flows, rings int
 	root.walk(func(n xnode) {
 		switch id := n.attr("id"); {
-		case strings.HasPrefix(id, "flow-"):
+		case strings.HasPrefix(id, "comet-"):
 			flows++
-			if n.attr("stroke-dasharray") == "" {
-				t.Errorf("%s has no static dashes", id)
+			if n.attr("stroke-dashoffset") == "" || len(n.paths()) != cometLayerCount {
+				t.Errorf("%s has no static offset or layers", id)
 			}
 		case n.XMLName.Local == "rect" && id != "ripple" && id != "loop-keeper" && len(n.Nodes) == 1 && n.Nodes[0].attr("attributeName") == "opacity":
 			rings++
@@ -164,7 +165,7 @@ func TestFirstFrameIsComplete(t *testing.T) {
 	var effects int
 	decodeSVG(t, shotSVG).walk(func(n xnode) {
 		id := n.attr("id")
-		if id != "ripple" && !strings.HasPrefix(id, "dot-") {
+		if id != "ripple" && !strings.HasPrefix(id, "msg-") {
 			return
 		}
 		effects++
@@ -173,7 +174,7 @@ func TestFirstFrameIsComplete(t *testing.T) {
 		}
 	})
 	if effects == 0 {
-		t.Error("the one-shot roster draws no dot or ripple")
+		t.Error("the one-shot roster draws no message comet or ripple")
 	}
 }
 
@@ -184,12 +185,12 @@ func TestAnimationCapsNewestFirst(t *testing.T) {
 	}
 	tr, lg := buildFixture(ps, nil, nil)
 	svg, _, g := drawTree(tr, lg, selection{})
-	if n := animates(t, svg)["stroke-dashoffset"]; n != maxAnimated {
-		t.Fatalf("%d flows, want %d", n, maxAnimated)
+	if n := animates(t, svg)["stroke-dashoffset"]; n != 2*maxAnimated {
+		t.Fatalf("%d dashoffset animates, want %d (comet and sweep per flow)", n, 2*maxAnimated)
 	}
 	var flowing []string
 	decodeSVG(t, svg).walk(func(n xnode) {
-		if id, ok := strings.CutPrefix(n.attr("id"), "flow-"); ok {
+		if id, ok := strings.CutPrefix(n.attr("id"), "comet-"); ok {
 			i, _ := strconv.Atoi(id)
 			flowing = append(flowing, g.cards[i].n.p.branch)
 		}
@@ -497,7 +498,7 @@ func TestHeldEdgeCrawlsAndQueuedDoesNot(t *testing.T) {
 		svg, _, _ := drawTree(tr, lg, selection{})
 		got, dashed := 0, 0
 		decodeSVG(t, svg).walk(func(n xnode) {
-			if n.XMLName.Local == "path" && strings.Contains(n.attr("stroke-dasharray"), "5 4") {
+			if n.XMLName.Local == "path" && n.attr("stroke-dasharray") == "5 4" {
 				dashed++
 				got += n.animates("stroke-dashoffset")
 				n.walk(func(c xnode) {
@@ -521,8 +522,8 @@ func TestHeldCrawlStaysLiveWithFlow(t *testing.T) {
 	hold := []queuedHold{{id: "h0", label: "100", engine: "claude", window: "7d"}}
 	tr, lg := buildFixture(ps, hold, nil)
 	svg, _, _ := drawTree(tr, lg, selection{})
-	if !strings.Contains(svg, `id="flow-`) {
-		t.Error("the working card draws no flow edge")
+	if !strings.Contains(svg, `id="comet-`) {
+		t.Error("the working card draws no comet")
 	}
 	if got := smilPeriodMS(svg); got != 3600 {
 		t.Errorf("smilPeriodMS = %d, want 3600", got)
@@ -573,5 +574,151 @@ func TestEffectiveTitleSizeAt1100px(t *testing.T) {
 				})
 			}
 		}
+	}
+}
+
+func TestCometRunsTheWholeRoute(t *testing.T) {
+	ps := []planet{
+		crewWorker("feat/1-a", "a", "working", agoMs(500)),
+		crewWorker("feat/2-b", "b", "blocked", agoMs(500)),
+		crewWorker("feat/3-c", "c", "pr_open", agoMs(500)),
+	}
+	tr, lg := buildFixture(ps, nil, nil)
+	svg, _, g := drawTree(tr, lg, selection{})
+	if strings.Contains(svg, `id="flow-`) {
+		t.Error("the flow overlay is still drawn")
+	}
+	root := decodeSVG(t, svg)
+	byID := map[string]xnode{}
+	root.walk(func(n xnode) {
+		if id := n.attr("id"); id != "" {
+			byID[id] = n
+		}
+	})
+	var flows int
+	for i, c := range g.cards {
+		i := strconv.Itoa(i)
+		tint, hasTint := byID["route-"+i]
+		comet, hasComet := byID["comet-"+i]
+		sweep, hasSweep := byID["sweep-"+i]
+		if !c.n.flow {
+			if hasTint || hasComet || hasSweep {
+				t.Errorf("card %s is not flowing but draws a route, comet or sweep", i)
+			}
+			continue
+		}
+		flows++
+		if !hasTint || !hasComet || !hasSweep {
+			t.Fatalf("card %s: tint %v, comet %v, sweep %v", i, hasTint, hasComet, hasSweep)
+		}
+		r, tl, period, lens := cometLayers(c.route)
+		if tint.attr("d") != routeD(c.route) || tint.attr("stroke") != colWorking || tint.attr("stroke-opacity") != "0.35" || tint.attr("stroke-width") != "3.5" {
+			t.Errorf("route-%s: %v", i, tint)
+		}
+		if comet.attr("stroke-dashoffset") != fmtNum(tl-1) {
+			t.Errorf("comet-%s rests at %q, want %s", i, comet.attr("stroke-dashoffset"), fmtNum(tl-1))
+		}
+		an := animateOf(comet, "stroke-dashoffset")
+		if an.attr("values") != fmtNum(tl-1)+";"+fmtNum(tl-r) || an.attr("repeatCount") != "indefinite" || an.attr("dur") != cometDur {
+			t.Errorf("comet-%s animate: %v", i, an)
+		}
+		if n := comet.animates("stroke-dashoffset"); n != 1 {
+			t.Errorf("comet-%s has %d dashoffset animates, want 1", i, n)
+		}
+		layers := comet.paths()
+		if len(layers) != cometLayerCount {
+			t.Fatalf("comet-%s has %d layers", i, len(layers))
+		}
+		for k, l := range layers {
+			want := "0 " + fmtNum(tl-lens[k]) + " " + fmtNum(lens[k]) + " " + fmtNum(period-tl)
+			if l.attr("d") != routeD(c.route) || l.attr("stroke-dasharray") != want || l.attr("id") != "" || l.attr("stroke-dashoffset") != "" {
+				t.Errorf("comet-%s layer %d: %v (want dasharray %q)", i, k, l, want)
+			}
+		}
+		// A layer's dash spans [a-off, a+l-off] along the path for the dasharray
+		// "0 a l b" and the group's dashoffset off, so its head is a+l-off.
+		first, last, ok := strings.Cut(an.attr("values"), ";")
+		if !ok {
+			t.Fatalf("comet-%s animate values %q", i, an.attr("values"))
+		}
+		restOff, err := strconv.ParseFloat(comet.attr("stroke-dashoffset"), 64)
+		if err != nil || restOff != tl-1 {
+			t.Errorf("comet-%s base dashoffset %q", i, comet.attr("stroke-dashoffset"))
+		}
+		for k, l := range layers {
+			f := strings.Fields(l.attr("stroke-dasharray"))
+			if len(f) != 4 {
+				t.Fatalf("comet-%s layer %d dasharray %q", i, k, l.attr("stroke-dasharray"))
+			}
+			var nums [4]float64
+			for j, v := range f {
+				if nums[j], err = strconv.ParseFloat(v, 64); err != nil {
+					t.Fatal(err)
+				}
+			}
+			a, dl, b := nums[1], nums[2], nums[3]
+			if dl < 1 {
+				t.Errorf("comet-%s layer %d draws %g px, want >= 1", i, k, dl)
+			}
+			p := a + dl + b
+			for _, c := range []struct {
+				off  string
+				want float64
+			}{{first, 1}, {last, r}} {
+				off, _ := strconv.ParseFloat(c.off, 64)
+				if head := math.Mod(a+dl-off+2*p, p); math.Abs(head-c.want) > 1e-3 {
+					t.Errorf("comet-%s layer %d head at offset %s is %g, want %g", i, k, c.off, head, c.want)
+				}
+			}
+		}
+		sw := sweep
+		if sw.num(t, "x") != c.r.x || sw.num(t, "y") != c.r.y || sw.num(t, "width") != c.r.w || sw.num(t, "height") != c.r.h {
+			t.Errorf("sweep-%s is not the card rect: %v", i, sw)
+		}
+	}
+	if flows == 0 {
+		t.Fatal("no flowing card")
+	}
+}
+
+// TestShortRouteCometLayersDrawAPixel pins the 1 px floor on the routes short
+// enough to need it, such as a compact stacked card's 30 px arrow.
+func TestShortRouteCometLayersDrawAPixel(t *testing.T) {
+	for _, length := range []float64{4, 10, 30, 33} {
+		_, tail, _, lens := cometLayers([]point{{0, 0}, {0, length}})
+		for i, l := range lens {
+			if l < 1 || l > tail {
+				t.Errorf("route %g: layer %d is %g long, want 1 to %g", length, i, l, tail)
+			}
+		}
+	}
+}
+
+func TestSweepCirclesAWorkingCard(t *testing.T) {
+	tr, lg := buildFixture([]planet{crewWorker("feat/1-a", "a", "working", agoMs(500))}, nil, nil)
+	svg, _, g := drawTree(tr, lg, selection{})
+	sw, ok := elementByID(t, svg, "sweep-0")
+	if !ok {
+		t.Fatal("no sweep-0")
+	}
+	r := g.cards[0].r
+	perim := 2*(r.w+r.h) - 8*9 + 2*math.Pi*9
+	var sum float64
+	for _, v := range strings.Fields(sw.attr("stroke-dasharray")) {
+		f, err := strconv.ParseFloat(v, 64)
+		if err != nil {
+			t.Fatal(err)
+		}
+		sum += f
+	}
+	if math.Abs(sum-perim) > 0.01 {
+		t.Errorf("dasharray %q sums to %g, want the perimeter %g", sw.attr("stroke-dasharray"), sum, perim)
+	}
+	if sw.attr("rx") != "9" || sw.attr("fill") != "none" || sw.attr("stroke") != colText || sw.attr("stroke-width") != "3" {
+		t.Errorf("sweep-0: %v", sw)
+	}
+	an := animateOf(sw, "stroke-dashoffset")
+	if an.attr("values") != "0;-"+fmtNum(perim) || an.attr("dur") != sweepDur || an.attr("repeatCount") != "indefinite" {
+		t.Errorf("sweep animate: %v (want 0;-%s)", an, fmtNum(perim))
 	}
 }

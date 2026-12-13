@@ -1,0 +1,18 @@
+direction: down
+
+single: "treelayout.go single()\nworkers + waiting units"
+grid: "grid()\nrows of cells, shared with repos()"
+rail: "row connector\ndispatcher left side → rail x=16\n→ bus → last card" {style.stroke: "#f38ba8"}
+route: "card.route\nalong the rail and bus"
+flow: "writeEdge flow- overlay\ndots on the ~20 px stub only" {style.stroke: "#f38ba8"}
+smil: "smil.go sampler\n12 frames per loop, any period" {style.stroke: "#f38ba8"}
+dash: "dash Map tab\nkitty frames, --frames 12"
+shots: "one-shots\nnever marked by runMap\ndropped by the sampler" {style.stroke: "#f38ba8"}
+
+single -> grid
+grid -> rail
+grid -> route
+route -> flow
+flow -> smil
+shots -> smil
+smil -> dash
