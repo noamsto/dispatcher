@@ -372,7 +372,7 @@ Right before every stopping path (done; terminal spec, plan, consult or gate fai
    pi: only where hookyard loads this repo's `hookyard.json`.
 <!-- /only -->
 <!-- only:agy -->
-   agy: no hook wires this guard (this repo's `hookyard.json` targets pi only), so this rule enforces directly.
+   agy: no hook wires this guard (hookyard renders no pre_tool deny for agy), so this rule enforces directly.
 <!-- /only -->
    Backstop only: where absent or unparsed, this rule enforces.
 8. **Clean up every background process you start.** Up front, register a time-bounded `trap '<reap the pids>' EXIT INT TERM` so every exit path (`done`, `failed`, kill, timeout, early exit) stops them; before the next stage, confirm each recorded pid is gone (`kill -0 <pid>` fails, or `wait <pid>` returned), never by pattern-matching process lists (`pgrep -f`/`pkill -f`). Load generators (`yes`, `stress`, `lookbusy`, `md5sum </dev/urandom`, …) are never exempt (no hogs reparented to init).

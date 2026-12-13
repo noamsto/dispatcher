@@ -206,7 +206,7 @@ actually express:
 | Slash commands            |     ✅      | ❌ ships as skills² |      ✅      |      ❌      | ❌ ships as skills² |
 | Skills                    |     ✅      |         ✅          |      ✅      |     ✅⁵      |         ✅          |
 | Native subagents          |     ✅      |         ✅³         |     ✅³      |     ✅⁴      |         ✅          |
-| Hooks                     |     ✅      |         ✅          |      ✅      |     ✅⁶      | ⏳ (hookyard#325)⁸  |
+| Hooks                     |     ✅      |         ✅          |      ✅      |     ✅⁶      |         ✅⁸         |
 | Worker: spec/plan critics |     ✅      |         ✅          |      ✅      |      ✅      |         ✅          |
 | Worker: code-review gate  |     ✅      |         ✅          |      ✅      |      ✅      |         ✅          |
 
@@ -239,10 +239,16 @@ hooks — see the prerequisites below.
 (`plugin.json`, `rules/AGENTS.md`, `skills/`, plus bundled `scripts/`,
 `protocols/`, `reviewers/`, `critics/`). Like Codex, `agy` ships commands as
 skills and encodes effort in the model ID (`gemini-4-neon-high`, etc.).
-⁸ Hookyard support for `agy` is tracked in
-[`noamsto/hookyard#325`](https://github.com/noamsto/hookyard/issues/325); until
-hookyard renders hooks for `agy`, dispatched `agy` workers rely on `crew`'s
-process-name watchdog for crash/exit detection.
+⁸ hookyard supports `agy` since v1.4.0 and renders its hooks into
+`~/.gemini/config/hooks.json` (`hookyard install --agy-hooks`; the home-manager
+module passes the flag by default). This repo's `hookyard.json` registers one
+handler for `agy`: `await-guard` on `turn_end`, which makes a dispatched lead
+whose latest own status is `blocked` run `crew await "$CREW_WORKER_ID"
+--timeout 300` instead of stopping. The guards stay pi-only: hookyard renders
+nothing for `agy` `pre_tool` (a non-JSON or killed hook blocks the tool, so
+there is no safe deny output), and `agy` has no `prompt_submit`, `pre_compact`
+or session-end event. `crew`'s process-name watchdog still covers `agy`
+crash/exit detection.
 
 **Every tier gate runs on every engine.** A worker's pipeline depth is set by
 its tier, not by which engine drew the task: `standard` and `deep` run the
@@ -824,6 +830,12 @@ For Claude Code, pass the plugin directory to `claude`:
   bridge carries `directive-delivery`, which appends the dispatcher's unread
   `dispatcher:<crew>` msgs to the worker's next tool result, so a directive
   reaches a pi worker mid-turn instead of at its next inbox seam.
+
+- **The agy hookyard hooks.** `agy`'s hooks live in
+  `~/.gemini/config/hooks.json`. The consumer's hookyard package must be
+  v1.4.0 or newer and must re-render this repo's `hookyard.json` with
+  `hookyard install --agy-hooks` (the home-manager module passes it by
+  default); until it does, `await-guard` does not run for `agy` leads.
 
 - **The Cursor `stop` hook.** `~/.cursor/hooks.json` is a single shared file
   several tools write, so this module does not own it. Without the stanza below
