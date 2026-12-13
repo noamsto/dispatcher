@@ -32,6 +32,7 @@ type fixture struct {
 	after  string // and after them
 	status int
 	lsv    string // `git ls-files -v`
+	base   string // origin/main's commit; empty leaves it unresolved
 }
 
 func newFixture(t *testing.T) *fixture {
@@ -71,7 +72,7 @@ func (f *fixture) opts() Options {
 		}
 		args = args[3:]
 		line := strings.Join(args, " ")
-		base := "-c core.fsmonitor=false -c core.ignoreStat=false -c core.checkStat=default -c core.trustctime=true -C " + f.wt + " status --porcelain --untracked-files=all --ignore-submodules=none"
+		base := "-c core.fsmonitor=false -c core.ignoreStat=false -c core.checkStat=default -c core.trustctime=true -c core.ignoreCase=false -C " + f.wt + " status --porcelain --untracked-files=all --ignore-submodules=none"
 		switch {
 		case line == base+" --ignored=matching" && f.status == 0, line == base && f.status > 0:
 			f.status++
@@ -92,6 +93,10 @@ func (f *fixture) opts() Options {
 			return f.cur, nil
 		case "rev-parse HEAD":
 			return head, nil
+		case "rev-parse --verify --quiet refs/remotes/origin/main^{commit}":
+			if f.base != "" {
+				return f.base, nil
+			}
 		}
 		return "", &git.ExitError{Code: 128}
 	}}
@@ -560,6 +565,11 @@ func TestRunRefusals(t *testing.T) {
 			f.task("## Acceptance\n\n- AC1: `true` passes\n")
 			f.before = "!! build/"
 		}, want: "ignored files count too, except those the origin default branch's committed .gitignore files ignore; preview removal with git clean -ndX"},
+		{name: "base rules unreadable", setup: func(f *fixture) {
+			f.task("## Acceptance\n\n- AC1: `true` passes\n")
+			f.before = "!! x/"
+			f.base = "abc123"
+		}, want: "base ignore rules:"},
 		{name: "assume-unchanged entry", setup: func(f *fixture) {
 			f.task("## Acceptance\n\n- AC1: `true` passes\n")
 			f.lsv = "H ok.go\nh a.go"
@@ -681,7 +691,35 @@ func TestRunBaseIgnore(t *testing.T) {
 			gitRun("symbolic-ref", "--delete", "refs/remotes/origin/HEAD")
 			gitRun("update-ref", "-d", "refs/remotes/origin/main")
 			write(t, repo, "node_modules/x", "x")
-		}, code: 1, want: "!! node_modules/"},
+		}, code: 1, want: "no origin/HEAD or origin/main to read base .gitignore rules from (git remote set-head origin -a)"},
+		{name: "origin/HEAD names the base", setup: func(t *testing.T, repo string, gitRun func(...string)) {
+			write(t, repo, ".gitignore", "node_modules/\nvendor/\n")
+			gitRun("commit", "-q", "-am", "trunk")
+			gitRun("update-ref", "refs/remotes/origin/trunk", "HEAD")
+			gitRun("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/trunk")
+			gitRun("reset", "-q", "--hard", "origin/main")
+			write(t, repo, ".git/info/exclude", "vendor/\n")
+			write(t, repo, "vendor/x", "x")
+		}},
+		{name: "relative TMPDIR is no git option", setup: func(t *testing.T, repo string, _ func(...string)) {
+			t.Chdir(repo)
+			if err := os.Mkdir("--template=x", 0o755); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("TMPDIR", "--template=x")
+			write(t, repo, ".git/info/exclude", "secret_test.go\n")
+			write(t, repo, "secret_test.go", "x")
+		}, code: 1, want: "!! secret_test.go"},
+		{name: "ignoreCase config cannot hide a case twin", setup: func(t *testing.T, repo string, gitRun func(...string)) {
+			write(t, repo, "conftest.py", "x")
+			gitRun("add", "conftest.py")
+			gitRun("commit", "-q", "-m", "conftest")
+			write(t, repo, "CONFTEST.py", "x")
+			if ents, _ := os.ReadDir(repo); !slices.ContainsFunc(ents, func(e os.DirEntry) bool { return e.Name() == "CONFTEST.py" }) {
+				t.Skip("case-insensitive filesystem")
+			}
+			gitRun("config", "core.ignoreCase", "true")
+		}, code: 1, want: "CONFTEST.py"},
 		{name: "colon root name refused", setup: func(t *testing.T, repo string, _ func(...string)) {
 			write(t, repo, ".git/info/exclude", "/:*\n")
 			write(t, repo, ":(top)target/x_test.go", "x")

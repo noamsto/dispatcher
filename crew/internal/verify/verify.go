@@ -134,6 +134,9 @@ func Run(ctx context.Context, req Request, o Options, stdout, stderr io.Writer) 
 		hint := ""
 		if strings.Contains(dirty, "!! ") {
 			hint = "\nignored files count too, except those the origin default branch's committed .gitignore files ignore; preview removal with git clean -ndX"
+			if baseCommit(ctx, o.Git, top) == "" {
+				hint += "\nno origin/HEAD or origin/main to read base .gitignore rules from (git remote set-head origin -a)"
+			}
 		}
 		return refuse("the tree differs from HEAD; commit or remove these first:\n%s%s", dirty, hint)
 	}
@@ -237,7 +240,7 @@ func Run(ctx context.Context, req Request, o Options, stdout, stderr io.Writer) 
 // the session runs concurrently can plant and remove files between them, a
 // known limit like PATH.
 func porcelain(ctx context.Context, c git.Client, top string, ignored bool) (string, error) {
-	args := []string{"-c", "core.fsmonitor=false", "-c", "core.ignoreStat=false", "-c", "core.checkStat=default", "-c", "core.trustctime=true", "-C", top, "status", "--porcelain", "--untracked-files=all", "--ignore-submodules=none"}
+	args := []string{"-c", "core.fsmonitor=false", "-c", "core.ignoreStat=false", "-c", "core.checkStat=default", "-c", "core.trustctime=true", "-c", "core.ignoreCase=false", "-C", top, "status", "--porcelain", "--untracked-files=all", "--ignore-submodules=none"}
 	if ignored {
 		args = append(args, "--ignored=matching")
 	}
@@ -330,7 +333,12 @@ func baseIgnored(ctx context.Context, c git.Client, top string, paths []string) 
 		return nil, err
 	}
 	defer func() { _ = os.RemoveAll(mirror) }()
-	if _, err := c.Run(ctx, "", "init", "-q", "--template=", mirror); err != nil {
+	// TMPDIR is session-controlled: an absolute path, `--` and a pinned git dir
+	// keep a relative one from reading as an option or finding another repo.
+	if mirror, err = filepath.Abs(mirror); err != nil {
+		return nil, err
+	}
+	if _, err := c.Run(ctx, "", "init", "-q", "--template=", "--", mirror); err != nil {
 		return nil, err
 	}
 	tree, err := c.Run(ctx, "", "-C", top, "ls-tree", "-r", "-z", base)
@@ -378,7 +386,7 @@ func baseIgnored(ctx context.Context, c git.Client, top string, paths []string) 
 		query = append(query, name)
 	}
 	for chunk := range slices.Chunk(query, 256) {
-		args := append([]string{"-C", mirror, "-c", "core.excludesFile=/dev/null", "-c", "core.ignoreCase=false", "-c", "core.quotePath=false", "check-ignore", "--no-index", "--"}, chunk...)
+		args := append([]string{"--git-dir=" + filepath.Join(mirror, ".git"), "--work-tree=" + mirror, "-C", mirror, "-c", "core.excludesFile=/dev/null", "-c", "core.ignoreCase=false", "-c", "core.quotePath=false", "check-ignore", "--no-index", "--"}, chunk...)
 		out, err := c.Run(ctx, "", args...)
 		if ee := (*git.ExitError)(nil); errors.As(err, &ee) && ee.Code == 1 {
 			continue
