@@ -50,6 +50,7 @@ teardown() {
     'core/cross-repo-hint.sh|[ "$crew_log" = "$worker_common/crew/events.jsonl" ]'
     # each hook's legacy derivation (layout 1, no crew id, or no meta.json)
     'dispatch-notify.sh|log="$common/crew/events.jsonl"'
+    'await-guard.sh|log="$common/crew/events.jsonl"'
     'directive-delivery.sh|log=$crew_dir/events.jsonl'
     # phase-status reads the repo bus (phase 3)
     'phase-status.sh|$common/crew/events.jsonl'
@@ -453,6 +454,16 @@ guard_ships_row() { # script basename
       (has("lane") | not) and (has("match") | not)' "$ROOT/hookyard.json"
   [ "$status" -eq 0 ]
   [ -x "$ROOT/adapters/core/directive-delivery.sh" ]
+}
+
+# The await guard denies an agy lead's idle turn end while its latest status is
+# blocked; hookyard turns the turn_end deny into one forced continuation.
+@test "hookyard.json wires the await guard for agy on turn_end" {
+  run jq -e '.handlers[] | select(.id == "await-guard") |
+      (.exec == "adapters/core/await-guard.sh") and (.events == ["turn_end"]) and
+      (.engines == ["agy"]) and (.timeout_ms == 4000) and (has("lane") | not)' "$ROOT/hookyard.json"
+  [ "$status" -eq 0 ]
+  [ -x "$ROOT/adapters/core/await-guard.sh" ]
 }
 
 @test "the cursor rule sets alwaysApply, else cursor ignores it silently" {

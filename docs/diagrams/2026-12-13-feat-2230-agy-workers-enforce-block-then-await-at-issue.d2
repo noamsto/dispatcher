@@ -1,0 +1,30 @@
+direction: down
+
+worker: "agy lead pane\n(dispatch.sh agy -i)" {shape: rectangle}
+blocked: "crew status … blocked\n+ crew msg question" {shape: rectangle}
+turnend: "turn ends\n(agy Stop event)" {shape: rectangle}
+nohook: "hookyard.json: pi only\nagy in UnhookedProcessNames\n(no turn_end handler)" {
+  shape: rectangle
+  style.stroke: "#c0392b"
+}
+idle: "pane idle at agy prompt\nreply sits unread" {
+  shape: rectangle
+  style.stroke: "#c0392b"
+}
+reply: "dispatcher: crew reply" {shape: rectangle}
+nudge: "nudge.Pane / reply.nudgeAfter\nclaude|pi only" {
+  shape: rectangle
+  style.stroke: "#c0392b"
+}
+refuse: "\"reply: no nudge (engine is agy)\"\nstall until re-dispatch" {
+  shape: rectangle
+  style.stroke: "#c0392b"
+}
+
+worker -> blocked
+blocked -> turnend: "no crew await"
+turnend -> nohook: "nothing enforces"
+nohook -> idle
+reply -> nudge
+nudge -> refuse: "agy refused"
+refuse -> idle

@@ -76,6 +76,7 @@ map_file() {
   # against the Go port. Nothing in the suite runs them, so no bats file is
   # selected for them.
   scripts/help-parity.sh | scripts/pi-agent-dir-parity.sh) ;;
+  adapters/core/await-guard.sh) add adapters await-guard ;;
   adapters/core/budget-gate.sh) add "${crew_set[@]}" ;;
   adapters/core/claude-worker-settings.sh | adapters/core/cross-repo-hint.sh) add "${dispatch_set[@]}" ;;
   adapters/core/dispatch-resume.sh | adapters/core/dispatch.sh) add "${dispatch_set[@]}" remote-host dispatch-migrate ;;
@@ -113,7 +114,7 @@ map_file() {
   scripts/pi-subagent-contract.sh) add adapters ;;
   scripts/gen-model-map-doc.sh) add adapters model-map-doc ;;
   README.md) add adapters dispatch permission-check ;;
-  hookyard.json) add adapters dispatcher-plugin directive-delivery phase-status public-leak-guard secret-read-guard test-scope-guard tmux-server-guard ;;
+  hookyard.json) add adapters await-guard dispatcher-plugin directive-delivery phase-status public-leak-guard secret-read-guard test-scope-guard tmux-server-guard ;;
   crew/*) add "${crew_set[@]}" fleet-holds remote-host overseer ;;
   dash/*) add module ;;
   docs/* | spikes/* | EVIDENCE-*.txt | LICENSE | .gitignore | .envrc | WORKER_TASK.md) ;;

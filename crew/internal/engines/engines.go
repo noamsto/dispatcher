@@ -22,13 +22,10 @@ func HookyardID(label string) envelope.Engine {
 	return envelope.Engine(label)
 }
 
-// UnhookedProcessNames lists engines supported by dispatcher before hookyard
-// adds them (tracked in https://github.com/noamsto/hookyard/issues/325).
-// Remove an entry once hookyard publishes it; TestLabelsMatchHookyardEngines
-// enforces that removal.
-var UnhookedProcessNames = map[string][]string{
-	"agy": {"agy"},
-}
+// UnhookedProcessNames lists engines dispatcher supports before hookyard
+// knows them. Remove an entry once hookyard publishes it;
+// TestLabelsMatchHookyardEngines enforces that.
+var UnhookedProcessNames = map[string][]string{}
 
 // ProcessNames are the pane commands of every engine, in label order, without
 // duplicates.
@@ -40,6 +37,11 @@ func ProcessNames() []string {
 			names = envelope.ProcessNames(HookyardID(l))
 		}
 		for _, n := range names {
+			// hookyard lists grok as cursor's second argv0, but dispatch
+			// launches cursor as cursor-agent.
+			if n == "grok" {
+				continue
+			}
 			if !slices.Contains(out, n) {
 				out = append(out, n)
 			}

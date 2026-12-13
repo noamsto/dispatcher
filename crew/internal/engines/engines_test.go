@@ -45,3 +45,12 @@ func TestProcessNames(t *testing.T) {
 		t.Errorf("ProcessNames = %v, want %v", got, want)
 	}
 }
+
+func TestProcessNamesSkipsGrok(t *testing.T) {
+	if !slices.Contains(envelope.ProcessNames(HookyardID("cursor")), "grok") {
+		t.Error("hookyard no longer lists grok for cursor; drop the skip in ProcessNames")
+	}
+	if slices.Contains(ProcessNames(), "grok") {
+		t.Error("ProcessNames contains grok")
+	}
+}

@@ -152,7 +152,7 @@ func Pane(ctx context.Context, req PaneRequest, d Deps) (string, int) {
 	if req.MsgTS == "" || !ascii.IsDigits(req.MsgTS) {
 		return "msg ts '" + req.MsgTS + "' is not a ms timestamp", exitRefused
 	}
-	if req.Engine != "claude" && req.Engine != "pi" {
+	if req.Engine != "claude" && req.Engine != "pi" && req.Engine != "agy" {
 		who := req.Engine
 		if who == "" {
 			who = "an unknown engine"
@@ -193,7 +193,9 @@ func Pane(ctx context.Context, req PaneRequest, d Deps) (string, int) {
 	p2, _ := capture(ctx, d, req.Pane, false)
 	c2, _ := capture(ctx, d, req.Pane, true)
 	entry := false
-	if !frame.IsPrompt(req.Engine, p2) && boxText(p2, req.Engine) == req.key() {
+	if req.Engine == "agy" {
+		entry = !frame.AgyDialog(p2) && frame.AgyIdleBox(p2, c2) && frame.AgyBoxText(p2, c2) == req.key()
+	} else if !frame.IsPrompt(req.Engine, p2) && boxText(p2, req.Engine) == req.key() {
 		if req.Engine == "claude" {
 			entry = !frame.IsPermissionPrompt("claude", p2) && frame.ClaudeIdleBox(p2, c2, true)
 		} else {
@@ -280,6 +282,20 @@ func classify(ctx context.Context, d Deps, req PaneRequest) string {
 			return "accepted"
 		case frame.ClaudeIdleBox(p3, c3, true) && boxText(p3, req.Engine) == req.key():
 			return "held"
+		}
+		return ""
+	}
+	if req.Engine == "agy" {
+		if frame.AgyLiveTurn(p3) {
+			return "accepted"
+		}
+		if frame.AgyIdleBox(p3, c3) {
+			switch frame.AgyBoxText(p3, c3) {
+			case "":
+				return "accepted"
+			case req.key():
+				return "held"
+			}
 		}
 		return ""
 	}
@@ -386,6 +402,19 @@ func frameGate(ctx context.Context, d Deps, pane, engine string) gateResult {
 	colored, _ := capture(ctx, d, pane, true)
 	if plain == "" {
 		return gateResult{why: "pane unreadable"}
+	}
+	if engine == "agy" {
+		switch {
+		case frame.AgyDialog(plain):
+			return gateResult{why: "dialog on screen (option-select or workspace trust)"}
+		case frame.AgyQuotaFrame(plain):
+			return gateResult{why: "quota frame on screen"}
+		case !frame.AgyIdleBox(plain, colored):
+			return gateResult{why: "live turn or no idle input box"}
+		case frame.AgyBoxText(plain, colored) != "":
+			return gateResult{why: "unsent input in the input box"}
+		}
+		return gateResult{ok: true}
 	}
 	if engine != "claude" {
 		// pi: the option-select frame, then a live turn or no box, then a box

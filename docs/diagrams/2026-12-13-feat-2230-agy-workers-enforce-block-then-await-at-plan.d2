@@ -1,0 +1,38 @@
+direction: down
+
+worker: "agy lead pane\n(dispatch.sh agy -i)" {shape: rectangle}
+blocked: "crew status … blocked\n+ crew msg question" {shape: rectangle}
+turnend: "turn ends\n(agy Stop → hookyard turn_end)" {shape: rectangle}
+guard: "NEW await-guard.sh\nhookyard.json: agy, turn_end\n(hookyard v1.4.2)" {
+  shape: rectangle
+  style.stroke: "#27ae60"
+  style.stroke-width: 3
+}
+cont: "deny → {decision: continue}\n\"run crew await … --timeout 300\"\n(once per chain)" {
+  shape: rectangle
+  style.stroke: "#27ae60"
+}
+await: "crew await (reply arrives)" {shape: rectangle}
+idle: "lead idle again\n(continuation spent)" {shape: rectangle}
+reply: "dispatcher: crew reply" {shape: rectangle}
+nudge: "CHANGED nudge.Pane / reply.nudgeAfter\nclaude | pi | agy" {
+  shape: rectangle
+  style.stroke: "#27ae60"
+  style.stroke-width: 3
+}
+frame: "NEW frame/agy.go\nAgyIdleBox · AgyBoxText\nAgyDialog · AgyQuotaFrame" {
+  shape: rectangle
+  style.stroke: "#27ae60"
+}
+typed: "types crew inbox line\n→ lead reads the reply" {shape: rectangle}
+
+worker -> blocked
+blocked -> turnend: "no crew await"
+turnend -> guard
+guard -> cont: "blocked, no await,\nlead conversation"
+cont -> await
+await -> idle: "may end idle later"
+reply -> nudge
+nudge -> frame: "fail-closed gate"
+frame -> typed: "idle, empty box"
+idle -> typed: "woken"

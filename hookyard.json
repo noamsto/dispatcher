@@ -88,6 +88,13 @@
       "events": ["post_tool"],
       "engines": ["pi"],
       "timeout_ms": 4000
+    },
+    {
+      "id": "await-guard",
+      "exec": "adapters/core/await-guard.sh",
+      "events": ["turn_end"],
+      "engines": ["agy"],
+      "timeout_ms": 4000
     }
   ]
 }

@@ -1,0 +1,45 @@
+
+      ▄▀▀▄        Antigravity CLI 1.5.30
+     ▀▀▀▀▀▀       user@example.com (Google AI Pro)
+    ▀▀▀▀▀▀▀▀      Gemini 4 Hydrogen (Low)
+   ▄▀▀    ▀▀▄     /tmp/ws
+  ▄▀▀      ▀▀▄
+
+────────────────────────────────────────────────────────────
+> Run the shell command sleep 20 with run_command, then reply done.
+
+● Ran 2 commands (sleep 20 ×2) (ctrl+o to expand)
+
+  Running sleep 20 in the background; I'll reply once it finishes.
+
+  done
+
+  Error: RESOURCE_EXHAUSTED: You have exhausted your quota for this model.
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+>
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+-- INSERT -- ? for shortcuts                                                                                                      auto · Gemini 4 Hydrogen · low
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+

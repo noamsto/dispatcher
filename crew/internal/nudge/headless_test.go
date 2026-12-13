@@ -122,6 +122,40 @@ func TestRunHeadlessSendsOnce(t *testing.T) {
 	}
 }
 
+// The headless path never reads the engine, so this characterizes an agy lead
+// rather than driving a change: it passes with or without agy support in Pane.
+func TestRunHeadlessSendsOnceAgy(t *testing.T) {
+	f := newArm(t)
+	f.rows = dispatchRows(t, "agy")
+	dir, _ := f.headless(supReady)
+	if rc := f.run(Request{Target: featX}); rc != 0 {
+		t.Fatalf("rc = %d, stderr = %q", rc, f.errOut())
+	}
+	if want := "nudge accepted: " + leadID + " " + idleReq + " — the supervisor took the line (between-turn)\n"; f.out() != want {
+		t.Errorf("out = %q, want %q", f.out(), want)
+	}
+	if !slices.Equal(f.sup.texts, []string{supctl.InboxLine}) {
+		t.Errorf("sends = %q, want the inbox line once", f.sup.texts)
+	}
+	for _, d := range f.sup.dirs {
+		if d != dir {
+			t.Errorf("supervisor dir = %q, want %q", d, dir)
+		}
+	}
+	if got := keys(f.pane); len(got) != 0 || f.pane.captures != 0 {
+		t.Errorf("the headless path touched the pane: keys %q, %d captures", got, f.pane.captures)
+	}
+	rows := nudgeRows(t, f)
+	if len(rows) != 1 {
+		t.Fatalf("nudge rows = %v, want one", rows)
+	}
+	for _, want := range []string{`"result":"accepted"`, `"engine":"agy"`, `"msg_ts":` + idleTS, `"to":"` + idleReq + `"`} {
+		if !strings.Contains(rows[0], want) {
+			t.Errorf("row %s lacks %s", rows[0], want)
+		}
+	}
+}
+
 // A supervisor that is not ready, or refuses the send, is a refusal at 2 with no
 // row: an awaiting lead reads the msg through its own `crew await`.
 func TestRunHeadlessRefusals(t *testing.T) {
