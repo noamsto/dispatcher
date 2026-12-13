@@ -209,7 +209,7 @@ func routeHelp(sub string, args []string, stdout, stderr io.Writer) (int, bool) 
 // revision and against what the grammar really admits.
 var subcommands = []string{
 	"id", "new", "engine-cmd", "occupants",
-	"where", "identity", "resolve-target", "crews", "register", "deregister", "init", "log", "sessions", "inbox",
+	"where", "identity", "resolve-target", "crews", "register", "deregister", "init", "log", "sessions", "inbox", "peek",
 	"roster", "report", "retro", "soak", "rate", "fleet", "stack", "roster-render", "pi-agent-dir", "gh-rate-limit",
 	"adopt", "index", "gc", "await", "dash", "git-baseline", "merge",
 	"git-guard", "help", "hold", "msg", "nudge", "queue", "policy", "notes",
@@ -223,7 +223,7 @@ var subcommands = []string{
 var typedSubcommands = map[string]bool{
 	"engine-cmd": true, "id": true, "new": true, "occupants": true,
 	"where": true, "identity": true, "resolve-target": true, "crews": true, "register": true,
-	"deregister": true, "init": true, "log": true, "sessions": true, "inbox": true,
+	"deregister": true, "init": true, "log": true, "sessions": true, "inbox": true, "peek": true,
 	"roster": true, "report": true, "retro": true, "soak": true, "rate": true, "fleet": true,
 	"stack": true, "roster-render": true, "pi-agent-dir": true, "gh-rate-limit": true,
 	"status": true, "msg": true, "reply": true, "hold": true, "queue": true, "policy": true, "notes": true,
@@ -272,6 +272,7 @@ type root struct {
 	Log        logCmd        `cmd:"" name:"log" help:"The crew's bus rows, invisible code points escaped (the bus log stays raw)."`
 	Sessions   sessionsCmd   `cmd:"" name:"sessions" help:"A branch's sessions."`
 	Inbox      inboxCmd      `cmd:"" name:"inbox" help:"Msgs addressed to one agent."`
+	Peek       peekCmd       `cmd:"" name:"peek" help:"Msgs this session was not yet handed."`
 
 	Roster       rosterCmd       `cmd:"" name:"roster" help:"This crew's workers. A blocked worker the dispatcher has replied to reads state answered until it re-stamps."`
 	Report       reportCmd       `cmd:"" name:"report" help:"The crew's report."`
@@ -1197,6 +1198,20 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, e env) in
 		code := inbox.Run(inbox.Request{
 			Me: in.Agent, Crew: crew, Since: str(in.Since), From: str(in.From), Undelivered: in.Undelivered,
 		}, paths, out, stderr, inbox.Options{
+			CrewID: func() string { return e.crewID(ctx, cwd, "", false) },
+			Flush:  out.Flush,
+			Hosts:  sender.NewOverseerHosts(overseerProbes(e)),
+		})
+		return flush(out, stderr, code)
+	}
+
+	// peek is inbox --undelivered: the delivered marks are the per-session cursor,
+	// shared with await, so neither repeats what the other handed over.
+	if sub == "peek" {
+		out := bufio.NewWriterSize(stdout, 64<<10)
+		pk := parsed.typed.Peek
+		crew, _ := readCrew(parsed)
+		code := inbox.Run(inbox.Request{Me: pk.Agent, Crew: crew, Undelivered: true}, paths, out, stderr, inbox.Options{
 			CrewID: func() string { return e.crewID(ctx, cwd, "", false) },
 			Flush:  out.Flush,
 			Hosts:  sender.NewOverseerHosts(overseerProbes(e)),

@@ -1396,7 +1396,7 @@ func TestAdmittedSubcommands(t *testing.T) {
 		"git-baseline", "occupants", "reap", "reap-autosweep", "stack", "help",
 		"id", "new", "engine-cmd", "dash", "pi-agent-dir", "gh-rate-limit", "relay",
 		"remote-run", "remote-exec", "dispatch-row", "spec-lint",
-		"merge", "followups", "peer-sync", "peer-claims", "decide", "decisions", "class", "trial", "ci", "route", "overseer", "completion", "role-watch", "queue", "policy", "migrate", "cleanup", "index", "gc", "init", "sup", "notes", "hosts", // added after that revision
+		"merge", "followups", "peer-sync", "peer-claims", "decide", "decisions", "class", "trial", "ci", "route", "overseer", "completion", "role-watch", "queue", "policy", "migrate", "cleanup", "index", "gc", "init", "sup", "notes", "hosts", "peek", // added after that revision
 	}
 	for _, name := range []string{"engine-cmd", "id", "new", "occupants",
 		"where", "identity", "resolve-target", "crews", "register", "deregister", "log", "sessions", "inbox",
