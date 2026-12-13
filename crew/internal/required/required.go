@@ -14,6 +14,10 @@ import (
 	"github.com/noamsto/dispatcher/crew/internal/gh"
 )
 
+// ErrNoneRequired means neither source names a required check; a caller treats
+// that like an unreadable answer.
+var ErrNoneRequired = errors.New("no required status checks found")
+
 // Set is the required check contexts, keyed by context.
 type Set map[string]bool
 
@@ -36,7 +40,7 @@ func Contexts(ctx context.Context, g gh.Client, repo, base string) (Set, error) 
 	out, err = g.Run(ctx, "api", "repos/"+repo+"/branches/"+b+"/protection/required_status_checks")
 	if err != nil {
 		if unprotected(err) {
-			return set, nil
+			return nonEmpty(set, base)
 		}
 		return nil, fmt.Errorf("read protection of %s: %w%s", base, err, stderrOf(err))
 	}
@@ -54,6 +58,13 @@ func Contexts(ctx context.Context, g gh.Client, repo, base string) (Set, error) 
 	}
 	for _, c := range prot.Checks {
 		set[c.Context] = true
+	}
+	return nonEmpty(set, base)
+}
+
+func nonEmpty(set Set, base string) (Set, error) {
+	if len(set) == 0 {
+		return nil, fmt.Errorf("%w for %s", ErrNoneRequired, base)
 	}
 	return set, nil
 }
@@ -77,6 +88,9 @@ func addRules(set Set, out string) error {
 			return err
 		}
 		for _, r := range rules {
+			if r.Type == "workflows" || r.Type == "code_scanning" {
+				return fmt.Errorf("a %s rule requires checks the status contexts do not name", r.Type)
+			}
 			if r.Type != "required_status_checks" {
 				continue
 			}

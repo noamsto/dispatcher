@@ -1283,6 +1283,8 @@ func TestNonRequiredChecks(t *testing.T) {
 			code: 1, stderr: "checks still running (darwin)"},
 		{name: "required read error refuses", roll: roll(okCheck, darwinPending), rulesErr: errors.New("boom"), protErr: unprotected,
 			code: 1, stderr: "checks still running (darwin); retry when they finish (required checks of main could not be read"},
+		{name: "nothing required refuses", roll: roll(okCheck, darwinPending), rules: `[]`, protErr: unprotected,
+			code: 1, stderr: "checks still running (darwin); retry when they finish (required checks of main could not be read: no required status checks found for main"},
 		{name: "required context without an entry", roll: roll(okCheck, darwinPending), rules: requiredRules("check", "ghost"), protErr: unprotected,
 			merged: true, stdout: notRequired("still running")},
 		{name: "never-started non-required merges", roll: roll(okCheck, darwinFailed), rules: requiredRules("check"), protErr: unprotected,

@@ -120,18 +120,28 @@ func Run(ctx context.Context, req Request, stdout, stderr io.Writer, o Options) 
 	start := now()
 	dctx, cancel := context.WithDeadline(ctx, time.Now().Add(req.Timeout))
 	defer cancel()
-	// Memoised on success; an error is retried on the next poll. dctx, not the
-	// poll's readCtx: the rules are not served from forged's cache.
-	var requiredSet required.Set
+	// Memoised per base on success; an error is retried on the next poll and
+	// said once per distinct text. dctx, not the poll's readCtx: the rules are
+	// not served from forged's cache.
+	var (
+		requiredSet  required.Set
+		requiredBase string
+		warned       string
+	)
 	lookup := func(base string) (required.Set, error) {
-		if requiredSet != nil {
+		if requiredSet != nil && requiredBase == base {
 			return requiredSet, nil
 		}
 		set, err := required.Contexts(dctx, o.GH, repo, base)
-		if err == nil {
-			requiredSet = set
+		if err != nil {
+			if msg := err.Error(); msg != warned {
+				warned = msg
+				say(stderr, "crew: ci wait: required checks of %s unreadable: %v; waiting for every check\n", base, err)
+			}
+			return set, err
 		}
-		return set, err
+		requiredSet, requiredBase = set, base
+		return set, nil
 	}
 	var lastErr error
 	for first := true; ; first = false {

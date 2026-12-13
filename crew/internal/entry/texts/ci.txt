@@ -19,7 +19,9 @@ re-reads the PR, and the slow poll is the backstop when forged is absent.
 Required means the base branch's rulesets and branch protection. A check they
 do not require may still be running when the wait returns; it is named in the
 output. A failed check always counts, and when the required set cannot be read
-every check counts.
+every check counts. A base that requires no checks at all counts as unreadable:
+every check is waited for. wait exits 1 on a failed check even if it is
+not required and never got a runner (crew merge accepts that case).
 A PR with zero checks, or none left after --ignore, never goes green: it ends in exit 3.
 
 Exit codes:

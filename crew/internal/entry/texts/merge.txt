@@ -10,7 +10,8 @@ with exit 1 and one line naming it:
      the base branch does not require (rulesets, branch protection) that is
      still running or never got a runner: it is reported, not waited for. A
      non-required check that finished red still refuses, and when the
-     required set cannot be read every check counts as required
+     required set cannot be read, or the base requires no checks at all, every
+     check counts as required
   3. the base branch's tip has no failing check run
   4. the worker's newest pr_open ledger for this PR still validates
   5. no dispatcher:<crew> message to the PR's worker session is undelivered

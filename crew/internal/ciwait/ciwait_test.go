@@ -577,3 +577,54 @@ func TestRequiredSetIsReadOnce(t *testing.T) {
 		t.Errorf("rules read %d times, want 1 (calls %v)", n, g.Calls())
 	}
 }
+
+func TestRequiredReadErrorSaidOnce(t *testing.T) {
+	r := newRig(withRequired(true, nil, optional(darwinRunning)))
+	r.opts.Watch = nil
+	code, out := run(r, req())
+	if code != 3 {
+		t.Fatalf("code = %d, want 3: %s", code, out)
+	}
+	want := "crew: ci wait: required checks of main unreadable: "
+	if n := strings.Count(out, want); n != 1 || !strings.Contains(out, "; waiting for every check") {
+		t.Errorf("said %d times, want once with the fallback: %s", n, out)
+	}
+}
+
+func TestNoRequiredChecksWaitsForAll(t *testing.T) {
+	r := newRig(withRequired(false, nil, optional(darwinRunning)))
+	r.opts.Watch = nil
+	code, out := run(r, req())
+	if code != 3 || !strings.Contains(out, "no required status checks found for main") {
+		t.Fatalf("code = %d, want 3 naming the empty set: %s", code, out)
+	}
+}
+
+func TestRequiredSetIsReadPerBase(t *testing.T) {
+	onDev := strings.Replace(optional(darwinRunning), `"main"`, `"dev"`, 1)
+	pr := script(optional(darwinRunning), onDev, green)
+	rules := `[{"type":"required_status_checks","parameters":{"required_status_checks":[{"context":"check"},{"context":"darwin"}]}}]`
+	g := &ghtest.Fake{Func: func(args []string) (string, error) {
+		switch k := strings.Join(args, " "); {
+		case strings.HasPrefix(k, "api --paginate"):
+			return rules, nil
+		case args[0] == "api":
+			return "", &gh.RunError{Err: errors.New("exit status 1"), Stderr: "gh: Branch not protected (HTTP 404)"}
+		}
+		return pr.Func(args)
+	}}
+	r := newRig(g)
+	r.opts.Watch = nil
+	if code, out := run(r, req()); code != 0 {
+		t.Fatalf("code = %d: %s", code, out)
+	}
+	var bases []string
+	for _, c := range g.Calls() {
+		if strings.HasPrefix(c, "api --paginate") {
+			bases = append(bases, c)
+		}
+	}
+	if len(bases) != 2 || !strings.Contains(bases[0], "/main?") || !strings.Contains(bases[1], "/dev?") {
+		t.Errorf("rules reads = %v, want main then dev", bases)
+	}
+}
