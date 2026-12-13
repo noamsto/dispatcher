@@ -502,8 +502,8 @@ func TestHeldEdgeCrawlsAndQueuedDoesNot(t *testing.T) {
 				dashed++
 				got += n.animates("stroke-dashoffset")
 				n.walk(func(c xnode) {
-					if c.XMLName.Local == "animate" && c.attr("dur") != "3.6s" {
-						t.Errorf("%s: held crawl dur %q, want 3.6s", tc.name, c.attr("dur"))
+					if c.XMLName.Local == "animate" && c.attr("dur") != "1.8s" {
+						t.Errorf("%s: held crawl dur %q, want 1.8s", tc.name, c.attr("dur"))
 					}
 				})
 			}
@@ -525,8 +525,8 @@ func TestHeldCrawlStaysLiveWithFlow(t *testing.T) {
 	if !strings.Contains(svg, `id="comet-`) {
 		t.Error("the working card draws no comet")
 	}
-	if got := smilPeriodMS(svg); got != 3600 {
-		t.Errorf("smilPeriodMS = %d, want 3600", got)
+	if got := smilPeriodMS(svg); got != 1800 {
+		t.Errorf("smilPeriodMS = %d, want 1800", got)
 	}
 }
 
@@ -612,7 +612,7 @@ func TestCometRunsTheWholeRoute(t *testing.T) {
 			t.Fatalf("card %s: tint %v, comet %v, sweep %v", i, hasTint, hasComet, hasSweep)
 		}
 		r, tl, period, lens := cometLayers(c.route)
-		if tint.attr("d") != routeD(c.route) || tint.attr("stroke") != colWorking || tint.attr("stroke-opacity") != "0.35" || tint.attr("stroke-width") != "3.5" {
+		if tint.attr("d") != routeD(c.route) || tint.attr("stroke") != colWorking || tint.attr("stroke-opacity") != "0.2" || tint.attr("stroke-width") != "3.5" {
 			t.Errorf("route-%s: %v", i, tint)
 		}
 		if comet.attr("stroke-dashoffset") != fmtNum(tl-1) {
@@ -678,6 +678,99 @@ func TestCometRunsTheWholeRoute(t *testing.T) {
 	}
 	if flows == 0 {
 		t.Fatal("no flowing card")
+	}
+}
+
+// TestCometTailFadesSmoothly pins the comet's look: ten tail layers whose
+// stacked alpha rises in small steps toward the head, a soft halo, and a short
+// pale core that is the last, topmost layer.
+func TestCometTailFadesSmoothly(t *testing.T) {
+	const head = 9.0
+	for _, length := range []float64{4, 30, 56, 100, 320, 700} {
+		route := []point{{0, 0}, {0, length}}
+		_, tail, _, lens := cometLayers(route)
+		var sb strings.Builder
+		sb.WriteString(`<svg xmlns="http://www.w3.org/2000/svg">`)
+		writeCometLayers(&sb, `id="c" stroke="`+colWorking+`" stroke-dashoffset="0"`, colWorking, route, head)
+		sb.WriteString("</svg>")
+		layers := decodeSVG(t, sb.String()).Nodes[0].paths()
+		if len(layers) != cometLayerCount {
+			t.Fatalf("route %g: %d layers, want %d", length, len(layers), cometLayerCount)
+		}
+		for k, l := range lens {
+			if l < 1 || l > tail {
+				t.Errorf("route %g: layer %d is %g long, want 1 to %g", length, k, l, tail)
+			}
+		}
+		if tail < 28 {
+			continue
+		}
+		num := func(k int, name string) float64 {
+			t.Helper()
+			v, err := strconv.ParseFloat(layers[k].attr(name), 64)
+			if err != nil {
+				t.Fatalf("route %g layer %d %s: %v", length, k, name, err)
+			}
+			return v
+		}
+		const tails, haloA, haloB, core = cometTailLayers, cometTailLayers, cometTailLayers + 1, cometLayerCount - 1
+		if layers[0].attr("stroke-dasharray") != "0 0 "+fmtNum(tail)+" "+fmtNum(length+1) {
+			t.Errorf("route %g: layer 0 dasharray %q is not the full tail", length, layers[0].attr("stroke-dasharray"))
+		}
+		prev, alpha := 0.0, 0.0
+		for k := range tails {
+			if k > 0 && lens[k] >= lens[k-1] {
+				t.Errorf("route %g: layer %d (%g px) is not shorter than layer %d (%g px)", length, k, lens[k], k-1, lens[k-1])
+			}
+			alpha = 1 - (1-alpha)*(1-num(k, "stroke-opacity"))
+			if alpha < prev || alpha-prev > 0.12 {
+				t.Errorf("route %g: layer %d cumulative alpha %.3f after %.3f, want a rise of at most 0.12", length, k, alpha, prev)
+			}
+			prev = alpha
+		}
+		if alpha < 0.8 || alpha > 0.9 {
+			t.Errorf("route %g: tail alpha at the head %.3f, want about 0.85", length, alpha)
+		}
+		widest := 0.0
+		for k := range tails {
+			widest = max(widest, num(k, "stroke-width"))
+		}
+		if num(haloA, "stroke-width") != head+3 || num(haloB, "stroke-width") != head+8 || num(haloB, "stroke-width") <= num(haloA, "stroke-width") || num(haloA, "stroke-width") <= widest {
+			t.Errorf("route %g: halo widths %g and %g, want %g and %g, the widest", length, num(haloA, "stroke-width"), num(haloB, "stroke-width"), head+3, head+8)
+		}
+		if lens[haloA] != min(tail, 34) || lens[haloB] != 22 || lens[core] != 14 || lens[haloA] > tail || lens[haloB] >= lens[haloA] || lens[core] >= lens[haloB] {
+			t.Errorf("route %g: halos %g and %g px and core %g px, want min(tail, 34), 22 and 14", length, lens[haloA], lens[haloB], lens[core])
+		}
+		if num(core, "stroke-width") != head || num(core, "stroke-width") < widest {
+			t.Errorf("route %g: core width %g, want %g and >= every tail width %g", length, num(core, "stroke-width"), head, widest)
+		}
+		if num(haloA, "stroke-opacity") != 0.2 || num(haloB, "stroke-opacity") != 0.14 || num(core, "stroke-opacity") != 1 {
+			t.Errorf("route %g: halo opacities %g and %g, core %g, want 0.2, 0.14 and 1", length, num(haloA, "stroke-opacity"), num(haloB, "stroke-opacity"), num(core, "stroke-opacity"))
+		}
+		if c := layers[core].attr("stroke"); c != mixWhite(colWorking, 0.8) || c == colWorking {
+			t.Errorf("route %g: core stroke %q, want the route colour mixed toward white", length, c)
+		}
+		for k := range core {
+			if layers[k].attr("stroke") != "" {
+				t.Errorf("route %g: layer %d overrides stroke %q", length, k, layers[k].attr("stroke"))
+			}
+		}
+	}
+}
+
+func TestMixWhite(t *testing.T) {
+	for _, tc := range []struct {
+		in   string
+		f    float64
+		want string
+	}{
+		{"#000000", 0, "#000000"},
+		{"#000000", 1, "#ffffff"},
+		{"#a6e3a1", 0.8, "#edf9ec"},
+	} {
+		if got := mixWhite(tc.in, tc.f); got != tc.want {
+			t.Errorf("mixWhite(%s, %g) = %s, want %s", tc.in, tc.f, got, tc.want)
+		}
 	}
 }
 

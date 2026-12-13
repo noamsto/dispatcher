@@ -22,12 +22,12 @@ const (
 	glowBase   = 0.85
 	glowPeak   = 0.15
 	blockedDur = "1.8s"
-	// The comet, glow and blocked loops are 1.8 s and the sweep and held loops
-	// 3.6 s: the loop LCM stays 3600 ms, under smil.go's maxLoopMS.
+	// Every always-on loop is 1.8 s; the 3.6 s loop keeper in shotsvg.go only
+	// exists while a one-shot is live.
 	cometDur       = "1.8s"
-	sweepDur       = "3.6s"
+	sweepDur       = "1.8s"
 	blockedMinOp   = 0.35
-	heldDur        = "3.6s"
+	heldDur        = "1.8s"
 	glowDur        = "1.8s"
 	waitingDash    = ` stroke-dasharray="6 4"`
 	waitingEdgeDsh = ` stroke-dasharray="5 4"`
@@ -184,12 +184,38 @@ func routeD(route []point) string {
 	return d.String()
 }
 
-const cometLayerCount = 4
-
-var (
-	cometLenFrac = [cometLayerCount]float64{1, 0.55, 0.25, 0.06}
-	cometOpacity = [cometLayerCount]string{"0.25", "0.45", "0.7", "1"}
+// A comet is cometTailLayers stacked tail layers of equal length steps, then
+// two stepped halos and a short pale core on top.
+const (
+	cometTailLayers = 10
+	cometLayerCount = cometTailLayers + 3
+	cometHaloALen   = 34
+	cometHaloBLen   = 22
+	cometCoreLen    = 14
+	cometTailAlpha  = 0.85
 )
+
+// cometTailOpacity is tail layer k's opacity, solved so the stacked alpha
+// after layers 0..k is cometTailAlpha*(k+1)/cometTailLayers: a near-linear ramp
+// from the tail's end to its head.
+func cometTailOpacity(k int) string {
+	at := func(k int) float64 { return cometTailAlpha * float64(k+1) / cometTailLayers }
+	prev := 0.0
+	if k > 0 {
+		prev = at(k - 1)
+	}
+	return fmtNum(1 - (1-at(k))/(1-prev))
+}
+
+// mixWhite is hex ("#rrggbb") moved f of the way toward white.
+func mixWhite(hex string, f float64) string {
+	out := "#"
+	for i := 1; i < 7; i += 2 {
+		c, _ := strconv.ParseUint(hex[i:i+2], 16, 8)
+		out += fmt.Sprintf("%02x", int(math.Round(float64(c)+f*(255-float64(c)))))
+	}
+	return out
+}
 
 // cometLayers is the route length r, the tail t, the dash period and each
 // layer's dash length. The tail is t = min(160, r/2) long and the period is
@@ -202,19 +228,30 @@ func cometLayers(route []point) (r, tail, period float64, lens [cometLayerCount]
 		r += math.Hypot(route[i].x-route[i-1].x, route[i].y-route[i-1].y)
 	}
 	tail = math.Round(min(160, r/2)*100) / 100
-	for i, f := range cometLenFrac {
-		lens[i] = math.Round(min(tail, max(1, tail*f))*100) / 100
+	for i := range lens {
+		switch {
+		case i < cometTailLayers:
+			lens[i] = tail * float64(cometTailLayers-i) / cometTailLayers
+		case i == cometTailLayers:
+			lens[i] = cometHaloALen
+		case i == cometTailLayers+1:
+			lens[i] = cometHaloBLen
+		default:
+			lens[i] = cometCoreLen
+		}
+		lens[i] = math.Round(min(tail, max(1, lens[i]))*100) / 100
 	}
 	return r, tail, r + tail + 1, lens
 }
 
-// writeCometLayers writes the open <g> of one comet, its layer paths and the
-// closing tag. Layer i's dasharray is "0 (t-l) l (p-t)", so with the group's
-// stroke-dashoffset t-h every layer's dash ends at h along the route; the
-// group's animation is the only one. The head layer is widest. Caps stay
-// butt: the leading zero-length dash would draw a stray dot behind the comet
-// with round caps.
-func writeCometLayers(s *strings.Builder, open string, route []point, head float64, anims ...string) {
+// writeCometLayers writes the open <g> of one comet in col, its layer paths
+// and the closing tag. Layer i's dasharray is "0 (t-l) l (p-t)", so with the
+// group's stroke-dashoffset t-h every layer's dash ends at h along the route;
+// the group's animation is the only one. The tail tapers from 3 px to 0.6 head
+// and the halo and the core, drawn last, are the widest. Caps stay butt: the
+// leading zero-length dash would draw a stray dot behind the comet with round
+// caps.
+func writeCometLayers(s *strings.Builder, open, col string, route []point, head float64, anims ...string) {
 	_, t, period, lens := cometLayers(route)
 	fmt.Fprintf(s, "<g %s>\n", open)
 	for _, a := range anims {
@@ -222,9 +259,24 @@ func writeCometLayers(s *strings.Builder, open string, route []point, head float
 	}
 	d := routeD(route)
 	for i, l := range lens {
-		w := 3 + float64(i)*(head-3)/(cometLayerCount-1)
-		fmt.Fprintf(s, `<path d="%s" fill="none" stroke-width="%s" stroke-opacity="%s" stroke-dasharray="0 %s %s %s"/>`+"\n",
-			d, fmtNum(w), cometOpacity[i], fmtNum(t-l), fmtNum(l), fmtNum(period-t))
+		var w, extra string
+		switch i {
+		case cometTailLayers:
+			w, extra = fmtNum(head+3), "0.2"
+		case cometTailLayers + 1:
+			w, extra = fmtNum(head+8), "0.14"
+		case cometTailLayers + 2:
+			w, extra = fmtNum(head), "1"
+		default:
+			w = fmtNum(3 + float64(i)*(head*0.6-3)/(cometTailLayers-1))
+			extra = cometTailOpacity(i)
+		}
+		stroke := ""
+		if i == cometLayerCount-1 {
+			stroke = ` stroke="` + mixWhite(col, 0.8) + `"`
+		}
+		fmt.Fprintf(s, `<path d="%s" fill="none"%s stroke-width="%s" stroke-opacity="%s" stroke-dasharray="0 %s %s %s"/>`+"\n",
+			d, stroke, w, extra, fmtNum(t-l), fmtNum(l), fmtNum(period-t))
 	}
 	s.WriteString("</g>\n")
 }
@@ -237,8 +289,8 @@ func writeComet(s *strings.Builder, idx int, route []point) {
 		return
 	}
 	i := strconv.Itoa(idx)
-	element(s, "path", `id="route-`+i+`" `+pathAttrs(routeD(route), colWorking, 3.5, ` stroke-opacity="0.35"`))
-	writeCometLayers(s, `id="comet-`+i+`" stroke="`+colWorking+`" stroke-dashoffset="`+fmtNum(t-1)+`"`, route, 6,
+	element(s, "path", `id="route-`+i+`" `+pathAttrs(routeD(route), colWorking, 3.5, ` stroke-opacity="0.2"`))
+	writeCometLayers(s, `id="comet-`+i+`" stroke="`+colWorking+`" stroke-dashoffset="`+fmtNum(t-1)+`"`, colWorking, route, 9,
 		smil("stroke-dashoffset", fmtNum(t-1)+";"+fmtNum(t-r), cometDur))
 }
 
