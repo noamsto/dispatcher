@@ -134,7 +134,7 @@ func Check(dir, log, crew string, since int64, o Options) bool {
 		return false
 	}
 	// Record the id before posting: a lost write after the post would re-post
-	// on every pass.
+	// on every pass, while a crash between the two drops this identity's event.
 	if !writeSeen(dir, seenPath, seen{Target: target, ID: id, MS: nowMS}) {
 		return false
 	}

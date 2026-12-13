@@ -332,3 +332,23 @@ func TestSecondIdentityAfterHandOff(t *testing.T) {
 		t.Errorf("body = %v", rows[1]["body"])
 	}
 }
+
+func TestAppendFailureRollsBackAndRetriesAfterWindow(t *testing.T) {
+	f := newFixture(t)
+	f.ids["entry"] = newID
+	f.log = t.TempDir()
+	if f.check() {
+		t.Fatal("posted to a log that cannot be appended")
+	}
+	f.log = filepath.Join(t.TempDir(), "events.jsonl")
+	if f.seen().Target != f.targets["entry"] || f.seen().ID != "" || len(f.rows()) != 0 {
+		t.Fatalf("seen %+v rows %v", f.seen(), f.rows())
+	}
+	f.now = f.now.Add(301 * time.Second)
+	if !f.check() {
+		t.Fatal("retry after the window did not post")
+	}
+	if rows := f.rows(); len(rows) != 1 {
+		t.Fatalf("rows = %v", rows)
+	}
+}
