@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -558,7 +559,7 @@ func TestRunRefusals(t *testing.T) {
 		{name: "ignored entry", setup: func(f *fixture) {
 			f.task("## Acceptance\n\n- AC1: `true` passes\n")
 			f.before = "!! build/"
-		}, want: "ignored files count too; preview removal with git clean -ndX"},
+		}, want: "ignored files count too, except those the origin default branch's committed .gitignore files ignore; preview removal with git clean -ndX"},
 		{name: "assume-unchanged entry", setup: func(f *fixture) {
 			f.task("## Acceptance\n\n- AC1: `true` passes\n")
 			f.lsv = "H ok.go\nh a.go"
@@ -609,5 +610,131 @@ func TestRunNoRunnableItems(t *testing.T) {
 	}
 	if rows := f.rows(); rows != nil {
 		t.Errorf("rows written: %s", results(rows))
+	}
+}
+
+// realRepo is a repo on branch with a base commit on main (origin/main and
+// origin/HEAD point at it) whose committed .gitignore files are the base rules.
+func realRepo(t *testing.T, env []string) string {
+	t.Helper()
+	repo, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	gitRun := func(args ...string) {
+		t.Helper()
+		cmd := exec.Command("git", append([]string{"-C", repo, "-c", "user.name=t", "-c", "user.email=t@t"}, args...)...)
+		cmd.Env = env
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+	write(t, repo, ".gitignore", "node_modules/\n__pycache__/\n/target\n*.log\n!keep.log\n")
+	write(t, repo, "sub/.gitignore", "/out/\n")
+	write(t, repo, "README.md", "x\n")
+	gitRun("init", "-q", "-b", "main")
+	gitRun("add", "-A")
+	gitRun("commit", "-q", "-m", "base")
+	gitRun("update-ref", "refs/remotes/origin/main", "HEAD")
+	gitRun("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
+	gitRun("switch", "-q", "-c", branch)
+	return repo
+}
+
+func write(t *testing.T, root, rel, content string) {
+	t.Helper()
+	p := filepath.Join(root, rel)
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p, []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestRunBaseIgnore(t *testing.T) {
+	tests := []struct {
+		name  string
+		setup func(t *testing.T, repo string, gitRun func(...string))
+		code  int
+		want  string
+	}{
+		{name: "base-ignored dirs pass", setup: func(t *testing.T, repo string, _ func(...string)) {
+			write(t, repo, "node_modules/x/index.js", "x")
+			write(t, repo, "pkg/__pycache__/m.pyc", "x")
+			write(t, repo, "sub/out/a", "x")
+		}},
+		{name: "info/exclude refused", setup: func(t *testing.T, repo string, _ func(...string)) {
+			write(t, repo, ".git/info/exclude", "secret_test.go\n")
+			write(t, repo, "secret_test.go", "x")
+		}, code: 1, want: "!! secret_test.go"},
+		{name: "branch-added rule refused", setup: func(t *testing.T, repo string, gitRun func(...string)) {
+			write(t, repo, ".gitignore", "node_modules/\n__pycache__/\n/target\n*.log\n!keep.log\nplanted/\n")
+			gitRun("commit", "-q", "-am", "plant")
+			write(t, repo, "planted/x_test.go", "x")
+		}, code: 1, want: "!! planted/"},
+		{name: "untracked nested gitignore refused", setup: func(t *testing.T, repo string, _ func(...string)) {
+			write(t, repo, "extra/.gitignore", "*_test.go\n!.gitignore\n")
+			write(t, repo, "extra/y_test.go", "x")
+		}, code: 1, want: "extra/y_test.go"},
+		{name: "no origin refs fails closed", setup: func(t *testing.T, repo string, gitRun func(...string)) {
+			gitRun("symbolic-ref", "--delete", "refs/remotes/origin/HEAD")
+			gitRun("update-ref", "-d", "refs/remotes/origin/main")
+			write(t, repo, "node_modules/x", "x")
+		}, code: 1, want: "!! node_modules/"},
+		{name: "colon root name refused", setup: func(t *testing.T, repo string, _ func(...string)) {
+			write(t, repo, ".git/info/exclude", "/:*\n")
+			write(t, repo, ":(top)target/x_test.go", "x")
+		}, code: 1, want: ":(top)target"},
+		{name: "core.excludesFile refused", setup: func(t *testing.T, repo string, gitRun func(...string)) {
+			ex := filepath.Join(t.TempDir(), "excludes")
+			write(t, filepath.Dir(ex), filepath.Base(ex), "hidden_test.go\n")
+			gitRun("config", "core.excludesFile", ex)
+			write(t, repo, "hidden_test.go", "x")
+		}, code: 1, want: "!! hidden_test.go"},
+		{name: "base negation not widened", setup: func(t *testing.T, repo string, _ func(...string)) {
+			write(t, repo, "logs2/.gitignore", "keep.log\n.gitignore\n")
+			write(t, repo, "logs2/keep.log", "x")
+		}, code: 1, want: "!! logs2/keep.log"},
+		{name: "anchored dir and file patterns pass", setup: func(t *testing.T, repo string, _ func(...string)) {
+			write(t, repo, "target/debug/x", "x")
+			write(t, repo, "a.log", "x")
+			write(t, repo, "lib/x.log", "x")
+		}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			home := t.TempDir()
+			env := []string{"GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1", "HOME=" + home, "XDG_CONFIG_HOME=" + home}
+			for _, kv := range os.Environ() {
+				if name, _, _ := strings.Cut(kv, "="); !strings.HasPrefix(name, "GIT_") && name != "HOME" && name != "XDG_CONFIG_HOME" {
+					env = append(env, kv)
+				}
+			}
+			repo := realRepo(t, env)
+			gitRun := func(args ...string) {
+				t.Helper()
+				cmd := exec.Command("git", append([]string{"-C", repo, "-c", "user.name=t", "-c", "user.email=t@t"}, args...)...)
+				cmd.Env = env
+				if out, err := cmd.CombinedOutput(); err != nil {
+					t.Fatalf("git %v: %v\n%s", args, err, out)
+				}
+			}
+			tc.setup(t, repo, gitRun)
+
+			f := newFixture(t)
+			f.task("## Acceptance\n\n- AC1: `true` passes\n")
+			o := f.opts()
+			o.Git = git.Exec{Env: env}
+			o.Dir = repo
+			var stdout, stderr bytes.Buffer
+			code := Run(context.Background(), Request{Timeout: time.Minute}, o, &stdout, &stderr)
+			if code != tc.code {
+				t.Fatalf("exit %d, want %d\nstdout: %s\nstderr: %s", code, tc.code, stdout.String(), stderr.String())
+			}
+			if !strings.Contains(stderr.String(), tc.want) {
+				t.Errorf("stderr lacks %q:\n%s", tc.want, stderr.String())
+			}
+		})
 	}
 }

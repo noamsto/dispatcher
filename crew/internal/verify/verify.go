@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -132,7 +133,7 @@ func Run(ctx context.Context, req Request, o Options, stdout, stderr io.Writer) 
 	if dirty != "" {
 		hint := ""
 		if strings.Contains(dirty, "!! ") {
-			hint = "\nignored files count too; preview removal with git clean -ndX"
+			hint = "\nignored files count too, except those the origin default branch's committed .gitignore files ignore; preview removal with git clean -ndX"
 		}
 		return refuse("the tree differs from HEAD; commit or remove these first:\n%s%s", dirty, hint)
 	}
@@ -227,8 +228,11 @@ func Run(ctx context.Context, req Request, o Options, stdout, stderr io.Writer) 
 // vouch for hidden entries.
 //
 // ignored also lists ignored files, since a .gitignore, .git/info/exclude or
-// core.excludesFile can hide a planted file. Only the pre-run check sets it: a
-// run's own build artifacts (__pycache__/) must not fail the closing check.
+// core.excludesFile can hide a planted file; only those the origin default
+// branch's committed .gitignore files ignore (baseIgnored) are let through, so
+// dependency dirs like node_modules/ do not block a run. Only the pre-run check
+// sets it: a run's own build artifacts (__pycache__/) must not fail the closing
+// check.
 // The check-run-check design sees only what is present at each check; a process
 // the session runs concurrently can plant and remove files between them, a
 // known limit like PATH.
@@ -241,11 +245,25 @@ func porcelain(ctx context.Context, c git.Client, top string, ignored bool) (str
 	if err != nil {
 		return "", err
 	}
-	var kept []string
+	var kept, cands []string
 	for line := range strings.SplitSeq(out, "\n") {
-		if !git.ScaffoldRe.MatchString(line) && !ignoredOK(top, line) {
-			kept = append(kept, line)
+		if git.ScaffoldRe.MatchString(line) || ignoredOK(top, line) {
+			continue
 		}
+		kept = append(kept, line)
+		if path, ok := strings.CutPrefix(line, "!! "); ok {
+			cands = append(cands, path)
+		}
+	}
+	if len(cands) > 0 {
+		pass, err := baseIgnored(ctx, c, top, cands)
+		if err != nil {
+			return "", fmt.Errorf("base ignore rules: %w", err)
+		}
+		kept = slices.DeleteFunc(kept, func(line string) bool {
+			path, ok := strings.CutPrefix(line, "!! ")
+			return ok && pass[path]
+		})
 	}
 	tags, err := c.Run(ctx, "", "-C", top, "ls-files", "-v")
 	if err != nil {
@@ -289,6 +307,103 @@ func ignoredOK(top, line string) bool {
 }
 
 var nixLink = regexp.MustCompile(`^(\.pre-commit-config\.yaml|result(-[^/]*)?)$`)
+
+// baseIgnored is the subset of the `!! <path>` status paths that the origin
+// default branch's committed .gitignore files ignore. A throwaway repo holds
+// only those base blobs, so .git/info/exclude, core.excludesFile and a
+// .gitignore the branch added or changed play no part. With no base commit no
+// path passes.
+//
+// Known limits: refs/remotes/origin is local state the session can rewrite and
+// verify does not fetch; a base-ignored directory passes whole, whatever it
+// holds; base-ignored file patterns (*.pyc) pass at any depth. Quoted paths and
+// root names starting with `:` (check-ignore reads arguments as pathspecs) are
+// never queried, so they stay refused.
+func baseIgnored(ctx context.Context, c git.Client, top string, paths []string) (map[string]bool, error) {
+	pass := map[string]bool{}
+	base := baseCommit(ctx, c, top)
+	if base == "" {
+		return pass, nil
+	}
+	mirror, err := os.MkdirTemp("", "crew-verify-ignore-")
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = os.RemoveAll(mirror) }()
+	if _, err := c.Run(ctx, "", "init", "-q", "--template=", mirror); err != nil {
+		return nil, err
+	}
+	tree, err := c.Run(ctx, "", "-C", top, "ls-tree", "-r", "-z", base)
+	if err != nil {
+		return nil, err
+	}
+	for ent := range strings.SplitSeq(tree, "\x00") {
+		meta, path, ok := strings.Cut(ent, "\t")
+		f := strings.Fields(meta)
+		if !ok || len(f) != 3 || f[1] != "blob" || (f[0] != "100644" && f[0] != "100755") {
+			continue
+		}
+		if (path != ".gitignore" && !strings.HasSuffix(path, "/.gitignore")) || !filepath.IsLocal(path) {
+			continue
+		}
+		blob, err := c.Run(ctx, "", "-C", top, "cat-file", "blob", f[2])
+		if err != nil {
+			return nil, err
+		}
+		dst := filepath.Join(mirror, path)
+		if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+			return nil, err
+		}
+		if err := os.WriteFile(dst, []byte(blob+"\n"), 0o644); err != nil {
+			return nil, err
+		}
+	}
+
+	byName := map[string]string{}
+	var query []string
+	for _, p := range paths {
+		name := strings.TrimSuffix(p, "/")
+		if strings.HasPrefix(p, `"`) || strings.HasPrefix(p, ":") || !filepath.IsLocal(name) {
+			continue
+		}
+		dst := filepath.Join(mirror, name)
+		if name != p {
+			if os.MkdirAll(dst, 0o755) != nil {
+				continue
+			}
+		} else if _, err := os.Lstat(dst); !errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		byName[name] = p
+		query = append(query, name)
+	}
+	for chunk := range slices.Chunk(query, 256) {
+		args := append([]string{"-C", mirror, "-c", "core.excludesFile=/dev/null", "-c", "core.ignoreCase=false", "-c", "core.quotePath=false", "check-ignore", "--no-index", "--"}, chunk...)
+		out, err := c.Run(ctx, "", args...)
+		if ee := (*git.ExitError)(nil); errors.As(err, &ee) && ee.Code == 1 {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		for name := range strings.SplitSeq(out, "\n") {
+			if p, ok := byName[name]; ok {
+				pass[p] = true
+			}
+		}
+	}
+	return pass, nil
+}
+
+// baseCommit is the commit of the origin default branch (origin/HEAD, else
+// origin/main), "" when neither resolves.
+func baseCommit(ctx context.Context, c git.Client, top string) string {
+	ref := "refs/remotes/origin/main"
+	if sym := git.Output(ctx, c, "", "-C", top, "symbolic-ref", "refs/remotes/origin/HEAD"); strings.HasPrefix(sym, "refs/remotes/origin/") && len(sym) > len("refs/remotes/origin/") {
+		ref = sym
+	}
+	return git.Output(ctx, c, "", "-C", top, "rev-parse", "--verify", "--quiet", ref+"^{commit}")
+}
 
 // hardened runs every git call with replace refs ignored (a session-made
 // `git replace` would make status compare against other content than HEAD
