@@ -712,11 +712,11 @@ func TestCrewFlagOwnsCursorAndLock(t *testing.T) {
 func TestLockHeldAndReclaimed(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
-		held    string // "self" is this pid; "" leaves no pid file at all
+		held    string // "parent" and "dead" resolve to a pid; "" leaves no pid file at all
 		refuses bool
 	}{
 		{"live holder", "parent", true},
-		{"dead holder", "99998", false},
+		{"dead holder", "dead", false},
 		{"empty pid file", "", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -731,6 +731,15 @@ func TestLockHeldAndReclaimed(t *testing.T) {
 				// idempotent for the owner's own pid, and that is what the watch
 				// writes. The test runner's parent is live and is not it.
 				held = strconv.Itoa(os.Getppid())
+			}
+			if held == "dead" {
+				// A fixed number can be a live pid on a busy host: take the pid
+				// of a child that has exited and been reaped.
+				child := exec.Command(os.Args[0], "-test.run=^$")
+				if err := child.Run(); err != nil {
+					t.Fatal(err)
+				}
+				held = strconv.Itoa(child.Process.Pid)
 			}
 			if held != "" {
 				if err := os.WriteFile(filepath.Join(lockd, "pid"), []byte(held+"\n"), 0o644); err != nil {
