@@ -220,8 +220,9 @@ func Run(ctx context.Context, req Request, o Options, stdout, stderr io.Writer) 
 
 // porcelain is `git status --porcelain` minus scaffold files. The flags override
 // git config (status.showUntrackedFiles, diff.ignoreSubmodules, core.fsmonitor,
-// core.ignoreStat, core.checkStat, core.trustctime) that could hide dirt; assume-unchanged and skip-worktree
-// index entries are added since status skips them. Skip-worktree is refused
+// core.ignoreStat, core.checkStat, core.trustctime) that could hide dirt;
+// assume-unchanged and skip-worktree index entries are added since status
+// skips them. Skip-worktree is refused
 // even in a sparse checkout: core.sparseCheckout is session-settable config
 // (GIT_CONFIG_*), so it cannot vouch for hidden entries.
 //
@@ -267,8 +268,11 @@ func porcelain(ctx context.Context, c git.Client, top string, ignored bool) (str
 // under that prefix; WORKER_TASK.md is gitignored here), the devshell's
 // top-level .direnv/, and its .pre-commit-config.yaml and nix out-links, which
 // count only as symlinks into /nix/store so a planted regular file cannot hide
-// there. .direnv/ is allowed by name because direnv recreates it constantly; an
-// item running `direnv exec` can be influenced through it, a known limit.
+// there. The check proves the link points into the store, not that the devshell
+// made it: content the session adds to the store itself (`nix store add-file`,
+// `builtins.toFile`) is a known limit. .direnv/ is allowed by name because
+// direnv recreates it constantly; an item running `direnv exec` can be
+// influenced through it, a known limit.
 func ignoredOK(top, line string) bool {
 	path, ok := strings.CutPrefix(line, "!! ")
 	if !ok {
@@ -281,7 +285,7 @@ func ignoredOK(top, line string) bool {
 		return false
 	}
 	target, err := os.Readlink(filepath.Join(top, path))
-	return err == nil && strings.HasPrefix(target, "/nix/store/")
+	return err == nil && strings.HasPrefix(filepath.Clean(target), "/nix/store/")
 }
 
 var nixLink = regexp.MustCompile(`^(\.pre-commit-config\.yaml|result(-[^/]*)?)$`)

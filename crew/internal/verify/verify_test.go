@@ -425,6 +425,21 @@ func TestRunIgnoredNixNamesNeedStoreSymlink(t *testing.T) {
 			}
 		},
 		"result-bin": func(t *testing.T, path string) {},
+		"result-dotdot": func(t *testing.T, path string) {
+			if err := os.Symlink("/nix/store/../../tmp/x", path); err != nil {
+				t.Fatal(err)
+			}
+		},
+		"result-relative": func(t *testing.T, path string) {
+			if err := os.Symlink("nix/store/x", path); err != nil {
+				t.Fatal(err)
+			}
+		},
+		"result-storeroot": func(t *testing.T, path string) {
+			if err := os.Symlink("/nix/store", path); err != nil {
+				t.Fatal(err)
+			}
+		},
 	}
 	for name, plant := range cases {
 		t.Run(name, func(t *testing.T) {
