@@ -1237,3 +1237,124 @@ func TestLedgerUsesTrustedTaskRecord(t *testing.T) {
 		}
 	})
 }
+
+const (
+	rulesIn = "api --paginate repos/{owner}/{repo}/rules/branches/main?per_page=100"
+	protIn  = "api repos/{owner}/{repo}/branches/main/protection/required_status_checks"
+)
+
+func requiredRules(contexts ...string) string {
+	var cs []string
+	for _, c := range contexts {
+		cs = append(cs, fmt.Sprintf(`{"context":%q}`, c))
+	}
+	return `[{"type":"required_status_checks","parameters":{"required_status_checks":[` + strings.Join(cs, ",") + `]}}]`
+}
+
+func TestNonRequiredChecks(t *testing.T) {
+	unprotected := &gh.RunError{Err: errors.New("exit status 1"), Stderr: "gh: Branch not protected (HTTP 404)"}
+	limited := &gh.RunError{Err: errors.New("exit status 1"), Stderr: "gh: API rate limit exceeded for user ID 1."}
+	roll := func(entries ...string) string { return "[" + strings.Join(entries, ",") + "]" }
+	notRequired := func(verb string) string {
+		return "head check darwin: " + verb + ", not required by main — not waited for"
+	}
+	tests := []struct {
+		name     string
+		roll     string
+		rules    string
+		rulesErr error
+		protErr  error
+		jobs     map[string]string
+		policy   bool
+		code     int
+		stderr   string
+		stdout   string
+		merged   bool
+	}{
+		{name: "pending non-required merges", roll: roll(okCheck, darwinPending), rules: requiredRules("check"), protErr: unprotected,
+			merged: true, stdout: notRequired("still running")},
+		{name: "pending non-required merges under policy", roll: roll(okCheck, darwinPending), rules: requiredRules("check"), protErr: unprotected,
+			policy: true, merged: true, stdout: notRequired("still running")},
+		{name: "pending status context non-required merges", roll: roll(okCheck, ctxPending), rules: requiredRules("check"), protErr: unprotected,
+			merged: true, stdout: "head check ci/mac: still running, not required by main — not waited for"},
+		{name: "failed non-required refuses", roll: roll(okCheck, darwinCancelled), rules: requiredRules("check"), protErr: unprotected,
+			code: 1, stderr: "head check darwin is cancelled"},
+		{name: "pending required refuses", roll: roll(okCheck, darwinPending), rules: requiredRules("check", "darwin"), protErr: unprotected,
+			code: 1, stderr: "checks still running (darwin)"},
+		{name: "required read error refuses", roll: roll(okCheck, darwinPending), rulesErr: errors.New("boom"), protErr: unprotected,
+			code: 1, stderr: "checks still running (darwin); retry when they finish (required checks of main could not be read"},
+		{name: "nothing required refuses", roll: roll(okCheck, darwinPending), rules: `[]`, protErr: unprotected,
+			code: 1, stderr: "checks still running (darwin); retry when they finish (required checks of main could not be read: no required status checks found for main"},
+		{name: "required context without an entry", roll: roll(okCheck, darwinPending), rules: requiredRules("check", "ghost"), protErr: unprotected,
+			merged: true, stdout: notRequired("still running")},
+		{name: "never-started non-required merges", roll: roll(okCheck, darwinFailed), rules: requiredRules("check"), protErr: unprotected,
+			jobs: map[string]string{jobIn("8"): neverJob}, merged: true, stdout: notRequired("never started")},
+		{name: "never-started required refuses", roll: roll(okCheck, darwinFailed), rules: requiredRules("check", "darwin"), protErr: unprotected,
+			jobs: map[string]string{jobIn("8"): neverJob}, code: 1, stderr: "head check darwin is failure"},
+		{name: "started non-required failure refuses", roll: roll(okCheck, darwinFailed), rules: requiredRules("check"), protErr: unprotected,
+			jobs: map[string]string{jobIn("8"): startedJob}, code: 1, stderr: "head check darwin is failure"},
+		{name: "rate limited required read", roll: roll(okCheck, darwinPending), rulesErr: limited, protErr: unprotected,
+			code: 1, stderr: "GitHub rate limit hit"},
+		{name: "protection 404 of another kind fails closed", roll: roll(okCheck, darwinPending), rules: requiredRules("check"),
+			protErr: &gh.RunError{Err: errors.New("exit status 1"), Stderr: "gh: Not Found (HTTP 404)"},
+			code:    1, stderr: "checks still running (darwin)"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			run := func(dry bool) (code int, stdout, stderr string, g *ghtest.Fake) {
+				dir := t.TempDir()
+				paths := bus.Paths{Common: dir, Dir: dir, Log: filepath.Join(dir, "events.jsonl")}
+				if err := os.WriteFile(paths.Log, []byte(okRow+"\n"), 0o644); err != nil {
+					t.Fatal(err)
+				}
+				g = &ghtest.Fake{Func: func(args []string) (string, error) {
+					k := strings.Join(args, " ")
+					switch k {
+					case viewIn:
+						return view("OPEN", "false", "MERGEABLE", tt.roll), nil
+					case runsIn:
+						return okRuns, nil
+					case mergeG:
+						return "merged", nil
+					case rulesIn:
+						return tt.rules, tt.rulesErr
+					case protIn:
+						return "", tt.protErr
+					case "api rate_limit --jq [.resources[] | select(.remaining == 0) | .reset] | max // empty":
+						return "1795000000", nil
+					}
+					if out, ok := tt.jobs[k]; ok {
+						return out, nil
+					}
+					return "", fmt.Errorf("no answer for %v", args)
+				}}
+				git := &gittest.Fake{Func: func(string, []string) (string, error) { return "", nil }}
+				req := merge.Request{PR: "7", Crew: "c1", DryRun: dry}
+				o := merge.Options{GH: g, Git: git, Dir: dir, Reply: reply.Options{Clock: clock.FromEnv()}}
+				if tt.policy {
+					req.Policy = "night"
+					o.Policy = func(string) (policy.Grant, error) { return legacyNight, nil }
+				}
+				var out, errb bytes.Buffer
+				code = merge.Run(context.Background(), req, paths, &out, &errb, o)
+				return code, out.String(), errb.String(), g
+			}
+			code, _, stderr, g := run(false)
+			if code != tt.code {
+				t.Fatalf("code = %d, want %d (stderr %q)", code, tt.code, stderr)
+			}
+			if !strings.Contains(stderr, tt.stderr) {
+				t.Errorf("stderr = %q, want it to contain %q", stderr, tt.stderr)
+			}
+			if got := slices.Contains(g.Calls(), mergeG); got != tt.merged {
+				t.Errorf("merged = %v, want %v", got, tt.merged)
+			}
+			// The report line only prints on a dry run.
+			if tt.stdout != "" {
+				if _, stdout, _, _ := run(true); !strings.Contains(stdout, tt.stdout) {
+					t.Errorf("dry-run stdout = %q, want it to contain %q", stdout, tt.stdout)
+				}
+			}
+		})
+	}
+}

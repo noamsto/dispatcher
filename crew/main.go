@@ -333,7 +333,7 @@ type root struct {
 	Index indexCmd `cmd:"" name:"index" help:"The repo index of layout-2 crews."`
 	Gc    gcCmd    `cmd:"" name:"gc" help:"Archive ended layout-2 crews; prune old archives when asked."`
 
-	Merge mergeCmd `cmd:"" name:"merge" help:"Merge a PR only when head, base and ledger are green."`
+	Merge mergeCmd `cmd:"" name:"merge" help:"Merge a PR only when head, base and ledger are green; checks the base does not require may still be running."`
 
 	Followups followupsCmd `cmd:"" name:"followups" help:"Plan or apply a PR's follow-up batch."`
 
