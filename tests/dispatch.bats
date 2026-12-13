@@ -21713,15 +21713,34 @@ ROWS
 
 @test "task record: a resume without DISPATCH_SPEC carries the record's task, not the edited worktree doc" {
   setup_resume_branch feat/42-do-a-thing
-  DISPATCH_PROFILE=personal run run_dispatch standard sonnet --effort medium --crew-id c1 42 "Do a thing"
+  local spec="$BATS_TEST_TMPDIR/spec.md" doc="$TEST_REPO/.dispatch-wt/feat-42-do-a-thing/WORKER_TASK.md"
+  printf 'Original body\n' >"$spec"
+  DISPATCH_PROFILE=personal DISPATCH_SPEC="$spec" \
+    run run_dispatch standard sonnet --effort medium --crew-id c1 42 "Do a thing"
   [ "$status" -eq 0 ]
-  doc="$TEST_REPO/.dispatch-wt/feat-42-do-a-thing/WORKER_TASK.md"
-  sed -i 's/Do a thing/Tampered task text/' "$doc"
+  sed -i 's/Original body/Tampered task text/' "$doc"
   grep -qF 'Tampered task text' "$doc"
   DISPATCH_PROFILE=personal run run_dispatch standard sonnet --effort medium 42 --crew-id c1 "Do a thing"
   [ "$status" -eq 0 ]
-  grep -qF "Do a thing" "$doc"
+  grep -qF 'Original body' "$doc"
   run ! grep -qF 'Tampered task text' "$doc"
+}
+
+@test "task record: a resume carrying the worktree doc writes no record" {
+  setup_resume_branch feat/42-do-a-thing
+  local spec="$BATS_TEST_TMPDIR/spec.md" doc="$TEST_REPO/.dispatch-wt/feat-42-do-a-thing/WORKER_TASK.md"
+  local rec="$TEST_REPO/.git/crew/tasks/feat/42-do-a-thing"
+  printf 'Original body\n' >"$spec"
+  DISPATCH_PROFILE=personal DISPATCH_SPEC="$spec" \
+    run run_dispatch standard sonnet --effort medium --crew-id c1 42 "Do a thing"
+  [ "$status" -eq 0 ]
+  [ -f "$rec" ]
+  rm -f -- "$rec"
+  sed -i 's/Original body/Tampered task text/' "$doc"
+  DISPATCH_PROFILE=personal run run_dispatch standard sonnet --effort medium 42 --crew-id c1 "Do a thing"
+  [ "$status" -eq 0 ]
+  grep -qF 'Tampered task text' "$doc"
+  [ ! -e "$rec" ]
 }
 
 @test "task record: a symlinked tasks dir is refused and its target left empty" {

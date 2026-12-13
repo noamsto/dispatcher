@@ -752,6 +752,37 @@ commit_unpushed_and_dirty() {
   [ "$(mark_rows | wc -l)" -eq 1 ]
 }
 
+@test "dispatch migrate sends the record's task, not an edited worktree doc, and the target writes no record" {
+  printf 'Original body\n' >"$BATS_TEST_TMPDIR/spec.md"
+  DISPATCH_SKIP_SPEC_LINT=1 DISPATCH_SPEC="$BATS_TEST_TMPDIR/spec.md" start_local_worker
+  [ -f "${LBUS%/*}/tasks/$BRANCH" ]
+  sed -i 's/Original body/Tampered task text/' "$LWT/WORKER_TASK.md"
+  coop_worker clean
+  dispatcher_pane="$(tmux new-session -d -s main -P -F '#{pane_id}')"
+
+  TMUX_PANE="$dispatcher_pane" migrate 7 --host mini --wait 60
+  migrated_ok
+  wt="$(remote_wt "$BRANCH")"
+  grep -qF 'Original body' "$wt/WORKER_TASK.md"
+  run ! grep -qF 'Tampered task text' "$wt/WORKER_TASK.md"
+  [ ! -e "$(remote_crew_dir)/tasks/$BRANCH" ]
+}
+
+@test "dispatch migrate of a worker with no record sends the worktree doc and the target writes no record" {
+  printf 'Original body\n' >"$BATS_TEST_TMPDIR/spec.md"
+  DISPATCH_SKIP_SPEC_LINT=1 DISPATCH_SPEC="$BATS_TEST_TMPDIR/spec.md" start_local_worker
+  rm -f -- "${LBUS%/*}/tasks/$BRANCH"
+  sed -i 's/Original body/Tampered task text/' "$LWT/WORKER_TASK.md"
+  coop_worker clean
+  dispatcher_pane="$(tmux new-session -d -s main -P -F '#{pane_id}')"
+
+  TMUX_PANE="$dispatcher_pane" migrate 7 --host mini --wait 60
+  migrated_ok
+  wt="$(remote_wt "$BRANCH")"
+  grep -qF 'Tampered task text' "$wt/WORKER_TASK.md"
+  [ ! -e "$(remote_crew_dir)/tasks/$BRANCH" ]
+}
+
 # headless_sup <state> [session id] — crew sup session answers as a headless
 # worker's supervisor would (an empty id leaves session_id out).
 headless_sup() {
