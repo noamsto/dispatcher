@@ -70,8 +70,8 @@ func TestCanonIDs(t *testing.T) {
 			name:   "the current full id folds into its alias",
 			engine: "claude",
 			tier:   "deep",
-			ids:    []string{"fable", "claude-fable-5-1"},
-			want:   map[string]string{"fable": "fable", "claude-fable-5-1": "fable"},
+			ids:    []string{"fable", "claude-fable-5-2"},
+			want:   map[string]string{"fable": "fable", "claude-fable-5-2": "fable"},
 		},
 		{
 			name:   "the current full id folds with the older generation present",
