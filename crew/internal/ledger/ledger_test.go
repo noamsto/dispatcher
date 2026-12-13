@@ -1180,3 +1180,35 @@ func TestHeaderField(t *testing.T) {
 		})
 	}
 }
+
+func TestCheckVerifiedManual(t *testing.T) {
+	const doc = "tier: standard\nkind: implement\n\n## Acceptance\n- AC1 `go test` passes\n- AC2 docs read well\n"
+	const manualLine = prefix + "acceptance item 'AC2' is manual: it needs AC2 waived(dispatcher) and a dispatcher waiver on the bus, not a self-reported pass"
+	cases := []struct {
+		name string
+		in   Input
+		want string
+	}{
+		{name: "a verified entry is not missing", in: Input{Detail: "AC2 pass(x)", Verified: []string{"ac1"}}},
+		{name: "an unverified entry is still missing", in: Input{Detail: "AC1 pass(x)", Verified: []string{"AC1"}}, want: missingLine("AC2")},
+		{name: "a manual id refuses a pass", in: Input{Detail: "AC1 pass(x); AC2 pass(x)", Manual: []string{"AC2"}}, want: manualLine},
+		{name: "manual ids match case-insensitively", in: Input{Detail: "AC1 pass(x); AC2 pass(x)", Manual: []string{"ac2"}}, want: manualLine},
+		{name: "a manual id settles by waiver", in: Input{Detail: "AC1 pass(x); AC2 waived(dispatcher)", Manual: []string{"AC2"}, Log: []string{reply("waive AC2")}}},
+		{name: "a manual waiver needs the bus row", in: Input{Detail: "AC1 pass(x); AC2 waived(dispatcher)", Manual: []string{"AC2"}}, want: waiverLine("AC2")},
+		{name: "every entry verified leaves an empty detail correct", in: Input{Detail: "", Verified: []string{"AC1", "AC2"}}},
+		{name: "an unverified entry keeps the empty-detail refusal", in: Input{Detail: "", Verified: []string{"AC1"}}, want: mustLed},
+		{name: "checkbox entries count as verified by id", in: Input{Detail: "", Verified: []string{"AC1", "AC2"}, TaskDoc: "## Acceptance\n- [ ] AC1: `x` passes\n- [x] **AC2** `y` passes\n"}},
+		{name: "no verified ids keep the empty-detail refusal", in: Input{Detail: ""}, want: mustLed},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			tc.in.From, tc.in.Crew = from, crew
+			if tc.in.TaskDoc == "" {
+				tc.in.TaskDoc = doc
+			}
+			if got := Check(tc.in); got != tc.want {
+				t.Errorf("Check\n got %q\nwant %q", got, tc.want)
+			}
+		})
+	}
+}
