@@ -51,6 +51,12 @@ Non-blocking findings never ride only in the PR body: fix in place or report. Bl
 
 Before `pr_open`, list every item of the task doc's `## Acceptance` (or equivalent list) with evidence: command run, result. Only that evidence makes an item done; `covered by unit tests` never replaces a live/manual/build step the spec names.
 
+Runnable items (``AC1: `<command>` passes``, or `exits N`, `prints nothing (exit N)`) are checked by the harness, not by your ledger:
+
+- After your final commit, run `crew verify` from the worktree, in the background (a run of several long commands outlasts a foreground tool call), and wait for it to exit. It runs each runnable item of the task as dispatched (its own record, not your worktree copy) against HEAD on a clean tree, prints each failure with its command and output tail, and records the results on the bus.
+- A failure: fix, commit, re-run. `pr_open` is refused until the latest run covers the current head with every runnable item passing, so re-run after any later commit. Five failing runs since the dispatcher's last message to you end the retries: post `blocked "verify: <item> keeps failing — <why>"` and await; a dispatcher reply resets the count.
+- The `pr_open` ledger then lists only the other items: free-form ones as below, `(manual: <reason>)` ones as `<id> waived(dispatcher)` with the dispatcher's waiver. All items runnable → `pr_open ""`.
+
 - Browser-check items and the `--chrome` carve-out: rule 9 (`WORKER_PROTOCOL.md` "Rules").
 - Cannot run an item (no browser, network, credentials, or command won't run): post `blocked "acceptance: <item> — <why>"` → block→await. No PR while an item is unrun and unwaived.
 - Only the dispatcher waives, via `crew reply` naming the item (that item only); `crew status` checks per item that `waived(dispatcher…)` has a bus reply to this session naming its id in a waive phrase (`waive AC3`; a negation like "will not waive" doesn't count). Not waivers: PR-body disclosures ("Not done", "Assumptions"), your own low-risk judgement. Every tier, `trivial` included; overrides the low-risk safe-default allowance in "Report to the bus".
