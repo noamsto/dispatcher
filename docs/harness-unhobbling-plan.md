@@ -214,10 +214,21 @@ To measure once light is live:
   models may be read as injection.
 - Claude subagent spawns have no code ceiling (codex has 3).
 
+Super agent (`SUPER_AGENT.md`, owner decision 2026-12-13), in phase 0:
+
+- Voice replies: replace the how-and-how-much rules with the situation and
+  its reason. For driving: the owner is driving, hears the reply read aloud
+  and cannot look at the screen; give what they need to decide or carry on,
+  and offer the rest. This drops the "one to three sentences" cap and the
+  list of formats to avoid.
+- Keep as explicit rules: never ask the owner to look at the screen; never
+  read out an id, hash, path or URL; put anything to be read in one short
+  line at the end; the grammatical-gender marker.
+- Apply the same checklist to the rest of the file. The prompt audit found
+  nothing else there.
+
 Kept against the tools' suggestion or the earlier draft of this plan:
 
-- The "one to three sentences" cap on voice replies: a deliberate
-  driving-safety rule.
 - Rule 7's full secrets list on engines without the guard hook (codex,
   cursor, agy, pi without hookyard). Only the claude render gets the short
   form.
