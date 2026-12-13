@@ -75,7 +75,7 @@ func say(w io.Writer, format string, args ...any) { _, _ = fmt.Fprintf(w, format
 // on a tree that stayed clean; 1 otherwise, on a refusal, or when ctx ends.
 func Run(ctx context.Context, req Request, o Options, stdout, stderr io.Writer) int {
 	o = o.withDefaults()
-	o.Git = hooksOff{o.Git}
+	o.Git = hardened{o.Git}
 	refuse := func(format string, args ...any) int {
 		say(stderr, "crew: verify: "+format+"\n", args...)
 		return exitFailure
@@ -130,7 +130,11 @@ func Run(ctx context.Context, req Request, o Options, stdout, stderr io.Writer) 
 		return refuse("git status: %v", err)
 	}
 	if dirty != "" {
-		return refuse("the tree differs from HEAD; commit or remove these first:\n%s", dirty)
+		hint := ""
+		if strings.Contains(dirty, "!! ") {
+			hint = "\nignored files count too; preview removal with git clean -ndX"
+		}
+		return refuse("the tree differs from HEAD; commit or remove these first:\n%s%s", dirty, hint)
 	}
 	head := git.Output(ctx, o.Git, "", "-C", top, "rev-parse", "HEAD")
 	if head == "" {
@@ -216,17 +220,19 @@ func Run(ctx context.Context, req Request, o Options, stdout, stderr io.Writer) 
 
 // porcelain is `git status --porcelain` minus scaffold files. The flags override
 // git config (status.showUntrackedFiles, diff.ignoreSubmodules, core.fsmonitor,
-// core.ignoreStat) that could hide dirt; assume-unchanged and skip-worktree
+// core.ignoreStat, core.checkStat, core.trustctime) that could hide dirt; assume-unchanged and skip-worktree
 // index entries are added since status skips them. Skip-worktree is refused
 // even in a sparse checkout: core.sparseCheckout is session-settable config
 // (GIT_CONFIG_*), so it cannot vouch for hidden entries.
 //
 // ignored also lists ignored files, since a .gitignore, .git/info/exclude or
 // core.excludesFile can hide a planted file. Only the pre-run check sets it: a
-// run's own build artifacts (__pycache__/) must not fail the closing check, and
-// only files present before the run can influence it.
+// run's own build artifacts (__pycache__/) must not fail the closing check.
+// The check-run-check design sees only what is present at each check; a process
+// the session runs concurrently can plant and remove files between them, a
+// known limit like PATH.
 func porcelain(ctx context.Context, c git.Client, top string, ignored bool) (string, error) {
-	args := []string{"-c", "core.fsmonitor=false", "-c", "core.ignoreStat=false", "-C", top, "status", "--porcelain", "--untracked-files=all", "--ignore-submodules=none"}
+	args := []string{"-c", "core.fsmonitor=false", "-c", "core.ignoreStat=false", "-c", "core.checkStat=default", "-c", "core.trustctime=true", "-C", top, "status", "--porcelain", "--untracked-files=all", "--ignore-submodules=none"}
 	if ignored {
 		args = append(args, "--ignored=matching")
 	}
@@ -236,7 +242,7 @@ func porcelain(ctx context.Context, c git.Client, top string, ignored bool) (str
 	}
 	var kept []string
 	for line := range strings.SplitSeq(out, "\n") {
-		if !git.ScaffoldRe.MatchString(line) && !ignoredOK(line) {
+		if !git.ScaffoldRe.MatchString(line) && !ignoredOK(top, line) {
 			kept = append(kept, line)
 		}
 	}
@@ -259,23 +265,37 @@ func porcelain(ctx context.Context, c git.Client, top string, ignored bool) (str
 // ignoredOK is an `!! <path>` status line that is expected dirt-free: a
 // scaffold file (git.ScaffoldRe matches `?? <path>`, so the line is retried
 // under that prefix; WORKER_TASK.md is gitignored here), the devshell's
-// top-level .direnv/ and .pre-commit-config.yaml, and top-level nix out-links.
-func ignoredOK(line string) bool {
+// top-level .direnv/, and its .pre-commit-config.yaml and nix out-links, which
+// count only as symlinks into /nix/store so a planted regular file cannot hide
+// there. .direnv/ is allowed by name because direnv recreates it constantly; an
+// item running `direnv exec` can be influenced through it, a known limit.
+func ignoredOK(top, line string) bool {
 	path, ok := strings.CutPrefix(line, "!! ")
 	if !ok {
 		return false
 	}
-	return git.ScaffoldRe.MatchString("?? "+path) || devshellIgnored.MatchString(line)
+	if git.ScaffoldRe.MatchString("?? "+path) || path == ".direnv/" {
+		return true
+	}
+	if !nixLink.MatchString(path) {
+		return false
+	}
+	target, err := os.Readlink(filepath.Join(top, path))
+	return err == nil && strings.HasPrefix(target, "/nix/store/")
 }
 
-var devshellIgnored = regexp.MustCompile(`^!! (\.direnv/|\.pre-commit-config\.yaml|result(-[^/]*)?)$`)
+var nixLink = regexp.MustCompile(`^(\.pre-commit-config\.yaml|result(-[^/]*)?)$`)
 
-// hooksOff disables git hooks on every call: status can refresh the index and
-// fire post-index-change, and a hook is session-controlled code.
-type hooksOff struct{ git.Client }
+// hardened runs every git call with replace refs ignored (a session-made
+// `git replace` would make status compare against other content than HEAD
+// names) and the hooks directory off (status can refresh the index and fire
+// post-index-change). core.hooksPath= leaves config-defined hooks
+// (hook.<name>.command) running, which gives the session no more than a
+// concurrent process already has.
+type hardened struct{ git.Client }
 
-func (h hooksOff) Run(ctx context.Context, dir string, args ...string) (string, error) {
-	return h.Client.Run(ctx, dir, append([]string{"-c", "core.hooksPath="}, args...)...)
+func (h hardened) Run(ctx context.Context, dir string, args ...string) (string, error) {
+	return h.Client.Run(ctx, dir, append([]string{"--no-replace-objects", "-c", "core.hooksPath="}, args...)...)
 }
 
 type result struct {
@@ -285,21 +305,28 @@ type result struct {
 	out      *tailBuffer
 }
 
-// itemEnv is environ minus the variables through which the session could change
-// what an item or verify's own git runs: BASH_ENV and ENV (sourced before the
-// command) and every GIT_* (config, hooks, index and object redirection). PATH
-// is still inherited, a known limit: the session controls it, so a shadowing
-// bash or tool on PATH is not closed.
+// itemEnv is environ minus a partial denylist of the variables through which
+// the session could change what an item or verify's own git runs: shell startup
+// (BASH_ENV, ENV, SHELLOPTS, BASHOPTS, PS4, GLOBIGNORE, CDPATH, exported
+// BASH_FUNC_ functions), loader injection (LD_PRELOAD, LD_AUDIT) and every GIT_*
+// (config, hooks, index and object redirection). PATH and tool knobs (GOFLAGS,
+// PYTEST_ADDOPTS, LD_LIBRARY_PATH, NIX_CONFIG) stay inherited, a known limit:
+// the session controls them.
 func itemEnv(environ []string) []string {
 	kept := make([]string, 0, len(environ))
 	for _, kv := range environ {
 		name, _, _ := strings.Cut(kv, "=")
-		if name == "BASH_ENV" || name == "ENV" || strings.HasPrefix(name, "GIT_") {
+		if shellVectors[name] || strings.HasPrefix(name, "GIT_") || strings.HasPrefix(name, "BASH_FUNC_") {
 			continue
 		}
 		kept = append(kept, kv)
 	}
 	return kept
+}
+
+var shellVectors = map[string]bool{
+	"BASH_ENV": true, "ENV": true, "SHELLOPTS": true, "BASHOPTS": true, "PS4": true,
+	"GLOBIGNORE": true, "CDPATH": true, "LD_PRELOAD": true, "LD_AUDIT": true,
 }
 
 // runItem runs cmd as `bash -c` in its own process group from dir, stdin
