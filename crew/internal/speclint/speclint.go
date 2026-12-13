@@ -204,21 +204,21 @@ func Lint(ctx context.Context, spec []byte, req Request, cwd string, o Options) 
 		out = append(out, ci(ctx, o.Git, top, ref, files, items)...)
 	}
 	out = append(out, acceptanceRunnable(string(spec), items, req.Tier)...)
-	return append(out, duplicateIDs(items)...)
+	return append(out, duplicateIDs(string(spec))...)
 }
 
 // duplicateIDs warns once per id that two or more acceptance items share, so
 // `crew verify` rows and the ledger can tell the items apart.
-func duplicateIDs(items []item) []Finding {
+func duplicateIDs(spec string) []Finding {
 	seen := map[string]bool{}
 	var out []Finding
-	for _, it := range items {
-		if strings.HasPrefix(it.label, "item ") {
+	for _, it := range acceptance.Parse(spec) {
+		if it.ID == "" {
 			continue
 		}
-		key := strings.ToLower(it.label)
+		key := strings.ToLower(it.ID)
 		if seen[key] {
-			out = append(out, Finding{Level: "warn", Check: "acceptance", Message: fmt.Sprintf("duplicate acceptance id %s: give each item its own id", it.label)})
+			out = append(out, Finding{Level: "warn", Check: "acceptance", Message: fmt.Sprintf("duplicate acceptance id %s: give each item its own id", it.ID)})
 			continue
 		}
 		seen[key] = true

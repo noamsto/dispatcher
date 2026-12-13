@@ -15,6 +15,6 @@ bad argument or an unreadable file.
 
   --issue            Issue number (N or #N) to look for on origin; repeatable
   --no-host-checks   Skip the runnable checks (PATH and platform tools), for a worker on another host
-  --tier             Task tier; only standard, deep or unset warn of no runnable item; others refused
+  --tier             Task tier (trivial, standard, deep); trivial skips the no-runnable-item warning; any other value is refused
 
   crew spec-lint spec.md --issue 1188

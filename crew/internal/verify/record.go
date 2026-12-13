@@ -18,8 +18,8 @@ import (
 // tree check.
 const RunID = "_run"
 
-// Cap is how many failing runs a session may record before verify refuses
-// and the dispatcher has to answer.
+// Cap is how many failing runs a branch, across its sessions, may record before
+// verify refuses and the dispatcher has to answer.
 const Cap = 5
 
 // Body is a verify row's body. Exit is nil for a timeout and on the RunID row.

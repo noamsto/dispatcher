@@ -78,8 +78,13 @@ var (
 // Parse classifies every item of the doc's acceptance list, in list order.
 func Parse(doc string) []Item {
 	var out []Item
-	for _, text := range ledger.AcceptItems(doc) {
-		out = append(out, parseItem(text))
+	cont := ledger.AcceptContinued(doc)
+	for i, text := range ledger.AcceptItems(doc) {
+		it := parseItem(text)
+		if it.Kind == KindRunnable && cont[i] {
+			it.Extra = true
+		}
+		out = append(out, it)
 	}
 	return out
 }

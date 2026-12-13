@@ -214,9 +214,11 @@ func Run(ctx context.Context, req Request, o Options, stdout, stderr io.Writer) 
 
 // porcelain is `git status --porcelain`: untracked files count, ignored ones
 // do not, and the pipeline's own scaffold files never do. The flags pin what
-// git config (status.showUntrackedFiles, diff.ignoreSubmodules) could hide.
+// git config (status.showUntrackedFiles, diff.ignoreSubmodules, core.fsmonitor,
+// core.ignoreStat) could hide. Index entries status skips — assume-unchanged,
+// and skip-worktree outside a sparse checkout — count too.
 func porcelain(ctx context.Context, c git.Client, top string) (string, error) {
-	out, err := c.Run(ctx, "", "-C", top, "status", "--porcelain", "--untracked-files=all", "--ignore-submodules=none")
+	out, err := c.Run(ctx, "", "-c", "core.fsmonitor=false", "-c", "core.ignoreStat=false", "-C", top, "status", "--porcelain", "--untracked-files=all", "--ignore-submodules=none")
 	if err != nil {
 		return "", err
 	}
@@ -226,7 +228,21 @@ func porcelain(ctx context.Context, c git.Client, top string) (string, error) {
 			kept = append(kept, line)
 		}
 	}
-	return strings.TrimRight(strings.Join(kept, "\n"), "\n"), nil
+	tags, err := c.Run(ctx, "", "-C", top, "ls-files", "-v")
+	if err != nil {
+		return "", err
+	}
+	sparse := git.Output(ctx, c, "", "-C", top, "config", "--bool", "core.sparseCheckout") == "true"
+	for line := range strings.SplitSeq(tags, "\n") {
+		switch {
+		case line == "":
+		case 'a' <= line[0] && line[0] <= 'z':
+			kept = append(kept, line+" (assume-unchanged)")
+		case line[0] == 'S' && !sparse:
+			kept = append(kept, line+" (skip-worktree)")
+		}
+	}
+	return strings.Trim(strings.Join(kept, "\n"), "\n"), nil
 }
 
 type result struct {

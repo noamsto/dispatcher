@@ -78,6 +78,31 @@ func TestParseOrderAndFilters(t *testing.T) {
 	}
 }
 
+func TestParseContinuationIsExtra(t *testing.T) {
+	cases := []struct {
+		name  string
+		doc   string
+		extra []bool
+	}{
+		{name: "wrapped line", doc: "## Acceptance\n- AC1: `go test ./...` passes\n  and the README documents the new flag\n", extra: []bool{true}},
+		{name: "sub-bullet", doc: "## Acceptance\n- AC2: `x` passes\n  - and the output names every file\n- AC3: `y` passes\n", extra: []bool{true, false}},
+		{name: "next item follows", doc: "## Acceptance\n- AC1: `a` passes\n- AC2: `b` passes\n\n## Notes\nprose\n", extra: []bool{false, false}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			items := Parse(tc.doc)
+			if len(items) != len(tc.extra) {
+				t.Fatalf("got %d items, want %d", len(items), len(tc.extra))
+			}
+			for i, it := range items {
+				if it.Kind != KindRunnable || it.Extra != tc.extra[i] {
+					t.Errorf("item %d: got %+v, want runnable with Extra %v", i, it, tc.extra[i])
+				}
+			}
+		})
+	}
+}
+
 func TestExpectString(t *testing.T) {
 	cases := []struct {
 		e    Expect

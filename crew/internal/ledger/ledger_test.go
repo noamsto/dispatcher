@@ -1203,6 +1203,9 @@ func TestCheckVerifiedManual(t *testing.T) {
 		{name: "a run id spanning a manual entry refuses", in: Input{Detail: "AC1-2 pass(bats)", Verified: []string{"AC1"}, Manual: []string{"AC2"}, TaskDoc: manualDoc}, want: manualLine},
 		{name: "a numbered id naming a manual entry refuses", in: Input{Detail: "AC1 pass(x); AC-02 pass(y)", Verified: []string{"AC1"}, Manual: []string{"AC2"}, TaskDoc: manualDoc}, want: manualLine},
 		{name: "an id-less item at a manual entry's position refuses", in: Input{Detail: "AC1 pass(x); pass(y)", Verified: []string{"AC1"}, Manual: []string{"AC2"}, TaskDoc: manualDoc}, want: manualLine},
+		{name: "a checkbox list's unnamed manual entry refuses", in: Input{Detail: "AC1 pass(x)", Verified: []string{"AC1"}, Manual: []string{"AC2"}, TaskDoc: "## Acceptance\n- [ ] AC1 `x` passes\n- [ ] AC2 (manual: eyes)\n"}, want: manualLine},
+		{name: "an id-less entry does not excuse an unnamed manual entry", in: Input{Detail: "AC1 pass(x)", Verified: []string{"AC1"}, Manual: []string{"AC2"}, TaskDoc: "## Acceptance\n- AC1 `x` passes\n- AC2 (manual: eyes)\n- the docs read well\n"}, want: manualLine},
+		{name: "a checkbox list names its missing entry", in: Input{Detail: "AC1 pass(x)", TaskDoc: "## Acceptance\n- [ ] AC1 `x` passes\n- [ ] AC2 docs\n"}, want: missingLine("AC2")},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

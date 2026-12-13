@@ -29,6 +29,8 @@ type fixture struct {
 	before string // `git status --porcelain` before the items
 	after  string // and after them
 	status int
+	lsv    string // `git ls-files -v`
+	sparse bool   // core.sparseCheckout
 }
 
 func newFixture(t *testing.T) *fixture {
@@ -63,7 +65,25 @@ func (f *fixture) task(doc string) {
 
 func (f *fixture) opts() Options {
 	g := &gittest.Fake{Func: func(dir string, args []string) (string, error) {
-		if dir != "" || len(args) < 2 || args[0] != "-C" {
+		if dir != "" {
+			return "", &git.ExitError{Code: 128}
+		}
+		switch strings.Join(args, " ") {
+		case "-c core.fsmonitor=false -c core.ignoreStat=false -C " + f.wt + " status --porcelain --untracked-files=all --ignore-submodules=none":
+			f.status++
+			if f.status == 1 {
+				return f.before, nil
+			}
+			return f.after, nil
+		case "-C " + f.wt + " ls-files -v":
+			return f.lsv, nil
+		case "-C " + f.wt + " config --bool core.sparseCheckout":
+			if f.sparse {
+				return "true", nil
+			}
+			return "", &git.ExitError{Code: 1}
+		}
+		if len(args) < 2 || args[0] != "-C" {
 			return "", &git.ExitError{Code: 128}
 		}
 		switch strings.Join(args[2:], " ") {
@@ -73,12 +93,6 @@ func (f *fixture) opts() Options {
 			return f.cur, nil
 		case "rev-parse HEAD":
 			return head, nil
-		case "status --porcelain --untracked-files=all --ignore-submodules=none":
-			f.status++
-			if f.status == 1 {
-				return f.before, nil
-			}
-			return f.after, nil
 		}
 		return "", &git.ExitError{Code: 128}
 	}}
@@ -288,6 +302,40 @@ func TestRunDirtyAfter(t *testing.T) {
 	}
 }
 
+func TestRunSkipWorktreeAllowedWhenSparse(t *testing.T) {
+	f := newFixture(t)
+	f.task("## Acceptance\n\n- AC1: `true` passes\n")
+	f.lsv = "H ok.go\nS b.go"
+	f.sparse = true
+	if code, out, errOut := f.run(context.Background(), time.Minute); code != 0 {
+		t.Errorf("exit %d:\n%s%s", code, out, errOut)
+	}
+}
+
+func TestRunHiddenEntryAfter(t *testing.T) {
+	f := newFixture(t)
+	f.task("## Acceptance\n\n- AC1: `true` passes\n")
+	calls := 0
+	opts := f.opts()
+	inner := opts.Git.(*gittest.Fake).Func
+	opts.Git = &gittest.Fake{Func: func(dir string, args []string) (string, error) {
+		if strings.HasSuffix(strings.Join(args, " "), " ls-files -v") {
+			if calls++; calls > 1 {
+				return "h a.go", nil
+			}
+		}
+		return inner(dir, args)
+	}}
+	var stdout, stderr bytes.Buffer
+	code := Run(context.Background(), Request{Timeout: time.Minute}, opts, &stdout, &stderr)
+	if code != 1 || !strings.Contains(stdout.String(), "h a.go (assume-unchanged)") {
+		t.Errorf("exit %d:\n%s%s", code, stdout.String(), stderr.String())
+	}
+	if got := results(f.rows()); got != "AC1=pass _run=dirty" {
+		t.Fatalf("rows: %s", got)
+	}
+}
+
 func TestRunScaffoldFilesAllowed(t *testing.T) {
 	f := newFixture(t)
 	f.task("## Acceptance\n\n- AC1: `true` passes\n")
@@ -359,6 +407,14 @@ func TestRunRefusals(t *testing.T) {
 			f.task("## Acceptance\n\n- AC1: `true` passes\n")
 			f.before = " M a.go\n?? new.txt"
 		}, want: " M a.go\n?? new.txt"},
+		{name: "assume-unchanged entry", setup: func(f *fixture) {
+			f.task("## Acceptance\n\n- AC1: `true` passes\n")
+			f.lsv = "H ok.go\nh a.go"
+		}, want: "h a.go (assume-unchanged)"},
+		{name: "skip-worktree entry", setup: func(f *fixture) {
+			f.task("## Acceptance\n\n- AC1: `true` passes\n")
+			f.lsv = "H ok.go\nS b.go"
+		}, want: "S b.go (skip-worktree)"},
 		{name: "at the cap", setup: func(f *fixture) {
 			f.task("## Acceptance\n\n- AC1: `true` passes\n")
 			var lines []string
