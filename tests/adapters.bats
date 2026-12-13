@@ -1102,6 +1102,18 @@ _resolve_with() {
   [ "$(_reviewer security-reviewer '.judgement | startswith("the diff touches")')" = true ]
 }
 
+@test "resolver: a diff-contains when sees changed lines that look like diff headers" {
+  _roster_repo
+  harness="$BATS_TEST_TMPDIR/harness"
+  cp -r "$ROOT/adapters/core/reviewers" "$harness"
+  sed -i 's/^when: .*/when: "diff-contains: ^-- lipgloss"/' "$harness/charm-tui-reviewer.md"
+  base="$(git rev-parse HEAD)"
+  printf 'package ui\n-- lipgloss\n' >a.go
+  _roster_commit header-like
+  _resolve_with "$base" "$harness"
+  [ "$(_reviewer charm-tui-reviewer .run)" = true ]
+}
+
 @test "resolver: an unmatched file is routed to the fallback only" {
   _roster_repo
   base="$(git rev-parse HEAD)"

@@ -475,10 +475,15 @@ done
 while IFS= read -r name; do
   re=$(jq -r --arg n "$name" '.reviewers[] | select(.name == $n) | .when | ltrimstr("diff-contains: ")' "$tmp/roster.json")
   mapfile -t routed < <(awk -F'\t' -v n="$name" '$1 == n && $2 !~ /^</ { print $2 }' "$tmp/routes.tsv")
+  [ -n "$re" ] || die "empty diff-contains pattern in the when: of $name"
   decision=fail
-  if [ ${#routed[@]} -gt 0 ]; then
+  # An unsafe path is never named to git, so its content cannot be checked:
+  # leave the reviewer to run rather than let a file name skip it.
+  if [ "$(awk -F'\t' -v n="$name" '$1 == n && $2 ~ /^</' "$tmp/routes.tsv" | wc -l)" -gt 0 ]; then
+    decision=pass
+  elif [ ${#routed[@]} -gt 0 ]; then
     git -C "$repo" diff -U0 --no-renames "$commit...HEAD" -- "${routed[@]}" |
-      awk '/^(\+\+\+|---) /{next} /^[-+]/{print substr($0, 2)}' >"$tmp/when-diff"
+      awk '/^diff --git /{h=0} /^@@/{h=1; next} h && /^[-+]/{print substr($0, 2)}' >"$tmp/when-diff"
     rc=0
     grep -Eq -e "$re" "$tmp/when-diff" || rc=$?
     case $rc in
