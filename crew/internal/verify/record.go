@@ -156,17 +156,17 @@ func latestRun(lines []string, crew, branch string) []Body {
 	return rows
 }
 
-// failingRuns counts the distinct runs of exactly from holding a non-pass row,
-// since the latest msg dispatcher:<crew> sent to from.
-func failingRuns(lines []string, crew, from string) int {
+// failingRuns counts the distinct runs of any session of branch holding a
+// non-pass row, since the latest msg dispatcher:<crew> sent to a session of it.
+func failingRuns(lines []string, crew, branch string) int {
 	failing := map[int64]bool{}
 	for _, ev := range readRows(lines) {
-		if ev.Kind == bus.KindMsg && ev.CrewID == crew && ev.From == "dispatcher:"+crew && ev.To == from {
+		if ev.Kind == bus.KindMsg && ev.CrewID == crew && ev.From == "dispatcher:"+crew && ofBranch(ev.To, branch) {
 			failing = map[int64]bool{}
 			continue
 		}
 		r, ok := asVerify(ev, crew)
-		if !ok || r.From != from || r.Body.Result == "pass" {
+		if !ok || !ofBranch(r.From, branch) || r.Body.Result == "pass" {
 			continue
 		}
 		failing[r.Body.Run] = true

@@ -1575,7 +1575,8 @@ func validate(sub string, r *root) *refusal {
 		}
 	case "spec-lint":
 		c := r.SpecLint
-		if c.File == "" || slices.ContainsFunc(c.Issue, func(n string) bool { _, ok := speclint.ParseIssue(n); return !ok }) {
+		if c.File == "" || slices.ContainsFunc(c.Issue, func(n string) bool { _, ok := speclint.ParseIssue(n); return !ok }) ||
+			(c.Tier != "" && !slices.Contains([]string{"trivial", "standard", "deep"}, c.Tier)) {
 			return &refusal{specLintUsage, exitRemoteUsage}
 		}
 	case "verify":

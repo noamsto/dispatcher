@@ -103,6 +103,9 @@ func TestFailingRuns(t *testing.T) {
 	dispatcherMsg := encodeLine(map[string]any{"ts": 9, "crew_id": crewID, "from": "dispatcher:" + crewID, "to": sess, "kind": "msg", "body": "try X"})
 	otherMsg := encodeLine(map[string]any{"ts": 9, "crew_id": crewID, "from": "dispatcher:" + crewID, "to": "worker:other#s1-1", "kind": "msg", "body": "hi"})
 
+	bareMsg := encodeLine(map[string]any{"ts": 9, "crew_id": crewID, "from": "dispatcher:" + crewID, "to": "worker:feat/x", "kind": "msg", "body": "hi"})
+	prefixMsg := encodeLine(map[string]any{"ts": 9, "crew_id": crewID, "from": "dispatcher:" + crewID, "to": "worker:feat/xy#s1-1", "kind": "msg", "body": "hi"})
+
 	cases := []struct {
 		name  string
 		lines []string
@@ -115,11 +118,14 @@ func TestFailingRuns(t *testing.T) {
 		{name: "incomplete run of passes not counted", lines: []string{vrow(sess, Body{Run: 1, ID: "AC1", Result: "pass"})}, want: 0},
 		{name: "passing run not counted", lines: passRun(sess, 1, items), want: 0},
 		{name: "dirty run counted", lines: []string{vrow(sess, Body{Run: 1, ID: "AC1", Result: "pass"}), vrow(sess, Body{Run: 1, ID: RunID, Result: "dirty"})}, want: 1},
-		{name: "other session of the branch not counted", lines: []string{vrow("worker:feat/x#s0-1", Body{Run: 1, ID: "AC1", Result: "fail"})}, want: 0},
+		{name: "fresh session of the branch counts", lines: []string{vrow("worker:feat/x#s0-1", Body{Run: 1, ID: "AC1", Result: "fail"}), vrow(sess, Body{Run: 2, ID: "AC1", Result: "fail"})}, want: 2},
+		{name: "a reply to the bare worker resets", lines: append(append([]string{}, five...), bareMsg), want: 0},
+		{name: "other branch not counted", lines: []string{vrow("worker:feat/y#s0-1", Body{Run: 1, ID: "AC1", Result: "fail"})}, want: 0},
+		{name: "a prefix branch does not reset", lines: append(append([]string{}, five...), prefixMsg), want: 5},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := failingRuns(tc.lines, crewID, sess); got != tc.want {
+			if got := failingRuns(tc.lines, crewID, "feat/x"); got != tc.want {
 				t.Errorf("failingRuns = %d, want %d", got, tc.want)
 			}
 		})

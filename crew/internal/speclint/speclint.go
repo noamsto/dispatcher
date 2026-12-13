@@ -203,7 +203,27 @@ func Lint(ctx context.Context, spec []byte, req Request, cwd string, o Options) 
 	if ref != "" {
 		out = append(out, ci(ctx, o.Git, top, ref, files, items)...)
 	}
-	return append(out, acceptanceRunnable(string(spec), items, req.Tier)...)
+	out = append(out, acceptanceRunnable(string(spec), items, req.Tier)...)
+	return append(out, duplicateIDs(items)...)
+}
+
+// duplicateIDs warns once per id that two or more acceptance items share, so
+// `crew verify` rows and the ledger can tell the items apart.
+func duplicateIDs(items []item) []Finding {
+	seen := map[string]bool{}
+	var out []Finding
+	for _, it := range items {
+		if strings.HasPrefix(it.label, "item ") {
+			continue
+		}
+		key := strings.ToLower(it.label)
+		if seen[key] {
+			out = append(out, Finding{Level: "warn", Check: "acceptance", Message: fmt.Sprintf("duplicate acceptance id %s: give each item its own id", it.label)})
+			continue
+		}
+		seen[key] = true
+	}
+	return out
 }
 
 // acceptanceRunnable warns when a standard or deep spec's list has nothing
@@ -215,7 +235,7 @@ func acceptanceRunnable(spec string, items []item, tier string) []Finding {
 	if len(acceptance.Runnable(acceptance.Parse(spec))) > 0 {
 		return nil
 	}
-	return []Finding{{Level: "warn", Check: "acceptance", Message: "no runnable item — name a command and its outcome, e.g. \"AC1: `go test ./...` passes\" (or mark an item \"(manual: <reason>)\")"}}
+	return []Finding{{Level: "warn", Check: "acceptance", Message: "no runnable item — name a command and its outcome, e.g. \"AC1: `go test ./...` passes\"; mark only what no command can settle \"(manual: <reason>)\""}}
 }
 
 // parse drops fenced code blocks, whose content is illustration rather than a

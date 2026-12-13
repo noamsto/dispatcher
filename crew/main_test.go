@@ -1873,6 +1873,7 @@ var refusalRows = []struct {
 	{"spec-lint unknown flag", []string{"spec-lint", "f.md", "--bogus"}, wantSpecLintUsage, 2},
 	{"verify bad timeout", []string{"verify", "--timeout", "soon"}, wantVerifyUsage, 2},
 	{"verify zero timeout", []string{"verify", "--timeout", "0s"}, wantVerifyUsage, 2},
+	{"spec-lint bad tier", []string{"spec-lint", "f.md", "--tier", "huge"}, wantSpecLintUsage, 2},
 	{"spec-lint extra positional", []string{"spec-lint", "f.md", "g.md"}, wantSpecLintUsage, 2},
 	{"followups no pr", []string{"followups", "--entries", "f.json"}, wantFollowupsUsage, 1},
 	{"followups no entries or draft", []string{"followups", "7"}, wantFollowupsUsage, 1},

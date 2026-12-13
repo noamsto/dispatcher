@@ -73,7 +73,7 @@ func (f *fixture) opts() Options {
 			return f.cur, nil
 		case "rev-parse HEAD":
 			return head, nil
-		case "status --porcelain":
+		case "status --porcelain --untracked-files=all --ignore-submodules=none":
 			f.status++
 			if f.status == 1 {
 				return f.before, nil
@@ -288,6 +288,26 @@ func TestRunDirtyAfter(t *testing.T) {
 	}
 }
 
+func TestRunScaffoldFilesAllowed(t *testing.T) {
+	f := newFixture(t)
+	f.task("## Acceptance\n\n- AC1: `true` passes\n")
+	f.before = "?? REVIEW_NOTES.md\n?? docs/superpowers/plans/p.md"
+	f.after = "?? PLAN_ROUND2.md"
+	if code, out, errOut := f.run(context.Background(), time.Minute); code != 0 {
+		t.Errorf("exit %d:\n%s%s", code, out, errOut)
+	}
+}
+
+func TestRunNestedScaffoldNameBlocks(t *testing.T) {
+	f := newFixture(t)
+	f.task("## Acceptance\n\n- AC1: `true` passes\n")
+	f.before = "?? REVIEW_NOTES.md\n?? src/PLAN.md"
+	code, _, errOut := f.run(context.Background(), time.Minute)
+	if code != 1 || !strings.Contains(errOut, "?? src/PLAN.md") || strings.Contains(errOut, "REVIEW_NOTES.md") {
+		t.Errorf("exit %d: %s", code, errOut)
+	}
+}
+
 // A long command and a long output still make rows that fit one bus line.
 func TestRunRowFitsLine(t *testing.T) {
 	f := newFixture(t)
@@ -351,7 +371,7 @@ func TestRunRefusals(t *testing.T) {
 			if err := os.WriteFile(f.paths.Log, []byte(strings.Join(lines, "\n")+"\n"), 0o644); err != nil {
 				t.Fatal(err)
 			}
-		}, want: `crew status "$CREW_WORKER_ID" blocked "verify: `},
+		}, want: `crew status "$CREW_WORKER_ID" blocked "verify: <item> keeps failing — <why>"`},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

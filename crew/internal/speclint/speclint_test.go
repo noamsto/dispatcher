@@ -80,7 +80,7 @@ func lookIn(names ...string) func(string, string) bool {
 func TestLint(t *testing.T) {
 	workflow := map[string]string{".github/workflows/ci.yml": "steps:\n  - run: nix flake check\n  - run: bash scripts/help-parity.sh\n"}
 	wfTree := []string{".github/workflows/ci.yml"}
-	const noRunnable = "warn acceptance: no runnable item — name a command and its outcome, e.g. \"AC1: `go test ./...` passes\" (or mark an item \"(manual: <reason>)\")"
+	const noRunnable = "warn acceptance: no runnable item — name a command and its outcome, e.g. \"AC1: `go test ./...` passes\"; mark only what no command can settle \"(manual: <reason>)\""
 	const noCIWords = "CI without naming its exact command in backticks"
 	for _, tc := range []struct {
 		name string
@@ -247,6 +247,7 @@ func TestLint(t *testing.T) {
 		{name: "acceptance free-form tier unset", spec: head + "- it works\n", untiered: true, want: []string{noRunnable}},
 		{name: "acceptance free-form trivial", spec: head + "- it works\n", req: Request{Tier: "trivial"}},
 		{name: "acceptance runnable standard", spec: head + "- AC1: `go test ./...` passes\n", req: Request{Tier: "standard"}, look: []string{"go"}},
+		{name: "duplicate acceptance id", spec: head + "- AC5: it works\n- ac5: it also works\n- AC6: fine\n", want: []string{"warn acceptance: duplicate acceptance id ac5: give each item its own id"}},
 		{name: "acceptance manual only standard", spec: head + "- AC1: (manual: eyeball the pane)\n", req: Request{Tier: "standard"}, want: []string{noRunnable}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

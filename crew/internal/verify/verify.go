@@ -119,8 +119,8 @@ func Run(ctx context.Context, req Request, o Options, stdout, stderr io.Writer) 
 		return 0
 	}
 
-	if n := failingRuns(readLines(c.Log), crew, from); n >= Cap {
-		return refuse("%d failing runs since the dispatcher last wrote to %s; not running again. Post crew status \"$CREW_WORKER_ID\" blocked \"verify: %d failing runs — <what fails and why>\" and await the dispatcher", n, from, n)
+	if n := failingRuns(readLines(c.Log), crew, branch); n >= Cap {
+		return refuse("%d failing runs on %s since the dispatcher last wrote to it; not running again. Post crew status \"$CREW_WORKER_ID\" blocked \"verify: <item> keeps failing — <why>\" and await the dispatcher", n, branch)
 	}
 
 	dirty, err := porcelain(ctx, o.Git, top)
@@ -213,9 +213,20 @@ func Run(ctx context.Context, req Request, o Options, stdout, stderr io.Writer) 
 }
 
 // porcelain is `git status --porcelain`: untracked files count, ignored ones
-// do not.
+// do not, and the pipeline's own scaffold files never do. The flags pin what
+// git config (status.showUntrackedFiles, diff.ignoreSubmodules) could hide.
 func porcelain(ctx context.Context, c git.Client, top string) (string, error) {
-	return c.Run(ctx, "", "-C", top, "status", "--porcelain")
+	out, err := c.Run(ctx, "", "-C", top, "status", "--porcelain", "--untracked-files=all", "--ignore-submodules=none")
+	if err != nil {
+		return "", err
+	}
+	var kept []string
+	for line := range strings.SplitSeq(out, "\n") {
+		if !git.ScaffoldRe.MatchString(line) {
+			kept = append(kept, line)
+		}
+	}
+	return strings.TrimRight(strings.Join(kept, "\n"), "\n"), nil
 }
 
 type result struct {
