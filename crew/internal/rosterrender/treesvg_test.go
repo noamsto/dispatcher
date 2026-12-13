@@ -681,6 +681,19 @@ func TestCometRunsTheWholeRoute(t *testing.T) {
 	}
 }
 
+// TestShortRouteCometLayersDrawAPixel pins the 1 px floor on the routes short
+// enough to need it, such as a compact stacked card's 30 px arrow.
+func TestShortRouteCometLayersDrawAPixel(t *testing.T) {
+	for _, length := range []float64{4, 10, 30, 33} {
+		_, tail, _, lens := cometLayers([]point{{0, 0}, {0, length}})
+		for i, l := range lens {
+			if l < 1 || l > tail {
+				t.Errorf("route %g: layer %d is %g long, want 1 to %g", length, i, l, tail)
+			}
+		}
+	}
+}
+
 func TestSweepCirclesAWorkingCard(t *testing.T) {
 	tr, lg := buildFixture([]planet{crewWorker("feat/1-a", "a", "working", agoMs(500))}, nil, nil)
 	svg, _, g := drawTree(tr, lg, selection{})
