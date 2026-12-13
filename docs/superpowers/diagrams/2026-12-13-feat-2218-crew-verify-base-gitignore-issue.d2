@@ -1,0 +1,10 @@
+direction: down
+run: "verify.Run\nverify.go"
+status: "porcelain(ignored=true)\ngit status --ignored=matching"
+ok: "ignoredOK\nscaffold, .direnv/, nix links"
+deps: "!! node_modules/ .venv/\n__pycache__/ target/" {style.fill: "#fadbd8"}
+refuse: "refuse: tree differs\nfrom HEAD" {style.fill: "#fadbd8"}
+run -> status
+status -> ok
+ok -> deps: "not allowlisted"
+deps -> refuse: "every ignored path\nrefused"
