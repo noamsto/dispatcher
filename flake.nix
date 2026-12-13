@@ -121,7 +121,7 @@
               fileset = pkgs.lib.fileset.unions [./crew ./buswatch];
             };
             modRoot = "crew";
-            vendorHash = "sha256-/VCEfrnkySoQ2w7ENbWD2yVMsVkVOPOQR8uTwpauzPk=";
+            vendorHash = "sha256-qxWFRJSnB8oD/R51T+ooJQyr2vf4oPauIVhTf+1+u4Q=";
             # stall-watch sources the two libs dispatch.sh shares, under the
             # pinned bash (the interpreter writeShellApplication gives crew);
             # `crew class` and the rate sweep run model-resolve under it too; the
@@ -235,7 +235,7 @@
               fileset = pkgs.lib.fileset.unions [./dash ./buswatch];
             };
             modRoot = "dash";
-            vendorHash = "sha256-6wwAX/8SX406dhvE/udaCLZtQKpTbTbEr6LgrIBrJrg=";
+            vendorHash = "sha256-shXU7nFSzvwew1EogB1+dpFG6clnWx5SjvKQfPRJVNs=";
             ldflags = ["-s" "-w" "-X main.dispatchConfigBin=${dispatchConfig}/bin/dispatch-config"];
             nativeBuildInputs = [pkgs.makeWrapper];
             # The copy-paste quoting test round-trips through fish and fails
