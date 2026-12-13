@@ -178,11 +178,11 @@ func TestMapFrames(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []string{out}
-	for i := 1; i < 16; i++ {
+	for i := 1; i < 8; i++ {
 		want = append(want, filepath.Join(dir, fmt.Sprintf("m.%d.png", i)))
 	}
-	if strings.Join(got.Frames, "|") != strings.Join(want, "|") || got.PeriodMS != 3600 {
-		t.Errorf("frames %v period %d, want %v 3600", got.Frames, got.PeriodMS, want)
+	if strings.Join(got.Frames, "|") != strings.Join(want, "|") || got.PeriodMS != 1800 {
+		t.Errorf("frames %v period %d, want %v 1800", got.Frames, got.PeriodMS, want)
 	}
 	for _, f := range want {
 		if _, err := os.Stat(f); err != nil {
@@ -190,21 +190,18 @@ func TestMapFrames(t *testing.T) {
 		}
 	}
 	// Frame i is sampled at period*i/n, so the loop is seamless: no frame sits
-	// at t=period. The 3600ms period over 16 frames samples every 225ms, which
-	// lands on eight comet phases (1800ms loop) and eight glow phases (1800ms
-	// loop). A comet's offset runs linearly from T-1 to T-R; T and R come from
-	// the comet's own first layer, dasharray "0 0 T R+1". Renders run in
-	// parallel, so compare the set of frames. The leading space anchors out
-	// fill-opacity and stroke-opacity.
-	dashRe := regexp.MustCompile(`id="comet-\d+"[^>]*\sstroke-dashoffset="([^"]*)">\s*<path[^>]*\sstroke-dasharray="0 0 ([^ "]*) ([^ "]*)"`)
+	// at t=period. The 1800ms period over 8 frames samples every 225ms, which
+	// lands on eight comet phases and eight glow phases (both 1800ms loops).
+	// A comet's offset runs linearly from 1-R to 0; R comes from the comet's own
+	// first layer, dasharray "T R+1". Renders run in parallel,
+	// so compare the set of frames. The leading space anchors out fill-opacity
+	// and stroke-opacity.
+	dashRe := regexp.MustCompile(`id="comet-\d+"[^>]*\sstroke-dashoffset="([^"]*)">\s*<path[^>]*\sstroke-dasharray="[^ "]* ([^ "]*)"`)
 	opRe := regexp.MustCompile(`\sopacity="([^"]*)"`)
-	wantPhase := []string{"0", "1", "2", "3", "4", "5", "6", "7", "0", "1", "2", "3", "4", "5", "6", "7"}
-	wantGlow := []string{
-		"0.85", "0.675", "0.5", "0.325", "0.15", "0.325", "0.5", "0.675",
-		"0.85", "0.675", "0.5", "0.325", "0.15", "0.325", "0.5", "0.675",
-	}
-	if len(svgs) != 16 {
-		t.Fatalf("%d renders, want 16", len(svgs))
+	wantPhase := []string{"0", "1", "2", "3", "4", "5", "6", "7"}
+	wantGlow := []string{"0.85", "0.675", "0.5", "0.325", "0.15", "0.325", "0.5", "0.675"}
+	if len(svgs) != 8 {
+		t.Fatalf("%d renders, want 8", len(svgs))
 	}
 	var gotFrames, wantFrames []string
 	for i, sv := range svgs {
@@ -219,10 +216,9 @@ func TestMapFrames(t *testing.T) {
 		phase := ""
 		for _, m := range dashes {
 			off, _ := strconv.ParseFloat(m[1], 64)
-			tl, _ := strconv.ParseFloat(m[2], 64)
-			r, _ := strconv.ParseFloat(m[3], 64)
+			r, _ := strconv.ParseFloat(m[2], 64)
 			r-- // the dasharray's last value is R+1
-			q := strconv.Itoa(int(math.Round((tl - 1 - off) / (r - 1) * 8)))
+			q := strconv.Itoa(int(math.Round((off + r - 1) / (r - 1) * 8)))
 			if phase != "" && q != phase {
 				t.Errorf("render %d: comets at eighth %s and %s differ", i, phase, q)
 			}

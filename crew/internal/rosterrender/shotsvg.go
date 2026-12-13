@@ -201,13 +201,14 @@ func writeMsgComet(s *strings.Builder, id, col string, route []point, age float6
 	if len(route) < 2 {
 		return
 	}
-	r, t, _, _ := cometLayers(route)
+	r, _, _, _ := cometLayers(route)
 	if r == 0 {
 		return
 	}
-	writeCometLayers(s, fmt.Sprintf(`id="%s" stroke="%s" opacity="0" stroke-dashoffset="%s"`, id, col, fmtNum(t-r)), route, 9,
+	from, to := cometSlide(r)
+	writeCometLayers(s, fmt.Sprintf(`id="%s" stroke="%s" opacity="0" stroke-dashoffset="%s"`, id, col, to), col, route, 9,
 		oneShot("opacity", "1;1;0", "0;"+dotHoldAt+";1", age),
-		oneShot("stroke-dashoffset", fmtNum(t-1)+";"+fmtNum(t-r)+";"+fmtNum(t-r), "0;"+dotHoldAt+";1", age))
+		oneShot("stroke-dashoffset", from+";"+to+";"+to, "0;"+dotHoldAt+";1", age))
 }
 
 // writeArrivalPulse draws the ring that swells around box as the comet
@@ -219,10 +220,10 @@ func writeArrivalPulse(s *strings.Builder, id string, box rect, rx float64, col 
 		oneShot("stroke-width", "2;2;6;2", "0;0.5;0.75;1", age))
 }
 
-// writeLoopKeeper keeps aeye's loop at 3.6 s while a one-shot is drawn, so a
-// 1.8 s effect is followed by 1.8 s of rest before the loop wraps and the
-// expiry redraw lands in that rest. Its begin is what smil.go's sampler skips
-// it by.
+// writeLoopKeeper stretches aeye's loop from the always-on 1.8 s to 3.6 s
+// while a one-shot is drawn, so a 1.8 s effect is followed by 1.8 s of rest
+// before the loop wraps and the expiry redraw lands in that rest. Its begin is
+// what smil.go's sampler skips it by.
 func writeLoopKeeper(s *strings.Builder) {
 	element(s, "rect", `id="loop-keeper" x="0" y="0" width="1" height="1" fill="none" opacity="0"`,
 		fmt.Sprintf(`<animate attributeName="opacity" values="%s" begin="0s" dur="%s" repeatCount="indefinite"/>`, keeperValues, keeperDur))

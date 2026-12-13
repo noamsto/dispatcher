@@ -1,0 +1,13 @@
+direction: down
+
+svg: "treesvg.go\nwriteComet: 4 stacked dash layers\nSMIL dashoffset, 1.8 s"
+loop: "loop LCM 3.6 s\n(sweep/held 3.6 s)"
+aeye: "aeye smil sampler\nn = min(30, budget)\ngap = loop / n"
+frames: "15 comet positions per pass\nat best; 4-8 on big boxes"
+look: "carousel: same-green blocks,\nvisible steps, head unclear"
+
+svg -> loop
+loop -> aeye
+aeye -> frames
+frames -> look: jumps
+svg -> look: "4 opacity steps"

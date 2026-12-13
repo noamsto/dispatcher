@@ -1,0 +1,15 @@
+direction: down
+
+svg: "treesvg.go\nwriteComet: 10 fading tail layers\n+ halo + pale core" {style.stroke: "#2a9d8f"}
+loop: "loop LCM 1.8 s\nsweep/held now 1.8 s" {style.stroke: "#2a9d8f"}
+aeye: "aeye smil sampler\nn = min(15, budget)\ngap = 1800 / n"
+frames: "n comet positions per pass\n(12 at relay fallback)"
+look: "smooth ramp, bright head,\noverlapping steps"
+followup: "follow-up: aeye gap 120 -> 60 ms\nn = 30 for the 1.8 s loop" {style.stroke-dash: 4}
+
+svg -> loop
+loop -> aeye
+aeye -> frames
+frames -> look
+svg -> look: "graded alpha"
+aeye -> followup: "not edited here"
