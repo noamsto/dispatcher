@@ -380,7 +380,8 @@ func crewBus(ctx context.Context, r data.Runner, cfg data.Config, id string) (bu
 	return busInfo{}, false
 }
 
-// resolveBus asks `crew where` for the bus of cfg.CrewID. A layout-2 crew
+// resolveBus asks `crew where` for the bus of cfg.CrewID, else of the pane's
+// registered crew. A layout-2 crew
 // reads its log under crew state and a refused crew (exit 3) is an error;
 // every other outcome (no crew, layout 1, a resolver failure or empty answer)
 // keeps the repo's git-common-dir bus. That fallback also polls every
@@ -392,16 +393,17 @@ func resolveBus(ctx context.Context, r data.Runner, cfg data.Config) busInfo {
 			return b
 		}
 	}
-	eventsPath, err := data.EventsPath(ctx, r, cfg.Git)
-	if err != nil {
-		// Outside a repo only the crew registered for this pane scopes the bus.
-		if cfg.CrewID == "" {
-			if id := data.PaneCrew(ctx, r, cfg); id != "" {
-				if b, ok := crewBus(ctx, r, cfg, id); ok {
-					return b
-				}
+	// Without an explicit crew, the crew registered for this pane scopes the
+	// bus, in or out of a repo: a super crew has no home repo to list it.
+	if cfg.CrewID == "" {
+		if id := data.PaneCrew(ctx, r, cfg); id != "" {
+			if b, ok := crewBus(ctx, r, cfg, id); ok {
+				return b
 			}
 		}
+	}
+	eventsPath, err := data.EventsPath(ctx, r, cfg.Git)
+	if err != nil {
 		return busInfo{err: err, watch: func() []string { return nil }}
 	}
 	common := filepath.Dir(filepath.Dir(eventsPath))

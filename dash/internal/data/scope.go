@@ -39,6 +39,12 @@ func resolveScope(ctx context.Context, r Runner, cfg Config, rows []crewRow) Sco
 			sc.Known = true
 		}
 	}
+	// A layout-2 crew lives in crew state, so a repo's crews rows omit it.
+	if !sc.Known {
+		if b, err := ResolveCrewBus(ctx, r, cfg, sc.Crew); err == nil && b.Layout == 2 && b.Dir != "" {
+			sc.Known = true
+		}
+	}
 	return sc
 }
 
