@@ -226,12 +226,32 @@ func FailedCheck(r Rollup, ignore []string) (detail string, failed bool) {
 		if slices.Contains(ignore, name) {
 			continue
 		}
-		switch result {
-		case "FAILURE", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED", "STARTUP_FAILURE", "STALE", "ERROR":
+		if failingResult(result) {
 			return fmt.Sprintf("check %s: %s", name, strings.ToLower(result)), true
 		}
 	}
 	return "", false
+}
+
+// FailedChecks returns the names of all non-ignored checks that ended in a
+// failing result, in rollup order.
+func FailedChecks(r Rollup, ignore []string) []string {
+	var names []string
+	for _, c := range r {
+		name, result, _ := c.outcome()
+		if !slices.Contains(ignore, name) && failingResult(result) {
+			names = append(names, name)
+		}
+	}
+	return names
+}
+
+func failingResult(result string) bool {
+	switch result {
+	case "FAILURE", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED", "STARTUP_FAILURE", "STALE", "ERROR":
+		return true
+	}
+	return false
 }
 
 // outcome normalises a CheckRun and a StatusContext to name, result and

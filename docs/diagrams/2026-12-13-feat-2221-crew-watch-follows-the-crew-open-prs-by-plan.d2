@@ -1,0 +1,20 @@
+direction: down
+worker: "worker\ncrew status pr_open"
+bus: "crew bus log"
+followers: "one follower per crew" {
+  direction: down
+  lock: "prmon.lock.d\n(flock)" {style.stroke: green}
+  stream: "crew stream\nprmon.RunLocked" {style.stroke: green}
+  watch: "crew watch park\nstartPRs → RunLocked\n(--no-prs: off)" {style.stroke: green}
+}
+prmon: "prmon.Run\n+branch, base, all\nfailed check names" {style.stroke: green}
+backoff: "gh.Backoff\nrate-limit pause" {style.stroke: green}
+gh: GitHub
+dispatcher: dispatcher
+worker -> bus: pr_open row
+followers.stream -> prmon
+followers.watch -> prmon
+prmon -> backoff -> gh
+prmon -> bus: pr_event
+bus -> followers.watch: fold wakes
+followers.watch -> dispatcher

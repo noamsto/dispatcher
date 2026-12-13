@@ -1,0 +1,16 @@
+direction: down
+worker: "worker\ncrew status pr_open"
+bus: "crew bus log\n(events.jsonl)"
+stream: "crew stream\ninternal/stream"
+prmon: "prmon.Run\nfollows crew PRs"
+watch: "crew watch park\ninternal/watch"
+gh: GitHub
+dispatcher: "dispatcher\n(parks on crew watch)"
+gap: "gap: no PR follow\nunless stream runs\nor pr-watch armed" {style.stroke: red}
+worker -> bus: pr_open row
+stream -> prmon: only here
+prmon -> gh: pr view
+prmon -> bus: pr_event
+bus -> watch: fold wakes
+watch -> dispatcher
+watch -> gap {style.stroke-dash: 3}
