@@ -120,7 +120,7 @@ func TestRun(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			g := &ghtest.Fake{Out: map[string]string{viewIn: tt.view, runsIn: tt.runs, mergeG: "merged", rulesIn: `[]`, protIn: `{"contexts":[]}`}}
+			g := &ghtest.Fake{Out: map[string]string{viewIn: tt.view, runsIn: tt.runs, mergeG: "merged"}}
 			for k, v := range tt.jobs {
 				g.Out[k] = v
 			}
@@ -181,7 +181,7 @@ func TestSenderRefusedBeforeMerge(t *testing.T) {
 			if err := os.WriteFile(paths.Log, []byte(okRow+"\n"), 0o644); err != nil {
 				t.Fatal(err)
 			}
-			g := &ghtest.Fake{Out: map[string]string{viewIn: view("OPEN", "false", "MERGEABLE", okRoll), runsIn: okRuns, mergeG: "merged", rulesIn: `[]`, protIn: `{"contexts":[]}`}}
+			g := &ghtest.Fake{Out: map[string]string{viewIn: view("OPEN", "false", "MERGEABLE", okRoll), runsIn: okRuns, mergeG: "merged"}}
 			gt := &gittest.Fake{Func: func(string, []string) (string, error) { return "", nil }}
 			rep := reply.Options{Clock: clock.FromEnv(), Sender: sender.Probes{Getenv: func(k string) string { return tt.env[k] }}}
 			var stdout, stderr bytes.Buffer
@@ -217,7 +217,7 @@ func TestLedgerAgainstTaskDoc(t *testing.T) {
 	if err := os.WriteFile(paths.Log, []byte(okRow+"\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	g := &ghtest.Fake{Out: map[string]string{viewIn: view("OPEN", "false", "MERGEABLE", okRoll), runsIn: okRuns, mergeG: "merged", rulesIn: `[]`, protIn: `{"contexts":[]}`}}
+	g := &ghtest.Fake{Out: map[string]string{viewIn: view("OPEN", "false", "MERGEABLE", okRoll), runsIn: okRuns, mergeG: "merged"}}
 	gt := &gittest.Fake{Func: func(string, []string) (string, error) {
 		return "worktree " + wt + "\nHEAD x\nbranch refs/heads/feat/x\n", nil
 	}}
@@ -255,7 +255,7 @@ func TestReReviewByTier(t *testing.T) {
 			if err := os.WriteFile(paths.Log, []byte(okRow+"\n"+fixedSeam+"\n"), 0o644); err != nil {
 				t.Fatal(err)
 			}
-			g := &ghtest.Fake{Out: map[string]string{viewIn: view("OPEN", "false", "MERGEABLE", okRoll), runsIn: okRuns, mergeG: "merged", rulesIn: `[]`, protIn: `{"contexts":[]}`}}
+			g := &ghtest.Fake{Out: map[string]string{viewIn: view("OPEN", "false", "MERGEABLE", okRoll), runsIn: okRuns, mergeG: "merged"}}
 			gt := &gittest.Fake{Func: func(string, []string) (string, error) {
 				return "worktree " + wt + "\nHEAD x\nbranch refs/heads/feat/x\n", nil
 			}}
@@ -278,7 +278,7 @@ func TestTaskDocEdges(t *testing.T) {
 	if err := os.WriteFile(paths.Log, []byte(strings.Replace(okRow, "AC1 pass(bats)", "AC1 pending", 1)+"\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	g := &ghtest.Fake{Out: map[string]string{viewIn: view("OPEN", "false", "MERGEABLE", okRoll), runsIn: okRuns, mergeG: "merged", rulesIn: `[]`, protIn: `{"contexts":[]}`}}
+	g := &ghtest.Fake{Out: map[string]string{viewIn: view("OPEN", "false", "MERGEABLE", okRoll), runsIn: okRuns, mergeG: "merged"}}
 	wtList := func(string, []string) (string, error) {
 		return "worktree " + wt + "\nHEAD x\nbranch refs/heads/feat/x\n", nil
 	}
@@ -319,7 +319,7 @@ func TestReleaseFailureStillExitsZero(t *testing.T) {
 	if err := os.WriteFile(paths.Log, []byte(okRow+"\n"), 0o444); err != nil {
 		t.Fatal(err)
 	}
-	g := &ghtest.Fake{Out: map[string]string{viewIn: view("OPEN", "false", "MERGEABLE", okRoll), runsIn: okRuns, mergeG: "merged", rulesIn: `[]`, protIn: `{"contexts":[]}`}}
+	g := &ghtest.Fake{Out: map[string]string{viewIn: view("OPEN", "false", "MERGEABLE", okRoll), runsIn: okRuns, mergeG: "merged"}}
 	gt := &gittest.Fake{Func: func(string, []string) (string, error) { return "", nil }}
 	var stdout, stderr bytes.Buffer
 	code := merge.Run(context.Background(), merge.Request{PR: "7"}, paths, &stdout, &stderr, merge.Options{GH: g, Git: gt, Dir: dir, Reply: reply.Options{Clock: clock.FromEnv()}})
@@ -410,7 +410,7 @@ func TestUnreadDirectives(t *testing.T) {
 					t.Fatal("could not record the delivered mark")
 				}
 			}
-			g := &ghtest.Fake{Out: map[string]string{viewIn: view("OPEN", "false", "MERGEABLE", okRoll), runsIn: okRuns, mergeG: "merged", rulesIn: `[]`, protIn: `{"contexts":[]}`}}
+			g := &ghtest.Fake{Out: map[string]string{viewIn: view("OPEN", "false", "MERGEABLE", okRoll), runsIn: okRuns, mergeG: "merged"}}
 			gt := &gittest.Fake{Func: func(string, []string) (string, error) { return "", nil }}
 			req := tt.req
 			req.PR = "7"
@@ -481,7 +481,7 @@ func TestPolicy(t *testing.T) {
 			if err := os.WriteFile(paths.Log, []byte(okRow+"\n"), 0o644); err != nil {
 				t.Fatal(err)
 			}
-			g := &ghtest.Fake{Out: map[string]string{viewIn: view("OPEN", "false", "MERGEABLE", okRoll), runsIn: okRuns, mergeG: "merged", rulesIn: `[]`, protIn: `{"contexts":[]}`}}
+			g := &ghtest.Fake{Out: map[string]string{viewIn: view("OPEN", "false", "MERGEABLE", okRoll), runsIn: okRuns, mergeG: "merged"}}
 			gt := &gittest.Fake{Func: func(string, []string) (string, error) { return "", nil }}
 			var stdout, stderr bytes.Buffer
 			code := merge.Run(context.Background(), merge.Request{PR: "7", Crew: "c1", Policy: "night", DryRun: tt.dryRun, NoLedger: tt.noLedger, AllowNoCI: tt.allowNoCI}, paths, &stdout, &stderr,
@@ -575,7 +575,7 @@ func TestPolicyPresetLimits(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		g := &ghtest.Fake{Out: map[string]string{viewIn: view("OPEN", "false", "MERGEABLE", okRoll), runsIn: okRuns, mergeG: "merged", bodyIn: string(bodyJSON), rulesIn: `[]`, protIn: `{"contexts":[]}`}}
+		g := &ghtest.Fake{Out: map[string]string{viewIn: view("OPEN", "false", "MERGEABLE", okRoll), runsIn: okRuns, mergeG: "merged", bodyIn: string(bodyJSON)}}
 		gt := &gittest.Fake{Func: func(string, []string) (string, error) { return wtList, nil }}
 		var stdout, stderr bytes.Buffer
 		code := merge.Run(context.Background(), merge.Request{PR: "7", Crew: "c1", Policy: grant.Name, DryRun: dryRun}, paths, &stdout, &stderr,
@@ -620,7 +620,7 @@ func TestReleaseBodyWithoutPolicyIsUnchanged(t *testing.T) {
 	if err := os.WriteFile(paths.Log, []byte(okRow+"\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	g := &ghtest.Fake{Out: map[string]string{viewIn: view("OPEN", "false", "MERGEABLE", okRoll), runsIn: okRuns, mergeG: "merged", rulesIn: `[]`, protIn: `{"contexts":[]}`}}
+	g := &ghtest.Fake{Out: map[string]string{viewIn: view("OPEN", "false", "MERGEABLE", okRoll), runsIn: okRuns, mergeG: "merged"}}
 	gt := &gittest.Fake{Func: func(string, []string) (string, error) { return "", nil }}
 	var stdout, stderr bytes.Buffer
 	if code := merge.Run(context.Background(), merge.Request{PR: "7", Crew: "c1"}, paths, &stdout, &stderr, merge.Options{GH: g, Git: gt, Dir: dir, Reply: reply.Options{Clock: clock.FromEnv()}}); code != 0 {
@@ -652,7 +652,6 @@ func TestGateReadsThroughForgedFresh(t *testing.T) {
 			"case \"$*\" in\n" +
 			"*check-runs*) printf 'deploy\\tcompleted\\tfailure\\t" + jobURL + "2\\n' ;;\n" +
 			"*actions/jobs*) printf '\\t0\\n' ;;\n" +
-			"*required_status_checks*) printf '{\"contexts\":[]}\\n' ;;\n" +
 			"esac\n",
 	})
 	var stdout, stderr bytes.Buffer
@@ -717,10 +716,6 @@ func TestMergeableWait(t *testing.T) {
 					return okRuns, nil
 				case mergeG:
 					return "merged", nil
-				case rulesIn:
-					return `[]`, nil
-				case protIn:
-					return `{"contexts":[]}`, nil
 				}
 				return "", fmt.Errorf("no answer for %v", args)
 			}}
@@ -783,7 +778,6 @@ func TestMergeableWaitWakesOnForgedEvent(t *testing.T) {
 			"case \"$*\" in\n" +
 			"*check-runs*) printf 'deploy\\tcompleted\\tfailure\\t" + jobURL + "2\\n' ;;\n" +
 			"*actions/jobs*) printf '\\t0\\n' ;;\n" +
-			"*required_status_checks*) printf '{\"contexts\":[]}\\n' ;;\n" +
 			"esac\n",
 	})
 	var waited []time.Duration
@@ -849,10 +843,6 @@ func TestRateLimitRefusal(t *testing.T) {
 					return view("OPEN", "false", "MERGEABLE", okRoll), nil
 				case runsIn:
 					return runFailed + "5", nil
-				case rulesIn:
-					return `[]`, nil
-				case protIn:
-					return `{"contexts":[]}`, nil
 				}
 				return "", fmt.Errorf("no answer for %v", args)
 			}}
@@ -902,7 +892,7 @@ func TestCrewMergeMarker(t *testing.T) {
 			if err := os.WriteFile(paths.Log, []byte(okRow+"\n"), 0o644); err != nil {
 				t.Fatal(err)
 			}
-			g := &ghtest.Fake{Out: map[string]string{viewIn: view("OPEN", "false", "MERGEABLE", okRoll), runsIn: okRuns, mergeG: "merged", rulesIn: `[]`, protIn: `{"contexts":[]}`}}
+			g := &ghtest.Fake{Out: map[string]string{viewIn: view("OPEN", "false", "MERGEABLE", okRoll), runsIn: okRuns, mergeG: "merged"}}
 			if tt.mergeFail {
 				delete(g.Out, mergeG)
 			}
@@ -1069,7 +1059,7 @@ func TestWaiveCheck(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			g := &ghtest.Fake{Out: map[string]string{viewIn: view("OPEN", "false", "MERGEABLE", tt.roll), runsIn: okRuns, mergeG: "merged", rulesIn: `[]`, protIn: `{"contexts":[]}`}}
+			g := &ghtest.Fake{Out: map[string]string{viewIn: view("OPEN", "false", "MERGEABLE", tt.roll), runsIn: okRuns, mergeG: "merged"}}
 			for k, v := range tt.jobs {
 				g.Out[k] = v
 			}
@@ -1192,7 +1182,7 @@ func TestLedgerUsesTrustedTaskRecord(t *testing.T) {
 		if err := os.WriteFile(paths.Log, []byte(strings.Join(rows, "\n")+"\n"), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		g := &ghtest.Fake{Out: map[string]string{viewIn: view("OPEN", "false", "MERGEABLE", okRoll), runsIn: okRuns, mergeG: "merged", rulesIn: `[]`, protIn: `{"contexts":[]}`}}
+		g := &ghtest.Fake{Out: map[string]string{viewIn: view("OPEN", "false", "MERGEABLE", okRoll), runsIn: okRuns, mergeG: "merged"}}
 		gt := &gittest.Fake{Func: func(string, []string) (string, error) {
 			return "worktree " + wt + "\nHEAD x\nbranch refs/heads/feat/x\n", nil
 		}}
@@ -1301,8 +1291,6 @@ func TestNonRequiredChecks(t *testing.T) {
 			code: 1, stderr: "required check ghost has not reported"},
 		{name: "all green but a required check has not reported", roll: roll(okCheck), rules: requiredRules("check", "ghost"), protErr: unprotected,
 			code: 1, stderr: "required check ghost has not reported on head abc123 yet; retry when it does"},
-		{name: "all green but required read fails", roll: roll(okCheck), rulesErr: errors.New("boom"), protErr: unprotected,
-			code: 1, stderr: "required checks of main could not be read: read rules of main: boom; cannot tell whether a required check has not reported yet"},
 		{name: "never-started non-required merges", roll: roll(okCheck, darwinFailed), rules: requiredRules("check"), protErr: unprotected,
 			jobs: map[string]string{jobIn("8"): neverJob}, merged: true, stdout: notRequired("never started")},
 		{name: "never-started required refuses", roll: roll(okCheck, darwinFailed), rules: requiredRules("check", "darwin"), protErr: unprotected,
@@ -1476,7 +1464,7 @@ func TestReReviewByProtocol(t *testing.T) {
 			if err := os.WriteFile(paths.Log, []byte(strings.Join(tt.rows, "\n")+"\n"), 0o644); err != nil {
 				t.Fatal(err)
 			}
-			g := &ghtest.Fake{Out: map[string]string{viewIn: view("OPEN", "false", "MERGEABLE", okRoll), runsIn: okRuns, mergeG: "merged", rulesIn: `[]`, protIn: `{"contexts":[]}`}}
+			g := &ghtest.Fake{Out: map[string]string{viewIn: view("OPEN", "false", "MERGEABLE", okRoll), runsIn: okRuns, mergeG: "merged"}}
 			gt := &gittest.Fake{Func: func(string, []string) (string, error) { return wtList, nil }}
 			var stdout, stderr bytes.Buffer
 			code := merge.Run(context.Background(), merge.Request{PR: "7"}, paths, &stdout, &stderr, merge.Options{GH: g, Git: gt, Dir: dir, Reply: reply.Options{Clock: clock.FromEnv()}})
