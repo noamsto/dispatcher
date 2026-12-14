@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -59,6 +60,43 @@ func TestStatusRowCrewIDFromTaskDoc(t *testing.T) {
 	}
 	if row.CrewID != "c-from-file" {
 		t.Errorf("crew_id = %q, want c-from-file", row.CrewID)
+	}
+}
+
+// A worker's GIT_COMMON_DIR / GIT_DIR pointing at a fake git dir does not move
+// where `crew status` resolves the crew store: the row lands in the real repo's
+// log and the fake one, where a planted task record would sit, stays untouched.
+func TestStatusIgnoresGitEnv(t *testing.T) {
+	for _, k := range []string{"CREW_WORKER_ID", "CREW_ROLE_ID", "CREW_CLOCK"} {
+		t.Setenv(k, "")
+		if err := os.Unsetenv(k); err != nil {
+			t.Fatal(err)
+		}
+	}
+	repo, logPath := repoWithLog(t, nil, 0)
+	t.Setenv("CREW_ID", "c1")
+	fake := t.TempDir()
+	if out, err := exec.Command("git", "-C", fake, "init", "-q").CombinedOutput(); err != nil {
+		t.Fatalf("git init: %v\n%s", err, out)
+	}
+	fakeGit := filepath.Join(fake, ".git")
+	t.Setenv("GIT_COMMON_DIR", fakeGit)
+	t.Setenv("GIT_DIR", fakeGit)
+
+	e := env{getwd: func() (string, error) { return repo, nil }}
+	var stdout, stderr bytes.Buffer
+	if code := run(context.Background(), []string{"status", "worker", "working"}, &stdout, &stderr, e); code != 0 {
+		t.Fatalf("code %d, stderr %q", code, stderr.String())
+	}
+	data, err := os.ReadFile(logPath)
+	if err != nil {
+		t.Fatalf("no row in the real crew log: %v", err)
+	}
+	if !strings.Contains(string(data), `"state":"working"`) {
+		t.Fatalf("real crew log lacks the row:\n%s", data)
+	}
+	if _, err := os.Stat(filepath.Join(fakeGit, "crew")); !os.IsNotExist(err) {
+		t.Fatalf("the fake git dir grew a crew store (stat err %v)", err)
 	}
 }
 

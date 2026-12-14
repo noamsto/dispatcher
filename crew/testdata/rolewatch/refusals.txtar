@@ -54,8 +54,10 @@ stderr '^dispatch: --role-watch: window @1''s @crew_branch \(feat/other\) does n
 ! grep '^(set-option|send-keys|load-buffer|paste-buffer|capture-pane)' tmux.log
 
 # Outside a git repo the bus cannot be located: exit 128 before any state write.
+# The bus lookup ignores GIT_* variables, so the ceiling alone cannot hide $WORK.
 rm tmux.log
 cp state.ok tmux/state
+rm .git
 mkdir nogit
 cd nogit
 env GIT_CEILING_DIRECTORIES=$WORK

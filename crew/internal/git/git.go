@@ -39,6 +39,18 @@ type Exec struct {
 	Env []string
 }
 
+// WithoutGitVars is environ minus every GIT_* variable, for a lookup a caller's
+// GIT_DIR or GIT_COMMON_DIR must not redirect away from the directory given.
+func WithoutGitVars(environ []string) []string {
+	kept := make([]string, 0, len(environ))
+	for _, kv := range environ {
+		if !strings.HasPrefix(kv, "GIT_") {
+			kept = append(kept, kv)
+		}
+	}
+	return kept
+}
+
 func (e Exec) Run(ctx context.Context, dir string, args ...string) (string, error) {
 	cmd := exec.CommandContext(ctx, "git", args...)
 	cmd.Dir = dir

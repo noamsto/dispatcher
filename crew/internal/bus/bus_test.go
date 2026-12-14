@@ -496,6 +496,46 @@ func TestLocateNotRepo(t *testing.T) {
 	}
 }
 
+// A caller's GIT_DIR, GIT_COMMON_DIR or GIT_CEILING_DIRECTORIES must not move
+// the crew store away from the repo containing cwd: a worker could otherwise
+// point it at a git dir holding a planted task record.
+func TestLocateIgnoresGitEnv(t *testing.T) {
+	main, linked := newRepo(t)
+	sub := filepath.Join(main, "sub")
+	if err := os.Mkdir(sub, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	fake := filepath.Join(filepath.Dir(main), "fake")
+	if err := os.Mkdir(fake, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	runGit(t, fake, "init", "-q")
+	fakeGit := filepath.Join(fake, ".git")
+	wantCommon := filepath.Join(main, ".git")
+
+	for name, vars := range map[string]map[string]string{
+		"GIT_COMMON_DIR":          {"GIT_COMMON_DIR": fakeGit},
+		"GIT_DIR":                 {"GIT_DIR": fakeGit},
+		"both":                    {"GIT_DIR": fakeGit, "GIT_COMMON_DIR": fakeGit},
+		"GIT_CEILING_DIRECTORIES": {"GIT_CEILING_DIRECTORIES": main},
+	} {
+		for _, cwd := range []string{sub, linked} {
+			t.Run(name+" from "+filepath.Base(cwd), func(t *testing.T) {
+				for k, v := range vars {
+					t.Setenv(k, v)
+				}
+				p, err := Locate(context.Background(), cwd)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if p.Common != wantCommon || p.Dir != wantCommon+"/crew" {
+					t.Fatalf("Common = %q, Dir = %q; want %q", p.Common, p.Dir, wantCommon)
+				}
+			})
+		}
+	}
+}
+
 func TestCrewID(t *testing.T) {
 	cases := []struct {
 		name string
