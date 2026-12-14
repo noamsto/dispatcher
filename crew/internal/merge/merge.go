@@ -561,7 +561,12 @@ func headChecks(ctx context.Context, p pr, waivers []waiver, o Options, refuse f
 	if code, limited := refuseRateLimit(ctx, err, o, refuse); limited {
 		return nil, code
 	}
-	if err == nil {
+	switch {
+	case errors.Is(err, required.ErrNoneRequired):
+		// Neither source names a required check: nothing to verify.
+	case err != nil:
+		return nil, refuse("required checks of %s could not be read: %v; cannot tell whether a required check has not reported yet", p.BaseRefName, err)
+	default:
 		have := map[string]bool{}
 		for _, c := range p.Rollup {
 			have[c.label()] = true
