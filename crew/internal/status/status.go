@@ -248,7 +248,7 @@ func RunStatus(ctx context.Context, req StatusRequest, paths bus.Paths, stderr i
 	if undeliveredGate(paths, crew, from, state, stderr) {
 		return exitFailure
 	}
-	g := gate{crew: crew, from: from, state: state, detail: detail, log: c.Log, repoDir: c.RepoDir, o: o}
+	g := gate{crew: crew, from: from, state: state, detail: detail, log: c.Log, store: c, o: o}
 	if line := g.check(ctx); line != "" {
 		say(stderr, "%s\n", line)
 		return exitFailure

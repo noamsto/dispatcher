@@ -298,3 +298,53 @@ func TestRepoTag(t *testing.T) {
 		t.Fatal("missing dir: want error")
 	}
 }
+
+func TestCrewWorkerRepoDir(t *testing.T) {
+	dir := t.TempDir()
+	c := Crew{ID: "c1", Log: dir + "/events.jsonl", RepoDir: "/cwd/.git/crew", Layout: 2}
+	write := func(rows ...string) {
+		t.Helper()
+		data := ""
+		for _, r := range rows {
+			data += r + "\n"
+		}
+		if err := os.WriteFile(c.Log, []byte(data), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	check := func(name, want string) {
+		t.Helper()
+		got, err := c.WorkerRepoDir("feat/x")
+		if err != nil || got != want {
+			t.Errorf("%s: WorkerRepoDir = %q, %v; want %q", name, got, err, want)
+		}
+	}
+
+	check("no log", "")
+	write(
+		`{"crew_id":"c1","kind":"dispatch","repo":"/a/.git","branch":"feat/x"}`,
+		`not json`,
+		`{"crew_id":"c1","kind":"resume","repo":"/b/.git","branch":"feat/x"}`,
+		`{"crew_id":"c2","kind":"dispatch","repo":"/other-crew/.git","branch":"feat/x"}`,
+		`{"crew_id":"c1","kind":"dispatch","repo":"/other-branch/.git","branch":"feat/y"}`,
+		`{"crew_id":"c1","kind":"status","repo":"/status/.git","branch":"feat/x"}`,
+		`{"crew_id":"c1","kind":"dispatch","repo":"relative/.git","branch":"feat/x"}`,
+	)
+	check("newest dispatch or resume row of this crew and branch", "/b/.git/crew")
+	write(`{"crew_id":"c1","kind":"dispatch","branch":"feat/x"}`)
+	check("row naming no repo", "")
+
+	c.Layout = 1
+	check("layout 1 keeps the checkout's dir", "/cwd/.git/crew")
+
+	c.Layout = 2
+	if err := os.Remove(c.Log); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(c.Log, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.WorkerRepoDir("feat/x"); err == nil {
+		t.Errorf("unreadable log: want an error")
+	}
+}
