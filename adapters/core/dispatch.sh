@@ -6699,7 +6699,11 @@ recall_block=""
 if [ "$kind" != review ]; then
   recall_slug="$(_origin_slug)"
   if [ -n "$recall_slug" ]; then
-    recall_block="$(crew recall --repo "$recall_slug" --title "$title" 2>/dev/null)" || recall_block=""
+    # stderr passes through: a dropped deja or priors source says why there.
+    recall_block="$(crew recall --repo "$recall_slug" --title "$title")" || {
+      echo "dispatch: warning: crew recall failed — no recall block in the task doc" >&2
+      recall_block=""
+    }
   fi
 fi
 # A remote-mode worker's dispatcher pane is on another tmux server: stamped

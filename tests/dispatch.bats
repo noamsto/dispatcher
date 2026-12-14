@@ -22160,3 +22160,21 @@ _recall_block() { # <file> — a block as crew recall prints it
   run ! grep -q '^recall ' "$STUB_LOG"
   run ! grep -q '^## Recall$' "$TEST_REPO/.worktrees/review-recall/WORKER_TASK.md"
 }
+
+@test "recall: a failing crew recall warns and the dispatch goes on without a block" {
+  stub_launch_bins
+  _recall_origin
+  printf 'crew: unknown subcommand recall\n' >"$BATS_TEST_TMPDIR/err.md"
+  mv "$STUB_DIR/crew" "$STUB_DIR/crew.inner"
+  cat >"$STUB_DIR/crew" <<STUB
+#!/usr/bin/env bash
+[ "\$1" = recall ] && { cat "$BATS_TEST_TMPDIR/err.md" >&2; exit 2; }
+exec "$STUB_DIR/crew.inner" "\$@"
+STUB
+  chmod +x "$STUB_DIR/crew"
+  run --separate-stderr run_dispatch standard sonnet --effort medium --no-grid --crew-id c1 42 "recall fails"
+  [ "$status" -eq 0 ]
+  grep -qF 'crew: unknown subcommand recall' <<<"$stderr"
+  grep -qF 'dispatch: warning: crew recall failed' <<<"$stderr"
+  run ! grep -q '^## Recall$' "$TEST_REPO/.dispatch-wt/feat-42-recall-fails/WORKER_TASK.md"
+}

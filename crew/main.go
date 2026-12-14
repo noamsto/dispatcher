@@ -1392,7 +1392,11 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, e env) in
 	// recall asks deja and priors about a task title for dispatch, never the bus.
 	if sub == "recall" {
 		c := parsed.typed.Recall
-		return recall.Run(ctx, recall.Request{Repo: c.Repo, Title: c.Title}, stdout, stderr, recall.Options{})
+		root := ""
+		if filepath.Base(paths.Common) == ".git" {
+			root = filepath.Dir(paths.Common)
+		}
+		return recall.Run(ctx, recall.Request{Repo: c.Repo, Title: c.Title, Root: root}, stdout, stderr, recall.Options{})
 	}
 
 	if sub == "verify" {

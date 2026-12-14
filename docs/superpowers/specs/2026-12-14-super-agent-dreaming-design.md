@@ -175,10 +175,19 @@ DR1 safety, since the block lands in the trusted task record that `crew verify` 
   (`ledger.acceptEntries`), or forge the `<!-- /recall -->` sentinel `_strip_block` pairs on. The `## Recall` heading
   closes any acceptance list above it. Tests run the acceptance parser, `AcceptContinued` and `ledger.Check` on
   hostile blocks.
-- **Repo scope.** A deja hit is kept only when it worked in the task's repo: its deja project, a touched path segment
-  pair `owner/name`, or the engine's encoded transcript dir for the main checkout or a `.worktrees/owner/name/…`
-  worktree. Another project's sessions, work ones included, stay out of a task doc that a worker may quote into a
-  public PR. priors' own `-repo` scoping and its work-name tripwire already apply to facts.
+- **Repo scope.** A deja hit is kept only when one of these pins the owner as well as the name:
+  - its deja project is exactly `owner/name`;
+  - a path it touched holds the `owner/name/` segment pair (a worker's `.worktrees/owner/name/<branch>/` path does);
+  - its transcript dir equals the engine's encoding of the repo's main checkout path.
+
+  The encoding maps `/`, `.` and `-` alike, so the transcript dir is compared whole, never by prefix. That keeps out a
+  sibling `owner/name-v2` and an `acme-owner/name`. Another org's repo of the same name, work ones included, stays out
+  of a task doc that a worker may quote into a public PR. For facts, priors' own `-repo` scoping and its work-name
+  tripwire apply: work facts route to the work store, which recall never reads.
+
+- **Quoted text.** The excerpt comes only from a matched `user` or `assistant` message, around the first title
+  keyword. It never comes from `tool-output`, where an issue body or a web page that a past session read would carry
+  hostile text into the task doc. Session titles are the sessions' own first prompts.
 - **Secrets.** deja redacts at index time (6448 redactions on the home host), and priors refuses secrets at write.
   Recall adds no second scanner.
 - **Cost.** Each tool gets a 4-second timeout, and the tools run concurrently, so a dispatch waits at most about 4 s
