@@ -916,6 +916,8 @@ EOF
 {"repos":{"/r/widget":{"slug":"a/b"}}}|repos./r/widget.push_url must be a URL string of printable ASCII
 {"repos":{"/r/widget":{"slug":"a/b","push_url":"-u"}}}|repos./r/widget.push_url must be a URL string of printable ASCII
 {"repos":{"/r/widget":{"slug":"a/b","push_url":"u v"}}}|repos./r/widget.push_url must be a URL string of printable ASCII
+{"repos":{"/r/widget":{"slug":"a/b","push_url":"u\n"}}}|repos./r/widget.push_url must be a URL string of printable ASCII
+{"repos":{"/r/widget":{"slug":"a/b\n","push_url":"u"}}}|repos./r/widget.slug must be an owner/repo string
 {"repos":{"/r/widget":{"slug":"a/b","push_url":"u","base":"main"}}}|repos./r/widget.base must be one of slug, push_url
 ROWS
 }

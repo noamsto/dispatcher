@@ -20375,6 +20375,9 @@ _hl_record() {
   line="${line% Enter}"
   hl_scope=" --slug 'acme/widget' --push-url '$TEST_REPO/origin.git' --base 'main'"
   _hl_assert_supervised "$line" claude "$worker" "$sid" "$DISPATCHER_PROTOCOL_DIR" "$DISPATCHER_SKILLS_DIR"
+  # The base is the pinned repo's default branch, not the one gh would pick
+  # from worker-writable git config.
+  grep -qxF 'repo view acme/widget --json defaultBranchRef --jq .defaultBranchRef.name' "$STUB_LOG"
 }
 
 @test "headless launch: --headless refuses before scaffolding when origin's push URL is not the recorded one" {
@@ -20391,6 +20394,26 @@ _hl_record() {
   git -C "$TEST_REPO" remote set-url --push origin "git@github.com:acme/widget.git"
   git -C "$TEST_REPO" remote set-url --add --push origin "$TEST_REPO/elsewhere.git"
   headless_refusal "origin pushes to git@github.com:acme/widget.git, $TEST_REPO/elsewhere.git, not" \
+    standard sonnet --agent claude --effort medium --no-grid --headless --crew-id c1 42 "headless launch"
+}
+
+@test "headless launch: a stacked --base is the pinned base, with no default-branch lookup" {
+  stub_launch_bins
+  git -C "$TEST_REPO" push -q origin main:feat/parent
+  run run_dispatch standard sonnet --agent claude --effort medium --no-grid --headless --crew-id c1 --base feat/parent 42 "headless launch"
+  [ "$status" -eq 0 ]
+  worker="$(_fs_row .worker_id | tr -d '"')"
+  sid="$(_fs_row .engine_session | tr -d '"')"
+  line="$(grep -F -- 'crew sup run' <(launch_log))"
+  line="${line% Enter}"
+  hl_scope=" --base 'feat/parent'"
+  _hl_assert_supervised "$line" claude "$worker" "$sid" "$DISPATCHER_PROTOCOL_DIR" "$DISPATCHER_SKILLS_DIR"
+  run ! grep -q 'repo view' "$STUB_LOG"
+}
+
+@test "headless launch: --headless refuses before scaffolding when gh resolves no default branch" {
+  stub_launch_bins
+  STUB_DEFAULT_BRANCH=null headless_refusal "--headless: could not resolve the default branch, the PR base, via gh repo view" \
     standard sonnet --agent claude --effort medium --no-grid --headless --crew-id c1 42 "headless launch"
 }
 

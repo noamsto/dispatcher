@@ -814,8 +814,8 @@ printf '%s\n' "$base" "$user" "$locked" "$env_layer" | jq -n --argjson show_orig
       elif ($v | type) != "object" then [$p, "an object"]
       else
         ($v | keys[] | select(IN("slug", "push_url") | not) | [$p + [.], "one of slug, push_url"]),
-        (select($v.slug | type == "string" and test("^[A-Za-z0-9][A-Za-z0-9._-]*/[A-Za-z0-9._-]+$") | not) | [$p + ["slug"], "an owner/repo string"]),
-        (select($v.push_url | type == "string" and test("^[!-,.-~][!-~]*$") | not) | [$p + ["push_url"], "a URL string of printable ASCII without spaces, not starting with \"-\""])
+        (select($v.slug | type == "string" and test("\\A[A-Za-z0-9][A-Za-z0-9._-]*/[A-Za-z0-9._-]+\\z") | not) | [$p + ["slug"], "an owner/repo string"]),
+        (select($v.push_url | type == "string" and test("\\A[!-,.-~][!-~]*\\z") | not) | [$p + ["push_url"], "a URL string of printable ASCII without spaces, not starting with \"-\""])
       end;
   def tag($layers; $p):
     if type == "object" and length > 0

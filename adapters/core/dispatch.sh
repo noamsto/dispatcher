@@ -5252,9 +5252,10 @@ fi
 # _headless_scope — set scope_slug and scope_push_url from the repos record of
 # this repo's main checkout, refusing when origin's push URLs are not exactly
 # the recorded one, and scope_base to the default branch unless --base or --pr
-# names the PR base. Every git config is worker-writable, so origin is checked
-# against the locked-only record, never trusted for it. A repo with no record,
-# or no main checkout, leaves the pair empty.
+# names the PR base, looked up on the recorded slug when there is one: bare,
+# gh picks the repo from git config. Every git config is worker-writable, so
+# origin is checked against the locked-only record, never trusted for it. A
+# repo with no record, or no main checkout, leaves the pair empty.
 _headless_scope() {
   local common="${crew_dir%/crew}" wl main="" rec urls
   wl="$(_wt_git_common "$common" worktree list --porcelain)" || return 1
@@ -5277,7 +5278,7 @@ _headless_scope() {
     fi
   fi
   [ -z "$base_flag" ] && [ -z "$pr_number" ] || return 0
-  scope_base="$(gh repo view --json defaultBranchRef --jq .defaultBranchRef.name)" || scope_base=""
+  scope_base="$(gh repo view ${scope_slug:+"$scope_slug"} --json defaultBranchRef --jq .defaultBranchRef.name)" || scope_base=""
   if [ -z "$scope_base" ] || [ "$scope_base" = null ]; then
     echo "dispatch: --headless: could not resolve the default branch, the PR base, via gh repo view" >&2
     return 1
