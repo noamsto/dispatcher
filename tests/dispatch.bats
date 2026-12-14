@@ -13816,6 +13816,32 @@ _lead_uuid_re='[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'
   [ ! -e "$TEST_REPO/.dispatch-wt" ]
 }
 
+@test "add-dir: a growing or over-long symlink chain inside a grant is refused quickly, a 40-link chain and a cycle are granted" {
+  stub_launch_bins
+  T="$(realpath "$BATS_TEST_TMPDIR")"
+  mkdir -p "$T/roots/grow" "$T/roots/long" "$T/roots/ok/real"
+  # gnulib's loop check never fires on a chain that keeps growing: realpath -m spins
+  ln -s l/y "$T/roots/grow/l"
+  for i in $(seq 1 40); do ln -s "c$((i + 1))" "$T/roots/long/c$i"; done
+  ln -s real "$T/roots/long/c41"
+  for i in $(seq 1 39); do ln -s "c$((i + 1))" "$T/roots/ok/c$i"; done
+  ln -s real "$T/roots/ok/c40"
+  ln -s b "$T/roots/ok/a"
+  ln -s a "$T/roots/ok/b"
+  export DISPATCH_GRANT_ROOTS="$T/roots"
+  for v in grow:l long:c1; do
+    DISPATCH_PROFILE=work run timeout 60 bash -euo pipefail "$DISPATCH" standard sonnet --agent claude --effort medium --no-grid --add-dir "$T/roots/${v%%:*}" --crew-id c1 42 "symlink chain"
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"dispatch: symlink chain too deep or unreadable resolving $T/roots/${v%%:*}/${v#*:}; refusing the grant"* ]]
+    [[ "$output" == *"dispatch: --add-dir '$T/roots/${v%%:*}' refused"* ]]
+  done
+  run ! grep -q '^switch' "$STUB_LOG"
+  [ ! -e "$TEST_REPO/.dispatch-wt" ]
+
+  DISPATCH_PROFILE=work run timeout 60 bash -euo pipefail "$DISPATCH" standard sonnet --agent claude --effort medium --no-grid --add-dir "$T/roots/ok" --crew-id c1 42 "chain within budget"
+  [ "$status" -eq 0 ]
+}
+
 @test "add-dir: a stow link whose .. climbs past \$HOME does not refuse an unrelated grant under \$HOME" {
   stub_launch_bins
   T="$(realpath "$BATS_TEST_TMPDIR")"

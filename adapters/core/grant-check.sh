@@ -54,6 +54,51 @@ _symlink_chain_hops() {
   printf '%s\0' "$resolved"
 }
 
+# _realpath_m <abs-path> <targets-assoc> — `realpath -m` with a follow budget,
+# result in _rpm_out. Existing symlinks are followed, missing components and
+# `..` taken lexically; a symlink revisited with the same remaining path is a
+# loop and kept as a plain name, as gnulib does. gnulib spins on a chain that
+# never repeats yet keeps growing (`l -> l/y`); this fails (nonzero, silent)
+# past 40 follows instead. <targets-assoc> names an associative array of
+# already-read link targets, so a link find reported costs no readlink fork.
+_realpath_m() {
+  local -n _rpm_tgt="$2"
+  local dest="" rest="$1" comp parent target key follows=0
+  local -A seen=()
+  while :; do
+    rest="${rest#"${rest%%[!/]*}"}"
+    [ -n "$rest" ] || break
+    comp="${rest%%/*}"
+    rest="${rest:${#comp}}"
+    case "$comp" in
+    .) continue ;;
+    ..)
+      dest="${dest%/*}"
+      continue
+      ;;
+    esac
+    parent="$dest"
+    dest+="/$comp"
+    [ -L "$dest" ] || continue
+    key="$dest:$rest"
+    [ -z "${seen[$key]+x}" ] || continue
+    seen[$key]=1
+    follows=$((follows + 1))
+    [ "$follows" -le 40 ] || return 1
+    if [ -n "${_rpm_tgt[$dest]+x}" ]; then
+      target="${_rpm_tgt[$dest]}"
+    else
+      # the x sentinel keeps a target's trailing newline from $(...) stripping
+      target="$(readlink -n -- "$dest" && printf x)" || return 1
+      target="${target%x}"
+    fi
+    dest="$parent"
+    [[ $target != /* ]] || dest=""
+    rest="$target$rest"
+  done
+  _rpm_out="${dest:-/}"
+}
+
 # _git_config_target <base-file> <raw-value> — print, NUL-terminated, the
 # include target <raw-value> names: a `~` or `%(prefix)` value expanded by git
 # itself, any other relative value joined to <base-file>'s dir. Fails closed,
@@ -436,10 +481,13 @@ _add_dir_ok() {
       rm -f "$_f"
     fi
   done
-  local _lf _le _li _lt _gi _gown
+  local _lf _le _li _lt _gi _gown _rpm_out
   local -a _links=() _lres=()
+  local -A _ltgt=()
   _lf=$(mktemp) || return 1
-  if ! find "$p" -xdev \( \( -name .git -o -name .claude \) -print0 -quit \) -o \( -type l -print0 \) >"$_lf" 2>/dev/null; then
+  # a link is printed as a path and target pair; the .git/.claude arm prints a
+  # lone path and quits, so it can only ever be the last record
+  if ! find "$p" -xdev \( \( -name .git -o -name .claude \) -print0 -quit \) -o \( -type l -printf '%p\0%l\0' \) >"$_lf" 2>/dev/null; then
     rm -f "$_lf"
     printf >&2 'dispatch: find failed scanning %s for embedded repos; refusing the grant\n' "$p"
     return 1
@@ -453,27 +501,31 @@ _add_dir_ok() {
       return 1
       ;;
     esac
+    IFS= read -r -d '' _lt || {
+      rm -f "$_lf"
+      printf >&2 'dispatch: cannot read the target of symlink %s; refusing the grant\n' "$_le"
+      return 1
+    }
     _links+=("$_le")
+    _ltgt[$_le]="$_lt"
   done <"$_lf"
+  rm -f "$_lf"
   local _gf _gd _ghf _ghop _gn _ghit
   # every hop and every final target, each beside the protected path it came from
   local -a _ghops _ghall=() _ghallo=() _gres=() _greso=()
-  _gf=$(mktemp) || {
-    rm -f "$_lf"
-    return 1
-  }
+  _gf=$(mktemp) || return 1
   _git_protected_dirs "$p" >"$_gf" || {
-    rm -f "$_gf" "$_lf"
+    rm -f "$_gf"
     return 1
   }
   # shellcheck disable=SC2094 # rm only in the early-exit branches, not while reading
   while IFS= read -r -d '' _gd; do
     _ghf=$(mktemp) || {
-      rm -f "$_gf" "$_lf"
+      rm -f "$_gf"
       return 1
     }
     if ! _symlink_chain_hops "$_gd" >"$_ghf"; then
-      rm -f "$_gf" "$_ghf" "$_lf"
+      rm -f "$_gf" "$_ghf"
       printf >&2 'dispatch: symlink chain too deep or unreadable resolving %s; refusing the grant\n' "$_gd"
       return 1
     fi
@@ -493,7 +545,7 @@ _add_dir_ok() {
     _gres+=("${_ghops[$((_gn - 1))]}")
     _greso+=("$_gd")
     if [ -n "$_ghit" ]; then
-      rm -f "$_gf" "$_lf"
+      rm -f "$_gf"
       printf >&2 'dispatch: %s overlaps git hooks, git dir or config file %s; grant a dir outside it\n' "$p" "$_gd"
       return 1
     fi
@@ -509,7 +561,6 @@ _add_dir_ok() {
   done
   if [ "${#_hfiles[@]}" -gt 0 ]; then
     if ! _hs="$(stat --printf '%h %d:%i\n' -- "${_hfiles[@]}")"; then
-      rm -f "$_lf"
       printf >&2 'dispatch: cannot stat the git hooks and config files for %s; refusing the grant\n' "$p"
       return 1
     fi
@@ -520,31 +571,19 @@ _add_dir_ok() {
     done
   fi
   if [ "${#_hino[@]}" -gt 0 ]; then
-    _hard_link_in "$p" || {
-      rm -f "$_lf"
-      return 1
-    }
+    _hard_link_in "$p" || return 1
     if [ -n "$_hl" ]; then
-      rm -f "$_lf"
       printf >&2 'dispatch: %s holds hard link %s to git hooks or config file %s; grant a dir without it\n' "$p" "$_hl" "$_hown"
       return 1
     fi
   fi
-  if [ "${#_links[@]}" -gt 0 ]; then
-    if ! printf '%s\0' "${_links[@]}" | xargs -0 realpath -m -z -- >"$_lf"; then
-      rm -f "$_lf"
-      printf >&2 'dispatch: cannot resolve the symlinks in %s; refusing the grant\n' "$p"
+  for _le in "${_links[@]}"; do
+    if ! _realpath_m "$_le" _ltgt; then
+      printf >&2 'dispatch: symlink chain too deep or unreadable resolving %s; refusing the grant\n' "$_le"
       return 1
     fi
-    while IFS= read -r -d '' _lt; do
-      _lres+=("$_lt")
-    done <"$_lf"
-  fi
-  rm -f "$_lf"
-  if [ "${#_lres[@]}" -ne "${#_links[@]}" ]; then
-    printf >&2 'dispatch: cannot resolve the symlinks in %s; refusing the grant\n' "$p"
-    return 1
-  fi
+    _lres+=("$_rpm_out")
+  done
   local -a _hdirs=() _hlinks=()
   for _li in "${!_links[@]}"; do
     # the trailing slash makes a link to / compare as /
