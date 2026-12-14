@@ -396,6 +396,36 @@ in {
   };
   cleanupOff = mkResult {enable = true; cleanup.auto = false;};
   policyDefaults = mkResult {enable = true; policy.defaults = ["merge-on-green" "follow-ups"];};
+  reposSet = mkResult {
+    enable = true;
+    repos."/home/me/git/widget" = {
+      slug = "acme/widget";
+      pushUrl = "git@github.com:acme/widget.git";
+    };
+  };
+  # A path key dispatch-config would refuse at runtime trips an HM assertion
+  # naming it; a C1 control passes Nix's [:cntrl:] but not jq's.
+  badRepoAsserts = map (a: a.message) (builtins.filter (a: !a.assertion) (eval {
+    enable = true;
+    repos = {
+      "relative/widget" = {slug = "acme/widget"; pushUrl = "git@github.com:acme/widget.git";};
+      ("/r/wid" + builtins.fromJSON "\"\\u0085\"" + "get") = {slug = "acme/widget"; pushUrl = "u";};
+      "/r/ok" = {slug = "acme/widget"; pushUrl = "u";};
+    };
+  }).assertions);
+  # The slug and push URL types match dispatch-config's rules; the last entry
+  # is the accepted pair.
+  repoValuesAccepted = map (r: (builtins.tryEval (builtins.deepSeq (eval {
+      enable = true;
+      repos."/r/w" = r;
+    }).programs.dispatcher.repos
+    true)).success) [
+    {slug = "widget"; pushUrl = "u";}
+    {slug = "acme/widget"; pushUrl = "-u";}
+    {slug = "acme/widget"; pushUrl = "u v";}
+    {slug = "acme/widget"; pushUrl = "u" + builtins.fromJSON "\"\\u00a0\"";}
+    {slug = "acme/widget"; pushUrl = "git@github.com:acme/widget.git";}
+  ];
   darwinCleanupOff = (evalOn darwinPkgs {enable = true; cleanup.auto = false;}).launchd.agents;
   darwinReapOff = (evalOn darwinPkgs {enable = true; reap.enable = false;}).launchd.agents;
   darwinHostMapOff = (evalOn darwinPkgs hostMapOffCfg).launchd.agents;
@@ -1262,6 +1292,20 @@ worktree_git_lib_crew_go_row() { # bin
   run jq -e '.policyDefaults.locked.policy == {"defaults": ["merge-on-green", "follow-ups"]}' "$EVAL"
   [ "$status" -eq 0 ]
   run jq -e '.full.locked | has("policy") | not' "$EVAL"
+  [ "$status" -eq 0 ]
+}
+
+@test "repos lands in the locked layer with push_url, only when set" {
+  run jq -e '.reposSet.locked.repos == {"/home/me/git/widget": {"slug": "acme/widget", "push_url": "git@github.com:acme/widget.git"}}' "$EVAL"
+  [ "$status" -eq 0 ]
+  run jq -e '.full.locked | has("repos") | not' "$EVAL"
+  [ "$status" -eq 0 ]
+}
+
+@test "repos asserts a path key dispatch-config would refuse, and its value types match the resolver" {
+  run jq -e '(.badRepoAsserts | length) == 1 and (.badRepoAsserts[0] | contains("relative/widget") and contains("/r/wid") and (contains("/r/ok") | not))' "$EVAL"
+  [ "$status" -eq 0 ]
+  run jq -e '.repoValuesAccepted == [false, false, false, false, true]' "$EVAL"
   [ "$status" -eq 0 ]
 }
 

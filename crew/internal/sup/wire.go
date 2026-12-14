@@ -7,4 +7,5 @@ type (
 	Reply   = supctl.Reply
 	Pending = supctl.Pending
 	Show    = supctl.Show
+	Scope   = supctl.Scope
 )

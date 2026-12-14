@@ -347,7 +347,7 @@ four `DISPATCHER_PROTOCOL_DIR`, `DISPATCHER_REVIEWERS_DIR`,
 installs the Codex plugin and writes the Cursor rule, commands, skills and
 rosters when those engines are included in `engines`. The settings above
 (`profile`, `engines`, `grantRoots`, `fleetBudget`, `fleetBackfillAfter`, `fleetHeadTimeout`, `overseer`, `repoTrackers`, `orgTrackers`,
-`openrouter`, `anthropicCredits`, `localModels`, `laneProfiles`, `hosts`, `workerDeniedMcpServers`, `dispatcherChrome`, `dispatcherMcp`, `mcpServers`, `superAgent`) are not exported as `DISPATCH_*`: they go into a locked settings
+`openrouter`, `anthropicCredits`, `localModels`, `laneProfiles`, `hosts`, `repos`, `workerDeniedMcpServers`, `dispatcherChrome`, `dispatcherMcp`, `mcpServers`, `superAgent`) are not exported as `DISPATCH_*`: they go into a locked settings
 file baked into `dispatch-config` and every CLI that resolves through it
 (`dispatch`, `dispatch-resume`, `dispatcher`, `refresh-budget`), so no
 locked-layer path is exported to go stale. `userSettings` symlinks
@@ -493,7 +493,10 @@ another file); a raw-source run or the flake's plain `packages` output honours
 it as the dev/test override it always was.
 `grantRoots` and `openrouter.keyFile` widen what a worker can read, so they
 are honoured only from the locked layer or the environment — a copy in the
-base or user layer is dropped with a warning. `workerDeniedMcpServers` lists the MCP servers denied to claude workers and
+base or user layer is dropped with a warning. `repos` (keyed by a main checkout's absolute path, each
+`{slug, push_url}`) is the trusted push scope `dispatch --headless` hands the
+worker's supervisor; it is honoured only from the locked layer, with no env
+var, and `dispatch-config set|unset` refuse it. `workerDeniedMcpServers` lists the MCP servers denied to claude workers and
 `dispatcherChrome` (default off) launches the claude dispatcher with `--chrome`;
 both, and `dispatcherMcp` (below), are honoured from any layer (see "Lean claude workers"). `handoffWarnTokens` (default 300000) is the context size at which the claude dispatcher's prompt hook reminds it to hand off with `dispatcher --fresh --note`, once per crossing. The launcher clamps it to 75% of the `autoCompact` window (default 400000), so the reminder always fires before compaction; a larger value is lowered with a stderr note. `fleetBudget` (default 8, 0
 disables) is the machine-wide fan-out cap: `dispatch` refuses a new lead when

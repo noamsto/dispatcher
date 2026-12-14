@@ -61,6 +61,14 @@ self: {
     // lib.optionalAttrs (cfg.localModels != null) {localModels = lockFields cfg.localModels;}
     // lib.optionalAttrs (cfg.laneProfiles != null) {laneProfiles = lockFields cfg.laneProfiles;}
     // lib.optionalAttrs (cfg.hosts != null) {hosts = lockFields cfg.hosts;}
+    // lib.optionalAttrs (cfg.repos != null) {
+      repos =
+        lib.mapAttrs (_: r: {
+          inherit (r) slug;
+          push_url = r.pushUrl;
+        })
+        cfg.repos;
+    }
     // lib.optionalAttrs (cfg.workerDeniedMcpServers != null) {inherit (cfg) workerDeniedMcpServers;}
     // lib.optionalAttrs (cfg.chrome != null) {dispatcherChrome = cfg.chrome;}
     // lib.optionalAttrs (cfg.dispatcherMcp != null) {inherit (cfg) dispatcherMcp;}
@@ -153,6 +161,10 @@ self: {
   badHostNames =
     lib.optionals (cfg.hosts != null)
     (lib.filter (h: builtins.match "[A-Za-z0-9][A-Za-z0-9._-]*" h == null) (builtins.attrNames cfg.hosts));
+  # dispatch-config's jq [:cntrl:] also matches the C1 controls; Nix's does not.
+  badRepoPaths =
+    lib.optionals (cfg.repos != null)
+    (lib.filter (p: builtins.match "/[^[:cntrl:]]*" p == null || lib.any (c: lib.hasInfix c p) c1) (builtins.attrNames cfg.repos));
   badHostRepoKeys =
     lib.optionals (cfg.hosts != null)
     (lib.concatMap
@@ -350,6 +362,40 @@ in {
         locked layer or a per-launch `DISPATCH_GRANT_ROOTS` can). Empty, the
         default, refuses every --add-dir. A root must not be / or $HOME or an
         ancestor of it; secrets dirs inside a root stay refused.
+      '';
+    };
+
+    repos = lib.mkOption {
+      type = lib.types.nullOr (lib.types.attrsOf (lib.types.submodule {
+        options = {
+          slug = lib.mkOption {
+            type = lib.types.strMatching "[A-Za-z0-9][A-Za-z0-9._-]*/[A-Za-z0-9._-]+";
+            example = "noamsto/dispatcher";
+            description = "The repo's `owner/repo`.";
+          };
+          pushUrl = lib.mkOption {
+            type = lib.types.strMatching "[!-,.-~][!-~]*";
+            example = "git@github.com:noamsto/dispatcher.git";
+            description = "The one URL a headless worker of the repo may push to: printable ASCII without spaces, not starting with `-`.";
+          };
+        };
+      }));
+      default = null;
+      example = {
+        "/home/me/git/dispatcher" = {
+          slug = "noamsto/dispatcher";
+          pushUrl = "git@github.com:noamsto/dispatcher.git";
+        };
+      };
+      description = ''
+        The trusted push scope of each repo, keyed by the absolute path of
+        its main checkout on this host. `dispatch --headless` passes the
+        entry to the worker's supervisor and refuses when the repo's origin
+        push URL differs from it. Set, it lands as `repos` (`pushUrl` as
+        `push_url`) in the locked settings layer, the only layer
+        dispatch-config honours it from: a worker can write the user
+        settings file and every git config it reaches. Unset (the default),
+        no repo has a record.
       '';
     };
 
@@ -1172,6 +1218,10 @@ in {
       {
         assertion = badHostRepoKeys == [];
         message = "programs.dispatcher.hosts: invalid repo key(s) ${lib.concatStringsSep ", " badHostRepoKeys} -- keys are <owner>/<repo> (letters, digits, \".\", \"_\", \"-\"); dispatch-config would refuse them at runtime, taking every dispatch down.";
+      }
+      {
+        assertion = badRepoPaths == [];
+        message = "programs.dispatcher.repos: invalid path key(s) ${lib.concatStringsSep ", " badRepoPaths} -- keys are the absolute path of a main checkout, without control characters; dispatch-config would refuse them at runtime, taking every dispatch down.";
       }
       {
         assertion = badEffortThinking == [];

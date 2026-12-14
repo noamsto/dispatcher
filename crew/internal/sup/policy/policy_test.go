@@ -41,6 +41,8 @@ func TestNewRefuses(t *testing.T) {
 		{"relative ro root", func(c *Context) { c.RORoots = []string{"ro"} }},
 		{"missing work", func(c *Context) { c.Work = filepath.Join(c.Work, "nope") }},
 		{"empty branch", func(c *Context) { c.Branch = "" }},
+		{"slug without push url", func(c *Context) { c.Scope = Scope{Slug: "acme/widget"} }},
+		{"push url without slug", func(c *Context) { c.Scope = Scope{PushURL: "git@github.com:acme/widget.git"} }},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -50,6 +52,26 @@ func TestNewRefuses(t *testing.T) {
 				t.Fatalf("New accepted %+v: %+v", tt.name, p)
 			}
 		})
+	}
+}
+
+// TestNewPinsScope: the scope dispatch passed is kept as given, with or without
+// a repo record.
+func TestNewPinsScope(t *testing.T) {
+	for _, s := range []Scope{
+		{Slug: "acme/widget", PushURL: "git@github.com:acme/widget.git", Base: "main"},
+		{Base: "feat/parent"},
+		{},
+	} {
+		c := testContext(t)
+		c.Scope = s
+		p, err := New(c)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if p.c.Scope != s {
+			t.Errorf("scope = %+v, want %+v", p.c.Scope, s)
+		}
 	}
 }
 

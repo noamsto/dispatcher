@@ -20301,8 +20301,9 @@ _hl_norm() {
 # launch line runs the engine under crew sup run: the env prefix first, then
 # the supervisor's flags with the prompt in a 0600 file, then the engine argv
 # with neither --session-id nor the prompt; a claude lead adds --launch-mode
-# auto after the ro roots. $hl_extra, when set, is a glob for
-# the words between the ro roots and ` -- `. Leaves the prompt file in $hl_pf.
+# auto after the ro roots. Then come the push scope words, $hl_scope (default
+# ` --base 'main'`, a repo with no record), and $hl_extra, when set, a glob for
+# the words before ` -- `. Leaves the prompt file in $hl_pf.
 _hl_assert_supervised() {
   local line="$1" engine="$2" worker="$3" sid="$4" crew wt ro="" lm="" d
   shift 4
@@ -20316,7 +20317,7 @@ _hl_assert_supervised() {
   hl_pf="${line#*--prompt-file \'}"
   hl_pf="${hl_pf%%\'*}"
   [ "$engine" = claude ] && lm=" --launch-mode auto"
-  [[ "$line" == *"' --policy tool --branch 'feat/42-headless-launch'$ro$lm"${hl_extra:-}" -- $engine --name iris --model "* ]]
+  [[ "$line" == *"' --policy tool --branch 'feat/42-headless-launch'$ro$lm${hl_scope:- --base 'main'}"${hl_extra:-}" -- $engine --name iris --model "* ]]
   [[ "$line" != *"--session-id"* ]]
   [[ "$line" != *\' ]]
   [[ "$(<"$hl_pf")" == "Read WORKER_TASK.md and run it end-to-end."* ]]
@@ -20353,6 +20354,44 @@ _hl_assert_supervised() {
   wait_for_log "stall-watch $worker --pane"
   watch=" $(grep -F -- "stall-watch $worker --pane" "$STUB_LOG") "
   [[ "$watch" == *" --engine claude "* && "$watch" == *" --sup "* ]]
+}
+
+# _hl_record <push url> — a locked settings layer whose repos record names
+# acme/widget and <push url> for the test repo's main checkout.
+_hl_record() {
+  local locked="$BATS_TEST_TMPDIR/locked.json"
+  jq -n --arg p "$(realpath "$TEST_REPO")" --arg u "$1" '{repos: {($p): {slug: "acme/widget", push_url: $u}}}' >"$locked"
+  export DISPATCH_LOCKED_SETTINGS="$locked"
+}
+
+@test "headless launch: a repo with a repos record passes its slug and push URL before the base" {
+  stub_launch_bins
+  _hl_record "$TEST_REPO/origin.git"
+  run run_dispatch standard sonnet --agent claude --effort medium --no-grid --headless --crew-id c1 42 "headless launch"
+  [ "$status" -eq 0 ]
+  worker="$(_fs_row .worker_id | tr -d '"')"
+  sid="$(_fs_row .engine_session | tr -d '"')"
+  line="$(grep -F -- 'crew sup run' <(launch_log))"
+  line="${line% Enter}"
+  hl_scope=" --slug 'acme/widget' --push-url '$TEST_REPO/origin.git' --base 'main'"
+  _hl_assert_supervised "$line" claude "$worker" "$sid" "$DISPATCHER_PROTOCOL_DIR" "$DISPATCHER_SKILLS_DIR"
+}
+
+@test "headless launch: --headless refuses before scaffolding when origin's push URL is not the recorded one" {
+  stub_launch_bins
+  _hl_record "git@github.com:acme/widget.git"
+  git -C "$TEST_REPO" remote set-url --push origin "$TEST_REPO/elsewhere.git"
+  headless_refusal "--headless: origin pushes to $TEST_REPO/elsewhere.git, not git@github.com:acme/widget.git, the push URL dispatch config's repos record holds for $(realpath "$TEST_REPO")" \
+    standard sonnet --agent claude --effort medium --no-grid --headless --crew-id c1 42 "headless launch"
+}
+
+@test "headless launch: --headless refuses a second push URL beside the recorded one" {
+  stub_launch_bins
+  _hl_record "git@github.com:acme/widget.git"
+  git -C "$TEST_REPO" remote set-url --push origin "git@github.com:acme/widget.git"
+  git -C "$TEST_REPO" remote set-url --add --push origin "$TEST_REPO/elsewhere.git"
+  headless_refusal "origin pushes to git@github.com:acme/widget.git, $TEST_REPO/elsewhere.git, not" \
+    standard sonnet --agent claude --effort medium --no-grid --headless --crew-id c1 42 "headless launch"
 }
 
 # _ri_seed <path>… — commit each path (content "text of <path>") on main and

@@ -955,3 +955,51 @@ func TestStatusCarriesTmuxSocketAndPane(t *testing.T) {
 		t.Fatalf("status tmux %q pane %q", rep.Tmux, rep.Pane)
 	}
 }
+
+// TestScopeFromDescendant: the scope verb answers the child and its
+// descendants with the pinned scope, journals nothing, and refuses another uid.
+func TestScopeFromDescendant(t *testing.T) {
+	pinned := suppolicy.Scope{Slug: "acme/widget", PushURL: "git@github.com:acme/widget.git", Base: "main"}
+	want := Scope{
+		Branch: "feat/x", WorkerID: "worker:feat/x#s1", CrewID: "c1",
+		Slug: pinned.Slug, PushURL: pinned.PushURL, Base: pinned.Base,
+	}
+	for name, mod := range map[string]func(*Config, *testSource){
+		"descendant chain": func(c *Config, _ *testSource) { c.Proc = descendantTable() },
+		"child pgid":       func(_ *Config, s *testSource) { s.pgid = testChildPID },
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newHarness(t, func(c *Config) { c.Scope = pinned })
+			mod(&h.cfg, h.src)
+			h.start(t)
+			rep := h.ok(t, Request{Verb: "scope"})
+			if rep.Scope == nil || *rep.Scope != want {
+				t.Fatalf("scope = %+v, want %+v", rep.Scope, want)
+			}
+			for _, kind := range []string{"peer", "refused"} {
+				if rows := h.rows(t, kind); len(rows) != 0 {
+					t.Errorf("scope journaled %s rows %v", kind, rows)
+				}
+			}
+		})
+	}
+
+	t.Run("no record", func(t *testing.T) {
+		h := newHarness(t, nil)
+		h.start(t)
+		rep := h.ok(t, Request{Verb: "scope"})
+		if rep.Scope == nil || *rep.Scope != (Scope{Branch: "feat/x", WorkerID: "worker:feat/x#s1", CrewID: "c1"}) {
+			t.Fatalf("scope = %+v, want ids only", rep.Scope)
+		}
+	})
+
+	t.Run("another uid", func(t *testing.T) {
+		h := newHarness(t, func(c *Config) { c.Scope = pinned })
+		h.start(t)
+		h.src.set(func(s *testSource) { s.uid = os.Getuid() + 1 })
+		rep := h.call(t, Request{Verb: "scope"})
+		if rep.OK || rep.Error != "peer refused: uid" || rep.Scope != nil {
+			t.Fatalf("scope = %+v, want peer refused: uid", rep)
+		}
+	})
+}

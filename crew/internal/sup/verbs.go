@@ -68,6 +68,8 @@ func (s *server) handle(c *net.UnixConn, req Request) Reply {
 		return s.show(req, p)
 	case "respond":
 		return s.respond(req, p)
+	case "scope":
+		return s.scope()
 	}
 	return refused(fmt.Sprintf("unknown verb %q", req.Verb))
 }
@@ -109,6 +111,16 @@ func (s *server) status() Reply {
 		})
 	}
 	return rep
+}
+
+// scope reports the push scope pinned at start. Read-only and secret-free, it
+// is open to the child and its descendants: handle's uid check is its only gate.
+func (s *server) scope() Reply {
+	sc := s.cfg.Scope
+	return Reply{OK: true, Scope: &Scope{
+		Branch: workerBranch(s.cfg.Worker), WorkerID: s.cfg.Worker, CrewID: s.cfg.Crew.ID,
+		Slug: sc.Slug, PushURL: sc.PushURL, Base: sc.Base,
+	}}
 }
 
 func turn(st liveness.Status) string {

@@ -47,6 +47,7 @@ type Reply struct {
 	Tmux           string    `json:"tmux,omitempty"`
 	Pane           string    `json:"pane,omitempty"`
 	Approver       string    `json:"approver,omitempty"`
+	Scope          *Scope    `json:"scope,omitempty"`
 }
 
 // Pending is one open escalation in a status reply.
@@ -56,6 +57,17 @@ type Pending struct {
 	Tool    string `json:"tool"`
 	Summary string `json:"summary,omitempty"`
 	AgeS    int    `json:"age_s"`
+}
+
+// Scope is the trusted push scope the supervisor pinned at start, as the scope
+// verb reports it. Slug and PushURL are empty for a repo with no record.
+type Scope struct {
+	Branch   string `json:"branch"`
+	WorkerID string `json:"worker_id"`
+	CrewID   string `json:"crew_id"`
+	Slug     string `json:"slug,omitempty"`
+	PushURL  string `json:"push_url,omitempty"`
+	Base     string `json:"base,omitempty"`
 }
 
 // Show is a held request as the show verb reports it.

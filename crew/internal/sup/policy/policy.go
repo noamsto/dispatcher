@@ -54,9 +54,16 @@ type Context struct {
 	// LaunchMode is the permission mode the child was launched in (claude's
 	// --permission-mode); a claude plan exit is allowed only from "auto".
 	LaunchMode string
+	// Scope is the push scope dispatch read from its locked-only repos record;
+	// only that record is trusted, since every git config is worker-writable.
+	Scope Scope
 
 	ApproverFile string // the human's approver verifier; "" protects nothing
 }
+
+// Scope is the repo and push URL a worker may push to, and its PR base. Slug
+// and PushURL are both empty for a repo with no record.
+type Scope struct{ Slug, PushURL, Base string }
 
 // Policy decides engine requests against a Context.
 type Policy struct {
@@ -85,6 +92,9 @@ func New(c Context) (*Policy, error) {
 	}
 	if c.Branch == "" {
 		return nil, errors.New("crew sup policy: empty branch")
+	}
+	if (c.Scope.Slug == "") != (c.Scope.PushURL == "") {
+		return nil, errors.New("crew sup policy: a push scope needs both slug and push URL")
 	}
 	abs := []struct{ name, path string }{
 		{"work", c.Work}, {"crew dir", c.CrewDir}, {"state root", c.StateRoot},

@@ -26,6 +26,7 @@ import (
 	"github.com/noamsto/dispatcher/crew/internal/sup/event"
 	"github.com/noamsto/dispatcher/crew/internal/sup/lock"
 	"github.com/noamsto/dispatcher/crew/internal/sup/peer"
+	"github.com/noamsto/dispatcher/crew/internal/sup/policy"
 	"github.com/noamsto/dispatcher/crew/internal/sup/transcript"
 	"github.com/noamsto/dispatcher/crew/internal/tmux"
 	"github.com/noamsto/dispatcher/crew/internal/unread"
@@ -97,6 +98,8 @@ type Config struct {
 	// says why there is none in the journal.
 	Approver    ed25519.PublicKey
 	ApproverWhy string
+	// Scope is the push scope the scope verb reports, pinned at start.
+	Scope policy.Scope
 
 	wrapListener  func(*net.UnixListener) listener // test seam; nil serves the socket as bound
 	scanUnread    func(unread.Request) string      // test seam; nil scans the bus log

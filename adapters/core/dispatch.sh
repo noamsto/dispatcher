@@ -5249,6 +5249,45 @@ if ! _wt_cfg_baseline_init "${crew_dir%/crew}" || ! _wt_cfg_guard_cwd "${crew_di
   exit 1
 fi
 
+# _headless_scope — set scope_slug and scope_push_url from the repos record of
+# this repo's main checkout, refusing when origin's push URLs are not exactly
+# the recorded one, and scope_base to the default branch unless --base or --pr
+# names the PR base. Every git config is worker-writable, so origin is checked
+# against the locked-only record, never trusted for it. A repo with no record,
+# or no main checkout, leaves the pair empty.
+_headless_scope() {
+  local common="${crew_dir%/crew}" wl main="" rec urls
+  wl="$(_wt_git_common "$common" worktree list --porcelain)" || return 1
+  wl="${wl%%$'\n\n'*}"
+  if ! grep -qx bare <<<"$wl"; then
+    main="$(sed -n '1s/^worktree //p' <<<"$wl")"
+    [ "$(realpath -m -- "$main")" != "$(realpath -m -- "$common")" ] || main=""
+  fi
+  if [ -n "$main" ]; then
+    rec="$(jq -c --arg p "$main" 'getpath(["repos", $p]) // empty' <<<"$settings")"
+  fi
+  if [ -n "${rec:-}" ]; then
+    scope_slug="$(jq -r .slug <<<"$rec")"
+    scope_push_url="$(jq -r .push_url <<<"$rec")"
+    urls="$(_wt_git_common "$common" remote get-url --push --all origin 2>/dev/null)" || urls=""
+    if [ "$urls" != "$scope_push_url" ]; then
+      urls="${urls//$'\n'/, }"
+      echo "dispatch: --headless: origin pushes to ${urls:-nothing}, not $scope_push_url, the push URL dispatch config's repos record holds for $main — fix the remote, or the record (programs.dispatcher.repos)" >&2
+      return 1
+    fi
+  fi
+  [ -z "$base_flag" ] && [ -z "$pr_number" ] || return 0
+  scope_base="$(gh repo view --json defaultBranchRef --jq .defaultBranchRef.name)" || scope_base=""
+  if [ -z "$scope_base" ] || [ "$scope_base" = null ]; then
+    echo "dispatch: --headless: could not resolve the default branch, the PR base, via gh repo view" >&2
+    return 1
+  fi
+}
+scope_slug="" scope_push_url="" scope_base=""
+if [ -n "$headless" ]; then
+  _headless_scope || exit 1
+fi
+
 for add_dir in "${add_dir_flags[@]}"; do
   canonical_dir="$(_add_dir_ok "$add_dir")" || {
     roots_now=none
@@ -7147,18 +7186,27 @@ _fresh_seams_prefix() {
 
 # _headless_sup_prefix <var> <engine> <first prompt> <process authority> — the
 # `crew sup run … -- ` words for a headless lead; an armed one adds the
-# fresh-seam flags, with the seam prompts as in the pane lane.
+# fresh-seam flags, with the seam prompts as in the pane lane. Both carry the push
+# scope _headless_scope pinned and the PR base.
 _headless_sup_prefix() {
   local -n _hs_out="$1"
   local -A _hs_prompt=()
-  local _hs_fresh=""
+  local _hs_fresh="" _hs_scope="" _q
+  if [ -n "$scope_slug" ]; then
+    shell_quote _q "$scope_slug"
+    _hs_scope+=" --slug $_q"
+    shell_quote _q "$scope_push_url"
+    _hs_scope+=" --push-url $_q"
+  fi
+  shell_quote _q "${base_ref:-$scope_base}"
+  _hs_scope+=" --base $_q"
   if [ "$fresh_seams" = true ]; then
     _fresh_seam_prompts _hs_prompt "$3" "$4"
     _sup_fresh_args _hs_fresh "${_hs_prompt[execute]}" "${_hs_prompt[review]}"
-    _sup_prefix _hs_out "$2" "${_hs_prompt[first]}" "" "$_hs_fresh"
+    _sup_prefix _hs_out "$2" "${_hs_prompt[first]}" "" "$_hs_scope$_hs_fresh"
     return
   fi
-  _sup_prefix _hs_out "$2" "$3"
+  _sup_prefix _hs_out "$2" "$3" "" "$_hs_scope"
 }
 
 # An armed lead's launcher supplies the session id and the prompt on every run.
