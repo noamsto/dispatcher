@@ -1,0 +1,14 @@
+direction: down
+rollup: "PR statusCheckRollup\n(checks GitHub\nalready created)"
+required: "required.Set\n(rules + branch\nprotection)"
+inspect: "ciwait judge\nmerge headChecks\ninspect only rollup entries"
+check: "NEW: missingRequired (ciwait)\npost-loop required-set check (merge)\nrequired context with no rollup entry"
+pending: "missing required check\nreads as still pending"
+wait: "ci wait keeps waiting\nmerge refuses: required check\nhas not reported on head yet"
+merged: "once the summary job reports,\nthe check is present and\nthe merge proceeds" {class: good}
+rollup -> inspect: entries present
+required -> inspect: contexts required
+inspect -> check: every read
+check -> pending: absent from rollup
+pending -> wait: {class: good}
+check -> merged: all required present
