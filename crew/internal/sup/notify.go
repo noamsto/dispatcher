@@ -330,21 +330,27 @@ func (n *notifier) headline(e Escalation) string {
 	if e.Class == event.ClassQuestion || e.Class == event.ClassPlan {
 		return "question: " + oneLine(scrubText(n.scrub, e.Req.Tool))
 	}
-	s := e.Req.Tool
-	if sum := n.rowSummary(e.Req); sum != "" {
+	return "permission: " + permissionLine(n.scrub, e.Req)
+}
+
+// permissionLine is a permission request's tool and rowSummary, scrubbed: the
+// text after "permission: " in a blocked row.
+func permissionLine(sc *transcript.Scrubber, r *event.Request) string {
+	s := r.Tool
+	if sum := rowSummary(sc, r); sum != "" {
 		s += " " + sum
 	}
-	return "permission: " + oneLine(scrubText(n.scrub, s))
+	return oneLine(scrubText(sc, s))
 }
 
 // rowSummary is a command's first word, a file tool's path, a fetch's host,
 // and nothing for any other tool.
-func (n *notifier) rowSummary(r *event.Request) string {
+func rowSummary(sc *transcript.Scrubber, r *event.Request) string {
 	switch r.Detail.Kind {
 	case "bash":
 		return firstWord(r.Detail.Command)
 	case "read", "write":
-		p := scrubText(n.scrub, r.Detail.Path)
+		p := scrubText(sc, r.Detail.Path)
 		if strings.Contains(p, "[redacted]") || strings.Contains(p, "[email]") {
 			return ""
 		}

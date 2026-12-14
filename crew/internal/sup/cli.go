@@ -262,10 +262,28 @@ func policyUsage(req RunRequest) string {
 		if b := workerBranch(req.Worker); req.Branch != b {
 			return fmt.Sprintf("--branch %q is not the branch of --worker %q", req.Branch, req.Worker)
 		}
+		// The policy allows a claude plan exit on this claim, so it must be
+		// the mode the argv really launches in.
+		if m := argvPermissionMode(req.Argv); req.LaunchMode != "" && req.LaunchMode != m {
+			return fmt.Sprintf("--launch-mode %q is not the engine argv's --permission-mode %q", req.LaunchMode, m)
+		}
 	default:
 		return fmt.Sprintf("--policy must be deny-all or tool (got %q)", req.Policy)
 	}
 	return ""
+}
+
+// argvPermissionMode is the value of the last --permission-mode in argv, or "".
+func argvPermissionMode(argv []string) string {
+	mode := ""
+	for i, a := range argv {
+		if v, ok := strings.CutPrefix(a, "--permission-mode="); ok {
+			mode = v
+		} else if a == "--permission-mode" && i+1 < len(argv) {
+			mode = argv[i+1]
+		}
+	}
+	return mode
 }
 
 // seamsFrom reads the fresh-seam flag group: nil when none is set, an error

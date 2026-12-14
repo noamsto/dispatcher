@@ -24,11 +24,11 @@ caller's context does not name it.
              escalate, answers a plan exit itself and escalates questions.
              tool needs --branch <b>, the branch of --worker, and takes
              repeatable --ro-root <dir>, absolute existing dirs the worker may
-             read, and --launch-mode <mode>, the permission mode the claude
-             argv launches in (a plan exit is allowed only from auto). It
-             refuses a work dir that is /, $HOME or holds it. --engine pi
-             refuses unless the crew-go build's pi gate is present and
-             unchanged.
+             read, and --launch-mode <mode>, which must equal the argv's
+             --permission-mode (a claude plan exit is allowed only from
+             auto). It refuses a work dir that is /, $HOME or holds it.
+             --engine pi refuses unless the crew-go build's pi gate is
+             present and unchanged.
   status     <worker>: the supervisor's state; awaiting is true while the
              child sits in a crew await; approver is the fingerprint of the
              approval key it pinned at start, or none

@@ -715,7 +715,7 @@ type supRunCmd struct {
 	Policy     string   `name:"policy" help:"deny-all (default) or tool."`
 	Branch     string   `name:"branch" help:"The worker's branch; --policy tool requires it."`
 	RORoot     []string `name:"ro-root" sep:"none" help:"An absolute dir the tool policy lets the worker read; repeatable."`
-	LaunchMode string   `name:"launch-mode" help:"The permission mode the engine argv launches claude in; --policy tool allows a plan exit only from auto."`
+	LaunchMode string   `name:"launch-mode" help:"The engine argv's --permission-mode, which it must equal; --policy tool allows a claude plan exit only from auto."`
 	Argv       []string `arg:"" optional:"" name:"argv"`
 
 	LeadLauncher      string `name:"lead-launcher" help:"Absolute path of the lead-launcher; arms fresh seams with the next four flags."`

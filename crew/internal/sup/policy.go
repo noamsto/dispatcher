@@ -6,6 +6,7 @@ import (
 
 	"github.com/noamsto/dispatcher/crew/internal/sup/event"
 	"github.com/noamsto/dispatcher/crew/internal/sup/policy"
+	"github.com/noamsto/dispatcher/crew/internal/sup/transcript"
 )
 
 // DefaultDenyReason is the reason DenyAll gives every request.
@@ -59,12 +60,12 @@ func (u Unattended) Decide(r *event.Request) Outcome {
 	return Outcome{Verdict: "deny", Reason: unattendedDeny(r, out.Reason)}
 }
 
+// unattendedDeny names the line the worker posts to the bus, built as the
+// supervisor's own blocked row is: only the tool and a summary no argument
+// secret can reach.
 func unattendedDeny(r *event.Request, reason string) string {
-	line := r.Tool
-	if s := oneLine(summary(r)); s != r.Tool {
-		line += " " + clipRunes(s, 80)
-	}
-	return fmt.Sprintf("outside the unattended policy: %s — post blocked \"permission: %s\" and wait for the dispatcher", reason, line)
+	return fmt.Sprintf("outside the unattended policy: %s — post blocked \"permission: %s\" and wait for the dispatcher",
+		reason, permissionLine(&transcript.Scrubber{}, r))
 }
 
 // Poster writes a lead's status rows to the bus as the worker: exited when
