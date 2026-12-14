@@ -22,6 +22,9 @@ setup() {
   chmod +x "$BATS_TEST_TMPDIR/bin/crew"
   export CREW
   PATH="$BATS_TEST_TMPDIR/bin:$PATH"
+  # The hook bounds each crew call at 2 s in production; a sharded runner can
+  # stall longer, dropping the post these cases assert on.
+  export SUBAGENT_NOTIFY_TIMEOUT=30
 }
 
 teardown() {
@@ -168,6 +171,16 @@ no_rows() {
     ln -s "$(command -v "$tool")" "$d/$tool"
   done
   run env PATH="$d" bash -c 'jq -nc --arg c "$PWD" "{cwd:\$c,hook_event_name:\"PreToolUse\",tool_name:\"Agent\",tool_use_id:\"t\"}" | "$1" "$2"' _ "$(command -v bash)" "$HOOK"
+  quiet_exit0
+  no_rows
+}
+
+@test "no post, and a bounded exit: crew hangs past SUBAGENT_NOTIFY_TIMEOUT" {
+  command -v timeout >/dev/null || skip "no timeout(1)"
+  printf '#!/usr/bin/env bash\nsleep 5\n' >"$BATS_TEST_TMPDIR/bin/crew"
+  SECONDS=0
+  SUBAGENT_NOTIFY_TIMEOUT=1 run hook '{hook_event_name:"PreToolUse",tool_name:"Agent",tool_use_id:"toolu_1",tool_input:{description:"d"}}'
+  [ "$SECONDS" -lt 4 ]
   quiet_exit0
   no_rows
 }

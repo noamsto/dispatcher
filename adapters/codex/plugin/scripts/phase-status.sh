@@ -350,11 +350,28 @@ fi
 [[ -n $crew_id ]] || crew_id=${CREW_ID:-}
 [[ -n $crew_id ]] || exit 0
 
+# The crew log, resolved as await-guard.sh resolves it: a layout-2 crew's log
+# lives under the state root; an archived crew is left alone.
+log=''
+S=${XDG_STATE_HOME:-}
+[[ $S == /* ]] || {
+  S=''
+  [[ ${HOME:-} != /* ]] || S=$HOME/.local/state
+}
+if [[ -n $S && $crew_id =~ ^[A-Za-z0-9._-]+$ && $crew_id != -* && $crew_id != . && $crew_id != .. ]]; then
+  if [[ -f $S/crew/crews/$crew_id/meta.json ]]; then
+    log="$S/crew/crews/$crew_id/events.jsonl"
+  elif [[ -f $S/crew/archive/$crew_id/meta.json ]]; then
+    exit 0
+  fi
+fi
+[[ -n $log || -z $common ]] || log="$common/crew/events.jsonl"
+
 # Gate: the last state this session posted itself. A watchdog `blocked` row is
 # skipped (it means alive), so the last remaining row decides.
 state=''
-if [[ -f $common/crew/events.jsonl ]]; then
-  state=$(tail -n 2000 "$common/crew/events.jsonl" 2>/dev/null |
+if [[ -n $log && -f $log ]]; then
+  state=$(tail -n 2000 "$log" 2>/dev/null |
     jq -Rr --arg c "$crew_id" --arg m "$CREW_WORKER_ID" '
       (fromjson? // empty)
       | select(.crew_id == $c and .kind == "status" and .from == $m)

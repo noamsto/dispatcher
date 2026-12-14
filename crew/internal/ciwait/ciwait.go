@@ -1,13 +1,16 @@
-// Package ciwait is `crew ci wait`: block until a PR's checks are all green,
-// one fails, or the timeout passes. A forged watch stream is only a wake hint:
-// every wake re-reads the PR, and the read decides. The timer is the backstop
-// and the only wake when forged is absent or its stream ends.
+// Package ciwait is `crew ci wait`: block until a PR's required checks are all
+// green, one check fails, or the timeout passes. A check the base branch does
+// not require never holds the wait while it is still running. A forged watch
+// stream is only a wake hint: every wake re-reads the PR, and the read
+// decides. The timer is the backstop and the only wake when forged is absent
+// or its stream ends.
 package ciwait
 
 import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os/exec"
@@ -18,6 +21,7 @@ import (
 
 	"github.com/noamsto/dispatcher/crew/internal/gh"
 	"github.com/noamsto/dispatcher/crew/internal/git"
+	"github.com/noamsto/dispatcher/crew/internal/required"
 )
 
 const (
@@ -68,6 +72,7 @@ type rollup struct {
 	State             string `json:"state"`
 	Mergeable         string `json:"mergeable"`
 	HeadRefOid        string `json:"headRefOid"`
+	BaseRefName       string `json:"baseRefName"`
 	StatusCheckRollup Rollup `json:"statusCheckRollup"`
 }
 
@@ -80,8 +85,9 @@ const (
 	conflicting
 )
 
-// Run waits for PR checks. Exit 0: all checks green. 1: a check failed, the PR
-// is closed, bad usage, an unreadable PR on the first read, or timed out with
+// Run waits for PR checks. Exit 0: every required check green; a check the
+// base does not require may still be running, and is named in the output. 1: a
+// check failed, the PR is closed, bad usage, an unreadable PR on the first read, or timed out with
 // the latest read failed. 3: timed out with checks pending. 4: the PR conflicts
 // with its base, so no green could merge.
 func Run(ctx context.Context, req Request, stdout, stderr io.Writer, o Options) int {
@@ -116,13 +122,43 @@ func Run(ctx context.Context, req Request, stdout, stderr io.Writer, o Options) 
 	start := now()
 	dctx, cancel := context.WithDeadline(ctx, time.Now().Add(req.Timeout))
 	defer cancel()
+	// Memoised per base on success; an error is retried on the next poll and
+	// said once per distinct text. dctx, not the poll's readCtx: the rules are
+	// not served from forged's cache.
+	var (
+		requiredSet  required.Set
+		requiredBase string
+		noneBase     string // a base known to require nothing: settled, not retried
+		warned       string
+	)
+	lookup := func(base string) (required.Set, error) {
+		if requiredSet != nil && requiredBase == base {
+			return requiredSet, nil
+		}
+		if noneBase == base {
+			return nil, required.ErrNoneRequired
+		}
+		set, err := required.Contexts(dctx, o.GH, repo, base)
+		if err != nil {
+			if errors.Is(err, required.ErrNoneRequired) {
+				noneBase = base
+			}
+			if msg := err.Error(); msg != warned {
+				warned = msg
+				say(stderr, "crew: ci wait: required checks of %s unreadable: %v; waiting for every check\n", base, err)
+			}
+			return set, err
+		}
+		requiredSet, requiredBase = set, base
+		return set, nil
+	}
 	var lastErr error
 	for first := true; ; first = false {
 		readCtx := gh.Cached(dctx)
 		if first {
 			readCtx = dctx
 		}
-		out, err := o.GH.Run(readCtx, "pr", "view", req.PR, "--repo", repo, "--json", "state,mergeable,headRefOid,statusCheckRollup")
+		out, err := o.GH.Run(readCtx, "pr", "view", req.PR, "--repo", repo, "--json", "state,mergeable,headRefOid,baseRefName,statusCheckRollup")
 		switch {
 		case err != nil && dctx.Err() != nil && ctx.Err() == nil:
 			// Cut at the deadline: the timeout path below reports it. Only a
@@ -139,14 +175,17 @@ func Run(ctx context.Context, req Request, stdout, stderr io.Writer, o Options) 
 			lastErr = err
 		default:
 			lastErr = nil
-			v, detail, jerr := judge(out, req.Head, req.Ignore)
+			v, detail, jerr := judge(out, req.Head, req.Ignore, lookup)
 			if jerr != nil {
 				say(stderr, "crew: ci wait: %v\n", jerr)
 				return exitFailure
 			}
 			switch v {
 			case passed:
-				say(stdout, "PR %s: all checks passed\n", req.PR)
+				if detail == "" {
+					detail = "all checks passed"
+				}
+				say(stdout, "PR %s: %s\n", req.PR, detail)
 				return 0
 			case failed:
 				say(stdout, "PR %s: %s\n", req.PR, detail)
@@ -177,8 +216,10 @@ func Run(ctx context.Context, req Request, stdout, stderr io.Writer, o Options) 
 }
 
 // judge classifies one read. A head other than want is pending: the checks
-// belong to a commit that has been superseded.
-func judge(out, want string, ignore []string) (verdict, string, error) {
+// belong to a commit that has been superseded. lookup reads the required
+// contexts of a base; it is only called when a check is still pending, and an
+// error keeps every pending check blocking.
+func judge(out, want string, ignore []string, lookup func(base string) (required.Set, error)) (verdict, string, error) {
 	var r rollup
 	if err := json.Unmarshal([]byte(out), &r); err != nil {
 		return waiting, "", fmt.Errorf("unreadable PR: %w", err)
@@ -195,7 +236,7 @@ func judge(out, want string, ignore []string) (verdict, string, error) {
 	if detail, ok := FailedCheck(r.StatusCheckRollup, ignore); ok {
 		return failed, detail, nil
 	}
-	v := passed
+	var pending []string
 	considered := 0
 	for _, c := range r.StatusCheckRollup {
 		name, result, done := c.outcome()
@@ -206,12 +247,26 @@ func judge(out, want string, ignore []string) (verdict, string, error) {
 		if (result == "SUCCESS" || result == "NEUTRAL" || result == "SKIPPED") && done {
 			continue
 		}
-		v = waiting
+		if !slices.Contains(pending, name) {
+			pending = append(pending, name)
+		}
 	}
 	if considered == 0 {
-		v = waiting
+		return waiting, "", nil
 	}
-	return v, "", nil
+	if len(pending) == 0 {
+		return passed, "", nil
+	}
+	set, err := lookup(r.BaseRefName)
+	if err != nil {
+		return waiting, "", nil
+	}
+	for _, name := range pending {
+		if set[name] {
+			return waiting, "", nil
+		}
+	}
+	return passed, fmt.Sprintf("all required checks passed; still running, not required by %s: %s", r.BaseRefName, strings.Join(pending, ", ")), nil
 }
 
 // Conflicting reports whether a PR's mergeable field says it conflicts with

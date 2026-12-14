@@ -288,7 +288,7 @@ func knownReasons(counts map[string]int) map[string]int {
 	out := map[string]int{}
 	for r, n := range counts {
 		switch r {
-		case reasonMalformed, reasonOversize, reasonWorker, reasonIdentity, reasonControl, reasonStale:
+		case reasonMalformed, reasonOversize, reasonWorker, reasonIdentity, reasonControl, reasonStale, reasonLocal:
 		default:
 			r = "other"
 		}

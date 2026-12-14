@@ -6,6 +6,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -365,6 +366,7 @@ func TestAdmit(t *testing.T) {
 		{name: "resume kind", row: `{"ts":1,"crew_id":"c1","kind":"resume"}`, reason: "worker"},
 		{name: "nudge kind", row: `{"ts":1,"crew_id":"c1","kind":"nudge"}`, reason: "worker"},
 		{name: "unknown kind", row: `{"ts":1,"crew_id":"c1","kind":"bogus"}`, reason: "worker"},
+		{name: "pr_event kind", row: `{"ts":1,"crew_id":"c1","kind":"pr_event","from":"pr-monitor:noamsto/dispatcher#1","to":"dispatcher:c1","body":{"event":"check_failed"}}`, reason: "local"},
 		// identity
 		{name: "dispatch with from", row: `{"ts":1,"crew_id":"c1","kind":"dispatch","from":"dispatcher:c1","branch":"feat/x"}`, reason: "identity"},
 		{name: "reap with from", row: `{"ts":1,"kind":"reap","from":"dispatcher:c1","branch":"feat/x"}`, reason: "identity"},
@@ -539,6 +541,19 @@ func TestAdmitRefusesAStaleOrUndatedRow(t *testing.T) {
 func TestAdmitRefusesANonPositiveSeq(t *testing.T) {
 	if _, reason := Admit(Entry{Seq: 0, Row: json.RawMessage(`{"ts":1,"kind":"reap","branch":"feat/x"}`)}, "halo", testNow); reason != "malformed" {
 		t.Errorf("reason = %q, want malformed", reason)
+	}
+}
+
+func TestExportRowDropsPREventAsLocal(t *testing.T) {
+	row := fmt.Sprintf(`{"ts":%d,"crew_id":"c1","kind":"pr_event","from":"pr-monitor:noamsto/dispatcher#1","to":"dispatcher:c1","body":{"event":"check_failed"}}`, time.Now().UnixMilli())
+	if _, reason := exportRow([]byte(row), 1, "halo", time.Now()); reason != "local" {
+		t.Errorf("exportRow reason = %q, want local", reason)
+	}
+}
+
+func TestKnownReasonsKeepsLocal(t *testing.T) {
+	if got := knownReasons(map[string]int{"local": 2, "bogus": 1}); !reflect.DeepEqual(got, map[string]int{"local": 2, "other": 1}) {
+		t.Errorf("knownReasons = %v, want map[local:2 other:1]", got)
 	}
 }
 

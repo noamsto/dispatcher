@@ -28,13 +28,17 @@ const (
 )
 
 // script answers each `pr view` with the next reply; the last repeats. An
-// "ERR" reply is a failed read.
+// "ERR" reply is a failed read. An `api` call (the required-checks read) fails
+// without consuming a reply, so every pending check blocks.
 func script(replies ...string) *ghtest.Fake {
 	var mu sync.Mutex
 	n := 0
-	return &ghtest.Fake{Func: func([]string) (string, error) {
+	return &ghtest.Fake{Func: func(args []string) (string, error) {
 		mu.Lock()
 		defer mu.Unlock()
+		if args[0] == "api" {
+			return "", errors.New("exit status 1")
+		}
 		r := replies[min(n, len(replies)-1)]
 		n++
 		if r == "ERR" {
@@ -323,7 +327,10 @@ type cacheSpy struct {
 	n      int
 }
 
-func (c *cacheSpy) Run(ctx context.Context, _ ...string) (string, error) {
+func (c *cacheSpy) Run(ctx context.Context, args ...string) (string, error) {
+	if args[0] == "api" {
+		return "", errors.New("exit status 1")
+	}
 	c.cached = append(c.cached, gh.IsCached(ctx))
 	c.n++
 	if c.n < 3 {
@@ -476,5 +483,166 @@ func TestConflicting(t *testing.T) {
 		if got := Conflicting(mergeable); got != want {
 			t.Errorf("Conflicting(%q) = %v, want %v", mergeable, got, want)
 		}
+	}
+}
+
+const (
+	rulesIn = "api --paginate repos/o/r/rules/branches/main?per_page=100"
+	protIn  = "api repos/o/r/branches/main/protection/required_status_checks"
+)
+
+// optional is a head whose "check" is green and whose "darwin" is still running.
+func optional(darwin string) string {
+	return `{"state":"OPEN","headRefOid":"aaa","baseRefName":"main","statusCheckRollup":[{"__typename":"CheckRun","name":"check","status":"COMPLETED","conclusion":"SUCCESS"},` + darwin + `]}`
+}
+
+const (
+	darwinRunning = `{"__typename":"CheckRun","name":"darwin","status":"IN_PROGRESS","conclusion":""}`
+	darwinRed     = `{"__typename":"CheckRun","name":"darwin","status":"COMPLETED","conclusion":"FAILURE"}`
+)
+
+// withRequired answers `pr view` with the replies as script does, and the
+// required-checks read with the contexts, or with an error when readErr is set.
+func withRequired(readErr bool, contexts []string, replies ...string) *ghtest.Fake {
+	pr := script(replies...)
+	var cs []string
+	for _, c := range contexts {
+		cs = append(cs, `{"context":"`+c+`"}`)
+	}
+	rules := `[{"type":"required_status_checks","parameters":{"required_status_checks":[` + strings.Join(cs, ",") + `]}}]`
+	return &ghtest.Fake{Func: func(args []string) (string, error) {
+		switch strings.Join(args, " ") {
+		case rulesIn:
+			if readErr {
+				return "", errors.New("exit status 1")
+			}
+			return rules, nil
+		case protIn:
+			return "", &gh.RunError{Err: errors.New("exit status 1"), Stderr: "gh: Branch not protected (HTTP 404)"}
+		}
+		return pr.Func(args)
+	}}
+}
+
+func TestNonRequiredPendingPasses(t *testing.T) {
+	r := newRig(withRequired(false, []string{"check"}, optional(darwinRunning)))
+	code, out := run(r, req())
+	want := "PR 7: all required checks passed; still running, not required by main: darwin"
+	if code != 0 || !strings.Contains(out, want) {
+		t.Fatalf("code = %d, want 0 with %q: %s", code, want, out)
+	}
+	if len(r.timers) != 0 {
+		t.Fatalf("waited: %v", r.timers)
+	}
+}
+
+func TestRequiredPendingKeepsWaiting(t *testing.T) {
+	r := newRig(withRequired(false, []string{"check", "darwin"}, optional(darwinRunning)))
+	r.opts.Watch = nil
+	if code, out := run(r, req()); code != 3 {
+		t.Fatalf("code = %d, want 3: %s", code, out)
+	}
+}
+
+func TestRequiredReadErrorWaitsForAll(t *testing.T) {
+	r := newRig(withRequired(true, nil, optional(darwinRunning)))
+	r.opts.Watch = nil
+	if code, out := run(r, req()); code != 3 {
+		t.Fatalf("code = %d, want 3: %s", code, out)
+	}
+}
+
+func TestNonRequiredFailureStillFails(t *testing.T) {
+	r := newRig(withRequired(false, []string{"check"}, optional(darwinRed)))
+	code, out := run(r, req())
+	if code != 1 || !strings.Contains(out, "PR 7: check darwin: failure") {
+		t.Fatalf("code = %d: %s", code, out)
+	}
+}
+
+func TestRequiredSetIsReadOnce(t *testing.T) {
+	g := withRequired(false, []string{"check", "darwin"}, optional(darwinRunning), optional(darwinRunning), green)
+	r := newRig(g)
+	r.opts.Watch = nil
+	if code, out := run(r, req()); code != 0 {
+		t.Fatalf("code = %d: %s", code, out)
+	}
+	n := 0
+	for _, c := range g.Calls() {
+		if c == rulesIn {
+			n++
+		}
+	}
+	if n != 1 {
+		t.Errorf("rules read %d times, want 1 (calls %v)", n, g.Calls())
+	}
+}
+
+func TestRequiredReadErrorSaidOnce(t *testing.T) {
+	r := newRig(withRequired(true, nil, optional(darwinRunning)))
+	r.opts.Watch = nil
+	code, out := run(r, req())
+	if code != 3 {
+		t.Fatalf("code = %d, want 3: %s", code, out)
+	}
+	want := "crew: ci wait: required checks of main unreadable: "
+	if n := strings.Count(out, want); n != 1 || !strings.Contains(out, "; waiting for every check") {
+		t.Errorf("said %d times, want once with the fallback: %s", n, out)
+	}
+}
+
+func TestNoRequiredChecksWaitsForAll(t *testing.T) {
+	r := newRig(withRequired(false, nil, optional(darwinRunning)))
+	r.opts.Watch = nil
+	code, out := run(r, req())
+	if code != 3 || !strings.Contains(out, "no required status checks found for main") {
+		t.Fatalf("code = %d, want 3 naming the empty set: %s", code, out)
+	}
+}
+
+func TestEmptyRequiredSetIsReadOnce(t *testing.T) {
+	g := withRequired(false, nil, optional(darwinRunning))
+	r := newRig(g)
+	r.opts.Watch = nil
+	if code, out := run(r, req()); code != 3 {
+		t.Fatalf("code = %d: %s", code, out)
+	}
+	n := 0
+	for _, c := range g.Calls() {
+		if strings.HasPrefix(c, "api ") {
+			n++
+		}
+	}
+	if n != 2 {
+		t.Fatalf("api calls = %d, want the two reads of one lookup: %v", n, g.Calls())
+	}
+}
+
+func TestRequiredSetIsReadPerBase(t *testing.T) {
+	onDev := strings.Replace(optional(darwinRunning), `"main"`, `"dev"`, 1)
+	pr := script(optional(darwinRunning), onDev, green)
+	rules := `[{"type":"required_status_checks","parameters":{"required_status_checks":[{"context":"check"},{"context":"darwin"}]}}]`
+	g := &ghtest.Fake{Func: func(args []string) (string, error) {
+		switch k := strings.Join(args, " "); {
+		case strings.HasPrefix(k, "api --paginate"):
+			return rules, nil
+		case args[0] == "api":
+			return "", &gh.RunError{Err: errors.New("exit status 1"), Stderr: "gh: Branch not protected (HTTP 404)"}
+		}
+		return pr.Func(args)
+	}}
+	r := newRig(g)
+	r.opts.Watch = nil
+	if code, out := run(r, req()); code != 0 {
+		t.Fatalf("code = %d: %s", code, out)
+	}
+	var bases []string
+	for _, c := range g.Calls() {
+		if strings.HasPrefix(c, "api --paginate") {
+			bases = append(bases, c)
+		}
+	}
+	if len(bases) != 2 || !strings.Contains(bases[0], "/main?") || !strings.Contains(bases[1], "/dev?") {
+		t.Errorf("rules reads = %v, want main then dev", bases)
 	}
 }
