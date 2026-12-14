@@ -134,6 +134,29 @@ assert_post_order() { # details, one per line
   assert_posted 'test (auto)'
 }
 
+@test "phase-status: a layout-2 crew's own blocked row suppresses the post" {
+  export XDG_STATE_HOME="$BATS_TEST_TMPDIR/state"
+  mkdir -p "$XDG_STATE_HOME/crew/crews/c1"
+  printf '{}\n' >"$XDG_STATE_HOME/crew/crews/c1/meta.json"
+  LOG="$XDG_STATE_HOME/crew/crews/c1/events.jsonl"
+  seed_row blocked
+  run_handler <<<"$(post_bash 'bats tests/a.bats')"
+  assert_no_posts
+  : >"$STUB_LOG"
+  seed_row working
+  run_handler <<<"$(post_bash 'bats tests/a.bats')"
+  assert_posted 'test (auto)'
+}
+
+@test "phase-status: an archived crew posts nothing" {
+  export XDG_STATE_HOME="$BATS_TEST_TMPDIR/state"
+  mkdir -p "$XDG_STATE_HOME/crew/archive/c1"
+  printf '{}\n' >"$XDG_STATE_HOME/crew/archive/c1/meta.json"
+  seed_row blocked
+  run_handler <<<"$(post_bash 'bats tests/a.bats')"
+  assert_no_posts
+}
+
 @test "phase-status: a refused terminal attempt does not latch the handler" {
   # The tool call ran and FAILED (`crew status … pr_open` refused: no seams
   # yet), so no row exists and the handler must keep working.
