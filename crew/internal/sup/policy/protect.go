@@ -313,8 +313,12 @@ func hasDotDot(p string) bool {
 // token, so the needles (`.git/` above all) do not refuse the worker's own
 // artifacts dir. The match is exact, as the write carve-out's is; a word with
 // `..`, an expansion, a glob or a glued quote keeps its text, and so its
-// refusal.
+// refusal. A command with a `..` component anywhere is left whole: from the
+// artifacts dir, `cd` or a relative link climbs into the git dir.
 func (p *Policy) maskArtifacts(cmd string) string {
+	if wordAt(cmd, "..", true) {
+		return cmd
+	}
 	for _, a := range p.artifactsSpellings() {
 		var b strings.Builder
 		done := 0

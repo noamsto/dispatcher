@@ -259,6 +259,9 @@ func TestPiBashLexical(t *testing.T) {
 		{"echo x > 'a'" + art + "/x", true},
 		{"echo x > \\'" + art + "/x'", true},
 		{"echo 'a " + art + "/x' ../../hooks", true},
+		{"cd " + art + " && echo x > ../../../../hooks/pre-commit", true},
+		{"ln -s ../../../../hooks " + art + "/h", true},
+		{"git log --oneline main..HEAD > " + art + "/log.txt", false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.cmd, func(t *testing.T) {
