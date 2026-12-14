@@ -13,7 +13,7 @@ import (
 const (
 	paneCtrlT       = 0x14
 	paneNoticeEvery = 30 * time.Second
-	paneNotice      = "pane input is not delivered: C-t takes over; answer requests with crew sup respond from another shell\n"
+	paneNotice      = "pane input is not delivered: the worker blocks and the dispatcher handles the request; C-t takes over for steering\n"
 )
 
 // takeoverFn is the default C-t hook's take-over; tests swap it.

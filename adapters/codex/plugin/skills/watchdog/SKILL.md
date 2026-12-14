@@ -123,7 +123,9 @@ description: Use when a watchdog detail prefix, a prompt dialog or a role-pane w
   (still `source:"watchdog"`); handle it per the headless bullet.
 - Headless leads (`--headless`, under `crew sup run`) — the supervisor posts status rows
   as the worker with `source:"sup"`. `permission:`/`question:` rows (`blocked`):
-  `dispatcher:blocked-replies`. `working "sup: start <engine> <session> pid …"` and the
+  `dispatcher:blocked-replies`; a `permission:` row is a policy block, handled like a
+  classifier one (re-dispatch with a grant or ask the owner), never by take-over.
+  `working "sup: start <engine> <session> pid …"` and the
   plain `working` after the last request closes: informational, no action.
   - `failed "dead: supervisor gone"` (from the stall watch under `--sup`,
     `source:"watchdog"`): the supervisor and its engine are gone. Handle it as a dead
