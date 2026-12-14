@@ -1111,15 +1111,14 @@ func checkLedger(ctx context.Context, req Request, preset bool, url, head string
 	// the worker's to edit.
 	if trusted {
 		items := acceptance.Parse(doc.text)
+		var waived []string
 		if len(acceptance.Runnable(items)) > 0 {
-			if msg := verify.Gate(verify.GateInput{Lines: lines, Crew: found.CrewID, From: found.From, Head: head, Items: items}); msg != "" {
+			var msg string
+			if msg, waived = verify.Gate(verify.GateInput{Lines: lines, Crew: found.CrewID, From: found.From, Head: head, Items: items}); msg != "" {
 				return nil, refuse("the verify gate of %s no longer passes on the PR head: %s", found.From, msg)
 			}
 		}
-		in.Verified = acceptance.VerifiedIDs(items)
-		for _, it := range acceptance.Manual(items) {
-			in.Manual = append(in.Manual, it.ID)
-		}
+		in.Verified, in.Manual = verify.LedgerIDs(items, waived)
 	}
 	if msg := ledger.Check(in); msg != "" {
 		return nil, refuse("the ledger of %s no longer validates: %s", found.From, msg)

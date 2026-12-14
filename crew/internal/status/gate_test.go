@@ -12,6 +12,7 @@ import (
 	"github.com/noamsto/dispatcher/crew/internal/jqrun"
 	"github.com/noamsto/dispatcher/crew/internal/ledger"
 	"github.com/noamsto/dispatcher/crew/internal/rereview"
+	"github.com/noamsto/dispatcher/crew/internal/verify"
 )
 
 // gateCase is one `crew status` call against a seeded bus. A non-empty ledger is
@@ -759,11 +760,33 @@ func verifyCases() []gateCase {
 	manualPassed := verifyRun(1, fixtureHead, manualDoc, "pass", "pass")
 	extraPassed := verifyRun(1, fixtureHead, extraDoc, "pass", "pass")
 	waiver := msgRow("dispatcher:c1", worker, "waive AC2")
+	failed := verifyRun(1, fixtureHead, runnableDoc, "fail", "fail")
+	waivedIn := ledger.Input{From: worker, Crew: crewID, TaskDoc: runnableDoc, Log: []string{msgRow("dispatcher:c1", worker, "waive AC1")}}
+	waivedIn.Verified, waivedIn.Manual = verify.LedgerIDs(acceptance.Parse(runnableDoc), []string{"AC1"})
+	waivedNoLedger := ledger.Check(waivedIn)
+	failedAC1 := refusing + "AC1 failed in the latest crew verify: fix, commit and re-run crew verify; if it fails for the environment alone (it fails the same way on the base), block and ask the dispatcher to waive AC1 by name\n"
 	return []gateCase{
 		{name: "verified items need no ledger", task: runnableDoc, doc: runnableDoc, rows: passed, state: "pr_open"},
 		{name: "a failing verify run is refused", task: runnableDoc, doc: runnableDoc, state: "pr_open", code: 1,
-			rows:   verifyRun(1, fixtureHead, runnableDoc, "fail", "fail"),
-			stderr: refusing + "AC1 failed in the latest crew verify: fix, commit and re-run crew verify\n"},
+			rows:   failed,
+			stderr: failedAC1},
+		{name: "a failed item the dispatcher waived passes with its ledger entry", task: runnableDoc, doc: runnableDoc, state: "pr_open",
+			rows: append(failed, msgRow("dispatcher:c1", worker, "waive AC1")), detail: "AC1 waived(dispatcher: zlib.h missing on base too)"},
+		{name: "a waived failed item still needs its ledger entry", task: runnableDoc, doc: runnableDoc, state: "pr_open", code: 1,
+			rows:   append(failed, msgRow("dispatcher:c1", worker, "waive AC1")),
+			stderr: waivedNoLedger + "\n"},
+		{name: "a waived failed item self-reported as a pass is refused", task: runnableDoc, doc: runnableDoc, state: "pr_open", code: 1,
+			rows: append(failed, msgRow("dispatcher:c1", worker, "waive AC1")), detail: "AC1 pass(bats)",
+			stderr: refusing + "acceptance item 'AC1' is manual: it needs AC1 waived(dispatcher) and a dispatcher waiver on the bus, not a self-reported pass\n"},
+		{name: "a worker-sent waiver does not clear a failed item", task: runnableDoc, doc: runnableDoc, state: "pr_open", code: 1,
+			rows: append(failed, msgRow(worker, "dispatcher:c1", "waive AC1"), msgRow(worker, worker, "waive AC1")), detail: "AC1 waived(dispatcher)",
+			stderr: failedAC1},
+		{name: "a waiver to an earlier session does not clear a failed item", task: runnableDoc, doc: runnableDoc, state: "pr_open", code: 1,
+			rows: append(failed, msgRow("dispatcher:c1", "worker:feat/x#s0-9", "waive AC1")), detail: "AC1 waived(dispatcher)",
+			stderr: failedAC1},
+		{name: "a negated waiver does not clear a failed item", task: runnableDoc, doc: runnableDoc, state: "pr_open", code: 1,
+			rows: append(failed, msgRow("dispatcher:c1", worker, "will not waive AC1")), detail: "AC1 waived(dispatcher)",
+			stderr: failedAC1},
 		{name: "no verify run is refused", task: runnableDoc, doc: runnableDoc, state: "pr_open", code: 1, stderr: noRun},
 		{name: "a verify run on another head is refused", task: runnableDoc, doc: runnableDoc, state: "pr_open", code: 1,
 			rows:   verifyRun(1, "old", runnableDoc, "pass", "pass"),
@@ -828,7 +851,8 @@ func TestGateCases(t *testing.T) {
 					}
 					if tc.task != "" {
 						items := acceptance.Parse(tc.task)
-						in.TaskDoc, in.Verified, in.Manual = tc.task, acceptance.VerifiedIDs(items), itemIDs(acceptance.Manual(items))
+						in.Verified, in.Manual = verify.LedgerIDs(items, nil)
+						in.TaskDoc = tc.task
 					}
 					line := ledger.Check(in)
 					if !strings.Contains(line, tc.ledger) {

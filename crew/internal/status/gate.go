@@ -79,10 +79,11 @@ func (g gate) check(ctx context.Context) string {
 		in := ledger.Input{From: g.from, Crew: g.crew, Detail: g.detail, TaskDoc: doc.text, TaskDocErr: doc.unreadable, Log: log.lines}
 		if trusted {
 			items := acceptance.Parse(doc.text)
-			if line := g.verified(ctx, log, items); line != "" {
+			line, waived := g.verified(ctx, log, items)
+			if line != "" {
 				return line
 			}
-			in.Verified, in.Manual = acceptance.VerifiedIDs(items), itemIDs(acceptance.Manual(items))
+			in.Verified, in.Manual = verify.LedgerIDs(items, waived)
 		}
 		if line := ledger.Check(in); line != "" {
 			return line
@@ -170,27 +171,21 @@ func (g gate) taskDoc(ctx context.Context) (doc taskDoc, ok, trusted bool, err e
 }
 
 // verified refuses a pr_open whose trusted doc has a runnable item unless the
-// branch's latest crew verify run passed them all on the worktree's HEAD.
-func (g gate) verified(ctx context.Context, log logFile, items []acceptance.Item) string {
+// branch's latest crew verify run passed them all on the worktree's HEAD, or
+// the dispatcher waived the ones that failed; it returns those waived ids.
+func (g gate) verified(ctx context.Context, log logFile, items []acceptance.Item) (string, []string) {
 	if len(acceptance.Runnable(items)) == 0 {
-		return ""
+		return "", nil
 	}
 	if log.err != nil {
-		return fmt.Sprintf("crew: refusing pr_open for %s — could not read the crew log for the verify check: %v", g.from, log.err)
+		return fmt.Sprintf("crew: refusing pr_open for %s — could not read the crew log for the verify check: %v", g.from, log.err), nil
 	}
 	head := git.Output(ctx, g.o.Git, "", "-C", g.o.Dir, "rev-parse", "HEAD")
-	if refusal := verify.Gate(verify.GateInput{Lines: log.lines, Crew: g.crew, From: g.from, Head: head, Items: items}); refusal != "" {
-		return fmt.Sprintf("crew: refusing pr_open for %s — %s", g.from, refusal)
+	refusal, waived := verify.Gate(verify.GateInput{Lines: log.lines, Crew: g.crew, From: g.from, Head: head, Items: items})
+	if refusal != "" {
+		return fmt.Sprintf("crew: refusing pr_open for %s — %s", g.from, refusal), nil
 	}
-	return ""
-}
-
-func itemIDs(items []acceptance.Item) []string {
-	ids := make([]string, len(items))
-	for i, it := range items {
-		ids[i] = it.ID
-	}
-	return ids
+	return "", waived
 }
 
 // foldSeam runs one seam fold over the bus log: true when the log holds the

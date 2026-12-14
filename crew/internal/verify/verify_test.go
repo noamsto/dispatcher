@@ -183,7 +183,7 @@ func TestRunAllPass(t *testing.T) {
 	in := GateInput{Lines: readLines(f.paths.Log), Crew: crewID, From: sess, Head: head}
 	doc, _, _ := ReadTask(f.paths.Dir, branch)
 	in.Items = acceptance.Parse(doc)
-	if refusal := Gate(in); refusal != "" {
+	if refusal, _ := Gate(in); refusal != "" {
 		t.Errorf("gate refused a passing run: %s", refusal)
 	}
 }
