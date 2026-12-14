@@ -480,8 +480,8 @@ func headChecks(ctx context.Context, p pr, waivers []waiver, o Options, refuse f
 		looked bool
 		note   string
 	)
-	// Lazy and memoised: a head whose checks are all finished green never pays
-	// for the read.
+	// Memoised: the post-loop check for required checks missing from the head
+	// always calls it, so every head pays for the read once.
 	requiredSet := func() (required.Set, error) {
 		if !looked {
 			set, setErr = required.Contexts(ctx, o.GH, "{owner}/{repo}", p.BaseRefName)
@@ -553,6 +553,29 @@ func headChecks(ctx context.Context, p pr, waivers []waiver, o Options, refuse f
 		}
 		waived[w.label] = w.state
 		pass("would waive check: %s (%s)%s", label, evidence, w.suffix())
+	}
+	// A required check GitHub has not created yet is not satisfied: a summary
+	// job that only appears once the rest finish would otherwise be skipped,
+	// and GitHub would then refuse the merge.
+	set, err := requiredSet()
+	if code, limited := refuseRateLimit(ctx, err, o, refuse); limited {
+		return nil, code
+	}
+	if err == nil {
+		have := map[string]bool{}
+		for _, c := range p.Rollup {
+			have[c.label()] = true
+		}
+		var missing []string
+		for name := range set {
+			if !have[name] {
+				missing = append(missing, name)
+			}
+		}
+		slices.Sort(missing)
+		for _, name := range missing {
+			return nil, refuse("required check %s has not reported on head %s yet; retry when it does", name, p.HeadRefOid)
+		}
 	}
 	var used []waiver
 	for _, w := range waivers {

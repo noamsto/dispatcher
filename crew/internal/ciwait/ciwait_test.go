@@ -14,6 +14,7 @@ import (
 
 	"github.com/noamsto/dispatcher/crew/internal/gh"
 	"github.com/noamsto/dispatcher/crew/internal/gh/ghtest"
+	"github.com/noamsto/dispatcher/crew/internal/required"
 )
 
 const (
@@ -620,7 +621,8 @@ func TestEmptyRequiredSetIsReadOnce(t *testing.T) {
 
 func TestRequiredSetIsReadPerBase(t *testing.T) {
 	onDev := strings.Replace(optional(darwinRunning), `"main"`, `"dev"`, 1)
-	pr := script(optional(darwinRunning), onDev, green)
+	devGreen := `{"state":"OPEN","headRefOid":"aaa","baseRefName":"dev","statusCheckRollup":[{"__typename":"CheckRun","name":"check","status":"COMPLETED","conclusion":"SUCCESS"},{"__typename":"CheckRun","name":"darwin","status":"COMPLETED","conclusion":"SUCCESS"}]}`
+	pr := script(optional(darwinRunning), onDev, devGreen)
 	rules := `[{"type":"required_status_checks","parameters":{"required_status_checks":[{"context":"check"},{"context":"darwin"}]}}]`
 	g := &ghtest.Fake{Func: func(args []string) (string, error) {
 		switch k := strings.Join(args, " "); {
@@ -644,5 +646,39 @@ func TestRequiredSetIsReadPerBase(t *testing.T) {
 	}
 	if len(bases) != 2 || !strings.Contains(bases[0], "/main?") || !strings.Contains(bases[1], "/dev?") {
 		t.Errorf("rules reads = %v, want main then dev", bases)
+	}
+}
+
+func TestMissingRequiredCheckWaits(t *testing.T) {
+	lookup := func(string) (required.Set, error) { return required.Set{"check": true}, nil }
+	doc := func(entries ...string) string {
+		return `{"state":"OPEN","headRefOid":"aaa","baseRefName":"main","statusCheckRollup":[` + strings.Join(entries, ",") + `]}`
+	}
+	const (
+		otherPending = `{"__typename":"CheckRun","name":"other","status":"IN_PROGRESS","conclusion":""}`
+		otherGreen   = `{"__typename":"CheckRun","name":"other","status":"COMPLETED","conclusion":"SUCCESS"}`
+		checkGreen   = `{"__typename":"CheckRun","name":"check","status":"COMPLETED","conclusion":"SUCCESS"}`
+	)
+	tests := []struct {
+		name   string
+		roll   string
+		ignore []string
+		want   verdict
+	}{
+		{"pending non-required, required absent", doc(otherPending), nil, waiting},
+		{"all green, required absent", doc(otherGreen), nil, waiting},
+		{"required present and green", doc(otherGreen, checkGreen), nil, passed},
+		{"required ignored", doc(otherGreen), []string{"check"}, passed},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			v, _, err := judge(tt.roll, "", tt.ignore, lookup)
+			if err != nil {
+				t.Fatalf("judge: %v", err)
+			}
+			if v != tt.want {
+				t.Errorf("judge = %v, want %v", v, tt.want)
+			}
+		})
 	}
 }
