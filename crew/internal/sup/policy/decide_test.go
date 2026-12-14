@@ -49,16 +49,17 @@ func newDecideFixture(t *testing.T, engine string) decideFixture {
 	bash := bashPath(t)
 	pass := writeStub(t, "exit 0")
 	f.c = Context{
-		Engine:     engine,
-		Work:       f.work,
-		Branch:     "feat/x",
-		CrewDir:    f.crew,
-		SocketDir:  j(root, "run", "crew", "sup"),
-		StateRoot:  j(root, "state", "crew"),
-		Home:       j(root, "home"),
-		GrantRoots: []string{j(root, "grants")},
-		RORoots:    []string{f.ro},
-		WorkerID:   "worker:feat/x#s1",
+		Engine:      engine,
+		Work:        f.work,
+		Branch:      "feat/x",
+		CrewDir:     f.crew,
+		RepoCrewDir: f.crew,
+		SocketDir:   j(root, "run", "crew", "sup"),
+		StateRoot:   j(root, "state", "crew"),
+		Home:        j(root, "home"),
+		GrantRoots:  []string{j(root, "grants")},
+		RORoots:     []string{f.ro},
+		WorkerID:    "worker:feat/x#s1",
 		Guards: Guards{
 			SecretRead: pass, TmuxServer: pass, PublicLeak: pass, Bash: bash,
 			Env:     []string{"PATH=" + os.Getenv("PATH"), "HOME=" + j(root, "home")},

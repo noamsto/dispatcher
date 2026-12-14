@@ -560,13 +560,14 @@ func newPolicyWorld(t *testing.T) (policyWorld, func(engine string, c *Config) *
 	}
 	mk := func(engine string, c *Config) *suppolicy.Policy {
 		p, err := suppolicy.New(suppolicy.Context{
-			Engine:    engine,
-			Work:      w.work,
-			Branch:    "feat/x",
-			CrewDir:   c.Crew.Dir,
-			SocketDir: filepath.Join(root, "run"),
-			StateRoot: filepath.Join(root, "state", "crew"),
-			Home:      filepath.Join(root, "home"),
+			Engine:      engine,
+			Work:        w.work,
+			Branch:      "feat/x",
+			CrewDir:     c.Crew.Dir,
+			RepoCrewDir: filepath.Join(root, "repo", ".git", "crew"),
+			SocketDir:   filepath.Join(root, "run"),
+			StateRoot:   filepath.Join(root, "state", "crew"),
+			Home:        filepath.Join(root, "home"),
 		})
 		if err != nil {
 			t.Fatal(err)

@@ -207,7 +207,8 @@ func Touches(touched []string, line string) bool {
 	return false
 }
 
-// RootsInput locates the roots BuildRoots derives.
+// RootsInput locates the roots BuildRoots derives. CrewDir is the repo crew
+// dir, the one holding artifacts and grants.
 type RootsInput struct {
 	Home, Work, CrewDir, Branch string
 	RORoots                     []string // trusted, immutable

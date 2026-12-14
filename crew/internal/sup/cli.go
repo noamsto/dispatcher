@@ -191,7 +191,7 @@ func RunRun(ctx context.Context, req RunRequest, stdout, stderr io.Writer, o Run
 	}
 	pol := o.Policy
 	if pol == nil {
-		if pol, err = selectPolicy(ctx, req, opts.Work, crew.Dir, approverFile, o, stderr); err != nil {
+		if pol, err = selectPolicy(ctx, req, opts.Work, crew, approverFile, o, stderr); err != nil {
 			say(stderr, "crew: sup run: %v\n", err)
 			return exitRefused
 		}
@@ -366,7 +366,7 @@ func workerBranch(id string) string {
 }
 
 // selectPolicy builds the policy --policy names over the absolute work dir.
-func selectPolicy(ctx context.Context, req RunRequest, work, crewDir, approverFile string, o RunOptions, stderr io.Writer) (Policy, error) {
+func selectPolicy(ctx context.Context, req RunRequest, work string, crew bus.Crew, approverFile string, o RunOptions, stderr io.Writer) (Policy, error) {
 	if req.Policy != "tool" {
 		return DenyAll{}, nil
 	}
@@ -404,7 +404,7 @@ func selectPolicy(ctx context.Context, req RunRequest, work, crewDir, approverFi
 	}
 	env := o.Environ()
 	p, err := policy.New(policy.Context{
-		Engine: req.Engine, Work: work, Branch: req.Branch, CrewDir: crewDir, SocketDir: sock,
+		Engine: req.Engine, Work: work, Branch: req.Branch, CrewDir: crew.Dir, RepoCrewDir: crew.RepoDir, SocketDir: sock,
 		StateRoot: bus.StateRoot(o.Getenv), Home: home, GrantRoots: roots, RORoots: req.RORoots,
 		WorkerID: req.Worker, LaunchMode: req.LaunchMode, Scope: scopeOf(req), ApproverFile: approverFile,
 		Guards: policy.Guards{
