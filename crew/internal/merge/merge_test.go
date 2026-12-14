@@ -666,6 +666,8 @@ func TestGateReadsThroughForgedFresh(t *testing.T) {
 	calls := strings.Split(strings.TrimSpace(string(raw)), "\n")
 	want := []string{
 		"forged pr view 7 --json state,isDraft,mergeable,headRefOid,baseRefName,url,statusCheckRollup --max-age 0",
+		"gh api --paginate repos/{owner}/{repo}/rules/branches/main?per_page=100",
+		"gh api repos/{owner}/{repo}/branches/main/protection/required_status_checks",
 		"gh api --paginate repos/{owner}/{repo}/commits/main/check-runs?per_page=100 --jq .check_runs[] | [.name, .status, .conclusion, .details_url] | @tsv",
 		"gh api repos/{owner}/{repo}/actions/jobs/2 --jq [.runner_name, (.steps | length)] | @tsv",
 	}
@@ -1286,7 +1288,9 @@ func TestNonRequiredChecks(t *testing.T) {
 		{name: "nothing required refuses", roll: roll(okCheck, darwinPending), rules: `[]`, protErr: unprotected,
 			code: 1, stderr: "checks still running (darwin); retry when they finish (required checks of main could not be read: no required status checks found for main"},
 		{name: "required context without an entry", roll: roll(okCheck, darwinPending), rules: requiredRules("check", "ghost"), protErr: unprotected,
-			merged: true, stdout: notRequired("still running")},
+			code: 1, stderr: "required check ghost has not reported"},
+		{name: "all green but a required check has not reported", roll: roll(okCheck), rules: requiredRules("check", "ghost"), protErr: unprotected,
+			code: 1, stderr: "required check ghost has not reported on head abc123 yet; retry when it does"},
 		{name: "never-started non-required merges", roll: roll(okCheck, darwinFailed), rules: requiredRules("check"), protErr: unprotected,
 			jobs: map[string]string{jobIn("8"): neverJob}, merged: true, stdout: notRequired("never started")},
 		{name: "never-started required refuses", roll: roll(okCheck, darwinFailed), rules: requiredRules("check", "darwin"), protErr: unprotected,

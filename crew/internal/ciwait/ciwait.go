@@ -217,8 +217,8 @@ func Run(ctx context.Context, req Request, stdout, stderr io.Writer, o Options) 
 
 // judge classifies one read. A head other than want is pending: the checks
 // belong to a commit that has been superseded. lookup reads the required
-// contexts of a base; it is only called when a check is still pending, and an
-// error keeps every pending check blocking.
+// contexts of a base; a required context with no check on the head yet keeps
+// the read waiting, and a lookup error keeps every pending check blocking.
 func judge(out, want string, ignore []string, lookup func(base string) (required.Set, error)) (verdict, string, error) {
 	var r rollup
 	if err := json.Unmarshal([]byte(out), &r); err != nil {
@@ -236,7 +236,7 @@ func judge(out, want string, ignore []string, lookup func(base string) (required
 	if detail, ok := FailedCheck(r.StatusCheckRollup, ignore); ok {
 		return failed, detail, nil
 	}
-	var pending []string
+	var pending, present []string
 	considered := 0
 	for _, c := range r.StatusCheckRollup {
 		name, result, done := c.outcome()
@@ -244,6 +244,7 @@ func judge(out, want string, ignore []string, lookup func(base string) (required
 			continue
 		}
 		considered++
+		present = append(present, name)
 		if (result == "SUCCESS" || result == "NEUTRAL" || result == "SKIPPED") && done {
 			continue
 		}
@@ -255,6 +256,9 @@ func judge(out, want string, ignore []string, lookup func(base string) (required
 		return waiting, "", nil
 	}
 	if len(pending) == 0 {
+		if set, err := lookup(r.BaseRefName); err == nil && len(missingRequired(set, present, ignore)) > 0 {
+			return waiting, "", nil
+		}
 		return passed, "", nil
 	}
 	set, err := lookup(r.BaseRefName)
@@ -266,7 +270,24 @@ func judge(out, want string, ignore []string, lookup func(base string) (required
 			return waiting, "", nil
 		}
 	}
+	if len(missingRequired(set, present, ignore)) > 0 {
+		return waiting, "", nil
+	}
 	return passed, fmt.Sprintf("all required checks passed; still running, not required by %s: %s", r.BaseRefName, strings.Join(pending, ", ")), nil
+}
+
+// missingRequired returns the required contexts that have no check on the
+// head yet, skipping ignored names, in sorted order.
+func missingRequired(set required.Set, present, ignore []string) []string {
+	var missing []string
+	for name := range set {
+		if slices.Contains(ignore, name) || slices.Contains(present, name) {
+			continue
+		}
+		missing = append(missing, name)
+	}
+	slices.Sort(missing)
+	return missing
 }
 
 // Conflicting reports whether a PR's mergeable field says it conflicts with
