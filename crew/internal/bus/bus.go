@@ -280,9 +280,11 @@ func Locate(ctx context.Context, cwd string) (Paths, error) {
 }
 
 // gitOutput is `$(git -C cwd args... 2>/dev/null || true)`: stderr dropped,
-// failure and trailing newlines gone.
+// failure and trailing newlines gone. Inherited GIT_* variables are dropped so a
+// worker's GIT_COMMON_DIR cannot point the crew store at a planted task record.
 func gitOutput(ctx context.Context, cwd string, args ...string) string {
-	return git.Output(ctx, git.Exec{}, "", append([]string{"-C", cwd}, args...)...)
+	g := git.Exec{Env: git.WithoutGitVars(os.Environ())}
+	return git.Output(ctx, g, "", append([]string{"-C", cwd}, args...)...)
 }
 
 // Toplevel is `git rev-parse --show-toplevel` from cwd, "" outside a checkout.

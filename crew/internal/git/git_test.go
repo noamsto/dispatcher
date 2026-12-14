@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"os/exec"
+	"slices"
 	"testing"
 
 	"github.com/noamsto/dispatcher/crew/internal/git"
@@ -55,5 +56,13 @@ func TestRepoSlug(t *testing.T) {
 		if got := git.RepoSlug(url); got != want {
 			t.Errorf("RepoSlug(%q) = %q, want %q", url, got, want)
 		}
+	}
+}
+
+func TestWithoutGitVars(t *testing.T) {
+	in := []string{"HOME=/h", "GIT_DIR=/fake", "GIT_COMMON_DIR=/fake", "GIT_CEILING_DIRECTORIES=/", "MYGIT_X=1", "PATH=/bin"}
+	got := git.WithoutGitVars(in)
+	if want := []string{"HOME=/h", "MYGIT_X=1", "PATH=/bin"}; !slices.Equal(got, want) {
+		t.Fatalf("WithoutGitVars = %q, want %q", got, want)
 	}
 }
