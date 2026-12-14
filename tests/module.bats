@@ -409,7 +409,7 @@ in {
     enable = true;
     repos = {
       "relative/widget" = {slug = "acme/widget"; pushUrl = "git@github.com:acme/widget.git";};
-      ("/r/wid" + builtins.fromJSON "\"\\u0085\"" + "get") = {slug = "acme/widget"; pushUrl = "u";};
+      "/r/wid${builtins.fromJSON "\"\\u0085\""}get" = {slug = "acme/widget"; pushUrl = "u";};
       "/r/ok" = {slug = "acme/widget"; pushUrl = "u";};
     };
   }).assertions);
