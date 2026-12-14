@@ -249,6 +249,16 @@ func TestPiBashLexical(t *testing.T) {
 		{"echo x > /tmp" + art + "/x", true},
 		{"echo x > " + strings.ToUpper(art) + "/x", true},
 		{"cp " + art + "/x .claude/settings.json", true},
+		{"echo x > \"" + art + "/review.diff\"", false},
+		{"echo x > " + art + `"/../../../../hooks/pre-commit"`, true},
+		{"echo x > " + art + `'/../../../../hooks/pre-commit'`, true},
+		{"echo x > " + art + `/a"/../../../../../hooks/pre-commit"`, true},
+		{"echo x >> " + art + `"/../../../grants/feat/x"`, true},
+		{"echo x > " + art + "`echo /../../../../hooks`/pre-commit", true},
+		{"echo x > '" + art + "/x'/../../../../hooks/pre-commit", true},
+		{"echo x > 'a'" + art + "/x", true},
+		{"echo x > \\'" + art + "/x'", true},
+		{"echo 'a " + art + "/x' ../../hooks", true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.cmd, func(t *testing.T) {

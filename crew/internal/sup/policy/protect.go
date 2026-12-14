@@ -308,36 +308,85 @@ func hasDotDot(p string) bool {
 	return slices.Contains(strings.Split(p, "/"), "..")
 }
 
-// maskArtifacts replaces each shell word that names the branch's artifacts dir
-// or a plain path below it with a neutral token, so the needles (`.git/`
-// above all) do not refuse the worker's own artifacts dir. The match is exact,
-// as the write carve-out's is; a tail with `..`, an expansion or a glob keeps
-// its word, and so its refusal.
+// maskArtifacts replaces each shell word that is the branch's artifacts dir or
+// a plain path below it, bare or wholly in one pair of quotes, with a neutral
+// token, so the needles (`.git/` above all) do not refuse the worker's own
+// artifacts dir. The match is exact, as the write carve-out's is; a word with
+// `..`, an expansion, a glob or a glued quote keeps its text, and so its
+// refusal.
 func (p *Policy) maskArtifacts(cmd string) string {
-	const wordStart, wordEnd = " \t\n;|&<>()'\"=", " \t\n;|&<>()'\"`"
 	for _, a := range p.artifactsSpellings() {
 		var b strings.Builder
-		for {
-			i := strings.Index(cmd, a)
-			if i < 0 {
-				b.WriteString(cmd)
+		done := 0
+		for from := 0; ; {
+			k := strings.Index(cmd[from:], a)
+			if k < 0 {
 				break
 			}
-			end := i + len(a)
-			for end < len(cmd) && !strings.ContainsRune(wordEnd, rune(cmd[end])) {
-				end++
+			i := from + k
+			start, end := artifactsWord(cmd, i, len(a))
+			if end < 0 {
+				from = i + 1
+				continue
 			}
-			b.WriteString(cmd[:i])
-			if (i == 0 || strings.ContainsRune(wordStart, rune(cmd[i-1]))) && plainTail(cmd[i+len(a):end]) {
-				b.WriteString("ARTIFACTS_DIR")
-			} else {
-				b.WriteString(cmd[i:end])
-			}
-			cmd = cmd[end:]
+			b.WriteString(cmd[done:start])
+			b.WriteString("ARTIFACTS_DIR")
+			done, from = end, end
 		}
+		b.WriteString(cmd[done:])
 		cmd = b.String()
 	}
 	return cmd
+}
+
+// artifactsWord returns the bounds of the word holding the n-byte artifacts
+// dir at cmd[i:], quotes included, or end -1 when that word is not the dir or
+// a plain path below it. A quote right before the dir opens the word only
+// when no quote is open before it, and the same quote must close it.
+func artifactsWord(cmd string, i, n int) (start, end int) {
+	const sep = " \t\n;|&<>()"
+	start, q := i, byte(0)
+	if st := quoteState(cmd[:i]); st != 0 {
+		if cmd[i-1] != st || quoteState(cmd[:i-1]) != 0 {
+			return i, -1
+		}
+		start, q = i-1, st
+	}
+	if start > 0 && !strings.ContainsRune(sep+"=", rune(cmd[start-1])) {
+		return i, -1
+	}
+	end = i + n
+	for end < len(cmd) && !strings.ContainsRune(sep, rune(cmd[end])) {
+		end++
+	}
+	tail := cmd[i+n : end]
+	if q != 0 {
+		if !strings.HasSuffix(tail, string(q)) {
+			return i, -1
+		}
+		tail = tail[:len(tail)-1]
+	}
+	if !plainTail(tail) {
+		return i, -1
+	}
+	return start, end
+}
+
+// quoteState returns the quote open at the end of s: `'`, `"` or 0 for none.
+// A backslash outside single quotes escapes the next byte.
+func quoteState(s string) byte {
+	var q byte
+	for j := 0; j < len(s); j++ {
+		switch c := s[j]; {
+		case c == '\\' && q != '\'':
+			j++
+		case q == 0 && (c == '\'' || c == '"'):
+			q = c
+		case c == q:
+			q = 0
+		}
+	}
+	return q
 }
 
 // plainTail reports whether tail is empty or a literal `/…` path with no `..`
