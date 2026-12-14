@@ -910,7 +910,9 @@ EOF
     [[ "$stderr" == *"$want"* ]]
   done <<'ROWS'
 {"repos":[]}|repos must be an object
-{"repos":{"r/widget":{"slug":"a/b","push_url":"u"}}}|repos.r/widget must be keyed by an absolute path
+{"repos":{"r/widget":{"slug":"a/b","push_url":"u"}}}|repos.r/widget must be keyed by a normalized absolute path
+{"repos":{"/r/widget/":{"slug":"a/b","push_url":"u"}}}|repos./r/widget/ must be keyed by a normalized absolute path
+{"repos":{"/r/./widget":{"slug":"a/b","push_url":"u"}}}|repos./r/./widget must be keyed by a normalized absolute path
 {"repos":{"/r/widget":"a/b"}}|repos./r/widget must be an object
 {"repos":{"/r/widget":{"slug":"widget","push_url":"u"}}}|repos./r/widget.slug must be an owner/repo string
 {"repos":{"/r/widget":{"slug":"a/b"}}}|repos./r/widget.push_url must be a URL string of printable ASCII

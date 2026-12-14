@@ -810,7 +810,10 @@ printf '%s\n' "$base" "$user" "$locked" "$env_layer" | jq -n --argjson show_orig
   def repo_violations:
     (.repos | to_entries[]) as {key: $k, value: $v}
     | ["repos", $k] as $p
-    | if ($k | startswith("/") and (test("[[:cntrl:]]") | not)) | not then [$p, "keyed by an absolute path without control characters"]
+    # Looked up by the toplevel as git spells it, so a key in any other
+    # form would never match and leave the repo silently unscoped.
+    | if ($k | startswith("/") and (test("[[:cntrl:]]|//|/\\.\\.?(/|\\z)") or endswith("/") | not)) | not
+      then [$p, "keyed by a normalized absolute path (no trailing \"/\", \"//\", \".\" or \"..\") without control characters"]
       elif ($v | type) != "object" then [$p, "an object"]
       else
         ($v | keys[] | select(IN("slug", "push_url") | not) | [$p + [.], "one of slug, push_url"]),

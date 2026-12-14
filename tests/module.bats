@@ -410,6 +410,8 @@ in {
     repos = {
       "relative/widget" = {slug = "acme/widget"; pushUrl = "git@github.com:acme/widget.git";};
       "/r/wid${builtins.fromJSON "\"\\u0085\""}get" = {slug = "acme/widget"; pushUrl = "u";};
+      "/r/trailing/" = {slug = "acme/widget"; pushUrl = "u";};
+      "/r/../up" = {slug = "acme/widget"; pushUrl = "u";};
       "/r/ok" = {slug = "acme/widget"; pushUrl = "u";};
     };
   }).assertions);
@@ -1303,7 +1305,7 @@ worktree_git_lib_crew_go_row() { # bin
 }
 
 @test "repos asserts a path key dispatch-config would refuse, and its value types match the resolver" {
-  run jq -e '(.badRepoAsserts | length) == 1 and (.badRepoAsserts[0] | contains("relative/widget") and contains("/r/wid") and (contains("/r/ok") | not))' "$EVAL"
+  run jq -e '(.badRepoAsserts | length) == 1 and (.badRepoAsserts[0] | contains("relative/widget") and contains("/r/wid") and contains("/r/trailing/") and contains("/r/../up") and (contains("/r/ok") | not))' "$EVAL"
   [ "$status" -eq 0 ]
   run jq -e '.repoValuesAccepted == [false, false, false, false, true]' "$EVAL"
   [ "$status" -eq 0 ]

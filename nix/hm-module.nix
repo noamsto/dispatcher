@@ -162,9 +162,17 @@ self: {
     lib.optionals (cfg.hosts != null)
     (lib.filter (h: builtins.match "[A-Za-z0-9][A-Za-z0-9._-]*" h == null) (builtins.attrNames cfg.hosts));
   # dispatch-config's jq [:cntrl:] also matches the C1 controls; Nix's does not.
+  # A key that is not normalized never matches git's toplevel, so it is refused.
   badRepoPaths =
     lib.optionals (cfg.repos != null)
-    (lib.filter (p: builtins.match "/[^[:cntrl:]]*" p == null || lib.any (c: lib.hasInfix c p) c1) (builtins.attrNames cfg.repos));
+    (lib.filter (p:
+      builtins.match "/[^[:cntrl:]]*" p
+      == null
+      || lib.any (c: lib.hasInfix c p) c1
+      || lib.hasSuffix "/" p
+      || lib.hasInfix "//" p
+      || builtins.match ".*/[.][.]?(/.*)?" p != null)
+    (builtins.attrNames cfg.repos));
   badHostRepoKeys =
     lib.optionals (cfg.hosts != null)
     (lib.concatMap
@@ -389,7 +397,8 @@ in {
       };
       description = ''
         The trusted push scope of each repo, keyed by the absolute path of
-        its main checkout on this host. `dispatch --headless` passes the
+        its main checkout on this host, as `git worktree list` prints it
+        (symlinks resolved, no trailing slash). `dispatch --headless` passes the
         entry to the worker's supervisor and refuses when the repo's origin
         push URL differs from it. Set, it lands as `repos` (`pushUrl` as
         `push_url`) in the locked settings layer, the only layer
@@ -1221,7 +1230,7 @@ in {
       }
       {
         assertion = badRepoPaths == [];
-        message = "programs.dispatcher.repos: invalid path key(s) ${lib.concatStringsSep ", " badRepoPaths} -- keys are the absolute path of a main checkout, without control characters; dispatch-config would refuse them at runtime, taking every dispatch down.";
+        message = "programs.dispatcher.repos: invalid path key(s) ${lib.concatStringsSep ", " badRepoPaths} -- keys are the normalized absolute path of a main checkout (no trailing \"/\", \"//\", \".\" or \"..\"), without control characters; dispatch-config would refuse them at runtime, taking every dispatch down.";
       }
       {
         assertion = badEffortThinking == [];
