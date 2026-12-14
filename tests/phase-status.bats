@@ -152,7 +152,7 @@ assert_post_order() { # details, one per line
   export XDG_STATE_HOME="$BATS_TEST_TMPDIR/state"
   mkdir -p "$XDG_STATE_HOME/crew/archive/c1"
   printf '{}\n' >"$XDG_STATE_HOME/crew/archive/c1/meta.json"
-  seed_row blocked
+  seed_row working
   run_handler <<<"$(post_bash 'bats tests/a.bats')"
   assert_no_posts
 }
