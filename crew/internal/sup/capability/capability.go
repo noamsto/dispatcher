@@ -20,7 +20,8 @@ const (
 	ToolWeb
 	ToolMCP
 	// ToolSession is chosen by tool name alone; decide inspects no input for it.
-	// Only a tool with no file, shell or network effect may be classified here: pi's todo.
+	// Only a tool with no effect beyond what the engine's bash baseline already allows may be
+	// classified here: pi's todo, and pi's subagent, whose pi -p child pi bash could start itself.
 	ToolSession
 )
 
@@ -276,7 +277,7 @@ var registry = map[string]Engine{
 				"read": ToolRead, "ls": ToolRead, "grep": ToolRead, "find": ToolRead,
 				"bash":          ToolBash,
 				"fetch_content": ToolWeb, "web_search": ToolWeb,
-				"todo": ToolSession,
+				"todo": ToolSession, "subagent": ToolSession,
 			},
 			FileTools: map[string]bool{
 				"read": true, "write": false, "edit": false, "ls": true, "grep": true, "find": true,

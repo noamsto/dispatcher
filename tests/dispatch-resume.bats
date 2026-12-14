@@ -5171,6 +5171,7 @@ _engine_argv_clean() {
   [[ $sup_part == *" --engine claude --work "* ]]
   [[ $sup_part == *" --session '$SUP_ID' --resume --prompt-file "* ]]
   [[ $sup_part == *" --policy tool --branch 'feat/7-a-thing' --ro-root "* ]]
+  [[ $sup_part == *" --launch-mode auto" ]]
   [[ $engine_part == "claude  --name iris --model sonnet --effort medium "* ]]
   [[ $engine_part == *" --settings "* ]]
   [[ $engine_part == *" --setting-sources user --disallowedTools "*".mcp.json"*" --append-system-prompt-file $DISPATCHER_PROTOCOL_DIR/WORKER_PROTOCOL.claude.md --permission-mode auto"* ]]
@@ -5442,6 +5443,7 @@ WRAP
   _headless_line
   [[ $sup_part == *" PI_CODING_AGENT_DIR="*" crew sup run --crew 'c1' "* ]]
   [[ $sup_part == *" --engine pi --work "*" --session '$SUP_ID' --resume --prompt-file "* ]]
+  [[ $sup_part != *"--launch-mode"* ]]
   [[ $engine_part == "pi  --name iris --model openrouter/deepseek/deepseek-v4-flash --thinking medium --append-system-prompt "* ]]
   [[ $engine_part != *"--setting-sources"* ]]
   _engine_argv_clean

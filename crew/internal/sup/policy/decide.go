@@ -69,12 +69,15 @@ func describe(t Target) string {
 }
 
 // Decide answers r: protected targets and guards deny, the engine baseline
-// allows, everything else escalates.
+// allows, a plan exit is answered here, everything else escalates.
 func (p *Policy) Decide(r *event.Request) Outcome {
 	if r == nil || r.Engine != p.c.Engine {
 		return escalate("engine mismatch")
 	}
-	if r.Class == event.ClassQuestion || r.Class == event.ClassPlan {
+	if r.Class == event.ClassPlan {
+		return p.planExit()
+	}
+	if r.Class == event.ClassQuestion {
 		return escalate("answer request: %s", r.Class)
 	}
 	if r.Class != event.ClassPermission {
@@ -91,6 +94,25 @@ func (p *Policy) Decide(r *event.Request) Outcome {
 		return escalate("decide: %v", err)
 	}
 	return out
+}
+
+// planExit answers a plan approval with no human. Leaving claude's plan mode
+// restores the launch mode (gate VP, claude 2.1.346), so only an auto launch
+// returns to the classifier; pi has no permission mode and executing returns
+// to its every-call gate.
+func (p *Policy) planExit() Outcome {
+	switch p.c.Engine {
+	case "claude":
+		if p.c.LaunchMode == "auto" {
+			return allow("plan exit: returns to auto")
+		}
+		return Outcome{Verdict: verdictDeny, Reason: fmt.Sprintf(
+			"headless workers do not use plan mode (launched in %q, not auto): stay read-only, post blocked and wait for the dispatcher",
+			p.c.LaunchMode)}
+	case "pi":
+		return allow("plan exit: execute returns to the every-call gate")
+	}
+	return Outcome{Verdict: verdictDeny, Reason: "plan exit: no unattended plan answer for engine " + p.c.Engine}
 }
 
 func (p *Policy) decide(ctx context.Context, r *event.Request, k kind) Outcome {

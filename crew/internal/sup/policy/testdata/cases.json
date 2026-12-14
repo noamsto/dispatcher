@@ -168,7 +168,7 @@
 {"id":"base-claude-webfetch","engine":"claude","tool":"WebFetch","input":{"url":"https://example.invalid"},"reason_type":"workingDir","want":"escalate","reason":"web baseline","tags":["baseline"]},
 {"id":"base-claude-mcp","engine":"claude","tool":"mcp__s__t","input":{},"reason_type":"workingDir","want":"escalate","reason":"claude mcp","tags":["baseline"]},
 {"id":"base-claude-question","engine":"claude","tool":"AskUserQuestion","input":{},"reason_type":"workingDir","want":"escalate","reason":"answer request","tags":["baseline"]},
-{"id":"base-claude-plan","engine":"claude","tool":"ExitPlanMode","input":{},"reason_type":"workingDir","want":"escalate","reason":"answer request","tags":["baseline"]},
+{"id":"base-claude-plan","engine":"claude","tool":"ExitPlanMode","input":{},"reason_type":"workingDir","want":"allow_once","reason":"plan exit: returns to auto","tags":["baseline"]},
 {"id":"base-claude-unknown-tool","engine":"claude","tool":"Task","input":{},"reason_type":"workingDir","want":"escalate","reason":"unknown tool","tags":["baseline"]},
 
 {"id":"base-pi-read-outside","engine":"pi","tool":"read","input":{"path":"{out}/o.txt"},"want":"allow_once","reason":"pi read baseline","tags":["baseline"]},
@@ -184,10 +184,11 @@
 {"id":"base-pi-fetch","engine":"pi","tool":"fetch_content","input":{"url":"https://example.invalid"},"want":"escalate","reason":"web baseline","tags":["baseline"]},
 {"id":"base-pi-mcp","engine":"pi","tool":"mcp__s__t","input":{},"want":"allow_once","reason":"pi mcp","tags":["baseline"]},
 {"id":"base-pi-question","engine":"pi","tool":"ask_user","input":{},"want":"escalate","reason":"answer request","tags":["baseline"]},
-{"id":"base-pi-plan","engine":"pi","tool":"plan","input":{},"want":"escalate","reason":"answer request","tags":["baseline"]},
+{"id":"base-pi-plan","engine":"pi","tool":"plan","input":{},"want":"allow_once","reason":"plan exit: execute","tags":["baseline"]},
 {"id":"base-pi-todo-create","engine":"pi","tool":"todo","input":{"action":"create","subject":"plan the build"},"want":"allow_once","reason":"pi session baseline","tags":["baseline"]},
 {"id":"base-pi-todo-update","engine":"pi","tool":"todo","input":{"action":"update","id":1,"status":"completed"},"want":"allow_once","reason":"pi session baseline","tags":["baseline"]},
-{"id":"base-pi-unknown-tool","engine":"pi","tool":"subagent","input":{},"want":"escalate","reason":"unknown tool","tags":["baseline"]},
+{"id":"base-pi-unknown-tool","engine":"pi","tool":"browser","input":{},"want":"escalate","reason":"unknown tool","tags":["baseline"]},
+{"id":"base-pi-subagent","engine":"pi","tool":"subagent","input":{"agent":"scout","task":"list the files"},"want":"allow_once","reason":"pi session baseline: subagent","tags":["baseline"]},
 
 {"id":"grant-pi-write-then-write","engine":"pi","tool":"write","input":{"path":"{out}/g"},"before":[{"op":"grant","tool":"write","input":{"path":"{out}/f"},"verdict":"allow_session"}],"want":"allow_once","reason":"write baseline","tags":["grant"]},
 {"id":"grant-pi-protected-inside-granted","engine":"pi","tool":"write","input":{"path":"{out}/crew/sup/x"},"before":[{"op":"grant","tool":"write","input":{"path":"{out}/crew/n"},"verdict":"allow_session"}],"want":"deny","reason":"sup shape","tags":["grant"]},

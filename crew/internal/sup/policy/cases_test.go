@@ -164,6 +164,7 @@ func (w caseWorld) context(t *testing.T, engine string, tags []string) Context {
 		GrantRoots: []string{w.grant},
 		RORoots:    []string{w.ro},
 		WorkerID:   "worker:feat/441-x#s1",
+		LaunchMode: "auto",
 		Guards:     g,
 		Environ: []string{
 			"PATH=" + os.Getenv("PATH"),

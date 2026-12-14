@@ -20,11 +20,15 @@ caller's context does not name it.
              See docs/verification/2026-12-09-acp-v6-agy-grok.md.
              [--policy deny-all|tool] picks who decides requests: deny-all
              (the default) denies every one; tool decides them by the tool
-             policy and escalates the rest. tool needs --branch <b>, the
-             branch of --worker, and takes repeatable --ro-root <dir>, absolute
-             existing dirs the worker may read. It refuses a work dir that is
-             /, $HOME or holds it. --engine pi refuses unless the crew-go
-             build's pi gate is present and unchanged.
+             policy, denies with a reason a permission request it would
+             escalate, answers a plan exit itself and escalates questions.
+             tool needs --branch <b>, the branch of --worker, and takes
+             repeatable --ro-root <dir>, absolute existing dirs the worker may
+             read, and --launch-mode <mode>, which must equal the argv's
+             --permission-mode (a claude plan exit is allowed only from
+             auto). It refuses a work dir that is /, $HOME or holds it.
+             --engine pi refuses unless the crew-go build's pi gate is
+             present and unchanged.
   status     <worker>: the supervisor's state; awaiting is true while the
              child sits in a crew await; approver is the fingerprint of the
              approval key it pinned at start, or none

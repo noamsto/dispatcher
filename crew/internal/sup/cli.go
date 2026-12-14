@@ -47,6 +47,7 @@ type RunRequest struct {
 	Policy     string // "", "deny-all" or "tool"; "" is deny-all
 	Branch     string
 	RORoots    []string
+	LaunchMode string // the child's permission mode; the policy allows a claude plan exit only from auto
 
 	// The fresh-seam group arms the lead-launcher's outer loop; all or none.
 	LeadLauncher, CrewDir, Note, ExecutePromptFile, ReviewPromptFile string
@@ -247,12 +248,12 @@ func sessionUsage(caps capability.Engine, session string, resume bool) string {
 	return ""
 }
 
-// policyUsage is the flag misuse of --policy, --branch and --ro-root.
+// policyUsage is the flag misuse of --policy, --branch, --ro-root and --launch-mode.
 func policyUsage(req RunRequest) string {
 	switch req.Policy {
 	case "", "deny-all":
-		if req.Branch != "" || len(req.RORoots) > 0 {
-			return "--branch and --ro-root need --policy tool"
+		if req.Branch != "" || len(req.RORoots) > 0 || req.LaunchMode != "" {
+			return "--branch, --ro-root and --launch-mode need --policy tool"
 		}
 	case "tool":
 		if req.Branch == "" {
@@ -261,10 +262,28 @@ func policyUsage(req RunRequest) string {
 		if b := workerBranch(req.Worker); req.Branch != b {
 			return fmt.Sprintf("--branch %q is not the branch of --worker %q", req.Branch, req.Worker)
 		}
+		// The policy allows a claude plan exit on this claim, so it must be
+		// the mode the argv really launches in.
+		if m := argvPermissionMode(req.Argv); req.LaunchMode != "" && req.LaunchMode != m {
+			return fmt.Sprintf("--launch-mode %q is not the engine argv's --permission-mode %q", req.LaunchMode, m)
+		}
 	default:
 		return fmt.Sprintf("--policy must be deny-all or tool (got %q)", req.Policy)
 	}
 	return ""
+}
+
+// argvPermissionMode is the value of the last --permission-mode in argv, or "".
+func argvPermissionMode(argv []string) string {
+	mode := ""
+	for i, a := range argv {
+		if v, ok := strings.CutPrefix(a, "--permission-mode="); ok {
+			mode = v
+		} else if a == "--permission-mode" && i+1 < len(argv) {
+			mode = argv[i+1]
+		}
+	}
+	return mode
 }
 
 // seamsFrom reads the fresh-seam flag group: nil when none is set, an error
@@ -358,7 +377,7 @@ func selectPolicy(ctx context.Context, req RunRequest, work, crewDir, approverFi
 	p, err := policy.New(policy.Context{
 		Engine: req.Engine, Work: work, Branch: req.Branch, CrewDir: crewDir, SocketDir: sock,
 		StateRoot: bus.StateRoot(o.Getenv), Home: home, GrantRoots: roots, RORoots: req.RORoots,
-		WorkerID: req.Worker, ApproverFile: approverFile,
+		WorkerID: req.Worker, LaunchMode: req.LaunchMode, ApproverFile: approverFile,
 		Guards: policy.Guards{
 			SecretRead: o.Build.SecretReadGuard, TmuxServer: o.Build.TmuxServerGuard, PublicLeak: o.Build.PublicLeakGuard,
 			Bash: o.Build.Bash, Env: env,
@@ -368,7 +387,7 @@ func selectPolicy(ctx context.Context, req RunRequest, work, crewDir, approverFi
 	if err != nil {
 		return nil, err
 	}
-	return p, nil
+	return Unattended{p}, nil
 }
 
 // grantRoots reads DISPATCH_GRANT_ROOTS, else dispatch-config's grantRoots.
