@@ -36,6 +36,7 @@ const (
 	reasonIdentity  = "identity"
 	reasonControl   = "control"
 	reasonStale     = "stale"
+	reasonLocal     = "local" // a host-local kind such as pr_event, never federated
 )
 
 type fieldType int
@@ -88,6 +89,9 @@ func Admit(e Entry, self string, now time.Time) (json.RawMessage, string) {
 	}
 	if from, ok := obj["from"].(string); ok && (strings.HasPrefix(from, "worker:") || strings.HasPrefix(from, "role:")) {
 		return nil, reasonWorker
+	}
+	if kind == string(bus.KindPREvent) {
+		return nil, reasonLocal
 	}
 	fields, ok := allowlist[kind]
 	if !ok {
@@ -347,6 +351,8 @@ func exportRow(line []byte, seq int64, toHost string, now time.Time) (json.RawMe
 		if body, ok := obj["body"].(string); ok {
 			obj["body"] = invisible.Drop(stripControl(body))
 		}
+	case string(bus.KindPREvent):
+		return nil, reasonLocal
 	default:
 		return nil, reasonWorker
 	}
