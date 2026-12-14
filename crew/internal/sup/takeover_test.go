@@ -443,6 +443,12 @@ func TestTakeoverRefusedUnconfirmedPauseKeepsCaveat(t *testing.T) {
 	if code != 1 || !strings.Contains(stderr, "may have outlived") || !strings.Contains(stderr, "no engine process still runs on session "+takeoverSID) {
 		t.Fatalf("code %d stderr %q", code, stderr)
 	}
+	if strings.Contains(stderr, "takeover-x") {
+		t.Fatalf("stderr names the refused attempt's window: %q", stderr)
+	}
+	if !strings.Contains(stderr, "may have outlived its take-over window") {
+		t.Fatalf("stderr lacks the unknown-window caveat: %q", stderr)
+	}
 	if strings.Contains(stderr, "crew: sup takeover: run `crew sup resume") {
 		t.Fatalf("stderr advises a bare resume: %q", stderr)
 	}
