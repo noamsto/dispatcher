@@ -7051,8 +7051,8 @@ if [ "$plan_val" = provided ]; then
     plan_note="$plan_note Only planning is skipped: the fast deterministic gate and the code review gate still run before you push."
   fi
 elif [ "$tier" != trivial ] && [ "$kind" != review ] && [ "$switch_mode" != resume ] && [ "$protocol" != light ]; then
-  # None of these runs a plan phase, so the sentence would promise a step that
-  # never happens.
+  # None of these posts a plan seam (light plans in-session without one), so the
+  # sentence would promise a step that never happens.
   plan_note=" The plan phase comes before any implementation: run the plan critic, then post the plan seam — until you do, the review seam is refused."
 fi
 
