@@ -53,7 +53,7 @@ type RunRequest struct {
 }
 
 // Build holds the paths and hash the crew-go build pins.
-type Build struct{ GatePath, GateSHA256, SecretReadGuard, TmuxServerGuard, Bash, Flock string }
+type Build struct{ GatePath, GateSHA256, SecretReadGuard, TmuxServerGuard, PublicLeakGuard, Bash, Flock string }
 
 // RunOptions are the seams of RunRun; zero values select the real ones.
 type RunOptions struct {
@@ -360,7 +360,8 @@ func selectPolicy(ctx context.Context, req RunRequest, work, crewDir, approverFi
 		StateRoot: bus.StateRoot(o.Getenv), Home: home, GrantRoots: roots, RORoots: req.RORoots,
 		WorkerID: req.Worker, ApproverFile: approverFile,
 		Guards: policy.Guards{
-			SecretRead: o.Build.SecretReadGuard, TmuxServer: o.Build.TmuxServerGuard, Bash: o.Build.Bash, Env: env,
+			SecretRead: o.Build.SecretReadGuard, TmuxServer: o.Build.TmuxServerGuard, PublicLeak: o.Build.PublicLeakGuard,
+			Bash: o.Build.Bash, Env: env,
 		},
 		Git: "git", Environ: env,
 	})

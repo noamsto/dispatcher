@@ -204,7 +204,9 @@
             # `crew retro --sweep` runs on issue text; betterleaks is what scans for
             # secrets, so dropping it silently weakens the guard. gawk, jq: the secret-read
             # and tmux-server guards `crew sup run` runs; a missing one makes every
-            # guarded call deny.
+            # guarded call deny. `crew sup run` also runs the public-leak guard on bash
+            # calls and denies on its "secret scan skipped" notice, so betterleaks is
+            # needed there too.
             runtimeInputs = (with pkgs; [git jq coreutils gnugrep tmux gtrash procps resvg gnused findutils curl betterleaks gawk]) ++ [pr-watch dispatch-config crew-dash refresh-budget];
           in
             pkgs.runCommand "crew" {nativeBuildInputs = [pkgs.makeWrapper];} ''

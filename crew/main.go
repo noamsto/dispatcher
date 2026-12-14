@@ -2195,7 +2195,7 @@ func runHosts(ctx context.Context, p crewArgs, stdout, stderr io.Writer) int {
 // stall-watch's budget and local-model probes source. BUDGET_GATE_LIB and
 // LOCAL_MODELS_LIB override the libs, as they do for dispatch.sh. publicLeakGuard
 // is the guard `crew retro --sweep` runs on issue text; PUBLIC_LEAK_GUARD
-// overrides it.
+// overrides it there, never for `crew sup run`, which pins the build value.
 var (
 	bashBin         = "bash"
 	flockBin        = "flock"
@@ -2205,7 +2205,7 @@ var (
 	// modelResolveScript is model-resolve.sh, baked by flake.nix; the class
 	// check and `crew class` run it. MODEL_RESOLVE_SCRIPT overrides it.
 	modelResolveScript string
-	// The pi gate, its sha256 and the two guard scripts `crew sup run` pins. No
+	// The pi gate, its sha256 and the guard scripts `crew sup run` pins. No
 	// env override: a security boundary takes only build values.
 	supGatePath     string
 	supGateSHA256   string
@@ -2439,7 +2439,8 @@ func runSup(ctx context.Context, parsed crewArgs, e env, stdout, stderr io.Write
 			ExecutePromptFile: r.ExecutePromptFile, ReviewPromptFile: r.ReviewPromptFile,
 		}, stdout, stderr, sup.RunOptions{Proc: e.proc, Getwd: e.getwd, Build: sup.Build{
 			GatePath: supGatePath, GateSHA256: supGateSHA256,
-			SecretReadGuard: secretReadGuard, TmuxServerGuard: tmuxServerGuard, Bash: bashBin, Flock: flockBin,
+			SecretReadGuard: secretReadGuard, TmuxServerGuard: tmuxServerGuard, PublicLeakGuard: publicLeakGuard,
+			Bash: bashBin, Flock: flockBin,
 		}})
 	}
 	if verb == "takeover" {

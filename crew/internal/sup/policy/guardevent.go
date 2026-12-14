@@ -161,8 +161,9 @@ func distinctSpellings(spellings []string) ([]string, error) {
 }
 
 const (
-	secretGuardName = "secret-read-guard"
-	tmuxGuardName   = "tmux-server-guard"
+	secretGuardName     = "secret-read-guard"
+	tmuxGuardName       = "tmux-server-guard"
+	publicLeakGuardName = "public-leak-guard"
 )
 
 // runGuards runs the guards covering r over every spelling and denies on the
@@ -190,7 +191,12 @@ func (p *Policy) runGuards(ctx context.Context, r *event.Request, spellings []st
 		if p.c.WorkerID == "" {
 			return true, tmuxGuardName + ": no worker id"
 		}
-		hooks = append(hooks, Hook{Name: tmuxGuardName, Script: g.TmuxServer, Bash: g.Bash, Env: env, Timeout: g.Timeout})
+		// Hook.Run denies on any stderr, so the leak guard's "secret scan
+		// skipped" notice (betterleaks missing or failing) is a deny.
+		hooks = append(hooks,
+			Hook{Name: tmuxGuardName, Script: g.TmuxServer, Bash: g.Bash, Env: env, Timeout: g.Timeout},
+			Hook{Name: publicLeakGuardName, Script: g.PublicLeak, Bash: g.Bash, Env: env, Timeout: g.Timeout},
+		)
 	}
 	for _, ev := range events {
 		for _, h := range hooks {
