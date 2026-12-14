@@ -75,3 +75,22 @@ func TestReportPlanArmsCountsAndRatesPerArm(t *testing.T) {
 		t.Errorf("revise/reject arm = %v", revise)
 	}
 }
+
+func TestReportPlanArmsLightProtocolRows(t *testing.T) {
+	store := storeOf(
+		armRow("l1", "required", "accept", `"protocol":"light"`),
+		armRow("l2", "required", "", `"protocol":"light"`),
+	)
+	out := reportOut(t, store, Request{Pooled: true})
+	i := strings.Index(out, "Plan arms (")
+	if i < 0 {
+		t.Fatalf("no plan-arm section:\n%s", out)
+	}
+	tail := out[i:]
+	for _, arm := range []string{"required/accept", "required/skipped"} {
+		fields := strings.Fields(lineWithPrefix(t, tail, "claude  sonnet  standard  light     "+arm))
+		if got := fields[5]; got != "1!" {
+			t.Errorf("%s: n = %s, want 1!", arm, got)
+		}
+	}
+}
