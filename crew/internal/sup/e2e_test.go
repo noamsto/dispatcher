@@ -216,6 +216,8 @@ func TestHelperE2EFakeClaude(t *testing.T) {
 			case text == "hold":
 			case text == "ask":
 				request("perm", "Bash", map[string]any{"command": "touch e2e"})
+			case text == "write":
+				request("perm", "Write", map[string]any{"file_path": "/nonexistent/e2e"})
 			case text == "question":
 				request("question", "AskUserQuestion", map[string]any{"questions": []any{map[string]any{
 					"question": "Pick a colour", "header": "Colour", "multiSelect": false,
@@ -314,6 +316,9 @@ func TestHelperE2EFakePi(t *testing.T) {
 			case f.Message == "hold":
 			case f.Message == "ask":
 				selectReq("perm", `hsup-permission {"kind":"bash","tool":"bash","command":"touch e2e","input":{"command":"touch e2e"}}`,
+					[]string{"allow_once", "allow_session", "deny"})
+			case f.Message == "write":
+				selectReq("perm", `hsup-permission {"tool":"write","input":{"path":"/nonexistent/e2e"}}`,
 					[]string{"allow_once", "allow_session", "deny"})
 			case f.Message == "question":
 				selectReq("question", `hsup-ask {"question":"Pick a colour","options":["Teal","Red"]}`, []string{"Teal", "Red"})
@@ -704,27 +709,34 @@ func TestRunDefaultDenyPi(t *testing.T) { runE2EDefaultDeny(t, "pi", "") }
 
 func TestRunExplicitDenyAll(t *testing.T) { runE2EDefaultDeny(t, "claude", "deny-all") }
 
-// TestRunToolPolicyDecides starts --policy tool and checks a request reaches
-// the tool policy rather than the default deny.
+// TestRunToolPolicyDecides starts --policy tool: a permission request the
+// tool policy would escalate (a write outside every root) is denied with the
+// unattended reason instead, and a question still escalates.
 func TestRunToolPolicyDecides(t *testing.T) {
-	for _, engine := range []string{"claude", "pi"} {
+	for engine, tool := range map[string]string{"claude": "Write", "pi": "write"} {
 		t.Run(engine, func(t *testing.T) {
 			fx := newE2E(t)
 			fx.policy = "tool"
 			s := fx.start(t, engine, false)
 
-			fx.must(t, VerbRequest{Verb: "send", Text: "ask"})
-			e2eWait(t, "a decision or an escalation", func() bool {
-				return strings.Contains(fx.readOut("child.log"), "decided") ||
-					e2ePendingLine.MatchString(fx.verb(VerbRequest{Verb: "status"}).out)
-			})
-			if strings.Contains(fx.readOut("child.log"), DefaultDenyReason) {
-				t.Fatalf("--policy tool fell back to the default deny:\n%s", fx.readOut("child.log"))
-			}
-			if m := e2ePendingLine.FindStringSubmatch(fx.verb(VerbRequest{Verb: "status"}).out); m != nil {
-				fx.must(t, VerbRequest{Verb: "respond", Req: m[1], Verdict: "deny", Reason: "e2e"})
+			fx.must(t, VerbRequest{Verb: "send", Text: "write"})
+			fx.waitOut(t, "child.log", "decided deny outside the unattended policy: ")
+			e2eWantAll(t, "child.log", fx.readOut("child.log"),
+				`post blocked "permission: `+tool+` /nonexistent/e2e" and wait for the dispatcher`)
+			fx.waitStatus(t, "turn: idle")
+
+			fx.must(t, VerbRequest{Verb: "send", Text: "question"})
+			if _, class := fx.pending(t); class != string(event.ClassQuestion) {
+				t.Fatalf("pending class %q, want question", class)
 			}
 			fx.stop(t, s)
+
+			if rows := fx.journal(t, "escalate"); len(rows) != 1 || rows[0]["class"] != string(event.ClassQuestion) {
+				t.Errorf("escalate rows %v, want only the question", rows)
+			}
+			if rows := fx.journal(t, "decision"); len(rows) == 0 || rows[0]["source"] != "policy" || rows[0]["class"] != string(event.ClassPermission) {
+				t.Errorf("decision rows %v, want the permission decided by policy", rows)
+			}
 		})
 	}
 }

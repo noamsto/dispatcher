@@ -216,7 +216,8 @@ func TestDecideBaseline(t *testing.T) {
 		{"web_search", "escalate", "web baseline", permReq("pi", "web_search", map[string]any{"query": "x"})},
 		{"mcp", "allow_once", "pi mcp", permReq("pi", "mcp__s__t", map[string]any{})},
 		{"todo", "allow_once", "pi session baseline", permReq("pi", "todo", map[string]any{"action": "create", "subject": "x"})},
-		{"unknown tool", "escalate", "unknown tool", permReq("pi", "subagent", map[string]any{})},
+		{"subagent", "allow_once", "pi session baseline: subagent", permReq("pi", "subagent", map[string]any{"agent": "scout", "task": "x"})},
+		{"unknown tool", "escalate", "unknown tool", permReq("pi", "browser", map[string]any{})},
 	}
 	pp := pi.policy(t)
 	for _, c := range piCases {
@@ -257,8 +258,6 @@ func TestDecideRequestShape(t *testing.T) {
 	readme := filePath(filepath.Join(f.work, "README.md"))
 	q := claudeReq("AskUserQuestion", map[string]any{})
 	q.Class = event.ClassQuestion
-	plan := claudeReq("ExitPlanMode", map[string]any{})
-	plan.Class = event.ClassPlan
 	odd := claudeReq("Read", readme)
 	odd.Class = "elicitation"
 	for name, tc := range map[string]struct {
@@ -268,10 +267,26 @@ func TestDecideRequestShape(t *testing.T) {
 		"nil request":     {nil, "engine mismatch"},
 		"engine mismatch": {permReq("pi", "read", pathIn(filepath.Join(f.work, "README.md"))), "engine mismatch"},
 		"question":        {q, "answer request"},
-		"plan":            {plan, "answer request"},
 		"unknown class":   {odd, "unknown class"},
 	} {
 		wantOutcome(t, name, p.Decide(tc.r), "escalate", tc.reason)
+	}
+}
+
+func TestDecidePlanExit(t *testing.T) {
+	for _, tc := range []struct {
+		engine, tool, mode, want, reason string
+	}{
+		{"claude", "ExitPlanMode", "auto", "allow_once", "plan exit: returns to auto"},
+		{"claude", "ExitPlanMode", "default", "deny", `launched in "default", not auto`},
+		{"claude", "ExitPlanMode", "", "deny", "post blocked"},
+		{"pi", "plan", "", "allow_once", "plan exit: execute returns to the every-call gate"},
+	} {
+		f := newDecideFixture(t, tc.engine)
+		f.c.LaunchMode = tc.mode
+		r := permReq(tc.engine, tc.tool, map[string]any{})
+		r.Class = event.ClassPlan
+		wantOutcome(t, tc.engine+" "+tc.mode, f.policy(t).Decide(r), tc.want, tc.reason)
 	}
 }
 

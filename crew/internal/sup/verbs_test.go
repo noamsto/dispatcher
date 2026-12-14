@@ -298,6 +298,7 @@ func TestRespondVerdictNotValidForClass(t *testing.T) {
 		{"answer on permission", perm, "answer"},
 		{"answer on plan", plan, "answer"},
 		{"allow_session on plan", plan, "allow_session"},
+		{"allow_once on plan", plan, "allow_once"},
 		{"allow_once on question", question, "allow_once"},
 		{"unknown verdict", perm, "maybe"},
 	} {
@@ -321,12 +322,9 @@ func TestRespondDigestMismatch(t *testing.T) {
 	h := startEscalating(t, nil)
 	first := h.ask(t, "r1")
 	second := h.ask(t, "r2")
-	plan := h.raise(t, &event.Request{ID: "p1", Engine: "fake", Class: event.ClassPlan, Tool: "ExitPlanMode",
-		Input: json.RawMessage(`{"plan":"p"}`)})
 	for _, tc := range []struct{ name, id, verdict, digest string }{
 		{"stale digest", second, "allow_once", h.digestOf(t, first)},
 		{"no digest", second, "allow_session", ""},
-		{"plan approval without digest", plan, "allow_once", ""},
 	} {
 		rep := h.call(t, Request{Verb: "respond", Req: tc.id, Verdict: tc.verdict, Digest: tc.digest})
 		if rep.OK || rep.Error != "digest mismatch" {

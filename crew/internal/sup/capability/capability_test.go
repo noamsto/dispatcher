@@ -193,7 +193,7 @@ func TestToolSessionOnlyPi(t *testing.T) {
 		}
 	}
 	slices.Sort(sessions)
-	if want := []string{"todo"}; !slices.Equal(sessions, want) {
+	if want := []string{"subagent", "todo"}; !slices.Equal(sessions, want) {
 		t.Errorf("pi Tools with ToolSession = %v, want %v", sessions, want)
 	}
 }

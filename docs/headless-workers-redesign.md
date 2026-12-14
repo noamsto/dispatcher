@@ -745,8 +745,18 @@ server does (`spikes/headless-supervisor/internal/supervisor/control.go:159-162`
    `:415`, `:443-445`), and sends the lead's own dialogs to the human, while `Decide` applies the grammar to the lead's Bash
    calls too. It is gated on V2: if V2 finds a grammar allow on a lead call that should have reached the human, the grammar
    narrows to subagent calls, as today.
-5. Questions and plan approvals → escalate as an answer request.
-6. Everything else → escalate.
+5. A plan exit is answered by the policy, before the tool kind is looked up
+   (`docs/headless-approvals-no-passphrase.md`, class P). claude: `allow_once` when the child was launched
+   `--permission-mode auto` (`crew sup run --launch-mode auto`), since leaving plan mode restores the launch mode (gate VP,
+   measured on claude 2.1.346: `ExitPlanMode` reached `can_use_tool`, the next `status` frame read `auto` and the following
+   `Write` settled without one; `EnterPlanMode` never reached `can_use_tool`); any other launch mode is a deny telling the
+   model to stay read-only and post `blocked`. pi: `allow_once`, since executing returns to the every-call gate. Questions →
+   escalate as an answer request.
+6. Everything else → escalate. `Decide` keeps `escalate`: it is the contract the case table and the pane lane's
+   `permission-check` share. The headless supervisor wraps the policy (`sup.Unattended`, wired by `crew sup run --policy
+tool`) and delivers a permission request `Decide` escalates as a deny with the reason `outside the unattended policy:
+<reason> — post blocked "permission: <tool> <summary>" and wait for the dispatcher`, so no headless worker waits for a
+   human (3.8).
 
 **Session rules (finding F2).** `allow_session` is decided in Go and, for claude, returned as a session rule (K2). A file rule
 is built from the resolved dir: `EvalSymlinks` first, then `//<abs dir>/**`; a dir containing `\` or any glob character
@@ -1042,7 +1052,13 @@ content directly (lower latency, one tool call fewer, and the precondition of P6
 role-watch's admission rules to what it delivers (only the role's lead or the crew's dispatcher, no C0 bytes,
 `crew/internal/rolewatch/gates.go:5-19`), and holds while the session is paused or taken over.
 
-**Escalation flow.** A request the policy answers `escalate` (3.5) runs as follows.
+**Escalation flow.** Only questions escalate (phase H1 of `docs/headless-approvals-no-passphrase.md`). A permission request
+the policy would escalate is denied with the reason `outside the unattended policy: <reason> — post blocked "permission:
+<tool> <summary>" and wait for the dispatcher` and journaled as a `decision` row (3.5 step 6). The worker then posts that
+`permission:` block itself, as after a classifier denial, and the dispatcher re-dispatches it with a scoped grant
+(`--add-dir`, `--owner-auth`) or asks the owner in chat. A plan exit is answered by the policy (3.5 step 5). A question runs
+as follows; the permission parts of steps 2-5, the allow path and its approver signature included, stay in the code but no
+headless request reaches them, and phase H5 removes them.
 
 1. **Id.** `crew sup` gives the request an id: 8 lowercase hex digits from `crypto/rand`, unique within the supervisor and
    never the engine's own id. The engine's id is journaled beside it: claude's `request_id`
@@ -1085,7 +1101,8 @@ role-watch's admission rules to what it delivers (only the role's lead or the cr
    allow carries the digest and is refused on a mismatch (`digest mismatch`), so an approval names the request the engine
    holds, not a summary. An allow is accepted only with the human's signature (3.7.1). After `show` and the digest check the CLI loads this host's verifier, compares its fingerprint with the `approver` that `show` returned, opens `/dev/tty`, prints the full input and the digest and asks for the approval passphrase with echo off. It derives the key from the passphrase, signs the request id, the digest and the verdict, and sends the signature as `approval`. It refuses locally, and calls nothing, when this host has no verifier (run `crew sup approver init` first), when the supervisor started without a key (take over the worker and approve in its TUI), when the two fingerprints differ and on a wrong passphrase. `crew sup` verifies the signature against the key it pinned at start and refuses an allow without a valid one (`no human confirmation`, or `no human confirmation: this supervisor has no approver key` when it pinned none). The dash action, once built, shows the `show` output and takes the passphrase the same way. The earlier terminal and typed-word checks are gone: both rest on what a same-uid client shows, and the signature makes them redundant. The dispatcher's tool calls and the child's one-call routes cannot produce the signature, because neither holds the passphrase; 3.7.1 lists what can still go around the gate. `crew sup` refuses an id it never issued (`unknown request`), an id already answered
    (`already answered`, with the verdict, time and peer from the journal) and an expired id (`expired`); it refuses a peer
-   that fails the check (3.7) and a verdict that does not fit the class (`answer` only for a question or plan). An
+   that fails the check (3.7) and a verdict that does not fit the class (`answer` only for a question; a plan takes only
+   `deny`, since the policy answers a plan exit itself). An
    `allow_session` goes through the policy's scoping (3.5, F2) and may be downgraded to `allow_once`; a request the policy
    denied was never escalated, so it cannot be approved. The applied decision is journaled as `answer` with the peer's
    identity; a refusal is journaled as `refused`. When no other request is open, `crew sup` posts `working` with

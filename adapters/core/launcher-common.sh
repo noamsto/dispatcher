@@ -1223,11 +1223,13 @@ _sup_ro_roots() {
 # _sup_prefix <var> <engine> <prompt> [resume] [extra] — the `crew sup run … -- `
 # words the engine argv follows, with <prompt> in a 0600 file the supervisor
 # sends as the lead's first user message. A fourth argument `resume` adds
-# --resume; <extra> is a string of words placed right before the `--`.
+# --resume; <extra> is a string of words placed right before the `--`. A claude
+# lead launches with --permission-mode auto, which --launch-mode names.
 _sup_prefix() {
   local -n _sp="$1"
-  local _pf _roots _qc _qw _qwt _qs _qf _qb _res=""
+  local _pf _roots _qc _qw _qwt _qs _qf _qb _res="" _lm=""
   [ "${4:-}" = resume ] && _res=" --resume"
+  [ "$2" = claude ] && _lm=" --launch-mode auto"
   write_launch_prompt _pf "$3"
   _sup_ro_roots _roots
   shell_quote _qc "$crew_id"
@@ -1236,7 +1238,7 @@ _sup_prefix() {
   shell_quote _qs "$lead_sid"
   shell_quote _qf "$_pf"
   shell_quote _qb "$branch"
-  _sp="crew sup run --crew $_qc --worker $_qw --engine $2 --work $_qwt --session $_qs$_res --prompt-file $_qf --policy tool --branch $_qb$_roots${5:-} -- "
+  _sp="crew sup run --crew $_qc --worker $_qw --engine $2 --work $_qwt --session $_qs$_res --prompt-file $_qf --policy tool --branch $_qb$_roots$_lm${5:-} -- "
 }
 
 # _sup_fresh_args <var> <execute prompt> <review prompt> — set <var> to the

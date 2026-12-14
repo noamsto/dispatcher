@@ -2,6 +2,7 @@ package sup
 
 import (
 	"context"
+	"fmt"
 
 	"github.com/noamsto/dispatcher/crew/internal/sup/event"
 	"github.com/noamsto/dispatcher/crew/internal/sup/policy"
@@ -43,6 +44,28 @@ func (DenyAll) Decide(*event.Request) Outcome {
 }
 
 func (DenyAll) Recheck(*event.Request, event.Decision) error { return nil }
+
+// Unattended is the headless tool policy: no human approves a permission
+// request, so one the policy would escalate is denied with a reason that sends
+// the worker to the dispatcher. Questions still escalate. The wrapped Decide
+// keeps escalate, the contract the pane lane and the case table share.
+type Unattended struct{ *policy.Policy }
+
+func (u Unattended) Decide(r *event.Request) Outcome {
+	out := u.Policy.Decide(r)
+	if !out.Escalate || r == nil || r.Class != event.ClassPermission {
+		return out
+	}
+	return Outcome{Verdict: "deny", Reason: unattendedDeny(r, out.Reason)}
+}
+
+func unattendedDeny(r *event.Request, reason string) string {
+	line := r.Tool
+	if s := oneLine(summary(r)); s != r.Tool {
+		line += " " + clipRunes(s, 80)
+	}
+	return fmt.Sprintf("outside the unattended policy: %s — post blocked \"permission: %s\" and wait for the dispatcher", reason, line)
+}
 
 // Poster writes a lead's status rows to the bus as the worker: exited when
 // the supervisor ends, and the supervisor's own rows (source sup).

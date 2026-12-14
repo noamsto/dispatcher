@@ -85,6 +85,54 @@ func TestSelectPolicyProtectsApproverFile(t *testing.T) {
 	}
 }
 
+// TestSelectPolicyUnattended: the tool policy crew sup run wires denies a
+// permission request it would escalate, naming the blocked line to post; every
+// other outcome passes through, and a question still escalates.
+func TestSelectPolicyUnattended(t *testing.T) {
+	fx := newE2E(t)
+	req, o := toolPolicyRun(t, fx)
+	req.LaunchMode = "auto"
+	pol, err := selectPolicy(context.Background(), req, fx.repo, fx.crewDir, "", o, io.Discard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mk := func(class event.Class, tool string, input map[string]any) *event.Request {
+		raw, err := json.Marshal(input)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r := &event.Request{ID: "r1", Engine: "claude", Class: class, Tool: tool, Input: raw, DecisionReasonType: "workingDir"}
+		if p, ok := input["file_path"].(string); ok {
+			r.Detail = event.Detail{Kind: "write", Path: p}
+		}
+		return r
+	}
+	long := "/nonexistent/" + strings.Repeat("d", 100)
+	for _, c := range []struct {
+		name, want, reason string
+		r                  *event.Request
+	}{
+		{"escalating permission", "deny",
+			`outside the unattended policy: write baseline: not under a writable root: /nonexistent/x (resolved /nonexistent/x) — post blocked "permission: Write /nonexistent/x" and wait for the dispatcher`,
+			mk(event.ClassPermission, "Write", map[string]any{"file_path": "/nonexistent/x"})},
+		{"long summary clipped", "deny", `"permission: Write ` + long[:79] + `…"`,
+			mk(event.ClassPermission, "Write", map[string]any{"file_path": long})},
+		{"allow passes", "allow_once", "write baseline",
+			mk(event.ClassPermission, "Write", map[string]any{"file_path": filepath.Join(fx.repo, "n.go")})},
+		{"question escalates", "escalate", "answer request", mk(event.ClassQuestion, "AskUserQuestion", map[string]any{})},
+		{"plan exit allowed", "allow_once", "plan exit", mk(event.ClassPlan, "ExitPlanMode", map[string]any{})},
+	} {
+		out := pol.Decide(c.r)
+		got := string(out.Verdict)
+		if out.Escalate {
+			got = "escalate"
+		}
+		if got != c.want || !strings.Contains(out.Reason, c.reason) {
+			t.Errorf("%s: Decide = %s %q, want %s containing %q", c.name, got, out.Reason, c.want, c.reason)
+		}
+	}
+}
+
 func TestRunPolicyFlagsRefused(t *testing.T) {
 	notDir := filepath.Join(t.TempDir(), "file")
 	if err := os.WriteFile(notDir, nil, 0o600); err != nil {
@@ -101,6 +149,7 @@ func TestRunPolicyFlagsRefused(t *testing.T) {
 		{"branch mismatch", func(r *RunRequest, _ *RunOptions) { r.Branch = "feat/other" }, exitUsage, "is not the branch of --worker"},
 		{"branch without tool", func(r *RunRequest, _ *RunOptions) { r.Policy = "" }, exitUsage, "need --policy tool"},
 		{"ro-root without tool", func(r *RunRequest, _ *RunOptions) { r.Policy, r.Branch, r.RORoots = "deny-all", "", []string{"/"} }, exitUsage, "need --policy tool"},
+		{"launch-mode without tool", func(r *RunRequest, _ *RunOptions) { r.Policy, r.Branch, r.LaunchMode = "deny-all", "", "auto" }, exitUsage, "need --policy tool"},
 		{"dotdot branch", func(r *RunRequest, _ *RunOptions) {
 			r.Worker, r.Branch = "worker:feat/../x#s1", "feat/../x"
 		}, exitRefused, "empty, . or .. component"},

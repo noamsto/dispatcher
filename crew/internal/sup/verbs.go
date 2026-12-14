@@ -569,8 +569,8 @@ type verdictApplier interface {
 	AppliedVerdict(*event.Request, event.Decision) event.Verdict
 }
 
-// verdictFits is the class table: a plan approval is an allow, and
-// answer fits only a question.
+// verdictFits is the class table: the policy answers a plan exit itself, so a
+// human may only deny one; answer fits only a question.
 func verdictFits(c event.Class, v event.Verdict) bool {
 	switch c {
 	case event.ClassPermission:
@@ -578,7 +578,7 @@ func verdictFits(c event.Class, v event.Verdict) bool {
 	case event.ClassQuestion:
 		return v == "answer" || v == "deny"
 	case event.ClassPlan:
-		return v == "allow_once" || v == "deny"
+		return v == "deny"
 	}
 	return false
 }

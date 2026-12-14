@@ -50,6 +50,9 @@ type Context struct {
 	Guards     Guards
 	Git        string   // "" means "git"
 	Environ    []string // env for git subprocesses
+	// LaunchMode is the permission mode the child was launched in (claude's
+	// --permission-mode); a claude plan exit is allowed only from "auto".
+	LaunchMode string
 
 	ApproverFile string // the human's approver verifier; "" protects nothing
 }

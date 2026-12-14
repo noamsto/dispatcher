@@ -20300,10 +20300,11 @@ _hl_norm() {
 # _hl_assert_supervised <line> <engine> <worker> <sid> <ro-root dir>… — the
 # launch line runs the engine under crew sup run: the env prefix first, then
 # the supervisor's flags with the prompt in a 0600 file, then the engine argv
-# with neither --session-id nor the prompt. $hl_extra, when set, is a glob for
+# with neither --session-id nor the prompt; a claude lead adds --launch-mode
+# auto after the ro roots. $hl_extra, when set, is a glob for
 # the words between the ro roots and ` -- `. Leaves the prompt file in $hl_pf.
 _hl_assert_supervised() {
-  local line="$1" engine="$2" worker="$3" sid="$4" crew wt ro="" d
+  local line="$1" engine="$2" worker="$3" sid="$4" crew wt ro="" lm="" d
   shift 4
   crew="$(_fs_crew_dir)"
   wt="$TEST_REPO/.dispatch-wt/feat-42-headless-launch"
@@ -20314,7 +20315,8 @@ _hl_assert_supervised() {
   [[ "${line%%crew sup run*}" != *" $engine --name "* ]]
   hl_pf="${line#*--prompt-file \'}"
   hl_pf="${hl_pf%%\'*}"
-  [[ "$line" == *"' --policy tool --branch 'feat/42-headless-launch'$ro"${hl_extra:-}" -- $engine --name iris --model "* ]]
+  [ "$engine" = claude ] && lm=" --launch-mode auto"
+  [[ "$line" == *"' --policy tool --branch 'feat/42-headless-launch'$ro$lm"${hl_extra:-}" -- $engine --name iris --model "* ]]
   [[ "$line" != *"--session-id"* ]]
   [[ "$line" != *\' ]]
   [[ "$(<"$hl_pf")" == "Read WORKER_TASK.md and run it end-to-end."* ]]
