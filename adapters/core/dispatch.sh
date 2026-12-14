@@ -6691,10 +6691,9 @@ done
 # frozen for the doc's life from here: `dispatch resume` patches header lines
 # only, so a resume keeps the lane this task was dispatched in.
 _resolve_lane_profile
-# Past sessions and facts for this title, pre-fetched because workers told to
-# look them up almost never did. Regenerated on every dispatch, a resume too,
-# since hits age. Best-effort: recall never fails a dispatch. A review judges
-# the diff, not history, so it gets none.
+# Past sessions and facts for this title (crew recall). Regenerated on every
+# dispatch, a resume too, since hits age. Best-effort: recall never fails a
+# dispatch. A review judges the diff, not history, so it gets none.
 recall_block=""
 if [ "$kind" != review ]; then
   recall_slug="$(_origin_slug)"

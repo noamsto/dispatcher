@@ -216,7 +216,7 @@ func ParseDeja(out []byte) ([]DejaHit, error) {
 // project is exactly owner/name, a file it touched sits under an
 // `owner/name/` pair of path segments (a worker's worktree path carries it),
 // or its transcript dir is the engine's encoding of root, the repo's main
-// checkout. Every test pins the owner or the full path, so another org's repo
+// checkout. Each check pins the owner or the full path, so another org's repo
 // of the same name, a work one included, never reaches a task doc that may be
 // quoted into a public PR. The encoding maps `/`, `.` and `-` alike, which is
 // why the transcript dir is compared whole, never by prefix.
