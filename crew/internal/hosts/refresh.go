@@ -164,7 +164,7 @@ func Refresh(ctx context.Context, o RefreshOptions, prev *Map) (Map, error) {
 
 	home := settings[self]
 	homeDoc := o.LocalProbe(ctx, repoPaths(home.Repos))
-	rows := []Host{newRow(self, true, home, probeResult{doc: homeDoc, reachable: true}, now, Host{})}
+	rows := []Host{newRow(self, true, home, probeResult{doc: homeDoc, reachable: true}, now, seen[self])}
 	for _, name := range slices.Sorted(maps.Keys(results)) {
 		r := <-results[name]
 		rows = append(rows, newRow(name, false, settings[name], r, now, seen[name]))

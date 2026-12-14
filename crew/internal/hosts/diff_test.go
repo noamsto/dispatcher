@@ -143,6 +143,12 @@ func TestNewRowCarriesLastGoodEngines(t *testing.T) {
 	if row.LastGoodEngines != nil {
 		t.Errorf("error-free row = %+v", row.LastGoodEngines)
 	}
+	doc = emptyProbe()
+	doc.Error = ptr("dispatch --engines failed: exit status 1")
+	row = newRow("h", false, remote.Host{}, probeResult{doc: doc, reachable: true}, now, good)
+	if !reflect.DeepEqual(row.LastGoodEngines, engines) {
+		t.Errorf("enumeration failure = %+v", row.LastGoodEngines)
+	}
 }
 
 func TestSummary(t *testing.T) {

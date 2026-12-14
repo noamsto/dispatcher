@@ -413,6 +413,7 @@ type runFix struct {
 	transport func(context.Context, remote.Host, []string, io.Writer, io.Writer) (int, error)
 	hosts     map[string]remote.Host
 	hostsErr  error
+	local     func(ctx context.Context, repos []string) ProbeDoc
 }
 
 func newRunFix(t *testing.T) *runFix {
@@ -424,7 +425,7 @@ func newRunFix(t *testing.T) *runFix {
 }
 
 func (f *runFix) options() Options {
-	r := refreshStub{hosts: f.hosts, transport: func(ctx context.Context, h remote.Host, a []string, o, e io.Writer) (int, error) {
+	r := refreshStub{hosts: f.hosts, local: f.local, transport: func(ctx context.Context, h remote.Host, a []string, o, e io.Writer) (int, error) {
 		return f.transport(ctx, h, a, o, e)
 	}}.options()
 	r.Hosts = func(context.Context) (map[string]remote.Host, error) { return f.hosts, f.hostsErr }
@@ -644,6 +645,42 @@ func TestEngineEnumerationFailureIsNotRemoval(t *testing.T) {
 	}
 	if got := Diff(&prev, &m); len(got) != 0 {
 		t.Errorf("changes = %+v", got)
+	}
+}
+
+// TestRefreshHomeCarriesLastGoodEngines: when the home host's local probe
+// fails engine enumeration, its row carries the engines of its newest good
+// probe instead of losing them.
+func TestRefreshHomeCarriesLastGoodEngines(t *testing.T) {
+	f := downFix(t)
+	prev, err := Read(Path(f.options().Getenv))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []Engine{{Name: "claude", Budget: []string{}}, {Name: "pi", Budget: []string{}}}
+	prev.Hosts[0].LastSeenAt = ptr("2026-12-05T08:00:00Z")
+	prev.Hosts[0].LastSeenEpoch = ptr(int64(1796457600))
+	prev.Hosts[0].Engines = want
+	if err := Write(Path(f.options().Getenv), prev); err != nil {
+		t.Fatal(err)
+	}
+	f.transport = writes(probeJSON(t, emptyProbe()), "", 0)
+	d := emptyProbe()
+	d.Error = ptr("dispatch --engines failed: exit status 1")
+	f.local = func(context.Context, []string) ProbeDoc { return d }
+	if rc, _, errs := f.run(Request{Refresh: true, Quiet: true}); rc != 0 {
+		t.Fatalf("rc=%d err=%q", rc, errs)
+	}
+	m, err := Read(Path(f.options().Getenv))
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := rowNamed(t, m, "desk")
+	if r.Error == nil || *r.Error != "dispatch --engines failed: exit status 1" {
+		t.Errorf("row = %+v err=%v", r, r.Error)
+	}
+	if !reflect.DeepEqual(r.LastGoodEngines, want) {
+		t.Errorf("last good engines = %+v, want %+v", r.LastGoodEngines, want)
 	}
 }
 

@@ -14,7 +14,8 @@ type Map struct {
 }
 
 // Host is one cache row. Probe fields are null or empty when the host did not
-// answer; slices are never nil so they encode as [].
+// answer; slices are never nil so they encode as [], except LastGoodEngines,
+// which is omitted when nil.
 type Host struct {
 	Name          string   `json:"name"`
 	Home          bool     `json:"home"`
