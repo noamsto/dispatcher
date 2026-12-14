@@ -914,8 +914,8 @@ _takeover_pi_bin() {
 }
 
 # _l9_engine_line <with_ids 0|1> <cont> <sid_flag> <prompt> [<pi_bin>] [<sup>] — set
-# launch_cmd for the claude or pi lead. with_ids=0 is a human's TUI: no worker or
-# crew id in the env, so nothing in it reads as a worker, and no advisor.
+# launch_cmd for the claude or pi lead. with_ids=0 is a launch that carries no
+# worker or crew id and no advisor.
 # <sid_flag> is a ready ` --session-id <id>` or empty; an empty <prompt> adds no
 # positional. A <sup> prefix (`crew sup run … -- `) goes right before the engine
 # binary, and a claude lead under it gets the headless args (deny rules and the
@@ -973,6 +973,17 @@ if [ -n "$takeover_line" ]; then
   }
   _require_safe model "$model" "$_model_re"
   _require_safe effort "$effort" "$_effort_re"
+  # The take-over session is the same worker: it posts as the newest bus row's
+  # worker id, so its statuses attach to that session. Read from the bus, never
+  # the worker-writable header.
+  takeover_worker_id="$(jq -nrR --arg b "$branch" '[inputs | fromjson? | objects | select((.kind == "dispatch" or .kind == "resume") and .branch == $b and (.worker_id // "") != "")] | (.[-1].worker_id // "")' "$crew_log" 2>/dev/null)" || takeover_worker_id=""
+  if [[ $takeover_worker_id != "worker:$branch#"* ]]; then
+    echo "dispatch resume: --takeover-line: no dispatcher record of the worker id for $branch" >&2
+    exit 1
+  fi
+  _require_safe session "${takeover_worker_id#"worker:$branch#"}" "$_id_re"
+  printf -v q_worker_id '%q' "$takeover_worker_id"
+  printf -v q_crew_id '%q' "$crew_id"
   printf -v q_agent_name '%q' "$agent_name"
   printf -v q_model '%q' "$model"
   printf -v q_effort '%q' "$effort"
@@ -980,9 +991,9 @@ if [ -n "$takeover_line" ]; then
   if [ "$agent" = pi ]; then
     _pi_agent_setup
     pi_bin="$(_takeover_pi_bin)" || exit 1
-    _l9_engine_line 0 "" " --session-id $session_id" "" "$pi_bin"
+    _l9_engine_line 1 "" " --session-id $session_id" "" "$pi_bin"
   else
-    _l9_engine_line 0 "--resume $session_id" "" ""
+    _l9_engine_line 1 "--resume $session_id" "" ""
   fi
   launch_path=""
   write_launch_script launch_line "$launch_cmd"
