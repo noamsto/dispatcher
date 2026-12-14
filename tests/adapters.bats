@@ -3157,14 +3157,14 @@ _phase_stems() {
     'tmux show-environment' '$deslop' 'This is the pi render'
   _has "$core/WORKER_PROTOCOL_LIGHT.claude.md" \
     'dispatcher:deslop' 'mcp__claude-in-chrome' 'This is the claude render' \
-    'plan: required' 'PLAN.md' 'Plan: PLAN.md (critiqued)'
+    '## Plan phase (`plan: required`)' 'Plan: PLAN.md (critiqued)' 'plan_critic_first_pass` in the metrics line'
 
   _lacks "$core/WORKER_PROTOCOL_LIGHT.pi.md" \
     '<!-- only:' '<!-- /only -->' \
     'dispatcher:deslop' 'mcp__claude-in-chrome' '$deslop' 'This is the claude render'
   _has "$core/WORKER_PROTOCOL_LIGHT.pi.md" \
     'tmux show-environment' 'This is the pi render' \
-    'plan: required' 'PLAN.md' 'Plan: PLAN.md (critiqued)'
+    '## Plan phase (`plan: required`)' 'Plan: PLAN.md (critiqued)' 'plan_critic_first_pass` in the metrics line'
 
   for engine in codex cursor agy; do
     render="$BATS_TEST_TMPDIR/light-$engine.md"
@@ -3173,7 +3173,7 @@ _phase_stems() {
       '<!-- only:' '<!-- /only -->' \
       'dispatcher:deslop' 'mcp__claude-in-chrome' 'This is the claude render' 'This is the pi render'
     _has "$render" 'tmux show-environment' \
-      'plan: required' 'PLAN.md' 'Plan: PLAN.md (critiqued)'
+      '## Plan phase (`plan: required`)' 'Plan: PLAN.md (critiqued)' 'plan_critic_first_pass` in the metrics line'
     if [ "$engine" = codex ]; then
       _has "$render" '$deslop'
     else
