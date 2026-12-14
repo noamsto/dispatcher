@@ -1,6 +1,7 @@
 package verify
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -38,13 +39,21 @@ func TestGate(t *testing.T) {
 	fail := func(from string, run int64, id, result string) string {
 		return vrow(from, Body{Run: run, Head: head, TaskSHA: sha, ID: id, Result: result})
 	}
+	// failRun is a complete run where AC1 passes and AC2 ends result.
+	failRun := func(from string, run int64, result string) []string {
+		return []string{fail(from, run, "AC1", "pass"), fail(from, run, "AC2", result), fail(from, run, RunID, "fail")}
+	}
+	waive := func(from, to, body string) string {
+		return encodeLine(map[string]any{"ts": 9, "crew_id": crewID, "from": from, "to": to, "kind": "msg", "body": body})
+	}
 
 	cases := []struct {
-		name  string
-		lines []string
-		head  string
-		items []acceptance.Item
-		want  string // "" passes; else a substring of the refusal
+		name   string
+		lines  []string
+		head   string
+		items  []acceptance.Item
+		want   string // "" passes; else a substring of the refusal
+		waived []string
 	}{
 		{name: "all pass", lines: passRun(sess, 100, items)},
 		{name: "no run", want: "run crew verify"},
@@ -65,6 +74,15 @@ func TestGate(t *testing.T) {
 		{name: "earlier session of the branch counts", lines: passRun("worker:feat/x#s0-1", 100, items)},
 		{name: "branch-only from counts", lines: passRun("worker:feat/x", 100, items)},
 		{name: "other crew ignored", lines: append(passRun(sess, 100, items), strings.Replace(fail(sess, 200, "AC1", "fail"), `"crew_id":"c1"`, `"crew_id":"c2"`, 1))},
+		{name: "a dispatcher waiver clears a failed item", lines: append(failRun(sess, 100, "fail"), waive("dispatcher:"+crewID, sess, "waive AC2")), waived: []string{"AC2"}},
+		{name: "a dispatcher waiver clears a timed-out item", lines: append(failRun(sess, 100, "timeout"), waive("dispatcher:"+crewID, sess, "waive AC2")), waived: []string{"AC2"}},
+		{name: "a worker-sent waiver is refused", lines: append(failRun(sess, 100, "fail"), waive(sess, "dispatcher:"+crewID, "waive AC2"), waive(sess, sess, "waive AC2")), want: "AC2 failed"},
+		{name: "a waiver from another crew's dispatcher is refused", lines: append(failRun(sess, 100, "fail"), waive("dispatcher:c2", sess, "waive AC2")), want: "AC2 failed"},
+		{name: "a waiver to an earlier session is refused", lines: append(failRun(sess, 100, "fail"), waive("dispatcher:"+crewID, "worker:feat/x#s0-1", "waive AC2")), want: "AC2 failed"},
+		{name: "a waiver naming another item is refused", lines: append(failRun(sess, 100, "fail"), waive("dispatcher:"+crewID, sess, "waive AC1")), want: "AC2 failed"},
+		{name: "a waiver does not clear a dirty run", lines: append(append(failRun(sess, 100, "fail")[:2], fail(sess, 100, RunID, "dirty")), waive("dispatcher:"+crewID, sess, "waive AC2")), want: "dirty"},
+		{name: "a waiver does not clear a git status failure", lines: append(append(failRun(sess, 100, "fail")[:2], vrow(sess, Body{Run: 100, Head: head, TaskSHA: sha, ID: RunID, Result: "fail", Tail: "git status: boom"})), waive("dispatcher:"+crewID, sess, "waive AC2")), want: "ended fail"},
+		{name: "a waiver does not clear a moved head", lines: append(failRun(sess, 100, "fail"), waive("dispatcher:"+crewID, sess, "waive AC2")), head: "def456", want: "head moved"},
 		{name: "torn line skipped", lines: append([]string{`{"kind":"verify",`}, passRun(sess, 100, items)...)},
 	}
 	for _, tc := range cases {
@@ -76,12 +94,14 @@ func TestGate(t *testing.T) {
 			if tc.items != nil {
 				in.Items = tc.items
 			}
-			got := Gate(in)
+			got, waived := Gate(in)
 			switch {
 			case tc.want == "" && got != "":
 				t.Errorf("refused: %q", got)
 			case tc.want != "" && !strings.Contains(got, tc.want):
 				t.Errorf("got %q, want it to contain %q", got, tc.want)
+			case !slices.Equal(waived, tc.waived):
+				t.Errorf("waived = %q, want %q", waived, tc.waived)
 			}
 		})
 	}
@@ -149,5 +169,13 @@ func TestBranchOf(t *testing.T) {
 		if got != tc.want || ok != tc.ok {
 			t.Errorf("BranchOf(%q) = %q, %v; want %q, %v", tc.from, got, ok, tc.want, tc.ok)
 		}
+	}
+}
+
+func TestLedgerIDs(t *testing.T) {
+	items := acceptance.Parse("## Acceptance\n\n- AC1: `true` passes\n- AC2: `true` passes\n- AC3: (manual: look at it)\n")
+	verified, manual := LedgerIDs(items, []string{"ac2"})
+	if !slices.Equal(verified, []string{"AC1"}) || !slices.Equal(manual, []string{"AC3", "ac2"}) {
+		t.Errorf("LedgerIDs = %q, %q", verified, manual)
 	}
 }
