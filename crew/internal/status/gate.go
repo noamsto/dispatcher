@@ -40,7 +40,7 @@ const planHint = `plan: required but no plan seam on the bus for this branch; ru
 type gate struct {
 	crew, from, state, detail string
 	log                       string
-	repoDir                   string // the repo's crew dir holding tasks/<branch>; "" outside a repo
+	store                     bus.Crew
 	o                         Options
 }
 
@@ -135,10 +135,23 @@ func (g gate) check(ctx context.Context) string {
 }
 
 // loadTaskDoc prefers the dispatch-written task record (trusted) over the
-// worktree doc, which the worker can edit or delete. An unreadable record is an
-// error.
-func loadTaskDoc(ctx context.Context, repoDir, from string, o Options) (doc taskDoc, ok, trusted bool, err error) {
-	if branch, isWorker := verify.BranchOf(from); isWorker && repoDir != "" {
+// worktree doc, which the worker can edit or delete. For a worker sender the
+// record's repo comes from c.WorkerRepoDir, never from the caller's checkout; a
+// worker whose repo does not resolve is an error rather than a fall back to the
+// worktree doc, and so is an unreadable record.
+func loadTaskDoc(ctx context.Context, c bus.Crew, from string, o Options) (doc taskDoc, ok, trusted bool, err error) {
+	if strings.HasPrefix(from, "worker:") {
+		branch, valid := verify.BranchOf(from)
+		if !valid {
+			return taskDoc{}, false, false, fmt.Errorf("sender %s names no valid branch", from)
+		}
+		repoDir, err := c.WorkerRepoDir(branch)
+		if err != nil {
+			return taskDoc{}, false, false, err
+		}
+		if repoDir == "" {
+			return taskDoc{}, false, false, fmt.Errorf("no dispatch or resume row of crew %s names the repo of branch %s, and the worktree WORKER_TASK.md is the worker's to edit", c.ID, branch)
+		}
 		text, found, err := verify.ReadTask(repoDir, branch)
 		if err != nil {
 			return taskDoc{}, false, false, err
@@ -151,10 +164,9 @@ func loadTaskDoc(ctx context.Context, repoDir, from string, o Options) (doc task
 	return doc, ok, false, nil
 }
 
-// taskDoc prefers the dispatch-written task record (trusted) over the worktree
-// doc, which the worker can edit or delete. An unreadable record is an error.
+// taskDoc is loadTaskDoc for the gate's crew and sender.
 func (g gate) taskDoc(ctx context.Context) (doc taskDoc, ok, trusted bool, err error) {
-	return loadTaskDoc(ctx, g.repoDir, g.from, g.o)
+	return loadTaskDoc(ctx, g.store, g.from, g.o)
 }
 
 // verified refuses a pr_open whose trusted doc has a runnable item unless the

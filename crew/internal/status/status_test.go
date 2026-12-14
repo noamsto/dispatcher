@@ -1347,7 +1347,7 @@ func TestStatusRefusesTheOverseerSender(t *testing.T) {
 // toplevel with: `git -C <Dir> rev-parse --show-toplevel`.
 func TestGateReadsToplevelFromDir(t *testing.T) {
 	fake := &gittest.Fake{Out: map[string]string{}}
-	g := gate{state: "pr_open", from: "worker:x", o: Options{Git: fake, Dir: "/some/dir"}.withDefaults()}
+	g := gate{state: "pr_open", from: "worker:x", store: bus.Crew{Layout: 1, RepoDir: t.TempDir()}, o: Options{Git: fake, Dir: "/some/dir"}.withDefaults()}
 	g.check(context.Background())
 	calls := fake.Calls()
 	if len(calls) != 1 || calls[0] != "-C /some/dir rev-parse --show-toplevel" {

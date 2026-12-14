@@ -56,7 +56,7 @@ func RunMsg(ctx context.Context, req MsgRequest, paths bus.Paths, stderr io.Writ
 			return exitFailure
 		}
 	}
-	if line := reviewSeamRefusal(ctx, from, to, body, crew, c.Log, paths.Dir, o); line != "" {
+	if line := reviewSeamRefusal(ctx, from, to, body, c, o); line != "" {
 		say(stderr, "%s\n", line)
 		return exitFailure
 	}
@@ -128,18 +128,19 @@ func hasC0(s string) bool {
 // a worker session is checked; every other msg, and every session the status
 // gate exempts, posts as before. The check is the status gate's own — same
 // task-doc condition, same plan.jq fold — and it fails closed.
-func reviewSeamRefusal(ctx context.Context, from, to, body, crew, log, repoDir string, o Options) string {
+func reviewSeamRefusal(ctx context.Context, from, to, body string, c bus.Crew, o Options) string {
+	crew := c.ID
 	if !strings.HasPrefix(from, "worker:") || to != "review:"+crew || !isReviewSeam(body) {
 		return ""
 	}
-	doc, ok, trusted, err := loadTaskDoc(ctx, repoDir, from, o)
+	doc, ok, trusted, err := loadTaskDoc(ctx, c, from, o)
 	if err != nil {
 		return fmt.Sprintf("crew: msg: refusing the review seam for %s — cannot read the dispatched task record: %v", from, err)
 	}
 	if !ok || !planGated(doc, "") {
 		return ""
 	}
-	logFile := readLog(log)
+	logFile := readLog(c.Log)
 	if logFile.err != nil {
 		return fmt.Sprintf("crew: msg: refusing the review seam for %s session %s — could not read the crew log for the plan seam (jq exit %d); the plan gate fails closed: retry, and if it keeps failing post crew status blocked naming why", doc.tier, from, jqUnreadable)
 	}

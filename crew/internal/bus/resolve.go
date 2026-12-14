@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
+	"os"
 	"path/filepath"
 	"strings"
 
@@ -40,7 +42,7 @@ type Crew struct {
 	ID      string
 	Log     string
 	Dir     string
-	RepoDir string // "" for a layout-2 crew resolved outside a repo
+	RepoDir string // the caller's checkout's crew dir; "" for a layout-2 crew resolved outside a repo
 	State   string // layout 1: the repo's bus dir; layout 2: Dir
 	Layout  int    // 1 or 2
 }
@@ -73,6 +75,40 @@ func (p Paths) Crew(id string) (Crew, error) {
 		return Crew{}, ErrNotRepo
 	}
 	return Crew{ID: id, Log: p.Log, Dir: p.CrewDir(id), RepoDir: p.Dir, State: p.Dir, Layout: 1}, nil
+}
+
+// WorkerRepoDir is the repo crew dir holding branch's dispatched task record,
+// taken from state the dispatcher holds, never from the caller's checkout. A
+// layout-2 crew's log lives under the state root while its RepoDir follows the
+// caller's cwd, so the repo is the one the crew's newest dispatch or resume row
+// for branch names. A layout-1 crew's log and RepoDir come from the same
+// checkout, so a checkout a worker plants also takes its status rows, and
+// RepoDir stands. "" when no row names a repo.
+func (c Crew) WorkerRepoDir(branch string) (string, error) {
+	if c.Layout != 2 {
+		return c.RepoDir, nil
+	}
+	data, err := os.ReadFile(c.Log)
+	if errors.Is(err, fs.ErrNotExist) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	repo := ""
+	for _, ev := range EventsFromLines(strings.Split(string(data), "\n")) {
+		if ev.Kind != KindDispatch && ev.Kind != KindResume || ev.CrewID != c.ID || ev.Branch != branch {
+			continue
+		}
+		obj, _ := ev.Doc.(map[string]any)
+		if r := stringField(obj, "repo"); filepath.IsAbs(r) {
+			repo = r
+		}
+	}
+	if repo == "" {
+		return "", nil
+	}
+	return PathsFor(repo).Dir, nil
 }
 
 // ErrNoCrew means no source named a crew id.
