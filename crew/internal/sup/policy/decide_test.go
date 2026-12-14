@@ -60,7 +60,7 @@ func newDecideFixture(t *testing.T, engine string) decideFixture {
 		RORoots:    []string{f.ro},
 		WorkerID:   "worker:feat/x#s1",
 		Guards: Guards{
-			SecretRead: pass, TmuxServer: pass, Bash: bash,
+			SecretRead: pass, TmuxServer: pass, PublicLeak: pass, Bash: bash,
 			Env:     []string{"PATH=" + os.Getenv("PATH"), "HOME=" + j(root, "home")},
 			Timeout: 10 * time.Second,
 		},
@@ -87,7 +87,7 @@ func (f decideFixture) policy(t *testing.T) *Policy {
 func (f decideFixture) denyGuards(t *testing.T) decideFixture {
 	t.Helper()
 	deny := writeStub(t, "echo '"+denyJSON+"'")
-	f.c.Guards.SecretRead, f.c.Guards.TmuxServer = deny, deny
+	f.c.Guards.SecretRead, f.c.Guards.TmuxServer, f.c.Guards.PublicLeak = deny, deny, deny
 	return f
 }
 

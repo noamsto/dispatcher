@@ -144,10 +144,10 @@ func (w caseWorld) context(t *testing.T, engine string, tags []string) Context {
 		g = realGuards(t)
 	case slices.Contains(tags, "deny-guard"):
 		deny := writeStub(t, "echo '"+denyJSON+"'")
-		g = Guards{SecretRead: deny, TmuxServer: deny, Bash: bash}
+		g = Guards{SecretRead: deny, TmuxServer: deny, PublicLeak: deny, Bash: bash}
 	default:
 		pass := writeStub(t, "exit 0")
-		g = Guards{SecretRead: pass, TmuxServer: pass, Bash: bash}
+		g = Guards{SecretRead: pass, TmuxServer: pass, PublicLeak: pass, Bash: bash}
 	}
 	if g.Env == nil {
 		g.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + w.home}

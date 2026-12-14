@@ -156,7 +156,7 @@ func TestRunGuards(t *testing.T) {
 		deny      bool
 		reason    string
 	}{
-		{"bash both pass", Guards{SecretRead: pass, TmuxServer: pass, Bash: bash, Env: env}, bashReq, nil, false, ""},
+		{"bash both pass", Guards{SecretRead: pass, TmuxServer: pass, PublicLeak: pass, Bash: bash, Env: env}, bashReq, nil, false, ""},
 		{"bash tmux denies", Guards{SecretRead: pass, TmuxServer: deny, Bash: bash, Env: env}, bashReq, nil, true, "tmux-server-guard: no secrets"},
 		{"bash tmux unset", Guards{SecretRead: pass, Bash: bash, Env: env}, bashReq, nil, true, "tmux-server-guard: guard not configured"},
 		{"bash secret unset", Guards{TmuxServer: pass, Bash: bash, Env: env}, bashReq, nil, true, "secret-read-guard: guard not configured"},
@@ -176,6 +176,40 @@ func TestRunGuards(t *testing.T) {
 	}
 }
 
+// The public-leak guard runs on every bash request and fails closed.
+func TestRunGuardsPublicLeakFailsClosed(t *testing.T) {
+	bash := bashPath(t)
+	pass := writeStub(t, "exit 0")
+	env := []string{"PATH=" + os.Getenv("PATH")}
+	missing := filepath.Join(t.TempDir(), "public-leak-guard.sh")
+	tests := []struct {
+		name    string
+		leak    string
+		timeout time.Duration
+		reason  string // prefix
+	}{
+		{"unset", "", 0, "public-leak-guard: guard not configured"},
+		{"missing script", missing, 0, "public-leak-guard: script " + missing + ": "},
+		{"deny verdict", writeStub(t, "echo '"+denyJSON+"'"), 0, "public-leak-guard: no secrets"},
+		{"non-zero exit", writeStub(t, "exit 1"), 0, "public-leak-guard: exit 1"},
+		{"jq missing", writeStub(t, `echo "public-leak-guard: jq not found; guard NOT enforcing" >&2; exit 1`), 0, "public-leak-guard: exit 1 (stderr: public-leak-guard: jq not found"},
+		{"scan skipped", writeStub(t, `echo "public-leak-guard: betterleaks not found; secret scan skipped" >&2`), 0, "public-leak-guard: wrote to stderr (stderr: public-leak-guard: betterleaks not found"},
+		{"timeout", writeStub(t, "sleep 5"), 200 * time.Millisecond, "public-leak-guard: timed out after 200ms"},
+	}
+	for _, engine := range []struct{ name, tool string }{{"claude", "Bash"}, {"pi", "bash"}} {
+		r := &event.Request{Engine: engine.name, Tool: engine.tool, Input: json.RawMessage(`{"command":"gh pr create --body x"}`)}
+		for _, tt := range tests {
+			t.Run(engine.name+"/"+tt.name, func(t *testing.T) {
+				g := Guards{SecretRead: pass, TmuxServer: pass, PublicLeak: tt.leak, Bash: bash, Env: env, Timeout: tt.timeout}
+				deny, reason := guardPolicy(t, g).runGuards(context.Background(), r, nil)
+				if !deny || !strings.HasPrefix(reason, tt.reason) {
+					t.Fatalf("runGuards = %v %q, want deny prefixed %q", deny, reason, tt.reason)
+				}
+			})
+		}
+	}
+}
+
 // The supervisor's own env lacks CREW_SUP=1 (only the engine child gets it),
 // yet the guards judge a supervised tool call.
 func TestRunGuardsSetsCrewSup(t *testing.T) {
@@ -187,7 +221,7 @@ func TestRunGuardsSetsCrewSup(t *testing.T) {
 		if inherited != "" {
 			env = append(env, inherited)
 		}
-		g := Guards{SecretRead: want, TmuxServer: want, Bash: bash, Env: env}
+		g := Guards{SecretRead: want, TmuxServer: want, PublicLeak: want, Bash: bash, Env: env}
 		if deny, reason := guardPolicy(t, g).runGuards(context.Background(), r, nil); deny {
 			t.Fatalf("Guards.Env with %q: runGuards denied %q, want CREW_SUP=1 in the guard env", inherited, reason)
 		}
@@ -198,7 +232,7 @@ func TestRunGuardsBashNeedsWorkerID(t *testing.T) {
 	bash := bashPath(t)
 	pass := writeStub(t, "exit 0")
 	c := testContext(t)
-	c.Guards = Guards{SecretRead: pass, TmuxServer: pass, Bash: bash}
+	c.Guards = Guards{SecretRead: pass, TmuxServer: pass, PublicLeak: pass, Bash: bash}
 	p, err := New(c)
 	if err != nil {
 		t.Fatal(err)
@@ -218,7 +252,7 @@ func realGuards(t *testing.T) Guards {
 	for _, s := range []struct {
 		dst  *string
 		name string
-	}{{&g.SecretRead, "secret-read-guard.sh"}, {&g.TmuxServer, "tmux-server-guard.sh"}} {
+	}{{&g.SecretRead, "secret-read-guard.sh"}, {&g.TmuxServer, "tmux-server-guard.sh"}, {&g.PublicLeak, "public-leak-guard.sh"}} {
 		p, err := filepath.Abs(filepath.Join(core, s.name))
 		if err != nil {
 			t.Fatal(err)
