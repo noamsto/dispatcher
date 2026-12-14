@@ -39,7 +39,7 @@ Use `"$CREW_WORKER_ID"` from env on every `crew` call (never rebuild from branch
 - **Delegation (optional):** Implement directly or delegate independent slices, surveys, or noisy test runs to fresh subagents (≤ 3 concurrent): pass **implementation authority only** + Rule 7 + Rule 12
   (never `WORKER_PROTOCOL*`, no skill-derived process, no pushing/PRs).
 - **Critics (optional):**
-  `spec-critic` / `plan-critic` in `$DISPATCHER_CRITICS_DIR` (fallback adapter-local `critics/`)
+  `subagent` `spec-critic` / `plan-critic` agents (body also in `$DISPATCHER_CRITICS_DIR`)
   are optional for risky designs, not default stages. Fresh context, cap 2 revisions; unresolved `escalations[]` go verbatim in PR `## Escalated`.
 
 ## Boundaries & Guards
@@ -71,7 +71,7 @@ Spawn fresh **read-only** reviewers in parallel (≤ 3 concurrent), await **all*
 
 ## Pre-Push Gate, PR & Completion
 
-1. **Deslop (standard/deep):** Run harness `deslop` over pushed diff:
+1. **Deslop (standard/deep):** Run harness `deslop` over the diff to push (unpushed commits, or `crew base --sha` when stacked):
    `deslop`,
    commit cleanup, post `crew msg "$CREW_WORKER_ID" "review:$(crew id)" '{"seam":"deslop"}'`.
 2. **Tracked scaffolding (all tiers):** Confirm `WORKER_TASK.md` is neither staged (`git diff --cached --name-only`) nor in `git diff --name-only "$base_ref"...HEAD`.

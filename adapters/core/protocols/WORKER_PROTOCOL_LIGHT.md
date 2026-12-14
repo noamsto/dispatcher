@@ -75,7 +75,10 @@ shell tool.
 <!-- only:claude -->
   `dispatcher:spec-critic` / `dispatcher:plan-critic` agents (body also in `$DISPATCHER_CRITICS_DIR`)
 <!-- /only -->
-<!-- only:codex,cursor,pi,agy -->
+<!-- only:pi -->
+  `subagent` `spec-critic` / `plan-critic` agents (body also in `$DISPATCHER_CRITICS_DIR`)
+<!-- /only -->
+<!-- only:codex,cursor,agy -->
   `spec-critic` / `plan-critic` in `$DISPATCHER_CRITICS_DIR` (fallback adapter-local `critics/`)
 <!-- /only -->
   are optional for risky designs, not default stages. Fresh context, cap 2 revisions; unresolved `escalations[]` go verbatim in PR `## Escalated`.
@@ -141,7 +144,7 @@ Spawn fresh **read-only** reviewers in parallel (≤ 3 concurrent), await **all*
 
 ## Pre-Push Gate, PR & Completion
 
-1. **Deslop (standard/deep):** Run harness `deslop` over pushed diff:
+1. **Deslop (standard/deep):** Run harness `deslop` over the diff to push (unpushed commits, or `crew base --sha` when stacked):
 <!-- only:claude -->
    `dispatcher:deslop`,
 <!-- /only -->

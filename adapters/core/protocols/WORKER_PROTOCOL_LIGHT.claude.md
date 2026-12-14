@@ -76,7 +76,7 @@ Spawn fresh **read-only** reviewers in parallel (≤ 3 concurrent), await **all*
 
 ## Pre-Push Gate, PR & Completion
 
-1. **Deslop (standard/deep):** Run harness `deslop` over pushed diff:
+1. **Deslop (standard/deep):** Run harness `deslop` over the diff to push (unpushed commits, or `crew base --sha` when stacked):
    `dispatcher:deslop`,
    commit cleanup, post `crew msg "$CREW_WORKER_ID" "review:$(crew id)" '{"seam":"deslop"}'`.
 2. **Tracked scaffolding (all tiers):** Confirm `WORKER_TASK.md` is neither staged (`git diff --cached --name-only`) nor in `git diff --name-only "$base_ref"...HEAD`.
