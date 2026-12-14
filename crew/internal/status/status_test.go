@@ -258,6 +258,7 @@ func TestMkdirBeforeParse(t *testing.T) {
 }
 
 func TestArgs(t *testing.T) {
+	const noSender = "crew: status: no sender — the first argument is empty, so $CREW_WORKER_ID is unset in this session; an anonymous row cannot be attributed to a worker\n"
 	const badState = "crew: status state must be one of working|blocked|pr_open|done|failed|exited|reaped|migrated (got '%s')\n"
 	cases := []struct {
 		name string
@@ -272,7 +273,8 @@ func TestArgs(t *testing.T) {
 		{"single dash detail", StatusRequest{From: worker, State: "working", Detail: "-x"}, 0, "", `{"state":"working","detail":"-x"}`},
 		{"invalid state", StatusRequest{From: worker, State: "bogus"}, 1, strings.Replace(badState, "%s", "bogus", 1), ""},
 		{"no state", StatusRequest{From: worker}, 1, strings.Replace(badState, "%s", "", 1), ""},
-		{"no args", StatusRequest{}, 1, strings.Replace(badState, "%s", "", 1), ""},
+		{"no args", StatusRequest{}, 1, noSender, ""},
+		{"empty sender", StatusRequest{State: "working"}, 1, noSender, ""},
 		{"restamp needs blocked", StatusRequest{From: worker, State: "working", Restamp: true}, 1, "crew: --restamp is only valid with blocked\n", ""},
 		{"migrated", StatusRequest{From: worker, State: "migrated", ToHost: "mini"}, 0, "", `{"state":"migrated","to_host":"mini"}`},
 		{"migrated with detail", StatusRequest{From: worker, State: "migrated", Detail: "moving", ToHost: "a.b_c-1"}, 0, "", `{"state":"migrated","detail":"moving","to_host":"a.b_c-1"}`},
@@ -553,7 +555,6 @@ func TestTerminalDedupe(t *testing.T) {
 		{"row after a parse error is unread", []string{`garbage`, statusRow(worker, `{"state":"pr_open","pr_url":"u1"}`)}, []string{worker, "pr_open", "", "u1"}, true},
 		{"newline in state: last line wins", []string{statusRow(worker, `{"state":"a\npr_open","pr_url":"u1"}`)}, []string{worker, "pr_open", "", "u1"}, false},
 		{"other crew ignored", []string{`{"ts":1,"crew_id":"c2","from":"` + worker + `","kind":"status","body":{"state":"pr_open","pr_url":"u1"}}`}, []string{worker, "pr_open", "", "u1"}, true},
-		{"missing from is not an empty from", []string{`{"ts":1,"crew_id":"c1","kind":"status","body":{"state":"done"}}`}, []string{"", "done"}, true},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

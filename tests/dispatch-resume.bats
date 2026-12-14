@@ -4803,7 +4803,7 @@ _takeover_sid=0a1b2c3d-1111-4222-8333-444455556666
 _takeover_fixture() {
   setup_worker_wt
   seed_dispatch_row feat/7-a-thing iris "$(uname -n)"
-  jq -nc '{ts: 1, crew_id: "c1", kind: "dispatch", branch: "feat/7-a-thing", engine: "claude", model: "sonnet", effort: "medium"}' >>"$TEST_REPO/.git/crew/events.jsonl"
+  jq -nc '{ts: 1, crew_id: "c1", kind: "dispatch", worker_id: "worker:feat/7-a-thing#s1-99", branch: "feat/7-a-thing", engine: "claude", model: "sonnet", effort: "medium"}' >>"$TEST_REPO/.git/crew/events.jsonl"
   claude_transcript "$_takeover_sid" 0
   cd "$WT"
 }
@@ -4813,7 +4813,7 @@ _takeover_fixture() {
 # the bus row says pi: the header keeps the claude worker's engine and model.
 _takeover_pi_fixture() {
   _takeover_fixture
-  jq -nc '{ts: 1, crew_id: "c1", kind: "dispatch", branch: "feat/7-a-thing", engine: "pi", model: "openrouter/deepseek/deepseek-v4-flash", effort: "medium"}' >>"$TEST_REPO/.git/crew/events.jsonl"
+  jq -nc '{ts: 1, crew_id: "c1", kind: "dispatch", worker_id: "worker:feat/7-a-thing#s1-99", branch: "feat/7-a-thing", engine: "pi", model: "openrouter/deepseek/deepseek-v4-flash", effort: "medium"}' >>"$TEST_REPO/.git/crew/events.jsonl"
   pi_own_transcript "$_takeover_sid"
   REAL_PI="$BATS_TEST_TMPDIR/realpi/bin/pi"
   mkdir -p "$(dirname "$REAL_PI")"
@@ -4835,7 +4835,7 @@ _takeover_script_cmd() {
   sed -n 's/^exec env //p' "$1"
 }
 
-@test "takeover-line claude: script has --resume <sid>, --settings, launch dir args, --permission-mode auto, no ids, no prompt" {
+@test "takeover-line claude: script has --resume <sid>, --settings, launch dir args, --permission-mode auto, the worker ids, no prompt" {
   _takeover_fixture
   run --separate-stderr run_resume --takeover-line feat/7-a-thing --session-id "$_takeover_sid"
   [ "$status" -eq 0 ]
@@ -4846,12 +4846,21 @@ _takeover_script_cmd() {
   [[ $cmd == *" --settings "* ]]
   [[ $cmd == *" --add-dir "* ]]
   [[ $cmd == *" --permission-mode auto"* ]]
-  [[ $cmd != *CREW_WORKER_ID=* ]]
-  [[ $cmd != *CREW_ID=* ]]
+  [[ $cmd == *" CREW_WORKER_ID=worker:feat/7-a-thing#s1-99 "* || $cmd == *" CREW_WORKER_ID=worker:feat/7-a-thing\\#s1-99 "* ]]
+  [[ $cmd == *" CREW_ID=c1 "* ]]
   [[ $cmd != *"--session-id"* ]]
   [[ $cmd != *"--advisor"* ]]
   [[ $cmd != *"Read WORKER_TASK.md"* ]]
   [[ $cmd != *"'"* ]]
+}
+
+@test "takeover-line: no worker id on the bus rows is refused" {
+  _takeover_fixture
+  jq -c 'del(.worker_id)' "$TEST_REPO/.git/crew/events.jsonl" >"$BATS_TEST_TMPDIR/ev" && cp "$BATS_TEST_TMPDIR/ev" "$TEST_REPO/.git/crew/events.jsonl"
+  run --separate-stderr run_resume --takeover-line feat/7-a-thing --session-id "$_takeover_sid"
+  [ "$status" -eq 1 ]
+  [ -z "$output" ]
+  [[ $stderr == *"no dispatcher record of the worker id for feat/7-a-thing"* ]]
 }
 
 @test "takeover-line claude: model and effort come from the bus row, never the worker-writable header" {
@@ -4867,7 +4876,7 @@ _takeover_script_cmd() {
 
 @test "takeover-line claude: a newer resume row's model wins, effort stays from the dispatch row, advisor and code mode dropped" {
   _takeover_fixture
-  jq -nc '{ts: 2, crew_id: "c1", kind: "dispatch", branch: "feat/7-a-thing", engine: "claude", advisor: "opus", code_mode: true, model: "sonnet", effort: "medium"}' >>"$TEST_REPO/.git/crew/events.jsonl"
+  jq -nc '{ts: 2, crew_id: "c1", kind: "dispatch", worker_id: "worker:feat/7-a-thing#s1-99", branch: "feat/7-a-thing", engine: "claude", advisor: "opus", code_mode: true, model: "sonnet", effort: "medium"}' >>"$TEST_REPO/.git/crew/events.jsonl"
   jq -nc '{ts: 3, crew_id: "c1", kind: "resume", branch: "feat/7-a-thing", engine: "claude", model: "opus", model_source: "flag"}' >>"$TEST_REPO/.git/crew/events.jsonl"
   run --separate-stderr run_resume --takeover-line feat/7-a-thing --session-id "$_takeover_sid"
   [ "$status" -eq 0 ]
@@ -4899,7 +4908,7 @@ _takeover_script_cmd() {
   _takeover_fixture
   : >"$TEST_REPO/.git/crew/events.jsonl"
   seed_dispatch_row feat/7-a-thing iris "$(uname -n)"
-  jq -nc '{ts: 2, crew_id: "c1", kind: "dispatch", branch: "feat/7-a-thing", engine: "claude"}' >>"$TEST_REPO/.git/crew/events.jsonl"
+  jq -nc '{ts: 2, crew_id: "c1", kind: "dispatch", worker_id: "worker:feat/7-a-thing#s1-99", branch: "feat/7-a-thing", engine: "claude"}' >>"$TEST_REPO/.git/crew/events.jsonl"
   run --separate-stderr run_resume --takeover-line feat/7-a-thing --session-id "$_takeover_sid"
   [ "$status" -eq 1 ]
   [ -z "$output" ]
@@ -4910,7 +4919,7 @@ _takeover_script_cmd() {
   _takeover_pi_fixture
   : >"$TEST_REPO/.git/crew/events.jsonl"
   seed_dispatch_row feat/7-a-thing iris "$(uname -n)"
-  jq -nc '{ts: 1, crew_id: "c1", kind: "dispatch", branch: "feat/7-a-thing", engine: "claude", model: "sonnet", effort: "medium"}' >>"$TEST_REPO/.git/crew/events.jsonl"
+  jq -nc '{ts: 1, crew_id: "c1", kind: "dispatch", worker_id: "worker:feat/7-a-thing#s1-99", branch: "feat/7-a-thing", engine: "claude", model: "sonnet", effort: "medium"}' >>"$TEST_REPO/.git/crew/events.jsonl"
   sed -i -e 's/^engine: claude/engine: pi/' "$WT/WORKER_TASK.md"
   run --separate-stderr run_resume --takeover-line feat/7-a-thing --session-id "$_takeover_sid"
   [ "$status" -eq 0 ]
@@ -4925,7 +4934,7 @@ _takeover_script_cmd() {
   _takeover_fixture
   : >"$TEST_REPO/.git/crew/events.jsonl"
   seed_dispatch_row feat/7-a-thing iris "$(uname -n)"
-  jq -nc '{ts: 1, crew_id: "c1", kind: "dispatch", branch: "feat/7-a-thing", model: "sonnet", effort: "medium"}' >>"$TEST_REPO/.git/crew/events.jsonl"
+  jq -nc '{ts: 1, crew_id: "c1", kind: "dispatch", worker_id: "worker:feat/7-a-thing#s1-99", branch: "feat/7-a-thing", model: "sonnet", effort: "medium"}' >>"$TEST_REPO/.git/crew/events.jsonl"
   run --separate-stderr run_resume --takeover-line feat/7-a-thing --session-id "$_takeover_sid"
   [ "$status" -eq 1 ]
   [ -z "$output" ]
@@ -4965,7 +4974,7 @@ _takeover_script_cmd() {
   done
 }
 
-@test "takeover-line pi: --session-id <sid>, real pi bin from the wrapper's bin= line, PI_CODING_AGENT_DIR, no ids, no prompt" {
+@test "takeover-line pi: --session-id <sid>, real pi bin from the wrapper's bin= line, PI_CODING_AGENT_DIR, the worker ids, no prompt" {
   _takeover_pi_fixture
   run --separate-stderr run_resume --takeover-line feat/7-a-thing --session-id "$_takeover_sid"
   [ "$status" -eq 0 ]
@@ -4974,8 +4983,8 @@ _takeover_script_cmd() {
   [[ $cmd == *" PI_CODING_AGENT_DIR="* ]]
   [[ $cmd == *" $REAL_PI  --name iris --model openrouter/deepseek/deepseek-v4-flash --thinking medium --session-id $_takeover_sid "* ]]
   [[ $cmd != *"$BATS_TEST_TMPDIR/pi-bolt"* ]]
-  [[ $cmd != *CREW_WORKER_ID=* ]]
-  [[ $cmd != *CREW_ID=* ]]
+  [[ $cmd == *" CREW_WORKER_ID=worker:feat/7-a-thing#s1-99 "* || $cmd == *" CREW_WORKER_ID=worker:feat/7-a-thing\\#s1-99 "* ]]
+  [[ $cmd == *" CREW_ID=c1 "* ]]
   [[ $cmd != *"--continue"* ]]
   [[ $cmd != *"Read WORKER_TASK.md"* ]]
   [[ $cmd != *"'"* ]]
@@ -5022,7 +5031,7 @@ _takeover_script_cmd() {
   local eng
   for eng in codex cursor; do
     _takeover_fixture
-    jq -nc --arg e "$eng" '{ts: 2, crew_id: "c1", kind: "dispatch", branch: "feat/7-a-thing", engine: $e, model: "sonnet", effort: "medium"}' >>"$TEST_REPO/.git/crew/events.jsonl"
+    jq -nc --arg e "$eng" '{ts: 2, crew_id: "c1", kind: "dispatch", worker_id: "worker:feat/7-a-thing#s1-99", branch: "feat/7-a-thing", engine: $e, model: "sonnet", effort: "medium"}' >>"$TEST_REPO/.git/crew/events.jsonl"
     run --separate-stderr run_resume --takeover-line feat/7-a-thing --session-id "$_takeover_sid"
     [ "$status" -eq 1 ]
     [ -z "$output" ]
@@ -5063,7 +5072,7 @@ _takeover_script_cmd() {
 
 @test "takeover-line works while the worker's pane runs crew sup" {
   _target_restored_fixture
-  jq -nc '{ts: 1, crew_id: "c1", kind: "dispatch", branch: "feat/7-a-thing", engine: "claude", model: "sonnet", effort: "medium"}' >>"$TEST_REPO/.git/crew/events.jsonl"
+  jq -nc '{ts: 1, crew_id: "c1", kind: "dispatch", worker_id: "worker:feat/7-a-thing#s1-99", branch: "feat/7-a-thing", engine: "claude", model: "sonnet", effort: "medium"}' >>"$TEST_REPO/.git/crew/events.jsonl"
   claude_transcript "$_takeover_sid" 0
   export STUB_SUP_LIVE=/sup/sup.json
   local u=$'\x1f'

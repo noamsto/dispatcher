@@ -194,6 +194,10 @@ func RunStatus(ctx context.Context, req StatusRequest, paths bus.Paths, stderr i
 	crew := c.ID
 
 	from, state, detail, pr, restamp, toHost := req.From, req.State, req.Detail, req.PR, req.Restamp, req.ToHost
+	if from == "" {
+		say(stderr, "crew: status: no sender — the first argument is empty, so $CREW_WORKER_ID is unset in this session; an anonymous row cannot be attributed to a worker\n")
+		return exitFailure
+	}
 	if refuseSender(ctx, "status", from, crew, o, stderr) {
 		return exitFailure
 	}
