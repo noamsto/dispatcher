@@ -30,6 +30,14 @@
 # environment — a copy in the base or user layer is dropped with a warning on
 # stderr.
 #
+# repos.<path>.{slug,push_url} is the trusted push scope of the repo whose main
+# checkout's toplevel is <path> (absolute): the owner/repo and the one push URL a
+# headless worker may push to. Every git config a worker can reach is
+# worker-writable, so only this record is trusted: it is honoured from the
+# locked layer alone (no env var), a base- or user-layer copy is dropped with a
+# warning, and set/unset refuse it. Look an entry up with
+# getpath(["repos", $path]), since the path holds "." and "/".
+#
 # localModels maps "<provider>/<model>" dispatch ids to local OpenAI-compatible
 # endpoints for pi; it is validated on the merged tree and has no env var.
 # workerDeniedMcpServers names the MCP servers claude workers must not load
@@ -426,15 +434,19 @@ strip_task_profile_tiers() {
     else . end' <<<"$1"
 }
 
-# strip <json> <path> — drop the keys only the locked and env layers may set.
+# strip <json> <path> — drop the keys only the locked and env layers may set,
+# and repos, which only the locked layer may.
 strip() {
   local key
+  if jq -e 'has("repos")' <<<"$1" >/dev/null; then
+    echo "dispatch-config: ignoring repos from $2 — it is honoured only from the locked settings" >&2
+  fi
   for key in grantRoots openrouter.keyFile anthropic.adminKeyFile; do
     if jq -e --arg k "$key" "$jq_defs"' holds($k | split("."))' <<<"$1" >/dev/null; then
       echo "dispatch-config: ignoring $key from $2 — it is honoured only from the locked settings or the environment" >&2
     fi
   done
-  jq -c 'del(.grantRoots)
+  jq -c 'del(.grantRoots, .repos)
     | if (.openrouter | type) == "object" then del(.openrouter.keyFile) else . end
     | if (.anthropic | type) == "object" then del(.anthropic.adminKeyFile) else . end' <<<"$1"
 }
@@ -465,6 +477,9 @@ if [[ -n $subcmd ]]; then
   fi
   if [[ $sub_path == policy || $sub_path == policy.* ]]; then
     die "policy.* changes what agents may do; edit $user_file yourself, or set programs.dispatcher.policy.defaults"
+  fi
+  if [[ $sub_path == repos || $sub_path == repos.* ]]; then
+    die "repos.* is the trusted push scope, honoured only from the locked settings; set programs.dispatcher.repos"
   fi
   cur='{}'
   if [[ -e $user_file ]]; then
@@ -792,6 +807,19 @@ printf '%s\n' "$base" "$user" "$locked" "$env_layer" | jq -n --argjson show_orig
                 end
             end)
       end;
+  def repo_violations:
+    (.repos | to_entries[]) as {key: $k, value: $v}
+    | ["repos", $k] as $p
+    # Looked up by the toplevel as git spells it, so a key in any other
+    # form would never match and leave the repo silently unscoped.
+    | if ($k | startswith("/") and (test("[[:cntrl:]]|//|/\\.\\.?(/|\\z)") or endswith("/") | not)) | not
+      then [$p, "keyed by a normalized absolute path (no trailing \"/\", \"//\", \".\" or \"..\") without control characters"]
+      elif ($v | type) != "object" then [$p, "an object"]
+      else
+        ($v | keys[] | select(IN("slug", "push_url") | not) | [$p + [.], "one of slug, push_url"]),
+        (select($v.slug | type == "string" and test("\\A[A-Za-z0-9][A-Za-z0-9._-]*/[A-Za-z0-9._-]+\\z") | not) | [$p + ["slug"], "an owner/repo string"]),
+        (select($v.push_url | type == "string" and test("\\A[!-,.-~][!-~]*\\z") | not) | [$p + ["push_url"], "a URL string of printable ASCII without spaces, not starting with \"-\""])
+      end;
   def tag($layers; $p):
     if type == "object" and length > 0
     then with_entries(.key as $k | .value |= tag($layers; $p + [$k]))
@@ -820,6 +848,8 @@ printf '%s\n' "$base" "$user" "$locked" "$env_layer" | jq -n --argjson show_orig
       else . end)
   | need(["engines"]; "a non-empty array of strings"; string_array and length > 0)
   | need(["grantRoots"]; "an array of strings without \":\""; string_array and all(.[]; contains(":") | not))
+  | need(["repos"]; "an object"; type == "object")
+  | if has("repos") then (first(repo_violations) // null) as $bad | if $bad then die($bad[0]; $bad[1]) else . end else . end
   | need(["openrouter"]; "an object"; type == "object")
   | need(["openrouter", "keyFile"]; "a string"; type == "string")
   | need(["anthropic"]; "an object"; type == "object")

@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"os/user"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -48,6 +49,9 @@ type RunRequest struct {
 	Branch     string
 	RORoots    []string
 	LaunchMode string // the child's permission mode; the policy allows a claude plan exit only from auto
+	// The push scope dispatch read from its locked-only repos record, and the
+	// PR base; slug and push URL go together.
+	Slug, PushURL, Base string
 
 	// The fresh-seam group arms the lead-launcher's outer loop; all or none.
 	LeadLauncher, CrewDir, Note, ExecutePromptFile, ReviewPromptFile string
@@ -202,6 +206,7 @@ func RunRun(ctx context.Context, req RunRequest, stdout, stderr io.Writer, o Run
 		Pane: o.Getenv("TMUX_PANE"), Tmux: o.Tmux, Seams: seams,
 		TmuxSocket: tmuxSocketOf(o.Getenv("TMUX")),
 		Approver:   key, ApproverWhy: why,
+		Scope: scopeOf(req),
 	}
 	defer startPaneKeys(ctx, req, stderr, o)()
 	if err := cfg.Serve(ctx); err != nil {
@@ -248,12 +253,13 @@ func sessionUsage(caps capability.Engine, session string, resume bool) string {
 	return ""
 }
 
-// policyUsage is the flag misuse of --policy, --branch, --ro-root and --launch-mode.
+// policyUsage is the flag misuse of --policy, --branch, --ro-root, --launch-mode
+// and the push scope flags --slug, --push-url and --base.
 func policyUsage(req RunRequest) string {
 	switch req.Policy {
 	case "", "deny-all":
-		if req.Branch != "" || len(req.RORoots) > 0 || req.LaunchMode != "" {
-			return "--branch, --ro-root and --launch-mode need --policy tool"
+		if req.Branch != "" || len(req.RORoots) > 0 || req.LaunchMode != "" || req.Slug != "" || req.PushURL != "" || req.Base != "" {
+			return "--branch, --ro-root, --launch-mode, --slug, --push-url and --base need --policy tool"
 		}
 	case "tool":
 		if req.Branch == "" {
@@ -267,8 +273,31 @@ func policyUsage(req RunRequest) string {
 		if m := argvPermissionMode(req.Argv); req.LaunchMode != "" && req.LaunchMode != m {
 			return fmt.Sprintf("--launch-mode %q is not the engine argv's --permission-mode %q", req.LaunchMode, m)
 		}
+		return scopeUsage(req)
 	default:
 		return fmt.Sprintf("--policy must be deny-all or tool (got %q)", req.Policy)
+	}
+	return ""
+}
+
+var (
+	scopeSlug = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*/[A-Za-z0-9._-]+$`)
+	// Printable ASCII without spaces, not starting with -: dispatch-config's
+	// push_url rule, which the home-manager option type can match byte for byte.
+	scopeWord = regexp.MustCompile(`^[!-,.-~][!-~]*$`)
+)
+
+// scopeUsage is the misuse of the push scope flags.
+func scopeUsage(req RunRequest) string {
+	switch {
+	case (req.Slug == "") != (req.PushURL == ""):
+		return "--slug and --push-url go together"
+	case req.Slug != "" && !scopeSlug.MatchString(req.Slug):
+		return fmt.Sprintf("--slug %q is not owner/repo", req.Slug)
+	case req.PushURL != "" && !scopeWord.MatchString(req.PushURL):
+		return fmt.Sprintf("--push-url %q is not printable ASCII without spaces, or starts with -", req.PushURL)
+	case req.Base != "" && !scopeWord.MatchString(req.Base):
+		return fmt.Sprintf("--base %q is not printable ASCII without spaces, or starts with -", req.Base)
 	}
 	return ""
 }
@@ -377,7 +406,7 @@ func selectPolicy(ctx context.Context, req RunRequest, work, crewDir, approverFi
 	p, err := policy.New(policy.Context{
 		Engine: req.Engine, Work: work, Branch: req.Branch, CrewDir: crewDir, SocketDir: sock,
 		StateRoot: bus.StateRoot(o.Getenv), Home: home, GrantRoots: roots, RORoots: req.RORoots,
-		WorkerID: req.Worker, LaunchMode: req.LaunchMode, ApproverFile: approverFile,
+		WorkerID: req.Worker, LaunchMode: req.LaunchMode, Scope: scopeOf(req), ApproverFile: approverFile,
 		Guards: policy.Guards{
 			SecretRead: o.Build.SecretReadGuard, TmuxServer: o.Build.TmuxServerGuard, PublicLeak: o.Build.PublicLeakGuard,
 			Bash: o.Build.Bash, Env: env,
@@ -388,6 +417,11 @@ func selectPolicy(ctx context.Context, req RunRequest, work, crewDir, approverFi
 		return nil, err
 	}
 	return Unattended{p}, nil
+}
+
+// scopeOf is the push scope the run's flags name.
+func scopeOf(req RunRequest) policy.Scope {
+	return policy.Scope{Slug: req.Slug, PushURL: req.PushURL, Base: req.Base}
 }
 
 // grantRoots reads DISPATCH_GRANT_ROOTS, else dispatch-config's grantRoots.

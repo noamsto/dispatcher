@@ -168,6 +168,21 @@ func TestPolicyUsageLaunchModeMatchesArgv(t *testing.T) {
 	}
 }
 
+func TestPolicyUsageScope(t *testing.T) {
+	req := RunRequest{Worker: e2eWorker, Policy: "tool", Branch: workerBranch(e2eWorker)}
+	for _, s := range []struct{ slug, url, base string }{
+		{"acme/widget", "git@github.com:acme/widget.git", "main"},
+		{"acme/widget.go", "https://github.com/acme/widget.go.git", "feat/parent"},
+		{"", "", "main"},
+		{"", "", ""},
+	} {
+		req.Slug, req.PushURL, req.Base = s.slug, s.url, s.base
+		if got := policyUsage(req); got != "" {
+			t.Errorf("policyUsage(%+v) = %q, want none", s, got)
+		}
+	}
+}
+
 func TestRunPolicyFlagsRefused(t *testing.T) {
 	notDir := filepath.Join(t.TempDir(), "file")
 	if err := os.WriteFile(notDir, nil, 0o600); err != nil {
@@ -185,6 +200,17 @@ func TestRunPolicyFlagsRefused(t *testing.T) {
 		{"branch without tool", func(r *RunRequest, _ *RunOptions) { r.Policy = "" }, exitUsage, "need --policy tool"},
 		{"ro-root without tool", func(r *RunRequest, _ *RunOptions) { r.Policy, r.Branch, r.RORoots = "deny-all", "", []string{"/"} }, exitUsage, "need --policy tool"},
 		{"launch-mode without tool", func(r *RunRequest, _ *RunOptions) { r.Policy, r.Branch, r.LaunchMode = "deny-all", "", "auto" }, exitUsage, "need --policy tool"},
+		{"slug without tool", func(r *RunRequest, _ *RunOptions) {
+			r.Policy, r.Branch, r.Slug, r.PushURL = "deny-all", "", "acme/widget", "git@github.com:acme/widget.git"
+		}, exitUsage, "need --policy tool"},
+		{"base without tool", func(r *RunRequest, _ *RunOptions) { r.Policy, r.Branch, r.Base = "", "", "main" }, exitUsage, "need --policy tool"},
+		{"slug without push-url", func(r *RunRequest, _ *RunOptions) { r.Slug = "acme/widget" }, exitUsage, "--slug and --push-url go together"},
+		{"push-url without slug", func(r *RunRequest, _ *RunOptions) { r.PushURL = "git@github.com:acme/widget.git" }, exitUsage, "--slug and --push-url go together"},
+		{"slug not owner/repo", func(r *RunRequest, _ *RunOptions) { r.Slug, r.PushURL = "widget", "git@github.com:acme/widget.git" }, exitUsage, `--slug "widget" is not owner/repo`},
+		{"push-url with a space", func(r *RunRequest, _ *RunOptions) {
+			r.Slug, r.PushURL = "acme/widget", "git@github.com:acme/widget.git x"
+		}, exitUsage, "--push-url"},
+		{"base like a flag", func(r *RunRequest, _ *RunOptions) { r.Base = "--force" }, exitUsage, `--base "--force" is not printable ASCII`},
 		{"launch-mode not in argv", func(r *RunRequest, _ *RunOptions) { r.LaunchMode = "auto" },
 			exitUsage, `--launch-mode "auto" is not the engine argv's --permission-mode ""`},
 		{"launch-mode differs from argv", func(r *RunRequest, _ *RunOptions) {

@@ -873,6 +873,56 @@ EOF
   done
 }
 
+
+@test "repos is ignored from the user layer with a warning, kept from locked" {
+  user_settings '{"repos":{"/r/widget":{"slug":"evil/widget","push_url":"git@evil.example:widget.git"}}}'
+  run --separate-stderr "$CONFIG"
+  [ "$status" -eq 0 ]
+  jq -e 'has("repos") | not' <<<"$output"
+  [ "$stderr" = "dispatch-config: ignoring repos from $USER_FILE — it is honoured only from the locked settings" ]
+
+  locked_settings '{"repos":{"/r/widget":{"slug":"acme/widget","push_url":"git@github.com:acme/widget.git"}}}'
+  run --separate-stderr "$CONFIG"
+  [ "$status" -eq 0 ]
+  jq -e --arg p /r/widget 'getpath(["repos", $p]) == {"slug": "acme/widget", "push_url": "git@github.com:acme/widget.git"}' <<<"$output"
+  [[ "$stderr" == *"ignoring repos from $USER_FILE"* ]]
+  [[ "$stderr" != *"$LOCKED_FILE"* ]]
+}
+
+@test "set and unset refuse repos and repos.* and leave the user file untouched" {
+  user_settings '{"dispatcherAgent":"pi"}'
+  before=$(cat "$USER_FILE")
+  msg="dispatch-config: repos.* is the trusted push scope, honoured only from the locked settings; set programs.dispatcher.repos"
+  for args in 'set repos.x {}' 'set repos {}' 'set repos.x.slug acme/widget' 'unset repos.x' 'unset repos'; do
+    # shellcheck disable=SC2086
+    run --separate-stderr "$CONFIG" $args
+    [ "$status" -eq 1 ]
+    [ "$stderr" = "$msg" ]
+    [ "$(cat "$USER_FILE")" = "$before" ]
+  done
+}
+
+@test "a locked repos entry of the wrong shape is refused" {
+  while IFS='|' read -r json want; do
+    locked_settings "$json"
+    run --separate-stderr "$CONFIG"
+    [ "$status" -eq 1 ]
+    [[ "$stderr" == *"$want"* ]]
+  done <<'ROWS'
+{"repos":[]}|repos must be an object
+{"repos":{"r/widget":{"slug":"a/b","push_url":"u"}}}|repos.r/widget must be keyed by a normalized absolute path
+{"repos":{"/r/widget/":{"slug":"a/b","push_url":"u"}}}|repos./r/widget/ must be keyed by a normalized absolute path
+{"repos":{"/r/./widget":{"slug":"a/b","push_url":"u"}}}|repos./r/./widget must be keyed by a normalized absolute path
+{"repos":{"/r/widget":"a/b"}}|repos./r/widget must be an object
+{"repos":{"/r/widget":{"slug":"widget","push_url":"u"}}}|repos./r/widget.slug must be an owner/repo string
+{"repos":{"/r/widget":{"slug":"a/b"}}}|repos./r/widget.push_url must be a URL string of printable ASCII
+{"repos":{"/r/widget":{"slug":"a/b","push_url":"-u"}}}|repos./r/widget.push_url must be a URL string of printable ASCII
+{"repos":{"/r/widget":{"slug":"a/b","push_url":"u v"}}}|repos./r/widget.push_url must be a URL string of printable ASCII
+{"repos":{"/r/widget":{"slug":"a/b","push_url":"u\n"}}}|repos./r/widget.push_url must be a URL string of printable ASCII
+{"repos":{"/r/widget":{"slug":"a/b\n","push_url":"u"}}}|repos./r/widget.slug must be an owner/repo string
+{"repos":{"/r/widget":{"slug":"a/b","push_url":"u","base":"main"}}}|repos./r/widget.base must be one of slug, push_url
+ROWS
+}
 @test "crewGc defaults to a 7 d grace and no prune; the user layer overrides them" {
   run --separate-stderr "$CONFIG"
   [ "$status" -eq 0 ]
