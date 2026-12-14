@@ -61,6 +61,7 @@ import (
 	"github.com/noamsto/dispatcher/crew/internal/queue"
 	"github.com/noamsto/dispatcher/crew/internal/rate"
 	"github.com/noamsto/dispatcher/crew/internal/reap"
+	"github.com/noamsto/dispatcher/crew/internal/recall"
 	"github.com/noamsto/dispatcher/crew/internal/register"
 	"github.com/noamsto/dispatcher/crew/internal/remote"
 	"github.com/noamsto/dispatcher/crew/internal/reply"
@@ -221,7 +222,7 @@ var subcommands = []string{
 	"git-guard", "help", "hold", "msg", "flag", "nudge", "queue", "policy", "notes",
 	"pr-watch", "reap", "reap-autosweep", "cleanup",
 	"relay", "reply", "role-watch", "stall-watch", "status", "stream", "watch",
-	"remote-run", "remote-exec", "dispatch-row", "peer-sync", "peer-claims", "decide", "decisions", "spec-lint", "followups", "class", "trial", "ci", "route", "overseer", "sup", "migrate", "completion", "hosts", "base", "verify",
+	"remote-run", "remote-exec", "dispatch-row", "peer-sync", "peer-claims", "decide", "decisions", "spec-lint", "followups", "class", "trial", "ci", "route", "overseer", "sup", "migrate", "completion", "hosts", "base", "verify", "recall",
 }
 
 // typedSubcommands are the subcommands whose argv root binds: every name but
@@ -237,7 +238,7 @@ var typedSubcommands = map[string]bool{
 	"git-guard": true, "git-baseline": true, "reap": true, "reap-autosweep": true, "cleanup": true,
 	"adopt": true, "index": true, "gc": true, "merge": true, "pr-watch": true, "role-watch": true, "stall-watch": true, "help": true,
 	"remote-run": true, "remote-exec": true, "dispatch-row": true, "peer-sync": true, "peer-claims": true, "decide": true, "decisions": true, "spec-lint": true,
-	"followups": true, "class": true, "trial": true, "ci": true, "route": true, "overseer": true, "sup": true, "migrate": true, "completion": true, "hosts": true, "base": true, "verify": true,
+	"followups": true, "class": true, "trial": true, "ci": true, "route": true, "overseer": true, "sup": true, "migrate": true, "completion": true, "hosts": true, "base": true, "verify": true, "recall": true,
 }
 
 // passthroughCmd is dash to kong: its name, then whatever words it wants, kept
@@ -325,6 +326,7 @@ type root struct {
 
 	SpecLint specLintCmd `cmd:"" name:"spec-lint" help:"Lint a dispatcher task spec."`
 	Verify   verifyCmd   `cmd:"" name:"verify" help:"Run the task's runnable acceptance checks."`
+	Recall   recallCmd   `cmd:"" name:"recall" help:"Print the past sessions and facts that match a task title."`
 
 	GitGuard    gitGuardCmd    `cmd:"" name:"git-guard" help:"The git-config guard worktree-git.sh runs."`
 	GitBaseline gitBaselineCmd `cmd:"" name:"git-baseline" help:"List or accept the git-config baseline."`
@@ -1385,6 +1387,16 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, e env) in
 			issues[i], _ = speclint.ParseIssue(n)
 		}
 		return speclint.Run(ctx, speclint.Request{File: c.File, Issues: issues, NoHostChecks: c.NoHostChecks, JSON: c.JSON, Tier: c.Tier}, cwd, stdout, stderr, speclint.DefaultOptions())
+	}
+
+	// recall asks deja and priors about a task title for dispatch, never the bus.
+	if sub == "recall" {
+		c := parsed.typed.Recall
+		root := ""
+		if filepath.Base(paths.Common) == ".git" {
+			root = filepath.Dir(paths.Common)
+		}
+		return recall.Run(ctx, recall.Request{Repo: c.Repo, Title: c.Title, Root: root}, stdout, stderr, recall.Options{})
 	}
 
 	if sub == "verify" {

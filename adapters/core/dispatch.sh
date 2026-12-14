@@ -6524,7 +6524,7 @@ if [ "$switch_mode" = resume ] && [ -z "${DISPATCH_SPEC:-}" ] && { [ -f "$task_r
   # A re-dispatch carries the previous run's worker-notes block inside the
   # `## Task` body; the writer below appends the current one, so drop the
   # carried copy instead of stacking a second block (#842).
-  carried="$(printf '%s\n' "$carried" | _strip_attachments | _strip_block refs 'Reference repos' | _strip_lane_notes)"
+  carried="$(printf '%s\n' "$carried" | _strip_attachments | _strip_block refs 'Reference repos' | _strip_block recall Recall | _strip_lane_notes)"
 fi
 
 # A re-dispatch onto an existing branch (switch_mode=resume) is a resume, so
@@ -6691,6 +6691,20 @@ done
 # frozen for the doc's life from here: `dispatch resume` patches header lines
 # only, so a resume keeps the lane this task was dispatched in.
 _resolve_lane_profile
+# Past sessions and facts for this title (crew recall). Regenerated on every
+# dispatch, a resume too, since hits age. Best-effort: recall never fails a
+# dispatch. A review judges the diff, not history, so it gets none.
+recall_block=""
+if [ "$kind" != review ]; then
+  recall_slug="$(_origin_slug)"
+  if [ -n "$recall_slug" ]; then
+    # stderr passes through: a dropped deja or priors source says why there.
+    recall_block="$(crew recall --repo "$recall_slug" --title "$title")" || {
+      echo "dispatch: warning: crew recall failed — no recall block in the task doc" >&2
+      recall_block=""
+    }
+  fi
+fi
 # A remote-mode worker's dispatcher pane is on another tmux server: stamped
 # empty, so dispatch-notify skips its ping.
 task_dispatcher_pane="${TMUX_PANE:-}"
@@ -6762,6 +6776,9 @@ task_dispatcher_host="${DISPATCH_ORIGIN_HOST:-}"
     _read_repo_names "$read_repo_refs" | sed 's/^/- /'
     printf '<!-- /refs -->\n'
   fi
+  # `crew recall` prints the whole block, sentinels included; _strip_block
+  # anchors on them so a re-dispatch replaces it.
+  [ -z "$recall_block" ] || printf '\n%s\n' "$recall_block"
   if [ "$kind" = review ]; then
     printf '\n'
     cat "$review_contract"

@@ -1,0 +1,18 @@
+usage: crew recall --repo <owner/name> --title <title>
+
+Print the past sessions (deja) and facts (priors) that match a task title, as
+the `## Recall` block dispatch appends to a worker's WORKER_TASK.md. It runs
+`deja search --json` on the title and keeps the sessions that worked in
+owner/name, and runs `priors search -repo <name>` once per title keyword (at
+most four). Each tool call has a 4-second timeout; a missing, slow or failing
+tool drops only its own lines. Every recalled line is folded to one line
+behind a fixed `- deja ` or `- priors ` prefix, so recalled text cannot add a
+heading, a fence or an acceptance item to the task doc.
+
+Prints nothing when neither tool has a hit. Exits 0 whatever the tools did,
+and 2 for a bad argument.
+
+  --repo    The origin repo, as owner/name
+  --title   The task title to recall for
+
+  crew recall --repo noamsto/dispatcher --title "retro sweep misses closed issues"
