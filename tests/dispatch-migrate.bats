@@ -1370,3 +1370,25 @@ EOF
   lead_launch | grep -qF '/WORKER_PROTOCOL.claude.md'
   run ! grep -qF '/WORKER_PROTOCOL_LIGHT.claude.md' <<<"$(lead_launch)"
 }
+
+@test "dispatch migrate scopes recorded protocol to crew_id in a shared log and preserves full on claude" {
+  printf '#!/usr/bin/env bash\nexec -a claude bash -c "while :; do sleep 1; done"\n' >"$STUB_DIR/claude"
+  run --separate-stderr dispatch standard opus --effort medium --protocol full --crew-id c1 7 -- x
+  [ "$status" -eq 0 ] || {
+    echo "$stderr" >&2
+    false
+  }
+  WID="$(sed -n 's/^worker_id: //p' <<<"$output")"
+  LWT="$(git -C "$TEST_REPO" worktree list --porcelain | awk -v b="branch refs/heads/$BRANCH" '/^worktree /{p = $2} $0 == b {print p}')"
+  poll_for 100 local_engine_live
+  jq -nc --arg b "$BRANCH" '{ts: (now * 1000 | floor), crew_id: "c2", kind: "dispatch", branch: $b, worker_id: ("worker:" + $b + "#other"), engine: "claude", model: "opus", effort: "medium", protocol: "light"}' >>"$LBUS"
+  sed -i 's/^protocol: .*/protocol: light/' "$LWT/WORKER_TASK.md"
+
+  CREW_ID=c1 migrate 7 --host mini --now
+  migrated_ok
+  jq -s -e 'any(.[]; .argv[0] == "dispatch" and .argv[1] != "--engines" and ((.argv | index("--protocol")) as $i | $i != null and .argv[$i + 1] == "full"))' "$SSH_REQS"
+  jq -e '.protocol == "full"' <<<"$(remote_rows)"
+  grep -qx 'protocol: full' "$(remote_wt "$BRANCH")/WORKER_TASK.md"
+  lead_launch | grep -qF '/WORKER_PROTOCOL.claude.md'
+  run ! grep -qF '/WORKER_PROTOCOL_LIGHT.claude.md' <<<"$(lead_launch)"
+}

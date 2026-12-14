@@ -813,6 +813,11 @@ printf '%s\n' "$base" "$user" "$locked" "$env_layer" | jq -n --argjson show_orig
     else . end;
   [inputs | lower_trackers | lower_engines] as [$base, $user, $locked, $env]
   | $base * $user * $locked * $env
+  | reduce ([$base, $user, $locked, $env][]) as $layer (.;
+      if (.protocolDefaults | type) == "object" and (.protocolDefaults.byEngine | type) == "object"
+         and ($layer.protocolDefaults | type) == "object" and ($layer.protocolDefaults.byEngine | type) == "object"
+      then .protocolDefaults.byEngine |= (. + $layer.protocolDefaults.byEngine)
+      else . end)
   | need(["engines"]; "a non-empty array of strings"; string_array and length > 0)
   | need(["grantRoots"]; "an array of strings without \":\""; string_array and all(.[]; contains(":") | not))
   | need(["openrouter"]; "an object"; type == "object")

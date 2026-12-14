@@ -1874,6 +1874,35 @@ _fresh_seams_requested() {
   jq -e '.freshSeams == true' <<<"$settings" >/dev/null
 }
 
+# _eval_fresh_seams [quiet] — set fresh_seams=true when requested and eligible,
+# else fresh_seams=false and (unless quiet is non-empty) explain why on stderr.
+_eval_fresh_seams() {
+  local quiet="${1:-}" fresh_why=""
+  fresh_seams=false
+  _fresh_seams_requested || return 0
+  fresh_launcher="$(command -v lead-launcher || true)"
+  if [ "$agent" != claude ] && [ "$agent" != pi ]; then
+    fresh_why="engine $agent has no fresh relaunch (claude and pi only)"
+  elif [ "$kind" != implement ]; then
+    fresh_why="--review workers keep one session"
+  elif [ "$tier" = trivial ]; then
+    fresh_why="tier trivial has no execute or review seam (standard and deep only)"
+  elif [ "$protocol" = light ]; then
+    fresh_why="protocol light uses one session without phase files"
+  elif [ -n "$owner_auth" ]; then
+    fresh_why="--owner-auth is authorized in the launch prompt of one session"
+  elif [ -n "${DISPATCH_MIGRATE_DIR:-}" ]; then
+    fresh_why="a migrated lead continues its one session"
+  elif [[ $fresh_launcher != /* ]]; then
+    fresh_why="lead-launcher is not on PATH"
+  fi
+  if [ -n "$fresh_why" ]; then
+    [ -n "$quiet" ] || echo "dispatch: --fresh-seams not armed — $fresh_why" >&2
+  else
+    fresh_seams=true
+  fi
+}
+
 # _model_in_row <agent> <tier> <model> — true when modelMap's row admits
 # <model> by a `models` glob or a `regex` ERE; a missing row admits nothing.
 _model_in_row() {
@@ -4706,6 +4735,24 @@ fi
 
 protocol="${protocol_flag:-$(_default_protocol "$agent" "$model")}"
 
+_check_protos=()
+if [ -z "$protocol_flag" ] && [ -n "$auto_trial" ] && [ "${#auto_arm_ids[@]}" -gt 0 ]; then
+  for _arm_id in "${auto_arm_ids[@]}"; do
+    _check_protos+=("$(_default_protocol "$agent" "$_arm_id")")
+  done
+else
+  _check_protos+=("$protocol")
+fi
+_any_full_proto=0
+_any_light_proto=0
+for _p in "${_check_protos[@]}"; do
+  if [ "$_p" = light ]; then
+    _any_light_proto=1
+  else
+    _any_full_proto=1
+  fi
+done
+
 model_gate
 
 # Tier↔model gate (#89). Enforces tier-appropriateness on top of
@@ -4885,7 +4932,7 @@ grid_default_critics=""
 if [ -z "$grid_roles" ] && [ -z "$grid_flag" ] && [ -z "$no_grid" ]; then
   if [ "$kind" = review ]; then
     : # no spec/plan phase, so no critic grid
-  elif [ "$tier" = deep ] && [ "$plan_val" != provided ] && [ "$protocol" != light ]; then
+  elif [ "$tier" = deep ] && [ "$plan_val" != provided ] && [ "$_any_full_proto" = 1 ]; then
     grid_flag=1
     grid_default_critics=1
   fi
@@ -5051,14 +5098,6 @@ for id in "${local_ids[@]}"; do
 done
 [ -z "$chrome" ] || chrome_gate
 
-_check_protos=()
-if [ -z "$protocol_flag" ] && [ -n "$auto_trial" ] && [ "${#auto_arm_ids[@]}" -gt 0 ]; then
-  for _arm_id in "${auto_arm_ids[@]}"; do
-    _check_protos+=("$(_default_protocol "$agent" "$_arm_id")")
-  done
-else
-  _check_protos+=("$protocol")
-fi
 mapfile -t required_protocol_files < <({
   printf '%s\n' WORKER_PROTOCOL.md EVIDENCE_REVIEW.md
   for _p in "${_check_protos[@]}"; do
@@ -5133,31 +5172,11 @@ fi
 
 # An owner authorization lives in the launch prompt alone, so a run carrying one
 # never gets a second, lead-triggered session.
-fresh_seams=false
-if _fresh_seams_requested; then
-  fresh_launcher="$(command -v lead-launcher || true)"
-  fresh_why=""
-  if [ "$agent" != claude ] && [ "$agent" != pi ]; then
-    fresh_why="engine $agent has no fresh relaunch (claude and pi only)"
-  elif [ "$kind" != implement ]; then
-    fresh_why="--review workers keep one session"
-  elif [ "$tier" = trivial ]; then
-    fresh_why="tier trivial has no execute or review seam (standard and deep only)"
-  elif [ "$protocol" = light ]; then
-    fresh_why="protocol light uses one session without phase files"
-  elif [ -n "$owner_auth" ]; then
-    fresh_why="--owner-auth is authorized in the launch prompt of one session"
-  elif [ -n "${DISPATCH_MIGRATE_DIR:-}" ]; then
-    fresh_why="a migrated lead continues its one session"
-  elif [[ $fresh_launcher != /* ]]; then
-    fresh_why="lead-launcher is not on PATH"
-  fi
-  if [ -n "$fresh_why" ]; then
-    echo "dispatch: --fresh-seams not armed — $fresh_why" >&2
-  else
-    fresh_seams=true
-  fi
+_fresh_seams_quiet=""
+if [ -z "$protocol_flag" ] && [ -n "$auto_trial" ] && [ "$_any_full_proto" = 1 ] && [ "$_any_light_proto" = 1 ]; then
+  _fresh_seams_quiet=1
 fi
+_eval_fresh_seams "$_fresh_seams_quiet"
 
 # A minted issue's body is the spec's summary — its text before the first `##`
 # heading, written for someone outside this crew. The rest of the spec is the
@@ -5729,10 +5748,21 @@ if [ -n "$auto_trial" ]; then
   fi
   model="${auto_arm_ids[$auto_pick]}" model_sigil="@$auto_arm"
   if [ -z "$protocol_flag" ]; then
+    _prev_protocol="$protocol"
     protocol="$(_default_protocol "$agent" "$model")"
-    if [ "$protocol" = light ] && [ "$fresh_seams" = true ]; then
-      fresh_seams=false
-      echo "dispatch: --fresh-seams not armed — protocol light uses one session without phase files" >&2
+    if [ "$protocol" = light ] && [ -n "$grid_default_critics" ]; then
+      grid_default_critics=""
+      grid_flag=""
+      grid_roles=""
+      roles_stamp=""
+      role_names=()
+      role_agents=()
+      role_models=()
+      role_efforts=()
+      role_sigils=()
+    fi
+    if [ -n "$_fresh_seams_quiet" ] || [ "$protocol" != "$_prev_protocol" ]; then
+      _eval_fresh_seams
     fi
   fi
 fi

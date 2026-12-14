@@ -1782,3 +1782,36 @@ null|protocolDefaults must be an object
 {"byEngine":{"pi":{"models":"anthropic/*"}}}|protocolDefaults.byEngine.pi.models must be an array of non-empty strings
 ROWS
 }
+
+@test "protocolDefaults: user engine override replaces base entry wholesale and preserves show-origin" {
+  user_settings '{"protocolDefaults":{"byEngine":{"claude":{"classes":["premium"]}}}}'
+  run --separate-stderr "$CONFIG"
+  [ "$status" -eq 0 ]
+  [ -z "$stderr" ]
+  jq -e '
+    .protocolDefaults.byEngine.claude == {"classes":["premium"]}
+    and (.protocolDefaults.byEngine.claude | has("default") | not)
+  ' <<<"$output"
+
+  run --separate-stderr "$CONFIG" --show-origin
+  [ "$status" -eq 0 ]
+  jq -e '
+    .protocolDefaults.byEngine.claude == {"classes":{"value":["premium"],"origin":"user"}}
+    and .protocolDefaults.byEngine.codex == {"classes":{"value":["premium"],"origin":"base"}}
+  ' <<<"$output"
+
+  user_settings '{"protocolDefaults":{"byEngine":{"codex":{"default":"full"}}}}'
+  run --separate-stderr "$CONFIG"
+  [ "$status" -eq 0 ]
+  [ -z "$stderr" ]
+  jq -e '
+    .protocolDefaults.byEngine.codex == {"default":"full"}
+    and (.protocolDefaults.byEngine.codex | has("classes") | not)
+  ' <<<"$output"
+
+  user_settings '{"protocolDefaults":{"byEngine":{"claude":{"default":"full","classes":["premium"]}}}}'
+  run --separate-stderr "$CONFIG"
+  [ "$status" -eq 0 ]
+  [ -z "$stderr" ]
+  jq -e '.protocolDefaults.byEngine.claude == {"default":"full","classes":["premium"]}' <<<"$output"
+}

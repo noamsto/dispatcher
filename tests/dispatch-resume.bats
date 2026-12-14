@@ -6154,3 +6154,45 @@ EOF
   [ "$status" -ne 0 ]
   [[ $stderr == *"usage: dispatch resume"* ]]
 }
+
+@test "protocol: dispatch resume --protocol is refused from a worker or role pane" {
+  setup_worker_wt 'protocol: full'
+  cd "$WT"
+  CREW_WORKER_ID="worker:feat/x#s1" run --separate-stderr run_resume --protocol light
+  [ "$status" -eq 1 ]
+  [[ $stderr == *"dispatcher-only"* ]]
+
+  CREW_ROLE_ID="role:feat/x:reviewer#s1" run --separate-stderr run_resume --protocol light
+  [ "$status" -eq 1 ]
+  [[ $stderr == *"dispatcher-only"* ]]
+}
+
+@test "protocol: shared layout-1 log scopes recorded protocol to crew_id" {
+  setup_worker_wt 'protocol: full'
+  stub_tmux_with_pane_at_wt '@4' '%8' iris
+  mkdir -p "$TEST_REPO/.git/crew"
+  jq -nc '{ts: 1, crew_id: "c1", kind: "dispatch", branch: "feat/7-a-thing", engine: "claude", model: "sonnet", effort: "medium", protocol: "full"}' >>"$(bus_log)"
+  jq -nc '{ts: 2, crew_id: "c2", kind: "dispatch", branch: "feat/7-a-thing", engine: "claude", model: "sonnet", effort: "medium", protocol: "light"}' >>"$(bus_log)"
+  cd "$WT"
+  run --separate-stderr run_resume
+  [ "$status" -eq 0 ]
+  grep -q -- "--append-system-prompt-file $DISPATCHER_PROTOCOL_DIR/WORKER_PROTOCOL.claude.md" <(launch_log)
+  run ! grep -q -- "WORKER_PROTOCOL_LIGHT\.claude\.md" <(launch_log)
+  grep -qx 'protocol: full' "$WT/WORKER_TASK.md"
+  [ "$(jq -r 'select(.kind == "resume" and .crew_id == "c1") | .protocol' "$(bus_log)" | tail -1)" = full ]
+}
+
+@test "protocol: resume preserves recorded full on claude without flipping to light" {
+  setup_worker_wt 'protocol: full'
+  sed -i 's/^model: sonnet/model: opus/' "$WT/WORKER_TASK.md"
+  stub_tmux_with_pane_at_wt '@4' '%8' iris
+  mkdir -p "$TEST_REPO/.git/crew"
+  jq -nc '{ts: 1, crew_id: "c1", kind: "dispatch", branch: "feat/7-a-thing", engine: "claude", model: "opus", effort: "high", protocol: "full"}' >>"$(bus_log)"
+  cd "$WT"
+  run --separate-stderr run_resume
+  [ "$status" -eq 0 ]
+  grep -q -- "--append-system-prompt-file $DISPATCHER_PROTOCOL_DIR/WORKER_PROTOCOL.claude.md" <(launch_log)
+  run ! grep -q -- "WORKER_PROTOCOL_LIGHT\.claude\.md" <(launch_log)
+  grep -qx 'protocol: full' "$WT/WORKER_TASK.md"
+  [ "$(jq -r 'select(.kind == "resume") | .protocol' "$(bus_log)" | tail -1)" = full ]
+}

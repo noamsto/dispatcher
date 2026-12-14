@@ -819,30 +819,28 @@ _default_protocol() {
       ) | join("")) + "\\z";
     def matches_glob($m; $g): $m | test($g | glob_re);
     (.protocolDefaults.byEngine[$a] // {}) as $e
-    | if ($e.default // "") | IN("light", "full") then $e.default
-      elif ($e.models // []) | any(matches_glob($m; .)) then "light"
-      else
-        . as $s
-        | (first(["premium", "standard", "cheap"][] as $c
-            | select(($s.classes[$a][$c] // [])
-                | any((if type == "object" then .glob else . end) as $g
-                  | ($g | type) == "string" and matches_glob($m; $g)))
-            | $c) // "") as $cls
-        | if $cls != "" and (($e.classes // []) | index($cls) != null) then "light"
-          else (.protocolDefaults.default // "full")
-          end
+    | . as $s
+    | (first(["premium", "standard", "cheap"][] as $c
+        | select(($s.classes[$a][$c] // [])
+            | any((if type == "object" then .glob else . end) as $g
+              | ($g | type) == "string" and matches_glob($m; $g)))
+        | $c) // "") as $cls
+    | if ($e.models // []) | any(matches_glob($m; .)) then "light"
+      elif $cls != "" and (($e.classes // []) | index($cls) != null) then "light"
+      elif ($e.default // "") | IN("light", "full") then $e.default
+      else (.protocolDefaults.default // "full")
       end
   ' <<<"$settings"
 }
 
-# _trusted_recorded_protocol <events_log> <branch> <task_record> — resolve the
+# _trusted_recorded_protocol <events_log> <branch> <task_record> [crew_id] — resolve the
 # recorded protocol ("light" or "full") only from trusted dispatcher-written
 # sources (events_log or task_record header), never worktree WORKER_TASK.md.
 _trusted_recorded_protocol() {
-  local events_log="${1:-}" branch="${2:-}" task_record="${3:-}" p=""
+  local events_log="${1:-}" branch="${2:-}" task_record="${3:-}" crew_id="${4:-}" p=""
   if [ -n "$events_log" ] && [ -f "$events_log" ] && [ -r "$events_log" ]; then
-    p="$(jq -nrR --arg b "$branch" \
-      '[inputs | fromjson? | objects | select((.kind == "dispatch" or .kind == "resume") and .branch == $b and (.protocol? | strings | IN("light", "full")))] | (.[-1].protocol // empty)' \
+    p="$(jq -nrR --arg b "$branch" --arg c "$crew_id" \
+      '[inputs | fromjson? | objects | select((.kind == "dispatch" or .kind == "resume") and .branch == $b and ($c == "" or .crew_id == $c) and (.protocol? | strings | IN("light", "full")))] | (.[-1].protocol // empty)' \
       "$events_log" 2>/dev/null || true)"
     if [ "$p" = light ] || [ "$p" = full ]; then
       printf '%s\n' "$p"

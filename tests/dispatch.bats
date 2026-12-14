@@ -2142,7 +2142,7 @@ EOF
 }
 
 @test "deep dispatches on every engine default to the grid too" {
-  run grep -F -- 'elif [ "$tier" = deep ] && [ "$plan_val" != provided ] && [ "$protocol" != light ]; then' "$DISPATCH"
+  run grep -F -- 'elif [ "$tier" = deep ] && [ "$plan_val" != provided ] && [ "$_any_full_proto" = 1 ]; then' "$DISPATCH"
   [ "$status" -eq 0 ]
 }
 
@@ -21891,4 +21891,112 @@ EOF
   _fs_launcher
   _fs_not_armed "protocol light uses one session without phase files" standard sonnet --agent claude --effort medium --no-grid --fresh-seams --crew-id c1 42 "light fresh seams claude"
   _fs_not_armed "protocol light uses one session without phase files" standard openrouter/deepseek/deepseek-v4-flash --agent pi --effort high --no-grid --protocol light --fresh-seams --crew-id c1 43 "light fresh seams pi"
+}
+
+@test "protocol: user-overridden protocolDefaults applies classes before engine default" {
+  stub_launch_bins
+  mkdir -p "$XDG_CONFIG_HOME/dispatcher"
+  printf '{"protocolDefaults":{"byEngine":{"claude":{"classes":["premium"]}}}}\n' \
+    >"$XDG_CONFIG_HOME/dispatcher/settings.json"
+
+  DISPATCH_PROFILE=work run run_dispatch deep opus --agent claude --effort high --crew-id c1 42 "override classes opus"
+  [ "$status" -eq 0 ]
+  _assert_protocol_dispatch light "$TEST_REPO/.dispatch-wt/feat-42-override-classes-opus" "feat/42-override-classes-opus"
+
+  DISPATCH_PROFILE=work run run_dispatch trivial haiku --agent claude --effort low --crew-id c1 43 "override classes haiku"
+  [ "$status" -eq 0 ]
+  _assert_protocol_dispatch full "$TEST_REPO/.dispatch-wt/feat-43-override-classes-haiku" "feat/43-override-classes-haiku"
+
+  printf '{"protocolDefaults":{"byEngine":{"claude":{"default":"full","classes":["premium"]}}}}\n' \
+    >"$XDG_CONFIG_HOME/dispatcher/settings.json"
+
+  DISPATCH_PROFILE=work run run_dispatch deep opus --agent claude --effort high --crew-id c1 44 "override default full opus"
+  [ "$status" -eq 0 ]
+  _assert_protocol_dispatch light "$TEST_REPO/.dispatch-wt/feat-44-override-default-full-opus" "feat/44-override-default-full-opus"
+
+  DISPATCH_PROFILE=work run run_dispatch trivial haiku --agent claude --effort low --crew-id c1 45 "override default full haiku"
+  [ "$status" -eq 0 ]
+  _assert_protocol_dispatch full "$TEST_REPO/.dispatch-wt/feat-45-override-default-full-haiku" "feat/45-override-default-full-haiku"
+}
+
+@test "protocol: --host forwards --protocol full to remote host" {
+  stub_launch_bins
+  _host_crew_stub
+  run --separate-stderr run_dispatch standard sonnet --host mini --effort medium --protocol full --crew-id c1 42 "host proto full"
+  [ "$status" -eq 3 ]
+  call="$(grep -- '-- dispatch standard' "$STUB_LOG")"
+  [[ "$call" == *" --protocol full "* ]]
+}
+
+@test "protocol: @premium sigil defaults to light on codex, agy, and cursor" {
+  stub_launch_bins
+  local eng model bin marker issue slug branch wt
+  while IFS='|' read -r eng model bin marker issue; do
+    : >"$STUB_LOG"
+    DISPATCH_PROFILE=work DISPATCH_ENGINES="claude codex cursor pi agy" \
+      run run_dispatch deep @premium --agent "$eng" --effort high --crew-id c1 "$issue" "sigil proto $eng"
+    [ "$status" -eq 0 ]
+    slug="feat-${issue}-sigil-proto-${eng}"
+    branch="feat/${issue}-sigil-proto-${eng}"
+    wt="$TEST_REPO/.dispatch-wt/$slug"
+    _assert_protocol_dispatch light "$wt" "$branch"
+    _replay_lead_launch "$bin" "$marker"
+    [[ "${argv[$((${#argv[@]} - 1))]}" == "Read $DISPATCHER_PROTOCOL_DIR/WORKER_PROTOCOL_LIGHT.md and WORKER_TASK.md, then run the task end-to-end."* ]]
+    run ! grep -q '^roles:' "$wt/WORKER_TASK.md"
+  done <<'EOF'
+codex|gpt-5.6-sol|codex|codex --profile worker|42
+agy|gemini-4-neon-high|agy|agy --dangerously-skip-permissions|43
+cursor|kimi-k3-high|cursor-agent|cursor-agent --force|44
+EOF
+}
+
+@test "protocol: @auto mixed-protocol arms evaluate fresh-seams on the drawn arm without duplicate warnings" {
+  stub_launch_bins
+  _fs_launcher
+  _auto_crew_stub
+  mkdir -p "$XDG_CONFIG_HOME/dispatcher"
+  printf '{"protocolDefaults":{"byEngine":{"claude":{"classes":["premium"]}}}}\n' \
+    >"$XDG_CONFIG_HOME/dispatcher/settings.json"
+
+  # Wrap trial assign to draw a deterministic arm via STUB_DRAW_ARM.
+  cat >"$BATS_TEST_TMPDIR/crew-wrap" <<EOF
+#!/usr/bin/env bash
+case "\${1:-} \${2:-}" in
+"trial assign")
+  tok=""
+  for ((i=1; i<=\$#; i++)); do
+    if [ "\${!i}" = "--token" ]; then
+      j=\$((i + 1))
+      tok="\${!j}"
+      break
+    fi
+  done
+  jq -nc --arg t "\$tok" --arg a "\${STUB_DRAW_ARM}" '{id:"t-auto",token:\$t,arm:\$a,draw:"0.12345"}'
+  exit 0
+  ;;
+"trial commit" | "trial release")
+  exit 0
+  ;;
+esac
+exec "$STUB_DIR/crew.orig" "\$@"
+EOF
+  cp "$STUB_DIR/crew" "$STUB_DIR/crew.orig"
+  cp "$BATS_TEST_TMPDIR/crew-wrap" "$STUB_DIR/crew"
+  chmod +x "$STUB_DIR/crew"
+
+  # Case 1: arm 0 is premium (light), drawn arm is cheap (full) -> light -> full arms fresh_seams.
+  _auto_trial_state plan=required premium cheap
+  STUB_DRAW_ARM=cheap DISPATCH_PROFILE=personal run --separate-stderr run_dispatch standard @auto --effort medium --fresh-seams --crew-id c1 42 "auto light to full"
+  [ "$status" -eq 0 ] || { echo "$stderr" >&2; false; }
+  [[ "$stderr" != *"--fresh-seams not armed"* ]]
+  grep -qx 'protocol: full' "$TEST_REPO/.dispatch-wt/feat-42-auto-light-to-full/WORKER_TASK.md"
+  grep -qx 'fresh_seams: true' "$TEST_REPO/.dispatch-wt/feat-42-auto-light-to-full/WORKER_TASK.md"
+
+  # Case 2: arm 0 is cheap (full), drawn arm is premium (light) -> full -> light disarms fresh_seams once.
+  _auto_trial_state plan=required cheap premium
+  STUB_DRAW_ARM=premium DISPATCH_PROFILE=personal run --separate-stderr run_dispatch standard @auto --effort medium --fresh-seams --crew-id c1 43 "auto full to light"
+  [ "$status" -eq 0 ] || { echo "$stderr" >&2; false; }
+  [ "$(grep -cF -- 'protocol light uses one session without phase files' <<<"$stderr")" -eq 1 ]
+  grep -qx 'protocol: light' "$TEST_REPO/.dispatch-wt/feat-43-auto-full-to-light/WORKER_TASK.md"
+  run ! grep -qx 'fresh_seams: true' "$TEST_REPO/.dispatch-wt/feat-43-auto-full-to-light/WORKER_TASK.md"
 }

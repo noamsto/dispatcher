@@ -486,6 +486,14 @@ if [ -n "$rearm_roles" ] && [ -n "$fresh$do_print$ignore_map$agent_flag$model_fl
   exit 1
 fi
 
+if [ -n "$protocol_flag" ]; then
+  if [ -n "${CREW_WORKER_ID:-}" ] || [ -n "${CREW_ROLE_ID:-}" ] ||
+    { [ -n "${TMUX_PANE:-}" ] && [ -n "$(tmux display-message -p -t "$TMUX_PANE" '#{@crew_branch}' 2>/dev/null)" ]; }; then
+    echo "dispatch resume: --protocol is dispatcher-only — a worker or role pane cannot change its own protocol" >&2
+    exit 1
+  fi
+fi
+
 if [ -n "$target" ]; then
   _resolve_target_worktree "$target"
 fi
@@ -603,7 +611,7 @@ fi
 if [ -n "$protocol_flag" ]; then
   protocol="$protocol_flag"
 else
-  protocol="$(_trusted_recorded_protocol "$crew_log" "$branch" "$crew_dir/tasks/$branch")"
+  protocol="$(_trusted_recorded_protocol "$crew_log" "$branch" "$crew_dir/tasks/$branch" "$crew_id")"
 fi
 lead_proto_file="$(_worker_protocol_file "$agent" "$protocol")"
 # A layout-2 crew's panes resolve it through XDG_STATE_HOME, which a pane takes
@@ -802,7 +810,6 @@ mapfile -t required_protocol_files < <({
     _worker_protocol_files "$agent"
   fi
 } | awk '!seen[$0]++')
-[ -z "$grid_roles" ] || required_protocol_files+=(GRID_PROTOCOL.md)
 _require_protocol_files "$PROTOCOL_DIR" "dispatch resume" "${required_protocol_files[@]}"
 _check_protocol_rev "$PROTOCOL_DIR" "dispatch resume"
 _settings_load

@@ -266,11 +266,14 @@ func readLog(path string) logFile {
 	return logFile{lines: strings.Split(strings.TrimSuffix(string(data), "\n"), "\n")}
 }
 
-// readTaskDoc is the doc plus its six header fields, each the first line
-// anywhere that starts `field:` (`sed -n 's/^f:[[:space:]]*//p' | head -1 |
-// tr -d '[:space:]'`): sed strips leading glibc spaces, multibyte ones
-// included, then tr deletes every ASCII one. An unreadable doc leaves every
-// field empty.
+// readTaskDoc is the doc plus its seven header fields: six (`tier`, `kind`,
+// `engine`, `plan`, `resume`, `protocol_dir`) parsed via ledger.HeaderField as
+// the first line anywhere that starts `field:` (`sed -n 's/^f:[[:space:]]*//p'
+// | head -1 | tr -d '[:space:]'`: sed strips leading glibc spaces, multibyte
+// ones included, then tr deletes every ASCII one), and `protocol` restricted
+// by headerOnlyField to lines before the first blank line so body prose under
+// `## Task` cannot trigger `doc.protocol == "light"`. An unreadable doc leaves
+// every field empty.
 func readTaskDoc(path string) taskDoc {
 	data, err := os.ReadFile(path)
 	if err != nil {

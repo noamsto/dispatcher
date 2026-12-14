@@ -1,6 +1,6 @@
 # Harness unhobbling plan
 
-Status: in progress, 2026-12-13 — Phase 3 (`WORKER_PROTOCOL_LIGHT`) and the Phase 0 `protocol` recording/`crew rate --report` slice are implemented; the remaining phases are not built yet.
+Status: in progress, 2026-12-13 — Shipped: Phase 0 `plan_arms`/`reverted` and `protocol` recording/`crew rate --report` split; Phase 1 `crew verify` and `crew spec-lint`; Phase 2 `crew peek`/`ask`/`flag`/`base` and PR-watch (`crew pr-watch` / `crew watch`); Phase 3 (`WORKER_PROTOCOL_LIGHT`); and Phase 4 default cutover (`protocolDefaults`). Remaining: retro taxonomy cleanup, full manual-ledger removal, pacing output on `crew status working`, and batch file-overlap warnings.
 
 ## Why
 
@@ -165,9 +165,11 @@ Size: 3 to 5 standard tasks.
 Size: 1 deep task. Protocol text edits go to pi or local workers, because the
 claude classifier blocks them.
 
-Status: implemented (including the Phase 0 `protocol: light|full` recording in `WORKER_TASK.md` and `dispatch`/`resume` bus rows, plus `crew rate --report`).
+Status: implemented (including Phase 0 `plan_arms`/`reverted` and `protocol: light|full` recording in `WORKER_TASK.md`, `dispatch`/`resume` bus rows, and `crew rate --report`, Phase 1 `crew verify`/`spec-lint`, and Phase 2 `crew peek`/`ask`/`flag`/`base`/PR-watch).
 
 ### 4. Rollout
+
+Status: default cutover implemented via `protocolDefaults` (`light` default for claude, pi Anthropic models, and codex/agy/cursor `premium`; `--protocol full` escape hatch); ongoing monitoring and tripwire watch below.
 
 No A/B (owner decision, 2026-12-13): the cuts follow Anthropic's published
 guidance, and a small quality dip is acceptable for the saving. Light becomes

@@ -261,7 +261,7 @@ model="$(_hdr model)"
 effort="$(_hdr effort)"
 agent="$(_hdr engine)"
 plan="$(_hdr plan)"
-protocol="$(_trusted_recorded_protocol "$events" "$branch" "$task_record")"
+protocol="$(_trusted_recorded_protocol "$events" "$branch" "$task_record" "$crew_id")"
 mcp="$(_hdr mcp)"
 title="$(_hdr title)"
 _require_safe tier "$tier" '^(trivial|standard|deep)$'

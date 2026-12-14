@@ -123,7 +123,12 @@
         if (.cohort | type) == "string" and ((.cohort | split("/") | length) >= 3)
         then (.cohort | split("/") | .[2:] | join("/"))
         else "unknown" end;
-      def with_cohort(a; c): if $cohort then (a | .[:4] + [c] + .[4:]) else a end;
+      def with_protocol(a; p): if $split_protocol then (a | .[:3] + [p] + .[3:]) else a end;
+      def with_cohort(a; c):
+        if $cohort then
+          (if $split_protocol then 4 else 3 end) as $idx
+          | (a | .[:$idx] + [c] + .[$idx:])
+        else a end;
 
       # Plan-arm breakdown: whether the plan critic pays for itself. One row per
       # arm over a group's owned-PR implement runs, trivial excluded.
@@ -180,7 +185,7 @@
       # The text section as lines, or [] when no group has an arm row.
       def plan_arm_lines($groups):
         ($groups | map(. as $g | (.plan_arms // [])[] | . as $a | [
-            $g.engine, $g.model, $g.tier, $g.protocol, $a.arm,
+            $g.engine, $g.model, $g.tier, $a.arm,
             render_agg($a.n.k; $a.n.n; ($a.n.value|tostring)),
             render_agg($a.merge_pct.k; $a.merge_pct.n; ($a.merge_pct.value|tostring)),
             render_agg($a.ci1_pct.k; $a.ci1_pct.n; ($a.ci1_pct.value|tostring)),
@@ -189,11 +194,11 @@
             render_agg($a.cost_median.k; $a.cost_median.n; ($a.cost_median.value|fmt1)),
             render_agg($a.ttpr_ms.k; $a.ttpr_ms.n; ($a.ttpr_ms.value|humanize_ms)),
             render_agg($a.revert_pct.k; $a.revert_pct.n; ($a.revert_pct.value|tostring))
-          ])) as $rows
+          ] | with_protocol(.; $g.protocol))) as $rows
         | if ($rows | length) == 0 then []
           else
-            ["engine","model","tier","protocol","plan arm","n","merge%","ci1","rework","high","cost med","ttpr","revert%"] as $h
-            | [true,true,true,true,true,false,false,false,false,false,false,false,false] as $l
+            (["engine","model","tier","plan arm","n","merge%","ci1","rework","high","cost med","ttpr","revert%"] | with_protocol(.; "protocol")) as $h
+            | ([true,true,true,true,false,false,false,false,false,false,false,false] | with_protocol(.; true)) as $l
             | ([$h] + $rows) as $all
             | ([range(0; $h | length) | . as $c | ($all | map(.[$c] | length) | max)]) as $w
             | def padrow($row): [range(0; $h | length) | . as $c
@@ -299,14 +304,16 @@
           )
         | sort_by([.engine, .model, .tier] + (if $split_protocol then [.protocol] else [] end) + (if $cohort then [.cohort] else [] end));
 
-      with_cohort(["engine","model","tier","protocol","n","inc","run","pend","pr%","merge%","ttpr","ttmerge","rework","high","rounds","blocked","ci1","notes","rev","cost","tok_in","tok_out","tok_cr","tok_cw"]; "cohort") as $headers
-      | with_cohort([true,true,true,true,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false]; true) as $left
+      (["engine","model","tier","n","inc","run","pend","pr%","merge%","ttpr","ttmerge","rework","high","rounds","blocked","ci1","notes","rev","cost","tok_in","tok_out","tok_cr","tok_cw"]
+       | with_protocol(.; "protocol") | with_cohort(.; "cohort")) as $headers
+      | ([true,true,true,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false]
+         | with_protocol(.; true) | with_cohort(.; true)) as $left
       | (stats | map((if $cohort then . else del(.cohort) end) | if $split_protocol then . else del(.protocol) end)) as $groups
       | if $want_json then $groups
         else
           ($groups | map(
               . as $g | [
-                .engine, .model, .tier, .protocol,
+                .engine, .model, .tier,
                 render_agg(.n.k; .n.n; (.n.value|tostring)),
                 (.inc|tostring), (.run|tostring), (.pend|tostring),
                 render_agg(.pr_pct.k; .pr_pct.n; (.pr_pct.value|tostring)),
@@ -325,7 +332,7 @@
                 render_agg(.tok_out.k; .tok_out.n; (.tok_out.value|fmt_int)),
                 render_agg(.tok_cr.k; .tok_cr.n; (.tok_cr.value|fmt_int)),
                 render_agg(.tok_cw.k; .tok_cw.n; (.tok_cw.value|fmt_int))
-              ] | with_cohort(.; $g.cohort)
+              ] | with_protocol(.; $g.protocol) | with_cohort(.; $g.cohort)
             )) as $rows
           | ([$headers] + $rows) as $all
           | ($headers | length) as $ncols
