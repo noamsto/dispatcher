@@ -1731,3 +1731,87 @@ ROWS
   [ "$status" -eq 1 ]
   [[ "$stderr" == *"gemini must be an object"* ]]
 }
+
+@test "protocolDefaults: shipped defaults expose expected rules and valid user overrides merge" {
+  run --separate-stderr "$CONFIG"
+  [ "$status" -eq 0 ]
+  jq -e '
+    .protocolDefaults.default == "full"
+    and .protocolDefaults.byEngine.claude == {"default":"light"}
+    and .protocolDefaults.byEngine.codex == {"classes":["premium"]}
+    and .protocolDefaults.byEngine.cursor == {"classes":["premium"]}
+    and .protocolDefaults.byEngine.agy == {"classes":["premium"]}
+    and .protocolDefaults.byEngine.pi == {"models":["anthropic/*","openrouter/anthropic/*"]}
+  ' <<<"$output"
+
+  user_settings '{"protocolDefaults":{"default":"light","byEngine":{"claude":{"default":"full"},"codex":{"classes":["standard","premium"],"models":["gpt-5.6-*"]},"pi":{"models":[]}}}}'
+  run --separate-stderr "$CONFIG"
+  [ "$status" -eq 0 ]
+  [ -z "$stderr" ]
+  jq -e '
+    .protocolDefaults.default == "light"
+    and .protocolDefaults.byEngine.claude.default == "full"
+    and .protocolDefaults.byEngine.codex.classes == ["standard","premium"]
+    and .protocolDefaults.byEngine.codex.models == ["gpt-5.6-*"]
+    and .protocolDefaults.byEngine.pi.models == []
+    and .protocolDefaults.byEngine.agy.classes == ["premium"]
+  ' <<<"$output"
+}
+
+@test "protocolDefaults: rejects invalid default, engine key, classes, models, and unknown keys" {
+  local v needle
+  while IFS='|' read -r v needle; do
+    user_settings "{\"protocolDefaults\":$v}"
+    run --separate-stderr "$CONFIG"
+    [ "$status" -eq 1 ] || { echo "$v: expected status 1, got $status"; false; }
+    [[ "$stderr" == *"$needle"* ]] || { echo "$v: stderr=$stderr"; false; }
+  done <<'ROWS'
+"light"|protocolDefaults must be an object
+null|protocolDefaults must be an object
+{"extra":true}|protocolDefaults.extra must be one of default, byEngine
+{"default":"medium"}|protocolDefaults.default must be "light" or "full"
+{"byEngine":["claude"]}|protocolDefaults.byEngine must be an object
+{"byEngine":{"bogus":{"default":"light"}}}|protocolDefaults.byEngine.bogus must be one of claude, codex, cursor, pi or agy
+{"byEngine":{"codex":"light"}}|protocolDefaults.byEngine.codex must be an object
+{"byEngine":{"codex":{"extra":1}}}|protocolDefaults.byEngine.codex.extra must be one of default, classes, models
+{"byEngine":{"claude":{"default":"medium"}}}|protocolDefaults.byEngine.claude.default must be "light" or "full"
+{"byEngine":{"codex":{"classes":["ultra"]}}}|protocolDefaults.byEngine.codex.classes must be an array of cheap, standard or premium
+{"byEngine":{"codex":{"classes":"premium"}}}|protocolDefaults.byEngine.codex.classes must be an array of cheap, standard or premium
+{"byEngine":{"pi":{"models":[""]}}}|protocolDefaults.byEngine.pi.models must be an array of non-empty strings
+{"byEngine":{"pi":{"models":[123]}}}|protocolDefaults.byEngine.pi.models must be an array of non-empty strings
+{"byEngine":{"pi":{"models":"anthropic/*"}}}|protocolDefaults.byEngine.pi.models must be an array of non-empty strings
+ROWS
+}
+
+@test "protocolDefaults: user engine override replaces base entry wholesale and preserves show-origin" {
+  user_settings '{"protocolDefaults":{"byEngine":{"claude":{"classes":["premium"]}}}}'
+  run --separate-stderr "$CONFIG"
+  [ "$status" -eq 0 ]
+  [ -z "$stderr" ]
+  jq -e '
+    .protocolDefaults.byEngine.claude == {"classes":["premium"]}
+    and (.protocolDefaults.byEngine.claude | has("default") | not)
+  ' <<<"$output"
+
+  run --separate-stderr "$CONFIG" --show-origin
+  [ "$status" -eq 0 ]
+  jq -e '
+    .protocolDefaults.byEngine.claude == {"classes":{"value":["premium"],"origin":"user"}}
+    and .protocolDefaults.byEngine.codex == {"classes":{"value":["premium"],"origin":"base"}}
+  ' <<<"$output"
+
+  user_settings '{"protocolDefaults":{"byEngine":{"codex":{"default":"full"}}}}'
+  run --separate-stderr "$CONFIG"
+  [ "$status" -eq 0 ]
+  [ -z "$stderr" ]
+  jq -e '
+    .protocolDefaults.byEngine.codex == {"default":"full"}
+    and (.protocolDefaults.byEngine.codex | has("classes") | not)
+  ' <<<"$output"
+
+  user_settings '{"protocolDefaults":{"byEngine":{"claude":{"default":"full","classes":["premium"]}}}}'
+  run --separate-stderr "$CONFIG"
+  [ "$status" -eq 0 ]
+  [ -z "$stderr" ]
+  jq -e '.protocolDefaults.byEngine.claude == {"default":"full","classes":["premium"]}' <<<"$output"
+}

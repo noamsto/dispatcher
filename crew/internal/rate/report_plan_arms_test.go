@@ -51,8 +51,8 @@ func TestReportPlanArmsCountsAndRatesPerArm(t *testing.T) {
 		"required/revise-reject": {"2!", "100!", "100!", "1.0!", "2.0!", "2.0!", "60m!", "50!"},
 		"required/skipped":       {"1!", "100!", "100!", "3.0!", "2.0!", "2.0!", "60m!", "0!"},
 	} {
-		fields := strings.Fields(lineWithPrefix(t, tail, "claude  sonnet  standard  "+arm))
-		if got := fields[4:]; !slices.Equal(got, want) {
+		fields := strings.Fields(lineWithPrefix(t, tail, "claude  sonnet  standard  unknown   "+arm))
+		if got := fields[5:]; !slices.Equal(got, want) {
 			t.Errorf("%s: got %v, want %v", arm, got, want)
 		}
 	}

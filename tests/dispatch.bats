@@ -1917,7 +1917,7 @@ EOF
   # deep + --agent codex with no --roles defaults to the critics-only grid
   # (spec-critic,plan-critic), which is what sets grid_note in the lead's
   # prompt — the exact repro shape from the bug report.
-  DISPATCH_PROFILE=work run run_dispatch deep gpt-5.6-sol --agent codex --effort high --crew-id c1 42 "grid note apostrophe repro"
+  DISPATCH_PROFILE=work run run_dispatch deep gpt-5.6-sol --agent codex --effort high --protocol full --crew-id c1 42 "grid note apostrophe repro"
   [ "$status" -eq 0 ]
 
   # The same grid also spawns two role-pane codex launches via launch_role;
@@ -2046,7 +2046,7 @@ EOF
 # apostrophes from grid_note included — as exactly one trailing argument.
 @test "grid_note's apostrophes survive into the claude lead's argv as one prompt argument" {
   stub_launch_bins
-  DISPATCH_PROFILE=work run run_dispatch deep opus --agent claude --effort high --crew-id c1 42 "claude grid apostrophe repro"
+  DISPATCH_PROFILE=work run run_dispatch deep opus --agent claude --effort high --protocol full --crew-id c1 42 "claude grid apostrophe repro"
   [ "$status" -eq 0 ]
 
   _replay_lead_launch claude "claude --name iris --model"
@@ -2062,7 +2062,7 @@ EOF
 
 @test "grid_note's apostrophes survive into the cursor lead's argv as one prompt argument" {
   stub_launch_bins
-  DISPATCH_PROFILE=work run run_dispatch deep kimi-k3-high --agent cursor --effort high --crew-id c1 42 "cursor grid apostrophe repro"
+  DISPATCH_PROFILE=work run run_dispatch deep kimi-k3-high --agent cursor --effort high --protocol full --crew-id c1 42 "cursor grid apostrophe repro"
   [ "$status" -eq 0 ]
 
   _replay_lead_launch cursor-agent "--model 'kimi-k3-high' 'Read"
@@ -2142,13 +2142,13 @@ EOF
 }
 
 @test "deep dispatches on every engine default to the grid too" {
-  run grep -F -- 'elif [ "$tier" = deep ] && [ "$plan_val" != provided ]; then' "$DISPATCH"
+  run grep -F -- 'elif [ "$tier" = deep ] && [ "$plan_val" != provided ] && [ "$_any_full_proto" = 1 ]; then' "$DISPATCH"
   [ "$status" -eq 0 ]
 }
 
 @test "deep claude defaults to a critics-only grid on the lead's own engine and model" {
   stub_launch_bins
-  DISPATCH_PROFILE=work run run_dispatch deep opus --agent claude --effort high --crew-id c1 42 "deep claude grid default"
+  DISPATCH_PROFILE=work run run_dispatch deep opus --agent claude --effort high --protocol full --crew-id c1 42 "deep claude grid default"
   [ "$status" -eq 0 ]
   task="$TEST_REPO/.dispatch-wt/feat-42-deep-claude-grid-default/WORKER_TASK.md"
   grep -Fx 'roles: spec-critic,plan-critic' "$task"
@@ -2158,7 +2158,7 @@ EOF
 
 @test "deep codex (work profile) defaults to a critics-only grid on the lead's own engine and model" {
   stub_launch_bins
-  DISPATCH_PROFILE=work run run_dispatch deep gpt-5.6-sol --agent codex --effort high --crew-id c1 42 "deep codex grid default"
+  DISPATCH_PROFILE=work run run_dispatch deep gpt-5.6-sol --agent codex --effort high --protocol full --crew-id c1 42 "deep codex grid default"
   [ "$status" -eq 0 ]
   task="$TEST_REPO/.dispatch-wt/feat-42-deep-codex-grid-default/WORKER_TASK.md"
   grep -Fx 'roles: spec-critic,plan-critic' "$task"
@@ -2166,7 +2166,7 @@ EOF
 
 @test "deep cursor (work profile) defaults to a critics-only grid on the lead's own engine and model" {
   stub_launch_bins
-  DISPATCH_PROFILE=work run run_dispatch deep kimi-k3-high --agent cursor --effort high --crew-id c1 42 "deep cursor grid default"
+  DISPATCH_PROFILE=work run run_dispatch deep kimi-k3-high --agent cursor --effort high --protocol full --crew-id c1 42 "deep cursor grid default"
   [ "$status" -eq 0 ]
   task="$TEST_REPO/.dispatch-wt/feat-42-deep-cursor-grid-default/WORKER_TASK.md"
   grep -Fx 'roles: spec-critic,plan-critic' "$task"
@@ -2187,7 +2187,7 @@ EOF
   # Only a claude lead appends the claude render, so only it requires that file.
   # The phase sources a codex lead reads exist; no render does.
   touch "$DISPATCHER_PROTOCOL_DIR"/{WORKER_PROTOCOL,WORKER_GRID,WORKER_REBASE,WORKER_PLAN,WORKER_EXECUTE,WORKER_REVIEW,WORKER_SHIP}.md
-  DISPATCH_PROFILE=work run run_dispatch standard sonnet --agent claude --effort medium --no-grid --crew-id c1 42 "no claude render"
+  DISPATCH_PROFILE=work run run_dispatch standard sonnet --agent claude --effort medium --no-grid --protocol full --crew-id c1 42 "no claude render"
   [ "$status" -ne 0 ]
   [[ "$output" == *"WORKER_PROTOCOL.claude.md"* ]]
   [[ "$output" == *"$DISPATCHER_PROTOCOL_DIR"* ]]
@@ -2217,7 +2217,7 @@ EOF
   touch_worker_protocols "$DISPATCHER_PROTOCOL_DIR"
   touch "$DISPATCHER_PROTOCOL_DIR/EVIDENCE_REVIEW.md"
   rm "$DISPATCHER_PROTOCOL_DIR/WORKER_REVIEW.claude.md"
-  DISPATCH_PROFILE=work run run_dispatch standard sonnet --agent claude --effort medium --no-grid --crew-id c1 42 "no phase render"
+  DISPATCH_PROFILE=work run run_dispatch standard sonnet --agent claude --effort medium --no-grid --protocol full --crew-id c1 42 "no phase render"
   [ "$status" -ne 0 ]
   [[ "$output" == *"WORKER_REVIEW.claude.md"* ]]
   [[ "$output" == *"$DISPATCHER_PROTOCOL_DIR"* ]]
@@ -2231,7 +2231,7 @@ EOF
   mkdir -p "$DISPATCHER_PROTOCOL_DIR"
   touch_worker_protocols "$DISPATCHER_PROTOCOL_DIR"
   touch "$DISPATCHER_PROTOCOL_DIR/EVIDENCE_REVIEW.md"
-  DISPATCH_PROFILE=work run run_dispatch deep opus --agent claude --effort high --crew-id c1 42 "deep grid missing protocol file"
+  DISPATCH_PROFILE=work run run_dispatch deep opus --agent claude --effort high --protocol full --crew-id c1 42 "deep grid missing protocol file"
   [ "$status" -ne 0 ]
   [[ "$output" == *"GRID_PROTOCOL.md"* ]]
   [[ "$output" == *"$DISPATCHER_PROTOCOL_DIR"* ]]
@@ -2345,7 +2345,7 @@ _store_protocols() { # <dir> <content>
   [[ "$output" == *"$DISPATCHER_PROTOCOL_DIR"* ]]
   grep -q 'new-window' "$STUB_LOG"
   grep -qx "protocol_dir: $BAKED_PROTOCOLS" "$TEST_REPO/.dispatch-wt/feat-42-stale-store-export/WORKER_TASK.md"
-  grep -qF -- "--append-system-prompt-file $BAKED_PROTOCOLS/WORKER_PROTOCOL.claude.md" <(launch_log)
+  grep -qF -- "--append-system-prompt-file $BAKED_PROTOCOLS/WORKER_PROTOCOL_LIGHT.claude.md" <(launch_log)
   run ! grep -qF -- "h-old-source" <(launch_log)
 }
 
@@ -2572,7 +2572,7 @@ EOF
 
 @test "single-engine fallback: personal-profile deep claude grids critics-only, entirely on claude, no refusal" {
   stub_launch_bins
-  DISPATCH_PROFILE=personal run run_dispatch deep opus --agent claude --effort high --crew-id c1 42 "single engine fallback"
+  DISPATCH_PROFILE=personal run run_dispatch deep opus --agent claude --effort high --protocol full --crew-id c1 42 "single engine fallback"
   [ "$status" -eq 0 ]
   [[ "$output" != *"work-profile only"* ]]
   task="$TEST_REPO/.dispatch-wt/feat-42-single-engine-fallback/WORKER_TASK.md"
@@ -7229,14 +7229,14 @@ EOF
 
 @test "plan: required puts the plan phase before the review seam, plan: provided does not (#1091)" {
   stub_launch_bins
-  DISPATCH_PROFILE=personal run run_dispatch standard sonnet --effort medium --crew-id c1 42 "required plan"
+  DISPATCH_PROFILE=personal run run_dispatch standard sonnet --effort medium --protocol full --crew-id c1 42 "required plan"
   [ "$status" -eq 0 ]
   launch="$(grep 'send-keys' <(launch_log) | tail -1)"
   [[ "$launch" == *"run the plan critic, then post the plan seam"* ]]
   [[ "$launch" == *"the review seam is refused"* ]]
   [[ "$launch" != *"plan of record"* ]]
 
-  DISPATCH_PROFILE=personal run run_dispatch standard sonnet --effort medium --plan provided --crew-id c1 43 "provided plan"
+  DISPATCH_PROFILE=personal run run_dispatch standard sonnet --effort medium --protocol full --plan provided --crew-id c1 43 "provided plan"
   [ "$status" -eq 0 ]
   launch="$(grep 'send-keys' <(launch_log) | tail -1)"
   [[ "$launch" == *"plan of record"* ]]
@@ -14264,7 +14264,7 @@ _assert_bound_send_keys() {
   # claude deep: the default critics-only grid, covering both the lead (%1)
   # and its role panes (%6, stubbed) in one dispatch.
   : >"$STUB_LOG"
-  DISPATCH_PROFILE=work run run_dispatch deep opus --agent claude --effort high --crew-id c1 100 "claude deep bound"
+  DISPATCH_PROFILE=work run run_dispatch deep opus --agent claude --effort high --protocol full --crew-id c1 100 "claude deep bound"
   [ "$status" -eq 0 ]
   _assert_bound_send_keys "$crew_launch_dir" WORKER_PROTOCOL.claude.md
   n=$((n + 1))
@@ -17934,7 +17934,7 @@ _fs_not_armed() {
 @test "fresh-seams: --fresh-seams arms a claude standard lead" {
   stub_launch_bins
   _fs_launcher
-  DISPATCH_PROFILE=work run run_dispatch standard sonnet --agent claude --effort medium --no-grid --fresh-seams --crew-id c1 42 "seams wiring"
+  DISPATCH_PROFILE=work run run_dispatch standard sonnet --agent claude --effort medium --no-grid --protocol full --fresh-seams --crew-id c1 42 "seams wiring"
   [ "$status" -eq 0 ]
   task="$TEST_REPO/.dispatch-wt/feat-42-seams-wiring/WORKER_TASK.md"
   grep -qx 'fresh_seams: true' "$task"
@@ -17955,7 +17955,7 @@ _fs_not_armed() {
 @test "fresh-seams: a --plan provided lead's first prompt names the review seam only" {
   stub_launch_bins
   _fs_launcher
-  DISPATCH_PROFILE=work run run_dispatch standard sonnet --agent claude --effort medium --no-grid --fresh-seams --plan provided --crew-id c1 42 "seams provided"
+  DISPATCH_PROFILE=work run run_dispatch standard sonnet --agent claude --effort medium --no-grid --protocol full --fresh-seams --plan provided --crew-id c1 42 "seams provided"
   [ "$status" -eq 0 ]
   line="$(grep -F -- 'lead-launcher' <(launch_log))"
   first="${line#* --prompt }"
@@ -17969,14 +17969,14 @@ _fs_not_armed() {
   _fs_launcher
   mkdir -p "$XDG_CONFIG_HOME/dispatcher"
   printf '{"freshSeams":true}\n' >"$XDG_CONFIG_HOME/dispatcher/settings.json"
-  DISPATCH_PROFILE=work run run_dispatch standard sonnet --agent claude --effort medium --no-grid --crew-id c1 42 "seams setting"
+  DISPATCH_PROFILE=work run run_dispatch standard sonnet --agent claude --effort medium --no-grid --protocol full --crew-id c1 42 "seams setting"
   [ "$status" -eq 0 ]
   grep -qx 'fresh_seams: true' "$TEST_REPO/.dispatch-wt/feat-42-seams-setting/WORKER_TASK.md"
   [ "$(_fs_row .fresh_seams)" = true ]
   [[ "$(grep -F -- 'lead-launcher' <(launch_log))" == *" --engine claude "* ]]
 
   : >"$STUB_LOG"
-  DISPATCH_PROFILE=work run run_dispatch standard sonnet --agent claude --effort medium --no-grid --no-fresh-seams --crew-id c1 43 "seams override"
+  DISPATCH_PROFILE=work run run_dispatch standard sonnet --agent claude --effort medium --no-grid --protocol full --no-fresh-seams --crew-id c1 43 "seams override"
   [ "$status" -eq 0 ]
   run ! grep -q '^fresh_seams:' "$TEST_REPO/.dispatch-wt/feat-43-seams-override/WORKER_TASK.md"
   [ "$(_fs_row 'has("fresh_seams")')" = false ]
@@ -17984,7 +17984,7 @@ _fs_not_armed() {
 
   : >"$STUB_LOG"
   printf '{"freshSeams":false}\n' >"$XDG_CONFIG_HOME/dispatcher/settings.json"
-  DISPATCH_PROFILE=work run run_dispatch standard sonnet --agent claude --effort medium --no-grid --crew-id c1 44 "seams default"
+  DISPATCH_PROFILE=work run run_dispatch standard sonnet --agent claude --effort medium --no-grid --protocol full --crew-id c1 44 "seams default"
   [ "$status" -eq 0 ]
   run ! grep -q '^fresh_seams:' "$TEST_REPO/.dispatch-wt/feat-44-seams-default/WORKER_TASK.md"
   [ "$(_fs_row 'has("fresh_seams")')" = false ]
@@ -17999,7 +17999,7 @@ _fs_not_armed() {
   _fs_not_armed "engine codex" standard gpt-5.6-terra --agent codex --effort medium --no-grid --fresh-seams --crew-id c1 42 "seams codex"
   _fs_not_armed "engine cursor" standard composer-2.5 --agent cursor --effort medium --no-grid --fresh-seams --crew-id c1 43 "seams cursor"
   _fs_not_armed "tier trivial" trivial sonnet --agent claude --effort low --no-grid --fresh-seams --crew-id c1 44 "seams trivial"
-  _fs_not_armed "--owner-auth" standard sonnet --agent claude --effort medium --no-grid --fresh-seams --owner-auth "Sam approved this" --crew-id c1 45 "seams owner"
+  _fs_not_armed "--owner-auth" standard sonnet --agent claude --effort medium --no-grid --protocol full --fresh-seams --owner-auth "Sam approved this" --crew-id c1 45 "seams owner"
   # The setting asks the same as the flag.
   mkdir -p "$XDG_CONFIG_HOME/dispatcher"
   printf '{"freshSeams":true}\n' >"$XDG_CONFIG_HOME/dispatcher/settings.json"
@@ -18024,7 +18024,7 @@ _fs_not_armed() {
 
 @test "fresh-seams: a missing lead-launcher is not armed" {
   stub_launch_bins
-  PATH="$(path_without_real lead-launcher)" _fs_not_armed "lead-launcher" standard sonnet --agent claude --effort medium --no-grid --fresh-seams --crew-id c1 42 "seams no launcher"
+  PATH="$(path_without_real lead-launcher)" _fs_not_armed "lead-launcher" standard sonnet --agent claude --effort medium --no-grid --protocol full --fresh-seams --crew-id c1 42 "seams no launcher"
 }
 
 @test "fresh-seams: --host is not armed and neither flag is forwarded" {
@@ -18155,7 +18155,7 @@ _fs_assert_three_launches() {
   stub_launch_bins
   _grid_tmux_stub
   _fs_launcher
-  DISPATCH_PROFILE=work run run_dispatch deep opus --agent claude --effort high --grid --fresh-seams --crew-id c1 42 "seams e2e"
+  DISPATCH_PROFILE=work run run_dispatch deep opus --agent claude --effort high --grid --protocol full --fresh-seams --crew-id c1 42 "seams e2e"
   [ "$status" -eq 0 ]
   fs_branch=feat/42-seams-e2e
   fs_task="$TEST_REPO/.dispatch-wt/feat-42-seams-e2e/WORKER_TASK.md"
@@ -20180,7 +20180,7 @@ assert_no_code_mode_scaffold() {
 @test "code-mode: a deep grid dispatch leaves every role-pane launch without the overlay" {
   stub_launch_bins
   code_mode_config
-  DISPATCH_PROFILE=work run run_dispatch deep opus --agent claude --effort high --crew-id c1 --code-mode 42 "cm grid"
+  DISPATCH_PROFILE=work run run_dispatch deep opus --agent claude --effort high --protocol full --crew-id c1 --code-mode 42 "cm grid"
   [ "$status" -eq 0 ]
   grep -Fq 'spec-critic' "$STUB_LOG"
   [ "$(launch_log | grep -c 'claude --name ')" -ge 2 ]
@@ -20403,7 +20403,7 @@ _ri_launch() {
 @test "headless launch: no instruction files in the base keeps the plain protocol path and writes no instructions file" {
   stub_launch_bins
   _ri_launch
-  [ "$ri_file" = "$DISPATCHER_PROTOCOL_DIR/WORKER_PROTOCOL.claude.md" ]
+  [ "$ri_file" = "$DISPATCHER_PROTOCOL_DIR/WORKER_PROTOCOL_LIGHT.claude.md" ]
   ! compgen -G "$(_fs_crew_dir)/launch/instructions.*"
 }
 
@@ -20459,7 +20459,7 @@ _hl_fresh_assert() {
   shift 3
   stub_launch_bins
   _fs_launcher
-  DISPATCH_PROFILE=$profile run run_dispatch standard "$model" --agent "$engine" --effort medium --no-grid --fresh-seams --crew-id c1 43 "headless launch"
+  DISPATCH_PROFILE=$profile run run_dispatch standard "$model" --agent "$engine" --effort medium --no-grid --protocol full --fresh-seams --crew-id c1 43 "headless launch"
   [ "$status" -eq 0 ]
   pane="$(grep -F -- "lead-launcher' --engine" <(launch_log))"
   pane="${pane% Enter}"
@@ -20470,7 +20470,7 @@ _hl_fresh_assert() {
   r="${pane#* --review-prompt }"
   r="${r%% -- *}"
   eval "p=$p e=$e r=$r"
-  DISPATCH_PROFILE=$profile run run_dispatch standard "$model" --agent "$engine" --effort medium --no-grid --fresh-seams --headless --crew-id c1 42 "headless launch"
+  DISPATCH_PROFILE=$profile run run_dispatch standard "$model" --agent "$engine" --effort medium --no-grid --protocol full --fresh-seams --headless --crew-id c1 42 "headless launch"
   [ "$status" -eq 0 ]
   crew="$(_fs_crew_dir)"
   worker="$(_fs_row .worker_id | tr -d '"')"
@@ -20517,7 +20517,7 @@ _hl_fresh_assert() {
   [[ "$line" != *"crew sup run"* && "$line" != *"--setting-sources"* ]]
   _hl_norm got "$line"
   IFS= read -r -d '' golden <<'GOLDEN' || true
--u DISPATCHER_REVIEWERS_DIR -u DISPATCHER_CRITICS_DIR DISPATCHER_PROTOCOL_DIR=<REPO>/protocols DISPATCHER_SKILLS_DIR=<REPO>/harness-skills DISPATCHER_PI_DIR=<SRC>/adapters/pi DISPATCH_GRANT_ROOTS=: GIT_EDITOR=true GIT_SEQUENCE_EDITOR=: env -u AGENT_BROWSER_AUTO_CONNECT -u AGENT_BROWSER_CDP -u AGENT_BROWSER_PROFILE -u AGENT_BROWSER_PROVIDER -u AGENT_BROWSER_EXTENSIONS -u AGENT_BROWSER_ARGS -u AGENT_BROWSER_INIT_SCRIPTS -u AGENT_BROWSER_PLUGINS -u AGENT_BROWSER_STATE -u AGENT_BROWSER_RESTORE -u AGENT_BROWSER_SESSION_NAME -u AGENT_BROWSER_NAMESPACE -u AGENT_BROWSER_SOCKET_DIR AGENT_BROWSER_SESSION=dispatch-feat-42-headless-lau-<HASH> AGENT_BROWSER_CONFIG=<SRC>/adapters/core/agent-browser-worker.json TMUX_TMPDIR=<TMP>/cache/dispatcher/tmux/<HASH> ENABLE_CLAUDEAI_MCP_SERVERS=false CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION=false CLAUDE_CODE_SUBAGENT_EFFORT=low claude --name iris --model sonnet --effort medium --session-id <SID>   --settings \{\"enabledPlugins\":\{\"superpowers@superpowers-dev\":false\,\"agent-smith@agent-smith\":false\,\"frontend-design@claude-plugins-official\":false\,\"refactoring-agent@xdg-claude\":false\,\"commit-commands@claude-code-plugins\":false\,\"resolved@resolved\":false\,\"context-efficient-tools@xdg-claude\":false\}\,\"permissions\":\{\"deny\":\[\"mcp__plugin_hm_playwright__\*\"\,\"mcp__plugin_hm_firefox-devtools__\*\"\,\"mcp__claude-in-chrome__\*\"\]\}\} --add-dir <REPO>/protocols --add-dir <REPO>/harness-skills --add-dir <REPO>/.git/crew/artifacts/feat/42-headless-launch --disallowedTools Edit\(/<REPO>/protocols/\*\*\) Edit\(/<REPO>/harness-skills/\*\*\) --append-system-prompt-file <REPO>/protocols/WORKER_PROTOCOL.claude.md --permission-mode auto --no-chrome <PROMPT>
+-u DISPATCHER_REVIEWERS_DIR -u DISPATCHER_CRITICS_DIR DISPATCHER_PROTOCOL_DIR=<REPO>/protocols DISPATCHER_SKILLS_DIR=<REPO>/harness-skills DISPATCHER_PI_DIR=<SRC>/adapters/pi DISPATCH_GRANT_ROOTS=: GIT_EDITOR=true GIT_SEQUENCE_EDITOR=: env -u AGENT_BROWSER_AUTO_CONNECT -u AGENT_BROWSER_CDP -u AGENT_BROWSER_PROFILE -u AGENT_BROWSER_PROVIDER -u AGENT_BROWSER_EXTENSIONS -u AGENT_BROWSER_ARGS -u AGENT_BROWSER_INIT_SCRIPTS -u AGENT_BROWSER_PLUGINS -u AGENT_BROWSER_STATE -u AGENT_BROWSER_RESTORE -u AGENT_BROWSER_SESSION_NAME -u AGENT_BROWSER_NAMESPACE -u AGENT_BROWSER_SOCKET_DIR AGENT_BROWSER_SESSION=dispatch-feat-42-headless-lau-<HASH> AGENT_BROWSER_CONFIG=<SRC>/adapters/core/agent-browser-worker.json TMUX_TMPDIR=<TMP>/cache/dispatcher/tmux/<HASH> ENABLE_CLAUDEAI_MCP_SERVERS=false CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION=false CLAUDE_CODE_SUBAGENT_EFFORT=low claude --name iris --model sonnet --effort medium --session-id <SID>   --settings \{\"enabledPlugins\":\{\"superpowers@superpowers-dev\":false\,\"agent-smith@agent-smith\":false\,\"frontend-design@claude-plugins-official\":false\,\"refactoring-agent@xdg-claude\":false\,\"commit-commands@claude-code-plugins\":false\,\"resolved@resolved\":false\,\"context-efficient-tools@xdg-claude\":false\}\,\"permissions\":\{\"deny\":\[\"mcp__plugin_hm_playwright__\*\"\,\"mcp__plugin_hm_firefox-devtools__\*\"\,\"mcp__claude-in-chrome__\*\"\]\}\} --add-dir <REPO>/protocols --add-dir <REPO>/harness-skills --add-dir <REPO>/.git/crew/artifacts/feat/42-headless-launch --disallowedTools Edit\(/<REPO>/protocols/\*\*\) Edit\(/<REPO>/harness-skills/\*\*\) --append-system-prompt-file <REPO>/protocols/WORKER_PROTOCOL_LIGHT.claude.md --permission-mode auto --no-chrome <PROMPT>
 GOLDEN
   golden="${golden%$'\n'}"
   [ "$got" = "$golden" ] || { printf 'got:    %s\nwant:   %s\n' "$got" "$golden"; return 1; }
@@ -21754,4 +21754,249 @@ ROWS
   [[ "$output" == *"dispatch: $TEST_REPO/.git/crew/tasks is a symlink or not a directory — refusing to write a task record"* ]]
   [ -z "$(ls -A "$victim")" ]
   [ ! -e "$TEST_REPO/.dispatch-wt/feat-42-do-a-thing/WORKER_TASK.md" ]
+}
+
+# ── --protocol & per-class protocol defaults ────────────────────
+
+# _assert_protocol_dispatch <proto> <wt> <branch> — verify protocol stamp in
+# WORKER_TASK.md, the private task record, and the newest dispatch bus row.
+_assert_protocol_dispatch() {
+  local want="$1" wt="$2" branch="$3" crew_dir
+  crew_dir="$(git rev-parse --path-format=absolute --git-common-dir)/crew"
+  grep -qx "protocol: $want" "$wt/WORKER_TASK.md"
+  grep -qx "protocol: $want" "$crew_dir/tasks/$branch"
+  [ "$(jq -r 'select(.kind == "dispatch") | .protocol' "$crew_dir/events.jsonl" | tail -1)" = "$want" ]
+}
+
+@test "protocol: claude defaults to light across sonnet, opus, and haiku, skips deep grid, and uses crew peek" {
+  stub_launch_bins
+  local model tier effort issue branch wt last
+  while IFS='|' read -r tier model effort issue; do
+    : >"$STUB_LOG"
+    DISPATCH_PROFILE=work run run_dispatch "$tier" "$model" --agent claude --effort "$effort" --crew-id c1 "$issue" "claude light $model"
+    [ "$status" -eq 0 ]
+    branch="feat/${issue}-claude-light-${model}"
+    wt="$TEST_REPO/.dispatch-wt/${branch//\//-}"
+    _assert_protocol_dispatch light "$wt" "$branch"
+    grep -qF -- "--append-system-prompt-file $DISPATCHER_PROTOCOL_DIR/WORKER_PROTOCOL_LIGHT.claude.md" <(launch_log)
+    _replay_lead_launch claude "claude --name iris"
+    last=$((${#argv[@]} - 1))
+    [[ "${argv[last]}" != *"run the plan critic, then post the plan seam"* ]]
+    [[ "${argv[last]}" == *'crew peek "$CREW_WORKER_ID"'* ]]
+    if [ "$tier" = deep ]; then
+      run ! grep -q '^roles:' "$wt/WORKER_TASK.md"
+      run ! grep -Fq 'spec-critic' "$STUB_LOG"
+    fi
+  done <<'EOF'
+standard|sonnet|medium|42
+deep|opus|high|43
+trivial|haiku|low|44
+EOF
+}
+
+@test "protocol: pi openrouter deepseek-flash and local models default to full" {
+  stub_launch_bins
+  DISPATCH_PROFILE=personal run run_dispatch standard openrouter/deepseek/deepseek-v4-flash --agent pi --effort high --crew-id c1 42 "pi ds full"
+  [ "$status" -eq 0 ]
+  _assert_protocol_dispatch full "$TEST_REPO/.dispatch-wt/feat-42-pi-ds-full" "feat/42-pi-ds-full"
+  grep -qF -- "--append-system-prompt $DISPATCHER_PROTOCOL_DIR/WORKER_PROTOCOL.pi.md" <(launch_log)
+
+  : >"$STUB_LOG"
+  local_lane_fixture
+  DISPATCH_PROFILE=personal run run_dispatch standard "$LOCAL_ID" --agent pi --effort high --crew-id c1 43 "pi local full"
+  [ "$status" -eq 0 ]
+  _assert_protocol_dispatch full "$TEST_REPO/.dispatch-wt/feat-43-pi-local-full" "feat/43-pi-local-full"
+  grep -qF -- "--append-system-prompt $DISPATCHER_PROTOCOL_DIR/WORKER_PROTOCOL.pi.md" <(launch_log)
+}
+
+@test "protocol: pi Anthropic models default to light" {
+  stub_launch_bins
+  DISPATCH_PROFILE=personal run run_dispatch standard anthropic/claude-sonnet-5-5 --agent pi --ignore-map --effort high --crew-id c1 42 "pi anthropic sonnet"
+  [ "$status" -eq 0 ]
+  _assert_protocol_dispatch light "$TEST_REPO/.dispatch-wt/feat-42-pi-anthropic-sonnet" "feat/42-pi-anthropic-sonnet"
+  grep -qF -- "--append-system-prompt $DISPATCHER_PROTOCOL_DIR/WORKER_PROTOCOL_LIGHT.pi.md" <(launch_log)
+
+  : >"$STUB_LOG"
+  DISPATCH_PROFILE=personal run run_dispatch deep openrouter/anthropic/claude-opus-5-5 --agent pi --ignore-map --effort high --crew-id c1 43 "pi openrouter opus"
+  [ "$status" -eq 0 ]
+  _assert_protocol_dispatch light "$TEST_REPO/.dispatch-wt/feat-43-pi-openrouter-opus" "feat/43-pi-openrouter-opus"
+  grep -qF -- "--append-system-prompt $DISPATCHER_PROTOCOL_DIR/WORKER_PROTOCOL_LIGHT.pi.md" <(launch_log)
+  run ! grep -q '^roles:' "$TEST_REPO/.dispatch-wt/feat-43-pi-openrouter-opus/WORKER_TASK.md"
+  run ! grep -Fq 'spec-critic' "$STUB_LOG"
+}
+
+@test "protocol: frontier models on codex, agy, and cursor default to light and cheap/standard models default to full" {
+  stub_launch_bins
+  local eng tier model effort bin marker want proto_file issue slug branch wt last
+  while IFS='|' read -r eng tier model effort bin marker want proto_file issue; do
+    : >"$STUB_LOG"
+    DISPATCH_PROFILE=work DISPATCH_ENGINES="claude codex cursor pi agy" \
+      run run_dispatch "$tier" "$model" --agent "$eng" --effort "$effort" --crew-id c1 "$issue" "proto $eng $want"
+    [ "$status" -eq 0 ]
+    slug="feat-${issue}-proto-${eng}-${want}"
+    branch="feat/${issue}-proto-${eng}-${want}"
+    wt="$TEST_REPO/.dispatch-wt/$slug"
+    _assert_protocol_dispatch "$want" "$wt" "$branch"
+    _replay_lead_launch "$bin" "$marker"
+    last=$((${#argv[@]} - 1))
+    [[ "${argv[last]}" == "Read $DISPATCHER_PROTOCOL_DIR/$proto_file and WORKER_TASK.md, then run the task end-to-end."* ]]
+    if [ "$want" = light ]; then
+      run ! grep -q '^roles:' "$wt/WORKER_TASK.md"
+      [[ "${argv[last]}" != *"run the plan critic, then post the plan seam"* ]]
+      [[ "${argv[last]}" == *'crew peek "$CREW_WORKER_ID"'* ]]
+    fi
+  done <<'EOF'
+codex|deep|gpt-5.6-sol|high|codex|codex --profile worker|light|WORKER_PROTOCOL_LIGHT.md|42
+agy|deep|gemini-4-neon-high|high|agy|agy --dangerously-skip-permissions|light|WORKER_PROTOCOL_LIGHT.md|43
+cursor|deep|kimi-k3-high|high|cursor-agent|cursor-agent --force|light|WORKER_PROTOCOL_LIGHT.md|44
+codex|trivial|gpt-5.6-luna|low|codex|codex --profile worker|full|WORKER_PROTOCOL.md|45
+codex|standard|gpt-5.6-terra|medium|codex|codex --profile worker|full|WORKER_PROTOCOL.md|46
+agy|trivial|gemini-4-hydrogen-low|low|agy|agy --dangerously-skip-permissions|full|WORKER_PROTOCOL.md|47
+cursor|trivial|grok-4.7-low|low|cursor-agent|cursor-agent --force|full|WORKER_PROTOCOL.md|48
+EOF
+}
+
+@test "protocol: --protocol full overrides claude to full and --protocol light overrides pi deepseek-flash to light" {
+  stub_launch_bins
+  DISPATCH_PROFILE=work run run_dispatch standard sonnet --agent claude --effort medium --no-grid --protocol full --crew-id c1 42 "claude override full"
+  [ "$status" -eq 0 ]
+  _assert_protocol_dispatch full "$TEST_REPO/.dispatch-wt/feat-42-claude-override-full" "feat/42-claude-override-full"
+  grep -qF -- "--append-system-prompt-file $DISPATCHER_PROTOCOL_DIR/WORKER_PROTOCOL.claude.md" <(launch_log)
+  _replay_lead_launch claude "claude --name iris"
+  [[ "${argv[$((${#argv[@]} - 1))]}" == *"run the plan critic, then post the plan seam"* ]]
+
+  : >"$STUB_LOG"
+  DISPATCH_PROFILE=personal run run_dispatch standard openrouter/deepseek/deepseek-v4-flash --agent pi --effort high --protocol light --crew-id c1 43 "pi override light"
+  [ "$status" -eq 0 ]
+  _assert_protocol_dispatch light "$TEST_REPO/.dispatch-wt/feat-43-pi-override-light" "feat/43-pi-override-light"
+  grep -qF -- "--append-system-prompt $DISPATCHER_PROTOCOL_DIR/WORKER_PROTOCOL_LIGHT.pi.md" <(launch_log)
+  _replay_lead_launch pi "pi --name iris"
+  last=$((${#argv[@]} - 1))
+  [[ "${argv[last]}" != *"run the plan critic, then post the plan seam"* ]]
+  [[ "${argv[last]}" == *'crew peek "$CREW_WORKER_ID"'* ]]
+}
+
+@test "protocol: invalid --protocol exits non-zero before scaffolding" {
+  stub_launch_bins
+  run --separate-stderr run_dispatch standard sonnet --agent claude --effort medium --protocol bogus --crew-id c1 42 "bad protocol"
+  [ "$status" -ne 0 ]
+  [[ "$stderr" == *"--protocol must be light or full"* ]]
+  [ ! -d "$TEST_REPO/.dispatch-wt" ] || [ -z "$(ls -A "$TEST_REPO/.dispatch-wt")" ]
+  [ ! -e "$TEST_REPO/.git/crew/events.jsonl" ]
+  if [ -f "$STUB_LOG" ]; then run ! grep -Eq '^(switch|new-window)' "$STUB_LOG"; fi
+}
+
+@test "protocol: --fresh-seams is not armed on protocol light" {
+  stub_launch_bins
+  _fs_launcher
+  _fs_not_armed "protocol light uses one session without phase files" standard sonnet --agent claude --effort medium --no-grid --fresh-seams --crew-id c1 42 "light fresh seams claude"
+  _fs_not_armed "protocol light uses one session without phase files" standard openrouter/deepseek/deepseek-v4-flash --agent pi --effort high --no-grid --protocol light --fresh-seams --crew-id c1 43 "light fresh seams pi"
+}
+
+@test "protocol: user-overridden protocolDefaults applies classes before engine default" {
+  stub_launch_bins
+  mkdir -p "$XDG_CONFIG_HOME/dispatcher"
+  printf '{"protocolDefaults":{"byEngine":{"claude":{"classes":["premium"]}}}}\n' \
+    >"$XDG_CONFIG_HOME/dispatcher/settings.json"
+
+  DISPATCH_PROFILE=work run run_dispatch deep opus --agent claude --effort high --crew-id c1 42 "override classes opus"
+  [ "$status" -eq 0 ]
+  _assert_protocol_dispatch light "$TEST_REPO/.dispatch-wt/feat-42-override-classes-opus" "feat/42-override-classes-opus"
+
+  DISPATCH_PROFILE=work run run_dispatch trivial haiku --agent claude --effort low --crew-id c1 43 "override classes haiku"
+  [ "$status" -eq 0 ]
+  _assert_protocol_dispatch full "$TEST_REPO/.dispatch-wt/feat-43-override-classes-haiku" "feat/43-override-classes-haiku"
+
+  printf '{"protocolDefaults":{"byEngine":{"claude":{"default":"full","classes":["premium"]}}}}\n' \
+    >"$XDG_CONFIG_HOME/dispatcher/settings.json"
+
+  DISPATCH_PROFILE=work run run_dispatch deep opus --agent claude --effort high --crew-id c1 44 "override default full opus"
+  [ "$status" -eq 0 ]
+  _assert_protocol_dispatch light "$TEST_REPO/.dispatch-wt/feat-44-override-default-full-opus" "feat/44-override-default-full-opus"
+
+  DISPATCH_PROFILE=work run run_dispatch trivial haiku --agent claude --effort low --crew-id c1 45 "override default full haiku"
+  [ "$status" -eq 0 ]
+  _assert_protocol_dispatch full "$TEST_REPO/.dispatch-wt/feat-45-override-default-full-haiku" "feat/45-override-default-full-haiku"
+}
+
+@test "protocol: --host forwards --protocol full to remote host" {
+  stub_launch_bins
+  _host_crew_stub
+  run --separate-stderr run_dispatch standard sonnet --host mini --effort medium --protocol full --crew-id c1 42 "host proto full"
+  [ "$status" -eq 3 ]
+  call="$(grep -- '-- dispatch standard' "$STUB_LOG")"
+  [[ "$call" == *" --protocol full "* ]]
+}
+
+@test "protocol: @premium sigil defaults to light on codex, agy, and cursor" {
+  stub_launch_bins
+  local eng model bin marker issue slug branch wt
+  while IFS='|' read -r eng model bin marker issue; do
+    : >"$STUB_LOG"
+    DISPATCH_PROFILE=work DISPATCH_ENGINES="claude codex cursor pi agy" \
+      run run_dispatch deep @premium --agent "$eng" --effort high --crew-id c1 "$issue" "sigil proto $eng"
+    [ "$status" -eq 0 ]
+    slug="feat-${issue}-sigil-proto-${eng}"
+    branch="feat/${issue}-sigil-proto-${eng}"
+    wt="$TEST_REPO/.dispatch-wt/$slug"
+    _assert_protocol_dispatch light "$wt" "$branch"
+    _replay_lead_launch "$bin" "$marker"
+    [[ "${argv[$((${#argv[@]} - 1))]}" == "Read $DISPATCHER_PROTOCOL_DIR/WORKER_PROTOCOL_LIGHT.md and WORKER_TASK.md, then run the task end-to-end."* ]]
+    run ! grep -q '^roles:' "$wt/WORKER_TASK.md"
+  done <<'EOF'
+codex|gpt-5.6-sol|codex|codex --profile worker|42
+agy|gemini-4-neon-high|agy|agy --dangerously-skip-permissions|43
+cursor|kimi-k3-high|cursor-agent|cursor-agent --force|44
+EOF
+}
+
+@test "protocol: @auto mixed-protocol arms evaluate fresh-seams on the drawn arm without duplicate warnings" {
+  stub_launch_bins
+  _fs_launcher
+  _auto_crew_stub
+  mkdir -p "$XDG_CONFIG_HOME/dispatcher"
+  printf '{"protocolDefaults":{"byEngine":{"claude":{"classes":["premium"]}}}}\n' \
+    >"$XDG_CONFIG_HOME/dispatcher/settings.json"
+
+  # Wrap trial assign to draw a deterministic arm via STUB_DRAW_ARM.
+  cat >"$BATS_TEST_TMPDIR/crew-wrap" <<EOF
+#!/usr/bin/env bash
+case "\${1:-} \${2:-}" in
+"trial assign")
+  tok=""
+  for ((i=1; i<=\$#; i++)); do
+    if [ "\${!i}" = "--token" ]; then
+      j=\$((i + 1))
+      tok="\${!j}"
+      break
+    fi
+  done
+  jq -nc --arg t "\$tok" --arg a "\${STUB_DRAW_ARM}" '{id:"t-auto",token:\$t,arm:\$a,draw:"0.12345"}'
+  exit 0
+  ;;
+"trial commit" | "trial release")
+  exit 0
+  ;;
+esac
+exec "$STUB_DIR/crew.orig" "\$@"
+EOF
+  cp "$STUB_DIR/crew" "$STUB_DIR/crew.orig"
+  cp "$BATS_TEST_TMPDIR/crew-wrap" "$STUB_DIR/crew"
+  chmod +x "$STUB_DIR/crew"
+
+  # Case 1: arm 0 is premium (light), drawn arm is cheap (full) -> light -> full arms fresh_seams.
+  _auto_trial_state plan=required premium cheap
+  STUB_DRAW_ARM=cheap DISPATCH_PROFILE=personal run --separate-stderr run_dispatch standard @auto --effort medium --fresh-seams --crew-id c1 42 "auto light to full"
+  [ "$status" -eq 0 ] || { echo "$stderr" >&2; false; }
+  [[ "$stderr" != *"--fresh-seams not armed"* ]]
+  grep -qx 'protocol: full' "$TEST_REPO/.dispatch-wt/feat-42-auto-light-to-full/WORKER_TASK.md"
+  grep -qx 'fresh_seams: true' "$TEST_REPO/.dispatch-wt/feat-42-auto-light-to-full/WORKER_TASK.md"
+
+  # Case 2: arm 0 is cheap (full), drawn arm is premium (light) -> full -> light disarms fresh_seams once.
+  _auto_trial_state plan=required cheap premium
+  STUB_DRAW_ARM=premium DISPATCH_PROFILE=personal run --separate-stderr run_dispatch standard @auto --effort medium --fresh-seams --crew-id c1 43 "auto full to light"
+  [ "$status" -eq 0 ] || { echo "$stderr" >&2; false; }
+  [ "$(grep -cF -- 'protocol light uses one session without phase files' <<<"$stderr")" -eq 1 ]
+  grep -qx 'protocol: light' "$TEST_REPO/.dispatch-wt/feat-43-auto-full-to-light/WORKER_TASK.md"
+  run ! grep -qx 'fresh_seams: true' "$TEST_REPO/.dispatch-wt/feat-43-auto-full-to-light/WORKER_TASK.md"
 }

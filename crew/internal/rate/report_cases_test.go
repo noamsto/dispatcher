@@ -277,7 +277,7 @@ func TestReportCohortGroupsByCohortAndBucketsMissingAsUnknown(t *testing.T) {
 	)
 	out := reportOut(t, store, Request{Cohort: true})
 	header := strings.Fields(strings.Split(out, "\n")[0])
-	if strings.Join(header[:4], " ") != "engine model tier cohort" {
+	if strings.Join(header[:5], " ") != "engine model tier protocol cohort" {
 		t.Errorf("header = %v", header)
 	}
 	for _, want := range []string{full, "plan=none,spec_clean=false,profile=none", "unknown"} {
@@ -285,10 +285,10 @@ func TestReportCohortGroupsByCohortAndBucketsMissingAsUnknown(t *testing.T) {
 			t.Errorf("report lacks cohort %q:\n%s", want, out)
 		}
 	}
-	if got := strings.Fields(lineWithPrefix(t, out, "claude  haiku  standard  "+full))[4]; got != "2!" {
+	if got := strings.Fields(lineWithPrefix(t, out, "claude  haiku  standard  unknown   "+full))[5]; got != "2!" {
 		t.Errorf("full cohort n = %q, want 2!", got)
 	}
-	if got := strings.Fields(lineWithPrefix(t, out, "claude  haiku  standard  unknown"))[4]; got != "1!" {
+	if got := strings.Fields(lineWithPrefix(t, out, "claude  haiku  standard  unknown   unknown"))[5]; got != "1!" {
 		t.Errorf("unknown cohort n = %q, want 1!", got)
 	}
 }

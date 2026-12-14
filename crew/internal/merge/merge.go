@@ -1124,7 +1124,12 @@ func checkLedger(ctx context.Context, req Request, preset bool, url, head string
 	if msg := ledger.Check(in); msg != "" {
 		return nil, refuse("the ledger of %s no longer validates: %s", found.From, msg)
 	}
-	if doc.tier == "standard" || doc.tier == "deep" || doc.text == "" {
+	trustedText := ""
+	if trusted {
+		trustedText = doc.text
+	}
+	proto := status.Protocol(lines, found.CrewID, found.From, trustedText)
+	if proto != "light" && (doc.tier == "standard" || doc.tier == "deep" || doc.text == "") {
 		if msg := rereview.Check(lines, found.CrewID, found.From); msg != "" {
 			return nil, refuse("the re-review gate of %s no longer passes: %s", found.From, msg)
 		}

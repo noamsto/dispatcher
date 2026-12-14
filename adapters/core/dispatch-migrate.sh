@@ -261,6 +261,7 @@ model="$(_hdr model)"
 effort="$(_hdr effort)"
 agent="$(_hdr engine)"
 plan="$(_hdr plan)"
+protocol="$(_trusted_recorded_protocol "$events" "$branch" "$task_record" "$crew_id")"
 mcp="$(_hdr mcp)"
 title="$(_hdr title)"
 _require_safe tier "$tier" '^(trivial|standard|deep)$'
@@ -268,6 +269,7 @@ _require_safe model "$model" '^[@A-Za-z0-9][][A-Za-z0-9._/@:=,-]*$'
 _require_safe effort "$effort" '^(low|medium|high|xhigh|max|ultra)$'
 _require_safe engine "$agent" '^(claude|codex|cursor|pi|agy)$'
 _require_safe plan "$plan" '^(provided|required)$'
+_require_safe protocol "$protocol" '^(light|full)$'
 [ -z "$mcp" ] || _require_safe mcp "$mcp" '^[A-Za-z0-9][A-Za-z0-9._,-]*$'
 [ -n "$title" ] || _die 2 "$branch's task doc has no title"
 
@@ -689,7 +691,7 @@ fi
 
 # The remote resume, through dispatch --host and every guard it keeps, with
 # the old header's settings and the task body verbatim.
-argv=(dispatch "$tier" "$model" --host "$host" --agent "$agent" --effort "$effort" --plan "$plan" --crew-id "$crew_id")
+argv=(dispatch "$tier" "$model" --host "$host" --agent "$agent" --effort "$effort" --plan "$plan" --protocol "$protocol" --crew-id "$crew_id")
 [ -z "$mcp" ] || argv+=(--mcp "$mcp")
 [ -z "$roles" ] || argv+=(--roles "$roles")
 [ "$(_hdr chrome)" != true ] || argv+=(--chrome)

@@ -792,6 +792,71 @@ _worker_protocol_files() {
   done
 }
 
+# _worker_protocol_file <agent> <protocol> — print the single lead protocol
+# filename for <agent> and <protocol> ("light" or "full"; anything else falls
+# back to "full").
+_worker_protocol_file() {
+  local stem=WORKER_PROTOCOL suffix=
+  if [ "${2:-}" = light ]; then
+    stem=WORKER_PROTOCOL_LIGHT
+  fi
+  case "$1" in
+  claude) suffix=.claude ;;
+  pi) suffix=.pi ;;
+  esac
+  printf '%s\n' "$stem$suffix.md"
+}
+
+# _default_protocol <agent> <model> — print "light" or "full" for <agent> and
+# <model> from $settings.protocolDefaults and $settings.classes, with no
+# dependency on $model_catalog.
+_default_protocol() {
+  jq -r --arg a "$1" --arg m "${2:-}" '
+    def glob_re:
+      "\\A" + (explode | map(
+        if . == 42 then ".*" elif . == 63 then "."
+        else ([.] | implode) | if test("\\A[A-Za-z0-9_]\\z") then . else "\\" + . end end
+      ) | join("")) + "\\z";
+    def matches_glob($m; $g): $m | test($g | glob_re);
+    (.protocolDefaults.byEngine[$a] // {}) as $e
+    | . as $s
+    | (first(["premium", "standard", "cheap"][] as $c
+        | select(($s.classes[$a][$c] // [])
+            | any((if type == "object" then .glob else . end) as $g
+              | ($g | type) == "string" and matches_glob($m; $g)))
+        | $c) // "") as $cls
+    | if ($e.models // []) | any(matches_glob($m; .)) then "light"
+      elif $cls != "" and (($e.classes // []) | index($cls) != null) then "light"
+      elif ($e.default // "") | IN("light", "full") then $e.default
+      else (.protocolDefaults.default // "full")
+      end
+  ' <<<"$settings"
+}
+
+# _trusted_recorded_protocol <events_log> <branch> <task_record> [crew_id] — resolve the
+# recorded protocol ("light" or "full") only from trusted dispatcher-written
+# sources (events_log or task_record header), never worktree WORKER_TASK.md.
+_trusted_recorded_protocol() {
+  local events_log="${1:-}" branch="${2:-}" task_record="${3:-}" crew_id="${4:-}" p=""
+  if [ -n "$events_log" ] && [ -f "$events_log" ] && [ -r "$events_log" ]; then
+    p="$(jq -nrR --arg b "$branch" --arg c "$crew_id" \
+      '[inputs | fromjson? | objects | select((.kind == "dispatch" or .kind == "resume") and .branch == $b and ($c == "" or .crew_id == $c) and (.protocol? | strings | IN("light", "full")))] | (.[-1].protocol // empty)' \
+      "$events_log" 2>/dev/null || true)"
+    if [ "$p" = light ] || [ "$p" = full ]; then
+      printf '%s\n' "$p"
+      return 0
+    fi
+  fi
+  if [ -n "$task_record" ] && [ -f "$task_record" ] && [ ! -L "$task_record" ] && [ -r "$task_record" ]; then
+    p="$(sed -n '/^$/q; s/^protocol: //p' "$task_record" 2>/dev/null | head -n 1 | tr -d '[:space:]' || true)"
+    if [ "$p" = light ] || [ "$p" = full ]; then
+      printf '%s\n' "$p"
+      return 0
+    fi
+  fi
+  printf 'full\n'
+}
+
 # _require_protocol_files <dir> <label> <file...> — abort before any scaffolding if
 # a required protocol file is missing from $PROTOCOL_DIR. $DISPATCHER_PROTOCOL_DIR
 # can point at a stale checkout (#177); this stops the launch instead of
@@ -1333,11 +1398,11 @@ _sweep_instructions() {
   done < <(find "$_d" -maxdepth 1 -type f -name 'instructions.*' -mtime +30 -print0 2>/dev/null)
 }
 
-# _csp_build <var> <base> <priv> — the body of claude_system_prompt_file, run
-# with <priv> as its private object store.
+# _csp_build <var> <base> <priv> [<protocol_file>] — the body of
+# claude_system_prompt_file, run with <priv> as its private object store.
 _csp_build() {
   local -n _sp="$1"
-  local base="$2" priv="$3" common="${crew_dir%/crew}" _dir="$crew_dir/launch" file tmp sum have oid
+  local base="$2" priv="$3" proto_file="${4:-$PROTOCOL_DIR/WORKER_PROTOCOL.claude.md}" common="${crew_dir%/crew}" _dir="$crew_dir/launch" file tmp sum have oid
   local -a oids=()
   _ri_bad=""
   if ! _ri_collect "$priv" "$common" "$base" oids; then
@@ -1348,7 +1413,7 @@ _csp_build() {
   _sweep_instructions "$_dir"
   tmp="$(umask 077 && mktemp "$_dir/.instructions.XXXXXX")" || return 1
   {
-    cat -- "$PROTOCOL_DIR/WORKER_PROTOCOL.claude.md" &&
+    cat -- "$proto_file" &&
       printf '\n\n# Repository instructions\n\nRead from the commit this branch was cut from (%s).\n\n' "$base"
   } >"$tmp" || {
     rm -f -- "$tmp"
@@ -1391,20 +1456,20 @@ _csp_build() {
   shell_quote _sp "$file"
 }
 
-# claude_system_prompt_file <var> <base> — set <var> to the word that follows
-# --append-system-prompt-file for a headless claude lead. claude keeps only the
-# last such flag, so when <base> holds CLAUDE.md, .claude/CLAUDE.md or
-# .claude/rules/*.md (sorted) the file is the worker protocol followed by those
-# files as of <base>: a content-addressed 0400 file (instructions.<sha256>;
-# swept after 30 days unless a session.json names it) in the dispatcher-owned
-# launch dir, never granted to the worker, read from the commit and never the
-# worktree. Every object read is verified against its id; a mismatch warns on
-# stderr and yields the plain protocol path, as does a <base> without the files.
-# An empty <base> also notes that on stderr.
+# claude_system_prompt_file <var> <base> [<protocol_file>] — set <var> to the
+# word that follows --append-system-prompt-file for a headless claude lead.
+# claude keeps only the last such flag, so when <base> holds CLAUDE.md,
+# .claude/CLAUDE.md or .claude/rules/*.md (sorted) the file is the worker
+# protocol followed by those files as of <base>: a content-addressed 0400 file
+# (instructions.<sha256>; swept after 30 days unless a session.json names it) in
+# the dispatcher-owned launch dir, never granted to the worker, read from the
+# commit and never the worktree. Every object read is verified against its id; a
+# mismatch warns on stderr and yields the plain protocol path, as does a <base>
+# without the files. An empty <base> also notes that on stderr.
 claude_system_prompt_file() {
   local -n _spf="$1"
-  local base="$2" common="${crew_dir%/crew}" priv fmt=sha1 rc
-  _spf="$PROTOCOL_DIR/WORKER_PROTOCOL.claude.md"
+  local base="$2" proto_file="${3:-$PROTOCOL_DIR/WORKER_PROTOCOL.claude.md}" common="${crew_dir%/crew}" priv fmt=sha1 rc
+  _spf="$proto_file"
   if [ -z "$base" ]; then
     echo "dispatch: no recorded branched_from for $branch — the headless claude lead runs without the repo's CLAUDE.md and rules" >&2
     return 0
@@ -1421,7 +1486,7 @@ claude_system_prompt_file() {
     return 1
   fi
   rc=0
-  _csp_build _spf "$base" "$priv" || rc=$?
+  _csp_build _spf "$base" "$priv" "$proto_file" || rc=$?
   rm -rf -- "$priv"
   return "$rc"
 }

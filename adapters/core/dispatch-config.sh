@@ -71,6 +71,9 @@
 # freshSeams (boolean, default false) arms dispatch's fresh lead relaunch at
 # the execute and review seams for eligible claude/pi standard/deep implement
 # workers; dispatch --fresh-seams/--no-fresh-seams override it per dispatch.
+# protocolDefaults ({default?, byEngine?}) chooses the default worker protocol
+# ("light" or "full") per engine, model glob, or model class when dispatch
+# --protocol is omitted; validated on the merged tree and has no env var.
 # handoffWarnTokens (positive integer, default 300000) is the context size at which a
 # claude dispatcher's prompt-submit hook reminds it to hand off with `dispatcher
 # --fresh --note`, once per crossing; dispatcher.sh exports it for claude only, clamped
@@ -766,6 +769,29 @@ printf '%s\n' "$base" "$user" "$locked" "$env_layer" | jq -n --argjson show_orig
         ($all | keys | group_by(gsub("-"; "_"))[] | select(length > 1)
           | [["mcpServers", .[1]], "a name distinct from \"\(.[0])\" once \"-\" and \"_\" count as the same"])
       end;
+  # One [path, what] per violation in .protocolDefaults, entries in key order.
+  def protocol_default_violations:
+    .protocolDefaults as $pd
+    | if ($pd | type) != "object" then [["protocolDefaults"], "an object"]
+      else
+        ($pd | keys[] | select(IN("default", "byEngine") | not) | [["protocolDefaults", .], "one of default, byEngine"]),
+        (select($pd | has("default")) | select(($pd.default | IN("light", "full")) | not) | [["protocolDefaults", "default"], "\"light\" or \"full\""]),
+        (select($pd | has("byEngine"))
+          | $pd.byEngine as $be
+          | if ($be | type) != "object" then [["protocolDefaults", "byEngine"], "an object"]
+            else
+              ($be | to_entries[]) as {key: $e, value: $v}
+              | ["protocolDefaults", "byEngine", $e] as $p
+              | if ($e | IN("claude", "codex", "cursor", "pi", "agy") | not) then [$p, "one of claude, codex, cursor, pi or agy"]
+                elif ($v | type) != "object" then [$p, "an object"]
+                else
+                  ($v | keys[] | select(IN("default", "classes", "models") | not) | [$p + [.], "one of default, classes, models"]),
+                  (select($v | has("default")) | select(($v.default | IN("light", "full")) | not) | [$p + ["default"], "\"light\" or \"full\""]),
+                  (select($v | has("classes")) | select(($v.classes | (type == "array" and all(.[]; type == "string" and IN("cheap", "standard", "premium")))) | not) | [$p + ["classes"], "an array of cheap, standard or premium"]),
+                  (select($v | has("models")) | select(($v.models | (type == "array" and all(.[]; type == "string" and length > 0))) | not) | [$p + ["models"], "an array of non-empty strings"])
+                end
+            end)
+      end;
   def tag($layers; $p):
     if type == "object" and length > 0
     then with_entries(.key as $k | .value |= tag($layers; $p + [$k]))
@@ -787,6 +813,11 @@ printf '%s\n' "$base" "$user" "$locked" "$env_layer" | jq -n --argjson show_orig
     else . end;
   [inputs | lower_trackers | lower_engines] as [$base, $user, $locked, $env]
   | $base * $user * $locked * $env
+  | reduce ([$base, $user, $locked, $env][]) as $layer (.;
+      if (.protocolDefaults | type) == "object" and (.protocolDefaults.byEngine | type) == "object"
+         and ($layer.protocolDefaults | type) == "object" and ($layer.protocolDefaults.byEngine | type) == "object"
+      then .protocolDefaults.byEngine |= (. + $layer.protocolDefaults.byEngine)
+      else . end)
   | need(["engines"]; "a non-empty array of strings"; string_array and length > 0)
   | need(["grantRoots"]; "an array of strings without \":\""; string_array and all(.[]; contains(":") | not))
   | need(["openrouter"]; "an object"; type == "object")
@@ -861,4 +892,5 @@ printf '%s\n' "$base" "$user" "$locked" "$env_layer" | jq -n --argjson show_orig
   | if has("localModels") then (first(local_model_violations) // null) as $bad | if $bad then die($bad[0]; $bad[1]) else . end else . end
   | if has("laneProfiles") then (first(lane_profile_violations) // null) as $bad | if $bad then die($bad[0]; $bad[1]) else . end else . end
   | if has("hosts") then (first(host_violations) // null) as $bad | if $bad then die($bad[0]; $bad[1]) else . end else . end
+  | if has("protocolDefaults") then (first(protocol_default_violations) // null) as $bad | if $bad then die($bad[0]; $bad[1]) else . end else . end
   | if $show_origin then tag({base: $base, user: $user, locked: $locked, env: $env}; []) else . end'

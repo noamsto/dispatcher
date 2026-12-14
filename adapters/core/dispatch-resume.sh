@@ -24,8 +24,9 @@ usage() {
 _resume_help() {
   cat <<'HELP'
 usage: dispatch resume [<target>] [--agent E] [--model M] [--effort E]
-                     [--mcp P] [--chrome] [--fresh] [--pane] [--print] [--rearm-roles]
-                     [--exec] [--ignore-budget] [--ignore-map] [extra prompt...]
+                     [--protocol light|full] [--mcp P] [--chrome] [--fresh] [--pane]
+                     [--print] [--rearm-roles] [--exec] [--ignore-budget] [--ignore-map]
+                     [extra prompt...]
        dispatch resume --takeover-line <branch> --session-id <uuid> [--crew ID]
 
 Relaunch the worker whose worktree you are standing in, continuing its own
@@ -38,6 +39,7 @@ engine session, and re-run only the gates this command names.
   --model M           Model for that engine (default: the task doc's); @cheap, @standard
                       or @premium resolves to that class's default, as in dispatch
   --effort E          low | medium | high | xhigh | max | ultra (default: the task doc's)
+  --protocol <light|full>  Worker protocol mode (default: recorded from bus or task record)
   --mcp LIST          MCP for the lead: analytics (claude) or mcpServers names,
                       comma-separated (default: the task doc's mcp: line)
   --chrome            Relaunch the claude lead with Claude in Chrome (dispatcher-only;
@@ -58,7 +60,7 @@ engine session, and re-run only the gates this command names.
                       print its path; launches nothing and touches no window or bus
                       (claude or pi only; needs --session-id; model and effort come from the bus;
                       refuses --exec, --print, --fresh, --chrome, --rearm-roles,
-                      --ignore-budget, --agent, --model, --effort)
+                      --ignore-budget, --agent, --model, --effort, --protocol)
   --session-id UUID   The engine session --takeover-line continues
   --crew ID           Look the target up in this crew's log (default: $CREW_ID, else the repo's crews)
   [extra prompt...]   Words appended to the carried task body for this run
@@ -276,6 +278,7 @@ ignore_map=""
 agent_flag=""
 model_flag=""
 effort_flag=""
+protocol_flag=""
 mcp_flag_val=""
 chrome=""
 pane_flag=""
@@ -313,6 +316,17 @@ while [ $# -gt 0 ]; do
       usage
       exit 1
     }
+    shift 2
+    ;;
+  --protocol)
+    protocol_flag="${2:-}"
+    case "$protocol_flag" in
+    light | full) ;;
+    *)
+      echo "dispatch resume: --protocol must be light or full (got '$protocol_flag')" >&2
+      exit 1
+      ;;
+    esac
     shift 2
     ;;
   --mcp)
@@ -394,8 +408,8 @@ done
 # --takeover-line is the supervisor's one-shot: it names the worker by branch,
 # carries the session it hands over, and combines with no other launch mode.
 if [ -n "$takeover_line" ]; then
-  if [ -n "$exec_inplace$do_print$rearm_roles$fresh$chrome$pane_flag$ignore_budget$agent_flag$model_flag$effort_flag" ] || [ "${#positional[@]}" -gt 0 ]; then
-    echo "dispatch resume: --takeover-line does not combine with --exec, --print, --fresh, --chrome, --pane, --rearm-roles, --ignore-budget, --agent, --model, --effort or extra words" >&2
+  if [ -n "$exec_inplace$do_print$rearm_roles$fresh$chrome$pane_flag$ignore_budget$agent_flag$model_flag$effort_flag$protocol_flag" ] || [ "${#positional[@]}" -gt 0 ]; then
+    echo "dispatch resume: --takeover-line does not combine with --exec, --print, --fresh, --chrome, --pane, --rearm-roles, --ignore-budget, --agent, --model, --effort, --protocol or extra words" >&2
     exit 1
   fi
   _sup_session_id_any "$session_id" || {
@@ -467,9 +481,17 @@ if [ "${#positional[@]}" -gt 0 ]; then
 fi
 extra="${positional[*]}"
 
-if [ -n "$rearm_roles" ] && [ -n "$fresh$do_print$ignore_map$agent_flag$model_flag$effort_flag$mcp_flag_val$chrome$pane_flag$extra" ]; then
+if [ -n "$rearm_roles" ] && [ -n "$fresh$do_print$ignore_map$agent_flag$model_flag$effort_flag$protocol_flag$mcp_flag_val$chrome$pane_flag$extra" ]; then
   usage
   exit 1
+fi
+
+if [ -n "$protocol_flag" ]; then
+  if [ -n "${CREW_WORKER_ID:-}" ] || [ -n "${CREW_ROLE_ID:-}" ] ||
+    { [ -n "${TMUX_PANE:-}" ] && [ -n "$(tmux display-message -p -t "$TMUX_PANE" '#{@crew_branch}' 2>/dev/null)" ]; }; then
+    echo "dispatch resume: --protocol is dispatcher-only — a worker or role pane cannot change its own protocol" >&2
+    exit 1
+  fi
 fi
 
 if [ -n "$target" ]; then
@@ -586,6 +608,12 @@ if [ -n "$takeover_line" ]; then
     ;;
   esac
 fi
+if [ -n "$protocol_flag" ]; then
+  protocol="$protocol_flag"
+else
+  protocol="$(_trusted_recorded_protocol "$crew_log" "$branch" "$crew_dir/tasks/$branch" "$crew_id")"
+fi
+lead_proto_file="$(_worker_protocol_file "$agent" "$protocol")"
 # A layout-2 crew's panes resolve it through XDG_STATE_HOME, which a pane takes
 # from the tmux server's env, not this process's.
 state_home="$(_crew_state_home "$crew_log" "$crew_dir" "$crew_id")"
@@ -775,7 +803,12 @@ model_catalog="${XDG_DATA_HOME:-$HOME/.local/share}/crew/model-catalog.json"
 model_class_state="${XDG_DATA_HOME:-$HOME/.local/share}/crew/model-class-state.json"
 mapfile -t required_protocol_files < <({
   printf '%s\n' WORKER_PROTOCOL.md EVIDENCE_REVIEW.md
-  _worker_protocol_files "$agent"
+  if [ "$protocol" = light ]; then
+    printf '%s\n' "$lead_proto_file"
+    [ -z "$grid_roles" ] || _worker_protocol_files "$agent" | sed -n '/^WORKER_GRID/p'
+  else
+    _worker_protocol_files "$agent"
+  fi
 } | awk '!seen[$0]++')
 _require_protocol_files "$PROTOCOL_DIR" "dispatch resume" "${required_protocol_files[@]}"
 _check_protocol_rev "$PROTOCOL_DIR" "dispatch resume"
@@ -888,7 +921,8 @@ _takeover_pi_bin() {
 # binary, and a claude lead under it gets the headless args (deny rules and the
 # repo instructions from the recorded branched_from commit, appended to the protocol file).
 _l9_engine_line() {
-  local with_ids="$1" cont="$2" sid_flag="$3" prompt="$4" pi_bin="${5:-pi}" sup="${6:-}" ids="" prompt_arg="" advisor_arg="" headless_args="" system_prompt_file="$PROTOCOL_DIR/WORKER_PROTOCOL.claude.md"
+  local with_ids="$1" cont="$2" sid_flag="$3" prompt="$4" pi_bin="${5:-pi}" sup="${6:-}" ids="" prompt_arg="" advisor_arg="" headless_args="" system_prompt_file
+  system_prompt_file="$PROTOCOL_DIR/$(_worker_protocol_file claude "$protocol")"
   if [ "$with_ids" = 1 ]; then
     ids="CREW_WORKER_ID=$q_worker_id CREW_ID=$q_crew_id "
   fi
@@ -896,7 +930,7 @@ _l9_engine_line() {
     prompt_arg=" '$prompt'"
   fi
   if [ "$agent" = pi ]; then
-    launch_cmd="GIT_EDITOR=true GIT_SEQUENCE_EDITOR=: $(worker_browser_env "$branch" "$wt_path" "$agent_browser_worker_config")${tmux_env}${ids}PI_CODING_AGENT_DIR=$quoted_pi_dir $(_pi_subagent_lane_env "$model")$(_local_review_env "$settings" "$model")$sup$pi_bin $cont --name $q_agent_name --model $q_model --thinking $(_local_thinking "$settings" "$model" "$effort")$sid_flag --append-system-prompt $PROTOCOL_DIR/WORKER_PROTOCOL.pi.md --no-approve -e $q_pi_ext$(pi_skill_args "$wt_path")$mcp_args$prompt_arg"
+    launch_cmd="GIT_EDITOR=true GIT_SEQUENCE_EDITOR=: $(worker_browser_env "$branch" "$wt_path" "$agent_browser_worker_config")${tmux_env}${ids}PI_CODING_AGENT_DIR=$quoted_pi_dir $(_pi_subagent_lane_env "$model")$(_local_review_env "$settings" "$model")$sup$pi_bin $cont --name $q_agent_name --model $q_model --thinking $(_local_thinking "$settings" "$model" "$effort")$sid_flag --append-system-prompt $PROTOCOL_DIR/$(_worker_protocol_file pi "$protocol") --no-approve -e $q_pi_ext$(pi_skill_args "$wt_path")$mcp_args$prompt_arg"
     return 0
   fi
   if [ "$with_ids" = 1 ] && [ -n "$advisor" ]; then
@@ -904,7 +938,7 @@ _l9_engine_line() {
   fi
   if [ -n "$sup" ]; then
     headless_claude_args headless_args "$wt_path"
-    claude_system_prompt_file system_prompt_file "$(recorded_branched_from "$crew_log" "$branch" "$(_crew_repo)")" || return 1
+    claude_system_prompt_file system_prompt_file "$(recorded_branched_from "$crew_log" "$branch" "$(_crew_repo)")" "$system_prompt_file" || return 1
   fi
   # Re-passing --append-system-prompt-file matters on a continue: it forces
   # --system-prompt-snapshot off, so the worker protocol is applied fresh rather
@@ -968,7 +1002,7 @@ command -v dispatch >/dev/null 2>&1 || {
   exit 1
 }
 
-precheck=(--effort "$effort" --agent "$agent" --crew-id "$crew_id")
+precheck=(--effort "$effort" --agent "$agent" --crew-id "$crew_id" --protocol "$protocol")
 [ -n "$ignore_budget" ] && precheck+=(--ignore-budget)
 # dispatch's precheck owns the --chrome refusals and the holder gate.
 [ -z "$chrome" ] || precheck+=(--chrome)
@@ -1586,6 +1620,7 @@ _hdr_set worker_id "$worker_id"
 _hdr_set resume true
 _hdr_set protocol_dir "$PROTOCOL_DIR"
 _hdr_set artifacts_dir "$crew_dir/artifacts/$branch"
+_hdr_set protocol "$protocol"
 _hdr_set chrome "$([ -n "$chrome" ] && echo true || echo false)"
 if [ -n "$code_mode" ]; then
   _hdr_set code_mode true
@@ -1645,13 +1680,13 @@ line=$(jq -nc --arg crew "$crew_id" --arg branch "$branch" \
   --argjson chrome "$([ -n "$chrome" ] && echo true || echo false)" \
   --argjson code_mode "$([ -n "$code_mode" ] && echo true || echo false)" \
   --arg advisor "$advisor" \
-  --arg lane "$lane" --arg effort "$effort" \
+  --arg lane "$lane" --arg effort "$effort" --arg protocol "$protocol" \
   --arg model_source "$([ -n "$model_flag$escalated_from_event" ] && echo flag || echo header)" \
   --arg effort_source "$([ -n "$effort_flag" ] && echo flag || echo header)" \
   '{ts:(now*1000|floor), crew_id:$crew, kind:"resume", branch:$branch, repo:$repo,
      worker_id:$worker, prev_worker_id:$prev, engine:$engine, model:$model,
      model_source:$model_source, effort:$effort, effort_source:$effort_source, lane:$lane,
-     session:$session, continued:$continued, window_id:$window_id,
+     protocol:$protocol, session:$session, continued:$continued, window_id:$window_id,
      engine_session:(if $engine_session == "" then null else $engine_session end)}
    + if $escalated_from != "" then {escalated_from:$escalated_from} else {} end
    + (if $tmux_server == "" then {} else {tmux_server:$tmux_server} end)
@@ -1718,7 +1753,9 @@ fi
 # cannot re-derive process via skills. Claude gets the same idea from rule 1 +
 # the Agent tool; this clause is only for engines whose spawn prompt is the
 # sole carrier.
-process_authority=" Process authority: WORKER_PROTOCOL.md governs this worker session. When spawning execute subagents, grant implementation authority only — tell them not to re-derive worker process via skills, not to open PRs, and not to act as the worker. When spawning review subagents, grant review authority only — tell them not to fix the code, not to commit or push, not to open PRs, and not to act as the worker."
+_proto_label="WORKER_PROTOCOL.md"
+[ "$protocol" != light ] || _proto_label="WORKER_PROTOCOL_LIGHT.md"
+process_authority=" Process authority: $_proto_label governs this worker session. When spawning execute subagents, grant implementation authority only — tell them not to re-derive worker process via skills, not to open PRs, and not to act as the worker. When spawning review subagents, grant review authority only — tell them not to fix the code, not to commit or push, not to open PRs, and not to act as the worker."
 if [ "$agent" = codex ] && [ "$effort" = ultra ]; then
   process_authority="$process_authority Session effort is ultra — Codex automatic delegation is the orchestration layer; do not add a second harness execute-subagent orchestration on top."
 fi
@@ -1767,13 +1804,13 @@ lead_prompt="Read WORKER_TASK.md and continue it.${push_mandate}${plan_note}${re
 
 if [ "$agent" = codex ]; then
   cont="$lead_cont"
-  launch_cmd="GIT_EDITOR=true GIT_SEQUENCE_EDITOR=: $(worker_browser_env "$branch" "$wt_path" "$agent_browser_worker_config")${tmux_env}CREW_WORKER_ID=$q_worker_id CREW_ID=$q_crew_id codex $cont --profile worker -m $q_model -c model_reasoning_effort=$q_effort -c service_tier=default -c agents.enabled=true -c agents.max_concurrent_threads_per_session=3 -c agents.default_subagent_reasoning_effort=$codex_subagent_effort$mcp_args --dangerously-bypass-approvals-and-sandbox 'Read $PROTOCOL_DIR/WORKER_PROTOCOL.md and WORKER_TASK.md.${push_mandate}${plan_note}${reorient}${process_authority}${grid_note}${protocol_note}'"
+  launch_cmd="GIT_EDITOR=true GIT_SEQUENCE_EDITOR=: $(worker_browser_env "$branch" "$wt_path" "$agent_browser_worker_config")${tmux_env}CREW_WORKER_ID=$q_worker_id CREW_ID=$q_crew_id codex $cont --profile worker -m $q_model -c model_reasoning_effort=$q_effort -c service_tier=default -c agents.enabled=true -c agents.max_concurrent_threads_per_session=3 -c agents.default_subagent_reasoning_effort=$codex_subagent_effort$mcp_args --dangerously-bypass-approvals-and-sandbox 'Read $PROTOCOL_DIR/$lead_proto_file and WORKER_TASK.md.${push_mandate}${plan_note}${reorient}${process_authority}${grid_note}${protocol_note}'"
 elif [ "$agent" = cursor ]; then
   cont="$lead_cont"
-  launch_cmd="GIT_EDITOR=true GIT_SEQUENCE_EDITOR=: $(worker_browser_env "$branch" "$wt_path" "$agent_browser_worker_config")${tmux_env}CREW_WORKER_ID=$q_worker_id CREW_ID=$q_crew_id CURSOR_CLI_INDEXED_GREP=0 cursor-agent $cont --force --trust --approve-mcps --disable-indexing --disable-codebase-ref --model $q_model 'Read $PROTOCOL_DIR/WORKER_PROTOCOL.md and WORKER_TASK.md.${push_mandate}${plan_note}${reorient}${process_authority}${grid_note}${protocol_note}'"
+  launch_cmd="GIT_EDITOR=true GIT_SEQUENCE_EDITOR=: $(worker_browser_env "$branch" "$wt_path" "$agent_browser_worker_config")${tmux_env}CREW_WORKER_ID=$q_worker_id CREW_ID=$q_crew_id CURSOR_CLI_INDEXED_GREP=0 cursor-agent $cont --force --trust --approve-mcps --disable-indexing --disable-codebase-ref --model $q_model 'Read $PROTOCOL_DIR/$lead_proto_file and WORKER_TASK.md.${push_mandate}${plan_note}${reorient}${process_authority}${grid_note}${protocol_note}'"
 elif [ "$agent" = agy ]; then
   cont="$lead_cont"
-  launch_cmd="GIT_EDITOR=true GIT_SEQUENCE_EDITOR=: $(worker_browser_env "$branch" "$wt_path" "$agent_browser_worker_config")${tmux_env}CREW_WORKER_ID=$q_worker_id CREW_ID=$q_crew_id agy ${cont:+$cont }--dangerously-skip-permissions --model $q_model$(agy_trust_args "$wt_path") -i 'Read $PROTOCOL_DIR/WORKER_PROTOCOL.md and WORKER_TASK.md.${push_mandate}${plan_note}${reorient}${process_authority}${grid_note}${protocol_note}'"
+  launch_cmd="GIT_EDITOR=true GIT_SEQUENCE_EDITOR=: $(worker_browser_env "$branch" "$wt_path" "$agent_browser_worker_config")${tmux_env}CREW_WORKER_ID=$q_worker_id CREW_ID=$q_crew_id agy ${cont:+$cont }--dangerously-skip-permissions --model $q_model$(agy_trust_args "$wt_path") -i 'Read $PROTOCOL_DIR/$lead_proto_file and WORKER_TASK.md.${push_mandate}${plan_note}${reorient}${process_authority}${grid_note}${protocol_note}'"
 elif [ "$lane" = headless ]; then
   # crew sup run owns the session id and sends the prompt as the first user
   # message, so the engine argv after its `--` carries neither.

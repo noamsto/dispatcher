@@ -113,6 +113,7 @@
                                  and ($o.plan_critic_first_pass
                                       | IN("accept", "revise", "reject"))))) as $plan_seam
         | (if $d.plan == "required"
+              and (($d.protocol // null) != "light")
               and ($d.tier // null) != "trivial"
               and (($d.task_kind // "implement") != "review")
               and ($resumed | not)

@@ -288,7 +288,7 @@ _protocol_dir_rev() { # <dir>
 touch_worker_protocols() {
   local dir="$1" stem
   mkdir -p "$dir"
-  for stem in WORKER_PROTOCOL WORKER_GRID WORKER_REBASE WORKER_PLAN WORKER_EXECUTE WORKER_REVIEW WORKER_SHIP; do
+  for stem in WORKER_PROTOCOL WORKER_PROTOCOL_LIGHT WORKER_GRID WORKER_REBASE WORKER_PLAN WORKER_EXECUTE WORKER_REVIEW WORKER_SHIP; do
     touch "$dir/$stem.md" "$dir/$stem.claude.md" "$dir/$stem.pi.md"
   done
 }

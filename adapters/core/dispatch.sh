@@ -39,6 +39,7 @@ Task shape
                           setting (dispatch --profiles); explicit values win; with no model,
                           options follow the tier directly
   --plan provided|required   Task doc is the plan of record (default: required)
+  --protocol <light|full>  Worker protocol mode (default: per-engine/class from protocolDefaults)
 
 Engine and roles
   --agent E               claude (default) | codex | cursor | pi | agy
@@ -1871,6 +1872,35 @@ _fresh_seams_requested() {
   off) return 1 ;;
   esac
   jq -e '.freshSeams == true' <<<"$settings" >/dev/null
+}
+
+# _eval_fresh_seams [quiet] — set fresh_seams=true when requested and eligible,
+# else fresh_seams=false and (unless quiet is non-empty) explain why on stderr.
+_eval_fresh_seams() {
+  local quiet="${1:-}" fresh_why=""
+  fresh_seams=false
+  _fresh_seams_requested || return 0
+  fresh_launcher="$(command -v lead-launcher || true)"
+  if [ "$agent" != claude ] && [ "$agent" != pi ]; then
+    fresh_why="engine $agent has no fresh relaunch (claude and pi only)"
+  elif [ "$kind" != implement ]; then
+    fresh_why="--review workers keep one session"
+  elif [ "$tier" = trivial ]; then
+    fresh_why="tier trivial has no execute or review seam (standard and deep only)"
+  elif [ "$protocol" = light ]; then
+    fresh_why="protocol light uses one session without phase files"
+  elif [ -n "$owner_auth" ]; then
+    fresh_why="--owner-auth is authorized in the launch prompt of one session"
+  elif [ -n "${DISPATCH_MIGRATE_DIR:-}" ]; then
+    fresh_why="a migrated lead continues its one session"
+  elif [[ $fresh_launcher != /* ]]; then
+    fresh_why="lead-launcher is not on PATH"
+  fi
+  if [ -n "$fresh_why" ]; then
+    [ -n "$quiet" ] || echo "dispatch: --fresh-seams not armed — $fresh_why" >&2
+  else
+    fresh_seams=true
+  fi
 }
 
 # _model_in_row <agent> <tier> <model> — true when modelMap's row admits
@@ -3748,6 +3778,7 @@ grid_status=""
 fresh_flag=""
 crew_id_flag=""
 plan_val="required"
+protocol_flag=""
 ignore_budget=""
 fleet_hold=""
 ignore_map=""
@@ -3881,6 +3912,17 @@ while [ $# -gt 0 ]; do
     provided | required) ;;
     *)
       echo "dispatch: --plan must be provided or required" >&2
+      exit 1
+      ;;
+    esac
+    shift 2
+    ;;
+  --protocol)
+    protocol_flag="${2:-}"
+    case "$protocol_flag" in
+    light | full) ;;
+    *)
+      echo "dispatch: --protocol must be light or full (got '$protocol_flag')" >&2
       exit 1
       ;;
     esac
@@ -4271,6 +4313,7 @@ profile="$(jq -r '.profile // "personal"' <<<"$settings")"
 # empty and model stays the literal @auto.
 model_sigil=""
 auto="" auto_trial="" auto_route_rule="" auto_route_source=tier auto_ref="" auto_tier_model="" auto_cohort="" auto_lint_done="" trial_token="" trial_stamp="" dispatch_lock=""
+auto_arm_ids=()
 if [ "$model" = @auto ]; then
   auto_refused=""
   [ "$agent" = claude ] || auto_refused="--agent $agent (routing trials are claude-only)"
@@ -4690,6 +4733,26 @@ if [ -n "$auto" ]; then
   fi
 fi
 
+protocol="${protocol_flag:-$(_default_protocol "$agent" "$model")}"
+
+_check_protos=()
+if [ -z "$protocol_flag" ] && [ -n "$auto_trial" ] && [ "${#auto_arm_ids[@]}" -gt 0 ]; then
+  for _arm_id in "${auto_arm_ids[@]}"; do
+    _check_protos+=("$(_default_protocol "$agent" "$_arm_id")")
+  done
+else
+  _check_protos+=("$protocol")
+fi
+_any_full_proto=0
+_any_light_proto=0
+for _p in "${_check_protos[@]}"; do
+  if [ "$_p" = light ]; then
+    _any_light_proto=1
+  else
+    _any_full_proto=1
+  fi
+done
+
 model_gate
 
 # Tier↔model gate (#89). Enforces tier-appropriateness on top of
@@ -4869,7 +4932,7 @@ grid_default_critics=""
 if [ -z "$grid_roles" ] && [ -z "$grid_flag" ] && [ -z "$no_grid" ]; then
   if [ "$kind" = review ]; then
     : # no spec/plan phase, so no critic grid
-  elif [ "$tier" = deep ] && [ "$plan_val" != provided ]; then
+  elif [ "$tier" = deep ] && [ "$plan_val" != provided ] && [ "$_any_full_proto" = 1 ]; then
     grid_flag=1
     grid_default_critics=1
   fi
@@ -5037,7 +5100,14 @@ done
 
 mapfile -t required_protocol_files < <({
   printf '%s\n' WORKER_PROTOCOL.md EVIDENCE_REVIEW.md
-  _worker_protocol_files "$agent"
+  for _p in "${_check_protos[@]}"; do
+    if [ "$_p" = light ]; then
+      _worker_protocol_file "$agent" light
+      [ -z "$roles_stamp" ] || _worker_protocol_files "$agent" | sed -n '/^WORKER_GRID/p'
+    else
+      _worker_protocol_files "$agent"
+    fi
+  done
 } | awk '!seen[$0]++')
 [ -n "$roles_stamp" ] && required_protocol_files+=(GRID_PROTOCOL.md)
 _require_protocol_files "$PROTOCOL_DIR" dispatch "${required_protocol_files[@]}"
@@ -5102,29 +5172,11 @@ fi
 
 # An owner authorization lives in the launch prompt alone, so a run carrying one
 # never gets a second, lead-triggered session.
-fresh_seams=false
-if _fresh_seams_requested; then
-  fresh_launcher="$(command -v lead-launcher || true)"
-  fresh_why=""
-  if [ "$agent" != claude ] && [ "$agent" != pi ]; then
-    fresh_why="engine $agent has no fresh relaunch (claude and pi only)"
-  elif [ "$kind" != implement ]; then
-    fresh_why="--review workers keep one session"
-  elif [ "$tier" = trivial ]; then
-    fresh_why="tier trivial has no execute or review seam (standard and deep only)"
-  elif [ -n "$owner_auth" ]; then
-    fresh_why="--owner-auth is authorized in the launch prompt of one session"
-  elif [ -n "${DISPATCH_MIGRATE_DIR:-}" ]; then
-    fresh_why="a migrated lead continues its one session"
-  elif [[ $fresh_launcher != /* ]]; then
-    fresh_why="lead-launcher is not on PATH"
-  fi
-  if [ -n "$fresh_why" ]; then
-    echo "dispatch: --fresh-seams not armed — $fresh_why" >&2
-  else
-    fresh_seams=true
-  fi
+_fresh_seams_quiet=""
+if [ -z "$protocol_flag" ] && [ -n "$auto_trial" ] && [ "$_any_full_proto" = 1 ] && [ "$_any_light_proto" = 1 ]; then
+  _fresh_seams_quiet=1
 fi
+_eval_fresh_seams "$_fresh_seams_quiet"
 
 # A minted issue's body is the spec's summary — its text before the first `##`
 # heading, written for someone outside this crew. The rest of the spec is the
@@ -5695,6 +5747,24 @@ if [ -n "$auto_trial" ]; then
     exit 1
   fi
   model="${auto_arm_ids[$auto_pick]}" model_sigil="@$auto_arm"
+  if [ -z "$protocol_flag" ]; then
+    _prev_protocol="$protocol"
+    protocol="$(_default_protocol "$agent" "$model")"
+    if [ "$protocol" = light ] && [ -n "$grid_default_critics" ]; then
+      grid_default_critics=""
+      grid_flag=""
+      grid_roles=""
+      roles_stamp=""
+      role_names=()
+      role_agents=()
+      role_models=()
+      role_efforts=()
+      role_sigils=()
+    fi
+    if [ -n "$_fresh_seams_quiet" ] || [ "$protocol" != "$_prev_protocol" ]; then
+      _eval_fresh_seams
+    fi
+  fi
 fi
 
 # Serialize the gate's check-then-act (occupancy read -> switch -> open window)
@@ -6295,7 +6365,7 @@ line=$(jq -nc --arg crew "$crew_id" --arg branch "$branch" --arg session "$sessi
   --arg engine "$agent" --arg model "$model" --arg tier "$tier" --arg effort "$effort" \
   --arg shape "$dispatch_shape" --arg title "$title" --arg task_kind "$kind" \
   --arg host "${HOSTNAME:-$(uname -n)}" --arg repo "$(_crew_repo)" \
-  --arg plan "$plan_val" --argjson resume "$([ "$switch_mode" = resume ] && echo true || echo false)" \
+  --arg plan "$plan_val" --arg protocol "$protocol" --argjson resume "$([ "$switch_mode" = resume ] && echo true || echo false)" \
   --argjson ident "$ident" \
   --arg escalated_from "$escalated_from_event" \
   --arg base "$base_ref" --arg base_oid "$row_base_oid" --arg branched_from "$row_branched_from" \
@@ -6313,7 +6383,7 @@ line=$(jq -nc --arg crew "$crew_id" --arg branch "$branch" --arg session "$sessi
   --arg model_sigil "$row_sigil" --arg cohort "$cohort" --argjson spec_lint "${spec_lint_row:-null}" \
   --arg migrated_from "$mig_from" --arg migrated_lane "$mig_lane" --arg engine_context "$engine_context" --arg engine_context_why "$engine_context_why" \
   --argjson trial "${trial_stamp:-null}" --argjson route "$route_stamp" \
-  '{ts:(now*1000|floor), crew_id:$crew, kind:"dispatch", repo:$repo, branch:$branch, session:$session, worker_id:$worker, engine:$engine, model:$model, tier:$tier, effort:$effort, shape:$shape, task_kind:$task_kind, host:$host, title:$title, plan:$plan, resume:$resume, owner_auth:$owner_auth, engine_session:(if $engine_session == "" then null else $engine_session end), window_id:null} + $ident
+  '{ts:(now*1000|floor), crew_id:$crew, kind:"dispatch", repo:$repo, branch:$branch, session:$session, worker_id:$worker, engine:$engine, model:$model, tier:$tier, effort:$effort, shape:$shape, task_kind:$task_kind, host:$host, title:$title, plan:$plan, protocol:$protocol, resume:$resume, owner_auth:$owner_auth, engine_session:(if $engine_session == "" then null else $engine_session end), window_id:null} + $ident
    + if $escalated_from != "" then {escalated_from:$escalated_from} else {} end
    + if $base != "" then {base:$base, base_oid:(if $base_oid == "" then null else $base_oid end)} else {} end
    + if $branched_from != "" then {branched_from:$branched_from} else {} end
@@ -6595,8 +6665,8 @@ task_dispatcher_host="${DISPATCH_ORIGIN_HOST:-}"
   [ -z "$code_mode" ] || printf 'code_mode: true\n'
   [ -z "$trial_stamp" ] || printf 'trial: %s\n' "$trial_stamp"
   [ -n "${escalated_from:-}" ] && printf 'escalated_from: %s\n' "$escalated_from"
-  printf 'mcp: %s\nchrome: %s\nplan: %s\ntitle: %s\n%s\n' \
-    "$mcp_profile" "$([ -n "$chrome" ] && echo true || echo false)" "$plan_val" "$title" "$closes"
+  printf 'mcp: %s\nchrome: %s\nplan: %s\nprotocol: %s\ntitle: %s\n%s\n' \
+    "$mcp_profile" "$([ -n "$chrome" ] && echo true || echo false)" "$plan_val" "$protocol" "$title" "$closes"
   for also_tok in ${also_closes[@]+"${also_closes[@]}"}; do
     printf 'Closes %s\n' "$(_also_closes_label "$also_tok")"
   done
@@ -6940,7 +7010,7 @@ if [ "$plan_val" = provided ]; then
   if [ "$tier" != trivial ] && [ "$kind" != review ]; then
     plan_note="$plan_note Only planning is skipped: the fast deterministic gate and the code review gate still run before you push."
   fi
-elif [ "$tier" != trivial ] && [ "$kind" != review ] && [ "$switch_mode" != resume ]; then
+elif [ "$tier" != trivial ] && [ "$kind" != review ] && [ "$switch_mode" != resume ] && [ "$protocol" != light ]; then
   # None of these runs a plan phase, so the sentence would promise a step that
   # never happens.
   plan_note=" The plan phase comes before any implementation: run the plan critic, then post the plan seam — until you do, the review seam is refused."
@@ -6972,7 +7042,11 @@ fi
 push_mandate=" Push when pre-push passes; open a PR."
 # A terse prompt ("run it end-to-end", "do not re-plan") gets read as license to
 # skip First action, so name it for every launch.
-first_action_note=" Step 1, before anything else: do the protocol's First action — announce with crew status \"\$CREW_WORKER_ID\" working, then drain the bus once. A provided plan or a --pr launch does not waive it."
+if [ "$protocol" = light ]; then
+  first_action_note=" Step 1, before anything else: do the protocol's First action — announce with crew status \"\$CREW_WORKER_ID\" working, then drain the bus with crew peek \"\$CREW_WORKER_ID\"."
+else
+  first_action_note=" Step 1, before anything else: do the protocol's First action — announce with crew status \"\$CREW_WORKER_ID\" working, then drain the bus once. A provided plan or a --pr launch does not waive it."
+fi
 if [ "$kind" != review ] && [ "$tier" != trivial ]; then
   push_mandate=" Run your code review gate and record its review seam before you push.$push_mandate"
 fi
@@ -6985,7 +7059,9 @@ fi
 # cannot re-derive process via skills. Claude gets the same idea from rule 1 +
 # the Agent tool; this clause is only for engines whose spawn prompt is the
 # sole carrier.
-process_authority=" Process authority: WORKER_PROTOCOL.md governs this worker session. When spawning execute subagents, grant implementation authority only — tell them not to re-derive worker process via skills, not to open PRs, and not to act as the worker. When spawning review subagents, grant review authority only — tell them not to fix the code, not to commit or push, not to open PRs, and not to act as the worker."
+_proto_label="WORKER_PROTOCOL.md"
+[ "$protocol" != light ] || _proto_label="WORKER_PROTOCOL_LIGHT.md"
+process_authority=" Process authority: $_proto_label governs this worker session. When spawning execute subagents, grant implementation authority only — tell them not to re-derive worker process via skills, not to open PRs, and not to act as the worker. When spawning review subagents, grant review authority only — tell them not to fix the code, not to commit or push, not to open PRs, and not to act as the worker."
 if [ "$agent" = codex ] && [ "$effort" = ultra ]; then
   process_authority="$process_authority Session effort is ultra — Codex automatic delegation is the orchestration layer; do not add a second harness execute-subagent orchestration on top."
 fi
@@ -7096,7 +7172,8 @@ _headless_sup_prefix() {
 fresh_prefix=""
 sup_prefix=""
 headless_args=""
-system_prompt_file="$PROTOCOL_DIR/WORKER_PROTOCOL.claude.md"
+lead_proto_file="$(_worker_protocol_file "$agent" "$protocol")"
+system_prompt_file="$PROTOCOL_DIR/$lead_proto_file"
 lead_sid_args=" --session-id $lead_sid"
 lead_prompt_arg=""
 
@@ -7111,7 +7188,7 @@ if [ "$agent" = codex ]; then
   # latency nobody is watching.
   # agents.*: enable native delegation, cap concurrency at 3 (parity with rule 1),
   # and pin subagent effort one rung down. Never pass ultra as subagent effort.
-  prompt="Read $PROTOCOL_DIR/WORKER_PROTOCOL.md and WORKER_TASK.md, then run the task end-to-end.${first_action_note}${push_mandate}${plan_note}${resume_note}${process_authority}${grid_note}${protocol_note}${owner_note}${migrate_note}"
+  prompt="Read $PROTOCOL_DIR/$lead_proto_file and WORKER_TASK.md, then run the task end-to-end.${first_action_note}${push_mandate}${plan_note}${resume_note}${process_authority}${grid_note}${protocol_note}${owner_note}${migrate_note}"
   shell_quote quoted_prompt "$prompt"
   # codex and cursor cannot pre-assign a session id, so there is none to verify:
   # the record names the engine with `-`, replacing any earlier lead's record.
@@ -7131,7 +7208,7 @@ elif [ "$agent" = cursor ]; then
   # `cursor-retrieval` line these were meant to suppress comes from the in-process
   # file_service module, not the indexed-grep path.
   # No CLI concurrency cap — rule 1's "capped at 3 concurrent" is protocol-only.
-  prompt="Read $PROTOCOL_DIR/WORKER_PROTOCOL.md and WORKER_TASK.md, then run the task end-to-end.${first_action_note}${push_mandate}${plan_note}${resume_note}${process_authority}${grid_note}${protocol_note}${owner_note}${migrate_note}"
+  prompt="Read $PROTOCOL_DIR/$lead_proto_file and WORKER_TASK.md, then run the task end-to-end.${first_action_note}${push_mandate}${plan_note}${resume_note}${process_authority}${grid_note}${protocol_note}${owner_note}${migrate_note}"
   shell_quote quoted_prompt "$prompt"
   _record_lead_session "$agent" -
   launch_cmd="${git_env}$(worker_browser_env "$branch" "$wt_path" "$agent_browser_worker_config")${tmux_env}CURSOR_CLI_INDEXED_GREP=0 cursor-agent --force --trust --approve-mcps --disable-indexing --disable-codebase-ref --model '$model' $quoted_prompt"
@@ -7141,7 +7218,7 @@ elif [ "$agent" = agy ]; then
   # stays live for the stall watchdog; --dangerously-skip-permissions avoids
   # interactive permission prompts, and --settings trusts the worktree per
   # session without modifying settings.json.
-  prompt="Read $PROTOCOL_DIR/WORKER_PROTOCOL.md and WORKER_TASK.md, then run the task end-to-end.${first_action_note}${push_mandate}${plan_note}${resume_note}${process_authority}${grid_note}${protocol_note}${owner_note}${migrate_note}"
+  prompt="Read $PROTOCOL_DIR/$lead_proto_file and WORKER_TASK.md, then run the task end-to-end.${first_action_note}${push_mandate}${plan_note}${resume_note}${process_authority}${grid_note}${protocol_note}${owner_note}${migrate_note}"
   shell_quote quoted_prompt "$prompt"
   _record_lead_session "$agent" -
   launch_cmd="${git_env}$(worker_browser_env "$branch" "$wt_path" "$agent_browser_worker_config")${tmux_env}agy --dangerously-skip-permissions --model '$model'$(agy_trust_args "$wt_path") -i $quoted_prompt"
@@ -7175,7 +7252,7 @@ elif [ "$agent" = pi ]; then
   else
     lead_prompt_arg=" $quoted_prompt"
   fi
-  launch_cmd="${git_env}$(worker_browser_env "$branch" "$wt_path" "$agent_browser_worker_config")${tmux_env}PI_CODING_AGENT_DIR=$quoted_dir $(_pi_subagent_lane_env "$model")$(_local_review_env "$settings" "$model")${fresh_prefix}${sup_prefix}pi --name $q_agent_name --model $model --thinking $(_local_thinking "$settings" "$model" "$effort")$lead_sid_args --append-system-prompt $PROTOCOL_DIR/WORKER_PROTOCOL.pi.md --no-approve -e $q_pi_ext$(pi_skill_args "$wt_path")$mcp_args$lead_prompt_arg"
+  launch_cmd="${git_env}$(worker_browser_env "$branch" "$wt_path" "$agent_browser_worker_config")${tmux_env}PI_CODING_AGENT_DIR=$quoted_dir $(_pi_subagent_lane_env "$model")$(_local_review_env "$settings" "$model")${fresh_prefix}${sup_prefix}pi --name $q_agent_name --model $model --thinking $(_local_thinking "$settings" "$model" "$effort")$lead_sid_args --append-system-prompt $PROTOCOL_DIR/$lead_proto_file --no-approve -e $q_pi_ext$(pi_skill_args "$wt_path")$mcp_args$lead_prompt_arg"
 else
   prompt="Read WORKER_TASK.md and run it end-to-end.${first_action_note}${push_mandate}${plan_note}${resume_note}${grid_note}${protocol_note}${owner_note}${migrate_note}"
   if [ "$engine_context" = resumed ]; then
@@ -7199,7 +7276,7 @@ else
     _headless_sup_prefix sup_prefix claude "$prompt" ""
     lead_sid_args=""
     headless_claude_args headless_args "$wt_path"
-    claude_system_prompt_file system_prompt_file "$branched_from" || exit 1
+    claude_system_prompt_file system_prompt_file "$branched_from" "$system_prompt_file" || exit 1
   elif [ "$fresh_seams" = true ]; then
     _fresh_seams_prefix fresh_prefix "$prompt" ""
     lead_sid_args=""

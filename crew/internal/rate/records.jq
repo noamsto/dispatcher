@@ -13,6 +13,7 @@
        | map({key: (.[0] | ((.from // "") | ltrimstr("worker:") | sub("#[^#]*$";""))), value: .})
        | from_entries)
     end) as $byb
+  | (map(select(.kind=="resume"))) as $resumes
   | [ ($disp | map(.branch) | unique)[] as $b
       | ($disp | map(select(.branch==$b)) | sort_by(.ts)) as $runs
       | ($runs|length) as $n
@@ -75,6 +76,11 @@
       | ($ev | map(select(.kind=="msg" and ((.to // "") | startswith("code-mode:"))))
              | sort_by(.ts) | (.[-1] // null)
              | if . == null then null else (.body | try fromjson catch null) end) as $cm
+      | ($resumes | map(select(
+            .branch == $b and .ts >= $t0 and .ts < $t1
+            and ($d.crew_id == null or .crew_id == $d.crew_id)
+            and ((.protocol // "") | IN("light", "full"))))
+         | sort_by(.ts) | (.[-1] // null)) as $resume
       | {
           run_id: ($repo + ":" + $b + ":" + ($t0|tostring)),
           repo: $repo, branch: $b,
@@ -150,8 +156,9 @@
            end)
         # Cohort features, each only when the dispatch row has it: a stored run
         # from before they were recorded folds with the keys absent.
-        + ([ ["plan","task_profile","security_adjacent","model_sigil","spec_lint","cohort","trial","route","advisor"][] as $k
+        + ([ ["plan","protocol","task_profile","security_adjacent","model_sigil","spec_lint","cohort","trial","route","advisor"][] as $k
              | select($d | has($k)) | {($k): $d[$k]} ] | add // {})
+        + (if $resume != null then {protocol: $resume.protocol} else {} end)
         # Burn is class weight x wall clock from bus rows; it never sees token
         # usage, so an advisor's consumption is not in it. The sweep's Go side
         # (advisor.go) replaces "unmeasured" from the run's transcript.

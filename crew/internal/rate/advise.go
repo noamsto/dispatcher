@@ -209,12 +209,13 @@ func advise(req Request, cwd string, stdout, stderr io.Writer, o Options) int {
 // modelStats folds rows with report.jq into one stats group per model.
 func modelStats(rows []any) (map[string]map[string]any, error) {
 	out, err := jqrun.RunAny(program, rows, 0, map[string]any{
-		"want_json":    true,
-		"current_repo": "",
-		"pooled":       true,
-		"cohort":       false,
-		"crew":         false,
-		"repos":        []any{},
+		"want_json":      true,
+		"current_repo":   "",
+		"pooled":         true,
+		"cohort":         false,
+		"crew":           false,
+		"repos":          []any{},
+		"split_protocol": false,
 	})
 	if err != nil {
 		return nil, err
