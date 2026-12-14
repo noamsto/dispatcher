@@ -38,19 +38,22 @@ type Guards struct {
 // Context is everything the policy needs, supplied by the caller; the package
 // never reads the process environment.
 type Context struct {
-	Engine     string // a capability registry name
-	Work       string // absolute; New resolves it and keeps both spellings
-	Branch     string
-	CrewDir    string // bus.Crew.Dir
-	SocketDir  string
-	StateRoot  string // the crew state root; PolicyRoot and CrewsRoot derive from it
-	Home       string
-	GrantRoots []string
-	RORoots    []string // absolute existing dirs, immutable
-	WorkerID   string
-	Guards     Guards
-	Git        string   // "" means "git"
-	Environ    []string // env for git subprocesses
+	Engine  string // a capability registry name
+	Work    string // absolute; New resolves it and keeps both spellings
+	Branch  string
+	CrewDir string // bus.Crew.Dir: the crew's own dir, holding its sup dirs
+	// RepoCrewDir is bus.Crew.RepoDir, the repo's <common>/crew that dispatch
+	// keeps artifacts and grants in; in neither layout is it CrewDir.
+	RepoCrewDir string
+	SocketDir   string
+	StateRoot   string // the crew state root; PolicyRoot and CrewsRoot derive from it
+	Home        string
+	GrantRoots  []string
+	RORoots     []string // absolute existing dirs, immutable
+	WorkerID    string
+	Guards      Guards
+	Git         string   // "" means "git"
+	Environ     []string // env for git subprocesses
 	// LaunchMode is the permission mode the child was launched in (claude's
 	// --permission-mode); a claude plan exit is allowed only from "auto".
 	LaunchMode string
@@ -97,7 +100,7 @@ func New(c Context) (*Policy, error) {
 		return nil, errors.New("crew sup policy: a push scope needs both slug and push URL")
 	}
 	abs := []struct{ name, path string }{
-		{"work", c.Work}, {"crew dir", c.CrewDir}, {"state root", c.StateRoot},
+		{"work", c.Work}, {"crew dir", c.CrewDir}, {"repo crew dir", c.RepoCrewDir}, {"state root", c.StateRoot},
 		{"home", c.Home}, {"socket dir", c.SocketDir},
 	}
 	for _, a := range abs {
@@ -119,8 +122,8 @@ func New(c Context) (*Policy, error) {
 		schema:       eng.Policy,
 		work:         work,
 		lexWork:      filepath.Clean(c.Work),
-		artifactsDir: filepath.Join(c.CrewDir, "artifacts", c.Branch),
-		grantsFile:   filepath.Join(c.CrewDir, "grants", c.Branch),
+		artifactsDir: filepath.Join(c.RepoCrewDir, "artifacts", c.Branch),
+		grantsFile:   filepath.Join(c.RepoCrewDir, "grants", c.Branch),
 		supRoot:      filepath.Join(c.CrewDir, "sup"),
 		policyRoot:   filepath.Join(c.StateRoot, "policy"),
 		crewsRoot:    filepath.Join(c.StateRoot, "crews"),
@@ -164,9 +167,9 @@ func contains(dir, path string) bool {
 
 // workProtected refuses a Work at or under a protected root.
 // Unlike a write target, Work gets no artifacts carve-out: it is refused
-// anywhere under the crew dir.
+// anywhere under either crew dir.
 func (p *Policy) workProtected() error {
-	crew := spellings(p.c.CrewDir)
+	crew := p.crewDirs()
 	for _, w := range []string{p.work, p.lexWork} {
 		if rule, ok := p.protectedWrite(w); ok {
 			return fmt.Errorf("crew sup policy: work %q is under a protected root (%s)", w, rule)

@@ -100,19 +100,33 @@ func (p *Policy) protectedWrite(path string) (string, bool) {
 			}
 		}
 	}
-	crew := spellings(p.c.CrewDir)
-	if !underAnyFold(path, crew) {
+	if !underAnyFold(path, p.crewDirs()) {
 		return "", false
 	}
-	// The carve-out is exact: folding would widen an allow. Its physical form
-	// is derived from the crew dir's, not resolved itself, so an artifacts dir
-	// swapped for a link cannot carve out the link's target.
-	for _, c := range crew {
-		if under(path, filepath.Join(c, "artifacts", p.c.Branch)) {
+	// The carve-out is exact: folding would widen an allow.
+	for _, a := range p.artifactsSpellings() {
+		if under(path, a) {
 			return "", false
 		}
 	}
 	return "crew dir", true
+}
+
+// crewDirs returns the spellings of the crew's own dir and the repo crew dir.
+func (p *Policy) crewDirs() []string {
+	return append(spellings(p.c.CrewDir), spellings(p.c.RepoCrewDir)...)
+}
+
+// artifactsSpellings returns the branch's artifacts dir under each spelling
+// of the repo crew dir. The physical form is derived from the crew dir's, not
+// resolved itself, so an artifacts dir swapped for a link cannot carve out the
+// link's target.
+func (p *Policy) artifactsSpellings() []string {
+	var out []string
+	for _, c := range spellings(p.c.RepoCrewDir) {
+		out = append(out, filepath.Join(c, "artifacts", p.c.Branch))
+	}
+	return out
 }
 
 // protectTargets returns the first protected spelling among ts: each target's
@@ -294,11 +308,61 @@ func hasDotDot(p string) bool {
 	return slices.Contains(strings.Split(p, "/"), "..")
 }
 
+// maskArtifacts replaces each shell word that names the branch's artifacts dir
+// or a plain path below it with a neutral token, so the needles (`.git/`
+// above all) do not refuse the worker's own artifacts dir. The match is exact,
+// as the write carve-out's is; a tail with `..`, an expansion or a glob keeps
+// its word, and so its refusal.
+func (p *Policy) maskArtifacts(cmd string) string {
+	const wordStart, wordEnd = " \t\n;|&<>()'\"=", " \t\n;|&<>()'\"`"
+	for _, a := range p.artifactsSpellings() {
+		var b strings.Builder
+		for {
+			i := strings.Index(cmd, a)
+			if i < 0 {
+				b.WriteString(cmd)
+				break
+			}
+			end := i + len(a)
+			for end < len(cmd) && !strings.ContainsRune(wordEnd, rune(cmd[end])) {
+				end++
+			}
+			b.WriteString(cmd[:i])
+			if (i == 0 || strings.ContainsRune(wordStart, rune(cmd[i-1]))) && plainTail(cmd[i+len(a):end]) {
+				b.WriteString("ARTIFACTS_DIR")
+			} else {
+				b.WriteString(cmd[i:end])
+			}
+			cmd = cmd[end:]
+		}
+		cmd = b.String()
+	}
+	return cmd
+}
+
+// plainTail reports whether tail is empty or a literal `/…` path with no `..`
+// component.
+func plainTail(tail string) bool {
+	if tail == "" {
+		return true
+	}
+	if tail[0] != '/' || hasDotDot(tail) {
+		return false
+	}
+	for _, r := range tail {
+		letter := r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z'
+		if !letter && (r < '0' || r > '9') && !strings.ContainsRune("_./+-", r) {
+			return false
+		}
+	}
+	return true
+}
+
 // piBashLexical returns why a pi bash command names a protected target. It is
 // a best-effort string match, not a boundary: a shell reaches any path the uid
 // can, however it is spelled.
 func (p *Policy) piBashLexical(cmd string) (string, bool) {
-	s := strings.ToLower(cmd)
+	s := strings.ToLower(p.maskArtifacts(cmd))
 	var needles []string
 	for _, root := range []string{p.supRoot, p.c.SocketDir, p.policyRoot} {
 		needles = append(needles, spellings(root)...)

@@ -4,12 +4,15 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/noamsto/dispatcher/crew/internal/bus"
 	"github.com/noamsto/dispatcher/crew/internal/sup/event"
 )
 
@@ -73,7 +76,7 @@ func TestSelectPolicyProtectsApproverFile(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			req.Engine = c.engine
-			pol, err := selectPolicy(context.Background(), req, fx.repo, fx.crewDir, file, o, io.Discard)
+			pol, err := selectPolicy(context.Background(), req, fx.repo, fx.crew(), file, o, io.Discard)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -92,7 +95,7 @@ func TestSelectPolicyUnattended(t *testing.T) {
 	fx := newE2E(t)
 	req, o := toolPolicyRun(t, fx)
 	req.LaunchMode = "auto"
-	pol, err := selectPolicy(context.Background(), req, fx.repo, fx.crewDir, "", o, io.Discard)
+	pol, err := selectPolicy(context.Background(), req, fx.repo, fx.crew(), "", o, io.Discard)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -339,4 +342,91 @@ func TestRunUnknownEngineListsStartable(t *testing.T) {
 	if code != exitUsage || !strings.Contains(errs, "claude or pi") || strings.Contains(errs, "agy") || strings.Contains(errs, "grok") {
 		t.Fatalf("exit %d stderr %q, want exit %d listing claude or pi without agy or grok", code, errs, exitUsage)
 	}
+}
+
+// TestSelectPolicyArtifactsDir: dispatch stamps artifacts_dir as the repo's
+// <common>/crew/artifacts/<branch>, in both crew layouts, so a headless
+// worker of either engine can write there, and never in another branch's.
+func TestSelectPolicyArtifactsDir(t *testing.T) {
+	for _, layout := range []int{1, 2} {
+		t.Run(fmt.Sprintf("layout %d", layout), func(t *testing.T) {
+			fx := newE2E(t)
+			if layout == 2 {
+				store := bus.StoreDir(bus.StateRoot(os.Getenv), e2eCrew)
+				if err := os.MkdirAll(store, 0o700); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(filepath.Join(store, "meta.json"), []byte("{}\n"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			wt := linkedWorktree(t, fx.repo)
+			ctx := context.Background()
+			paths, err := bus.Locate(ctx, wt)
+			if err != nil {
+				t.Fatal(err)
+			}
+			crew, err := paths.Crew(e2eCrew)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if crew.Layout != layout {
+				t.Fatalf("crew layout %d, want %d", crew.Layout, layout)
+			}
+			arts := filepath.Join(fx.repo, ".git", "crew", "artifacts")
+			own, other := filepath.Join(arts, "feat", "e2e"), filepath.Join(arts, "feat", "other")
+			for _, d := range []string{own, other} {
+				if err := os.MkdirAll(d, 0o700); err != nil {
+					t.Fatal(err)
+				}
+			}
+			for _, c := range []struct {
+				engine, tool, key string
+			}{{"claude", "Write", "file_path"}, {"pi", "write", "path"}} {
+				req, o := toolPolicyRun(t, fx)
+				req.Engine, req.Work = c.engine, wt
+				pol, err := selectPolicy(ctx, req, wt, crew, "", o, io.Discard)
+				if err != nil {
+					t.Fatal(err)
+				}
+				for _, w := range []struct {
+					path, want string
+				}{{filepath.Join(own, "x"), "allow_once"}, {filepath.Join(other, "x"), "deny"}} {
+					raw, err := json.Marshal(map[string]any{c.key: w.path})
+					if err != nil {
+						t.Fatal(err)
+					}
+					out := pol.Decide(&event.Request{
+						ID: "r1", Engine: c.engine, Class: event.ClassPermission, Tool: c.tool, Input: raw,
+						DecisionReasonType: "workingDir", Detail: event.Detail{Kind: "write", Path: w.path},
+					})
+					if string(out.Verdict) != w.want || out.Escalate {
+						t.Errorf("%s %s %s: Decide = %+v, want %s", c.engine, c.tool, w.path, out, w.want)
+					}
+				}
+			}
+		})
+	}
+}
+
+// linkedWorktree adds a worktree of repo on a fresh branch, as dispatch gives
+// each worker, and returns its path.
+func linkedWorktree(t *testing.T, repo string) string {
+	t.Helper()
+	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
+	wt := filepath.Join(t.TempDir(), "wt")
+	for _, args := range [][]string{
+		{"-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "init"},
+		{"worktree", "add", "-q", "-b", "feat/e2e", wt},
+	} {
+		if out, err := exec.Command("git", append([]string{"-C", repo}, args...)...).CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+	return wt
+}
+
+// crew is fx's layout-1 crew as RunRun resolves it from the repo.
+func (fx *e2eFx) crew() bus.Crew {
+	return bus.Crew{ID: e2eCrew, Dir: fx.crewDir, RepoDir: filepath.Join(fx.repo, ".git", "crew"), Layout: 1}
 }

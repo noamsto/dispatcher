@@ -210,7 +210,7 @@ func (p *Policy) grantEnv() GrantEnv {
 		Home:       p.c.Home,
 		StateHome:  filepath.Dir(p.c.StateRoot),
 		GrantRoots: p.c.GrantRoots,
-		CrewDir:    p.c.CrewDir,
+		CrewDir:    p.c.RepoCrewDir,
 		Git:        p.c.Git,
 		Environ:    p.c.Environ,
 	}
@@ -218,7 +218,7 @@ func (p *Policy) grantEnv() GrantEnv {
 
 // roots is the per-call root set: grants are validated only when touched.
 func (p *Policy) roots(ctx context.Context, touched []string) ([]Root, error) {
-	in := RootsInput{Home: p.c.Home, Work: p.c.Work, CrewDir: p.c.CrewDir, Branch: p.c.Branch, RORoots: p.c.RORoots}
+	in := RootsInput{Home: p.c.Home, Work: p.c.Work, CrewDir: p.c.RepoCrewDir, Branch: p.c.Branch, RORoots: p.c.RORoots}
 	e := p.grantEnv()
 	return BuildRoots(in, touched, func(line string) (string, error) {
 		if err := ctx.Err(); err != nil {

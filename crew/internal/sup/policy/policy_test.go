@@ -14,13 +14,14 @@ func testContext(t *testing.T) Context {
 		t.Fatal(err)
 	}
 	return Context{
-		Engine:    "claude",
-		Work:      work,
-		Branch:    "feat/x",
-		CrewDir:   filepath.Join(root, "crew"),
-		SocketDir: filepath.Join(root, "run"),
-		StateRoot: filepath.Join(root, "state", "crew"),
-		Home:      filepath.Join(root, "home"),
+		Engine:      "claude",
+		Work:        work,
+		Branch:      "feat/x",
+		CrewDir:     filepath.Join(root, "state", "crew", "crews", "c1"),
+		RepoCrewDir: filepath.Join(root, "repo", ".git", "crew"),
+		SocketDir:   filepath.Join(root, "run"),
+		StateRoot:   filepath.Join(root, "state", "crew"),
+		Home:        filepath.Join(root, "home"),
 	}
 }
 
@@ -35,6 +36,7 @@ func TestNewRefuses(t *testing.T) {
 		{"unknown engine", func(c *Context) { c.Engine = "codex" }},
 		{"relative work", func(c *Context) { c.Work = "work" }},
 		{"relative crew dir", func(c *Context) { c.CrewDir = "crew" }},
+		{"relative repo crew dir", func(c *Context) { c.RepoCrewDir = "" }},
 		{"relative state root", func(c *Context) { c.StateRoot = "" }},
 		{"relative home", func(c *Context) { c.Home = "" }},
 		{"relative socket dir", func(c *Context) { c.SocketDir = "run" }},
@@ -101,8 +103,8 @@ func TestNewDerivesRoots(t *testing.T) {
 	for name, got := range map[string][2]string{
 		"work":         {p.work, mustResolve(t, link)},
 		"lexWork":      {p.lexWork, link},
-		"artifactsDir": {p.artifactsDir, filepath.Join(c.CrewDir, "artifacts", "feat/x")},
-		"grantsFile":   {p.grantsFile, filepath.Join(c.CrewDir, "grants", "feat/x")},
+		"artifactsDir": {p.artifactsDir, filepath.Join(c.RepoCrewDir, "artifacts", "feat/x")},
+		"grantsFile":   {p.grantsFile, filepath.Join(c.RepoCrewDir, "grants", "feat/x")},
 		"supRoot":      {p.supRoot, filepath.Join(c.CrewDir, "sup")},
 		"policyRoot":   {p.policyRoot, filepath.Join(c.StateRoot, "policy")},
 		"crewsRoot":    {p.crewsRoot, filepath.Join(c.StateRoot, "crews")},

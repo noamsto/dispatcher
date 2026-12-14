@@ -31,14 +31,15 @@ func newProtectFixture(t *testing.T) protectFixture {
 		}
 	}
 	f.c = Context{
-		Engine:    "pi",
-		Work:      f.work,
-		Branch:    "feat/x",
-		CrewDir:   f.crew,
-		SocketDir: filepath.Join(root, "run", "crew", "sup"),
-		StateRoot: f.state,
-		Home:      filepath.Join(root, "home"),
-		RORoots:   []string{f.ro},
+		Engine:      "pi",
+		Work:        f.work,
+		Branch:      "feat/x",
+		CrewDir:     f.crew,
+		RepoCrewDir: f.crew,
+		SocketDir:   filepath.Join(root, "run", "crew", "sup"),
+		StateRoot:   f.state,
+		Home:        filepath.Join(root, "home"),
+		RORoots:     []string{f.ro},
 
 		ApproverFile: filepath.Join(root, "home", ".config", "crew", "approver"),
 	}
@@ -116,6 +117,41 @@ func TestProtectedAnyExcludesWriteOnlyRoots(t *testing.T) {
 	}
 }
 
+// TestProtectedWriteSplitCrewDirs: as in a real crew, the crew's own dir is
+// not the repo crew dir; both are write-protected, and the carve-out is the
+// branch's artifacts dir under the repo crew dir.
+func TestProtectedWriteSplitCrewDirs(t *testing.T) {
+	f := newProtectFixture(t)
+	c := f.c
+	c.CrewDir = filepath.Join(f.state, "crews", "c1")
+	p, err := New(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tt := range []struct {
+		path string
+		deny bool
+	}{
+		{filepath.Join(f.crew, "artifacts", "feat", "x", "x"), false},
+		{filepath.Join(f.crew, "artifacts", "feat", "y", "x"), true},
+		{filepath.Join(f.crew, "grants", "feat", "x"), true},
+		{filepath.Join(f.crew, "events.jsonl"), true},
+		{filepath.Join(c.CrewDir, "artifacts", "feat", "x", "x"), true},
+		{filepath.Join(c.CrewDir, "events.jsonl"), true},
+	} {
+		if rule, deny := p.protectedWrite(tt.path); deny != tt.deny {
+			t.Errorf("protectedWrite(%s) = %q, %v; want deny=%v", tt.path, rule, deny, tt.deny)
+		}
+	}
+	c.Work = filepath.Join(f.crew, "wt")
+	if err := os.MkdirAll(c.Work, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := New(c); err == nil || !strings.Contains(err.Error(), "crew dir") {
+		t.Fatalf("New with work under the repo crew dir = %v, want a crew dir refusal", err)
+	}
+}
+
 func TestProtectTargetsResolvedSpelling(t *testing.T) {
 	f := newProtectFixture(t)
 	link := filepath.Join(f.work, "link")
@@ -154,6 +190,7 @@ func TestProtectTargetsArtifactsLinkSwap(t *testing.T) {
 
 func TestPiBashLexical(t *testing.T) {
 	f := newProtectFixture(t)
+	art := filepath.Join(f.crew, "artifacts", "feat", "x")
 	tests := []struct {
 		cmd  string
 		deny bool
@@ -198,6 +235,20 @@ func TestPiBashLexical(t *testing.T) {
 		{"crew sup approver init --force", true},
 		{"script -qc 'crew sup approver init --force' /dev/null", true},
 		{"crew sup status && printf x > approver.txt", false},
+		{"git diff > " + art + "/review.diff", false},
+		{"mkdir -p " + art + " && cat > '" + art + "/issue.d2' <<'EOF'", false},
+		{"d2 --theme 200 " + art + "/issue.d2 " + art + "/issue-dark.svg", false},
+		{"ls " + art, false},
+		{"echo x > " + filepath.Join(f.crew, "artifacts", "feat", "y", "x"), true},
+		{"echo x > " + art + "-y/x", true},
+		{"echo x > " + art + "/../../../hooks/pre-commit", true},
+		{"echo x > " + art + "/$(echo ../../../hooks)/pre-commit", true},
+		{"echo x > " + art + "/*/x", true},
+		{"cp " + art + "/x .git/hooks/pre-commit", true},
+		{"cp " + art + "/x " + f.crew + "/grants/feat/x", true},
+		{"echo x > /tmp" + art + "/x", true},
+		{"echo x > " + strings.ToUpper(art) + "/x", true},
+		{"cp " + art + "/x .claude/settings.json", true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.cmd, func(t *testing.T) {
