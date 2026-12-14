@@ -3,6 +3,9 @@ package hosts
 import (
 	"reflect"
 	"testing"
+	"time"
+
+	"github.com/noamsto/dispatcher/crew/internal/remote"
 )
 
 func hostRow(name string, reachable bool, engines ...Engine) Host {
@@ -87,6 +90,58 @@ func TestDiffNoPrev(t *testing.T) {
 func TestDiffHostAddedRemoved(t *testing.T) {
 	if got := Diff(mapOf(hostRow("a", true)), mapOf(hostRow("b", false))); len(got) != 0 {
 		t.Errorf("changes = %+v", got)
+	}
+}
+
+func TestDiffEngineChangeAcrossFailedProbe(t *testing.T) {
+	engines := []Engine{eng("claude", ptr(true)), eng("pi", ptr(true))}
+	a := hostRow("h", true, engines...)
+	down := hostRow("h", false)
+	down.Error = ptr("ssh failed")
+	down.LastGoodEngines = engines
+	c := hostRow("h", true, eng("claude", ptr(true)))
+	got := Diff(mapOf(a), mapOf(down))
+	want := []Change{{Host: "h", Change: "down", Error: "ssh failed"}}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("down = %+v", got)
+	}
+	got = Diff(mapOf(down), mapOf(c))
+	want = []Change{{Host: "h", Change: "up"}, {Host: "h", Change: "removed", Engine: "pi"}}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("up then removed = %+v", got)
+	}
+	noGood := hostRow("h", false)
+	noGood.Error = ptr("ssh failed")
+	got = Diff(mapOf(noGood), mapOf(c))
+	want = []Change{{Host: "h", Change: "up"}}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("up only = %+v", got)
+	}
+}
+
+func TestNewRowCarriesLastGoodEngines(t *testing.T) {
+	now := time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)
+	engines := []Engine{eng("claude", ptr(true)), eng("pi", ptr(true))}
+	before := Host{Name: "h", Reachable: true, LastSeenAt: ptr("2026-12-05T08:00:00Z"), LastSeenEpoch: ptr(int64(42)), Engines: engines}
+	row := newRow("h", false, remote.Host{}, unreachable("ssh failed"), now, before)
+	if !reflect.DeepEqual(row.LastGoodEngines, engines) {
+		t.Errorf("first failure = %+v", row.LastGoodEngines)
+	}
+	failed := Host{Name: "h", Error: ptr("ssh failed"), LastGoodEngines: engines, LastSeenAt: before.LastSeenAt, LastSeenEpoch: before.LastSeenEpoch}
+	row = newRow("h", false, remote.Host{}, unreachable("ssh failed again"), now, failed)
+	if !reflect.DeepEqual(row.LastGoodEngines, engines) {
+		t.Errorf("second failure = %+v", row.LastGoodEngines)
+	}
+	row = newRow("h", false, remote.Host{}, unreachable("ssh failed"), now, Host{})
+	if row.LastGoodEngines != nil {
+		t.Errorf("never probed = %+v", row.LastGoodEngines)
+	}
+	doc := emptyProbe()
+	doc.Engines = engines
+	good := Host{Name: "h", Reachable: true, LastSeenAt: before.LastSeenAt, LastSeenEpoch: before.LastSeenEpoch, Engines: engines}
+	row = newRow("h", false, remote.Host{}, probeResult{doc: doc, reachable: true}, now, good)
+	if row.LastGoodEngines != nil {
+		t.Errorf("error-free row = %+v", row.LastGoodEngines)
 	}
 }
 
