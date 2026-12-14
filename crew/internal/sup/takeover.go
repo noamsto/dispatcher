@@ -267,7 +267,7 @@ func RunTakeover(ctx context.Context, req TakeoverRequest, stdout, stderr io.Wri
 		say(stderr, "crew: sup takeover: %s\n", rep.Error)
 		if after, err := Call(ctx, sock, Request{Verb: "status"}); err == nil && after.OK && after.State == statePaused {
 			if after.Unconfirmed {
-				say(stderr, "crew: sup takeover: %s\n", unconfirmedCaveat(label, after.SessionID, req.Worker))
+				say(stderr, "crew: sup takeover: %s\n", unconfirmedCaveat("", after.SessionID, req.Worker))
 			} else {
 				say(stderr, "crew: sup takeover: run `crew sup resume %s`\n", req.Worker)
 			}
@@ -363,8 +363,12 @@ func RunTakeover(ctx context.Context, req TakeoverRequest, stdout, stderr io.Wri
 
 // unconfirmedCaveat is why a worker stays paused after a take-over whose TUI
 // exit was not confirmed. The TUI holds no lock and can outlive its window,
-// so the check is for an engine on the session, not for the window.
+// so the check is for an engine on the session, not for the window. An empty
+// label means the window is unknown (e.g. the take-over was refused).
 func unconfirmedCaveat(label, sid, worker string) string {
+	if label == "" {
+		return fmt.Sprintf("worker left paused: the TUI's exit was not confirmed and it may have outlived its take-over window; make sure no engine process still runs on session %s, then run `crew sup resume %s`", sid, worker)
+	}
 	return fmt.Sprintf("worker left paused: the TUI's exit was not confirmed and it may have outlived window %s; make sure no engine process still runs on session %s, then run `crew sup resume %s`", label, sid, worker)
 }
 
