@@ -88,4 +88,5 @@ Maintenance:
   git-baseline    List or accept the exec-capable git-config baseline
   stack           Read or record stacked cut points; plan a stack rebase
   spec-lint       Lint a dispatcher task spec before dispatching it
+  recall          Print the past sessions and facts that match a task title
   engine-cmd      Whether a tmux pane command is an engine

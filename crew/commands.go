@@ -24,6 +24,7 @@ import (
 	"github.com/noamsto/dispatcher/crew/internal/policy"
 	"github.com/noamsto/dispatcher/crew/internal/queue"
 	"github.com/noamsto/dispatcher/crew/internal/rate"
+	"github.com/noamsto/dispatcher/crew/internal/recall"
 	"github.com/noamsto/dispatcher/crew/internal/remote"
 	"github.com/noamsto/dispatcher/crew/internal/resolve"
 	"github.com/noamsto/dispatcher/crew/internal/retro"
@@ -844,6 +845,11 @@ type specLintCmd struct {
 	File         string   `arg:"" optional:"" name:"file"`
 }
 
+type recallCmd struct {
+	Repo  string `name:"repo"`
+	Title string `name:"title"`
+}
+
 type verifyCmd struct {
 	Timeout string `name:"timeout"`
 }
@@ -1030,6 +1036,7 @@ const (
 	routeUsage        = "usage: crew route promote <engine> <tier> <cohort> <class> [--repo] | crew route revert <engine> <tier> <cohort> [--repo]"
 	migrateUsage      = "usage: crew migrate stop [--crew C] <branch> [--timeout S] | crew migrate snapshot [--crew C] <branch> | crew migrate mark [--crew C] <branch> --to-host H --mode coop|now --tip T --tree S --dir D [--patch P]"
 	verifyUsage       = "usage: crew verify [--timeout <duration>]"
+	recallUsage       = recall.Usage
 	specLintUsage     = "usage: crew spec-lint <file> [--issue N]... [--no-host-checks] [--tier <tier>]"
 	indexUsage        = "usage: crew index add --crew <id> | crew index rebuild"
 	gcUsage           = "usage: crew gc [--dry-run]"
@@ -1250,6 +1257,7 @@ var wordings = map[string]wording{
 	"decisions": usageWording("decisions", decisionsUsage),
 	"spec-lint": {all: specLintUsage, code: exitRemoteUsage},
 	"verify":    {all: verifyUsage, code: exitRemoteUsage},
+	"recall":    {all: recallUsage, code: exitRemoteUsage},
 	"stream": {
 		unknownFlag: func(f string) string { return fmt.Sprintf("crew: stream: unknown arg '%s'", f) },
 		extra:       func(w string) string { return fmt.Sprintf("crew: stream: unknown arg '%s'", w) },
@@ -1644,6 +1652,10 @@ func validate(sub string, r *root) *refusal {
 		if c.File == "" || slices.ContainsFunc(c.Issue, func(n string) bool { _, ok := speclint.ParseIssue(n); return !ok }) ||
 			(c.Tier != "" && !slices.Contains([]string{"trivial", "standard", "deep"}, c.Tier)) {
 			return &refusal{specLintUsage, exitRemoteUsage}
+		}
+	case "recall":
+		if !recall.ValidRepo(r.Recall.Repo) || strings.TrimSpace(r.Recall.Title) == "" {
+			return &refusal{recallUsage, exitRemoteUsage}
 		}
 	case "verify":
 		if t := r.Verify.Timeout; t != "" {
