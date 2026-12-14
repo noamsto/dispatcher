@@ -249,7 +249,9 @@ repo's `hookyard.json` registers one handler for `agy`: `await-guard` on
 stopping. The guards stay pi-only: hookyard renders
 nothing for `agy` `pre_tool` (a non-JSON or killed hook blocks the tool, so
 there is no safe deny output), and `agy` has no `prompt_submit`, `pre_compact`
-or session-end event. `crew`'s process-name watchdog still covers `agy`
+or session-end event. `phase-status` and `directive-delivery` also stay
+pi-only: they exist for pi's one-long-turn runs and its bridge that appends
+advice to a tool result, and `agy` has native subagents and inbox seams. `crew`'s process-name watchdog still covers `agy`
 crash/exit detection.
 
 **Every tier gate runs on every engine.** A worker's pipeline depth is set by
