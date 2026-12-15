@@ -205,7 +205,6 @@ func SpawnDetached(argv, env []string, logPath string) error {
 	return spawnDetached(argv, env, logPath, settleWindow)
 }
 
-// spawnDetached carries SpawnDetached's body with the settle window as a parameter.
 func spawnDetached(argv, env []string, logPath string, settle time.Duration) error {
 	in, err := os.Open(os.DevNull)
 	if err != nil {
