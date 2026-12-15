@@ -82,6 +82,9 @@ func (c *inPlace) key(b []byte) {
 	c.mu.Unlock()
 	switch mode {
 	case modeArmed:
+		if !c.watched() {
+			return
+		}
 		switch {
 		case bytes.IndexByte(b, paneCtrlT) >= 0:
 			if c.claim(modeArmed, gen) {
@@ -91,10 +94,7 @@ func (c *inPlace) key(b []byte) {
 			c.disarm(gen, "take-over cancelled")
 		}
 	case modePeek:
-		// A key in a window nobody shows is no human's: the engine can
-		// send-keys into its own supervisor's pane.
-		if viewers, _, err := c.watch(); err == nil && viewers == 0 {
-			c.view.say("key ignored: no tmux client shows this window")
+		if !c.watched() {
 			return
 		}
 		if c.claim(modePeek, gen) {
@@ -102,6 +102,19 @@ func (c *inPlace) key(b []byte) {
 		}
 	case modeBusy, modeTUI:
 	}
+}
+
+// watched reports whether a tmux client shows this window. A key in a window
+// nobody shows is no human's: the engine can send-keys into its own
+// supervisor's pane. A failed check counts as nobody; outside tmux no
+// send-keys exists.
+func (c *inPlace) watched() bool {
+	viewers, _, err := c.watch()
+	if errors.Is(err, errNoPane) || err == nil && viewers > 0 {
+		return true
+	}
+	c.view.say("key ignored: no tmux client shows this window")
+	return false
 }
 
 // claim moves from mode (in generation gen) to busy, once.
@@ -152,7 +165,10 @@ func (c *inPlace) request() {
 		c.view.say("taking over after this turn — C-t: now (interrupts the turn), q: cancel")
 		go c.armed(gen)
 		return
-	case st.State == stateRunning || st.State == statePaused:
+	case st.State == statePaused:
+		// The hand-back resumes, which would undo a deliberate pause.
+		c.view.say("take-over: the worker is paused; crew sup resume %s first, or crew sup takeover %s", c.worker, c.worker)
+	case st.State == stateRunning:
 		// A turn that starts between status and pause re-arms.
 		if gen := c.currentGen(); c.takeOver(false, gen) {
 			c.view.say("taking over after this turn — C-t: now (interrupts the turn), q: cancel")
@@ -265,14 +281,12 @@ func (c *inPlace) takeOver(force bool, gen int) bool {
 	rc, confirmed, why := c.supervise(p)
 	c.term.reclaim()
 	c.view.mute(false)
-	if !confirmed {
-		c.unconfirmed(token)
+	if !confirmed || why == "" && rc == exitLockHeld {
+		c.stayPaused(token, !confirmed)
 		return false
 	}
 	switch {
 	case why != "":
-	case rc == exitLockHeld:
-		why = "the TUI could not take session.lock"
 	case rc != 0:
 		why = fmt.Sprintf("the TUI exited with status %d", rc)
 	default:
@@ -282,7 +296,8 @@ func (c *inPlace) takeOver(force bool, gen int) bool {
 	return false
 }
 
-// exitLockHeld is flock's status when another process holds session.lock.
+// exitLockHeld is the launcher's status when another process holds
+// session.lock; the launcher maps a TUI's own 75 to 1.
 const exitLockHeld = 75
 
 // supervise waits for the TUI to exit, or stops it once nobody has shown the
@@ -336,17 +351,22 @@ func (c *inPlace) resume(token, why string) {
 	c.view.say("%s; the worker is headless again — any key takes over", why)
 }
 
-// unconfirmed leaves the worker paused: a TUI process may still write the
-// session, so no headless child may start on it.
-func (c *inPlace) unconfirmed(token string) {
+// stayPaused ends the take-over paused: the TUI never took session.lock, so
+// another process holds it, or (unconfirmed) a TUI process may still write
+// the session. Either way no headless child may start on it.
+func (c *inPlace) stayPaused(token string, unconfirmed bool) {
 	defer c.setMode(modePeek)
-	rep, err := c.call(Request{Verb: "pause", AfterTakeover: token, Unconfirmed: true})
+	what, next := "the TUI could not take session.lock", "resume it with: crew sup resume "+c.worker
+	if unconfirmed {
+		what, next = "could not confirm the TUI exited", "make sure no engine runs on its session, then crew sup resume "+c.worker
+	}
+	rep, err := c.call(Request{Verb: "pause", AfterTakeover: token, Unconfirmed: unconfirmed})
 	if err == nil && !rep.OK {
 		err = errors.New(rep.Error)
 	}
 	if err != nil {
-		c.view.say("could not confirm the TUI exited, and the pause failed: %v; run crew sup status %s", err, c.worker)
+		c.view.say("%s, and the pause failed: %v; run crew sup status %s", what, err, c.worker)
 		return
 	}
-	c.view.say("could not confirm the TUI exited; the worker stays paused — make sure no engine runs on its session, then crew sup resume %s", c.worker)
+	c.view.say("%s; the worker stays paused — %s", what, next)
 }

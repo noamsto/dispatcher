@@ -1201,7 +1201,9 @@ counts as someone showing the window, so an in-place take-over there never hands
   the engine: keys only drive take-over.
 - **Trigger.** The first key in the pane is a take-over request, but only while a tmux client shows the window
   (`#{window_active_clients}`). The child can `send-keys` into its own supervisor's pane, so a key in a window nobody shows is
-  dropped with one line. When no turn runs, take-over starts at once. While a turn or subagent runs, the pane shows
+  dropped with one line, as is a key when tmux cannot answer; `C-t` and `q` while waiting pass the same check. A paused worker
+  refuses the key: the hand-back resumes, which would undo a deliberate pause, so the pane names `crew sup resume` and the
+  window form instead. When no turn runs, take-over starts at once. While a turn or subagent runs, the pane shows
   `taking over after this turn — C-t: now (interrupts the turn), q: cancel` and polls `status` each second. At the turn's
   end it pauses with `idle`, which `crew sup` refuses with `turn open` if a send started that turn in the meantime: an `idle`
   pause blocks new sends while it decides and counts the sends already in flight. Stopping the work stays a human action:
@@ -1226,8 +1228,10 @@ counts as someone showing the window, so an in-place take-over there never hands
   back during the grace period, the clock resets. The hand-back sends `HUP`, then `TERM`, then `KILL` to the TUI's process
   group, 10 s apart. On every exit path the group must then be empty, because the holder can die before the TUI. Only then does
   `crew sup` `resume --after-takeover` from its own pid. If the group outlives `KILL`, it pauses with `--unconfirmed` instead,
-  as the window form does. Any exit resumes, a TUI that never started included (status 75, 127, a start error), so a failed
-  take-over leaves the worker headless and not idle. The resume after a take-over arms the lead's idle timer, so a session
+  as the window form does. When the holder could not take `session.lock` (status 75; a TUI's own 75 is mapped to 1), another
+  process holds the session, so it pauses with `--after-takeover` and the worker stays paused, as the window form does. Every
+  other exit resumes, a TUI that never started included (status 127, a start error), so a failed take-over leaves the worker
+  headless and not idle. The resume after a take-over arms the lead's idle timer, so a session
   handed back between turns gets the usual continue (`idleLine`) after `IdleAfter`. Once the terminal's foreground group and
   modes are back, with focus, mouse, paste and kitty-keyboard reporting off and typed-ahead input flushed, the peek resumes.
 
@@ -1301,7 +1305,7 @@ The window form's steps:
 | a key the child sends into its own supervisor pane (3.8) | with no tmux client showing the window, the key is dropped. With the owner watching, it arms an in-place take-over that waits for the child's turn to end; the TUI then sits in the owner's view, and hands back once the owner leaves and the TUI is idle. The window form's old exposure (a TUI window with nobody in it, holding the lock) is gone for keys                                                                                      | the `takeover:` row shows it; leaving the window hands back                                                                                                                        |
 | the owner leaves an in-place TUI mid-turn                | no hand-back while the pane prints or shows a prompt, dialog or unsent draft; it hands back once the TUI is quiet at its idle composer. A TUI that keeps redrawing while idle never hands back on its own: the worker stays in take-over, as with the window form                                                                                                                                                                                   | the `takeover:` row's restamps, then the ~2h msg (above); quit the TUI to hand back                                                                                                |
 | the in-place lock holder dies before the TUI             | the holder's exit releases `session.lock` while the TUI may still write the session; `crew sup` resumes only once the TUI's process group is gone, after `HUP`, `TERM`, `KILL` if needed. A window-form take-over started in that gap could take the lock: a short K8 window                                                                                                                                                                        | none needed; a group that outlives `KILL` leaves the worker paused (`--unconfirmed`)                                                                                               |
-| the supervisor dies during an in-place take-over         | the holder keeps `session.lock` until the TUI exits, as in the window form. If the pane's shell does job control it may take the terminal back from the TUI's group (inference, not tested)                                                                                                                                                                                                                                                         | as for the window form: `dispatch resume` refuses while the TUI holds the lock                                                                                                     |
+| the supervisor dies during an in-place take-over         | the holder keeps `session.lock` until the TUI exits, as in the window form. On a clean stop the supervisor leaves the terminal's modes to the TUI while its group owns the terminal. If the pane's shell does job control it may take the terminal back from the TUI's group (inference, not tested)                                                                                                                                                | as for the window form: `dispatch resume` refuses while the TUI holds the lock                                                                                                     |
 
 ### 3.10 Residual cases and the fallback lane
 

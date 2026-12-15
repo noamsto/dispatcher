@@ -162,7 +162,8 @@ description: Use when a watchdog detail prefix, a prompt dialog or a role-pane w
       (a plain `crew sup resume`): run `crew sup resume <worker>` to retry, or `crew sup
       stop <worker>` and re-dispatch. To inspect first, relay `crew sup takeover <worker>`
       for the human.
-  - **Peeking:** the pane shows only crew sup's stderr, not the engine's TUI, so a pane
-    capture says nothing. Read `crew sup status <worker>` (state; `awaiting: true` while
-    the lead sits in `crew await`) instead. The `prompt:` / `permission-check` paths never
-    apply to a headless lead (no dialog frame exists).
+  - **Peeking:** the pane shows crew sup's read-only peek of the session, or, under an
+    in-place `takeover:` hold, the human's own engine TUI; never send keys to it or answer
+    its dialogs. Read `crew sup status <worker>` (state; `awaiting: true` while the lead
+    sits in `crew await`) instead. The `prompt:` / `permission-check` paths never apply to
+    a headless lead.

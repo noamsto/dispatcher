@@ -94,11 +94,12 @@ func startPane(ctx context.Context, req RunRequest, stderr io.Writer, o RunOptio
 		return startPaneTUI(o.Build, t.fd, filepath.Join(dir, SessionLockFile), ps.work, script, tuiEnv(o.Environ()), paneStopStep)
 	}
 	return view.event, func() {
-		t.keys.stop()
-		t.restore()
+		t.close()
 		stopView()
 	}
 }
+
+var errNoPane = errors.New("not in a tmux pane")
 
 // newInPlace builds the controller over the real socket, launch line and tmux.
 func newInPlace(ctx context.Context, req RunRequest, o RunOptions, ps paneSetup, view *peekView) *inPlace {
@@ -145,7 +146,7 @@ func newInPlace(ctx context.Context, req RunRequest, o RunOptions, ps paneSetup,
 	}
 	tmuxRun := func(args ...string) (string, error) {
 		if pane == "" {
-			return "", errors.New("not in a tmux pane")
+			return "", errNoPane
 		}
 		tctx, cancel := context.WithTimeout(ctx, paneTmuxWait)
 		defer cancel()
@@ -239,6 +240,9 @@ type ttyTerm struct {
 	saved *unix.Termios
 	fg    int // the foreground process group at start, this supervisor's
 	keys  *ttyKeys
+
+	mu     sync.Mutex // the take-over and shutdown both drive the terminal
+	closed bool
 }
 
 func newTTYTerm(on func([]byte)) (*ttyTerm, error) {
@@ -275,13 +279,39 @@ func (t *ttyTerm) raw() error {
 func (t *ttyTerm) restore() { _ = unix.IoctlSetTermios(t.fd, ioctlSetTermios, t.saved) }
 
 func (t *ttyTerm) release() {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.closed {
+		return
+	}
 	t.keys.stop()
 	t.restore()
+}
+
+// close stops reading keys for good and restores the terminal only while this
+// supervisor's group is its foreground: a background group's TCSETS raises
+// SIGTTOU, and a running TUI owns the terminal's modes.
+func (t *ttyTerm) close() {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.closed {
+		return
+	}
+	t.closed = true
+	t.keys.stop()
+	if fg, err := unix.IoctlGetInt(t.fd, unix.TIOCGPGRP); err == nil && fg == t.fg {
+		t.restore()
+	}
 }
 
 // reclaim makes this supervisor's group the foreground again. A background
 // group's TIOCSPGRP raises SIGTTOU, which stops the process unless ignored.
 func (t *ttyTerm) reclaim() {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.closed {
+		return
+	}
 	signal.Ignore(syscall.SIGTTOU)
 	_ = unix.IoctlSetPointerInt(t.fd, unix.TIOCSPGRP, t.fg)
 	signal.Reset(syscall.SIGTTOU)
@@ -387,12 +417,16 @@ type paneTUI struct {
 }
 
 // paneTUIWrapper is the lock holder: <flock> <lockfile> -- <tui argv...>.
-// It exits 75 when another process holds the lock, else with the TUI's status.
+// It exits 75 only when another process holds the lock, else with the TUI's
+// status, a TUI's own 75 mapped to 1.
 const paneTUIWrapper = `flock=$1 lockfile=$2
 shift 3
 exec 9<>"$lockfile" || exit
 "$flock" -n -E 75 9 || exit
 "$@" 9>&-
+rc=$?
+[ "$rc" -ne 75 ] || rc=1
+exit "$rc"
 `
 
 // startPaneTUI runs the lock holder and the TUI on the pane's terminal in

@@ -20,7 +20,7 @@ type Request struct {
 	Window        string            `json:"window,omitempty"`
 	InPlace       bool              `json:"in_place,omitempty"` // the take-over TUI runs in the supervisor's own pane
 	Idle          bool              `json:"idle,omitempty"`     // pause only between turns; refuse "turn open" otherwise
-	Drain        bool              `json:"drain,omitempty"`
+	Drain         bool              `json:"drain,omitempty"`
 	GraceMS       int               `json:"grace_ms,omitempty"`
 }
 

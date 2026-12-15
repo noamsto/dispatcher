@@ -65,6 +65,7 @@ type ctlFx struct {
 	pauseErr string // refuses the next take-over pause with this error
 	pauseSID string
 	viewers  int
+	watchErr error
 	activity time.Time
 	idle     bool
 	now      time.Time
@@ -104,7 +105,7 @@ func newCtlFx(t *testing.T) *ctlFx {
 			}
 			fx.pending = nil
 			fx.watches++
-			return fx.viewers, fx.activity, nil
+			return fx.viewers, fx.activity, fx.watchErr
 		},
 		idleFrame: func() bool {
 			fx.mu.Lock()
@@ -275,6 +276,50 @@ func TestInPlaceKeyInUnwatchedPaneIgnored(t *testing.T) {
 	}
 	if !strings.Contains(fx.view.String(), "key ignored") {
 		t.Fatalf("view:\n%s", fx.view.String())
+	}
+}
+
+func TestInPlaceKeyIgnoredWhenWatchFails(t *testing.T) {
+	fx := newCtlFx(t)
+	fx.set(func(fx *ctlFx) { fx.watchErr = errors.New("tmux timed out") })
+	fx.c.key([]byte("x"))
+	time.Sleep(20 * time.Millisecond)
+	if v := fx.verbs(); len(v) != 0 || fx.mode() != modePeek {
+		t.Fatalf("requests %+v, mode %d", v, fx.mode())
+	}
+}
+
+func TestInPlaceKeyOutsideTmuxTakesOver(t *testing.T) {
+	fx := newCtlFx(t)
+	fx.set(func(fx *ctlFx) { fx.watchErr = errNoPane })
+	fx.c.key([]byte("x"))
+	fx.waitStarted()
+}
+
+func TestInPlaceArmedKeysInUnwatchedPaneIgnored(t *testing.T) {
+	fx := newCtlFx(t)
+	fx.set(func(fx *ctlFx) { fx.status.Turn = "active" })
+	fx.c.key([]byte("x"))
+	fx.waitMode(modeArmed)
+	fx.set(func(fx *ctlFx) { fx.viewers = 0 })
+	fx.c.key([]byte{paneCtrlT})
+	fx.c.key([]byte("q"))
+	time.Sleep(20 * time.Millisecond)
+	if p := fx.pauses(); len(p) != 0 || fx.mode() != modeArmed {
+		t.Fatalf("pauses %+v, mode %d", p, fx.mode())
+	}
+}
+
+func TestInPlacePausedWorkerRefused(t *testing.T) {
+	fx := newCtlFx(t)
+	fx.set(func(fx *ctlFx) { fx.status.State = statePaused })
+	fx.c.key([]byte("x"))
+	eventually(t, "refusal", func() bool {
+		return strings.Contains(fx.view.String(), "the worker is paused; crew sup resume worker:b first")
+	})
+	fx.waitMode(modePeek)
+	if v := fx.verbs(); len(v) != 0 {
+		t.Fatalf("requests %+v, want none", v)
 	}
 }
 
@@ -454,7 +499,6 @@ func TestInPlaceTUIExitResumes(t *testing.T) {
 		want string
 	}{
 		{0, "the TUI exited; the worker is headless again"},
-		{exitLockHeld, "the TUI could not take session.lock"},
 		{127, "the TUI exited with status 127"},
 	} {
 		fx := newCtlFx(t)
@@ -466,6 +510,28 @@ func TestInPlaceTUIExitResumes(t *testing.T) {
 		if !strings.Contains(fx.view.String(), c.want) {
 			t.Fatalf("rc %d: view:\n%s", c.rc, fx.view.String())
 		}
+	}
+}
+
+func TestInPlaceLockHeldStaysPaused(t *testing.T) {
+	fx := newCtlFx(t)
+	fx.tui.autoExit, fx.tui.rc = true, exitLockHeld
+	fx.c.key([]byte("x"))
+	fx.waitStarted()
+	eventually(t, "pause after take-over", func() bool {
+		for _, r := range fx.verbs() {
+			if r.Verb == "pause" && r.AfterTakeover == "0123456789abcdef" && !r.Unconfirmed {
+				return true
+			}
+		}
+		return false
+	})
+	fx.waitMode(modePeek)
+	if r := fx.resumes(); len(r) != 0 {
+		t.Fatalf("resumed while another process holds session.lock: %+v", r)
+	}
+	if !strings.Contains(fx.view.String(), "the TUI could not take session.lock; the worker stays paused") {
+		t.Fatalf("view:\n%s", fx.view.String())
 	}
 }
 

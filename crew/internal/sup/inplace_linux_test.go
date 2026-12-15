@@ -91,6 +91,13 @@ func TestHelperPaneTUI(t *testing.T) {
 		if rc := start().Wait(); rc != exitLockHeld {
 			fail("rc = %d, want %d", rc, exitLockHeld)
 		}
+	case "tui75":
+		if err := os.WriteFile(script, []byte("exit 75\n"), 0o600); err != nil {
+			fail("%v", err)
+		}
+		if rc := start().Wait(); rc != 1 {
+			fail("rc = %d, want the TUI's own 75 mapped to 1", rc)
+		}
 	case "handback":
 		p := start()
 		foreground(p)
@@ -179,6 +186,8 @@ func runPaneTUIHelper(t *testing.T, mode string) {
 }
 
 func TestPaneTUIExit75SurvivesReaper(t *testing.T) { runPaneTUIHelper(t, "locked") }
+
+func TestPaneTUIOwnExit75IsNotLockHeld(t *testing.T) { runPaneTUIHelper(t, "tui75") }
 
 func TestPaneTUIForegroundStopAndReclaim(t *testing.T) { runPaneTUIHelper(t, "handback") }
 
