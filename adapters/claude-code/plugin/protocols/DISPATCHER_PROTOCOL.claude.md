@@ -27,7 +27,7 @@ Load the named skill before acting: `dispatcher:<x>` on claude, `<x>` on codex/c
 - `chrome` — a task that needs the owner signed-in browser (--chrome)
 - `owner-auth` — an outward-facing action the human explicitly approved (--owner-auth)
 - `watchdog` — a watchdog detail prefix, a prompt dialog, or a role-pane watch
-- `pr-watch` — a pr-watch event
+- `pr-watch` — a pr-watch event or a `pr_event` row
 - `follow-ups` — a worker msg opening a follow-ups (untracked) batch
 - `blocked-replies` — a worker blocked on acceptance or permission
 - `retro` — a batch that leaves the roster drained
