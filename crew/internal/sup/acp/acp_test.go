@@ -1122,6 +1122,11 @@ func TestFollowUpCapOnAllowDeny(t *testing.T) {
 		_, evs = until(t, eng, event.KindTurnEnd)
 		seen = append(seen, evs...)
 	}
+	// The engine emits the blocked event after the turn end; closing the engine
+	// first would cancel the turn, so the event would never be emitted.
+	blk, evs := until(t, eng, event.KindBlocked)
+	seen = append(seen, evs...)
+	seen = append(seen, blk)
 	rest := finish(t, eng)
 	seen = append(seen, rest...)
 	if n := count(rest, event.KindTurnStart); n != 0 {

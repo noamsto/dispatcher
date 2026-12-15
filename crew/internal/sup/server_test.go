@@ -1170,6 +1170,7 @@ func TestStartServerMintedFillsSessionID(t *testing.T) {
 	if s := h.session(t); s.SessionID != "sess_X" || s.LaunchSessionID != "sess_X" {
 		t.Errorf("session.json session %q launch %q, want sess_X for both", s.SessionID, s.LaunchSessionID)
 	}
+	eventually(t, "the sup: start row", func() bool { return len(h.poster.starts()) > 0 })
 	if got := h.poster.starts(); len(got) != 1 || !strings.HasPrefix(got[0], "sup: start fake sess_X pid ") {
 		t.Errorf("start rows %q, want the engine-reported id", got)
 	}
