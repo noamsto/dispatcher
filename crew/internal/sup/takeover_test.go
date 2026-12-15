@@ -33,6 +33,7 @@ type takeoverFx struct {
 	state                      string
 	resumeOK                   bool
 	resumeFailState            string
+	pauseSID                   string // session_id the pause persists, when set
 	pauseFail                  string // refuse pause with this error, leaving state paused
 	waitFor                    string // stub tmux wait-for body, default exit 0
 	afterWait                  string // state once the stub wait-for has run
@@ -89,6 +90,9 @@ func newTakeoverFx(t *testing.T) *takeoverFx {
 				return Reply{Error: "bad pause"}
 			}
 			fx.state = "takeover"
+			if fx.pauseSID != "" {
+				fx.writeSession(t, fmt.Sprintf(`{"session_id":%q}`, fx.pauseSID))
+			}
 			return Reply{OK: true, State: "takeover", Token: takeoverTok}
 		case "resume":
 			if !fx.resumeOK || fx.state != "takeover" || r.AfterTakeover != takeoverTok {
@@ -302,6 +306,24 @@ func TestTakeoverHostileSessionJSON(t *testing.T) {
 	}
 }
 
+// The pause persists the engine's final session id; the TUI must open on it.
+func TestTakeoverRebuildsLineForSessionIDPersistedByPause(t *testing.T) {
+	fx := newTakeoverFx(t)
+	const newSID = "99999999-2222-3333-4444-555555555555"
+	fx.pauseSID = newSID
+	code, stdout, stderr := fx.run(fx.opts(t, "", ""), true)
+	if code != 0 {
+		t.Fatalf("code %d stderr %q", code, stderr)
+	}
+	log := readFileOr(t, fx.dispatchLog)
+	if !strings.Contains(log, "--session-id "+takeoverSID) || !strings.Contains(log, "--session-id "+newSID) {
+		t.Fatalf("dispatch log %q, want a build per session id", log)
+	}
+	if !strings.Contains(stdout, "session "+newSID) {
+		t.Fatalf("stdout %q", stdout)
+	}
+}
+
 func TestTakeoverBadShapeHandsBack(t *testing.T) {
 	for name, body := range map[string]string{
 		"not a uuid": `{"session_id":"nope"}`,
@@ -318,6 +340,9 @@ func TestTakeoverBadShapeHandsBack(t *testing.T) {
 			if st := fx.getState(); st != "running" {
 				t.Fatalf("state %q, want running", st)
 			}
+			if n := fx.sup.count("pause"); n != 0 {
+				t.Fatalf("paused %d times before a refused take-over", n)
+			}
 			if log := readFileOr(t, fx.dispatchLog); log != "" {
 				t.Fatalf("dispatch ran: %q", log)
 			}
@@ -325,17 +350,22 @@ func TestTakeoverBadShapeHandsBack(t *testing.T) {
 	}
 }
 
-func TestTakeoverBuilderFailHandsBack(t *testing.T) {
+// A launch line that cannot be built is found before the pause, so the
+// worker's turn is never interrupted.
+func TestTakeoverBuilderFailLeavesTurnRunning(t *testing.T) {
 	fx := newTakeoverFx(t)
 	code, _, stderr := fx.run(fx.opts(t, "", "echo no engine >&2; exit 3"), true)
-	if code != 1 || !strings.Contains(stderr, "no engine") {
+	if code != 1 || !strings.Contains(stderr, "no engine") || !strings.Contains(stderr, "refused") {
 		t.Fatalf("code %d stderr %q", code, stderr)
 	}
 	if st := fx.getState(); st != "running" {
 		t.Fatalf("state %q, want running", st)
 	}
-	if n := fx.sup.count("resume"); n != 1 {
-		t.Fatalf("resume calls %d", n)
+	if n := fx.sup.count("pause"); n != 0 {
+		t.Fatalf("pause calls %d, want 0", n)
+	}
+	if n := fx.sup.count("resume"); n != 0 {
+		t.Fatalf("resume calls %d, want 0", n)
 	}
 }
 
@@ -375,9 +405,6 @@ func TestTakeoverSecondRefused(t *testing.T) {
 	}
 	if n := fx.sup.count("resume"); n != 0 {
 		t.Fatalf("handed back %d times after a refused pause", n)
-	}
-	if log := readFileOr(t, fx.dispatchLog); log != "" {
-		t.Fatalf("dispatch ran: %q", log)
 	}
 }
 
@@ -475,9 +502,6 @@ func TestTakeoverPauseRefusedNamesResume(t *testing.T) {
 	code, _, stderr := fx.run(fx.opts(t, "", ""), true)
 	if code != 1 || !strings.Contains(stderr, "pause: session.json: disk full") || !strings.Contains(stderr, "run `crew sup resume "+clientWorker+"`") {
 		t.Fatalf("code %d stderr %q", code, stderr)
-	}
-	if log := readFileOr(t, fx.dispatchLog); log != "" {
-		t.Fatalf("dispatch ran: %q", log)
 	}
 }
 
