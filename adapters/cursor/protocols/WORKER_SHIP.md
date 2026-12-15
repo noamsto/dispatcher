@@ -30,7 +30,7 @@ Pre-push also checks this branch's changes: `WORKER_TASK.md` staged or committed
 
 ## PR body contract (standard/deep)
 
-Every visible line must help a human reviewer decide something; agent-facing state (full ledgers, harness diagnostics) stays out. Visible order, each section only if it has content:
+Every visible line must help a human reviewer decide something; agent-facing state (full ledgers, harness diagnostics) stays out. The visible part (everything outside `<details>` blocks) stays within about 150 words and scales with the diff: a small change gets a few lines. Longer detail (test output, review notes beyond one line each, follow-up context) goes in a collapsed `<details>` block. Visible order, each section only if it has content:
 
 - Header `Closes` lines, primary first (`Closes #<N>` / `Closes <TEAM>-<N>`; bundled task: one per issue).
 - `## Summary`: compact what, why, needed design rationale; plan-skip line if applicable (rule 5).
