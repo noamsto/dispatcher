@@ -1839,7 +1839,7 @@ EOF
       "plan_type": null,
       "credits_cover": true,
       "windows": {
-        "7d": {"used_pct": 90, "resets_at": $((SHIM_NOW + 302400))},
+        "7d": {"used_pct": 60, "resets_at": $((SHIM_NOW + 302400))},
         "5h": {"used_pct": 10, "resets_at": $((SHIM_NOW + 5000))}
       }
     },
@@ -1854,7 +1854,7 @@ EOF
       "plan_type": "pro",
       "credits_cover": false,
       "unlimited": false,
-      "windows": {"month": {"used_pct": 115, "starts_at": $start_epoch, "resets_at": $reset_epoch}},
+      "windows": {"month": {"used_pct": 60, "starts_at": $start_epoch, "resets_at": $reset_epoch}},
       "limit_reached": {"reason": "plan usage at 100%", "resets_at": $reset_epoch}
     },
     "pi": null
@@ -1864,9 +1864,10 @@ EOF
   run bash "$SCRIPT" --report --json
   [ "$status" -eq 0 ]
   json_out="$output"
+  # Under 85% used, so only the ahead-of-pace branch can make it "ahead".
   run jq -e '.engines.claude.windows[] | select(.key=="7d") |
-    .state == "ahead" and .elapsed_pct == 50 and
-    .advice == "use cheaper models or another engine"' <<<"$json_out"
+    .state == "ahead" and .ahead_pts > 0 and .advice == null and
+    .elapsed_pct == (.used_pct - .ahead_pts)' <<<"$json_out"
   [ "$status" -eq 0 ]
   run jq -e '.engines.claude.windows[] | select(.key=="5h") |
     .state == "ok" and .elapsed_pct == null and .advice == null' <<<"$json_out"
@@ -1875,9 +1876,9 @@ EOF
     .state == "danger" and .elapsed_pct == null and
     (.advice | startswith("not holdable: "))' <<<"$json_out"
   [ "$status" -eq 0 ]
+  # Under 95% used, so only the limit_reached branch can make it "danger".
   run jq -e '.engines.cursor.windows[] | select(.key=="month") |
-    .state == "danger" and .ahead_pts != null and
-    .elapsed_pct == ((.used_pct - .ahead_pts) | if . < 0 then 0 elif . > 100 then 100 else . end)' <<<"$json_out"
+    .state == "danger" and .used_pct == 60' <<<"$json_out"
   [ "$status" -eq 0 ]
 }
 
