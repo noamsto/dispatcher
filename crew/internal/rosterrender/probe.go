@@ -202,6 +202,11 @@ const (
 // design); one still running afterwards is left to run and reaped in the
 // background.
 func SpawnDetached(argv, env []string, logPath string) error {
+	return spawnDetached(argv, env, logPath, settleWindow)
+}
+
+// spawnDetached carries SpawnDetached's body with the settle window as a parameter.
+func spawnDetached(argv, env []string, logPath string, settle time.Duration) error {
 	in, err := os.Open(os.DevNull)
 	if err != nil {
 		return err
@@ -229,7 +234,7 @@ func SpawnDetached(argv, env []string, logPath string) error {
 	}
 	done := make(chan error, 1)
 	go func() { done <- cmd.Wait() }()
-	t := time.NewTimer(settleWindow)
+	t := time.NewTimer(settle)
 	defer t.Stop()
 	select {
 	case err := <-done:
