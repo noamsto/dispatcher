@@ -14,16 +14,20 @@ import (
 	"github.com/noamsto/dispatcher/crew/internal/tmux/tmuxtest"
 )
 
+// testSettle is the settle window the early-exit tests pass: they wait for the
+// child's exit, not a wall-clock window, so load cannot flip them.
+const testSettle = 30 * time.Second
+
 func TestSpawnDetachedExitZeroInsideTheWindowIsSuccess(t *testing.T) {
 	log := filepath.Join(t.TempDir(), "r.log")
-	if err := SpawnDetached([]string{"sh", "-c", "exit 0"}, os.Environ(), log); err != nil {
+	if err := spawnDetached([]string{"sh", "-c", "exit 0"}, os.Environ(), log, testSettle); err != nil {
 		t.Fatalf("a lock-held child exits 0: %v", err)
 	}
 }
 
 func TestSpawnDetachedReportsAnEarlyFailureWithTheLogTail(t *testing.T) {
 	log := filepath.Join(t.TempDir(), "r.log")
-	err := SpawnDetached([]string{"sh", "-c", "echo boom >&2; exit 3"}, os.Environ(), log)
+	err := spawnDetached([]string{"sh", "-c", "echo boom >&2; exit 3"}, os.Environ(), log, testSettle)
 	if err == nil {
 		t.Fatal("a child that exited 3 was reported as started")
 	}
@@ -39,7 +43,7 @@ func TestSpawnDetachedFailureTailsOnlyThisChildsOutput(t *testing.T) {
 	if err := os.WriteFile(log, []byte("old stale line\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	err := SpawnDetached([]string{"sh", "-c", "exit 3"}, os.Environ(), log)
+	err := spawnDetached([]string{"sh", "-c", "exit 3"}, os.Environ(), log, testSettle)
 	if err == nil {
 		t.Fatal("a child that exited 3 was reported as started")
 	}
@@ -59,7 +63,8 @@ func TestSpawnDetachedLeavesALongLivedChildRunning(t *testing.T) {
 		t.Fatalf("a live child: %v", err)
 	}
 	var pid int
-	for range 250 {
+	deadline := time.Now().Add(30 * time.Second)
+	for time.Now().Before(deadline) {
 		raw, err := os.ReadFile(pidFile)
 		if err == nil {
 			if _, err := fmt.Sscan(strings.TrimSpace(string(raw)), &pid); err == nil && pid > 1 {
@@ -83,7 +88,7 @@ func TestSpawnDetachedTruncatesAnOversizedLog(t *testing.T) {
 	if err := os.WriteFile(log, []byte(strings.Repeat("x", maxLogBytes+1)), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := SpawnDetached([]string{"sh", "-c", "echo fresh; exit 0"}, os.Environ(), log); err != nil {
+	if err := spawnDetached([]string{"sh", "-c", "echo fresh; exit 0"}, os.Environ(), log, testSettle); err != nil {
 		t.Fatal(err)
 	}
 	got, err := os.ReadFile(log)
