@@ -120,6 +120,11 @@ func (a *faultActor) drain() {
 		if send {
 			err = a.send(continueLine)
 		}
+		// A reset lift clears only once its continue is delivered: a paused
+		// worker keeps its quota hold.
+		if send && w.reset && err == nil {
+			a.clear()
+		}
 		a.mu.Lock()
 		// A reset continue is not a retry episode and is not retried.
 		if send && !w.reset {
@@ -309,7 +314,7 @@ func (a *faultActor) onResetLocked(gen uint64) (send bool, hold string, clear bo
 	a.episodes = 0
 	a.remembered = nil
 	a.cancelTimerLocked()
-	return true, "", true
+	return true, "", false
 }
 
 func (a *faultActor) applyLocked(fault event.Fault) string {

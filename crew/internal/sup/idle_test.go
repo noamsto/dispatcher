@@ -134,6 +134,23 @@ func TestIdleLeadEscalatesAfterContinues(t *testing.T) {
 	})
 }
 
+// A lead that resumes by any other route (an engine-started turn, a send from
+// its own tree) drops the hold before it posts its own status.
+func TestIdleQuietLiftsOnResume(t *testing.T) {
+	ih := startIdleHarness(t)
+	ih.turn(t, "hi")
+	ih.continueOnce(t, 1)
+	ih.continueOnce(t, 2)
+	ih.fire(t)
+	eventually(t, "quiet: hold posted", func() bool { return strings.HasPrefix(ih.h.newestStatus(), "blocked quiet:") })
+	ih.h.fake(0).emit(event.Event{Kind: event.KindText, Text: "back at it"})
+	eventually(t, "quiet: hold released", func() bool { return ih.h.newestStatus() == "working sup: resumed" })
+	before := ih.clock.calls()
+	ih.h.fake(0).emit(event.Event{Kind: event.KindTurnEnd})
+	ih.waitArmed(t, before+1)
+	ih.continueOnce(t, 3)
+}
+
 func TestIdleOutsideSendResetsCount(t *testing.T) {
 	ih := startIdleHarness(t)
 	ih.turn(t, "hi")

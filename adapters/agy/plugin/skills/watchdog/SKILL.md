@@ -43,8 +43,8 @@ description: Use when a watchdog detail prefix, a prompt dialog or a role-pane w
   wedged on `quota:` (it discards hours of intact work). Neither frame escalates to `dead:`.
 - `turn-stall:` — the clock advanced 30 min against a static token count with no live
   subagent row: a dead turn.
-- `quiet:` — the pane is byte-identical for 30 min; reaching `dead:` also needs the
-  engine process gone. A claude pane with a finished turn (`· done HH:MM`) and a
+- `quiet:` (`source:"watchdog"`; a `source:"sup"` one is the headless bullet below) — the
+  pane is byte-identical for 30 min; reaching `dead:` also needs the engine process gone. A claude pane with a finished turn (`· done HH:MM`) and a
   non-zero `N shell still running` is **waiting**: `quiet:` and `stalled:` stay silent
   until the frame is unchanged for `--bg-wait` (default 2h).
 - `stalled:` — a static startup-window pane the watchdog could **not** classify (unrecognised prompt family, shell waiting on `direnv allow`, dead
@@ -136,8 +136,9 @@ description: Use when a watchdog detail prefix, a prompt dialog or a role-pane w
     with no `crew await`, request or hold; the supervisor already sent N constant
     continues. Read `crew sup status <worker>`, then `crew sup send <worker>
     "<direction>"` (lifts it, `working "sup: resumed"`) or re-dispatch.
-    A sup `quota:` hold with a known reset lifts itself after the reset and
-    continues the lead; one with none (pi) stays: handle it as `quota:`.
+  - `blocked "quota: <engine> <class>: <reason>"` (`source:"sup"`): lifts itself 60s
+    after a claude-reported reset (`working "sup: resumed"`, then a continue); a pi
+    hold stays: never re-dispatch, send no new work to that provider.
   - `blocked "takeover: <session>:takeover-<slug> since <time>"` (`source:"sup"`, re-stamped
     ` (cycle K of 24)`): a human holds the session in its TUI. Leave it: no `crew reply`,
     no `crew sup respond`; bus messages wait unread until hand-back. After 24 cycles

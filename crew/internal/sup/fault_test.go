@@ -55,6 +55,7 @@ type faultRec struct {
 	holds   []string
 	clears  int
 	detail  string
+	sendErr error // send fails with it when set
 }
 
 func (r *faultRec) factory(d time.Duration) (<-chan time.Time, func()) {
@@ -73,8 +74,9 @@ func (r *faultRec) factory(d time.Duration) (<-chan time.Time, func()) {
 func (r *faultRec) send(text string) error {
 	r.mu.Lock()
 	r.sent = append(r.sent, text)
+	err := r.sendErr
 	r.mu.Unlock()
-	return nil
+	return err
 }
 
 func (r *faultRec) hold(detail string) {
@@ -832,6 +834,18 @@ func TestFaultQuotaReset(t *testing.T) {
 		waitFaultFire(t, a, rec.timerCh(0))
 		if rec.clearCount() != 1 || !slices.Equal(rec.sentTexts(), []string{wantContinue}) {
 			t.Fatalf("clears = %d sent = %#v, want 1 and [%q]", rec.clearCount(), rec.sentTexts(), wantContinue)
+		}
+	})
+
+	t.Run("a paused worker keeps its hold", func(t *testing.T) {
+		a, rec := newFaultUnit(t)
+		enqueueFault(t, a, quotaReject(faultNow.Add(time.Hour)))
+		rec.mu.Lock()
+		rec.sendErr = errors.New("not running")
+		rec.mu.Unlock()
+		waitFaultFire(t, a, rec.timerCh(0))
+		if rec.clearCount() != 0 || rec.current() == "" {
+			t.Fatalf("clears = %d hold = %q, want the quota hold kept", rec.clearCount(), rec.current())
 		}
 	})
 

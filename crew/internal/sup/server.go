@@ -350,7 +350,8 @@ func (c Config) open(dir, key string, supLock *lock.Lock) (*server, error) {
 	}
 	s.notify = newNotifier(c.Worker, c.Poster, s.table, scrub, c.RestampEvery, s.row)
 	if s.notify != nil {
-		s.idle = newIdleActor(c.IdleAfter, c.IdleContinues, c.idleTimer, s.idleFire)
+		s.idle = newIdleActor(c.IdleAfter, c.IdleContinues, c.idleTimer, s.idleFire,
+			func() { s.notify.clearHoldIf(s.childCtx, quietPrefix) })
 	}
 	return s, nil
 }
