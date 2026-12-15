@@ -34,6 +34,8 @@ caller's context does not name it.
              It refuses a work dir that is /, $HOME or holds it.
              --engine pi refuses unless the crew-go build's pi gate is
              present and unchanged.
+             [--idle-after <dur>] (default 5m) and [--idle-continues <n>]
+             (default 2) tune a lead's idle recovery (below).
   status     <worker>: the supervisor's state; awaiting is true while the
              child sits in a crew await; approver is the fingerprint of the
              approval key it pinned at start, or none
@@ -95,6 +97,15 @@ exited with source "sup"; a role supervisor posts none:
            the full request
   working  once the last request closes, only if the worker's newest row is
            still this supervisor's blocked
+  blocked  quiet: lead idle with no terminal status after <n> auto-continues …
+           when a turn stays ended for --idle-after with no open request,
+           crew await or hold, and the worker's newest row still working,
+           after --idle-continues constant continue prompts; re-posted like
+           a request row. A send from outside the worker lifts it
+           (working sup: resumed) and restarts the count
+  blocked  quota: <engine> <class>: <reason>  holds the worker; at the
+           window reset the engine reported plus 60s it lifts itself
+           (working sup: resumed) and sends the continue line
   exited   at teardown, with no source, unless the worker's newest row is
            already done, failed, exited or migrated
 Under tmux, run stamps its pane's @crew_sup with the absolute path of sup.json,

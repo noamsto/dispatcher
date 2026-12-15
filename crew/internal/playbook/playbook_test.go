@@ -18,6 +18,8 @@ func TestFor(t *testing.T) {
 		{"pr_open while watchdog-sourced", map[string]any{"kind": "status", "body": map[string]any{"source": "watchdog", "state": "pr_open", "detail": "load: busy"}}, Watchdog},
 		{"pr-watch", map[string]any{"kind": "msg", "from": "pr-watch:12", "body": "{}"}, PrWatch},
 		{"follow-ups", map[string]any{"kind": "msg", "from": "worker:feat/x#s1-1", "body": "follow-ups (untracked): x"}, FollowUps},
+		{"sup idle hold", map[string]any{"kind": "status", "body": map[string]any{"source": "sup", "state": "blocked", "detail": "quiet: lead idle"}}, Watchdog},
+		{"sup takeover row", map[string]any{"kind": "status", "body": map[string]any{"source": "sup", "state": "blocked", "detail": "takeover: s since t"}}, ""},
 		{"watchdog prefix on bad source", map[string]any{"kind": "status", "body": map[string]any{"source": "worker", "state": "blocked", "detail": "quota: wait"}}, ""},
 		{"acceptance while watchdog-sourced", map[string]any{"kind": "status", "body": map[string]any{"source": "watchdog", "state": "blocked", "detail": "acceptance: x"}}, ""},
 		{"acceptance in a non-blocked state", map[string]any{"kind": "status", "body": map[string]any{"state": "done", "detail": "acceptance: x"}}, ""},

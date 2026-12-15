@@ -2448,6 +2448,7 @@ func runSup(ctx context.Context, parsed crewArgs, e env, stdout, stderr io.Write
 			Resume: r.Resume, PromptFile: r.PromptFile, Argv: r.Argv,
 			Policy: r.Policy, Branch: r.Branch, RORoots: r.RORoot, LaunchMode: r.LaunchMode,
 			Slug: r.Slug, PushURL: r.PushURL, Base: r.Base,
+			IdleAfter: r.IdleAfter, IdleContinues: r.IdleContinues,
 			LeadLauncher: r.LeadLauncher, CrewDir: r.CrewDir, Note: r.Note,
 			ExecutePromptFile: r.ExecutePromptFile, ReviewPromptFile: r.ReviewPromptFile,
 		}, stdout, stderr, sup.RunOptions{Proc: e.proc, Getwd: e.getwd, Build: sup.Build{

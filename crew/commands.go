@@ -706,21 +706,23 @@ type supCmd struct {
 // supRunCmd takes the engine argv as its trailing positionals: kong ends flag
 // parsing at `--`, so flag-shaped words after it reach Argv verbatim.
 type supRunCmd struct {
-	Crew       string   `name:"crew"`
-	Worker     string   `name:"worker"`
-	Engine     string   `name:"engine"`
-	Work       string   `name:"work"`
-	Session    string   `name:"session"`
-	Resume     bool     `name:"resume"`
-	PromptFile string   `name:"prompt-file"`
-	Policy     string   `name:"policy" help:"deny-all (default) or tool."`
-	Branch     string   `name:"branch" help:"The worker's branch; --policy tool requires it."`
-	RORoot     []string `name:"ro-root" sep:"none" help:"An absolute dir the tool policy lets the worker read; repeatable."`
-	LaunchMode string   `name:"launch-mode" help:"The engine argv's --permission-mode, which it must equal; --policy tool allows a claude plan exit only from auto."`
-	Slug       string   `name:"slug" help:"The owner/repo of the repo's locked-only dispatch config record; needs --push-url."`
-	PushURL    string   `name:"push-url" help:"The push URL of that record; needs --slug."`
-	Base       string   `name:"base" help:"The branch the worker's PR targets."`
-	Argv       []string `arg:"" optional:"" name:"argv"`
+	Crew          string        `name:"crew"`
+	Worker        string        `name:"worker"`
+	Engine        string        `name:"engine"`
+	Work          string        `name:"work"`
+	Session       string        `name:"session"`
+	Resume        bool          `name:"resume"`
+	PromptFile    string        `name:"prompt-file"`
+	Policy        string        `name:"policy" help:"deny-all (default) or tool."`
+	Branch        string        `name:"branch" help:"The worker's branch; --policy tool requires it."`
+	RORoot        []string      `name:"ro-root" sep:"none" help:"An absolute dir the tool policy lets the worker read; repeatable."`
+	LaunchMode    string        `name:"launch-mode" help:"The engine argv's --permission-mode, which it must equal; --policy tool allows a claude plan exit only from auto."`
+	Slug          string        `name:"slug" help:"The owner/repo of the repo's locked-only dispatch config record; needs --push-url."`
+	PushURL       string        `name:"push-url" help:"The push URL of that record; needs --slug."`
+	Base          string        `name:"base" help:"The branch the worker's PR targets."`
+	IdleAfter     time.Duration `name:"idle-after" help:"How long a lead's turn may stay ended with no terminal status before it is sent a continue (default 5m)."`
+	IdleContinues int           `name:"idle-continues" help:"Continues an idle lead gets before a quiet: hold (default 2)."`
+	Argv          []string      `arg:"" optional:"" name:"argv"`
 
 	LeadLauncher      string `name:"lead-launcher" help:"Absolute path of the lead-launcher; arms fresh seams with the next four flags."`
 	CrewDir           string `name:"crew-dir" help:"Absolute repo-local crew dir the lead-launcher uses."`

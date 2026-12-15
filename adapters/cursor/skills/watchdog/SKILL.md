@@ -131,6 +131,13 @@ description: Use when a watchdog detail prefix, a prompt dialog or a role-pane w
     `source:"watchdog"`): the supervisor and its engine are gone. Handle it as a dead
     worker: `dispatch resume <branch>` relaunches it on the pane lane (the headless
     lane does not resume headless yet).
+  - `blocked "quiet: lead idle with no terminal status after N auto-continues …"`
+    (`source:"sup"`): the turn ended and stayed ended (`--idle-after`, default 5m)
+    with no `crew await`, request or hold; the supervisor already sent N constant
+    continues. Read `crew sup status <worker>`, then `crew sup send <worker>
+    "<direction>"` (lifts it, `working "sup: resumed"`) or re-dispatch.
+    A sup `quota:` hold with a known reset lifts itself after the reset and
+    continues the lead; one with none (pi) stays: handle it as `quota:`.
   - `blocked "takeover: <session>:takeover-<slug> since <time>"` (`source:"sup"`, re-stamped
     ` (cycle K of 24)`): a human holds the session in its TUI. Leave it: no `crew reply`,
     no `crew sup respond`; bus messages wait unread until hand-back. After 24 cycles
