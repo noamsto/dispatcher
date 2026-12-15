@@ -1823,6 +1823,118 @@ EOF
   [ "$status" -eq 0 ]
 }
 
+@test "--report --json carries state, elapsed_pct and plain advice per window" {
+  mkdir -p "$XDG_DATA_HOME/crew"
+  SHIM_NOW=1700000000
+  export SHIM_NOW
+  start_epoch=$((SHIM_NOW - 1296000))
+  reset_epoch=$((SHIM_NOW + 1296000))
+  cat >"$XDG_DATA_HOME/crew/engine-budget.json" <<EOF
+{
+  "fetched_at": "2026-01-01T00:00:00Z",
+  "fetched_epoch": $SHIM_NOW,
+  "engines": {
+    "claude": {
+      "source": "oauth_usage",
+      "plan_type": null,
+      "credits_cover": true,
+      "windows": {
+        "7d": {"used_pct": 60, "resets_at": $((SHIM_NOW + 302400))},
+        "5h": {"used_pct": 10, "resets_at": $((SHIM_NOW + 5000))}
+      }
+    },
+    "codex": {
+      "source": "app-server",
+      "credits_cover": false,
+      "plan_type": "pro",
+      "windows": {"5h": {"used_pct": 100, "resets_at": $reset_epoch}}
+    },
+    "cursor": {
+      "source": "usage_summary",
+      "plan_type": "pro",
+      "credits_cover": false,
+      "unlimited": false,
+      "windows": {"month": {"used_pct": 60, "starts_at": $start_epoch, "resets_at": $reset_epoch}},
+      "limit_reached": {"reason": "plan usage at 100%", "resets_at": $reset_epoch}
+    },
+    "pi": null
+  }
+}
+EOF
+  run bash "$SCRIPT" --report --json
+  [ "$status" -eq 0 ]
+  json_out="$output"
+  # Under 85% used, so only the ahead-of-pace branch can make it "ahead".
+  run jq -e '.engines.claude.windows[] | select(.key=="7d") |
+    .state == "ahead" and .ahead_pts > 0 and .advice == null and
+    .elapsed_pct == (.used_pct - .ahead_pts)' <<<"$json_out"
+  [ "$status" -eq 0 ]
+  run jq -e '.engines.claude.windows[] | select(.key=="5h") |
+    .state == "ok" and .elapsed_pct == null and .advice == null' <<<"$json_out"
+  [ "$status" -eq 0 ]
+  run jq -e '.engines.codex.windows[] | select(.key=="5h") |
+    .state == "danger" and .elapsed_pct == null and
+    (.advice | startswith("not holdable: "))' <<<"$json_out"
+  [ "$status" -eq 0 ]
+  # Under 95% used, so only the limit_reached branch can make it "danger".
+  run jq -e '.engines.cursor.windows[] | select(.key=="month") |
+    .state == "danger" and .used_pct == 60' <<<"$json_out"
+  [ "$status" -eq 0 ]
+}
+
+@test "--report --json carries over_target for pi: true over the config target, false under, null off it" {
+  mkdir -p "$XDG_DATA_HOME/crew"
+  SHIM_NOW=1700000000
+  export SHIM_NOW
+  start_epoch=$((SHIM_NOW - 900000))
+  reset_epoch=$((SHIM_NOW + 1800000))
+  pi_budget() {
+    cat >"$XDG_DATA_HOME/crew/engine-budget.json" <<EOF
+{
+  "fetched_at": "2026-01-01T00:00:00Z",
+  "fetched_epoch": $SHIM_NOW,
+  "engines": {
+    "claude": null,
+    "codex": null,
+    "cursor": null,
+    "pi": {
+      "source": "openrouter_key",
+      "plan_type": null,
+      "credits_cover": null,
+      "spend_usd": 10,
+      "target_usd": 50,
+      "target_source": "$1",
+      "elapsed_pct": 5,
+      "projected_month_end_usd": $2,
+      "starts_at": $start_epoch,
+      "resets_at": $reset_epoch,
+      "windows": {
+        "month": {"used_pct": 20, "starts_at": $start_epoch, "resets_at": $reset_epoch}
+      }
+    }
+  }
+}
+EOF
+  }
+  pi_budget config 200
+  run bash "$SCRIPT" --report --json
+  [ "$status" -eq 0 ]
+  run jq -e '.engines.pi.over_target == true' <<<"$output"
+  [ "$status" -eq 0 ]
+
+  pi_budget config 40
+  run bash "$SCRIPT" --report --json
+  [ "$status" -eq 0 ]
+  run jq -e '.engines.pi.over_target == false' <<<"$output"
+  [ "$status" -eq 0 ]
+
+  pi_budget key_limit 200
+  run bash "$SCRIPT" --report --json
+  [ "$status" -eq 0 ]
+  run jq -e '.engines.pi.over_target == null' <<<"$output"
+  [ "$status" -eq 0 ]
+}
+
 @test "--report --json carries pi key_limit_usd and key_limit_remaining_usd, null when absent" {
   mkdir -p "$XDG_DATA_HOME/crew"
   SHIM_NOW=1700000000

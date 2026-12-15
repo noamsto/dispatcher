@@ -238,7 +238,7 @@ func TestBudgetBarPaceTickAndWidth(t *testing.T) {
 			t.Errorf("width=%d 8.5%%: expected non-empty fill in %q", width, barNoTick)
 		}
 
-		barWithTick := renderBudgetBar(115, ptrI64(90), width, stateAhead)
+		barWithTick := renderBudgetBar(115, ptrF64(25), width, stateAhead)
 		if got := ansi.StringWidth(barWithTick); got != width {
 			t.Errorf("width=%d with-tick: StringWidth=%d, want %d (%q)", width, got, width, barWithTick)
 		}
@@ -253,7 +253,7 @@ func TestBudgetBarPaceTickAndWidth(t *testing.T) {
 			}
 		}
 		// Elapsed ahead of use: the tick sits on the empty track as ┼.
-		behind := ansi.Strip(renderBudgetBar(20, ptrI64(-40), width, stateOK))
+		behind := ansi.Strip(renderBudgetBar(20, ptrF64(60), width, stateOK))
 		if !strings.Contains(behind, "┼") || strings.Contains(behind, "┿") {
 			t.Errorf("width=%d behind pace: want ┼ on the empty track, got %q", width, behind)
 		}
@@ -278,6 +278,44 @@ func TestBudgetStateColors(t *testing.T) {
 		if got := windowState(tc.win, tc.limitReached); got != tc.want {
 			t.Errorf("%s: windowState(%+v, %v) = %v, want %v", tc.name, tc.win, tc.limitReached, got, tc.want)
 		}
+	}
+}
+
+func TestBudgetReportFieldsWin(t *testing.T) {
+	win := data.Window{
+		UsedPct:    20,
+		AheadPts:   ptrI64(7),
+		Verdict:    ptrStr("real budget: prefer a cheaper burn class"),
+		State:      ptrStr("danger"),
+		ElapsedPct: ptrF64(33),
+		Advice:     ptrStr("use cheaper models"),
+	}
+	if got := windowState(win, false); got != stateDanger {
+		t.Errorf("windowState = %v, want stateDanger from the report", got)
+	}
+	if got := elapsedOf(win); got == nil || *got != 33 {
+		t.Errorf("elapsedOf = %v, want 33 from the report", got)
+	}
+	if got := windowAdvice(win); got != "use cheaper models" {
+		t.Errorf("windowAdvice = %q, want the report's advice", got)
+	}
+
+	bare := data.Window{UsedPct: 50, AheadPts: ptrI64(-10)}
+	if got := elapsedOf(bare); got == nil || *got != 60 {
+		t.Errorf("elapsedOf without the report = %v, want 60 derived", got)
+	}
+	if got := windowAdvice(data.Window{Verdict: ptrStr("real budget: prefer a cheaper burn class or rotate engines")}); got != plainAdvice("real budget: prefer a cheaper burn class or rotate engines") {
+		t.Errorf("windowAdvice without the report = %q, want plainAdvice", got)
+	}
+
+	no := false
+	eb := &data.EngineBudget{ProjectedMonthEndUSD: ptrF64(200), TargetUSD: ptrF64(50), TargetSource: ptrStr("config"), OverTarget: &no}
+	if overTarget(eb) {
+		t.Error("overTarget = true, want the report's false")
+	}
+	eb.OverTarget = nil
+	if !overTarget(eb) {
+		t.Error("overTarget without the report = false, want true from projection over target")
 	}
 }
 

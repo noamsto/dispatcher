@@ -217,7 +217,18 @@ const (
 	stateDanger
 )
 
+// windowState is the report's state when it carries one, and otherwise
+// derives it for a report that predates the field.
 func windowState(win data.Window, limitReached bool) budgetState {
+	if win.State != nil {
+		switch *win.State {
+		case "danger":
+			return stateDanger
+		case "ahead":
+			return stateAhead
+		}
+		return stateOK
+	}
 	if limitReached || win.UsedPct >= 95 {
 		return stateDanger
 	}
@@ -225,6 +236,21 @@ func windowState(win data.Window, limitReached bool) budgetState {
 		return stateAhead
 	}
 	return stateOK
+}
+
+// elapsedOf is where the even-burn tick sits, as percent of the window: the
+// report's elapsed_pct, or for a report that predates it, used less the points
+// ahead of pace. The fallback subtracts from the uncapped used percent, so a
+// window over 100% (e.g. 115% used, +90 ahead) still places the tick at 25%.
+func elapsedOf(win data.Window) *float64 {
+	if win.ElapsedPct != nil {
+		return win.ElapsedPct
+	}
+	if win.AheadPts == nil {
+		return nil
+	}
+	e := clampFloat(win.UsedPct-float64(*win.AheadPts), 0, 100)
+	return &e
 }
 
 func budgetStateColor(s budgetState) lipgloss.Color {
@@ -253,7 +279,7 @@ func clampFloat(v, lo, hi float64) float64 {
 // instead of cutting it, so used and expected read as one bar). Contiguous
 // runs of identical glyph/style are batched into one Render call to keep ANSI
 // output compact.
-func renderBudgetBar(usedPct float64, aheadPts *int64, width int, state budgetState) string {
+func renderBudgetBar(usedPct float64, elapsed *float64, width int, state budgetState) string {
 	if width <= 0 {
 		return ""
 	}
@@ -264,13 +290,10 @@ func renderBudgetBar(usedPct float64, aheadPts *int64, width int, state budgetSt
 	}
 	filled = clamp(filled, 0, width)
 
-	hasTick := aheadPts != nil && width >= 3
+	hasTick := elapsed != nil && width >= 3
 	tick := -1
 	if hasTick {
-		// Compute elapsed from raw usedPct before 100-cap so >100% spend windows
-		// (e.g. 115% used, +90 ahead) still place the elapsed marker at 25%.
-		elapsed := clampFloat(usedPct-float64(*aheadPts), 0, 100)
-		tick = clamp(int(math.Round(elapsed/100*float64(width-1))), 0, width-1)
+		tick = clamp(int(math.Round(*elapsed/100*float64(width-1))), 0, width-1)
 	}
 
 	type segKind uint8
@@ -541,8 +564,8 @@ func (v budgetView) engineLines(e string, eb *data.EngineBudget, cols budgetCols
 			out = append(out, v.windowLine(e, win, selected, limited, cols, iw))
 			// Advice shows only when there is something to do; the full text
 			// stays in the detail view.
-			if st := windowState(win, limited); win.Verdict != nil && st != stateOK {
-				if advice := plainAdvice(cleanText(*win.Verdict)); advice != "" {
+			if st := windowState(win, limited); st != stateOK {
+				if advice := windowAdvice(win); advice != "" {
 					out = append(out, wrapStyledLines("    → ", "      ", advice, iw, fg(budgetStateColor(st)))...)
 				}
 			}
@@ -613,6 +636,18 @@ func plainAdvice(verdict string) string {
 	return strings.TrimSpace(advicePhrases.Replace(verdict))
 }
 
+// windowAdvice is the report's plain advice when it carries one, and otherwise
+// rewrites the verdict for a report that predates the field.
+func windowAdvice(win data.Window) string {
+	if win.Advice != nil {
+		return cleanText(*win.Advice)
+	}
+	if win.Verdict == nil {
+		return ""
+	}
+	return plainAdvice(cleanText(*win.Verdict))
+}
+
 const orKeyW = 10
 
 func orPrefixes(key string) (first, cont string, width int) {
@@ -645,8 +680,8 @@ func openRouterLines(eb *data.EngineBudget, w int) []string {
 		out = append(out, kv("key limit", kl, lipgloss.NewStyle())...)
 	}
 	if eb.ProjectedMonthEndUSD != nil {
-		if target := eb.LocalTarget(); target != nil && *eb.ProjectedMonthEndUSD > *target {
-			out = append(out, openRouterOverTargetLines(*eb.ProjectedMonthEndUSD, *target, w)...)
+		if overTarget(eb) {
+			out = append(out, openRouterOverTargetLines(*eb.ProjectedMonthEndUSD, f64(eb.TargetUSD), w)...)
 		} else {
 			out = append(out, kv("projected", "$"+usd(*eb.ProjectedMonthEndUSD)+" at month end", lipgloss.NewStyle())...)
 		}
@@ -656,6 +691,16 @@ func openRouterLines(eb *data.EngineBudget, w int) []string {
 		}
 	}
 	return out
+}
+
+// overTarget is the report's over_target flag, or for a report that predates
+// it, the projection compared against the local monthly target.
+func overTarget(eb *data.EngineBudget) bool {
+	if eb.OverTarget != nil {
+		return *eb.OverTarget
+	}
+	target := eb.LocalTarget()
+	return target != nil && eb.ProjectedMonthEndUSD != nil && *eb.ProjectedMonthEndUSD > *target
 }
 
 // openRouterOverTargetLines is the projected month-end spend flagged once as
@@ -702,7 +747,7 @@ func (v budgetView) windowLine(engine string, win data.Window, selected, limited
 	name := padRight(windowName(win, cols.nameW), cols.nameW)
 	var bar string
 	if cols.showBar {
-		bar = renderBudgetBar(win.UsedPct, win.AheadPts, cols.barW, st)
+		bar = renderBudgetBar(win.UsedPct, elapsedOf(win), cols.barW, st)
 	}
 
 	usedStyle := fg(budgetStateColor(st))
