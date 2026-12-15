@@ -18,7 +18,9 @@ type Request struct {
 	AfterTakeover string            `json:"after_takeover,omitempty"`
 	Unconfirmed   bool              `json:"unconfirmed,omitempty"`
 	Window        string            `json:"window,omitempty"`
-	Drain         bool              `json:"drain,omitempty"`
+	InPlace       bool              `json:"in_place,omitempty"` // the take-over TUI runs in the supervisor's own pane
+	Idle          bool              `json:"idle,omitempty"`     // pause only between turns; refuse "turn open" otherwise
+	Drain        bool              `json:"drain,omitempty"`
 	GraceMS       int               `json:"grace_ms,omitempty"`
 }
 

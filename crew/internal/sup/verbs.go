@@ -179,6 +179,27 @@ func (s *server) running() (*Run, error) {
 	return s.run, nil
 }
 
+// beginSend is running for a send: it refuses while an Idle pause decides,
+// and counts the send until the returned func runs, after run.Send has opened
+// the turn, so that pause never finds the turn idle with a send in flight.
+func (s *server) beginSend() (*Run, func(), error) {
+	run, err := s.running()
+	if err != nil {
+		return nil, nil, err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.pausing {
+		return nil, nil, errors.New("pause in progress")
+	}
+	s.sending++
+	return run, func() {
+		s.mu.Lock()
+		s.sending--
+		s.mu.Unlock()
+	}, nil
+}
+
 func (s *server) send(req Request, p peer.Placement) Reply {
 	origin := "cli"
 	if p.Err != nil || p.Descendant {
@@ -192,10 +213,11 @@ func (s *server) send(req Request, p peer.Placement) Reply {
 // without sending; a place error is refused. cli clears the hold and sends.
 // During a permission hold a descendant is likewise answered OK without sending.
 func (s *server) sendAs(origin, text string, wait bool, descendant bool) Reply {
-	run, err := s.running()
+	run, sent, err := s.beginSend()
 	if err != nil {
 		return refused("send: " + err.Error())
 	}
+	defer sent()
 	proceed, gen := true, uint64(0)
 	if s.fault != nil {
 		proceed, gen = s.fault.allowSend(origin)
@@ -302,6 +324,9 @@ func (s *server) interrupt() Reply {
 	return Reply{OK: true, Turn: turn(run.Mon.Status())}
 }
 
+// refusedTurnOpen refuses an Idle pause while the child's turn runs.
+const refusedTurnOpen = "turn open"
+
 // windowMax bounds a take-over's window name in bytes.
 const windowMax = 64
 
@@ -345,6 +370,20 @@ func (s *server) pause(req Request, p peer.Placement) Reply {
 		return refused("already paused")
 	case state == stateTakeover:
 		return refused("takeover open")
+	}
+	if req.Idle && state == stateRunning {
+		s.mu.Lock()
+		busy := s.sending > 0 || turnOpen(run)
+		s.pausing = !busy
+		s.mu.Unlock()
+		if busy {
+			return refused(refusedTurnOpen)
+		}
+		defer func() {
+			s.mu.Lock()
+			s.pausing = false
+			s.mu.Unlock()
+		}()
 	}
 
 	var note string
@@ -394,13 +433,13 @@ func (s *server) pause(req Request, p peer.Placement) Reply {
 	if !takeover {
 		return Reply{OK: true, State: statePaused, SessionID: sid, Text: note}
 	}
-	return s.openTakeover(sid, req.Window, note, p.Descendant)
+	return s.openTakeover(sid, req.Window, note, p.Descendant, req.InPlace)
 }
 
 // openTakeover moves a paused worker to takeover once session.lock is free:
 // a grandchild that kept the child's inherited fd would make the TUI's own
 // lock fail, so the probe refuses here, where the hold can name the lock.
-func (s *server) openTakeover(sid, window, note string, byChild bool) Reply {
+func (s *server) openTakeover(sid, window, note string, byChild, inPlace bool) Reply {
 	since := time.Now().UTC().Format("2006-01-02T15:04Z")
 	probe, err := lock.Acquire(filepath.Join(s.dir, SessionLockFile))
 	if errors.Is(err, lock.ErrHeld) {
@@ -419,7 +458,11 @@ func (s *server) openTakeover(sid, window, note string, byChild bool) Reply {
 	s.state, s.token, s.childTake, s.unconfirmed = stateTakeover, newToken(), byChild, false
 	rep := Reply{OK: true, State: s.state, SessionID: sid, Token: s.token, Text: note}
 	s.mu.Unlock()
-	s.notify.setHold(s.childCtx, "takeover: "+window+" since "+since, window, true)
+	detail := "takeover: " + window + " since " + since
+	if inPlace {
+		detail = "takeover: " + window + " in place since " + since + "; hands back once idle and unwatched"
+	}
+	s.notify.setHold(s.childCtx, detail, window, true)
 	return rep
 }
 
@@ -519,6 +562,11 @@ func (s *server) resume(req Request, p peer.Placement) Reply {
 	s.mu.Lock()
 	s.unconfirmed = false
 	s.mu.Unlock()
+	if by == causeResumeTakeover && s.idle != nil {
+		// The resumed child starts no turn: a lead handed back between turns
+		// gets the usual continue instead of idling until a msg arrives.
+		s.idle.arm()
+	}
 	rep := Reply{OK: true, State: stateRunning, SessionID: run.Engine.SessionID()}
 	if err := s.persist(sid, false); err != nil {
 		rep.OK, rep.Error = false, "resume: "+err.Error()

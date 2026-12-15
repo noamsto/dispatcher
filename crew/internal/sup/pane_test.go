@@ -2,38 +2,56 @@ package sup
 
 import (
 	"context"
-	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
-	"sync/atomic"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/noamsto/dispatcher/crew/internal/bus"
 	"github.com/noamsto/dispatcher/crew/internal/proc"
+	"github.com/noamsto/dispatcher/crew/internal/sup/capability"
 	"github.com/noamsto/dispatcher/crew/internal/sup/peer"
 )
 
-const paneHelperEnv = "CREW_PANE_HELPER"
-
-func paneSupHarness(t *testing.T) (*supHarness, string) {
-	t.Helper()
-	h := startEscalating(t, nil)
-	return h, h.ask(t, "e1")
+// keyLog records what the pane's key handler was handed.
+type keyLog struct {
+	mu   sync.Mutex
+	keys []byte
 }
 
-// TestPaneTypedTextNeverActs feeds the reader answers and a respond line while
-// an escalation is open.
-func TestPaneTypedTextNeverActs(t *testing.T) {
-	h, id := paneSupHarness(t)
-	var hooked atomic.Int32
-	out := &e2eBuf{}
-	p := &paneKeys{hook: func() { hooked.Add(1) }, notice: out, now: time.Now}
-	p.read(strings.NewReader("y\n1\nallow\ncrew sup respond w " + id + " allow_once\n"))
+func (k *keyLog) on(b []byte) {
+	k.mu.Lock()
+	k.keys = append(k.keys, b...)
+	k.mu.Unlock()
+}
 
+func (k *keyLog) String() string {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	return string(k.keys)
+}
+
+// TestPaneTypedTextNeverActs is the read-only guarantee: answers and a respond
+// line typed into the pane while an escalation is open reach only the
+// take-over's key handler, never the engine or the escalation.
+func TestPaneTypedTextNeverActs(t *testing.T) {
+	h := startEscalating(t, nil)
+	id := h.ask(t, "e1")
+	sentBefore := len(h.fake(0).sentTexts())
+	typed := "y\n1\nallow\ncrew sup respond w " + id + " allow_once\n"
+	keys := &keyLog{}
+	caps, _ := capability.Lookup("claude")
+	_, stop := startPane(context.Background(), RunRequest{Worker: h.cfg.Worker, Engine: "claude"}, &e2eBuf{},
+		RunOptions{Input: strings.NewReader(typed), OnPaneKey: keys.on, Getenv: func(string) string { return "" }},
+		paneSetup{caps: caps})
+	defer stop()
+
+	eventually(t, "keys read", func() bool { return keys.String() == typed })
 	if got := len(h.call(t, Request{Verb: "status"}).Pending); got != 1 {
 		t.Fatalf("pending = %d, want the escalation still open", got)
 	}
@@ -42,108 +60,45 @@ func TestPaneTypedTextNeverActs(t *testing.T) {
 			t.Fatalf("%s rows = %v, want none", kind, rows)
 		}
 	}
-	if hooked.Load() != 0 {
-		t.Fatal("hook called by typed text")
-	}
-	if n := strings.Count(out.String(), "pane input is not delivered"); n != 1 {
-		t.Fatalf("notice printed %d times, want 1:\n%s", n, out.String())
+	if n := len(h.fake(0).sentTexts()); n != sentBefore {
+		t.Fatalf("engine sends = %d, want %d", n, sentBefore)
 	}
 }
 
-func TestPaneNoticeRateLimited(t *testing.T) {
+// TestPanePeekRendersEngineEvents: the view the pane shows is fed by the
+// supervisor's own event stream, scrubbed, through Config.Peek.
+func TestPanePeekRendersEngineEvents(t *testing.T) {
 	out := &e2eBuf{}
-	now := time.Unix(1000, 0)
-	p := &paneKeys{hook: func() {}, notice: out, now: func() time.Time { return now }}
-	p.read(strings.NewReader("a"))
-	now = now.Add(paneNoticeEvery - time.Second)
-	p.read(strings.NewReader("b"))
-	now = now.Add(time.Second)
-	p.read(strings.NewReader("c"))
-	if n := strings.Count(out.String(), "pane input is not delivered"); n != 2 {
-		t.Fatalf("notices = %d, want 2", n)
-	}
-}
-
-// TestHelperPaneCtrlT is a re-exec helper, not a test: a child of the
-// supervisor typing C-t twice into the pane pipe (fd 3).
-func TestHelperPaneCtrlT(t *testing.T) {
-	if os.Getenv(paneHelperEnv) == "" {
-		t.Skip("helper process only")
-	}
-	w := os.NewFile(3, "pane")
-	if _, err := w.Write([]byte{paneCtrlT, paneCtrlT}); err != nil {
-		os.Exit(2)
-	}
-	os.Exit(0)
-}
-
-func TestPaneCtrlTFromChildStandIn(t *testing.T) {
-	h, _ := paneSupHarness(t)
-	pr, pw, err := os.Pipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = pr.Close() }()
-
-	var calls atomic.Int32
-	release := make(chan struct{})
-	hook := func() {
-		calls.Add(1)
-		_, _ = Call(context.Background(), h.sock, Request{V: ProtocolV, Verb: "pause", Takeover: true, Window: "%1"})
-		<-release
-	}
-	stop := startPaneKeys(context.Background(), RunRequest{}, &e2eBuf{}, RunOptions{Input: pr, OnTakeoverKey: hook})
+	caps, _ := capability.Lookup("claude")
+	peek, stop := startPane(context.Background(), RunRequest{Worker: "worker:b", Engine: "claude"}, out,
+		RunOptions{Input: strings.NewReader(""), OnPaneKey: func([]byte) {}, Getenv: func(string) string { return "" }},
+		paneSetup{caps: caps})
 	defer stop()
-
-	cmd := exec.Command(os.Args[0], "-test.run=^TestHelperPaneCtrlT$")
-	cmd.Env = append(os.Environ(), paneHelperEnv+"=1")
-	cmd.ExtraFiles = []*os.File{pw}
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("helper: %v\n%s", err, out)
+	h := startHarness(t, func(c *Config) { c.Peek = peek })
+	h.ok(t, Request{Verb: "send", Text: "hello\x1b]52;c;eA==\x07"})
+	eventually(t, "peek lines", func() bool { return strings.Contains(out.String(), "── turn ended ──") })
+	s := out.String()
+	if strings.ContainsAny(s, "\x1b\x07") {
+		t.Fatalf("peek wrote a control byte: %q", s)
 	}
-	_ = pw.Close()
-
-	eventually(t, "takeover pause", func() bool { return h.call(t, Request{Verb: "status"}).State == "takeover" })
-	time.Sleep(50 * time.Millisecond)
-	if n := calls.Load(); n != 1 {
-		t.Fatalf("hook calls = %d, want the second C-t ignored while one runs", n)
-	}
-	close(release)
-	eventually(t, "escalation expiry", func() bool { return len(h.rows(t, "expired")) == 1 })
-	if rows := h.rows(t, "answer"); len(rows) != 0 {
-		t.Fatalf("answer rows = %v, want none", rows)
+	for _, want := range []string{"peek: read-only view of worker:b", "── turn ended ──"} {
+		if !strings.Contains(s, want) {
+			t.Fatalf("peek lacks %q:\n%s", want, s)
+		}
 	}
 }
 
-func TestPaneDefaultHookIsRunTakeover(t *testing.T) {
-	var got TakeoverRequest
-	var opts TakeoverOptions
-	var called bool
-	old := takeoverFn
-	takeoverFn = func(_ context.Context, r TakeoverRequest, _, _ io.Writer, o TakeoverOptions) int {
-		got, opts, called = r, o, true
-		return 0
-	}
-	t.Cleanup(func() { takeoverFn = old })
-
-	paneHook(context.Background(), RunRequest{Crew: "c1", Worker: "worker:b#s1"}, io.Discard,
-		RunOptions{Build: Build{Flock: "/bin/flock"}})()
-	if !called {
-		t.Fatal("takeoverFn not called")
-	}
-	if got != (TakeoverRequest{Crew: "c1", Worker: "worker:b#s1", NoWait: true}) {
-		t.Fatalf("request = %+v", got)
-	}
-	if opts.Flock != "/bin/flock" {
-		t.Fatalf("flock = %q", opts.Flock)
-	}
+// paneFx is an in-process supervisor with real peer credentials and the
+// controller newInPlace builds against it, with tmux and dispatch stubbed and
+// the TUI replaced by a fake.
+type paneFx struct {
+	h    *supHarness
+	c    *inPlace
+	view *e2eBuf
 }
 
-// TestPaneCtrlTFailureHandsBack drives C-t through the default hook into the
-// real RunTakeover against an in-process supervisor with real peer
-// credentials: the hand-back after a failed open comes from the supervisor's
-// own pid and must not be refused as a descendant.
-func TestPaneCtrlTFailureHandsBack(t *testing.T) {
+func newPaneFx(t *testing.T, dispatchBody string) *paneFx {
+	t.Helper()
 	if runtime.GOOS != "linux" {
 		t.Skip("needs pidfd peer credentials")
 	}
@@ -172,70 +127,104 @@ func TestPaneCtrlTFailureHandsBack(t *testing.T) {
 	h.start(t)
 
 	bin := t.TempDir()
-	tmuxBin := writeStub(t, bin, "tmux", `case "$*" in
-*socket_path*) echo /tmp/fake.sock ;;
-*session_name*) echo sess ;;
-*) exit 1 ;;
-esac
-`)
-	dispatchBin := writeStub(t, bin, "dispatch", "echo no engine >&2; exit 3\n")
-	var code atomic.Int32
-	code.Store(-1)
-	old := takeoverFn
-	takeoverFn = func(ctx context.Context, r TakeoverRequest, so, se io.Writer, _ TakeoverOptions) int {
-		c := RunTakeover(ctx, r, so, se, TakeoverOptions{
-			Getwd:    func() (string, error) { return repo, nil },
-			Tmux:     []string{tmuxBin},
-			Dispatch: []string{dispatchBin, "resume"},
-			Crew:     "/bin/crew-stub",
-			Flock:    "/bin/flock-stub",
-			Env: func(k string) string {
-				if k == "TMUX" {
-					return "/tmp/fake.sock,1,0"
+	writeStub(t, bin, "dispatch", dispatchBody)
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	now := strconv.FormatInt(time.Now().Unix(), 10)
+	tm := &formatTmux{out: map[string]string{
+		"#{window_active_clients} #{window_activity}": "1 " + now,
+		"#{session_name}:#{window_name}":              "sess:feat-x",
+	}}
+	view := &e2eBuf{}
+	caps, _ := capability.Lookup("claude")
+	c := newInPlace(context.Background(), RunRequest{Crew: "c1", Worker: h.cfg.Worker, Engine: "claude"},
+		RunOptions{Getwd: func() (string, error) { return repo, nil }, Tmux: tm,
+			Getenv: func(k string) string {
+				if k == "TMUX_PANE" {
+					return "%9"
 				}
-				return os.Getenv(k)
-			},
-		})
-		code.Store(int32(c))
-		return c
-	}
-	t.Cleanup(func() { takeoverFn = old })
+				return ""
+			}},
+		paneSetup{caps: caps, crewID: "c1", work: h.cfg.Opts.Work}, &peekView{w: view})
+	c.term = nopTerm{}
+	return &paneFx{h: h, c: c, view: view}
+}
 
-	pr, pw, err := os.Pipe()
-	if err != nil {
+// formatTmux answers display-message by its format and fails everything else.
+type formatTmux struct {
+	mu  sync.Mutex
+	out map[string]string
+}
+
+func (f *formatTmux) Run(_ context.Context, args ...string) (string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if s, ok := f.out[args[len(args)-1]]; ok {
+		return s, nil
+	}
+	return "", exec.ErrNotFound
+}
+
+// TestPaneInPlaceRoundTrip drives a key through the real controller into the
+// in-process supervisor: the pause and the hand-back come from the
+// supervisor's own pid and pass the peer check, and the worker ends running.
+func TestPaneInPlaceRoundTrip(t *testing.T) {
+	script := filepath.Join(t.TempDir(), "launch.sh")
+	if err := os.WriteFile(script, []byte("exit 0\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	defer func() { _ = pr.Close() }()
-	stderr := &e2eBuf{}
-	stop := startPaneKeys(context.Background(), RunRequest{Crew: "c1", Worker: h.cfg.Worker}, stderr, RunOptions{Input: pr})
-	defer stop()
-	if _, err := pw.Write([]byte{paneCtrlT}); err != nil {
-		t.Fatal(err)
+	fx := newPaneFx(t, "echo "+script+"\n")
+	started := make(chan string, 1)
+	fx.c.start = func(s string) (tuiProc, error) {
+		started <- s
+		return &fakeTUI{exit: make(chan int, 1), stopped: true, rc: 0, autoExit: true}, nil
 	}
-	_ = pw.Close()
-
-	eventually(t, "take-over attempt", func() bool { return code.Load() != -1 })
-	if c := code.Load(); c != exitRefused || !strings.Contains(stderr.String(), "no engine") {
-		t.Fatalf("RunTakeover = %d, stderr %q", c, stderr.String())
-	}
-	if strings.Contains(stderr.String(), "hand-back") {
-		t.Fatalf("hand-back failed: %q", stderr.String())
-	}
-	if st := h.ok(t, Request{Verb: "status"}); st.State != stateRunning {
-		t.Fatalf("state %q after a failed C-t, want running", st.State)
-	}
-	for _, kind := range []string{"pause", "peer"} {
-		rows := h.rows(t, kind)
-		if len(rows) != 1 {
-			t.Fatalf("%s rows %v, want one", kind, rows)
+	fx.c.key([]byte("x"))
+	select {
+	case s := <-started:
+		if s != script {
+			t.Fatalf("TUI script = %q, want %q", s, script)
 		}
-		for _, r := range rows {
-			if r["check"] != "ok" || r["peer_pid"] != float64(os.Getpid()) {
-				t.Fatalf("%s row %v, want the supervisor's own pid, check ok", kind, r)
-			}
-		}
+	case <-time.After(5 * time.Second):
+		t.Fatalf("TUI never started; view:\n%s", fx.view.String())
 	}
-	if rows := h.rows(t, "refused"); len(rows) != 0 {
+	eventually(t, "hand-back", func() bool { return strings.Contains(fx.view.String(), "headless again") })
+	if st := fx.h.ok(t, Request{Verb: "status"}); st.State != stateRunning {
+		t.Fatalf("state %q after the TUI exited, want running", st.State)
+	}
+	if rows := fx.h.rows(t, "refused"); len(rows) != 0 {
 		t.Fatalf("refused rows %v", rows)
+	}
+	statuses := strings.Join(fx.h.poster.statuses(), "\n")
+	if !strings.Contains(statuses, "takeover: sess:feat-x in place since") {
+		t.Fatalf("no in-place hold row in:\n%s", statuses)
+	}
+}
+
+// TestPaneInPlaceLineFailureLeavesWorkerRunning: a launch line that cannot be
+// built refuses before any pause, so the turn is never touched.
+func TestPaneInPlaceLineFailureLeavesWorkerRunning(t *testing.T) {
+	fx := newPaneFx(t, "echo no engine >&2; exit 3\n")
+	fx.c.start = func(string) (tuiProc, error) {
+		t.Error("TUI started")
+		return nil, exec.ErrNotFound
+	}
+	fx.c.key([]byte("x"))
+	eventually(t, "refusal", func() bool { return strings.Contains(fx.view.String(), "take-over refused") })
+	if !strings.Contains(fx.view.String(), "the worker keeps running") {
+		t.Fatalf("view:\n%s", fx.view.String())
+	}
+	if rows := fx.h.rows(t, "pause"); len(rows) != 0 {
+		t.Fatalf("pause rows %v, want none", rows)
+	}
+	if st := fx.h.ok(t, Request{Verb: "status"}); st.State != stateRunning {
+		t.Fatalf("state %q, want running", st.State)
+	}
+}
+
+func TestTUIEnvDropsWorkerIdentity(t *testing.T) {
+	got := tuiEnv([]string{"HOME=/h", "CREW_WORKER_ID=w", "CREW_LEAD_MODEL=m", "CLAUDE_CODE_CHILD_SESSION=1",
+		"TMUX=/s,1,0", "TMUX_TMPDIR=/t", "CREW_SUP=1", "PATH=/bin"})
+	if strings.Join(got, " ") != "HOME=/h TMUX_TMPDIR=/t PATH=/bin" {
+		t.Fatalf("tuiEnv = %v", got)
 	}
 }

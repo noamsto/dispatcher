@@ -139,7 +139,9 @@ description: Use when a watchdog detail prefix, a prompt dialog or a role-pane w
   - `blocked "quota: <engine> <class>: <reason>"` (`source:"sup"`): lifts itself 60s
     after a claude-reported reset (`working "sup: resumed"`, then a continue); a pi
     hold stays: never re-dispatch, send no new work to that provider.
-  - `blocked "takeover: <session>:takeover-<slug> since <time>"` (`source:"sup"`, re-stamped
+  - `blocked "takeover: <session>:takeover-<slug> since <time>"`, or the in-place form
+    `blocked "takeover: <session>:<window> in place since <time>; hands back once idle and unwatched"`
+    (`source:"sup"`, re-stamped
     ` (cycle K of 24)`): a human holds the session in its TUI. Leave it: no `crew reply`,
     no `crew sup respond`; bus messages wait unread until hand-back. After 24 cycles
     (~2 h) the supervisor sends you one msg: ask the human to close the TUI. Never run
