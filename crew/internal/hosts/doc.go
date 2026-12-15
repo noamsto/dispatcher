@@ -14,24 +14,28 @@ type Map struct {
 }
 
 // Host is one cache row. Probe fields are null or empty when the host did not
-// answer; slices are never nil so they encode as [].
+// answer; slices are never nil so they encode as [], except LastGoodEngines,
+// which is omitted when nil.
 type Host struct {
-	Name          string             `json:"name"`
-	Home          bool               `json:"home"`
-	Reachable     bool               `json:"reachable"`
-	LastSeenAt    *string            `json:"last_seen_at"`
-	LastSeenEpoch *int64             `json:"last_seen_epoch"`
-	Error         *string            `json:"error"`
-	SelfName      *string            `json:"self_name"`
-	Cores         *int               `json:"cores"`
-	Load1         *float64           `json:"load1"`
-	MemFreeMB     *int64             `json:"mem_free_mb"`
-	MemTotalMB    *int64             `json:"mem_total_mb"`
-	Engines       []Engine           `json:"engines"`
-	LocalModels   []fleet.LocalModel `json:"local_models"`
-	Repos         []HostRepo         `json:"repos"`
-	Chrome        *bool              `json:"chrome"`
-	Workers       []Worker           `json:"workers"`
+	Name          string   `json:"name"`
+	Home          bool     `json:"home"`
+	Reachable     bool     `json:"reachable"`
+	LastSeenAt    *string  `json:"last_seen_at"`
+	LastSeenEpoch *int64   `json:"last_seen_epoch"`
+	Error         *string  `json:"error"`
+	SelfName      *string  `json:"self_name"`
+	Cores         *int     `json:"cores"`
+	Load1         *float64 `json:"load1"`
+	MemFreeMB     *int64   `json:"mem_free_mb"`
+	MemTotalMB    *int64   `json:"mem_total_mb"`
+	Engines       []Engine `json:"engines"`
+	// LastGoodEngines is the engines of the host's newest error-free probe,
+	// carried while its probes fail; nil on an error-free row.
+	LastGoodEngines []Engine           `json:"last_good_engines,omitempty"`
+	LocalModels     []fleet.LocalModel `json:"local_models"`
+	Repos           []HostRepo         `json:"repos"`
+	Chrome          *bool              `json:"chrome"`
+	Workers         []Worker           `json:"workers"`
 }
 
 // Engine is an engine installed on a host. InBudget is null when the host's

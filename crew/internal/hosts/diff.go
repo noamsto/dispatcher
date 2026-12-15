@@ -16,8 +16,8 @@ type Change struct {
 }
 
 // Diff lists the changes of hosts present in both maps. A nil prev has none.
-// Engine changes count only when both rows were probed, and a budget flip
-// to or from unknown is not one.
+// Engine changes compare an error-free row with the host's last error-free
+// engines, and a budget flip to or from unknown is not one.
 func Diff(prev, next *Map) []Change {
 	if prev == nil || next == nil {
 		return nil
@@ -42,10 +42,17 @@ func Diff(prev, next *Map) []Change {
 		case !p.Reachable && n.Reachable:
 			out = append(out, Change{Host: n.Name, Change: "up"})
 		}
-		if p.Error != nil || n.Error != nil {
+		if n.Error != nil {
 			continue
 		}
-		out = append(out, engineChanges(n.Name, p.Engines, n.Engines)...)
+		baseline := p.Engines
+		if p.Error != nil {
+			baseline = p.LastGoodEngines
+			if baseline == nil {
+				continue
+			}
+		}
+		out = append(out, engineChanges(n.Name, baseline, n.Engines)...)
 	}
 	return out
 }

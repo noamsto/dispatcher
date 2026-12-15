@@ -164,7 +164,7 @@ func Refresh(ctx context.Context, o RefreshOptions, prev *Map) (Map, error) {
 
 	home := settings[self]
 	homeDoc := o.LocalProbe(ctx, repoPaths(home.Repos))
-	rows := []Host{newRow(self, true, home, probeResult{doc: homeDoc, reachable: true}, now, Host{})}
+	rows := []Host{newRow(self, true, home, probeResult{doc: homeDoc, reachable: true}, now, seen[self])}
 	for _, name := range slices.Sorted(maps.Keys(results)) {
 		r := <-results[name]
 		rows = append(rows, newRow(name, false, settings[name], r, now, seen[name]))
@@ -299,6 +299,15 @@ func emptyDoc() ProbeDoc {
 	return ProbeDoc{Engines: []Engine{}, LocalModels: []fleet.LocalModel{}, Repos: []ProbeRepo{}, Workers: []Worker{}}
 }
 
+// carryEngines is the engine list a failing row carries: the engines of the
+// host's newest error-free probe, or the list an earlier failing row carried.
+func carryEngines(before Host) []Engine {
+	if before.Error == nil && before.LastSeenEpoch != nil {
+		return before.Engines
+	}
+	return before.LastGoodEngines
+}
+
 // newRow builds a cache row. An unreachable host's probe fields stay empty and
 // its last-seen is carried from before.
 func newRow(name string, home bool, h remote.Host, r probeResult, now time.Time, before Host) Host {
@@ -315,6 +324,7 @@ func newRow(name string, home bool, h remote.Host, r probeResult, now time.Time,
 	}
 	if !r.reachable {
 		row.LastSeenAt, row.LastSeenEpoch = before.LastSeenAt, before.LastSeenEpoch
+		row.LastGoodEngines = carryEngines(before)
 		return row
 	}
 	at, epoch := now.Format(time.RFC3339), now.Unix()
@@ -332,6 +342,7 @@ func newRow(name string, home bool, h remote.Host, r probeResult, now time.Time,
 		row.Workers = d.Workers
 	}
 	if r.err != nil {
+		row.LastGoodEngines = carryEngines(before)
 		return row
 	}
 	row.Error = d.Error
@@ -341,6 +352,9 @@ func newRow(name string, home bool, h remote.Host, r probeResult, now time.Time,
 	}
 	for _, k := range slices.Sorted(maps.Keys(h.Repos)) {
 		row.Repos = append(row.Repos, HostRepo{Repo: k, Path: h.Repos[k], Exists: exists[h.Repos[k]]})
+	}
+	if row.Error != nil {
+		row.LastGoodEngines = carryEngines(before)
 	}
 	return row
 }
