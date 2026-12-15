@@ -303,7 +303,7 @@ const exitLockHeld = 75
 // supervise waits for the TUI to exit, or stops it once nobody has shown the
 // window for grace while it has printed nothing for quiet and shows its idle
 // composer. why is set only for that hand-back. Either way the TUI's whole
-// process group must be gone: flock can die before the TUI, and confirmed is
+// process group must be gone: the lock holder can die before the TUI, and confirmed is
 // false when the group outlived the stop.
 func (c *inPlace) supervise(p tuiProc) (rc int, confirmed bool, why string) {
 	exited := make(chan int, 1)
