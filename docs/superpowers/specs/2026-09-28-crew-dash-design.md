@@ -115,7 +115,9 @@ ahead_pts, verdict}], projection}}}` (the openrouter-only fields null
   elsewhere); `ahead_pts` is set for 7d-family and `month`
   windows with a future reset (null otherwise), `verdict` is the lever advice
   string for windows ≥85% and null below; `projection` is the pi month-end
-  over-target line or null.
+  over-target line or null. Each window also carries `state` (ok/ahead/danger),
+  `elapsed_pct` (the even-burn tick) and `advice` (plain verdict), and each
+  engine `over_target`.
 - The window→verdict and pace math moves into shared jq defs that both the
   text lever renderer and `--json` use, so they cannot disagree. The existing
   `refresh-budget.bats` lever assertions are the regression net: the text path's

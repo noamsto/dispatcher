@@ -935,6 +935,22 @@ report_json() {
   local now
   now=$(date +%s)
   jq --argjson now "$now" "$JQ_DEFS"'
+    # window_state / window_elapsed / window_advice are the figures the
+    # dashboard used to derive itself; the report now carries them.
+    def limit_reason($v): ($v.limit_reached | objects | .reason | strings) // "";
+    def window_state($limited; $used; $ahead):
+      if $limited or $used >= 95 then "danger"
+      elif $used >= 85 or ($ahead != null and $ahead > 0) then "ahead"
+      else "ok" end;
+    def window_elapsed($used; $ahead):
+      if $ahead == null then null
+      else (($used - $ahead) | if . < 0 then 0 elif . > 100 then 100 else . end) end;
+    def window_advice($verdict):
+      if $verdict == null then null
+      else ($verdict
+        | gsub("real budget: "; "") | gsub("binding window; "; "")
+        | gsub("prefer a cheaper burn class or rotate engines"; "use cheaper models or another engine")
+        | gsub("burn class"; "model tier") | gsub("^\\s+|\\s+$"; "")) end;
     [ window_rows ] as $rows |
     {
       fetched_epoch,
@@ -955,11 +971,17 @@ report_json() {
               key_limit_remaining_usd: ($v.key_limit_remaining_usd // null),
               elapsed_pct: ($v.elapsed_pct // null),
               projected_month_end_usd: ($v.projected_month_end_usd // null),
-              windows: [$rows[] | select(.e == $e) | {
+              windows: [$rows[] | select(.e == $e) | (limit_reason($v) != "") as $limited | {
                 key: .k, pool: .pool, used_pct: .w.used_pct, resets_at: .w.resets_at,
                 resets_in_s: .rem, ahead_pts: .ahead, verdict: .advice,
-                reset_source: (.w.reset_source // null)
+                reset_source: (.w.reset_source // null),
+                state: window_state($limited; .w.used_pct; .ahead),
+                elapsed_pct: window_elapsed(.w.used_pct; .ahead),
+                advice: window_advice(.advice)
               }],
+              over_target: (if $v.target_source == "config" and $v.projected_month_end_usd != null
+                            and $v.target_usd != null
+                            then $v.projected_month_end_usd > $v.target_usd else null end),
               target_source: ($v.target_source // null),
               limit_reset: ($v.limit_reset // null),
               limit_reached: ($v.limit_reached // null),

@@ -113,6 +113,7 @@ type EngineBudget struct {
 	KeyLimitRemainingUSD *float64        `json:"key_limit_remaining_usd,omitempty"`
 	ElapsedPct           *float64        `json:"elapsed_pct"`
 	ProjectedMonthEndUSD *float64        `json:"projected_month_end_usd"`
+	OverTarget           *bool           `json:"over_target,omitempty"`
 	Windows              []Window        `json:"windows"`
 	LimitReached         json.RawMessage `json:"limit_reached"`
 	Projection           *string         `json:"projection"`
@@ -144,6 +145,10 @@ type Window struct {
 	ResetsInS *int64  `json:"resets_in_s"`
 	AheadPts  *int64  `json:"ahead_pts"`
 	Verdict   *string `json:"verdict"`
+	// State is "ok", "ahead" or "danger"; nil on a report that predates it.
+	State      *string  `json:"state,omitempty"`
+	ElapsedPct *float64 `json:"elapsed_pct,omitempty"`
+	Advice     *string  `json:"advice,omitempty"`
 }
 
 // RunsSection combines retro notes and rate ratings. Ratings is kept as raw
