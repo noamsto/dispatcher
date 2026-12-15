@@ -281,8 +281,6 @@ func TestBudgetStateColors(t *testing.T) {
 	}
 }
 
-// The report's own state, tick, advice and over-target flag win over the
-// figures derived from the rest of the window.
 func TestBudgetReportFieldsWin(t *testing.T) {
 	win := data.Window{
 		UsedPct:    20,

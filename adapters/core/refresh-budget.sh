@@ -935,8 +935,6 @@ report_json() {
   local now
   now=$(date +%s)
   jq --argjson now "$now" "$JQ_DEFS"'
-    # window_state / window_elapsed / window_advice are the figures the
-    # dashboard used to derive itself; the report now carries them.
     def limit_reason($v): ($v.limit_reached | objects | .reason | strings) // "";
     def window_state($limited; $used; $ahead):
       if $limited or $used >= 95 then "danger"

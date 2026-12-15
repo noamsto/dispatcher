@@ -240,7 +240,8 @@ func windowState(win data.Window, limitReached bool) budgetState {
 
 // elapsedOf is where the even-burn tick sits, as percent of the window: the
 // report's elapsed_pct, or for a report that predates it, used less the points
-// ahead of pace.
+// ahead of pace. The fallback subtracts from the uncapped used percent, so a
+// window over 100% (e.g. 115% used, +90 ahead) still places the tick at 25%.
 func elapsedOf(win data.Window) *float64 {
 	if win.ElapsedPct != nil {
 		return win.ElapsedPct
