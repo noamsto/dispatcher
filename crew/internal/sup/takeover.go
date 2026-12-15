@@ -302,6 +302,18 @@ func RunTakeover(ctx context.Context, req TakeoverRequest, stdout, stderr io.Wri
 
 	var pane string
 	openErr := func() error {
+		// The pause persists the engine's final session id, which can differ
+		// from the one the line was built with.
+		cur, err := readTakeoverSessionID(dir, caps)
+		if err != nil {
+			return err
+		}
+		if cur != sid {
+			sid = cur
+			if script, err = takeoverLine(ctx, o.Dispatch, work, branch, sid, crewID); err != nil {
+				return err
+			}
+		}
 		args := []string{"-S", tmuxSock, "new-window"}
 		if req.NoWait {
 			args = append(args, "-d")
