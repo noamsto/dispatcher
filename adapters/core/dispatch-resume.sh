@@ -886,11 +886,12 @@ _pi_agent_setup() {
 # _takeover_pi_bin — print the stock pi binary. The PATH `pi` is a wrapper that
 # injects the worker flags and execs Pi-Bolt (its `bin=` line names pi-bolt and
 # is skipped here; today only outside CREW_WORKER_ID, so a human's own launch);
-# a human's TUI needs neither, so this returns the stock binary named by the
-# wrapper's one other `bin=/…/bin/pi` line. A wrapper whose only `bin=` is
-# Pi-Bolt is refused, not taken over.
+# a human's TUI needs neither, so this returns the stock binary the wrapper
+# names, either on a `bin=/…/bin/pi` line or in an `exec -a pi /…/bin/pi "$@"`
+# passthrough. A wrapper naming no stock binary, or two different ones, is
+# refused, not taken over.
 _takeover_pi_bin() {
-  local pi_path line found="" n=0
+  local pi_path line found="" cand
   pi_path="$(command -v pi)" || {
     echo "dispatch resume: --takeover-line: pi is not on PATH" >&2
     return 1
@@ -901,12 +902,17 @@ _takeover_pi_bin() {
   fi
   while IFS= read -r line || [ -n "$line" ]; do
     [[ $line == *pi-bolt* ]] && continue
-    if [[ $line =~ ^[[:space:]]*bin=(/[^[:space:]]+/bin/pi)[[:space:]]*$ ]]; then
-      found="${BASH_REMATCH[1]}"
-      n=$((n + 1))
+    if [[ $line =~ ^[[:space:]]*bin=(/[^[:space:]]+/bin/pi)[[:space:]]*$ ]] ||
+      [[ $line =~ ^[[:space:]]*exec[[:space:]]+-a[[:space:]]+pi[[:space:]]+(/[^[:space:]]+/bin/pi)[[:space:]] ]]; then
+      cand="${BASH_REMATCH[1]}"
+      if [ -n "$found" ] && [ "$found" != "$cand" ]; then
+        found=""
+        break
+      fi
+      found="$cand"
     fi
   done <"$pi_path"
-  if [ "$n" -ne 1 ] || [ ! -x "$found" ]; then
+  if [ -z "$found" ] || [ ! -x "$found" ]; then
     echo "dispatch resume: --takeover-line: cannot find the real pi binary behind $pi_path" >&2
     return 1
   fi

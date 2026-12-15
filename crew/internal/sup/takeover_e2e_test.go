@@ -102,11 +102,10 @@ exit "$rc"
 		t.Fatal(err)
 	}
 	flock, _ := exec.LookPath("flock")
-	// With a holdlock marker the dispatch stub, which runs after the pause and
-	// before the window opens, makes another process hold session.lock.
+	// With a holdlock marker the flock the wrapper runs, after the pause, makes
+	// another process hold session.lock first.
 	lockFile := filepath.Join(fx.supDir, SessionLockFile)
-	dispatch := writeStub(t, dir, "dispatch", `echo "$*" >> `+shq(x.path("dispatch.log"))+`
-if [ -e `+shq(x.path("holdlock"))+` ]; then
+	flockWrap := writeStub(t, dir, "flockwrap", `if [ -e `+shq(x.path("holdlock"))+` ] && [ ! -e `+shq(x.path("holder.pid"))+` ]; then
 	# flock on an fd, not flock FILE CMD: that forks, and the pid recorded below would not own the lock.
 	( exec 8>>`+shq(lockFile)+`; `+shq(flock)+` 8; exec sh -c 'echo $$ > "$0"; exec sleep 60' `+shq(x.path("holder.pid"))+` ) </dev/null >/dev/null 2>&1 &
 	i=0
@@ -115,6 +114,9 @@ if [ -e `+shq(x.path("holdlock"))+` ]; then
 		i=$((i+1))
 	done
 fi
+exec `+shq(flock)+` "$@"
+`)
+	dispatch := writeStub(t, dir, "dispatch", `echo "$*" >> `+shq(x.path("dispatch.log"))+`
 echo `+shq(x.path("launch.sh"))+"\n")
 	self, err := os.Executable()
 	if err != nil {
@@ -150,7 +152,7 @@ exec env HOME=`+shq(fx.home)+` XDG_STATE_HOME=`+shq(filepath.Join(fx.home, "stat
 		Tmux:     []string{"tmux", "-S", x.sock},
 		Dispatch: []string{dispatch},
 		Crew:     crew,
-		Flock:    flock,
+		Flock:    flockWrap,
 		Env: func(k string) string {
 			if k == "TMUX" {
 				return x.sock + ",1,0"

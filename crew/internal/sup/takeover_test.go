@@ -318,6 +318,9 @@ func TestTakeoverBadShapeHandsBack(t *testing.T) {
 			if st := fx.getState(); st != "running" {
 				t.Fatalf("state %q, want running", st)
 			}
+			if n := fx.sup.count("pause"); n != 0 {
+				t.Fatalf("paused %d times before a refused take-over", n)
+			}
 			if log := readFileOr(t, fx.dispatchLog); log != "" {
 				t.Fatalf("dispatch ran: %q", log)
 			}
@@ -325,17 +328,22 @@ func TestTakeoverBadShapeHandsBack(t *testing.T) {
 	}
 }
 
-func TestTakeoverBuilderFailHandsBack(t *testing.T) {
+// A launch line that cannot be built is found before the pause, so the
+// worker's turn is never interrupted.
+func TestTakeoverBuilderFailLeavesTurnRunning(t *testing.T) {
 	fx := newTakeoverFx(t)
 	code, _, stderr := fx.run(fx.opts(t, "", "echo no engine >&2; exit 3"), true)
-	if code != 1 || !strings.Contains(stderr, "no engine") {
+	if code != 1 || !strings.Contains(stderr, "no engine") || !strings.Contains(stderr, "refused") {
 		t.Fatalf("code %d stderr %q", code, stderr)
 	}
 	if st := fx.getState(); st != "running" {
 		t.Fatalf("state %q, want running", st)
 	}
-	if n := fx.sup.count("resume"); n != 1 {
-		t.Fatalf("resume calls %d", n)
+	if n := fx.sup.count("pause"); n != 0 {
+		t.Fatalf("pause calls %d, want 0", n)
+	}
+	if n := fx.sup.count("resume"); n != 0 {
+		t.Fatalf("resume calls %d, want 0", n)
 	}
 }
 
@@ -375,9 +383,6 @@ func TestTakeoverSecondRefused(t *testing.T) {
 	}
 	if n := fx.sup.count("resume"); n != 0 {
 		t.Fatalf("handed back %d times after a refused pause", n)
-	}
-	if log := readFileOr(t, fx.dispatchLog); log != "" {
-		t.Fatalf("dispatch ran: %q", log)
 	}
 }
 
@@ -475,9 +480,6 @@ func TestTakeoverPauseRefusedNamesResume(t *testing.T) {
 	code, _, stderr := fx.run(fx.opts(t, "", ""), true)
 	if code != 1 || !strings.Contains(stderr, "pause: session.json: disk full") || !strings.Contains(stderr, "run `crew sup resume "+clientWorker+"`") {
 		t.Fatalf("code %d stderr %q", code, stderr)
-	}
-	if log := readFileOr(t, fx.dispatchLog); log != "" {
-		t.Fatalf("dispatch ran: %q", log)
 	}
 }
 

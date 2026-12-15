@@ -224,15 +224,10 @@ esac
 	if st := h.ok(t, Request{Verb: "status"}); st.State != stateRunning {
 		t.Fatalf("state %q after a failed C-t, want running", st.State)
 	}
+	// The launch line fails before the pause, so the turn is never interrupted.
 	for _, kind := range []string{"pause", "peer"} {
-		rows := h.rows(t, kind)
-		if len(rows) != 1 {
-			t.Fatalf("%s rows %v, want one", kind, rows)
-		}
-		for _, r := range rows {
-			if r["check"] != "ok" || r["peer_pid"] != float64(os.Getpid()) {
-				t.Fatalf("%s row %v, want the supervisor's own pid, check ok", kind, r)
-			}
+		if rows := h.rows(t, kind); len(rows) != 0 {
+			t.Fatalf("%s rows %v, want none", kind, rows)
 		}
 	}
 	if rows := h.rows(t, "refused"); len(rows) != 0 {

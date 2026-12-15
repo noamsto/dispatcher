@@ -259,6 +259,27 @@ func RunTakeover(ctx context.Context, req TakeoverRequest, stdout, stderr io.Wri
 	winName := "takeover-" + takeoverSlug(branch)
 	label := windowLabel(session + ":" + winName)
 
+	// Everything that can fail without touching the worker runs before the
+	// pause: a pause interrupts the running turn and nothing restarts it.
+	sid, err := readTakeoverSessionID(dir, caps)
+	if err != nil {
+		return fail("refused, the worker keeps running: %v", err)
+	}
+	script, err := takeoverLine(ctx, o.Dispatch, work, branch, sid, crewID)
+	if err != nil {
+		return fail("refused, the worker keeps running: %v", err)
+	}
+	chanName, err := takeoverChan()
+	if err != nil {
+		return fail("refused, the worker keeps running: %v", err)
+	}
+	crewBin := o.Crew
+	if crewBin == "" {
+		if crewBin, err = defaultCrewBin(); err != nil {
+			return fail("refused, the worker keeps running: %v", err)
+		}
+	}
+
 	rep, err := Call(ctx, sock, Request{Verb: "pause", Takeover: true, Window: label})
 	if err != nil {
 		return fail("%v", err)
@@ -281,24 +302,6 @@ func RunTakeover(ctx context.Context, req TakeoverRequest, stdout, stderr io.Wri
 
 	var pane string
 	openErr := func() error {
-		sid, err := readTakeoverSessionID(dir, caps)
-		if err != nil {
-			return err
-		}
-		script, err := takeoverLine(ctx, o.Dispatch, work, branch, sid, crewID)
-		if err != nil {
-			return err
-		}
-		chanName, err := takeoverChan()
-		if err != nil {
-			return err
-		}
-		crewBin := o.Crew
-		if crewBin == "" {
-			if crewBin, err = defaultCrewBin(); err != nil {
-				return err
-			}
-		}
 		args := []string{"-S", tmuxSock, "new-window"}
 		if req.NoWait {
 			args = append(args, "-d")

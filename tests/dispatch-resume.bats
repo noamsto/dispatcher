@@ -4999,6 +4999,39 @@ _takeover_script_cmd() {
   [[ $stderr == *"cannot find the real pi binary"* ]]
 }
 
+@test "takeover-line pi: a Pi-Bolt-only bin= wrapper with an exec -a pi passthrough takes over" {
+  _takeover_pi_fixture
+  cat >"$STUB_DIR/pi" <<EOF2
+#!/usr/bin/env bash
+case "\${1:-}" in
+  install|list)
+    exec -a pi $REAL_PI "\$@"
+    ;;
+esac
+bin=$BATS_TEST_TMPDIR/pi-bolt/bin/pi-bolt
+exec "\$bin" "\$@"
+EOF2
+  run --separate-stderr run_resume --takeover-line feat/7-a-thing --session-id "$_takeover_sid"
+  [ "$status" -eq 0 ]
+  [[ "$(_takeover_script_cmd "$output")" == *" $REAL_PI  --name iris "* ]]
+}
+
+@test "takeover-line pi: a wrapper naming two stock pi candidates is refused" {
+  _takeover_pi_fixture
+  mkdir -p "$BATS_TEST_TMPDIR/otherpi/bin"
+  printf '#!/usr/bin/env bash\nexit 0\n' >"$BATS_TEST_TMPDIR/otherpi/bin/pi"
+  chmod +x "$BATS_TEST_TMPDIR/otherpi/bin/pi"
+  cat >"$STUB_DIR/pi" <<EOF2
+#!/usr/bin/env bash
+bin=$REAL_PI
+exec -a pi $BATS_TEST_TMPDIR/otherpi/bin/pi "\$@"
+EOF2
+  run --separate-stderr run_resume --takeover-line feat/7-a-thing --session-id "$_takeover_sid"
+  [ "$status" -eq 1 ]
+  [ -z "$output" ]
+  [[ $stderr == *"cannot find the real pi binary"* ]]
+}
+
 @test "takeover-line pi: a non-script pi is used as is" {
   _takeover_pi_fixture
   cp "$(type -P true)" "$STUB_DIR/pi"
