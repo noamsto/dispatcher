@@ -157,6 +157,12 @@ func TestUnreadIsItsOwnCriterion(t *testing.T) {
 	}
 }
 
+func TestSupQuietHoldIsKnown(t *testing.T) {
+	if c := one(t, "pass.jsonl", "quiet.jsonl"); c.Counts.Q4a != 0 {
+		t.Errorf("q4a %d, want a sup quiet: hold not counted as unexplained", c.Counts.Q4a)
+	}
+}
+
 func TestReapRowsDoNotEndRuns(t *testing.T) {
 	c := one(t, "pass.jsonl", "reap-after-done.jsonl")
 	want := Counts{Sessions: 4, Runs: 4, Remote: 1, Migrated: 1, Resumed: 1, FreshSessions: 1, FreshRuns: 1,

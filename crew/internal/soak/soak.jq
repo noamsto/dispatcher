@@ -8,7 +8,7 @@ def state: body.state | str;
 def src: body.source | str;
 def cap($re): [capture($re)] | first;
 def terminal: IN("pr_open", "done", "failed", "exited", "reaped", "migrated");
-def known: ["permission:", "question:", "takeover:", "quota:", "auth:", "load:", "budget:", "unknown-request:", "unread:"];
+def known: ["permission:", "question:", "takeover:", "quota:", "auth:", "load:", "budget:", "unknown-request:", "unread:", "quiet:"];
 def base: sub("#s[^#]*$"; "");
 def last_state: sort_by(.ts) | (last // {}) | state;
 # A takeover: row that opens a hold: not a refusal, a failed pause or a TUI

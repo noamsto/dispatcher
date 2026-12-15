@@ -166,6 +166,15 @@ type testPoster struct {
 	check    func()
 	rows     [][2]string // state, detail
 	relaunch [][2]string // stage, session id
+	own      [2]string   // state, source of a row the worker posted itself
+	ownAt    int         // len(rows) when own was posted; a later sup row supersedes it
+}
+
+// workerPosts records a status row the worker (or its watchdog) posted.
+func (p *testPoster) workerPosts(state, source string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.own, p.ownAt = [2]string{state, source}, len(p.rows)
 }
 
 func (p *testPoster) Relaunch(_ context.Context, stage, sid string) error {
@@ -207,10 +216,13 @@ func (p *testPoster) Status(_ context.Context, state, detail string, _ bool) err
 
 func (p *testPoster) Msg(context.Context, string) error { return nil }
 
-// NewestOwn is the newest row this poster wrote: nothing else writes as the worker.
+// NewestOwn is the newest row this poster wrote, or the worker's own when newer.
 func (p *testPoster) NewestOwn(context.Context) (string, string) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	if p.own[0] != "" && p.ownAt == len(p.rows) {
+		return p.own[0], p.own[1]
+	}
 	if len(p.rows) == 0 {
 		return "", ""
 	}

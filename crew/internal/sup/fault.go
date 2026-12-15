@@ -14,12 +14,17 @@ import (
 // nudge/arm.go already imports sup.
 const continueLine = "continue from where you stopped; if a command's result is missing, re-run it"
 
-// faultWork is one item on the actor queue. A fire is the retry timer; its
-// gen is the arm that queued it.
+// quotaResetSlack is how long after a quota window's reported reset the hold
+// is lifted, so the continue does not race the engine's own clock.
+const quotaResetSlack = time.Minute
+
+// faultWork is one item on the actor queue. A fire is the retry timer, a
+// reset the quota-reset timer; gen is the arm that queued it.
 type faultWork struct {
-	ev   event.Event
-	fire bool
-	gen  uint64
+	ev    event.Event
+	fire  bool
+	reset bool
+	gen   uint64
 }
 
 // faultActor classifies on one goroutine. enqueue and the timer callback only
@@ -37,6 +42,10 @@ type faultActor struct {
 	timerGen   uint64
 	delay      time.Duration // last armed continue; a failed send re-arms it
 	stopTimer  func()
+	armed      bool // the retry timer is set and has not fired
+
+	resetGen  uint64 // the quota-reset timer: armed only with a quota hold whose reset is known
+	stopReset func()
 
 	engine     string
 	now        func() time.Time
@@ -111,8 +120,14 @@ func (a *faultActor) drain() {
 		if send {
 			err = a.send(continueLine)
 		}
+		// A reset lift clears only once its continue is delivered: a paused
+		// worker keeps its quota hold.
+		if send && w.reset && err == nil {
+			a.clear()
+		}
 		a.mu.Lock()
-		if send {
+		// A reset continue is not a retry episode and is not retried.
+		if send && !w.reset {
 			if err != nil {
 				a.armLocked(a.delay)
 			} else {
@@ -153,6 +168,17 @@ func (a *faultActor) enqueueFire(gen uint64) {
 	a.push(faultWork{fire: true, gen: gen})
 }
 
+func (a *faultActor) enqueueReset(gen uint64) {
+	a.push(faultWork{reset: true, gen: gen})
+}
+
+// retryArmed reports a retry continue still pending on its timer.
+func (a *faultActor) retryArmed() bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.armed
+}
+
 // allowSend reports whether an external send may proceed, and the timer
 // generation to pass to finishSend. cli clears a quota or auth hold first.
 // bus and child do not, and do not send while one is set. With no such hold
@@ -171,6 +197,7 @@ func (a *faultActor) allowSend(origin string) (bool, uint64) {
 	a.episodes = 0
 	a.remembered = nil
 	a.cancelTimerLocked()
+	a.cancelResetLocked()
 	a.mu.Unlock()
 	a.clear()
 	return true, gen
@@ -202,6 +229,9 @@ func (a *faultActor) heldLocked() bool {
 func (a *faultActor) handleLocked(w faultWork) (send bool, hold string, clear bool) {
 	if w.fire {
 		return a.onFireLocked(w.gen), "", false
+	}
+	if w.reset {
+		return a.onResetLocked(w.gen)
 	}
 	switch w.ev.Kind {
 	case event.KindRetry:
@@ -244,6 +274,7 @@ func (a *faultActor) onTurnEndLocked(ev event.Event) (string, bool) {
 		a.acted = false
 		clear := a.heldLocked()
 		a.episodes = 0
+		a.cancelResetLocked()
 		return "", clear
 	}
 	if a.acted {
@@ -267,10 +298,23 @@ func (a *faultActor) onFireLocked(gen uint64) bool {
 	// Cancel bumps timerGen before closing done, so a fire that already
 	// won the select does not send. A fire that passes these checks sends
 	// after mu is released, even if gen or the hold changes in between.
-	if gen != a.timerGen || a.heldLocked() {
+	if gen != a.timerGen {
 		return false
 	}
-	return true
+	a.armed = false
+	return !a.heldLocked()
+}
+
+// onResetLocked lifts a quota hold once its window has reset, as a cli send
+// would, and sends the continue. Any other hold, or none, is left alone.
+func (a *faultActor) onResetLocked(gen uint64) (send bool, hold string, clear bool) {
+	if gen != a.resetGen || !strings.HasPrefix(a.holdDetail(), "quota:") {
+		return false, "", false
+	}
+	a.episodes = 0
+	a.remembered = nil
+	a.cancelTimerLocked()
+	return true, "", false
 }
 
 func (a *faultActor) applyLocked(fault event.Fault) string {
@@ -282,7 +326,11 @@ func (a *faultActor) applyLocked(fault event.Fault) string {
 		a.armLocked(retryDelay(now, action, fault))
 	case turnerr.Quota, turnerr.Auth:
 		a.acted = true
-		return a.holdIfFree(action)
+		hold := a.holdIfFree(action)
+		if hold != "" && action.Kind == turnerr.Quota && fault.Reset.After(now) {
+			a.armResetLocked(fault.Reset.Sub(now) + quotaResetSlack)
+		}
+		return hold
 	case turnerr.None:
 	}
 	return ""
@@ -303,6 +351,7 @@ func (a *faultActor) holdIfFree(action turnerr.Action) string {
 func (a *faultActor) armLocked(d time.Duration) {
 	a.delay = d
 	a.cancelTimerLocked()
+	a.armed = true
 	ch, cancel := a.timer(d)
 	done := make(chan struct{})
 	var once sync.Once
@@ -320,8 +369,37 @@ func (a *faultActor) armLocked(d time.Duration) {
 	}()
 }
 
+// armResetLocked starts the quota-reset timer, replacing any earlier one.
+func (a *faultActor) armResetLocked(d time.Duration) {
+	a.cancelResetLocked()
+	ch, cancel := a.timer(d)
+	done := make(chan struct{})
+	var once sync.Once
+	gen := a.resetGen
+	a.stopReset = func() {
+		cancel()
+		once.Do(func() { close(done) })
+	}
+	go func() {
+		select {
+		case <-ch:
+			a.enqueueReset(gen)
+		case <-done:
+		}
+	}()
+}
+
+func (a *faultActor) cancelResetLocked() {
+	a.resetGen++
+	if stop := a.stopReset; stop != nil {
+		a.stopReset = nil
+		stop()
+	}
+}
+
 func (a *faultActor) cancelTimerLocked() {
 	a.timerGen++
+	a.armed = false
 	stop := a.stopTimer
 	a.stopTimer = nil
 	if stop != nil {

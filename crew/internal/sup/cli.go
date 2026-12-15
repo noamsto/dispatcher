@@ -52,6 +52,9 @@ type RunRequest struct {
 	// The push scope dispatch read from its locked-only repos record, and the
 	// PR base; slug and push URL go together.
 	Slug, PushURL, Base string
+	// IdleAfter and IdleContinues tune a lead's idle recovery; zero selects the defaults.
+	IdleAfter     time.Duration
+	IdleContinues int
 
 	// The fresh-seam group arms the lead-launcher's outer loop; all or none.
 	LeadLauncher, CrewDir, Note, ExecutePromptFile, ReviewPromptFile string
@@ -206,7 +209,8 @@ func RunRun(ctx context.Context, req RunRequest, stdout, stderr io.Writer, o Run
 		Pane: o.Getenv("TMUX_PANE"), Tmux: o.Tmux, Seams: seams,
 		TmuxSocket: tmuxSocketOf(o.Getenv("TMUX")),
 		Approver:   key, ApproverWhy: why,
-		Scope: scopeOf(req),
+		Scope:     scopeOf(req),
+		IdleAfter: req.IdleAfter, IdleContinues: req.IdleContinues,
 	}
 	defer startPaneKeys(ctx, req, stderr, o)()
 	if err := cfg.Serve(ctx); err != nil {

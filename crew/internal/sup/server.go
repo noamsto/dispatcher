@@ -86,6 +86,12 @@ type Config struct {
 	// RestampEvery re-posts a lead's blocked row while a request is open;
 	// zero selects DefaultRestamp.
 	RestampEvery time.Duration
+	// IdleAfter is how long a lead's turn may stay ended without a terminal
+	// status before it is sent a continue; zero selects DefaultIdleAfter.
+	IdleAfter time.Duration
+	// IdleContinues is how many such continues precede a quiet: hold; zero
+	// selects DefaultIdleContinues.
+	IdleContinues int
 	// DeliverEvery is how often a lead's delivery loop scans for overdue
 	// msgs; zero selects DefaultDeliverEvery.
 	DeliverEvery time.Duration
@@ -109,6 +115,7 @@ type Config struct {
 	// faultTimer arms one continue retry. Nil becomes time.NewTimer in Serve.
 	// Production calls it only when a retry is armed.
 	faultTimer func(time.Duration) (<-chan time.Time, func())
+	idleTimer  func(time.Duration) (<-chan time.Time, func()) // nil becomes time.NewTimer in Serve
 }
 
 // listener is the accept side of the control socket.
@@ -158,6 +165,7 @@ type server struct {
 	stopHB    func()
 	notify    *notifier // nil unless a lead with a poster
 	fault     *faultActor
+	idle      *idleActor // nil unless notify is set
 	stopNote  func()
 	stopDeliv func()
 
@@ -231,11 +239,21 @@ func (c Config) Serve(ctx context.Context) error {
 			return tk.C, tk.Stop
 		}
 	}
+	newTimer := func(d time.Duration) (<-chan time.Time, func()) {
+		tm := time.NewTimer(d)
+		return tm.C, func() { tm.Stop() }
+	}
 	if c.faultTimer == nil {
-		c.faultTimer = func(d time.Duration) (<-chan time.Time, func()) {
-			tm := time.NewTimer(d)
-			return tm.C, func() { tm.Stop() }
-		}
+		c.faultTimer = newTimer
+	}
+	if c.idleTimer == nil {
+		c.idleTimer = newTimer
+	}
+	if c.IdleAfter <= 0 {
+		c.IdleAfter = DefaultIdleAfter
+	}
+	if c.IdleContinues <= 0 {
+		c.IdleContinues = DefaultIdleContinues
 	}
 	key, err := WorkerKey(c.Worker)
 	if err != nil {
@@ -331,6 +349,10 @@ func (c Config) open(dir, key string, supLock *lock.Lock) (*server, error) {
 		s.approverFP = approver.Fingerprint(c.Approver)
 	}
 	s.notify = newNotifier(c.Worker, c.Poster, s.table, scrub, c.RestampEvery, s.row)
+	if s.notify != nil {
+		s.idle = newIdleActor(c.IdleAfter, c.IdleContinues, c.idleTimer, s.idleFire,
+			func() { s.notify.clearHoldIf(s.childCtx, quietPrefix) })
+	}
 	return s, nil
 }
 
@@ -581,7 +603,7 @@ func (s *server) launch(sid string, resume bool, by launchCause) (*Run, error) {
 	}
 	run := &Run{
 		Name:    s.cfg.Engine,
-		Engine:  &tap{Engine: eng, ch: make(chan event.Event), seen: s.sessionSeen, sid: s.sessionID, fault: s.fault, blocked: s.denyBreak},
+		Engine:  &tap{Engine: eng, ch: make(chan event.Event), seen: s.sessionSeen, sid: s.sessionID, fault: s.fault, idle: s.idle, blocked: s.denyBreak},
 		Policy:  s.cfg.Policy,
 		Journal: s.journal,
 		Budget:  s.cfg.Budget,
@@ -610,6 +632,7 @@ type tap struct {
 	seen  func(string)
 	sid   func() string
 	fault *faultActor
+	idle  *idleActor
 	// blocked runs off the tap's goroutine: the hold's bus post can be slow.
 	blocked func(string)
 }
@@ -629,6 +652,7 @@ func (t *tap) Start(ctx context.Context) error {
 				t.seen(ev.SessionID)
 			}
 			t.fault.enqueue(ev)
+			t.idle.observe(ev)
 			if ev.Kind == event.KindBlocked {
 				go t.blocked(ev.Text)
 			}

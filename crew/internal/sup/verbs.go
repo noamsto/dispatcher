@@ -221,6 +221,12 @@ func (s *server) sendAs(origin, text string, wait bool, descendant bool) Reply {
 		s.fault.finishSend(gen)
 	}
 	s.notify.clearHoldIf(s.childCtx, "permission:")
+	// Work from outside the worker ends an idle stretch; the lead's own tree
+	// cannot lift its quiet: hold.
+	if origin != "child" {
+		s.notify.clearHoldIf(s.childCtx, quietPrefix)
+		s.idle.reset()
+	}
 	_ = s.journal.Row("send", s.sessionID(), "", map[string]any{"origin": origin, "delivered": delivered})
 	rep := Reply{OK: true, Delivered: delivered, Origin: origin}
 	if !wait {

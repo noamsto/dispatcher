@@ -28,6 +28,7 @@ type fakeEngine struct {
 	sent      []string
 	asked     int
 
+	noTurnStart bool  // Send emits no TurnStart, as claude's stream does
 	failRespond int   // Respond fails this many times before succeeding
 	stuck       bool  // Close and Kill leave the event stream open
 	closeErr    error // Close ends the stream but reports this, like a non-zero exit
@@ -70,7 +71,9 @@ func (f *fakeEngine) Send(text string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.sent = append(f.sent, text)
-	f.emitLocked(event.Event{Kind: event.KindTurnStart})
+	if !f.noTurnStart {
+		f.emitLocked(event.Event{Kind: event.KindTurnStart})
+	}
 	switch text {
 	case "hold":
 	case "ask":

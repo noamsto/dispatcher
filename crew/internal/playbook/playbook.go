@@ -43,7 +43,9 @@ func For(ev map[string]any) string {
 		source, _ := body["source"].(string)
 		detail, _ := body["detail"].(string)
 		state, _ := body["state"].(string)
-		if source == "watchdog" && hasPrefix(detail, watchdogPrefixes) {
+		// A headless lead's supervisor posts its idle hold under quiet:.
+		if source == "watchdog" && hasPrefix(detail, watchdogPrefixes) ||
+			source == "sup" && strings.HasPrefix(detail, "quiet:") {
 			return Watchdog
 		}
 		if state == "pr_open" {

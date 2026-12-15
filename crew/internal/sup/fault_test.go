@@ -55,6 +55,7 @@ type faultRec struct {
 	holds   []string
 	clears  int
 	detail  string
+	sendErr error // send fails with it when set
 }
 
 func (r *faultRec) factory(d time.Duration) (<-chan time.Time, func()) {
@@ -73,8 +74,9 @@ func (r *faultRec) factory(d time.Duration) (<-chan time.Time, func()) {
 func (r *faultRec) send(text string) error {
 	r.mu.Lock()
 	r.sent = append(r.sent, text)
+	err := r.sendErr
 	r.mu.Unlock()
-	return nil
+	return err
 }
 
 func (r *faultRec) hold(detail string) {
@@ -811,4 +813,73 @@ func TestDenyBreakKeepsQuotaHold(t *testing.T) {
 	if got := h.newestStatus(); !strings.HasPrefix(got, "blocked quota: claude five_hour:") {
 		t.Fatalf("newest status = %q, want the quota hold to remain", got)
 	}
+}
+
+func quotaReject(reset time.Time) event.Event {
+	return event.Event{Kind: event.KindRetry, Fault: &event.Fault{
+		Act: true, RateType: "five_hour", Text: "rejected", Reset: reset,
+	}}
+}
+
+func TestFaultQuotaReset(t *testing.T) {
+	t.Run("known reset arms one timer past it", func(t *testing.T) {
+		a, rec := newFaultUnit(t)
+		enqueueFault(t, a, quotaReject(faultNow.Add(time.Hour)))
+		if durs := rec.durations(); len(durs) != 1 || durs[0] != time.Hour+quotaResetSlack {
+			t.Fatalf("durations = %v, want [%s]", durs, time.Hour+quotaResetSlack)
+		}
+		if a.retryArmed() {
+			t.Fatal("reset timer reported as a retry")
+		}
+		waitFaultFire(t, a, rec.timerCh(0))
+		if rec.clearCount() != 1 || !slices.Equal(rec.sentTexts(), []string{wantContinue}) {
+			t.Fatalf("clears = %d sent = %#v, want 1 and [%q]", rec.clearCount(), rec.sentTexts(), wantContinue)
+		}
+	})
+
+	t.Run("a paused worker keeps its hold", func(t *testing.T) {
+		a, rec := newFaultUnit(t)
+		enqueueFault(t, a, quotaReject(faultNow.Add(time.Hour)))
+		rec.mu.Lock()
+		rec.sendErr = errors.New("not running")
+		rec.mu.Unlock()
+		waitFaultFire(t, a, rec.timerCh(0))
+		if rec.clearCount() != 0 || rec.current() == "" {
+			t.Fatalf("clears = %d hold = %q, want the quota hold kept", rec.clearCount(), rec.current())
+		}
+	})
+
+	t.Run("no reset arms nothing", func(t *testing.T) {
+		a, rec := newFaultUnit(t)
+		enqueueFault(t, a, quotaReject(time.Time{}))
+		if len(rec.holdDetails()) != 1 || len(rec.durations()) != 0 {
+			t.Fatalf("holds = %v durations = %v, want one hold and no timer", rec.holdDetails(), rec.durations())
+		}
+	})
+
+	t.Run("another hold at fire is left alone", func(t *testing.T) {
+		a, rec := newFaultUnit(t)
+		enqueueFault(t, a, quotaReject(faultNow.Add(time.Hour)))
+		rec.setDetail("takeover: s1 since now")
+		waitFaultFire(t, a, rec.timerCh(0))
+		if rec.clearCount() != 0 || len(rec.sentTexts()) != 0 {
+			t.Fatalf("clears = %d sent = %#v, want none", rec.clearCount(), rec.sentTexts())
+		}
+	})
+
+	t.Run("a successful turn cancels it", func(t *testing.T) {
+		a, rec := newFaultUnit(t)
+		enqueueFault(t, a, quotaReject(faultNow.Add(time.Hour)))
+		ch := rec.timerCh(0)
+		enqueueFault(t, a, boomEnd(false))
+		if rec.clearCount() != 1 {
+			t.Fatalf("clears = %d, want the turn end's 1", rec.clearCount())
+		}
+		// A fire that still wins the race carries a stale generation.
+		timerIdle(ch)
+		time.Sleep(20 * time.Millisecond)
+		if len(rec.sentTexts()) != 0 || rec.clearCount() != 1 {
+			t.Fatalf("sent = %#v clears = %d, want none after the turn end's clear", rec.sentTexts(), rec.clearCount())
+		}
+	})
 }
