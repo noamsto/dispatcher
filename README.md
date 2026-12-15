@@ -1,3 +1,6 @@
+> [!WARNING]
+> **dispatcher will be archived on or around December 19, 2026.** I'm no longer maintaining it. Once archived, the repository is read-only: no new issues, pull requests or comments, and CI stops, including pushes to dispatcher.cachix.org. The code and the `github:noamsto/dispatcher` flake input stay available. Forks are welcome under the MIT license.
+
 # dispatcher
 
 **Run a crew of coding agents like a team, not a thread.**
