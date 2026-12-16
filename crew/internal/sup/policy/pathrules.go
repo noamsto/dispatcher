@@ -38,9 +38,9 @@ func lexClean(p string) bool {
 	return !strings.Contains(q, "//") && !strings.Contains(q, "/./") && !strings.Contains(q, "/../")
 }
 
-// secretPath matches case-blind: a case-insensitive filesystem (macOS) opens
+// SecretPath matches case-blind: a case-insensitive filesystem (macOS) opens
 // `.ENV` as `.env`.
-func secretPath(p string) bool {
+func SecretPath(p string) bool {
 	l := strings.ToLower(p)
 	base := l[strings.LastIndexByte(l, '/')+1:]
 	if strings.HasPrefix(base, ".env") || strings.HasSuffix(base, ".pem") || strings.HasSuffix(base, ".key") ||
@@ -83,7 +83,7 @@ func pathCheck(o Operand, base string, roots []Root) error {
 	if !lexClean(p) {
 		return errors.New("path: a . or .. component, // or a trailing /: " + o.Path)
 	}
-	if secretPath(p) {
+	if SecretPath(p) {
 		return errors.New("path: a secret: " + o.Path)
 	}
 	for _, root := range roots {
@@ -123,7 +123,7 @@ func underRoot(p, rem string, root Root, kind PathKind) string {
 	if err != nil || resolved != root.Canon+rem {
 		return "path: does not resolve to itself: " + p
 	}
-	if secretPath(resolved) {
+	if SecretPath(resolved) {
 		return "path: a secret: " + p
 	}
 

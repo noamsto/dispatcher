@@ -22204,3 +22204,96 @@ STUB
   grep -qF 'dispatch: warning: crew recall failed' <<<"$stderr"
   run ! grep -q '^## Recall$' "$TEST_REPO/.dispatch-wt/feat-42-recall-fails/WORKER_TASK.md"
 }
+
+# _repomap_stub — wrap the current crew stub: `repo-map` logs its argv and writes
+# a map to its --out (or fails when REPOMAP_FAIL is set); the rest reaches the stub.
+_repomap_stub() {
+  mv "$STUB_DIR/crew" "$STUB_DIR/crew.inner"
+  cat >"$STUB_DIR/crew" <<STUB
+#!/usr/bin/env bash
+if [ "\$1" = repo-map ]; then
+  printf '%s\n' "\$*" >>"\$STUB_LOG"
+  [ -z "\${REPOMAP_FAIL:-}" ] || { echo "crew: repo-map: boom" >&2; exit 1; }
+  while [ \$# -gt 0 ]; do [ "\$1" = --out ] && out="\$2"; shift; done
+  printf '## core.go\n- func Run()\n' >"\$out"
+  exit 0
+fi
+exec "$STUB_DIR/crew.inner" "\$@"
+STUB
+  chmod +x "$STUB_DIR/crew"
+}
+
+@test "repo-map: --repo-map writes the map under the artifacts dir and lists it in the task doc" {
+  stub_launch_bins
+  _repomap_stub
+  printf 'Edit core.go.\n' >"$BATS_TEST_TMPDIR/spec.md"
+  DISPATCH_SPEC="$BATS_TEST_TMPDIR/spec.md" run run_dispatch standard sonnet --effort medium --no-grid --repo-map --crew-id c1 42 "map title"
+  [ "$status" -eq 0 ] || { echo "$output" >&2; false; }
+  art="$TEST_REPO/.git/crew/artifacts/feat/42-map-title/repomap/REPO_MAP.md"
+  [ -s "$art" ]
+  grep -qF -- "--root $TEST_REPO/.dispatch-wt/feat-42-map-title --out $art --cache-dir $TEST_REPO/.git/crew/repomap-cache --spec $BATS_TEST_TMPDIR/spec.md" "$STUB_LOG"
+  task="$TEST_REPO/.dispatch-wt/feat-42-map-title/WORKER_TASK.md"
+  [ "$(grep -c '^## Repo map$' "$task")" -eq 1 ]
+  grep -qF -- "$art" "$task"
+  # Never in the repo.
+  run ! git -C "$TEST_REPO/.dispatch-wt/feat-42-map-title" ls-files --error-unmatch REPO_MAP.md
+  [ -z "$(find "$TEST_REPO/.dispatch-wt/feat-42-map-title" -name 'REPO_MAP.md' -not -path '*/.git/*')" ]
+}
+
+@test "repo-map: off by default, on by the engine setting, --no-repo-map overrides it" {
+  stub_launch_bins
+  _repomap_stub
+  task="$TEST_REPO/.dispatch-wt/feat-42-map-default/WORKER_TASK.md"
+  run run_dispatch standard sonnet --agent claude --effort medium --no-grid --crew-id c1 42 "map default"
+  [ "$status" -eq 0 ]
+  run ! grep -q '^repo-map ' "$STUB_LOG"
+  run ! grep -q '^## Repo map$' "$task"
+
+  mkdir -p "$XDG_CONFIG_HOME/dispatcher"
+  printf '{"repoMap":{"claude":true}}\n' >"$XDG_CONFIG_HOME/dispatcher/settings.json"
+  DISPATCH_PROFILE=work run run_dispatch standard sonnet --agent claude --effort medium --no-grid --crew-id c1 43 "map setting"
+  [ "$status" -eq 0 ]
+  grep -q '^repo-map ' "$STUB_LOG"
+  grep -q '^## Repo map$' "$TEST_REPO/.dispatch-wt/feat-43-map-setting/WORKER_TASK.md"
+
+  : >"$STUB_LOG"
+  DISPATCH_PROFILE=work run run_dispatch standard sonnet --agent claude --effort medium --no-grid --no-repo-map --crew-id c1 44 "map override"
+  [ "$status" -eq 0 ]
+  run ! grep -q '^repo-map ' "$STUB_LOG"
+  run ! grep -q '^## Repo map$' "$TEST_REPO/.dispatch-wt/feat-44-map-override/WORKER_TASK.md"
+}
+
+@test "repo-map: a re-dispatch replaces the section, and drops it when not requested" {
+  stub_launch_bins
+  _repomap_stub
+  task="$TEST_REPO/.dispatch-wt/feat-42-map-again/WORKER_TASK.md"
+  run run_dispatch standard sonnet --effort medium --no-grid --repo-map --crew-id c1 42 "map again"
+  [ "$status" -eq 0 ]
+  lane_profile_resume_ready
+  run run_dispatch standard sonnet --effort medium --no-grid --repo-map --crew-id c1 42 "map again"
+  [ "$status" -eq 0 ]
+  [ "$(grep -c '^## Repo map$' "$task")" -eq 1 ]
+  [ "$(grep -c '^<!-- /repomap -->$' "$task")" -eq 1 ]
+  run run_dispatch standard sonnet --effort medium --no-grid --crew-id c1 42 "map again"
+  [ "$status" -eq 0 ]
+  run ! grep -q '^## Repo map$' "$task"
+}
+
+@test "repo-map: a failing crew repo-map warns and the dispatch goes on without a section" {
+  stub_launch_bins
+  _repomap_stub
+  REPOMAP_FAIL=1 run --separate-stderr run_dispatch standard sonnet --effort medium --no-grid --repo-map --crew-id c1 42 "map fails"
+  [ "$status" -eq 0 ]
+  grep -qF 'dispatch: warning: crew repo-map failed' <<<"$stderr"
+  run ! grep -q '^## Repo map$' "$TEST_REPO/.dispatch-wt/feat-42-map-fails/WORKER_TASK.md"
+}
+
+@test "repo-map: a review gets no map" {
+  stub_pr_bins review-map
+  git remote add origin "https://github.com/acme/widgets.git"
+  _repomap_stub
+  export DISPATCHER_PROTOCOL_DIR="$BATS_TEST_DIRNAME/../adapters/core/protocols"
+  DISPATCH_PROFILE=work run run_dispatch deep opus --agent claude --effort high --pr 99 --review --repo-map --crew-id c1 "review map"
+  [ "$status" -eq 0 ]
+  run ! grep -q '^repo-map ' "$STUB_LOG"
+}
