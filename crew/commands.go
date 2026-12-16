@@ -26,6 +26,7 @@ import (
 	"github.com/noamsto/dispatcher/crew/internal/rate"
 	"github.com/noamsto/dispatcher/crew/internal/recall"
 	"github.com/noamsto/dispatcher/crew/internal/remote"
+	"github.com/noamsto/dispatcher/crew/internal/repomap"
 	"github.com/noamsto/dispatcher/crew/internal/resolve"
 	"github.com/noamsto/dispatcher/crew/internal/retro"
 	"github.com/noamsto/dispatcher/crew/internal/soak"
@@ -852,6 +853,15 @@ type recallCmd struct {
 	Title string `name:"title"`
 }
 
+type repoMapCmd struct {
+	Root     string   `name:"root"`
+	Budget   *int     `name:"budget"`
+	Seed     []string `name:"seed"`
+	Spec     string   `name:"spec"`
+	CacheDir string   `name:"cache-dir"`
+	Out      string   `name:"out"`
+}
+
 type verifyCmd struct {
 	Timeout string `name:"timeout"`
 }
@@ -1039,6 +1049,7 @@ const (
 	migrateUsage      = "usage: crew migrate stop [--crew C] <branch> [--timeout S] | crew migrate snapshot [--crew C] <branch> | crew migrate mark [--crew C] <branch> --to-host H --mode coop|now --tip T --tree S --dir D [--patch P]"
 	verifyUsage       = "usage: crew verify [--timeout <duration>]"
 	recallUsage       = recall.Usage
+	repoMapUsage      = repomap.Usage
 	specLintUsage     = "usage: crew spec-lint <file> [--issue N]... [--no-host-checks] [--tier <tier>]"
 	indexUsage        = "usage: crew index add --crew <id> | crew index rebuild"
 	gcUsage           = "usage: crew gc [--dry-run]"
@@ -1260,6 +1271,7 @@ var wordings = map[string]wording{
 	"spec-lint": {all: specLintUsage, code: exitRemoteUsage},
 	"verify":    {all: verifyUsage, code: exitRemoteUsage},
 	"recall":    {all: recallUsage, code: exitRemoteUsage},
+	"repo-map":  {all: repoMapUsage, code: exitRemoteUsage},
 	"stream": {
 		unknownFlag: func(f string) string { return fmt.Sprintf("crew: stream: unknown arg '%s'", f) },
 		extra:       func(w string) string { return fmt.Sprintf("crew: stream: unknown arg '%s'", w) },
@@ -1658,6 +1670,10 @@ func validate(sub string, r *root) *refusal {
 	case "recall":
 		if !recall.ValidRepo(r.Recall.Repo) || strings.TrimSpace(r.Recall.Title) == "" {
 			return &refusal{recallUsage, exitRemoteUsage}
+		}
+	case "repo-map":
+		if b := r.RepoMap.Budget; b != nil && *b <= 0 {
+			return &refusal{repoMapUsage, exitRemoteUsage}
 		}
 	case "verify":
 		if t := r.Verify.Timeout; t != "" {

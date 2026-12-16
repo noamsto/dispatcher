@@ -79,6 +79,8 @@
 # freshSeams (boolean, default false) arms dispatch's fresh lead relaunch at
 # the execute and review seams for eligible claude/pi standard/deep implement
 # workers; dispatch --fresh-seams/--no-fresh-seams override it per dispatch.
+# repoMap ({engine: boolean}, default all false) is the per-engine default for
+# dispatch --repo-map/--no-repo-map: a ranked repo map in the worker's artifacts dir.
 # protocolDefaults ({default?, byEngine?}) chooses the default worker protocol
 # ("light" or "full") per engine, model glob, or model class when dispatch
 # --protocol is omitted; validated on the merged tree and has no env var.
@@ -900,6 +902,7 @@ printf '%s\n' "$base" "$user" "$locked" "$env_layer" | jq -n --argjson show_orig
     else . end
   | need(["dispatcherChrome"]; "a boolean"; type == "boolean")
   | need(["freshSeams"]; "a boolean"; type == "boolean")
+  | need(["repoMap"]; "an object of engine booleans (claude, codex, cursor, pi, agy)"; type == "object" and all(keys[]; IN("claude", "codex", "cursor", "pi", "agy")) and all(.[]; type == "boolean"))
   | need(["handoffWarnTokens"]; "a positive integer"; pos_int)
   | need(["crewLayout"]; "1 or 2"; type == "number" and (tostring | IN("1", "2")))
   | need(["dashTailscale"]; "a boolean"; type == "boolean")

@@ -1865,3 +1865,22 @@ ROWS
   [ -z "$stderr" ]
   jq -e '.protocolDefaults.byEngine.claude == {"default":"full","classes":["premium"]}' <<<"$output"
 }
+
+@test "repoMap is off for every engine and takes engine booleans from the user layer" {
+  run --separate-stderr "$CONFIG"
+  [ "$status" -eq 0 ]
+  jq -e '.repoMap | length == 5 and all(.[]; . == false)' <<<"$output"
+  user_settings '{"repoMap":{"pi":true}}'
+  run --separate-stderr "$CONFIG"
+  [ "$status" -eq 0 ]
+  jq -e '.repoMap.pi == true and .repoMap.claude == false' <<<"$output"
+}
+
+@test "repoMap must be an object of engine booleans" {
+  for bad in '"yes"' '{"pi":"yes"}' '{"gemini":true}'; do
+    user_settings "{\"repoMap\":$bad}"
+    run --separate-stderr "$CONFIG"
+    [ "$status" -eq 1 ]
+    [[ "$stderr" == *"repoMap must be an object of engine booleans"* ]]
+  done
+}

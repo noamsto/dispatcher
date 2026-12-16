@@ -167,8 +167,8 @@ func TestSecretPath(t *testing.T) {
 		"/w/README.md": false, "/w/env": false, "/w/xid_rsa": false, "/w/key": false,
 		"/w/.sshx/a": false, "/w/a.pem.txt": false,
 	} {
-		if got := secretPath(p); got != want {
-			t.Errorf("secretPath(%q) = %v; want %v", p, got, want)
+		if got := SecretPath(p); got != want {
+			t.Errorf("SecretPath(%q) = %v; want %v", p, got, want)
 		}
 	}
 }

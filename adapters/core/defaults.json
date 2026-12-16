@@ -576,6 +576,13 @@
   },
   "dispatcherChrome": false,
   "freshSeams": false,
+  "repoMap": {
+    "claude": false,
+    "codex": false,
+    "cursor": false,
+    "pi": false,
+    "agy": false
+  },
   "handoffWarnTokens": 300000,
   "crewLayout": 2,
   "dashTailscale": false,

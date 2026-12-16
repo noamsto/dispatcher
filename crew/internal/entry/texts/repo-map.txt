@@ -1,0 +1,26 @@
+usage: crew repo-map [--root <dir>] [--budget <tokens>] [--seed <path>]... [--spec <file>] [--cache-dir <dir>] [--out <file>]
+
+Print a compact map of a repo: its files in rank order, each with its
+top-level definitions (Go, shell, Nix, Python, TypeScript/JavaScript,
+Markdown headings). Files are ranked with PageRank over "file A mentions a
+name file B defines", personalized toward the seed files, then filled into a
+token budget (default 3000, four bytes a token). Dispatch runs it per worker
+for --repo-map and stores the result in the worker's artifacts dir; it is
+never written into the repo.
+
+Only files git tracks are read (so .gitignore and scratch files never enter), and a
+path the secret-read guard treats as secret is skipped, name and all.
+
+With --cache-dir the map is cached by tree hash, budget and seeds, so a
+re-dispatch on the same base reuses it; a dirty worktree skips the cache. A
+one-line account (files, tokens, seeds, time, cached or generated) goes to
+stderr.
+
+  --root       The worktree (default: the current directory)
+  --budget     Token budget (default 3000)
+  --seed       A repo-relative path to favour (repeatable)
+  --spec       A task spec file: the repo files it names become seeds
+  --cache-dir  Where to cache maps by tree hash
+  --out        Write the map to this file instead of stdout
+
+  crew repo-map --spec WORKER_TASK.md --budget 2000
