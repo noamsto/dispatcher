@@ -178,7 +178,7 @@ ignore_refs = ["REVIEW_NOTES.md"]
 - Per-repo `docrot.toml` excluding dated plans/specs/audits and local scratch
   files, as above. Without it the first run reports ~240 historical hits.
 - Why not the others: etymd is fast and precise on a root AGENTS.md but its
-  source-comment lens was 15 of 21 false positives and it ignores nested
+  source-comment lens produced 20 hits (14 false, 6 historical, none live drift) and it ignores nested
   instruction trees; instruction-files checks size/style, not drift; ctxops is
   a PR-time staleness tool that needs hand-written links.
 - Keep in mind: docrot is 0.1.0 from a single maintainer, finds dead paths and
