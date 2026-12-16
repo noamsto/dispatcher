@@ -215,7 +215,7 @@ func RunRun(ctx context.Context, req RunRequest, stdout, stderr io.Writer, o Run
 	}
 	var notice string
 	if why != "" {
-		notice = "no approver key — allows need a take-over"
+		notice = "no approver key (" + why + ") — allows need a take-over"
 	}
 	peek, stopPane := startPane(ctx, req, stderr, o, paneSetup{caps: caps, crewID: crew.ID, work: opts.Work, log: crew.Log, notice: notice})
 	if peek == nil && why != "" {

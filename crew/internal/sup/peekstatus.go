@@ -72,9 +72,10 @@ func (b *statusBar) fit() string {
 	prev := b.rows
 	b.rows = rows
 	s := fmt.Sprintf("\x1b7\x1b[1;%dr\x1b8", rows-1)
-	if prev != 0 {
+	if prev != 0 && rows >= prev {
 		return s
 	}
+	// The saved cursor may sit below the new region.
 	return s + b.bottom()
 }
 

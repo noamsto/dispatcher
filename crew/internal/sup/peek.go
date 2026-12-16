@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
@@ -43,6 +44,7 @@ type peekView struct {
 	run     peekRun
 	wait    peekWait
 	turn    int
+	turnNow atomic.Int64 // turn, readable without rm
 	turnAt  time.Time
 	started time.Time
 	bar     *statusBar
@@ -117,21 +119,22 @@ func (v *peekView) mute(on bool) {
 		return
 	}
 	_, _ = io.WriteString(v.w, v.bar.on()+v.bar.bottom())
-	v.rm.Lock()
-	text := v.barTextLocked(v.clock())
-	v.rm.Unlock()
-	_, _ = io.WriteString(v.w, v.bar.draw(text))
+	_, _ = io.WriteString(v.w, v.bar.draw(v.barText(v.clock())))
 }
 
 // say writes one controller line, prefixed so it stands apart from the engine's.
 func (v *peekView) say(format string, a ...any) {
-	v.write(v.settle() + v.dim("» "+sanitize(fmt.Sprintf(format, a...))) + "\n")
+	v.rm.Lock()
+	defer v.rm.Unlock()
+	v.write(v.settleLocked() + v.dim("» "+sanitize(fmt.Sprintf(format, a...))) + "\n")
 }
 
+// event renders ev and queues it while holding rm, so lines built by the
+// writer's tick or by say cannot be queued out of order with it.
 func (v *peekView) event(ev event.Event) {
-	if s := v.render(ev); s != "" {
-		v.write(s)
-	}
+	v.rm.Lock()
+	defer v.rm.Unlock()
+	v.write(v.renderLocked(ev))
 }
 
 func (v *peekView) write(s string) {
@@ -159,9 +162,7 @@ func (v *peekView) flush(s string) {
 		_, _ = io.WriteString(v.w, s)
 		return
 	}
-	v.rm.Lock()
-	text := v.barTextLocked(v.clock())
-	v.rm.Unlock()
+	text := v.barText(v.clock())
 	_, _ = io.WriteString(v.w, v.bar.fit()+s+v.bar.draw(text))
 }
 
@@ -174,8 +175,8 @@ func (v *peekView) tick(now time.Time) {
 		out += v.flushRunLocked()
 	}
 	out += v.waitTickLocked(now)
-	v.rm.Unlock()
 	v.write(out)
+	v.rm.Unlock()
 	if v.bar != nil && out == "" {
 		v.flush("")
 	}
@@ -186,6 +187,10 @@ func (v *peekView) tick(now time.Time) {
 func (v *peekView) settle() string {
 	v.rm.Lock()
 	defer v.rm.Unlock()
+	return v.settleLocked()
+}
+
+func (v *peekView) settleLocked() string {
 	return v.flushRunLocked() + v.endWaitLocked(v.clock())
 }
 
@@ -193,6 +198,10 @@ func (v *peekView) settle() string {
 func (v *peekView) render(ev event.Event) string {
 	v.rm.Lock()
 	defer v.rm.Unlock()
+	return v.renderLocked(ev)
+}
+
+func (v *peekView) renderLocked(ev event.Event) string {
 	now := ev.At
 	if now.IsZero() {
 		now = v.clock()
@@ -228,11 +237,13 @@ func (v *peekView) render(ev event.Event) string {
 		return out + v.paint("31", "✗ "+peekClip(ev.Tool+": "+firstLine(ev.Text))) + "\n"
 	case event.KindTurnStart:
 		v.turn++
+		v.turnNow.Store(int64(v.turn))
 		v.turnAt = now
 		return out + v.dim("── turn "+strconv.Itoa(v.turn)+" ──") + "\n"
 	case event.KindTurnEnd:
 		if v.turnAt.IsZero() {
 			v.turn++
+			v.turnNow.Store(int64(v.turn))
 		}
 		sep := fmt.Sprintf("── turn %d ended · %s", v.turn, now.Local().Format("15:04"))
 		if !v.turnAt.IsZero() {
@@ -321,9 +332,9 @@ func (v *peekView) endWaitLocked(now time.Time) string {
 	return peekClear + v.dim("✓ waited "+peekClock(total)) + "\n"
 }
 
-// barTextLocked is the pinned line's text.
-func (v *peekView) barTextLocked(now time.Time) string {
-	return v.bar.text(now.Sub(v.started), v.turn)
+// barText is the pinned line's text.
+func (v *peekView) barText(now time.Time) string {
+	return v.bar.text(now.Sub(v.started), int(v.turnNow.Load()))
 }
 
 func (v *peekView) clock() time.Time {
