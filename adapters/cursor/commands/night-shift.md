@@ -56,7 +56,7 @@ nothing, run nothing else.
      before each merge or dispatch.
    - Prefix your `crew` reads and merges with the literal crew id (`CREW_ID=<crew
      id>`, or `--crew <id>` where the command takes it) unless your shell exports it.
-   - Before an issue goes to the local lane, run `crew triage small <N> --repo <owner/name>`: `small: false` skips it for the local lane (it stays for the owner); `unavailable` falls back to your own judgement; `true` still needs your own reading.
+   - Before writing a plan of record for a local-lane candidate, run `crew triage small <N> --repo <owner/name>` (advisory): `small: false` (exit 1) keeps the issue off the local lane for the owner; `unavailable` (exit 3) falls back to your own judgement; `small: true` (exit 0) still needs your own reading.
    - Never ask a question. Anything needing the owner — anything the policy does
      not name, an `owner-auth` class action, a budget override, a classifier
      escalation, a `stale: needs human cleanup` keep (never run `crew cleanup --ask` on shift) — is PARKED: record it in

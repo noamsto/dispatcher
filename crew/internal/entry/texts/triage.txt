@@ -4,8 +4,9 @@ Ask Clef 2, the small local decision model on this host, whether an open issue
 is small and mechanical: one question, "small_mechanical", over the issue's
 title, body (cut at 6000 characters) and labels. A "true" was about 98%
 precise in its evaluation and finds about 7 in 10 of the small issues, so the
-gate is one-sided and advisory: act on true, leave false for the owner or a
-premium lane, and fall back to your own judgement on unavailable.
+gate is one-sided and advisory: false keeps the issue off the local lane (it
+stays for the owner or a premium lane), true is a hint that still needs your
+own reading, and unavailable falls back to your own judgement.
 
 Prints one line:
   small: true|false|unavailable score=<p> threshold=<t> [reason=<token>]
