@@ -381,6 +381,18 @@ They also set `TMUX_TMPDIR` to a private 0700 dir under
 launch never hands a worker an inherited runtime dir; a direnv `.envrc` that
 re-exports it is not covered. `$TMUX` is kept, so the pane's own tmux calls
 still reach the live server.
+Each worker also gets its own `TMPDIR`, a 0700 dir under
+`${XDG_CACHE_HOME:-~/.cache}/dispatcher/tmp/` keyed on the worktree's realpath
+and named by the task doc's `tmpdir:` line; `crew reap` removes it with the
+worktree. A worker writes it, and its own artifacts dir (created or not),
+without a permission decision: a headless lead's `crew sup` policy takes both as
+writable roots, and a claude lead's auto-mode classifier gets an allow note for
+both (the artifacts dir sits under `.git`, which Claude Code routes to its
+classifier even inside an `--add-dir`; the `TMPDIR` is deliberately no
+`--add-dir`, since Claude Code loads `.claude` skills, commands and agents from
+one). Writes into a `.claude`, `.git` or other agent config dir inside either,
+and to the shared `/tmp`, home or the rest of the crew dir, still escalate or
+are denied.
 
 ### Lean claude workers
 

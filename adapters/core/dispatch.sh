@@ -2547,6 +2547,8 @@ launch_role() {
   shell_quote quoted_prompt "$prompt"
   shell_quote quoted_first "$first"
   tmux_env="$(worker_tmux_env "$wt")" || exit 1
+  tmp_env="$(worker_tmp_env "$wt")" || exit 1
+  tmux_env+="$tmp_env"
   case "$r_agent" in
   pi)
     [ -n "$pi_agent_dir" ] || {
@@ -2556,7 +2558,7 @@ launch_role() {
     printf -v quoted_dir '%q' "$pi_agent_dir"
     cmd="${git_env}$(worker_browser_env "$branch" "$wt" "$agent_browser_worker_config")${tmux_env}PI_CODING_AGENT_DIR=$quoted_dir pi --name $quoted_name --model $quoted_model --thinking $(_local_thinking "$settings" "$r_model" "$r_effort") --append-system-prompt $PROTOCOL_DIR/GRID_PROTOCOL.md --no-approve$(pi_skill_args "$wt") $quoted_prompt"
     ;;
-  claude) cmd="${git_env}$(worker_browser_env "$branch" "$wt" "$agent_browser_worker_config")${tmux_env}$(claude_lean_env)claude --name $quoted_name --model $quoted_model --effort $r_effort --settings $(claude_worker_plugin_settings "$settings")$(launch_dir_args claude "$branch") --append-system-prompt-file $PROTOCOL_DIR/GRID_PROTOCOL.md --permission-mode auto$(claude_chrome_flag "") $quoted_prompt" ;;
+  claude) cmd="${git_env}$(worker_browser_env "$branch" "$wt" "$agent_browser_worker_config")${tmux_env}$(claude_lean_env)claude --name $quoted_name --model $quoted_model --effort $r_effort --settings $(claude_worker_plugin_settings "$settings" "" "" "$(_granted_artifacts_dir "$branch")" "$(worker_tmpdir_path "$wt")")$(launch_dir_args claude "$branch") --append-system-prompt-file $PROTOCOL_DIR/GRID_PROTOCOL.md --permission-mode auto$(claude_chrome_flag "") $quoted_prompt" ;;
   codex) cmd="${git_env}$(worker_browser_env "$branch" "$wt" "$agent_browser_worker_config")${tmux_env}codex --profile worker -m $quoted_model -c model_reasoning_effort=$r_effort -c service_tier=default --dangerously-bypass-approvals-and-sandbox $quoted_first" ;;
   cursor) cmd="${git_env}$(worker_browser_env "$branch" "$wt" "$agent_browser_worker_config")${tmux_env}CURSOR_CLI_INDEXED_GREP=0 cursor-agent --force --trust --approve-mcps --disable-indexing --disable-codebase-ref --model $quoted_model $quoted_first" ;;
   agy) cmd="${git_env}$(worker_browser_env "$branch" "$wt" "$agent_browser_worker_config")${tmux_env}agy --dangerously-skip-permissions --model $quoted_model$(agy_trust_args "$wt") -i $quoted_first" ;;
@@ -6771,8 +6773,8 @@ task_dispatcher_host="${DISPATCH_ORIGIN_HOST:-}"
     printf 'Closes %s\n' "$(_also_closes_label "$also_tok")"
   done
   [ -n "$tracker_stamp" ] && printf 'tracker: %s\n' "$tracker_stamp"
-  printf 'dispatcher_pane: %s\ncrew_dir: %s\nartifacts_dir: %s\ncrew_id: %s\nagent_name: %s\nworker_id: %s\nprotocol_dir: %s\n' \
-    "$task_dispatcher_pane" "$crew_dir" "$crew_dir/artifacts/$branch" "$crew_id" "$agent_name" "$worker_id" "$PROTOCOL_DIR"
+  printf 'dispatcher_pane: %s\ncrew_dir: %s\nartifacts_dir: %s\ntmpdir: %s\ncrew_id: %s\nagent_name: %s\nworker_id: %s\nprotocol_dir: %s\n' \
+    "$task_dispatcher_pane" "$crew_dir" "$crew_dir/artifacts/$branch" "$(worker_tmpdir_path "$wt_path")" "$crew_id" "$agent_name" "$worker_id" "$PROTOCOL_DIR"
   [ -z "$task_dispatcher_host" ] || printf 'dispatcher_host: %s\n' "$task_dispatcher_host"
   if [ -n "$base_ref" ]; then
     printf 'base: %s\n' "$base_ref"
@@ -7298,6 +7300,8 @@ lead_prompt_arg=""
 printf -v q_agent_name '%q' "$agent_name"
 
 tmux_env="$(worker_tmux_env "$wt_path")" || exit 1
+tmp_env="$(worker_tmp_env "$wt_path")" || exit 1
+tmux_env+="$tmp_env"
 
 if [ "$agent" = codex ]; then
   # service_tier pinned: the interactive /fast toggle persists locally and would
@@ -7404,7 +7408,7 @@ else
   if [ -n "$advisor" ]; then
     printf -v advisor_arg ' --advisor %q' "$advisor"
   fi
-  launch_cmd="${git_env}$(worker_browser_env "$branch" "$wt_path" "$agent_browser_worker_config")${tmux_env}$(claude_lean_env)$(claude_subagent_effort_env "$effort")${fresh_prefix}${sup_prefix}claude --name $q_agent_name --model $model --effort $effort$advisor_arg$lead_sid_args $mcp_flag$mcp_args $xreview_mcp --settings $(claude_worker_plugin_settings "$settings" "$chrome" "$code_mode")$(launch_dir_args claude "$branch")$headless_args --append-system-prompt-file $system_prompt_file --permission-mode auto$(claude_chrome_flag "$chrome")$lead_prompt_arg"
+  launch_cmd="${git_env}$(worker_browser_env "$branch" "$wt_path" "$agent_browser_worker_config")${tmux_env}$(claude_lean_env)$(claude_subagent_effort_env "$effort")${fresh_prefix}${sup_prefix}claude --name $q_agent_name --model $model --effort $effort$advisor_arg$lead_sid_args $mcp_flag$mcp_args $xreview_mcp --settings $(claude_worker_plugin_settings "$settings" "$chrome" "$code_mode" "$(_granted_artifacts_dir "$branch")" "$(worker_tmpdir_path "$wt_path")")$(launch_dir_args claude "$branch")$headless_args --append-system-prompt-file $system_prompt_file --permission-mode auto$(claude_chrome_flag "$chrome")$lead_prompt_arg"
 fi
 write_launch_script launch_line "$launch_cmd"
 # Role grid: split the task window into one pane per role. Each role pane parks

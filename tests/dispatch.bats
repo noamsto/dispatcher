@@ -2109,6 +2109,11 @@ EOF
   crew_dir="$(sed -n 's/^crew_dir: //p' "$task")"
   [[ "$crew_dir" == /* ]]
   grep -qx "artifacts_dir: $crew_dir/artifacts/feat/42-artifacts-dir-stamp" "$task"
+  # shellcheck source=/dev/null
+  . "$CLAUDE_WORKER_SETTINGS_LIB"
+  tmpd="$(worker_tmpdir_path "$TEST_REPO/.dispatch-wt/feat-42-artifacts-dir-stamp")"
+  grep -qx "tmpdir: $tmpd" "$task"
+  [ -n "$(find "$tmpd" -maxdepth 0 -perm 700)" ]
 }
 
 @test "claude lead: protocol_dir is stamped in the task doc and named in the prompt" {
@@ -17185,8 +17190,8 @@ setup_bundle_resume() {
   DISPATCH_PROFILE=work run run_dispatch standard sonnet --agent claude --effort medium --no-grid --crew-id c1 42 "lean"
   [ "$status" -eq 0 ]
   line="$(grep -F 'claude --name iris ' <(launch_log))"
-  printf -v settings '%q' '{"enabledPlugins":{"superpowers@superpowers-dev":false,"agent-smith@agent-smith":false,"frontend-design@claude-plugins-official":false,"refactoring-agent@xdg-claude":false,"commit-commands@claude-code-plugins":false,"resolved@resolved":false,"context-efficient-tools@xdg-claude":false},"permissions":{"deny":["mcp__plugin_hm_playwright__*","mcp__plugin_hm_firefox-devtools__*","mcp__claude-in-chrome__*"]}}'
-  [[ "$line" == *"--settings $settings --add-dir "* ]]
+  printf -v settings '%q' '{"enabledPlugins":{"superpowers@superpowers-dev":false,"agent-smith@agent-smith":false,"frontend-design@claude-plugins-official":false,"refactoring-agent@xdg-claude":false,"commit-commands@claude-code-plugins":false,"resolved@resolved":false,"context-efficient-tools@xdg-claude":false},"permissions":{"deny":["mcp__plugin_hm_playwright__*","mcp__plugin_hm_firefox-devtools__*","mcp__claude-in-chrome__*"]}'
+  [[ "$line" == *"--settings $settings\\,\\\"autoMode\\\":"*" --add-dir "* ]]
   [[ "$line" != *disableAllHooks* ]]
   [[ "$line" != *gopls-lsp* ]]
 }
@@ -17363,6 +17368,63 @@ assert_private_tmux_tmpdir() {
   [[ "$stderr" == *"$d_d"* ]]
 }
 
+@test "worker_tmp_env: private 0700 TMPDIR per worktree under the cache, refusing a symlink" {
+  . "$BATS_TEST_DIRNAME/../adapters/core/claude-worker-settings.sh"
+  out="$(worker_tmp_env /wt/a)"
+  re="^TMPDIR=$XDG_CACHE_HOME/dispatcher/tmp/([0-9a-f]{16}) $"
+  [[ "$out" =~ $re ]]
+  d="$XDG_CACHE_HOME/dispatcher/tmp/${BASH_REMATCH[1]}"
+  [ "$(worker_tmpdir_path /wt/a)" = "$d" ]
+  [ -n "$(find "$d" -maxdepth 0 -perm 700)" ]
+  [ "$(worker_tmp_env /wt/a)" = "$out" ]
+  [ "$(worker_tmp_env /wt/b)" != "$out" ]
+
+  chmod 755 "$d"
+  worker_tmp_env /wt/a >/dev/null
+  [ -n "$(find "$d" -maxdepth 0 -perm 700)" ]
+
+  d_c="$(worker_tmpdir_path /wt/c)"
+  ln -s "$BATS_TEST_TMPDIR" "$d_c"
+  run --separate-stderr worker_tmp_env /wt/c
+  [ "$status" -ne 0 ]
+  [ -z "$output" ]
+  [[ "$stderr" == *"$d_c"* ]]
+
+  XDG_CACHE_HOME=relative run worker_tmpdir_path /wt/a
+  [[ "$output" == "$HOME/.cache/dispatcher/tmp/"* ]]
+}
+
+@test "claude worker settings: autoMode allows the worker's own artifacts dir and TMPDIR only when named" {
+  # shellcheck source=/dev/null
+  . "$CLAUDE_WORKER_SETTINGS_LIB"
+  run claude_worker_plugin_settings '{}' "" "" /repo/.git/crew/artifacts/feat/x /cache/dispatcher/tmp/0123
+  [ "$status" -eq 0 ]
+  eval "json=$output"
+  jq -e '.autoMode.allow | length == 3 and .[0] == "$defaults"' <<<"$json"
+  jq -e '.autoMode.allow[1] | contains("/repo/.git/crew/artifacts/feat/x/")' <<<"$json"
+  jq -e '.autoMode.allow[2] | contains("/cache/dispatcher/tmp/0123/")' <<<"$json"
+  run claude_worker_plugin_settings '{}' "" "" "" /cache/dispatcher/tmp/0123
+  eval "json=$output"
+  jq -e '.autoMode.allow | length == 2' <<<"$json"
+  run claude_worker_plugin_settings '{}'
+  eval "json=$output"
+  jq -e 'has("autoMode") | not' <<<"$json"
+}
+
+@test "claude lead: the private TMPDIR is exported and named to the classifier, never an --add-dir" {
+  stub_launch_bins
+  DISPATCH_PROFILE=work run run_dispatch standard sonnet --agent claude --effort medium --no-grid --crew-id c1 42 "tmpdir"
+  [ "$status" -eq 0 ]
+  line="$(grep -F 'claude --name iris ' <(launch_log))"
+  # shellcheck source=/dev/null
+  . "$CLAUDE_WORKER_SETTINGS_LIB"
+  tmpd="$(worker_tmpdir_path "$TEST_REPO/.dispatch-wt/feat-42-tmpdir")"
+  [[ "$line" == *" TMPDIR=$tmpd "* ]]
+  [[ "$line" != *"--add-dir $tmpd"* ]]
+  [[ "$line" == *"under\\ $tmpd/"* ]]
+  ! jq -e --arg d "$(realpath -e "$tmpd")" '.projects | has($d)' "$HOME/.claude.json"
+}
+
 @test "lean: DISPATCH_CLAUDE_CONNECTORS=1 opts out" {
   stub_launch_bins
   DISPATCH_CLAUDE_CONNECTORS=1 DISPATCH_PROFILE=work run run_dispatch standard sonnet --agent claude --effort medium --no-grid --crew-id c1 42 "lean"
@@ -17389,8 +17451,8 @@ assert_private_tmux_tmpdir() {
   [ "$status" -eq 0 ]
   line="$(grep -F 'claude --name iris-reviewer ' <(launch_log))"
   [[ "$line" == *"ENABLE_CLAUDEAI_MCP_SERVERS=false CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION=false claude --name iris-reviewer "* ]]
-  printf -v settings '%q' '{"enabledPlugins":{"superpowers@superpowers-dev":false,"agent-smith@agent-smith":false,"frontend-design@claude-plugins-official":false,"refactoring-agent@xdg-claude":false,"commit-commands@claude-code-plugins":false,"resolved@resolved":false,"context-efficient-tools@xdg-claude":false},"permissions":{"deny":["mcp__plugin_hm_playwright__*","mcp__plugin_hm_firefox-devtools__*","mcp__claude-in-chrome__*"]}}'
-  [[ "$line" == *"--settings $settings --add-dir "* ]]
+  printf -v settings '%q' '{"enabledPlugins":{"superpowers@superpowers-dev":false,"agent-smith@agent-smith":false,"frontend-design@claude-plugins-official":false,"refactoring-agent@xdg-claude":false,"commit-commands@claude-code-plugins":false,"resolved@resolved":false,"context-efficient-tools@xdg-claude":false},"permissions":{"deny":["mcp__plugin_hm_playwright__*","mcp__plugin_hm_firefox-devtools__*","mcp__claude-in-chrome__*"]}'
+  [[ "$line" == *"--settings $settings\\,\\\"autoMode\\\":"*" --add-dir "* ]]
   [[ "$line" != *disableAllHooks* ]]
   [[ "$line" != *gopls-lsp* ]]
 }
@@ -20320,7 +20382,7 @@ _hl_norm() {
   l="${l//"$BATS_TEST_TMPDIR"/<TMP>}"
   l="${l//"$BATS_TEST_DIRNAME/.."/<SRC>}"
   l="${l//"$src"/<SRC>}"
-  _out="$(sed -E "s#$_lead_uuid_re#<SID>#; s#(dispatch-feat-42-headless-lau-|/tmux/)[0-9a-f]{8}#\\1<HASH>#g" <<<"$l")"
+  _out="$(sed -E "s#$_lead_uuid_re#<SID>#; s#(dispatch-feat-42-headless-lau-|/tmux/)[0-9a-f]{8}#\\1<HASH>#g; s#(/dispatcher/tmp/)[0-9a-f]{16}#\\1<HASH>#g" <<<"$l")"
 }
 
 # _hl_assert_supervised <line> <engine> <worker> <sid> <ro-root dir>… — the
@@ -20331,10 +20393,15 @@ _hl_norm() {
 # ` --base 'main'`, a repo with no record), and $hl_extra, when set, a glob for
 # the words before ` -- `. Leaves the prompt file in $hl_pf.
 _hl_assert_supervised() {
-  local line="$1" engine="$2" worker="$3" sid="$4" crew wt ro="" lm="" d
+  local line="$1" engine="$2" worker="$3" sid="$4" crew wt ro="" lm="" d tmpd
   shift 4
   crew="$(_fs_crew_dir)"
   wt="$TEST_REPO/.dispatch-wt/feat-42-headless-launch"
+  # shellcheck source=/dev/null
+  . "$CLAUDE_WORKER_SETTINGS_LIB"
+  tmpd="$(worker_tmpdir_path "$wt")"
+  [[ "$line" == *" TMPDIR=$tmpd "* ]]
+  [ -n "$(find "$tmpd" -maxdepth 0 -perm 700)" ]
   for d in "$@"; do
     ro+=" --ro-root '$d'"
   done
@@ -20343,7 +20410,7 @@ _hl_assert_supervised() {
   hl_pf="${line#*--prompt-file \'}"
   hl_pf="${hl_pf%%\'*}"
   [ "$engine" = claude ] && lm=" --launch-mode auto"
-  [[ "$line" == *"' --policy tool --branch 'feat/42-headless-launch'$ro$lm${hl_scope:- --base 'main'}"${hl_extra:-}" -- $engine --name iris --model "* ]]
+  [[ "$line" == *"' --policy tool --branch 'feat/42-headless-launch' --tmpdir '$tmpd'$ro$lm${hl_scope:- --base 'main'}"${hl_extra:-}" -- $engine --name iris --model "* ]]
   [[ "$line" != *"--session-id"* ]]
   [[ "$line" != *\' ]]
   [[ "$(<"$hl_pf")" == "Read WORKER_TASK.md and run it end-to-end."* ]]
@@ -20607,7 +20674,7 @@ _hl_fresh_assert() {
   [[ "$line" != *"crew sup run"* && "$line" != *"--setting-sources"* ]]
   _hl_norm got "$line"
   IFS= read -r -d '' golden <<'GOLDEN' || true
--u DISPATCHER_REVIEWERS_DIR -u DISPATCHER_CRITICS_DIR DISPATCHER_PROTOCOL_DIR=<REPO>/protocols DISPATCHER_SKILLS_DIR=<REPO>/harness-skills DISPATCHER_PI_DIR=<SRC>/adapters/pi DISPATCH_GRANT_ROOTS=: GIT_EDITOR=true GIT_SEQUENCE_EDITOR=: env -u AGENT_BROWSER_AUTO_CONNECT -u AGENT_BROWSER_CDP -u AGENT_BROWSER_PROFILE -u AGENT_BROWSER_PROVIDER -u AGENT_BROWSER_EXTENSIONS -u AGENT_BROWSER_ARGS -u AGENT_BROWSER_INIT_SCRIPTS -u AGENT_BROWSER_PLUGINS -u AGENT_BROWSER_STATE -u AGENT_BROWSER_RESTORE -u AGENT_BROWSER_SESSION_NAME -u AGENT_BROWSER_NAMESPACE -u AGENT_BROWSER_SOCKET_DIR AGENT_BROWSER_SESSION=dispatch-feat-42-headless-lau-<HASH> AGENT_BROWSER_CONFIG=<SRC>/adapters/core/agent-browser-worker.json TMUX_TMPDIR=<TMP>/cache/dispatcher/tmux/<HASH> ENABLE_CLAUDEAI_MCP_SERVERS=false CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION=false CLAUDE_CODE_SUBAGENT_EFFORT=low claude --name iris --model sonnet --effort medium --session-id <SID>   --settings \{\"enabledPlugins\":\{\"superpowers@superpowers-dev\":false\,\"agent-smith@agent-smith\":false\,\"frontend-design@claude-plugins-official\":false\,\"refactoring-agent@xdg-claude\":false\,\"commit-commands@claude-code-plugins\":false\,\"resolved@resolved\":false\,\"context-efficient-tools@xdg-claude\":false\}\,\"permissions\":\{\"deny\":\[\"mcp__plugin_hm_playwright__\*\"\,\"mcp__plugin_hm_firefox-devtools__\*\"\,\"mcp__claude-in-chrome__\*\"\]\}\} --add-dir <REPO>/protocols --add-dir <REPO>/harness-skills --add-dir <REPO>/.git/crew/artifacts/feat/42-headless-launch --disallowedTools Edit\(/<REPO>/protocols/\*\*\) Edit\(/<REPO>/harness-skills/\*\*\) --append-system-prompt-file <REPO>/protocols/WORKER_PROTOCOL_LIGHT.claude.md --permission-mode auto --no-chrome <PROMPT>
+-u DISPATCHER_REVIEWERS_DIR -u DISPATCHER_CRITICS_DIR DISPATCHER_PROTOCOL_DIR=<REPO>/protocols DISPATCHER_SKILLS_DIR=<REPO>/harness-skills DISPATCHER_PI_DIR=<SRC>/adapters/pi DISPATCH_GRANT_ROOTS=: GIT_EDITOR=true GIT_SEQUENCE_EDITOR=: env -u AGENT_BROWSER_AUTO_CONNECT -u AGENT_BROWSER_CDP -u AGENT_BROWSER_PROFILE -u AGENT_BROWSER_PROVIDER -u AGENT_BROWSER_EXTENSIONS -u AGENT_BROWSER_ARGS -u AGENT_BROWSER_INIT_SCRIPTS -u AGENT_BROWSER_PLUGINS -u AGENT_BROWSER_STATE -u AGENT_BROWSER_RESTORE -u AGENT_BROWSER_SESSION_NAME -u AGENT_BROWSER_NAMESPACE -u AGENT_BROWSER_SOCKET_DIR AGENT_BROWSER_SESSION=dispatch-feat-42-headless-lau-<HASH> AGENT_BROWSER_CONFIG=<SRC>/adapters/core/agent-browser-worker.json TMUX_TMPDIR=<TMP>/cache/dispatcher/tmux/<HASH> TMPDIR=<TMP>/cache/dispatcher/tmp/<HASH> ENABLE_CLAUDEAI_MCP_SERVERS=false CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION=false CLAUDE_CODE_SUBAGENT_EFFORT=low claude --name iris --model sonnet --effort medium --session-id <SID>   --settings \{\"enabledPlugins\":\{\"superpowers@superpowers-dev\":false\,\"agent-smith@agent-smith\":false\,\"frontend-design@claude-plugins-official\":false\,\"refactoring-agent@xdg-claude\":false\,\"commit-commands@claude-code-plugins\":false\,\"resolved@resolved\":false\,\"context-efficient-tools@xdg-claude\":false\}\,\"permissions\":\{\"deny\":\[\"mcp__plugin_hm_playwright__\*\"\,\"mcp__plugin_hm_firefox-devtools__\*\"\,\"mcp__claude-in-chrome__\*\"\]\}\,\"autoMode\":\{\"allow\":\[\"\$defaults\"\,\"Creating\,\ writing\ and\ editing\ files\ under\ <REPO>/.git/crew/artifacts/feat/42-headless-launch/\ is\ routine:\ it\ is\ the\ artifacts\ directory\ the\ dispatcher\ made\ for\ this\ one\ worker\ \(review\ diffs\,\ PR\ body\ drafts\,\ plans\,\ diagram\ sources\)\,\ though\ it\ sits\ inside\ the\ .git\ directory\ of\ the\ repo.\ Other\ paths\ under\ that\ .git\ directory\,\ other\ branches\ included\,\ get\ no\ exception\,\ and\ neither\ does\ any\ .claude\,\ .git\ or\ other\ agent\ config\ directory\ inside\ it.\"\,\"Creating\,\ writing\,\ editing\ and\ deleting\ files\ under\ <TMP>/cache/dispatcher/tmp/<HASH>/\ is\ routine\ scratch\ work:\ it\ is\ the\ private\ TMPDIR\ the\ dispatcher\ made\ for\ this\ one\ worker\ \(mode\ 0700\,\ removed\ with\ the\ worker\).\ Any\ .claude\ or\ other\ agent\ config\ directory\ inside\ it\ gets\ no\ exception.\"\]\}\} --add-dir <REPO>/protocols --add-dir <REPO>/harness-skills --add-dir <REPO>/.git/crew/artifacts/feat/42-headless-launch --disallowedTools Edit\(/<REPO>/protocols/\*\*\) Edit\(/<REPO>/harness-skills/\*\*\) --append-system-prompt-file <REPO>/protocols/WORKER_PROTOCOL_LIGHT.claude.md --permission-mode auto --no-chrome <PROMPT>
 GOLDEN
   golden="${golden%$'\n'}"
   [ "$got" = "$golden" ] || { printf 'got:    %s\nwant:   %s\n' "$got" "$golden"; return 1; }

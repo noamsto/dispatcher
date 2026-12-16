@@ -33,16 +33,26 @@ readonly CLAUDE_CHROME_MCP_SERVER='claude-in-chrome'
 # explicit listing still denies it. The permissions key is omitted when the deny
 # list ends up empty. A non-empty third argument is a --code-mode lead: it adds
 # the env overlay that turns Code Mode on and agent teams off (the two refuse
-# each other).
+# each other). A non-empty fourth argument is the worker's artifacts dir and a
+# fifth its private TMPDIR: the artifacts dir lives under .git, a protected path
+# whose writes auto mode routes to its classifier even inside an --add-dir, and
+# the TMPDIR is no working dir at all (an --add-dir would load any .claude
+# skills, commands or agents written there), so an autoMode allow exception
+# (read from the --settings layer, after the built-in "$defaults") tells the
+# classifier writes to the worker's own dirs are routine, config dirs excepted.
 claude_worker_plugin_settings() {
   local plugins
   plugins="$(printf '%s\n' "${CLAUDE_WORKER_DISABLED_PLUGINS[@]}" | jq -R . | jq -sc 'map({(.): false}) | add')"
-  jq -cn --argjson plugins "$plugins" --argjson settings "$1" --arg chrome "${2:-}" --arg code_mode "${3:-}" --arg c "$CLAUDE_CHROME_MCP_SERVER" '
+  jq -cn --argjson plugins "$plugins" --argjson settings "$1" --arg chrome "${2:-}" --arg code_mode "${3:-}" \
+    --arg artifacts "${4:-}" --arg tmp "${5:-}" --arg c "$CLAUDE_CHROME_MCP_SERVER" '
     {enabledPlugins: $plugins}
     + ((($settings.workerDeniedMcpServers // [])
         | if $chrome == "" and (index($c) | not) then . + [$c] else . end) as $deny
        | if ($deny | length) > 0 then {permissions: {deny: ($deny | map("mcp__\(.)__*"))}} else {} end)
-    + if $code_mode != "" then {env: {CLAUDE_CODE_EXPERIMENTAL_CODE_MODE: "1", CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS: "0"}} else {} end' |
+    + if $code_mode != "" then {env: {CLAUDE_CODE_EXPERIMENTAL_CODE_MODE: "1", CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS: "0"}} else {} end
+    + ([if $artifacts != "" then "Creating, writing and editing files under \($artifacts)/ is routine: it is the artifacts directory the dispatcher made for this one worker (review diffs, PR body drafts, plans, diagram sources), though it sits inside the .git directory of the repo. Other paths under that .git directory, other branches included, get no exception, and neither does any .claude, .git or other agent config directory inside it." else empty end,
+        if $tmp != "" then "Creating, writing, editing and deleting files under \($tmp)/ is routine scratch work: it is the private TMPDIR the dispatcher made for this one worker (mode 0700, removed with the worker). Any .claude or other agent config directory inside it gets no exception." else empty end]
+       | if length > 0 then {autoMode: {allow: (["$defaults"] + .)}} else {} end)' |
     {
       read -r json
       printf '%q' "$json"
@@ -106,6 +116,32 @@ worker_tmux_env() {
   (umask 077 && mkdir -p "$dir") || return 1
   chmod 700 "$dir" || return 1
   printf 'TMUX_TMPDIR=%q ' "$dir"
+}
+
+# worker_tmpdir_path <worktree> — print the worker's private TMPDIR: under the
+# cache dir, keyed by the worktree's realpath. crew reap computes the same path
+# (wtgit.TmpDirPath) to remove it with the worktree, so the key must not change.
+worker_tmpdir_path() {
+  local cache="${XDG_CACHE_HOME:-}" sum
+  [[ $cache == /* ]] || cache="${HOME:?}/.cache"
+  sum="$(realpath -m -- "$1" | tr -d '\n' | sha256sum)"
+  printf '%s/dispatcher/tmp/%s' "$cache" "${sum:0:16}"
+}
+
+# worker_tmp_env <worktree> — make the worker's private TMPDIR (0700) and print
+# its TMPDIR assignment with a trailing space, so scratch files (mktemp) stay out
+# of the shared /tmp.
+worker_tmp_env() {
+  local dir
+  dir="$(worker_tmpdir_path "$1")"
+  # mkdir -p succeeds on a symlink to a dir, and every scratch file would land in its target.
+  if [ -L "$dir" ] || { [ -e "$dir" ] && [ ! -d "$dir" ]; }; then
+    echo "dispatch: $dir is a symlink or not a directory — refusing to use it as a worker TMPDIR" >&2
+    return 1
+  fi
+  (umask 077 && mkdir -p "$dir") || return 1
+  chmod 700 "$dir" || return 1
+  printf 'TMPDIR=%q ' "$dir"
 }
 
 # The mcpServers catalog (#1304): named remote MCP servers a dispatcher launch

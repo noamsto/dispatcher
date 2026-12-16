@@ -33,6 +33,7 @@ func (r *run) remove(ctx context.Context, c *candidate) (removed bool, code int)
 	// The resume record is keyed by the worktree's own realpath, so it must be
 	// computed while the directory still exists (#556).
 	anchor, _ := wtgit.AnchorPath(c.wtpath)
+	tmp := wtgit.TmpDirPath(c.wtpath)
 	// The row's crew id comes from sources the kills and removal below destroy.
 	c.crewID = rowCrewID(ctx, r.p.Tmux, worktreeWindows(ctx, r.p.Tmux, c.wtpath), c.wtpath, c.branch, r.busDocs, indexCrewDocs(r.paths))
 
@@ -148,6 +149,7 @@ func (r *run) remove(ctx context.Context, c *candidate) (removed bool, code int)
 	}
 	r.say("reaped " + c.branch + " (" + c.label + suffix + ")")
 	removeAnchor(anchor)
+	wtgit.RemoveTmpDir(tmp)
 	if err := r.p.Append(rowLog(r.paths, c.crewID), r.reapRow(c)); err != nil {
 		// Best-effort: the tree is gone, so the reaped row, forget, branch
 		// delete and label release must still run, and the sweep go on.

@@ -2,6 +2,7 @@ package policy
 
 import (
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -208,16 +209,18 @@ func Touches(touched []string, line string) bool {
 }
 
 // RootsInput locates the roots BuildRoots derives. CrewDir is the repo crew
-// dir, the one holding artifacts and grants.
+// dir, the one holding artifacts and grants. TmpDir is the worker's private
+// temporary dir, "" for none.
 type RootsInput struct {
-	Home, Work, CrewDir, Branch string
-	RORoots                     []string // trusted, immutable
+	Home, Work, CrewDir, Branch, TmpDir string
+	RORoots                             []string // trusted, immutable
 }
 
 // BuildRoots returns the allowed roots, each dropped when it fails its check:
-// the worktree, the branch's artifacts dir, each grant some touched path lies
-// under (only those reach validate, which returns the grant's canonical dir),
-// and the read-only roots as immutable.
+// the worktree, the branch's artifacts dir (created or not), the worker's
+// private temporary dir, each grant some touched path lies under (only those
+// reach validate, which returns the grant's canonical dir), and the read-only
+// roots as immutable.
 func BuildRoots(in RootsInput, touched []string, validate func(line string) (string, error)) ([]Root, error) {
 	var roots []Root
 	add := func(spelled, canon string, immutable bool) {
@@ -241,11 +244,12 @@ func BuildRoots(in RootsInput, touched []string, validate func(line string) (str
 		}
 	}
 
-	d := in.CrewDir + "/artifacts/" + in.Branch
-	if branchDirsOK(in.CrewDir+"/artifacts", in.Branch, true) {
-		if c, err := realpath(d); err == nil {
-			add(d, c, false)
-		}
+	if c, ok := artifactsCanon(in.CrewDir, in.Branch); ok {
+		add(in.CrewDir+"/artifacts/"+in.Branch, c, false)
+	}
+
+	if c, ok := tmpCanon(in.TmpDir, h); ok {
+		add(in.TmpDir, c, false)
 	}
 
 	grants := in.CrewDir + "/grants/" + in.Branch
@@ -275,6 +279,62 @@ func BuildRoots(in RootsInput, touched []string, validate func(line string) (str
 		}
 	}
 	return roots, nil
+}
+
+// artifactsCanon is the canonical form of crewDir/artifacts/<branch>, which
+// need not exist yet: every component from crewDir/artifacts down that exists
+// must be a dir, not a symlink, and the first missing one starts a tail that is
+// appended to the deepest existing dir's real path. A write's target resolves
+// the same way, so it lands under this root only through real dirs.
+func artifactsCanon(crewDir, branch string) (string, bool) {
+	existing := crewDir
+	var tail []string
+	for _, part := range append([]string{"artifacts"}, strings.Split(branch, "/")...) {
+		switch part {
+		case "":
+			continue
+		case ".", "..":
+			return "", false
+		}
+		if len(tail) == 0 {
+			fi, err := os.Lstat(existing + "/" + part)
+			if err == nil && fi.IsDir() {
+				existing += "/" + part
+				continue
+			}
+			if !errors.Is(err, fs.ErrNotExist) {
+				return "", false
+			}
+		}
+		tail = append(tail, part)
+	}
+	c, err := realpath(existing)
+	if err != nil {
+		return "", false
+	}
+	return filepath.Join(append([]string{c}, tail...)...), true
+}
+
+// tmpCanon is the canonical form of the worker's private temporary dir: a
+// real dir (not a symlink) the user owns, closed to group and other, that is
+// not home and holds no home (home is its canonical form).
+func tmpCanon(tmp, home string) (string, bool) {
+	if tmp == "" {
+		return "", false
+	}
+	fi, err := os.Lstat(tmp)
+	if err != nil || !fi.IsDir() || fi.Mode().Perm()&0o077 != 0 {
+		return "", false
+	}
+	st, ok := fi.Sys().(*syscall.Stat_t)
+	if !ok || int(st.Uid) != os.Getuid() {
+		return "", false
+	}
+	c, err := realpath(tmp)
+	if err != nil || strings.HasPrefix(home+"/", c+"/") {
+		return "", false
+	}
+	return c, true
 }
 
 // branchDirsOK reports whether every dir from base down to the branch's

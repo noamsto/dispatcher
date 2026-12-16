@@ -48,6 +48,7 @@ type RunRequest struct {
 	Policy     string // "", "deny-all" or "tool"; "" is deny-all
 	Branch     string
 	RORoots    []string
+	TmpDir     string // the worker's private TMPDIR, a writable root under --policy tool
 	LaunchMode string // the child's permission mode; the policy allows a claude plan exit only from auto
 	// The push scope dispatch read from its locked-only repos record, and the
 	// PR base; slug and push URL go together.
@@ -259,17 +260,20 @@ func sessionUsage(caps capability.Engine, session string, resume bool) string {
 	return ""
 }
 
-// policyUsage is the flag misuse of --policy, --branch, --ro-root, --launch-mode
-// and the push scope flags --slug, --push-url and --base.
+// policyUsage is the flag misuse of --policy, --branch, --ro-root, --tmpdir,
+// --launch-mode and the push scope flags --slug, --push-url and --base.
 func policyUsage(req RunRequest) string {
 	switch req.Policy {
 	case "", "deny-all":
-		if req.Branch != "" || len(req.RORoots) > 0 || req.LaunchMode != "" || req.Slug != "" || req.PushURL != "" || req.Base != "" {
-			return "--branch, --ro-root, --launch-mode, --slug, --push-url and --base need --policy tool"
+		if req.Branch != "" || len(req.RORoots) > 0 || req.TmpDir != "" || req.LaunchMode != "" || req.Slug != "" || req.PushURL != "" || req.Base != "" {
+			return "--branch, --ro-root, --tmpdir, --launch-mode, --slug, --push-url and --base need --policy tool"
 		}
 	case "tool":
 		if req.Branch == "" {
 			return "--policy tool requires --branch"
+		}
+		if req.TmpDir != "" && !filepath.IsAbs(req.TmpDir) {
+			return fmt.Sprintf("--tmpdir %q is not absolute", req.TmpDir)
 		}
 		if b := workerBranch(req.Worker); req.Branch != b {
 			return fmt.Sprintf("--branch %q is not the branch of --worker %q", req.Branch, req.Worker)
@@ -411,7 +415,7 @@ func selectPolicy(ctx context.Context, req RunRequest, work string, crew bus.Cre
 	env := o.Environ()
 	p, err := policy.New(policy.Context{
 		Engine: req.Engine, Work: work, Branch: req.Branch, CrewDir: crew.Dir, RepoCrewDir: crew.RepoDir, SocketDir: sock,
-		StateRoot: bus.StateRoot(o.Getenv), Home: home, GrantRoots: roots, RORoots: req.RORoots,
+		StateRoot: bus.StateRoot(o.Getenv), Home: home, GrantRoots: roots, RORoots: req.RORoots, TmpDir: req.TmpDir,
 		WorkerID: req.Worker, LaunchMode: req.LaunchMode, Scope: scopeOf(req), ApproverFile: approverFile,
 		Guards: policy.Guards{
 			SecretRead: o.Build.SecretReadGuard, TmuxServer: o.Build.TmuxServerGuard, PublicLeak: o.Build.PublicLeakGuard,

@@ -68,17 +68,28 @@ func TestSupRunPolicyFlags(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := p.Parse([]string{"sup", "run", "--policy", "tool", "--branch", "feat/x", "--ro-root", "/a,b", "--ro-root", "/c", "--", "claude"}); err != nil {
+	if _, err := p.Parse([]string{"sup", "run", "--policy", "tool", "--branch", "feat/x", "--ro-root", "/a,b", "--ro-root", "/c", "--tmpdir", "/t", "--", "claude"}); err != nil {
 		t.Fatal(err)
 	}
-	if got := strings.Join(r.Sup.Run.RORoot, "|"); r.Sup.Run.Policy != "tool" || r.Sup.Run.Branch != "feat/x" || got != "/a,b|/c" {
-		t.Fatalf("policy %q branch %q ro-roots %q", r.Sup.Run.Policy, r.Sup.Run.Branch, got)
+	if got := strings.Join(r.Sup.Run.RORoot, "|"); r.Sup.Run.Policy != "tool" || r.Sup.Run.Branch != "feat/x" || got != "/a,b|/c" || r.Sup.Run.TmpDir != "/t" {
+		t.Fatalf("policy %q branch %q ro-roots %q tmpdir %q", r.Sup.Run.Policy, r.Sup.Run.Branch, got, r.Sup.Run.TmpDir)
 	}
 
-	code, _, errs := crewRun(t, noCwdEnv, "sup", "run", "--crew", "c1", "--worker", "worker:feat/x#s1", "--engine", "claude",
-		"--work", "/w", "--session", "6f1c2b7e-0d3a-4c1e-9a55-2f0b8e4d7a10", "--policy", "allow-all", "--", "claude")
-	if code != exitUsage || !strings.Contains(errs, "--policy must be deny-all or tool") {
-		t.Fatalf("crew sup run --policy allow-all = %d %q, want usage exit %d", code, errs, exitUsage)
+	base := []string{"sup", "run", "--crew", "c1", "--worker", "worker:feat/x#s1", "--engine", "claude",
+		"--work", "/w", "--session", "6f1c2b7e-0d3a-4c1e-9a55-2f0b8e4d7a10"}
+	for _, c := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"--policy", "allow-all"}, "--policy must be deny-all or tool"},
+		{[]string{"--tmpdir", "/t"}, "need --policy tool"},
+		{[]string{"--policy", "tool", "--branch", "feat/x", "--tmpdir", "rel/t"}, `--tmpdir "rel/t" is not absolute`},
+	} {
+		args := append(append(append([]string{}, base...), c.args...), "--", "claude")
+		code, _, errs := crewRun(t, noCwdEnv, args...)
+		if code != exitUsage || !strings.Contains(errs, c.want) {
+			t.Fatalf("crew sup run %q = %d %q, want usage exit %d with %q", c.args, code, errs, exitUsage, c.want)
+		}
 	}
 }
 

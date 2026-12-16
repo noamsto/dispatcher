@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 
 	"github.com/noamsto/dispatcher/crew/internal/gitguard"
 )
@@ -31,6 +32,38 @@ func AnchorPath(wt string) (string, error) {
 		data = os.Getenv("HOME") + "/.local/share"
 	}
 	return data + "/crew/worktrees/" + hex.EncodeToString(sum[:]), nil
+}
+
+// TmpDirPath is `worker_tmpdir_path`: the private TMPDIR dispatch gives the
+// worker at wt, keyed by wt's realpath (wt itself when it does not resolve).
+// The key must match the bash helper's byte for byte: dispatch makes the dir
+// and reap removes it.
+func TmpDirPath(wt string) string {
+	real, err := filepath.EvalSymlinks(wt)
+	if err != nil {
+		real = wt
+	}
+	real, _ = filepath.Abs(real)
+	sum := sha256.Sum256([]byte(real))
+	cache := os.Getenv("XDG_CACHE_HOME")
+	if !filepath.IsAbs(cache) {
+		cache = os.Getenv("HOME") + "/.cache"
+	}
+	return cache + "/dispatcher/tmp/" + hex.EncodeToString(sum[:8])
+}
+
+// RemoveTmpDir removes a worker's private TMPDIR when it is a real dir the
+// user owns; a symlink planted in its place is left alone, so its target
+// survives.
+func RemoveTmpDir(dir string) {
+	fi, err := os.Lstat(dir)
+	if err != nil || !fi.IsDir() {
+		return
+	}
+	if st, ok := fi.Sys().(*syscall.Stat_t); !ok || int(st.Uid) != os.Getuid() {
+		return
+	}
+	_ = os.RemoveAll(dir)
 }
 
 // TrustedCwd is `_wt_trusted_cwd`: the directory a dispatcher command whose cwd

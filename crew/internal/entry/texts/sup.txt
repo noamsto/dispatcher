@@ -24,7 +24,10 @@ caller's context does not name it.
              escalate, answers a plan exit itself and escalates questions.
              tool needs --branch <b>, the branch of --worker, and takes
              repeatable --ro-root <dir>, absolute existing dirs the worker may
-             read, and --launch-mode <mode>, which must equal the argv's
+             read, --tmpdir <dir>, the worker's absolute private TMPDIR, which
+             it may write while it is a 0700 dir the user owns (the branch's
+             artifacts dir is writable whether or not it exists yet),
+             and --launch-mode <mode>, which must equal the argv's
              --permission-mode (a claude plan exit is allowed only from
              auto). It also takes the push scope: --slug <owner/repo> and
              --push-url <url> together, from dispatch config's locked-only

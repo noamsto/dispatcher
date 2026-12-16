@@ -1225,9 +1225,11 @@ _sup_ro_roots() {
 # sends as the lead's first user message. A fourth argument `resume` adds
 # --resume; <extra> is a string of words placed right before the `--`. A claude
 # lead launches with --permission-mode auto, which --launch-mode names.
+# --tmpdir names the private TMPDIR worker_tmp_env made, which the tool policy
+# lets the worker write.
 _sup_prefix() {
   local -n _sp="$1"
-  local _pf _roots _qc _qw _qwt _qs _qf _qb _res="" _lm=""
+  local _pf _roots _qc _qw _qwt _qs _qf _qb _qt _res="" _lm=""
   [ "${4:-}" = resume ] && _res=" --resume"
   [ "$2" = claude ] && _lm=" --launch-mode auto"
   write_launch_prompt _pf "$3"
@@ -1238,7 +1240,8 @@ _sup_prefix() {
   shell_quote _qs "$lead_sid"
   shell_quote _qf "$_pf"
   shell_quote _qb "$branch"
-  _sp="crew sup run --crew $_qc --worker $_qw --engine $2 --work $_qwt --session $_qs$_res --prompt-file $_qf --policy tool --branch $_qb$_roots$_lm${5:-} -- "
+  shell_quote _qt "$(worker_tmpdir_path "$wt_path")"
+  _sp="crew sup run --crew $_qc --worker $_qw --engine $2 --work $_qwt --session $_qs$_res --prompt-file $_qf --policy tool --branch $_qb --tmpdir $_qt$_roots$_lm${5:-} -- "
 }
 
 # _sup_fresh_args <var> <execute prompt> <review prompt> — set <var> to the
@@ -1537,6 +1540,12 @@ _artifacts_dir_bad() {
     fi
   done
   return 1
+}
+
+# _granted_artifacts_dir <branch> — print the branch's artifacts dir, or nothing
+# when _artifacts_dir_bad refuses it.
+_granted_artifacts_dir() {
+  _artifacts_dir_bad "$1" >/dev/null || printf '%s' "$crew_dir/artifacts/$1"
 }
 
 ATTACH_MAX_BYTES=$((10 * 1024 * 1024))

@@ -100,6 +100,7 @@ func (o Options) remove(ctx context.Context, it *Item, stderr io.Writer) (string
 		return dir, errors.New("changed while saving; archived, but nothing removed — review it again")
 	}
 	anchor, _ := wtgit.AnchorPath(wt)
+	tmp := wtgit.TmpDirPath(wt)
 	// The checks run again right before the removal, as reap's do.
 	if err := checkBaseline(common, admin, it.cwd, stderr); err != nil {
 		return dir, err
@@ -118,6 +119,7 @@ func (o Options) remove(ctx context.Context, it *Item, stderr io.Writer) (string
 	if anchor != "" {
 		_ = syscall.Unlink(anchor)
 	}
+	wtgit.RemoveTmpDir(tmp)
 	cmd, err = wtgit.CommonCommand(ctx, common, wtgit.Opts{Stderr: stderr}, "branch", "-D", "--", it.Branch)
 	if err != nil {
 		return dir, errDrift

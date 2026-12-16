@@ -949,7 +949,7 @@ _l9_engine_line() {
   # Re-passing --append-system-prompt-file matters on a continue: it forces
   # --system-prompt-snapshot off, so the worker protocol is applied fresh rather
   # than replayed from the conversation's recorded prompt.
-  launch_cmd="GIT_EDITOR=true GIT_SEQUENCE_EDITOR=: $(worker_browser_env "$branch" "$wt_path" "$agent_browser_worker_config")${tmux_env}${ids}$(claude_lean_env)$(claude_subagent_effort_env "$effort")${sup}claude $cont --name $q_agent_name --model $q_model --effort $q_effort$advisor_arg$sid_flag $mcp_arg$mcp_args $xreview_mcp --settings $(claude_worker_plugin_settings "$settings" "$chrome" "$code_mode")$(launch_dir_args claude "$branch")$headless_args --append-system-prompt-file $system_prompt_file --permission-mode auto$(claude_chrome_flag "$chrome")$prompt_arg"
+  launch_cmd="GIT_EDITOR=true GIT_SEQUENCE_EDITOR=: $(worker_browser_env "$branch" "$wt_path" "$agent_browser_worker_config")${tmux_env}${ids}$(claude_lean_env)$(claude_subagent_effort_env "$effort")${sup}claude $cont --name $q_agent_name --model $q_model --effort $q_effort$advisor_arg$sid_flag $mcp_arg$mcp_args $xreview_mcp --settings $(claude_worker_plugin_settings "$settings" "$chrome" "$code_mode" "$(_granted_artifacts_dir "$branch")" "$(worker_tmpdir_path "$wt_path")")$(launch_dir_args claude "$branch")$headless_args --append-system-prompt-file $system_prompt_file --permission-mode auto$(claude_chrome_flag "$chrome")$prompt_arg"
 }
 
 # --takeover-line: the supervisor hands a headless lead's session to a human's
@@ -994,6 +994,8 @@ if [ -n "$takeover_line" ]; then
   printf -v q_model '%q' "$model"
   printf -v q_effort '%q' "$effort"
   tmux_env="$(worker_tmux_env "$wt_path")" || exit 1
+  tmp_env="$(worker_tmp_env "$wt_path")" || exit 1
+  tmux_env+="$tmp_env"
   if [ "$agent" = pi ]; then
     _pi_agent_setup
     pi_bin="$(_takeover_pi_bin)" || exit 1
@@ -1637,6 +1639,7 @@ _hdr_set worker_id "$worker_id"
 _hdr_set resume true
 _hdr_set protocol_dir "$PROTOCOL_DIR"
 _hdr_set artifacts_dir "$crew_dir/artifacts/$branch"
+_hdr_set tmpdir "$(worker_tmpdir_path "$wt_path")"
 _hdr_set protocol "$protocol"
 _hdr_set chrome "$([ -n "$chrome" ] && echo true || echo false)"
 if [ -n "$code_mode" ]; then
@@ -1815,6 +1818,8 @@ printf -v q_model '%q' "$model"
 printf -v q_effort '%q' "$effort"
 
 tmux_env="$(worker_tmux_env "$wt_path")" || exit 1
+tmp_env="$(worker_tmp_env "$wt_path")" || exit 1
+tmux_env+="$tmp_env"
 
 lead_prompt="Read WORKER_TASK.md and continue it.${push_mandate}${plan_note}${reorient}${grid_note}${protocol_note}"
 [ "$agent" != pi ] || lead_prompt="Read WORKER_TASK.md and continue it.${push_mandate}${plan_note}${reorient}${process_authority}${grid_note}${protocol_note}"
