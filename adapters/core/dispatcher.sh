@@ -1647,15 +1647,22 @@ _launcher_runtime_path='@launcherRuntimePath@'
 engine_env_path="$(engine_path)"
 
 # Per-project MCP (#1277, #1304): dispatcherMcp's owner/repo entry for this
-# repo, else its org's, else none. claudeai and analytics are claude-only words
+# repo, else its org's, else none. The super agent runs outside any repo, so it
+# takes superAgent.mcp instead. claudeai and analytics are claude-only words
 # the other engines ignore; every other word names an mcpServers catalog entry
 # (dispatch-config refused unknown names), rendered below into the engine's own
 # per-launch mechanism.
-slug="$(_origin_slug)"
 optins=""
-if [ -n "$slug" ]; then
-  optins="$(jq -r --arg r "$(printf '%s' "$slug" | tr '[:upper:]' '[:lower:]')" '
-    .dispatcherMcp // {} | (.[$r] // .[$r | split("/")[0]] // []) | join(" ")' <<<"$settings")"
+if [ -n "${CREW_SUPER:-}" ]; then
+  mcp_from="superAgent.mcp"
+  optins="$(jq -r '.superAgent.mcp // [] | join(" ")' <<<"$settings")"
+else
+  slug="$(_origin_slug)"
+  mcp_from="dispatcherMcp for $slug"
+  if [ -n "$slug" ]; then
+    optins="$(jq -r --arg r "$(printf '%s' "$slug" | tr '[:upper:]' '[:lower:]')" '
+      .dispatcherMcp // {} | (.[$r] // .[$r | split("/")[0]] // []) | join(" ")' <<<"$settings")"
+  fi
 fi
 catalog_names=()
 for optin in $optins; do
@@ -1666,7 +1673,7 @@ for optin in $optins; do
 done
 catalog=""
 if [ "${#catalog_names[@]}" -gt 0 ]; then
-  catalog="$(mcp_catalog_pick "dispatcher: dispatcherMcp for $slug" "$settings" "${catalog_names[@]}")" || exit 1
+  catalog="$(mcp_catalog_pick "dispatcher: $mcp_from" "$settings" "${catalog_names[@]}")" || exit 1
 fi
 
 # _queued_owner_messages — the owner messages the outgoing session enqueued but
@@ -1990,7 +1997,7 @@ while :; do
       analytics)
         mcp_file="$HOME/.config/claude-code/mcp-posthog.json"
         [ -f "$mcp_file" ] || {
-          echo "dispatcher: dispatcherMcp opts $slug into $optin, but its config is missing at $mcp_file" >&2
+          echo "dispatcher: $mcp_from opts into $optin, but its config is missing at $mcp_file" >&2
           exit 1
         }
         mcp_configs+=("--mcp-config=$mcp_file")

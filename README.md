@@ -426,7 +426,7 @@ stays denied for every launch). Every other claude worker launch passes
 lean profile below denies `mcp__claude-in-chrome__*`, even where Claude's own
 default would enable it.
 
-`programs.dispatcher.superAgent.{remoteControl,homeHost,sessionName,root}` pin the
+`programs.dispatcher.superAgent.{remoteControl,homeHost,sessionName,root,mcp}` pin the
 matching `superAgent` keys in the locked layer; unset, they are not written (see
 `dispatcher --super` below).
 
@@ -444,7 +444,9 @@ skills and the Agent tool stay. Codex, cursor and pi dispatcher launches keep
 their own profiles and add only the `dispatcherMcp` catalog servers below.
 
 A project that triages through connectors opts back in with `dispatcherMcp`
-(see "Settings"). claude.ai connectors load all or none: the only switch is
+(see "Settings"); the super agent (`dispatcher --super`) runs outside any repo,
+so it opts in with `superAgent.mcp` instead, the same words.
+claude.ai connectors load all or none: the only switch is
 `ENABLE_CLAUDEAI_MCP_SERVERS`, `--strict-mcp-config` drops every connector
 regardless of it, and `--mcp-config` cannot name one. So `claudeai` turns them
 all back on, and because it skips `--strict-mcp-config`, user- and
@@ -984,7 +986,11 @@ the owner's word. A launch without `--fresh` resets the marker to the setting:
 written when it is on (claude), removed otherwise. Settings:
 `superAgent.remoteControl` (default false), `superAgent.homeHost`,
 `superAgent.sessionName` (at most 80 characters, not starting with `-`, no
-control characters) and `superAgent.root` (absolute path, default unset). With
+control characters), `superAgent.root` (absolute path, default unset) and
+`superAgent.mcp` (default unset: lean). `mcp` is the super session's MCP
+opt-ins, the same words as a `dispatcherMcp` value (`claudeai`, `analytics`, an
+`mcpServers` name; unknown names fail `dispatch-config`); `dispatcherMcp` never
+matches the super agent, which runs outside any repo. With
 `root` set, `--super` switches into it before any check, so `$HOME` and an
 ancestor of it are still refused, the folder is the one pre-trusted, and
 `--fresh` and `--relaunch` use it too; unset, the launch folder is used.
