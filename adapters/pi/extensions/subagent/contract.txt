@@ -1,7 +1,7 @@
 # Child-spawn contract the dispatcher relies on in pi's subagent extension: one row per source line.
 # Check with scripts/pi-subagent-contract.sh --pinned | --installed; rows: file<TAB>scope<TAB>literal (scope: both|pinned|upstream).
 # A line whose text differs between our copy and upstream gets one pinned row and one upstream row, never a both row.
-version	1.5.2
+version	1.10.0
 index.ts	upstream	const args: string[] = ["--mode", "json", "-p", "--no-session"];
 index.ts	pinned	const args: string[] = ["--mode", "json", "-p", "--no-session", "--no-approve"];
 index.ts	both	if (model) args.push("--model", model);
