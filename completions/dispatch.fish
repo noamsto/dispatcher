@@ -48,6 +48,8 @@ complete -c dispatch -n 'not __fish_seen_subcommand_from resume migrate' -l lazy
 complete -c dispatch -n 'not __fish_seen_subcommand_from resume migrate' -l status -d 'Add a crew-status pane beside the grid'
 complete -c dispatch -n 'not __fish_seen_subcommand_from resume migrate' -l fresh-seams -d 'Relaunch the lead fresh at the seams'
 complete -c dispatch -n 'not __fish_seen_subcommand_from resume migrate' -l no-fresh-seams -d 'Keep one lead session'
+complete -c dispatch -n 'not __fish_seen_subcommand_from resume migrate' -l repo-map -d 'Attach a ranked repo map'
+complete -c dispatch -n 'not __fish_seen_subcommand_from resume migrate' -l no-repo-map -d 'Skip the repo map'
 complete -c dispatch -n 'not __fish_seen_subcommand_from resume migrate' -l parent -r -f -d 'Mint the issue as a sub-issue of N'
 complete -c dispatch -n 'not __fish_seen_subcommand_from resume migrate' -l also-closes -r -f -d 'Extra issue the PR also closes'
 complete -c dispatch -n 'not __fish_seen_subcommand_from resume migrate' -l crew-id -r -f -d 'Crew to post to'
