@@ -1704,7 +1704,7 @@ _queued_owner_messages() {
   fi
   # Harness-written rows reach the transcript as owner-looking text: match the
   # known envelopes, not any tag, so a pasted <div> or XML snippet stays.
-  harness='^\s*<(task-notification|agent-message|teammate-message|system-reminder|command-name|command-message|command-args|local-command-[a-z]+|bash-input|bash-stdout|bash-stderr|user-prompt-submit-hook|ide_[a-z_]+)[\s>/]'
+  harness='^\s*(<(task-notification|agent-message|teammate-message|system-reminder|command-name|command-message|command-args|local-command-[a-z]+|bash-input|bash-stdout|bash-stderr|user-prompt-submit-hook|ide_[a-z_]+)[\s>/]|\[Request interrupted by user)'
   # shellcheck disable=SC2016 # jq variables
   if [ -z "$transcript" ] || [ ! -r "$transcript" ] || ! out=$(jq -nRr --arg harness "$harness" '
     reduce (inputs | select(contains("queue-operation")) | fromjson? | objects | select(.type == "queue-operation")) as $r ([];
@@ -1738,8 +1738,8 @@ _queued_owner_messages() {
   if ! unanswered=$(jq -nRr --arg harness "$harness" '
     def text_of: if type == "string" then . elif type == "array" then ([.[] | select(type == "object" and .type == "text") | .text | strings] | join("\n")) else "" end;
     reduce (inputs | fromjson? | objects) as $r (null;
-      (if $r.type == "user" and ($r.isMeta | not) and ($r.isCompactSummary | not) then ($r.message.content? | text_of)
-       elif $r.type == "attachment" and $r.attachment.type? == "queued_command" then ($r.attachment.prompt | text_of)
+      (if $r.type == "user" and ($r.isMeta | not) and ($r.isCompactSummary | not) then ((($r.message | objects | .content) // null) | text_of)
+       elif $r.type == "attachment" then ((($r.attachment | objects | select(.type == "queued_command") | .prompt) // null) | text_of)
        else null end) as $t
       | if $t != null and ($t | test("\\S")) and ($t | test($harness) | not) then {t: $t, a: false}
         elif . != null and $r.type == "assistant" and ([$r.message.content[]? | select(type == "object" and .type == "text") | .text | strings | select(test("\\S"))] | length) > 0 then .a = true

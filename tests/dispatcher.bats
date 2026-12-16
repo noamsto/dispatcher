@@ -2771,11 +2771,12 @@ _unanswered_run() {
     printf '{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","name":"Bash"}]}}\n'
     printf '{"type":"user","message":{"role":"user","content":[{"type":"tool_result","content":"ok"}]}}\n'
     printf '{"type":"user","message":{"role":"user","content":"<task-notification>x</task-notification>"}}\n'
+    printf '{"type":"user","message":{"role":"user","content":[{"type":"text","text":"[Request interrupted by user]"}]}}\n'
   } >"$F"
   _unanswered_run "$F"
   [[ "$prompt" == *"last message, which the previous session received but never answered in text"* ]]
   [[ "$prompt" == *"[voice f] ship it"* ]]
-  [[ "$prompt" != *"older ask"* ]]
+  [[ "$prompt" != *"older ask"* && "$prompt" != *"Request interrupted"* ]]
   [[ "$stderr" == *"never answered in text"* ]]
 }
 
