@@ -129,10 +129,8 @@ worker_tmpdir_path() {
 }
 
 # worker_tmp_env <worktree> — make the worker's private TMPDIR (0700) and print
-# its TMPDIR assignment with a trailing space. Every engine's lead and role panes
-# get it, so a scratch file (mktemp) never lands in the shared /tmp; the crew
-# sup tool policy (--tmpdir) lets the worker write it without a permission
-# decision, and claude's classifier gets an allow note for it.
+# its TMPDIR assignment with a trailing space, so scratch files (mktemp) stay out
+# of the shared /tmp.
 worker_tmp_env() {
   local dir
   dir="$(worker_tmpdir_path "$1")"
