@@ -22,6 +22,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"unicode"
 
 	"github.com/noamsto/dispatcher/crew/internal/sup/policy"
 )
@@ -87,9 +88,13 @@ func Generate(opts Options) (Result, error) {
 		}
 	}
 
+	rootReal, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		return Result{}, err
+	}
 	var files []*fileInfo
 	for _, p := range paths {
-		if fi := analyze(root, p); fi != nil {
+		if fi := analyze(root, rootReal, p); fi != nil {
 			files = append(files, fi)
 		}
 	}
@@ -154,7 +159,7 @@ func listFiles(root string) ([]string, error) {
 	}
 	var paths []string
 	for p := range strings.SplitSeq(string(out), "\x00") {
-		if p != "" && !isSecretPath(p) {
+		if p != "" && !isSecretPath(p) && strings.IndexFunc(p, unicode.IsControl) < 0 {
 			paths = append(paths, p)
 		}
 	}
@@ -183,7 +188,7 @@ type fileInfo struct {
 
 var identRE = regexp.MustCompile(`[A-Za-z_][A-Za-z0-9_]*`)
 
-func analyze(root, p string) *fileInfo {
+func analyze(root, rootReal, p string) *fileInfo {
 	lang := langOf(p)
 	if lang == "" {
 		return nil
@@ -191,6 +196,10 @@ func analyze(root, p string) *fileInfo {
 	full := filepath.Join(root, p)
 	st, err := os.Lstat(full)
 	if err != nil || !st.Mode().IsRegular() || st.Size() > maxFileBytes {
+		return nil
+	}
+	// A tracked directory swapped for a symlink would read outside the repo.
+	if real, err := filepath.EvalSymlinks(full); err != nil || !strings.HasPrefix(real, rootReal+string(filepath.Separator)) {
 		return nil
 	}
 	src, err := os.ReadFile(full)
@@ -304,7 +313,7 @@ func rank(files []*fileInfo, seeds []string) []float64 {
 }
 
 // render fills the budget with files in rank order; each file is its path plus
-// its definition signatures. Seed files always lead.
+// its definition signatures. Seeds carry most of the teleport mass, so they rank first.
 func render(files []*fileInfo, ranks []float64, budget int) (string, int) {
 	order := make([]int, len(files))
 	for i := range order {

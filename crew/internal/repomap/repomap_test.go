@@ -194,3 +194,26 @@ func TestRunWritesOutAndReports(t *testing.T) {
 		t.Errorf("missing spec exits %d; want 1", code)
 	}
 }
+
+func TestSkipsControlCharNamesAndSymlinkedDirs(t *testing.T) {
+	root := fixture(t)
+	write(t, root, "weird\nname.go", "package w\n\nfunc WeirdThing() {}\n")
+	write(t, root, "real/inner.go", "package real\n\nfunc InnerThing() {}\n")
+	outside := t.TempDir()
+	write(t, outside, "out.go", "package out\n\nfunc OutsideThing() {}\n")
+	gitIn(t, root, "add", "-A")
+	gitIn(t, root, "commit", "-qm", "more")
+	// A tracked directory later swapped for a link to somewhere else.
+	if err := os.RemoveAll(filepath.Join(root, "real")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(root, "real")); err != nil {
+		t.Fatal(err)
+	}
+	r := gen(t, Options{Root: root, Budget: 4000})
+	for _, bad := range []string{"WeirdThing", "weird", "InnerThing", "OutsideThing"} {
+		if strings.Contains(r.Text, bad) {
+			t.Errorf("map holds %q:\n%s", bad, r.Text)
+		}
+	}
+}
