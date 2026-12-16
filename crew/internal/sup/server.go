@@ -95,11 +95,12 @@ type Config struct {
 	// DeliverEvery is how often a lead's delivery loop scans for overdue
 	// msgs; zero selects DefaultDeliverEvery.
 	DeliverEvery time.Duration
-	Unread       time.Duration // zero selects DefaultUnread
-	Pane         string        // the pane stamped @crew_sup; "" stamps none
-	Tmux         tmux.Client   // sets the stamp; required with Pane
-	TmuxSocket   string        // the supervisor's tmux server socket, from $TMUX; "" outside tmux
-	Seams        *Seams        // arms the fresh-seam relaunch; nil leaves it off
+	Unread       time.Duration     // zero selects DefaultUnread
+	Pane         string            // the pane stamped @crew_sup; "" stamps none
+	Peek         func(event.Event) // sees every engine event, for the pane's read-only view; nil sees none
+	Tmux         tmux.Client       // sets the stamp; required with Pane
+	TmuxSocket   string            // the supervisor's tmux server socket, from $TMUX; "" outside tmux
+	Seams        *Seams            // arms the fresh-seam relaunch; nil leaves it off
 	// Approver verifies every allow; nil refuses them all, and ApproverWhy
 	// says why there is none in the journal.
 	Approver    ed25519.PublicKey
@@ -184,6 +185,8 @@ type server struct {
 	childTake   bool // the open take-over was opened by the engine child, whose token was stranded
 	planned     bool // the current child is being stopped on purpose
 	launching   bool // a child may be running whose pid run does not hold yet
+	pausing     bool // an Idle pause found the turn idle: sends are refused until it ends
+	sending     int  // sends between beginSend and their run.Send returning
 	stopping    bool
 	closing     bool
 	reading     map[*net.UnixConn]struct{}
@@ -603,7 +606,7 @@ func (s *server) launch(sid string, resume bool, by launchCause) (*Run, error) {
 	}
 	run := &Run{
 		Name:    s.cfg.Engine,
-		Engine:  &tap{Engine: eng, ch: make(chan event.Event), seen: s.sessionSeen, sid: s.sessionID, fault: s.fault, idle: s.idle, blocked: s.denyBreak},
+		Engine:  &tap{Engine: eng, ch: make(chan event.Event), seen: s.sessionSeen, sid: s.sessionID, fault: s.fault, idle: s.idle, blocked: s.denyBreak, peek: s.peekHook()},
 		Policy:  s.cfg.Policy,
 		Journal: s.journal,
 		Budget:  s.cfg.Budget,
@@ -635,6 +638,7 @@ type tap struct {
 	idle  *idleActor
 	// blocked runs off the tap's goroutine: the hold's bus post can be slow.
 	blocked func(string)
+	peek    func(event.Event) // nil when no pane view
 }
 
 func (t *tap) SessionID() string { return t.sid() }
@@ -656,6 +660,9 @@ func (t *tap) Start(ctx context.Context) error {
 			if ev.Kind == event.KindBlocked {
 				go t.blocked(ev.Text)
 			}
+			if t.peek != nil {
+				t.peek(ev)
+			}
 			t.ch <- ev
 		}
 	}()
@@ -664,6 +671,31 @@ func (t *tap) Start(ctx context.Context) error {
 
 func (t *tap) Events() <-chan event.Event { return t.ch }
 
+// peekHook is cfg.Peek fed copies of each event with every string the view
+// can show scrubbed as the journal scrubs them, or nil with no view.
+func (s *server) peekHook() func(event.Event) {
+	if s.cfg.Peek == nil {
+		return nil
+	}
+	sc := func(v string) string {
+		if v == "" {
+			return v
+		}
+		return scrubText(s.scrub, v)
+	}
+	return func(ev event.Event) {
+		ev.Raw = nil
+		ev.Text, ev.Tool = sc(ev.Text), sc(ev.Tool)
+		ev.Detail.Command, ev.Detail.Path, ev.Detail.URL = sc(ev.Detail.Command), sc(ev.Detail.Path), sc(ev.Detail.URL)
+		if ev.Req != nil {
+			r := *ev.Req
+			r.Tool = sc(r.Tool)
+			ev.Req = &r
+		}
+		s.cfg.Peek(ev)
+	}
+}
+
 // testServer, when set, sees the server once its fault actor exists.
 var testServer func(*server)
 
@@ -671,12 +703,12 @@ var testServer func(*server)
 // The run does not exist yet when the actor is constructed. A run that is
 // not live is an error and is not journaled.
 func (s *server) faultSend(text string) error {
-	s.mu.Lock()
-	run := s.run
-	stopping := s.stopping
-	state := s.state
-	s.mu.Unlock()
-	if run == nil || stopping || state != stateRunning {
+	run, sent, err := s.beginSend()
+	if err != nil {
+		return errors.New("not running")
+	}
+	defer sent()
+	if run == nil {
 		return errors.New("not running")
 	}
 	if err := run.Send(text); err != nil {
@@ -1139,7 +1171,7 @@ func (s *server) waitsOn(pid int) bool {
 	s.mu.Lock()
 	own := s.launching || s.run != nil && s.run.Engine.Pid() == pid
 	s.mu.Unlock()
-	if own {
+	if own || paneChild.owns(pid) {
 		return true
 	}
 	pgid, err := syscall.Getpgid(pid)

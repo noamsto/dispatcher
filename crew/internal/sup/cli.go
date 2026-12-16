@@ -77,8 +77,8 @@ type RunOptions struct {
 
 	ApproverPath func() (string, error) // the approver verifier's path; nil is the owner's
 
-	Input         io.Reader // pane key source; nil reads stdin when it is a terminal
-	OnTakeoverKey func()    // replaces the C-t take-over; a test seam
+	Input     io.Reader    // pane key source; nil reads stdin when it is a terminal
+	OnPaneKey func([]byte) // replaces the in-place take-over's key handler; a test seam
 }
 
 func say(w io.Writer, format string, a ...any) { _, _ = fmt.Fprintf(w, format, a...) }
@@ -212,7 +212,9 @@ func RunRun(ctx context.Context, req RunRequest, stdout, stderr io.Writer, o Run
 		Scope:     scopeOf(req),
 		IdleAfter: req.IdleAfter, IdleContinues: req.IdleContinues,
 	}
-	defer startPaneKeys(ctx, req, stderr, o)()
+	peek, stopPane := startPane(ctx, req, stderr, o, paneSetup{caps: caps, crewID: crew.ID, work: opts.Work})
+	defer stopPane()
+	cfg.Peek = peek
 	if err := cfg.Serve(ctx); err != nil {
 		say(stderr, "crew: sup run: %v\n", err)
 		return exitRefused

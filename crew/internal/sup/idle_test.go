@@ -228,3 +228,31 @@ func TestQuotaHoldClearsAtReset(t *testing.T) {
 			slices.Contains(fx.h.poster.statuses(), "working sup: resumed")
 	})
 }
+
+// TestIdleArmedAfterTakeoverResume: a lead handed back between turns starts
+// no turn of its own, so the resume arms the idle timer.
+func TestIdleArmedAfterTakeoverResume(t *testing.T) {
+	ih := startIdleHarness(t)
+	ih.turn(t, "hi")
+	tok := ih.h.ok(t, Request{Verb: "pause", Takeover: true, InPlace: true, Idle: true, Window: "s:w"}).Token
+	before := ih.clock.calls()
+	ih.h.ok(t, Request{Verb: "resume", AfterTakeover: tok})
+	eventually(t, "idle timer armed by the resume", func() bool { return ih.clock.calls() == before+1 })
+	ih.fire(t)
+	eventually(t, "idle continue sent to the resumed child", func() bool {
+		return slices.Contains(ih.h.fake(1).sentTexts(), idleLine)
+	})
+}
+
+// TestIdleNotArmedByPlainResume: only a take-over's hand-back arms it.
+func TestIdleNotArmedByPlainResume(t *testing.T) {
+	ih := startIdleHarness(t)
+	ih.turn(t, "hi")
+	ih.h.ok(t, Request{Verb: "pause"})
+	before := ih.clock.calls()
+	ih.h.ok(t, Request{Verb: "resume"})
+	time.Sleep(50 * time.Millisecond)
+	if n := ih.clock.calls(); n != before {
+		t.Fatalf("idle timer arms = %d, want %d", n, before)
+	}
+}

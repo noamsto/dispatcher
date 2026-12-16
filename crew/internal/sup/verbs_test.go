@@ -1004,3 +1004,73 @@ func TestScopeFromDescendant(t *testing.T) {
 		}
 	})
 }
+
+// TestPauseIdleWaitsForTheTurn: an Idle take-over pause never interrupts a
+// running turn; once the turn ends it opens an in-place take-over.
+func TestPauseIdleWaitsForTheTurn(t *testing.T) {
+	h := startHarness(t, nil)
+	h.ok(t, Request{Verb: "send", Text: "hold"})
+	eventually(t, "turn open", func() bool { return h.call(t, Request{Verb: "status"}).Turn == "active" })
+	req := Request{Verb: "pause", Takeover: true, InPlace: true, Idle: true, Window: "s:feat-x"}
+	h.refusedWith(t, req, refusedTurnOpen)
+	h.fake(0).mu.Lock()
+	n := h.fake(0).interrupt
+	h.fake(0).mu.Unlock()
+	if n != 0 {
+		t.Fatalf("interrupts = %d, want the turn left running", n)
+	}
+	if st := h.call(t, Request{Verb: "status"}); st.State != stateRunning {
+		t.Fatalf("state = %s, want running", st.State)
+	}
+
+	h.fake(0).emit(event.Event{Kind: event.KindTurnEnd})
+	eventually(t, "turn idle", func() bool { return h.call(t, Request{Verb: "status"}).Turn == "idle" })
+	rep := h.ok(t, req)
+	if rep.State != stateTakeover {
+		t.Fatalf("pause = %+v", rep)
+	}
+	want := regexp.MustCompile(`^blocked takeover: s:feat-x in place since \d{4}-\d\d-\d\dT\d\d:\d\dZ; hands back once idle and unwatched$`)
+	if got := h.lastStatus(t); !want.MatchString(got) {
+		t.Fatalf("hold row = %q", got)
+	}
+	h.ok(t, Request{Verb: "resume", AfterTakeover: rep.Token})
+}
+
+// TestPauseIdleCountsSendsInFlight: a send that passed its state check but
+// has not opened its turn yet makes an Idle pause refuse, and a send that
+// starts while an Idle pause decides is refused, so the two never both succeed.
+func TestPauseIdleCountsSendsInFlight(t *testing.T) {
+	ready := make(chan *server, 1)
+	testServer = func(s *server) { ready <- s }
+	t.Cleanup(func() { testServer = nil })
+	h := startHarness(t, nil)
+	s := <-ready
+
+	_, sent, err := s.beginSend()
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := Request{Verb: "pause", Takeover: true, InPlace: true, Idle: true, Window: "s:w"}
+	h.refusedWith(t, req, refusedTurnOpen)
+	sent()
+
+	s.mu.Lock()
+	s.pausing = true
+	s.mu.Unlock()
+	if _, _, err := s.beginSend(); err == nil {
+		t.Fatal("beginSend during an Idle pause succeeded")
+	}
+	h.refusedWith(t, Request{Verb: "send", Text: "hi"}, "send: pause in progress")
+	s.mu.Lock()
+	s.pausing = false
+	s.mu.Unlock()
+
+	tok := h.ok(t, req).Token
+	s.mu.Lock()
+	pausing := s.pausing
+	s.mu.Unlock()
+	if pausing {
+		t.Fatal("pausing left set after the pause")
+	}
+	h.ok(t, Request{Verb: "resume", AfterTakeover: tok})
+}
