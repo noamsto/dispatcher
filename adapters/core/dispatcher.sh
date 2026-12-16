@@ -1407,24 +1407,40 @@ if [ "$overseer" = 0 ] && [ -z "${CREW_ID:-}" ] && [ "$new_crew" = 0 ] &&
   _reattach_or_switch
 fi
 
+# _clear_super_role — drop this launcher's @crew_role super stamp. A successor
+# launcher in the same pane (a crash relaunch or restore that starts while this
+# one is still in its HUP/TERM trap) stamps its own pid in @crew_launcher
+# first; clearing then would wipe the role the successor just set.
+# shellcheck disable=SC2329 # only run from EXIT traps
+_clear_super_role() {
+  local owner
+  owner=$(tmux display-message -p -t "$TMUX_PANE" '#{@crew_launcher}' 2>/dev/null) || owner=""
+  [ -z "$owner" ] || [ "$owner" = "$$" ] || return 0
+  tmux set-option -pu -t "$TMUX_PANE" @crew_role 2>/dev/null || true
+  tmux set-option -pu -t "$TMUX_PANE" @crew_launcher 2>/dev/null || true
+}
+
 # Fixed identity for the orchestrator window so it stands out from the
 # per-branch worker windows it spawns. Guarded on $TMUX — the dispatcher can be
 # launched outside a tmux pane.
 if [ "$overseer" = 0 ] && [ -n "${TMUX:-}" ]; then
+  crew_name=dispatcher
+  [ "$super" = 0 ] || crew_name=super
   if [ "$super" = 1 ]; then
     tmux set-option -p -t "$TMUX_PANE" @crew_role super
+    tmux set-option -p -t "$TMUX_PANE" @crew_launcher "$$"
     # Until the full EXIT trap below replaces this one, an early exit must not
     # leave the pane stamped super.
-    trap 'tmux set-option -pu -t "$TMUX_PANE" @crew_role 2>/dev/null || true' EXIT
+    trap '_clear_super_role' EXIT
   else
     tmux set-option -pu -t "$TMUX_PANE" @crew_role 2>/dev/null || true
   fi
   tmux set-window-option -t "$TMUX_PANE" pane-border-style "bg=#{@thm_bg},fg=#{@thm_mauve}"
   tmux set-window-option -t "$TMUX_PANE" pane-active-border-style "bg=#{@thm_bg},fg=#{@thm_mauve},bold"
-  tmux set-window-option -t "$TMUX_PANE" pane-border-format " #[bold]dispatcher#[nobold] "
+  tmux set-window-option -t "$TMUX_PANE" pane-border-format " #[bold]$crew_name#[nobold] "
   # Same @crew_* options `dispatch` stamps on workers, so lazytmux renders the
   # orchestrator badge too. colour99 clears contrast on both Catppuccin themes.
-  tmux set-window-option -t "$TMUX_PANE" @crew_name dispatcher
+  tmux set-window-option -t "$TMUX_PANE" @crew_name "$crew_name"
   tmux set-window-option -t "$TMUX_PANE" @crew_color colour99
   # No tmux event fires on a user-option set, and lazytmux's per-tick poll only
   # runs for the session a client is viewing — kick a reflow or the badge won't
@@ -1470,7 +1486,7 @@ if [ "$overseer" = 0 ]; then
   if [ -n "${TMUX:-}" ] && [ -n "${TMUX_PANE:-}" ]; then
     tmux set-window-option -t "$TMUX_PANE" @crew_id "$CREW_ID"
     tmux set-option -p -t "$TMUX_PANE" @crew_id "$CREW_ID"
-    trap '[ "$super" = 0 ] || tmux set-option -pu -t "$TMUX_PANE" @crew_role 2>/dev/null || true
+    trap '[ "$super" = 0 ] || _clear_super_role
       tmux set-window-option -u -t "$TMUX_PANE" @crew_id 2>/dev/null || true
       tmux set-option -pu -t "$TMUX_PANE" @crew_id 2>/dev/null || true' EXIT
   fi
@@ -1873,7 +1889,7 @@ if [ -n "${TMUX:-}" ] && [ -n "${TMUX_PANE:-}" ] && [ "$overseer" = 0 ]; then
     remux_pin_clear "$TMUX_PANE"
   fi
   trap '[ -z "${super_tmp:-}" ] || rm -rf -- "$super_tmp"
-    [ "$super" = 0 ] || tmux set-option -pu -t "$TMUX_PANE" @crew_role 2>/dev/null || true
+    [ "$super" = 0 ] || _clear_super_role
     [ -n "${remux_keep:-}" ] || remux_clear "$TMUX_PANE"; _close_crew_dash_children "$TMUX_PANE"
     tmux set-window-option -u -t "$TMUX_PANE" @crew_id 2>/dev/null || true
     tmux set-option -pu -t "$TMUX_PANE" @crew_id 2>/dev/null || true' EXIT

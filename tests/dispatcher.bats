@@ -5092,3 +5092,37 @@ EOF
   keep_row super _fresh_refusal_row 2 "--super is claude and pi only" --super --agent agy
   finish_rows 3
 }
+
+# The outgoing launcher's EXIT trap can run after a successor in the same pane
+# (a crash relaunch or restore) has stamped @crew_role super; it must leave the
+# successor's stamp alone.
+@test "2312: a super launcher's exit leaves a successor launcher's @crew_role alone" {
+  _super_setup
+  cat >"$STUB_DIR/tmux" <<'EOF2'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >>"$STUB_LOG"
+case "$1" in
+display-message) printf '%s\n' 999999 ;;
+esac
+exit 0
+EOF2
+  chmod +x "$STUB_DIR/tmux"
+  TMUX=/tmp/fake,1,0 TMUX_PANE=%4 CREW_ID=c1 run --separate-stderr run_launcher --super
+  [ "$status" -eq 0 ]
+  grep -qx 'set-option -p -t %4 @crew_role super' "$STUB_LOG"
+  ! grep -qx 'set-option -pu -t %4 @crew_role' "$STUB_LOG"
+}
+
+@test "2312: a super launch names its window super; a plain launch names it dispatcher" {
+  _super_setup
+  TMUX=/tmp/fake,1,0 TMUX_PANE=%4 CREW_ID=c1 run --separate-stderr run_launcher --super
+  [ "$status" -eq 0 ]
+  grep -qx 'set-window-option -t %4 @crew_name super' "$STUB_LOG"
+  ! grep -qx 'set-window-option -t %4 @crew_name dispatcher' "$STUB_LOG"
+  : >"$STUB_LOG"
+  rm -f "$STUB_DIR/launches"
+  TMUX=/tmp/fake,1,0 TMUX_PANE=%4 CREW_ID=c2 run --separate-stderr run_launcher
+  [ "$status" -eq 0 ]
+  grep -qx 'set-window-option -t %4 @crew_name dispatcher' "$STUB_LOG"
+  ! grep -q '@crew_role super' "$STUB_LOG"
+}
