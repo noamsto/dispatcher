@@ -2695,7 +2695,7 @@ _q_fixture() {
   # the ``` inside the message keeps the block from closing early.
   [ "$(grep -c 'owner-dup' <<<"$prompt")" = 1 ]
   grep -qxF '````' <<<"$prompt"
-  for gone in 'via dequeue' 'via content dequeue' 'removed mid turn' 'popped back' task-notification resend; do
+  for gone in 'via dequeue' 'via content dequeue' 'removed mid turn' 'popped back' task-notification; do
     [[ "$prompt" != *"$gone"* ]] || return 1
   done
 }
@@ -2746,6 +2746,67 @@ cp "$QFIX" "$CLAUDE_CONFIG_DIR/projects/${p//[^A-Za-z0-9]/-}/$sid.jsonl"
   sid2=$(sed -n '/^ARG --session-id$/{n;s/^ARG //p}' "$STUB_DIR/argv.2")
   [ -n "$sid2" ]
   [ "$(head -1 "$HANDOFF/c1.session")" = "claude $sid2" ]
+}
+
+# _unanswered_run <fixture> — hand off from a session whose transcript is the
+# fixture and leave the prompt in $prompt.
+_unanswered_run() {
+  _queued_setup
+  _engine_stub claude
+  cp "$1" "$QDIR/$QSID.jsonl"
+  printf 'claude %s\n%s\n%s\n' "$QSID" "$(pwd -P)" "$PWD" >"$HANDOFF/c1.session"
+  CREW_ID=c1 run --separate-stderr run_launcher --fresh --no-note
+  [ "$status" -eq 0 ]
+  prompt=$(cat "$STUB_DIR/last.1")
+}
+
+@test "2111: a delivered queued_command never answered in text is carried as unanswered" {
+  F="$BATS_TEST_TMPDIR/un.jsonl"
+  {
+    printf '{"type":"user","message":{"role":"user","content":"older ask"}}\n'
+    printf '{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"done"}]}}\n'
+    _q enqueue '"[voice f] ship it"'
+    printf '{"type":"attachment","attachment":{"type":"queued_command","prompt":"[voice f] ship it"}}\n'
+    _q remove '"[voice f] ship it"'
+    printf '{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","name":"Bash"}]}}\n'
+    printf '{"type":"user","message":{"role":"user","content":[{"type":"tool_result","content":"ok"}]}}\n'
+    printf '{"type":"user","message":{"role":"user","content":"<task-notification>x</task-notification>"}}\n'
+    printf '{"type":"user","message":{"role":"user","content":[{"type":"text","text":"[Request interrupted by user]"}]}}\n'
+  } >"$F"
+  _unanswered_run "$F"
+  [[ "$prompt" == *"last message, which the previous session received but never answered in text"* ]]
+  [[ "$prompt" == *"[voice f] ship it"* ]]
+  [[ "$prompt" != *"older ask"* && "$prompt" != *"Request interrupted"* ]]
+  [[ "$stderr" == *"never answered in text"* ]]
+}
+
+@test "2111: a typed user row answered by assistant text carries nothing" {
+  F="$BATS_TEST_TMPDIR/an.jsonl"
+  {
+    printf '{"type":"user","message":{"role":"user","content":[{"type":"text","text":"do it"}]}}\n'
+    printf '{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","name":"Bash"},{"type":"text","text":"on it"}]}}\n'
+  } >"$F"
+  _unanswered_run "$F"
+  [[ "$prompt" != *"never answered in text"* && "$prompt" != *"do it"* ]]
+}
+
+@test "2111: a tag-opening owner message is kept, harness rows are counted" {
+  F="$BATS_TEST_TMPDIR/tag.jsonl"
+  {
+    _q enqueue '"<div>why is this broken</div>"'
+    _q enqueue '"<system-reminder>x</system-reminder>"'
+  } >"$F"
+  _unanswered_run "$F"
+  [[ "$prompt" == *"<div>why is this broken</div>"* ]]
+  [[ "$prompt" == *"1 rows skipped as harness-generated"* ]]
+}
+
+@test "2111: a codex launch clears a claude session record" {
+  _queued_setup
+  _engine_stub codex
+  printf 'claude %s\n%s\n%s\n' "$QSID" "$(pwd -P)" "$PWD" >"$HANDOFF/c1.session"
+  CREW_ID=c1 run --separate-stderr run_launcher --agent codex
+  [ ! -e "$HANDOFF/c1.session" ]
 }
 
 # _relaunch_setup — in tmux, crew c1 dead with a launch record. The crew stub
