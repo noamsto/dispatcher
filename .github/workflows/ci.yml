@@ -6,8 +6,11 @@ on:
   schedule:
     - cron: "17 3 * * *"
 
+# Pull requests share a group per PR so a new push cancels the stale run; every
+# other run (main pushes, schedule) gets its own group so no main commit loses
+# its build-darwin run to a newer push queued behind it.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
