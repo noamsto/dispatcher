@@ -53,7 +53,9 @@
 # one host `--super` runs on; superAgent.sessionName (optional, default
 # `super · <host>`, at most 80 characters, not starting with `-`) is the Remote
 # Control session name; superAgent.root (absolute path, optional) is the
-# folder `--super` switches into, unset meaning the launch folder. They are
+# folder `--super` switches into, unset meaning the launch folder;
+# superAgent.mcp (array, optional) is the super session's MCP opt-ins, the same
+# words as a dispatcherMcp value, since it runs outside any repo. They are
 # honoured from every layer and have no env var.
 # cleanup.auto (boolean, default true) lets `crew cleanup --auto` archive and
 # remove stale worktrees whose issue or PR has settled; cleanup.autoAfterDays
@@ -885,6 +887,7 @@ printf '%s\n' "$base" "$user" "$locked" "$env_layer" | jq -n --argjson show_orig
   | need(["superAgent", "homeHost"]; "a host name (letters, digits, \"-\")"; type == "string" and test("^[A-Za-z0-9][A-Za-z0-9-]*$"))
   | need(["superAgent", "root"]; "an absolute path string without control characters"; type == "string" and startswith("/") and (test("[[:cntrl:]]") | not))
   | need(["superAgent", "sessionName"]; "a non-empty string of at most 80 characters, not starting with \"-\", without control characters"; type == "string" and length > 0 and length <= 80 and (startswith("-") | not) and (test("[[:cntrl:]]") | not))
+  | need(["superAgent", "mcp"]; "an array of claudeai, analytics or an mcpServers name"; string_array)
   | need(["repoTrackers"]; "an object of strings"; type == "object" and all(.[]; type == "string"))
   | need(["orgTrackers"]; "an object of strings"; type == "object" and all(.[]; type == "string"))
   | need(["workerDeniedMcpServers"]; "an array of MCP server names (letters, digits, \"_\", \"-\")"; string_array and all(.[]; test("^[A-Za-z0-9_-]+$")))
@@ -913,6 +916,11 @@ printf '%s\n' "$base" "$user" "$locked" "$env_layer" | jq -n --argjson show_orig
       and all(keys[]; test("^[a-z0-9][a-z0-9._-]*(/[a-z0-9._-]+)?$"))
       and all(.[]; type == "array" and all(.[]; type == "string")))
   | if has("mcpServers") then (first(mcp_server_violations) // null) as $bad | if $bad then die($bad[0]; $bad[1]) else . end else . end
+  | if .superAgent.mcp != null then
+      (["claudeai", "analytics"] + (.mcpServers // {} | keys)) as $valid
+      | (first(.superAgent.mcp[] | select(IN($valid[]) | not)) // null) as $bad
+      | if $bad then "dispatch-config: superAgent.mcp names unknown \"\($bad)\" (valid: \($valid | join(", "))) (merged settings)\n" | halt_error(1) else . end
+    else . end
   | if has("dispatcherMcp") then
       (["claudeai", "analytics"] + (.mcpServers // {} | keys)) as $valid
       | (first(.dispatcherMcp | to_entries[] | .key as $k | .value[] | select(IN($valid[]) | not) | [$k, .]) // null) as $bad

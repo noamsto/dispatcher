@@ -407,6 +407,21 @@ ROWS
   [[ "$stderr" == *"dispatcherMcp must be an object keyed owner/repo or org"* ]]
 }
 
+@test "2309: superAgent.mcp takes the dispatcherMcp words and refuses anything else, naming the key" {
+  user_settings '{"superAgent":{"mcp":["claudeai","analytics","sentry"]}}'
+  run --separate-stderr "$CONFIG"
+  [ "$status" -eq 0 ]
+  jq -e '.superAgent.mcp == ["claudeai", "analytics", "sentry"]' <<<"$output"
+  user_settings '{"superAgent":{"mcp":["claudeai","nosuch"]}}'
+  run --separate-stderr "$CONFIG"
+  [ "$status" -eq 1 ]
+  [[ "$stderr" == *'superAgent.mcp names unknown "nosuch" (valid: claudeai, analytics, '* ]]
+  user_settings '{"superAgent":{"mcp":"claudeai"}}'
+  run --separate-stderr "$CONFIG"
+  [ "$status" -eq 1 ]
+  [[ "$stderr" == *"superAgent.mcp must be an array of claudeai, analytics or an mcpServers name"* ]]
+}
+
 # #1304: the mcpServers catalog. dispatcherMcp names a catalog entry the same
 # way it names claudeai or analytics.
 @test "mcpServers ships a default catalog that dispatcherMcp can name" {

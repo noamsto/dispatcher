@@ -189,6 +189,7 @@ let
       homeHost = "houston";
       sessionName = "super phone";
       root = "/a/super";
+      mcp = ["claudeai" "sentry"];
     };
     repoTrackers."factify-inc/mono" = "linear:ENG";
     orgTrackers."factify-inc" = "linear:ENG";
@@ -1478,7 +1479,9 @@ worktree_git_lib_crew_go_row() { # bin
   [ "$status" -eq 0 ]
   run jq -e '.full.locked.overseer == {"autoRelaunch": true, "autoStart": true, "acceptTrust": true, "digestEvery": 7200, "root": "/a/repos"}' "$EVAL"
   [ "$status" -eq 0 ]
-  run jq -e '.full.locked.superAgent == {"remoteControl": true, "homeHost": "houston", "sessionName": "super phone", "root": "/a/super"}' "$EVAL"
+  run jq -e '.full.locked.superAgent == {"remoteControl": true, "homeHost": "houston", "sessionName": "super phone", "root": "/a/super", "mcp": ["claudeai", "sentry"]}' "$EVAL"
+  [ "$status" -eq 0 ]
+  run jq -e '.minimal.locked | has("superAgent") | not' "$EVAL"
   [ "$status" -eq 0 ]
   run jq -e '.full.locked.engines == ["claude", "codex", "cursor", "pi", "agy"]' "$EVAL"
   [ "$status" -eq 0 ]

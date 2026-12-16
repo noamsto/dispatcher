@@ -30,7 +30,7 @@ self: {
   # Nix has no \u escape; the C1 controls (U+0080-U+009F) are built from JSON.
   c1 = map (n: builtins.fromJSON "\"\\u${lib.fixedWidthString 4 "0" (lib.toHexString n)}\"") (lib.range 128 159);
   superAgentLocked = lib.filterAttrs (_: v: v != null) {
-    inherit (cfg.superAgent) remoteControl homeHost sessionName root;
+    inherit (cfg.superAgent) remoteControl homeHost sessionName root mcp;
   };
   cleanupLocked = lib.filterAttrs (_: v: v != null) {
     inherit (cfg.cleanup) auto;
@@ -795,6 +795,21 @@ in {
           `superAgent.root` in the locked settings layer. Unset (the
           default), the super agent runs in the folder it was launched
           from.
+        '';
+      };
+
+      mcp = lib.mkOption {
+        type = lib.types.nullOr (lib.types.listOf (lib.types.strMatching "[A-Za-z0-9_-]+"));
+        default = null;
+        example = ["claudeai" "sentry"];
+        description = ''
+          MCP the `dispatcher --super` session loads, the same words as a
+          `dispatcherMcp` value (`claudeai`, `analytics`, an `mcpServers`
+          name). The super agent runs outside any repo, so `dispatcherMcp`
+          never matches it. An unknown name fails `dispatch-config`. Set, it
+          lands as `superAgent.mcp` in the locked settings layer. Unset (the
+          default), the user settings file governs, and with no value there
+          the super session stays lean.
         '';
       };
 

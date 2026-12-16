@@ -4321,6 +4321,7 @@ echo ENGINE >>"$STUB_LOG"
 pwd -P >"$STUB_DIR/cwd.$n"
 printf 'ARG %s\n' "$@" >"$STUB_DIR/argv.$n"
 printf 'CREW_SUPER=%s CREW_OVERSEER=%s RC=%s\n' "${CREW_SUPER-UNSET}" "${CREW_OVERSEER-UNSET}" "${DISPATCHER_RC_MARKER-UNSET}" >"$STUB_DIR/env.$n"
+printf 'ENABLE_CLAUDEAI_MCP_SERVERS=%s\n' "${ENABLE_CLAUDEAI_MCP_SERVERS-UNSET}" >"$STUB_DIR/mcp.$n"
 prev=""
 for a in "$@"; do
   case $prev in
@@ -4644,6 +4645,40 @@ EOF2
   [ "$(_launches)" = 2 ]
   _super_no_rc 1
   _super_no_rc 2
+}
+
+# #2309: the super agent runs outside any repo, so dispatcherMcp never matches
+# it; superAgent.mcp is its opt-in, kept on every --fresh relaunch.
+_super_lean() { # launch-number
+  grep -qx 'ENABLE_CLAUDEAI_MCP_SERVERS=false' "$STUB_DIR/mcp.$1"
+  _super_has_arg "$1" --strict-mcp-config
+}
+
+@test "2309: superAgent.mcp claudeai gives the super session its connectors, on --fresh too" {
+  _super_setup
+  _super_engine claude "$_handoff_body"
+  _super_settings '{"superAgent":{"mcp":["claudeai"]}}'
+  ENABLE_CLAUDEAI_MCP_SERVERS=false CREW_ID=c-sa run --separate-stderr run_launcher --super
+  [ "$status" -eq 0 ]
+  [ "$(_launches)" = 2 ]
+  local n
+  for n in 1 2; do
+    grep -qx 'ENABLE_CLAUDEAI_MCP_SERVERS=UNSET' "$STUB_DIR/mcp.$n"
+    [ "$(grep -c -- '--strict-mcp-config\|--mcp-config' "$STUB_DIR/argv.$n")" = 0 ]
+  done
+}
+
+@test "2309: a super launch without superAgent.mcp stays lean" {
+  _super_setup
+  CREW_ID=c1 run --separate-stderr run_launcher --super
+  [ "$status" -eq 0 ]
+  _super_lean 1
+}
+
+@test "2309: a non-super launch ignores superAgent.mcp, even with CREW_SUPER inherited" {
+  _dispatcher_settings '{"superAgent":{"mcp":["claudeai"]}}'
+  CREW_SUPER=h _profile_launch
+  _assert_lean_mcp
 }
 
 @test "super: a stale marker is removed by a non-fresh launch with the setting off" {
