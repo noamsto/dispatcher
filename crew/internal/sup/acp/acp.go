@@ -996,6 +996,13 @@ func (e *engine) Kill() error {
 	if e.cmd == nil || e.cmd.Process == nil {
 		return nil
 	}
+	// Once the waiter finished, the leader is reaped and its pid may belong
+	// to an unrelated group.
+	select {
+	case <-e.done:
+		return nil
+	default:
+	}
 	// Setsid made the child its own group leader: signal the group so tool
 	// subprocesses die with it.
 	if err := syscall.Kill(-e.cmd.Process.Pid, syscall.SIGKILL); err != nil && !errors.Is(err, syscall.ESRCH) {
