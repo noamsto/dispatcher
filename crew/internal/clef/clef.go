@@ -24,7 +24,6 @@ import (
 	"github.com/noamsto/dispatcher/crew/internal/gh"
 )
 
-// Usage is the one-line signature.
 const Usage = "usage: crew triage small <issue> [--repo owner/name]"
 
 const (
@@ -60,7 +59,6 @@ type Request struct {
 	Repo  string // empty: the working directory's repository
 }
 
-// Options holds the seams.
 type Options struct {
 	GH       gh.Client
 	Settings Settings
