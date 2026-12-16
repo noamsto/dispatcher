@@ -5126,3 +5126,20 @@ EOF2
   grep -qx 'set-window-option -t %4 @crew_name dispatcher' "$STUB_LOG"
   ! grep -q '@crew_role super' "$STUB_LOG"
 }
+
+@test "2312: a super launcher that still owns the pane clears its @crew_role on exit" {
+  _super_setup
+  cat >"$STUB_DIR/tmux" <<'EOF2'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >>"$STUB_LOG"
+case "$1" in
+display-message) sed -n 's/^set-option -p -t %4 @crew_launcher //p' "$STUB_LOG" | tail -1 ;;
+esac
+exit 0
+EOF2
+  chmod +x "$STUB_DIR/tmux"
+  TMUX=/tmp/fake,1,0 TMUX_PANE=%4 CREW_ID=c1 run --separate-stderr run_launcher --super
+  [ "$status" -eq 0 ]
+  grep -qx 'set-option -pu -t %4 @crew_role' "$STUB_LOG"
+  [ "$(grep -n '@crew_launcher [0-9]' "$STUB_LOG" | head -1 | cut -d: -f1)" -lt "$(grep -nx 'set-option -p -t %4 @crew_role super' "$STUB_LOG" | cut -d: -f1)" ]
+}

@@ -1427,8 +1427,10 @@ if [ "$overseer" = 0 ] && [ -n "${TMUX:-}" ]; then
   crew_name=dispatcher
   [ "$super" = 0 ] || crew_name=super
   if [ "$super" = 1 ]; then
-    tmux set-option -p -t "$TMUX_PANE" @crew_role super
+    # Owner first: a predecessor's trap that reads it between the two sets
+    # must already see this pid, or it clears the role set just after.
     tmux set-option -p -t "$TMUX_PANE" @crew_launcher "$$"
+    tmux set-option -p -t "$TMUX_PANE" @crew_role super
     # Until the full EXIT trap below replaces this one, an early exit must not
     # leave the pane stamped super.
     trap '_clear_super_role' EXIT
