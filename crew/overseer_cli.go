@@ -7,8 +7,10 @@ import (
 	"io"
 	"os/exec"
 	"slices"
+	"time"
 
 	"github.com/noamsto/dispatcher/crew/internal/cleanup"
+	"github.com/noamsto/dispatcher/crew/internal/clef"
 	"github.com/noamsto/dispatcher/crew/internal/clock"
 	"github.com/noamsto/dispatcher/crew/internal/fleet"
 	"github.com/noamsto/dispatcher/crew/internal/gc"
@@ -139,6 +141,33 @@ func readPolicyDefaults(ctx context.Context) ([]string, error) {
 		return []string{}, nil
 	}
 	return *s.Policy.Defaults, nil
+}
+
+// readClefSettings runs dispatch-config for the .clef object. A host with no
+// dispatch-config, or a setting it cannot read, gets the defaults: the triage
+// check must never fail on its own configuration.
+func readClefSettings(ctx context.Context) clef.Settings {
+	def := clef.Settings{URL: clef.DefaultURL, Timeout: clef.DefaultTimeout}
+	out, err := exec.CommandContext(ctx, remote.ConfigBin()).Output()
+	if err != nil {
+		return def
+	}
+	var s struct {
+		Clef struct {
+			URL            string `json:"url"`
+			TimeoutSeconds int    `json:"timeoutSeconds"`
+		} `json:"clef"`
+	}
+	if json.Unmarshal(out, &s) != nil {
+		return def
+	}
+	if s.Clef.URL != "" {
+		def.URL = s.Clef.URL
+	}
+	if s.Clef.TimeoutSeconds > 0 {
+		def.Timeout = time.Duration(s.Clef.TimeoutSeconds) * time.Second
+	}
+	return def
 }
 
 // maxGcDays bounds crewGc's day counts, as dispatch-config does.

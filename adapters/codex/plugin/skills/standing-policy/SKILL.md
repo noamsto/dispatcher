@@ -9,7 +9,7 @@ A standing policy is the human's own per-repo instruction for unattended runs, w
 
 - **May authorize** (only what its words name):
   - `crew merge <N> --policy <name>`: merge refuses unless the required CI is green (a pending check the base does not require is not waited for) and the ledger validates, and `--policy` never combines with `--no-ledger`/`--allow-no-ci`/`--waive-check`. Never a bare `gh pr merge`.
-  - Dispatching existing issues of this repo's tracker, in the order it names.
+  - Dispatching existing issues of this repo's tracker, in the order it names. Before writing a plan of record for a local-lane candidate run `crew triage small <N> --repo <owner/name>` (Clef's `small_mechanical` check, advisory): `small: false` (exit 1) keeps the issue off the local lane for the owner; `unavailable` (exit 3, e.g. a host with no Clef) falls back to your own judgement; `true` (exit 0) still needs your own reading of the issue.
   - Taking overseer `request` rows with an existing ref as queue candidates, only when its words admit them (e.g. "start requested issues").
   - Answering worker blocks within its words.
 - **Never authorizes**: force-push; deploy, release or publish; closing issues or PRs, or deleting branches or remote state, by hand (what `crew merge` closes through a PR's `Closes` lines, and what reap later removes, is part of the merge); any action in the `owner-auth` classes; a protocol Rule or guard hook; budget overrides (`--ignore-budget`, `--prio high`); flag writes; a new issue from a ref-less request.

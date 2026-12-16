@@ -83,6 +83,9 @@
 # workers; dispatch --fresh-seams/--no-fresh-seams override it per dispatch.
 # repoMap ({engine: boolean}, default all false) is the per-engine default for
 # dispatch --repo-map/--no-repo-map: a ranked repo map in the worker's artifacts dir.
+# clef ({url, timeoutSeconds}, default http://127.0.0.1:13320 and 90) is the local Clef 2
+# service `crew triage small` asks; the timeout covers its cold start. A host with no Clef
+# answers "unavailable" at once. Honoured from every layer; no env var.
 # protocolDefaults ({default?, byEngine?}) chooses the default worker protocol
 # ("light" or "full") per engine, model glob, or model class when dispatch
 # --protocol is omitted; validated on the merged tree and has no env var.
@@ -906,6 +909,9 @@ printf '%s\n' "$base" "$user" "$locked" "$env_layer" | jq -n --argjson show_orig
   | need(["dispatcherChrome"]; "a boolean"; type == "boolean")
   | need(["freshSeams"]; "a boolean"; type == "boolean")
   | need(["repoMap"]; "an object of engine booleans (claude, codex, cursor, pi, agy)"; type == "object" and all(keys[]; IN("claude", "codex", "cursor", "pi", "agy")) and all(.[]; type == "boolean"))
+  | need(["clef"]; "an object"; type == "object")
+  | need(["clef", "url"]; "an http(s) URL"; type == "string" and test("^https?://[^ ]+$"))
+  | need(["clef", "timeoutSeconds"]; "a positive integer (seconds)"; pos_int)
   | need(["handoffWarnTokens"]; "a positive integer"; pos_int)
   | need(["crewLayout"]; "1 or 2"; type == "number" and (tostring | IN("1", "2")))
   | need(["dashTailscale"]; "a boolean"; type == "boolean")

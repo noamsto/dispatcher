@@ -1396,13 +1396,13 @@ func TestAdmittedSubcommands(t *testing.T) {
 		"git-baseline", "occupants", "reap", "reap-autosweep", "stack", "help",
 		"id", "new", "engine-cmd", "dash", "pi-agent-dir", "gh-rate-limit", "relay",
 		"remote-run", "remote-exec", "dispatch-row", "spec-lint", "verify",
-		"merge", "followups", "peer-sync", "peer-claims", "decide", "decisions", "class", "trial", "ci", "base", "route", "overseer", "completion", "role-watch", "queue", "policy", "migrate", "cleanup", "index", "gc", "init", "sup", "notes", "hosts", "peek", "flag", "recall", "repo-map", // added after that revision
+		"merge", "followups", "peer-sync", "peer-claims", "decide", "decisions", "class", "trial", "ci", "base", "route", "overseer", "completion", "role-watch", "queue", "policy", "migrate", "cleanup", "index", "gc", "init", "sup", "notes", "hosts", "peek", "flag", "recall", "repo-map", "triage", // added after that revision
 	}
 	for _, name := range []string{"engine-cmd", "id", "new", "occupants",
 		"where", "identity", "resolve-target", "crews", "register", "deregister", "log", "sessions", "inbox",
 		"roster", "report", "retro", "soak", "rate", "fleet", "stack", "roster-render", "pi-agent-dir", "gh-rate-limit",
 		"status", "msg", "reply", "hold", "nudge", "await", "ask", "watch", "relay", "stream", "git-guard", "git-baseline", "reap", "reap-autosweep", "adopt", "merge", "pr-watch", "role-watch", "stall-watch", "help",
-		"remote-run", "remote-exec", "dispatch-row", "peer-sync", "peer-claims", "decide", "decisions", "spec-lint", "followups", "class", "trial", "ci", "base", "route", "overseer", "completion", "queue", "policy", "notes", "migrate", "cleanup", "index", "gc", "init", "hosts", "flag", "verify", "recall", "repo-map"} {
+		"remote-run", "remote-exec", "dispatch-row", "peer-sync", "peer-claims", "decide", "decisions", "spec-lint", "followups", "class", "trial", "ci", "base", "route", "overseer", "completion", "queue", "policy", "notes", "migrate", "cleanup", "index", "gc", "init", "hosts", "flag", "verify", "recall", "repo-map", "triage"} {
 		if !typedSubcommands[name] {
 			t.Errorf("%s types no argv", name)
 		}
@@ -1879,6 +1879,8 @@ var refusalRows = []struct {
 	{"recall unknown flag", []string{"recall", "--repo", "o/n", "--title", "t", "--bogus"}, wantRecallUsage, 2},
 	{"repo-map zero budget", []string{"repo-map", "--budget", "0"}, wantRepoMapUsage, 2},
 	{"repo-map unknown flag", []string{"repo-map", "--bogus"}, wantRepoMapUsage, 2},
+	{"triage no issue", []string{"triage", "small"}, wantTriageUsage, 2},
+	{"triage unknown flag", []string{"triage", "small", "5", "--bogus"}, wantTriageUsage, 2},
 	{"verify zero timeout", []string{"verify", "--timeout", "0s"}, wantVerifyUsage, 2},
 	{"spec-lint bad tier", []string{"spec-lint", "f.md", "--tier", "huge"}, wantSpecLintUsage, 2},
 	{"spec-lint extra positional", []string{"spec-lint", "f.md", "g.md"}, wantSpecLintUsage, 2},
@@ -2000,6 +2002,7 @@ const (
 	wantPeerClaimsUsage  = "usage: crew peer-claims <issue>"
 	wantDecideUsage      = `usage: crew decide "<text>"`
 	wantDecisionsUsage   = "usage: crew decisions [--json] [--since <ms|duration> | --all]"
+	wantTriageUsage      = "usage: crew triage small <issue> [--repo owner/name]"
 	wantVerifyUsage      = "usage: crew verify [--timeout <duration>]"
 	wantRecallUsage      = "usage: crew recall --repo <owner/name> --title <title>"
 	wantRepoMapUsage     = "usage: crew repo-map [--root <dir>] [--budget <tokens>] [--seed <path>]... [--spec <file>] [--cache-dir <dir>] [--out <file>]"

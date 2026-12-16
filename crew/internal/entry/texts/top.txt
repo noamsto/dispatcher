@@ -90,4 +90,5 @@ Maintenance:
   spec-lint       Lint a dispatcher task spec before dispatching it
   recall          Print the past sessions and facts that match a task title
   repo-map        Print a ranked map of the repo for a worker task
+  triage          Ask the local Clef whether an open issue is small and mechanical
   engine-cmd      Whether a tmux pane command is an engine

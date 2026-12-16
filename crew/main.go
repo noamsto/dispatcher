@@ -31,6 +31,7 @@ import (
 	"github.com/noamsto/dispatcher/crew/internal/bus"
 	"github.com/noamsto/dispatcher/crew/internal/classes"
 	"github.com/noamsto/dispatcher/crew/internal/cleanup"
+	"github.com/noamsto/dispatcher/crew/internal/clef"
 	"github.com/noamsto/dispatcher/crew/internal/clock"
 	"github.com/noamsto/dispatcher/crew/internal/crews"
 	"github.com/noamsto/dispatcher/crew/internal/entry"
@@ -169,6 +170,10 @@ func routeHelp(sub string, args []string, stdout, stderr io.Writer) (int, bool) 
 		if isHelpFlag(arg(args, 2)) {
 			return entry.RunHelp([]string{"ci"}, stdout, stderr), true
 		}
+	case "triage":
+		if isHelpFlag(arg(args, 2)) {
+			return entry.RunHelp([]string{"triage"}, stdout, stderr), true
+		}
 	case "route":
 		if isHelpFlag(arg(args, 2)) {
 			return entry.RunHelp([]string{"route"}, stdout, stderr), true
@@ -223,7 +228,7 @@ var subcommands = []string{
 	"git-guard", "help", "hold", "msg", "flag", "nudge", "queue", "policy", "notes",
 	"pr-watch", "reap", "reap-autosweep", "cleanup",
 	"relay", "reply", "role-watch", "stall-watch", "status", "stream", "watch",
-	"remote-run", "remote-exec", "dispatch-row", "peer-sync", "peer-claims", "decide", "decisions", "spec-lint", "followups", "class", "trial", "ci", "route", "overseer", "sup", "migrate", "completion", "hosts", "base", "verify", "recall", "repo-map",
+	"remote-run", "remote-exec", "dispatch-row", "peer-sync", "peer-claims", "decide", "decisions", "spec-lint", "followups", "class", "trial", "ci", "route", "overseer", "sup", "migrate", "completion", "hosts", "base", "verify", "recall", "repo-map", "triage",
 }
 
 // typedSubcommands are the subcommands whose argv root binds: every name but
@@ -239,7 +244,7 @@ var typedSubcommands = map[string]bool{
 	"git-guard": true, "git-baseline": true, "reap": true, "reap-autosweep": true, "cleanup": true,
 	"adopt": true, "index": true, "gc": true, "merge": true, "pr-watch": true, "role-watch": true, "stall-watch": true, "help": true,
 	"remote-run": true, "remote-exec": true, "dispatch-row": true, "peer-sync": true, "peer-claims": true, "decide": true, "decisions": true, "spec-lint": true,
-	"followups": true, "class": true, "trial": true, "ci": true, "route": true, "overseer": true, "sup": true, "migrate": true, "completion": true, "hosts": true, "base": true, "verify": true, "recall": true, "repo-map": true,
+	"followups": true, "class": true, "trial": true, "ci": true, "route": true, "overseer": true, "sup": true, "migrate": true, "completion": true, "hosts": true, "base": true, "verify": true, "recall": true, "repo-map": true, "triage": true,
 }
 
 // passthroughCmd is dash to kong: its name, then whatever words it wants, kept
@@ -328,6 +333,7 @@ type root struct {
 	SpecLint specLintCmd `cmd:"" name:"spec-lint" help:"Lint a dispatcher task spec."`
 	Verify   verifyCmd   `cmd:"" name:"verify" help:"Run the task's runnable acceptance checks."`
 	Recall   recallCmd   `cmd:"" name:"recall" help:"Print the past sessions and facts that match a task title."`
+	Triage   triageCmd   `cmd:"" name:"triage" help:"Cheap local triage of an open issue."`
 	RepoMap  repoMapCmd  `cmd:"" name:"repo-map" help:"Print a ranked map of the repo for a worker task."`
 
 	GitGuard    gitGuardCmd    `cmd:"" name:"git-guard" help:"The git-config guard worktree-git.sh runs."`
@@ -1407,6 +1413,12 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, e env) in
 			Root: parsed.typed.RepoMap.Root, Budget: parsed.typed.RepoMap.Budget, Seeds: parsed.typed.RepoMap.Seed,
 			Spec: parsed.typed.RepoMap.Spec, CacheDir: parsed.typed.RepoMap.CacheDir, Out: parsed.typed.RepoMap.Out,
 		}, cwd, stdout, stderr)
+	}
+
+	// triage reads one issue and asks the local Clef; it never touches the bus.
+	if sub == "triage" {
+		c := parsed.typed.Triage.Small
+		return clef.Run(ctx, clef.Request{Issue: c.Issue, Repo: c.Repo}, stdout, stderr, clef.Options{GH: gh.Exec{}, Settings: readClefSettings(ctx)})
 	}
 
 	if sub == "verify" {
