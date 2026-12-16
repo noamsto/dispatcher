@@ -2,8 +2,9 @@
 // `dispatcher patch:` in the code): agents dir relative to this file, no project-scope
 // agents, --no-approve and CREW_SUBAGENT=1 for the child, fixed-roster tool text,
 // child-exit logic in ./outcome.ts. The
-// child-spawn contract (contract.txt `version`) is verified against pi 1.5.2 while this
-// copy keeps the 1.4.0 shape: the two lines upstream rewrote there leave the argv, the
+// child-spawn contract (contract.txt `version`) is verified against pi 1.10.0 (Pi-Bolt
+// 1.4.9) while this copy keeps the 1.4.0 shape: the two lines upstream rewrote there
+// leave the argv, the
 // JSON event mode and the final-message event alone, so contract.txt tags them
 // `pinned`/`upstream`. Upstream's abort-escalation and exit-status rework is ported; the
 // 1.4.0 `exitCode` result shape is kept.

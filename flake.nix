@@ -8,7 +8,7 @@
     nixpkgs-claude.url = "github:NixOS/nixpkgs/7a0f122f5090cf4c2ade2a13a0e229d4e19ba71f";
     # Separate pin: the main lock's pi-coding-agent trails contract.txt's pinned
     # version. Only the pi-subagent-typecheck check reads it; bump with the pin.
-    nixpkgs-pi.url = "github:NixOS/nixpkgs/1a08097fc1ed85575db39763b2c4a5d8970a37ba";
+    nixpkgs-pi.url = "github:NixOS/nixpkgs/d7b359e883fdb05ec71daf77bb6b411607564dfd";
     flake-parts.url = "github:hercules-ci/flake-parts";
     treefmt-nix = {
       url = "github:numtide/treefmt-nix";
