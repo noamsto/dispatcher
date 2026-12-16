@@ -949,7 +949,7 @@ _l9_engine_line() {
   # Re-passing --append-system-prompt-file matters on a continue: it forces
   # --system-prompt-snapshot off, so the worker protocol is applied fresh rather
   # than replayed from the conversation's recorded prompt.
-  launch_cmd="GIT_EDITOR=true GIT_SEQUENCE_EDITOR=: $(worker_browser_env "$branch" "$wt_path" "$agent_browser_worker_config")${tmux_env}${ids}$(claude_lean_env)$(claude_subagent_effort_env "$effort")${sup}claude $cont --name $q_agent_name --model $q_model --effort $q_effort$advisor_arg$sid_flag $mcp_arg$mcp_args $xreview_mcp --settings $(claude_worker_plugin_settings "$settings" "$chrome" "$code_mode" "$(_granted_artifacts_dir "$branch")" "$(worker_tmpdir_path "$wt_path")")$(launch_dir_args claude "$branch" "$wt_path")$headless_args --append-system-prompt-file $system_prompt_file --permission-mode auto$(claude_chrome_flag "$chrome")$prompt_arg"
+  launch_cmd="GIT_EDITOR=true GIT_SEQUENCE_EDITOR=: $(worker_browser_env "$branch" "$wt_path" "$agent_browser_worker_config")${tmux_env}${ids}$(claude_lean_env)$(claude_subagent_effort_env "$effort")${sup}claude $cont --name $q_agent_name --model $q_model --effort $q_effort$advisor_arg$sid_flag $mcp_arg$mcp_args $xreview_mcp --settings $(claude_worker_plugin_settings "$settings" "$chrome" "$code_mode" "$(_granted_artifacts_dir "$branch")" "$(worker_tmpdir_path "$wt_path")")$(launch_dir_args claude "$branch")$headless_args --append-system-prompt-file $system_prompt_file --permission-mode auto$(claude_chrome_flag "$chrome")$prompt_arg"
 }
 
 # --takeover-line: the supervisor hands a headless lead's session to a human's

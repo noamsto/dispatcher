@@ -64,6 +64,11 @@ func TestDecideWorkerWriteRoots(t *testing.T) {
 					{"shared /tmp", "/tmp/x", "escalate", "not under a writable root"},
 					{"beside the tmp dir", j(filepath.Dir(tmp), "other", "x"), "escalate", "not under a writable root"},
 					{"home", j(f.c.Home, "x"), "escalate", "not under a writable root"},
+					{"artifacts .claude skill", j(f.artifacts, ".claude", "skills", "x", "SKILL.md"), "deny", "worker dir .claude"},
+					{"artifacts nested .Claude", j(f.artifacts, "d", ".Claude", "agents", "a.md"), "deny", "worker dir .claude"},
+					{"tmp .claude skill", j(tmp, ".claude", "skills", "x", "SKILL.md"), "deny", "worker dir .claude"},
+					{"tmp clone .git", j(tmp, "clone", ".git", "config"), "deny", "worker dir .git"},
+					{"tmp .claude-ish name", j(tmp, ".claude.bak"), "allow_once", "under a writable root"},
 				} {
 					wantOutcome(t, prefix+" "+c.name, p.Decide(writeOf(engine, c.path)), c.want, c.reason)
 				}

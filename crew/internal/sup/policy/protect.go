@@ -100,6 +100,9 @@ func (p *Policy) protectedWrite(path string) (string, bool) {
 			}
 		}
 	}
+	if name, ok := p.workerDirConfig(path); ok {
+		return "worker dir " + name, true
+	}
 	if !underAnyFold(path, p.crewDirs()) {
 		return "", false
 	}
@@ -110,6 +113,34 @@ func (p *Policy) protectedWrite(path string) (string, bool) {
 		}
 	}
 	return "crew dir", true
+}
+
+// workerDirConfig returns the engine config name (a worktree-protected one,
+// such as .claude) that path passes through below the worker's artifacts dir
+// or TMPDIR. Both are writable without a decision, and claude loads skills,
+// commands and agents from the .claude of every --add-dir, which the artifacts
+// dir is; config planted there would outlive the call that wrote it.
+func (p *Policy) workerDirConfig(path string) (string, bool) {
+	roots := p.artifactsSpellings()
+	if p.c.TmpDir != "" {
+		roots = append(roots, spellings(p.c.TmpDir)...)
+	}
+	lower := strings.ToLower(filepath.Clean(path))
+	for _, r := range roots {
+		r = strings.ToLower(filepath.Clean(r))
+		rest, ok := strings.CutPrefix(lower, r+"/")
+		if !ok {
+			continue
+		}
+		for c := range strings.SplitSeq(rest, "/") {
+			for _, name := range capability.WorktreeProtected() {
+				if c == strings.ToLower(name) {
+					return name, true
+				}
+			}
+		}
+	}
+	return "", false
 }
 
 // crewDirs returns the spellings of the crew's own dir and the repo crew dir.

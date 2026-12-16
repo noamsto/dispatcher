@@ -2109,6 +2109,11 @@ EOF
   crew_dir="$(sed -n 's/^crew_dir: //p' "$task")"
   [[ "$crew_dir" == /* ]]
   grep -qx "artifacts_dir: $crew_dir/artifacts/feat/42-artifacts-dir-stamp" "$task"
+  # shellcheck source=/dev/null
+  . "$CLAUDE_WORKER_SETTINGS_LIB"
+  tmpd="$(worker_tmpdir_path "$TEST_REPO/.dispatch-wt/feat-42-artifacts-dir-stamp")"
+  grep -qx "tmpdir: $tmpd" "$task"
+  [ -n "$(find "$tmpd" -maxdepth 0 -perm 700)" ]
 }
 
 @test "claude lead: protocol_dir is stamped in the task doc and named in the prompt" {
@@ -17406,24 +17411,18 @@ assert_private_tmux_tmpdir() {
   jq -e 'has("autoMode") | not' <<<"$json"
 }
 
-@test "launch_dir_args: a worktree adds its private TMPDIR as a writable, pre-trusted --add-dir" {
-  out="$(
-    export crew_dir="$TEST_REPO/.git/crew"
-    # shellcheck source=/dev/null
-    . "$CLAUDE_WORKER_SETTINGS_LIB"
-    # shellcheck source=/dev/null
-    source "$BATS_TEST_DIRNAME/../adapters/core/launcher-common.sh"
-    worker_tmp_env /wt/a >/dev/null
-    printf '%s\n' "$(worker_tmpdir_path /wt/a)"
-    launch_dir_args claude feat/42-title /wt/a
-    printf '\n'
-    launch_dir_args claude feat/42-title
-  )"
-  tmpd="$(sed -n 1p <<<"$out")"
-  [[ "$(sed -n 2p <<<"$out")" == *"--add-dir $tmpd"* ]]
-  [[ "$(sed -n 3p <<<"$out")" != *"$tmpd"* ]]
-  jq -e --arg d "$(realpath -e "$tmpd")" '.projects[$d].hasTrustDialogAccepted == true' "$HOME/.claude.json"
-  [[ "$(sed -n 2p <<<"$out")" != *"Edit(/$tmpd"* ]]
+@test "claude lead: the private TMPDIR is exported and named to the classifier, never an --add-dir" {
+  stub_launch_bins
+  DISPATCH_PROFILE=work run run_dispatch standard sonnet --agent claude --effort medium --no-grid --crew-id c1 42 "tmpdir"
+  [ "$status" -eq 0 ]
+  line="$(grep -F 'claude --name iris ' <(launch_log))"
+  # shellcheck source=/dev/null
+  . "$CLAUDE_WORKER_SETTINGS_LIB"
+  tmpd="$(worker_tmpdir_path "$TEST_REPO/.dispatch-wt/feat-42-tmpdir")"
+  [[ "$line" == *" TMPDIR=$tmpd "* ]]
+  [[ "$line" != *"--add-dir $tmpd"* ]]
+  [[ "$line" == *"under\\ $tmpd/"* ]]
+  ! jq -e --arg d "$(realpath -e "$tmpd")" '.projects | has($d)' "$HOME/.claude.json"
 }
 
 @test "lean: DISPATCH_CLAUDE_CONNECTORS=1 opts out" {
@@ -20675,7 +20674,7 @@ _hl_fresh_assert() {
   [[ "$line" != *"crew sup run"* && "$line" != *"--setting-sources"* ]]
   _hl_norm got "$line"
   IFS= read -r -d '' golden <<'GOLDEN' || true
--u DISPATCHER_REVIEWERS_DIR -u DISPATCHER_CRITICS_DIR DISPATCHER_PROTOCOL_DIR=<REPO>/protocols DISPATCHER_SKILLS_DIR=<REPO>/harness-skills DISPATCHER_PI_DIR=<SRC>/adapters/pi DISPATCH_GRANT_ROOTS=: GIT_EDITOR=true GIT_SEQUENCE_EDITOR=: env -u AGENT_BROWSER_AUTO_CONNECT -u AGENT_BROWSER_CDP -u AGENT_BROWSER_PROFILE -u AGENT_BROWSER_PROVIDER -u AGENT_BROWSER_EXTENSIONS -u AGENT_BROWSER_ARGS -u AGENT_BROWSER_INIT_SCRIPTS -u AGENT_BROWSER_PLUGINS -u AGENT_BROWSER_STATE -u AGENT_BROWSER_RESTORE -u AGENT_BROWSER_SESSION_NAME -u AGENT_BROWSER_NAMESPACE -u AGENT_BROWSER_SOCKET_DIR AGENT_BROWSER_SESSION=dispatch-feat-42-headless-lau-<HASH> AGENT_BROWSER_CONFIG=<SRC>/adapters/core/agent-browser-worker.json TMUX_TMPDIR=<TMP>/cache/dispatcher/tmux/<HASH> TMPDIR=<TMP>/cache/dispatcher/tmp/<HASH> ENABLE_CLAUDEAI_MCP_SERVERS=false CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION=false CLAUDE_CODE_SUBAGENT_EFFORT=low claude --name iris --model sonnet --effort medium --session-id <SID>   --settings \{\"enabledPlugins\":\{\"superpowers@superpowers-dev\":false\,\"agent-smith@agent-smith\":false\,\"frontend-design@claude-plugins-official\":false\,\"refactoring-agent@xdg-claude\":false\,\"commit-commands@claude-code-plugins\":false\,\"resolved@resolved\":false\,\"context-efficient-tools@xdg-claude\":false\}\,\"permissions\":\{\"deny\":\[\"mcp__plugin_hm_playwright__\*\"\,\"mcp__plugin_hm_firefox-devtools__\*\"\,\"mcp__claude-in-chrome__\*\"\]\}\,\"autoMode\":\{\"allow\":\[\"\$defaults\"\,\"Creating\,\ writing\ and\ editing\ files\ under\ <REPO>/.git/crew/artifacts/feat/42-headless-launch/\ is\ routine:\ it\ is\ the\ artifacts\ directory\ the\ dispatcher\ made\ for\ this\ one\ worker\ \(review\ diffs\,\ PR\ body\ drafts\,\ plans\,\ diagram\ sources\)\,\ though\ it\ sits\ inside\ the\ .git\ directory\ of\ the\ repo.\ Other\ paths\ under\ that\ .git\ directory\,\ other\ branches\ included\,\ get\ no\ exception.\"\,\"Creating\,\ writing\,\ editing\ and\ deleting\ files\ under\ <TMP>/cache/dispatcher/tmp/<HASH>/\ is\ routine\ scratch\ work:\ it\ is\ the\ private\ TMPDIR\ the\ dispatcher\ made\ for\ this\ one\ worker\ \(mode\ 0700\,\ removed\ with\ the\ worker\).\"\]\}\} --add-dir <REPO>/protocols --add-dir <REPO>/harness-skills --add-dir <REPO>/.git/crew/artifacts/feat/42-headless-launch --add-dir <TMP>/cache/dispatcher/tmp/<HASH> --disallowedTools Edit\(/<REPO>/protocols/\*\*\) Edit\(/<REPO>/harness-skills/\*\*\) --append-system-prompt-file <REPO>/protocols/WORKER_PROTOCOL_LIGHT.claude.md --permission-mode auto --no-chrome <PROMPT>
+-u DISPATCHER_REVIEWERS_DIR -u DISPATCHER_CRITICS_DIR DISPATCHER_PROTOCOL_DIR=<REPO>/protocols DISPATCHER_SKILLS_DIR=<REPO>/harness-skills DISPATCHER_PI_DIR=<SRC>/adapters/pi DISPATCH_GRANT_ROOTS=: GIT_EDITOR=true GIT_SEQUENCE_EDITOR=: env -u AGENT_BROWSER_AUTO_CONNECT -u AGENT_BROWSER_CDP -u AGENT_BROWSER_PROFILE -u AGENT_BROWSER_PROVIDER -u AGENT_BROWSER_EXTENSIONS -u AGENT_BROWSER_ARGS -u AGENT_BROWSER_INIT_SCRIPTS -u AGENT_BROWSER_PLUGINS -u AGENT_BROWSER_STATE -u AGENT_BROWSER_RESTORE -u AGENT_BROWSER_SESSION_NAME -u AGENT_BROWSER_NAMESPACE -u AGENT_BROWSER_SOCKET_DIR AGENT_BROWSER_SESSION=dispatch-feat-42-headless-lau-<HASH> AGENT_BROWSER_CONFIG=<SRC>/adapters/core/agent-browser-worker.json TMUX_TMPDIR=<TMP>/cache/dispatcher/tmux/<HASH> TMPDIR=<TMP>/cache/dispatcher/tmp/<HASH> ENABLE_CLAUDEAI_MCP_SERVERS=false CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION=false CLAUDE_CODE_SUBAGENT_EFFORT=low claude --name iris --model sonnet --effort medium --session-id <SID>   --settings \{\"enabledPlugins\":\{\"superpowers@superpowers-dev\":false\,\"agent-smith@agent-smith\":false\,\"frontend-design@claude-plugins-official\":false\,\"refactoring-agent@xdg-claude\":false\,\"commit-commands@claude-code-plugins\":false\,\"resolved@resolved\":false\,\"context-efficient-tools@xdg-claude\":false\}\,\"permissions\":\{\"deny\":\[\"mcp__plugin_hm_playwright__\*\"\,\"mcp__plugin_hm_firefox-devtools__\*\"\,\"mcp__claude-in-chrome__\*\"\]\}\,\"autoMode\":\{\"allow\":\[\"\$defaults\"\,\"Creating\,\ writing\ and\ editing\ files\ under\ <REPO>/.git/crew/artifacts/feat/42-headless-launch/\ is\ routine:\ it\ is\ the\ artifacts\ directory\ the\ dispatcher\ made\ for\ this\ one\ worker\ \(review\ diffs\,\ PR\ body\ drafts\,\ plans\,\ diagram\ sources\)\,\ though\ it\ sits\ inside\ the\ .git\ directory\ of\ the\ repo.\ Other\ paths\ under\ that\ .git\ directory\,\ other\ branches\ included\,\ get\ no\ exception\,\ and\ neither\ does\ any\ .claude\,\ .git\ or\ other\ agent\ config\ directory\ inside\ it.\"\,\"Creating\,\ writing\,\ editing\ and\ deleting\ files\ under\ <TMP>/cache/dispatcher/tmp/<HASH>/\ is\ routine\ scratch\ work:\ it\ is\ the\ private\ TMPDIR\ the\ dispatcher\ made\ for\ this\ one\ worker\ \(mode\ 0700\,\ removed\ with\ the\ worker\).\ Any\ .claude\ or\ other\ agent\ config\ directory\ inside\ it\ gets\ no\ exception.\"\]\}\} --add-dir <REPO>/protocols --add-dir <REPO>/harness-skills --add-dir <REPO>/.git/crew/artifacts/feat/42-headless-launch --disallowedTools Edit\(/<REPO>/protocols/\*\*\) Edit\(/<REPO>/harness-skills/\*\*\) --append-system-prompt-file <REPO>/protocols/WORKER_PROTOCOL_LIGHT.claude.md --permission-mode auto --no-chrome <PROMPT>
 GOLDEN
   golden="${golden%$'\n'}"
   [ "$got" = "$golden" ] || { printf 'got:    %s\nwant:   %s\n' "$got" "$golden"; return 1; }

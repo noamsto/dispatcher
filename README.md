@@ -386,10 +386,13 @@ Each worker also gets its own `TMPDIR`, a 0700 dir under
 and named by the task doc's `tmpdir:` line; `crew reap` removes it with the
 worktree. A worker writes it, and its own artifacts dir (created or not),
 without a permission decision: a headless lead's `crew sup` policy takes both as
-writable roots, and a claude lead gets the `TMPDIR` as an `--add-dir` plus an
-auto-mode classifier allow note for both (the artifacts dir sits under `.git`,
-which Claude Code routes to its classifier even inside an `--add-dir`). Writes
-to the shared `/tmp`, home or the rest of the crew dir still escalate.
+writable roots, and a claude lead's auto-mode classifier gets an allow note for
+both (the artifacts dir sits under `.git`, which Claude Code routes to its
+classifier even inside an `--add-dir`; the `TMPDIR` is deliberately no
+`--add-dir`, since Claude Code loads `.claude` skills, commands and agents from
+one). Writes into a `.claude`, `.git` or other agent config dir inside either,
+and to the shared `/tmp`, home or the rest of the crew dir, still escalate or
+are denied.
 
 ### Lean claude workers
 
