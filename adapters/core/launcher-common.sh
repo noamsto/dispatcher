@@ -1225,9 +1225,11 @@ _sup_ro_roots() {
 # sends as the lead's first user message. A fourth argument `resume` adds
 # --resume; <extra> is a string of words placed right before the `--`. A claude
 # lead launches with --permission-mode auto, which --launch-mode names.
+# --tmpdir names the private TMPDIR worker_tmp_env made, which the tool policy
+# lets the worker write.
 _sup_prefix() {
   local -n _sp="$1"
-  local _pf _roots _qc _qw _qwt _qs _qf _qb _res="" _lm=""
+  local _pf _roots _qc _qw _qwt _qs _qf _qb _qt _res="" _lm=""
   [ "${4:-}" = resume ] && _res=" --resume"
   [ "$2" = claude ] && _lm=" --launch-mode auto"
   write_launch_prompt _pf "$3"
@@ -1238,7 +1240,8 @@ _sup_prefix() {
   shell_quote _qs "$lead_sid"
   shell_quote _qf "$_pf"
   shell_quote _qb "$branch"
-  _sp="crew sup run --crew $_qc --worker $_qw --engine $2 --work $_qwt --session $_qs$_res --prompt-file $_qf --policy tool --branch $_qb$_roots$_lm${5:-} -- "
+  shell_quote _qt "$(worker_tmpdir_path "$wt_path")"
+  _sp="crew sup run --crew $_qc --worker $_qw --engine $2 --work $_qwt --session $_qs$_res --prompt-file $_qf --policy tool --branch $_qb --tmpdir $_qt$_roots$_lm${5:-} -- "
 }
 
 # _sup_fresh_args <var> <execute prompt> <review prompt> — set <var> to the
@@ -1537,6 +1540,12 @@ _artifacts_dir_bad() {
     fi
   done
   return 1
+}
+
+# _granted_artifacts_dir <branch> — print the branch's artifacts dir, or nothing
+# when _artifacts_dir_bad refuses it.
+_granted_artifacts_dir() {
+  _artifacts_dir_bad "$1" >/dev/null || printf '%s' "$crew_dir/artifacts/$1"
 }
 
 ATTACH_MAX_BYTES=$((10 * 1024 * 1024))
@@ -1993,10 +2002,11 @@ _claude_pretrust() {
   return 1
 }
 
-# launch_dir_args <engine> <branch> — emit the ` --add-dir <dir>` flags a claude
-# launch needs so its tool calls never stop on a permission dialog nobody
-# watches: the protocol, skills, reviewers and critics dirs, the branch's own
-# artifacts dir, and the dispatch-time grants in $crew_dir/grants/<branch>.
+# launch_dir_args <engine> <branch> [worktree] — emit the ` --add-dir <dir>`
+# flags a claude launch needs so its tool calls never stop on a permission
+# dialog nobody watches: the protocol, skills, reviewers and critics dirs, the
+# branch's own artifacts dir, the worker's private TMPDIR (worker_tmp_env made
+# it for <worktree>), and the dispatch-time grants in $crew_dir/grants/<branch>.
 #
 # --add-dir makes a working directory: reads are prompt-free and edits follow
 # the permission mode, which auto allows. The four protocol dirs are read-only
@@ -2005,16 +2015,18 @@ _claude_pretrust() {
 # prompt-free) plus an `Edit(//<dir>/**)` deny rule via `--disallowedTools`
 # (verified: a `Read` allow rule does not override
 # blockReadsOutsideWorkingDirectories, so `--add-dir` stays the only way to
-# keep reads prompt-free). The artifacts dir and explicit grants stay plain
-# write-capable `--add-dir`, re-validated on every launch. The record is the
-# only authority: the worker edits WORKER_TASK.md, so its add_dir: header
-# lines are a mirror, never read.
+# keep reads prompt-free). The artifacts dir, the TMPDIR and explicit grants
+# stay plain write-capable `--add-dir`, re-validated on every launch. The
+# artifacts dir sits under .git, a protected path whose writes auto mode still
+# routes to its classifier; claude_worker_plugin_settings names it there. The
+# record is the only authority: the worker edits WORKER_TASK.md, so its add_dir:
+# header lines are a mirror, never read.
 #
 # Claude Code also asks "Is this a directory you trust?" at launch for every
 # --add-dir path with no trust record, and tmux keys cannot answer it. The four
 # read-only dirs are immutable store paths whose hash changes on every
-# dispatcher update, so their realpaths are stamped here, and so is the
-# branch's own artifacts dir when granted. Only the user-granted dirs are left
+# dispatcher update, so their realpaths are stamped here, and so are the
+# branch's own artifacts dir when granted and the TMPDIR. Only the user-granted dirs are left
 # to the owner: a persistent trust record for one is their decision.
 # _claude_pretrust writes only $HOME/.claude.json, so under a non-default
 # CLAUDE_CONFIG_DIR the stamps are no-ops. A failed stamp warns and still emits
@@ -2051,6 +2063,13 @@ launch_dir_args() {
     mkdir -p -- "$a"
     dirs+=("$a")
     trust_real+=("$(realpath -e -- "$a")")
+  fi
+  if [ -n "${3:-}" ]; then
+    a="$(worker_tmpdir_path "$3")"
+    if [ -d "$a" ] && [ ! -L "$a" ]; then
+      dirs+=("$a")
+      trust_real+=("$(realpath -e -- "$a")")
+    fi
   fi
   if [ -f "$crew_dir/grants/$2" ]; then
     while IFS= read -r line || [ -n "$line" ]; do

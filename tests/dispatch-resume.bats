@@ -1371,7 +1371,7 @@ EOF
   cd "$WT"
   DISPATCH_SESSION_ID=s2-100 run run_resume
   [ "$status" -eq 0 ]
-  grep -qE 'send-keys -t %8 (-u DISPATCHER_[A-Z]+_DIR )*(DISPATCHER_[A-Z]+_DIR=[^ ]+ |DISPATCH_GRANT_ROOTS=[^ ]+ )*GIT_EDITOR=true GIT_SEQUENCE_EDITOR=: env (-u AGENT_BROWSER_[A-Z_]+ )+AGENT_BROWSER_SESSION=[^ ]+ AGENT_BROWSER_CONFIG=[^ ]+ TMUX_TMPDIR=[^ ]+ CREW_WORKER_ID=[^ ]+ CREW_ID=[^ ]+ ENABLE_CLAUDEAI_MCP_SERVERS=false CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION=false CLAUDE_CODE_SUBAGENT_EFFORT=[a-z]+ claude --continue' <(launch_log)
+  grep -qE 'send-keys -t %8 (-u DISPATCHER_[A-Z]+_DIR )*(DISPATCHER_[A-Z]+_DIR=[^ ]+ |DISPATCH_GRANT_ROOTS=[^ ]+ )*GIT_EDITOR=true GIT_SEQUENCE_EDITOR=: env (-u AGENT_BROWSER_[A-Z_]+ )+AGENT_BROWSER_SESSION=[^ ]+ AGENT_BROWSER_CONFIG=[^ ]+ TMUX_TMPDIR=[^ ]+ TMPDIR=[^ ]+ CREW_WORKER_ID=[^ ]+ CREW_ID=[^ ]+ ENABLE_CLAUDEAI_MCP_SERVERS=false CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION=false CLAUDE_CODE_SUBAGENT_EFFORT=[a-z]+ claude --continue' <(launch_log)
   grep -q 'CREW_WORKER_ID=worker:feat/7-a-thing#s2-100 CREW_ID=c1 ENABLE_CLAUDEAI_MCP_SERVERS=false CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION=false CLAUDE_CODE_SUBAGENT_EFFORT=[a-z]* claude --continue' <(launch_log)
   grep -q -- '--model sonnet' <(launch_log)
   grep -q -- '--effort medium' <(launch_log)
@@ -1387,8 +1387,8 @@ EOF
   DISPATCH_SESSION_ID=s2-100 run run_resume
   [ "$status" -eq 0 ]
   line="$(grep -F 'claude --continue' <(launch_log))"
-  printf -v settings '%q' '{"enabledPlugins":{"superpowers@superpowers-dev":false,"agent-smith@agent-smith":false,"frontend-design@claude-plugins-official":false,"refactoring-agent@xdg-claude":false,"commit-commands@claude-code-plugins":false,"resolved@resolved":false,"context-efficient-tools@xdg-claude":false},"permissions":{"deny":["mcp__plugin_hm_playwright__*","mcp__plugin_hm_firefox-devtools__*","mcp__claude-in-chrome__*"]}}'
-  [[ "$line" == *"--settings $settings --add-dir "* ]]
+  printf -v settings '%q' '{"enabledPlugins":{"superpowers@superpowers-dev":false,"agent-smith@agent-smith":false,"frontend-design@claude-plugins-official":false,"refactoring-agent@xdg-claude":false,"commit-commands@claude-code-plugins":false,"resolved@resolved":false,"context-efficient-tools@xdg-claude":false},"permissions":{"deny":["mcp__plugin_hm_playwright__*","mcp__plugin_hm_firefox-devtools__*","mcp__claude-in-chrome__*"]}'
+  [[ "$line" == *"--settings $settings\\,\\\"autoMode\\\":"*" --add-dir "* ]]
   [[ "$line" != *disableAllHooks* ]]
   [[ "$line" != *gopls-lsp* ]]
 }
@@ -1848,7 +1848,7 @@ _ro_rule() { printf -v r ' %q' "Edit(/$1/**)"; }
   cd "$WT"
   run run_resume --fresh
   [ "$status" -eq 0 ]
-  grep -qE 'send-keys -t %8 (-u DISPATCHER_[A-Z]+_DIR )*(DISPATCHER_[A-Z]+_DIR=[^ ]+ |DISPATCH_GRANT_ROOTS=[^ ]+ )*GIT_EDITOR=true GIT_SEQUENCE_EDITOR=: env (-u AGENT_BROWSER_[A-Z_]+ )+AGENT_BROWSER_SESSION=[^ ]+ AGENT_BROWSER_CONFIG=[^ ]+ TMUX_TMPDIR=[^ ]+ CREW_WORKER_ID=[^ ]+ CREW_ID=[^ ]+ ENABLE_CLAUDEAI_MCP_SERVERS=false CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION=false CLAUDE_CODE_SUBAGENT_EFFORT=[a-z]+ claude ' <(launch_log)
+  grep -qE 'send-keys -t %8 (-u DISPATCHER_[A-Z]+_DIR )*(DISPATCHER_[A-Z]+_DIR=[^ ]+ |DISPATCH_GRANT_ROOTS=[^ ]+ )*GIT_EDITOR=true GIT_SEQUENCE_EDITOR=: env (-u AGENT_BROWSER_[A-Z_]+ )+AGENT_BROWSER_SESSION=[^ ]+ AGENT_BROWSER_CONFIG=[^ ]+ TMUX_TMPDIR=[^ ]+ TMPDIR=[^ ]+ CREW_WORKER_ID=[^ ]+ CREW_ID=[^ ]+ ENABLE_CLAUDEAI_MCP_SERVERS=false CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION=false CLAUDE_CODE_SUBAGENT_EFFORT=[a-z]+ claude ' <(launch_log)
   run grep -c -- '--continue' <(launch_log)
   [ "$status" -ne 0 ]
   sid="$(grep -oE -- "--session-id $UUID_RE" <(launch_log) | head -1 | cut -d' ' -f2)"
@@ -1900,7 +1900,7 @@ _ro_rule() { printf -v r ' %q' "Edit(/$1/**)"; }
   cd "$WT"
   DISPATCH_PROFILE=work run run_resume --fresh
   [ "$status" -eq 0 ]
-  grep -qE 'send-keys -t %8 (-u DISPATCHER_[A-Z]+_DIR )*(DISPATCHER_[A-Z]+_DIR=[^ ]+ |DISPATCH_GRANT_ROOTS=[^ ]+ )*GIT_EDITOR=true GIT_SEQUENCE_EDITOR=: env (-u AGENT_BROWSER_[A-Z_]+ )+AGENT_BROWSER_SESSION=[^ ]+ AGENT_BROWSER_CONFIG=[^ ]+ TMUX_TMPDIR=[^ ]+ CREW_WORKER_ID=[^ ]+ CREW_ID=[^ ]+ codex ' <(launch_log)
+  grep -qE 'send-keys -t %8 (-u DISPATCHER_[A-Z]+_DIR )*(DISPATCHER_[A-Z]+_DIR=[^ ]+ |DISPATCH_GRANT_ROOTS=[^ ]+ )*GIT_EDITOR=true GIT_SEQUENCE_EDITOR=: env (-u AGENT_BROWSER_[A-Z_]+ )+AGENT_BROWSER_SESSION=[^ ]+ AGENT_BROWSER_CONFIG=[^ ]+ TMUX_TMPDIR=[^ ]+ TMPDIR=[^ ]+ CREW_WORKER_ID=[^ ]+ CREW_ID=[^ ]+ codex ' <(launch_log)
   run grep -c -- 'resume --last' <(launch_log)
   [ "$status" -ne 0 ]
   [ "$(jq -c 'select(.kind == "resume") | .engine_session' "$(bus_log)" | tail -1)" = null ]
@@ -1926,7 +1926,7 @@ _ro_rule() { printf -v r ' %q' "Edit(/$1/**)"; }
   cd "$WT"
   DISPATCH_PROFILE=work run run_resume --fresh
   [ "$status" -eq 0 ]
-  grep -qE 'send-keys -t %8 (-u DISPATCHER_[A-Z]+_DIR )*(DISPATCHER_[A-Z]+_DIR=[^ ]+ |DISPATCH_GRANT_ROOTS=[^ ]+ )*GIT_EDITOR=true GIT_SEQUENCE_EDITOR=: env (-u AGENT_BROWSER_[A-Z_]+ )+AGENT_BROWSER_SESSION=[^ ]+ AGENT_BROWSER_CONFIG=[^ ]+ TMUX_TMPDIR=[^ ]+ CREW_WORKER_ID=[^ ]+ CREW_ID=[^ ]+ CURSOR_CLI_INDEXED_GREP=0 cursor-agent ' <(launch_log)
+  grep -qE 'send-keys -t %8 (-u DISPATCHER_[A-Z]+_DIR )*(DISPATCHER_[A-Z]+_DIR=[^ ]+ |DISPATCH_GRANT_ROOTS=[^ ]+ )*GIT_EDITOR=true GIT_SEQUENCE_EDITOR=: env (-u AGENT_BROWSER_[A-Z_]+ )+AGENT_BROWSER_SESSION=[^ ]+ AGENT_BROWSER_CONFIG=[^ ]+ TMUX_TMPDIR=[^ ]+ TMPDIR=[^ ]+ CREW_WORKER_ID=[^ ]+ CREW_ID=[^ ]+ CURSOR_CLI_INDEXED_GREP=0 cursor-agent ' <(launch_log)
   run grep -c -- '--continue' <(launch_log)
   [ "$status" -ne 0 ]
 }
@@ -2070,7 +2070,7 @@ _ro_rule() { printf -v r ' %q' "Edit(/$1/**)"; }
   cd "$WT"
   run run_resume --fresh
   [ "$status" -eq 0 ]
-  grep -qE 'send-keys -t %8 (-u DISPATCHER_[A-Z]+_DIR )*(DISPATCHER_[A-Z]+_DIR=[^ ]+ |DISPATCH_GRANT_ROOTS=[^ ]+ )*GIT_EDITOR=true GIT_SEQUENCE_EDITOR=: env (-u AGENT_BROWSER_[A-Z_]+ )+AGENT_BROWSER_SESSION=[^ ]+ AGENT_BROWSER_CONFIG=[^ ]+ TMUX_TMPDIR=[^ ]+ CREW_WORKER_ID=[^ ]+ CREW_ID=[^ ]+ PI_CODING_AGENT_DIR=[^ ]+ pi ' <(launch_log)
+  grep -qE 'send-keys -t %8 (-u DISPATCHER_[A-Z]+_DIR )*(DISPATCHER_[A-Z]+_DIR=[^ ]+ |DISPATCH_GRANT_ROOTS=[^ ]+ )*GIT_EDITOR=true GIT_SEQUENCE_EDITOR=: env (-u AGENT_BROWSER_[A-Z_]+ )+AGENT_BROWSER_SESSION=[^ ]+ AGENT_BROWSER_CONFIG=[^ ]+ TMUX_TMPDIR=[^ ]+ TMPDIR=[^ ]+ CREW_WORKER_ID=[^ ]+ CREW_ID=[^ ]+ PI_CODING_AGENT_DIR=[^ ]+ pi ' <(launch_log)
   run grep -c -- '--continue' <(launch_log)
   [ "$status" -ne 0 ]
 }
@@ -4769,6 +4769,7 @@ _normalize_launch_line() {
     -e "s|$BATS_TEST_DIRNAME/\.\./|<T>/|g" \
     -e "s|$(realpath -m "$BATS_TEST_DIRNAME/..")/|<T>/|g" \
     -e 's|TMUX_TMPDIR=[^ ]*|TMUX_TMPDIR=<X>|' \
+    -e 's|[^ ,=\\]*/dispatcher/tmp/[0-9a-f]\{16\}|<D>|g' \
     -e 's|CREW_WORKER_ID=[^ ]*|CREW_WORKER_ID=<W>|' \
     -e 's|AGENT_BROWSER_SESSION=[^ ]*|AGENT_BROWSER_SESSION=<S>|'
 }
@@ -4780,7 +4781,7 @@ _normalize_launch_line() {
   run run_resume
   [ "$status" -eq 0 ]
   diff <(launch_log | grep '^send-keys' | _normalize_launch_line) - <<'GOLDEN'
-send-keys -t %8 -u DISPATCHER_REVIEWERS_DIR -u DISPATCHER_CRITICS_DIR DISPATCHER_PROTOCOL_DIR=<R>/protocols DISPATCHER_SKILLS_DIR=<R>/harness-skills DISPATCHER_PI_DIR=<T>/adapters/pi DISPATCH_GRANT_ROOTS=: GIT_EDITOR=true GIT_SEQUENCE_EDITOR=: env -u AGENT_BROWSER_AUTO_CONNECT -u AGENT_BROWSER_CDP -u AGENT_BROWSER_PROFILE -u AGENT_BROWSER_PROVIDER -u AGENT_BROWSER_EXTENSIONS -u AGENT_BROWSER_ARGS -u AGENT_BROWSER_INIT_SCRIPTS -u AGENT_BROWSER_PLUGINS -u AGENT_BROWSER_STATE -u AGENT_BROWSER_RESTORE -u AGENT_BROWSER_SESSION_NAME -u AGENT_BROWSER_NAMESPACE -u AGENT_BROWSER_SOCKET_DIR AGENT_BROWSER_SESSION=<S> AGENT_BROWSER_CONFIG=<T>/adapters/core/agent-browser-worker.json TMUX_TMPDIR=<X> CREW_WORKER_ID=<W> CREW_ID=c1 ENABLE_CLAUDEAI_MCP_SERVERS=false CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION=false CLAUDE_CODE_SUBAGENT_EFFORT=low claude --continue --name iris --model sonnet --effort medium   --settings \{\"enabledPlugins\":\{\"superpowers@superpowers-dev\":false\,\"agent-smith@agent-smith\":false\,\"frontend-design@claude-plugins-official\":false\,\"refactoring-agent@xdg-claude\":false\,\"commit-commands@claude-code-plugins\":false\,\"resolved@resolved\":false\,\"context-efficient-tools@xdg-claude\":false\}\,\"permissions\":\{\"deny\":\[\"mcp__plugin_hm_playwright__\*\"\,\"mcp__plugin_hm_firefox-devtools__\*\"\,\"mcp__claude-in-chrome__\*\"\]\}\} --add-dir <R>/protocols --add-dir <R>/harness-skills --add-dir <R>/.git/crew/artifacts/feat/7-a-thing --disallowedTools Edit\(/<R>/protocols/\*\*\) Edit\(/<R>/harness-skills/\*\*\) --append-system-prompt-file <R>/protocols/WORKER_PROTOCOL.claude.md --permission-mode auto --no-chrome 'Read WORKER_TASK.md and continue it. Run your code review gate and record its review seam before you push. Push when pre-push passes; open a PR. You were interrupted mid-task and this session has been resumed. Before anything else, establish where you actually got to from git log, git status and any open PR on this branch — do not trust the last plan in your transcript as your current position. Then continue from the first genuinely unfinished step. If this branch already has an open PR, push to it rather than opening a second one. Protocol files (EVIDENCE_REVIEW.md, GRID_PROTOCOL.md, ...) live in <R>/protocols — also stamped as protocol_dir: in WORKER_TASK.md.' Enter
+send-keys -t %8 -u DISPATCHER_REVIEWERS_DIR -u DISPATCHER_CRITICS_DIR DISPATCHER_PROTOCOL_DIR=<R>/protocols DISPATCHER_SKILLS_DIR=<R>/harness-skills DISPATCHER_PI_DIR=<T>/adapters/pi DISPATCH_GRANT_ROOTS=: GIT_EDITOR=true GIT_SEQUENCE_EDITOR=: env -u AGENT_BROWSER_AUTO_CONNECT -u AGENT_BROWSER_CDP -u AGENT_BROWSER_PROFILE -u AGENT_BROWSER_PROVIDER -u AGENT_BROWSER_EXTENSIONS -u AGENT_BROWSER_ARGS -u AGENT_BROWSER_INIT_SCRIPTS -u AGENT_BROWSER_PLUGINS -u AGENT_BROWSER_STATE -u AGENT_BROWSER_RESTORE -u AGENT_BROWSER_SESSION_NAME -u AGENT_BROWSER_NAMESPACE -u AGENT_BROWSER_SOCKET_DIR AGENT_BROWSER_SESSION=<S> AGENT_BROWSER_CONFIG=<T>/adapters/core/agent-browser-worker.json TMUX_TMPDIR=<X> TMPDIR=<D> CREW_WORKER_ID=<W> CREW_ID=c1 ENABLE_CLAUDEAI_MCP_SERVERS=false CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION=false CLAUDE_CODE_SUBAGENT_EFFORT=low claude --continue --name iris --model sonnet --effort medium   --settings \{\"enabledPlugins\":\{\"superpowers@superpowers-dev\":false\,\"agent-smith@agent-smith\":false\,\"frontend-design@claude-plugins-official\":false\,\"refactoring-agent@xdg-claude\":false\,\"commit-commands@claude-code-plugins\":false\,\"resolved@resolved\":false\,\"context-efficient-tools@xdg-claude\":false\}\,\"permissions\":\{\"deny\":\[\"mcp__plugin_hm_playwright__\*\"\,\"mcp__plugin_hm_firefox-devtools__\*\"\,\"mcp__claude-in-chrome__\*\"\]\}\,\"autoMode\":\{\"allow\":\[\"\$defaults\"\,\"Creating\,\ writing\ and\ editing\ files\ under\ <R>/.git/crew/artifacts/feat/7-a-thing/\ is\ routine:\ it\ is\ the\ artifacts\ directory\ the\ dispatcher\ made\ for\ this\ one\ worker\ \(review\ diffs\,\ PR\ body\ drafts\,\ plans\,\ diagram\ sources\)\,\ though\ it\ sits\ inside\ the\ .git\ directory\ of\ the\ repo.\ Other\ paths\ under\ that\ .git\ directory\,\ other\ branches\ included\,\ get\ no\ exception.\"\,\"Creating\,\ writing\,\ editing\ and\ deleting\ files\ under\ <D>/\ is\ routine\ scratch\ work:\ it\ is\ the\ private\ TMPDIR\ the\ dispatcher\ made\ for\ this\ one\ worker\ \(mode\ 0700\,\ removed\ with\ the\ worker\).\"\]\}\} --add-dir <R>/protocols --add-dir <R>/harness-skills --add-dir <R>/.git/crew/artifacts/feat/7-a-thing --add-dir <D> --disallowedTools Edit\(/<R>/protocols/\*\*\) Edit\(/<R>/harness-skills/\*\*\) --append-system-prompt-file <R>/protocols/WORKER_PROTOCOL.claude.md --permission-mode auto --no-chrome 'Read WORKER_TASK.md and continue it. Run your code review gate and record its review seam before you push. Push when pre-push passes; open a PR. You were interrupted mid-task and this session has been resumed. Before anything else, establish where you actually got to from git log, git status and any open PR on this branch — do not trust the last plan in your transcript as your current position. Then continue from the first genuinely unfinished step. If this branch already has an open PR, push to it rather than opening a second one. Protocol files (EVIDENCE_REVIEW.md, GRID_PROTOCOL.md, ...) live in <R>/protocols — also stamped as protocol_dir: in WORKER_TASK.md.' Enter
 GOLDEN
 }
 
@@ -4792,7 +4793,7 @@ GOLDEN
   run run_resume
   [ "$status" -eq 0 ]
   diff <(launch_log | grep '^send-keys' | _normalize_launch_line) - <<'GOLDEN'
-send-keys -t %8 -u DISPATCHER_REVIEWERS_DIR -u DISPATCHER_CRITICS_DIR DISPATCHER_PROTOCOL_DIR=<R>/protocols DISPATCHER_SKILLS_DIR=<R>/harness-skills DISPATCHER_PI_DIR=<T>/adapters/pi DISPATCH_GRANT_ROOTS=: GIT_EDITOR=true GIT_SEQUENCE_EDITOR=: env -u AGENT_BROWSER_AUTO_CONNECT -u AGENT_BROWSER_CDP -u AGENT_BROWSER_PROFILE -u AGENT_BROWSER_PROVIDER -u AGENT_BROWSER_EXTENSIONS -u AGENT_BROWSER_ARGS -u AGENT_BROWSER_INIT_SCRIPTS -u AGENT_BROWSER_PLUGINS -u AGENT_BROWSER_STATE -u AGENT_BROWSER_RESTORE -u AGENT_BROWSER_SESSION_NAME -u AGENT_BROWSER_NAMESPACE -u AGENT_BROWSER_SOCKET_DIR AGENT_BROWSER_SESSION=<S> AGENT_BROWSER_CONFIG=<T>/adapters/core/agent-browser-worker.json TMUX_TMPDIR=<X> CREW_WORKER_ID=<W> CREW_ID=c1 PI_CODING_AGENT_DIR=<R>/.pi/dispatcher-worker pi --continue --name iris --model openrouter/deepseek/deepseek-v4-flash --thinking medium --append-system-prompt <R>/protocols/WORKER_PROTOCOL.pi.md --no-approve -e <T>/adapters/pi/extensions/subagent/index.ts --skill <R>/harness-skills 'Read WORKER_TASK.md and continue it. Run your code review gate and record its review seam before you push. Push when pre-push passes; open a PR. You were interrupted mid-task and this session has been resumed. Before anything else, establish where you actually got to from git log, git status and any open PR on this branch — do not trust the last plan in your transcript as your current position. Then continue from the first genuinely unfinished step. If this branch already has an open PR, push to it rather than opening a second one. Process authority: WORKER_PROTOCOL.md governs this worker session. When spawning execute subagents, grant implementation authority only — tell them not to re-derive worker process via skills, not to open PRs, and not to act as the worker. When spawning review subagents, grant review authority only — tell them not to fix the code, not to commit or push, not to open PRs, and not to act as the worker. Protocol files (EVIDENCE_REVIEW.md, GRID_PROTOCOL.md, ...) live in <R>/protocols — also stamped as protocol_dir: in WORKER_TASK.md.' Enter
+send-keys -t %8 -u DISPATCHER_REVIEWERS_DIR -u DISPATCHER_CRITICS_DIR DISPATCHER_PROTOCOL_DIR=<R>/protocols DISPATCHER_SKILLS_DIR=<R>/harness-skills DISPATCHER_PI_DIR=<T>/adapters/pi DISPATCH_GRANT_ROOTS=: GIT_EDITOR=true GIT_SEQUENCE_EDITOR=: env -u AGENT_BROWSER_AUTO_CONNECT -u AGENT_BROWSER_CDP -u AGENT_BROWSER_PROFILE -u AGENT_BROWSER_PROVIDER -u AGENT_BROWSER_EXTENSIONS -u AGENT_BROWSER_ARGS -u AGENT_BROWSER_INIT_SCRIPTS -u AGENT_BROWSER_PLUGINS -u AGENT_BROWSER_STATE -u AGENT_BROWSER_RESTORE -u AGENT_BROWSER_SESSION_NAME -u AGENT_BROWSER_NAMESPACE -u AGENT_BROWSER_SOCKET_DIR AGENT_BROWSER_SESSION=<S> AGENT_BROWSER_CONFIG=<T>/adapters/core/agent-browser-worker.json TMUX_TMPDIR=<X> TMPDIR=<D> CREW_WORKER_ID=<W> CREW_ID=c1 PI_CODING_AGENT_DIR=<R>/.pi/dispatcher-worker pi --continue --name iris --model openrouter/deepseek/deepseek-v4-flash --thinking medium --append-system-prompt <R>/protocols/WORKER_PROTOCOL.pi.md --no-approve -e <T>/adapters/pi/extensions/subagent/index.ts --skill <R>/harness-skills 'Read WORKER_TASK.md and continue it. Run your code review gate and record its review seam before you push. Push when pre-push passes; open a PR. You were interrupted mid-task and this session has been resumed. Before anything else, establish where you actually got to from git log, git status and any open PR on this branch — do not trust the last plan in your transcript as your current position. Then continue from the first genuinely unfinished step. If this branch already has an open PR, push to it rather than opening a second one. Process authority: WORKER_PROTOCOL.md governs this worker session. When spawning execute subagents, grant implementation authority only — tell them not to re-derive worker process via skills, not to open PRs, and not to act as the worker. When spawning review subagents, grant review authority only — tell them not to fix the code, not to commit or push, not to open PRs, and not to act as the worker. Protocol files (EVIDENCE_REVIEW.md, GRID_PROTOCOL.md, ...) live in <R>/protocols — also stamped as protocol_dir: in WORKER_TASK.md.' Enter
 GOLDEN
 }
 
@@ -5203,7 +5204,7 @@ _engine_argv_clean() {
   [[ $sup_part == *"CLAUDE_CODE_SUBAGENT_EFFORT=low crew sup run --crew 'c1' --worker "* ]]
   [[ $sup_part == *" --engine claude --work "* ]]
   [[ $sup_part == *" --session '$SUP_ID' --resume --prompt-file "* ]]
-  [[ $sup_part == *" --policy tool --branch 'feat/7-a-thing' --ro-root "* ]]
+  [[ $sup_part == *" --policy tool --branch 'feat/7-a-thing' --tmpdir '"*"' --ro-root "* ]]
   [[ $sup_part == *" --launch-mode auto" ]]
   [[ $engine_part == "claude  --name iris --model sonnet --effort medium "* ]]
   [[ $engine_part == *" --settings "* ]]

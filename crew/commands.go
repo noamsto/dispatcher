@@ -717,6 +717,7 @@ type supRunCmd struct {
 	Policy        string        `name:"policy" help:"deny-all (default) or tool."`
 	Branch        string        `name:"branch" help:"The worker's branch; --policy tool requires it."`
 	RORoot        []string      `name:"ro-root" sep:"none" help:"An absolute dir the tool policy lets the worker read; repeatable."`
+	TmpDir        string        `name:"tmpdir" help:"The worker's private temporary dir (its TMPDIR), absolute; the tool policy lets the worker write it while it is a 0700 dir the user owns."`
 	LaunchMode    string        `name:"launch-mode" help:"The engine argv's --permission-mode, which it must equal; --policy tool allows a claude plan exit only from auto."`
 	Slug          string        `name:"slug" help:"The owner/repo of the repo's locked-only dispatch config record; needs --push-url."`
 	PushURL       string        `name:"push-url" help:"The push URL of that record; needs --slug."`

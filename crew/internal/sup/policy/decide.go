@@ -218,7 +218,10 @@ func (p *Policy) grantEnv() GrantEnv {
 
 // roots is the per-call root set: grants are validated only when touched.
 func (p *Policy) roots(ctx context.Context, touched []string) ([]Root, error) {
-	in := RootsInput{Home: p.c.Home, Work: p.c.Work, CrewDir: p.c.RepoCrewDir, Branch: p.c.Branch, RORoots: p.c.RORoots}
+	in := RootsInput{
+		Home: p.c.Home, Work: p.c.Work, CrewDir: p.c.RepoCrewDir, Branch: p.c.Branch, TmpDir: p.c.TmpDir,
+		RORoots: p.c.RORoots,
+	}
 	e := p.grantEnv()
 	return BuildRoots(in, touched, func(line string) (string, error) {
 		if err := ctx.Err(); err != nil {

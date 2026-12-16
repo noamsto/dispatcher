@@ -50,10 +50,14 @@ type Context struct {
 	Home        string
 	GrantRoots  []string
 	RORoots     []string // absolute existing dirs, immutable
-	WorkerID    string
-	Guards      Guards
-	Git         string   // "" means "git"
-	Environ     []string // env for git subprocesses
+	// TmpDir is the worker's private temporary dir dispatch made and exported
+	// as its TMPDIR, "" for none; a writable root only while it is a real dir
+	// the user owns with no group or other access.
+	TmpDir   string
+	WorkerID string
+	Guards   Guards
+	Git      string   // "" means "git"
+	Environ  []string // env for git subprocesses
 	// LaunchMode is the permission mode the child was launched in (claude's
 	// --permission-mode); a claude plan exit is allowed only from "auto".
 	LaunchMode string
@@ -112,6 +116,9 @@ func New(c Context) (*Policy, error) {
 		if !filepath.IsAbs(r) {
 			return nil, fmt.Errorf("crew sup policy: read-only root %q is not absolute", r)
 		}
+	}
+	if c.TmpDir != "" && !filepath.IsAbs(c.TmpDir) {
+		return nil, fmt.Errorf("crew sup policy: tmp dir %q is not absolute", c.TmpDir)
 	}
 	work, err := filepath.EvalSymlinks(c.Work)
 	if err != nil {
