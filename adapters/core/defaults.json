@@ -583,6 +583,7 @@
     "pi": false,
     "agy": false
   },
+  "clef": { "url": "http://127.0.0.1:13320", "timeoutSeconds": 90 },
   "handoffWarnTokens": 300000,
   "crewLayout": 2,
   "dashTailscale": false,

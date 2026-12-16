@@ -1,0 +1,28 @@
+usage: crew triage small <issue> [--repo owner/name]
+
+Ask Clef 2, the small local decision model on this host, whether an open issue
+is small and mechanical: one question, "small_mechanical", over the issue's
+title, body (cut at 6000 characters) and labels. A "true" was about 98%
+precise in its evaluation and finds about 7 in 10 of the small issues, so the
+gate is one-sided and advisory: act on true, leave false for the owner or a
+premium lane, and fall back to your own judgement on unavailable.
+
+Prints one line:
+  small: true|false|unavailable score=<p> threshold=<t> [reason=<token>]
+true is score >= threshold (0.52). unavailable has no score and names why:
+connect, timeout, http-<code>, malformed, issue-unreadable, bad-url.
+
+  <issue>   Issue number
+  --repo    owner/name; defaults to the working directory's repository
+
+The endpoint and timeout are the `clef.url` and `clef.timeoutSeconds` settings
+(default http://127.0.0.1:13320, 90 s: the first request cold-starts the
+engine). A host with no Clef refuses the connection and answers at once.
+
+Exit codes:
+  0  small: true
+  1  small: false
+  2  bad usage
+  3  small: unavailable
+
+  crew triage small 2319 --repo noamsto/dispatcher

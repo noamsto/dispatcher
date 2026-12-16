@@ -13,6 +13,7 @@ import (
 	"github.com/noamsto/dispatcher/crew/internal/ascii"
 	"github.com/noamsto/dispatcher/crew/internal/bus"
 	"github.com/noamsto/dispatcher/crew/internal/cleanup"
+	"github.com/noamsto/dispatcher/crew/internal/clef"
 	"github.com/noamsto/dispatcher/crew/internal/fleet"
 	"github.com/noamsto/dispatcher/crew/internal/followups"
 	"github.com/noamsto/dispatcher/crew/internal/gitguard"
@@ -863,6 +864,15 @@ type repoMapCmd struct {
 	Out      string   `name:"out"`
 }
 
+type triageCmd struct {
+	Small triageSmallCmd `cmd:"" name:"small" help:"Ask Clef whether an open issue is small and mechanical."`
+}
+
+type triageSmallCmd struct {
+	Repo  string `name:"repo"`
+	Issue string `arg:"" optional:"" name:"issue"`
+}
+
 type verifyCmd struct {
 	Timeout string `name:"timeout"`
 }
@@ -1051,6 +1061,7 @@ const (
 	verifyUsage       = "usage: crew verify [--timeout <duration>]"
 	recallUsage       = recall.Usage
 	repoMapUsage      = repomap.Usage
+	triageUsage       = clef.Usage
 	specLintUsage     = "usage: crew spec-lint <file> [--issue N]... [--no-host-checks] [--tier <tier>]"
 	indexUsage        = "usage: crew index add --crew <id> | crew index rebuild"
 	gcUsage           = "usage: crew gc [--dry-run]"
@@ -1273,6 +1284,7 @@ var wordings = map[string]wording{
 	"verify":    {all: verifyUsage, code: exitRemoteUsage},
 	"recall":    {all: recallUsage, code: exitRemoteUsage},
 	"repo-map":  {all: repoMapUsage, code: exitRemoteUsage},
+	"triage":    {all: triageUsage, code: clef.ExitUsage},
 	"stream": {
 		unknownFlag: func(f string) string { return fmt.Sprintf("crew: stream: unknown arg '%s'", f) },
 		extra:       func(w string) string { return fmt.Sprintf("crew: stream: unknown arg '%s'", w) },
@@ -1671,6 +1683,10 @@ func validate(sub string, r *root) *refusal {
 	case "recall":
 		if !recall.ValidRepo(r.Recall.Repo) || strings.TrimSpace(r.Recall.Title) == "" {
 			return &refusal{recallUsage, exitRemoteUsage}
+		}
+	case "triage":
+		if r.Triage.Small.Issue == "" {
+			return &refusal{triageUsage, clef.ExitUsage}
 		}
 	case "repo-map":
 		if b := r.RepoMap.Budget; b != nil && *b <= 0 {
