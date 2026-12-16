@@ -75,6 +75,7 @@ type engine struct {
 	denyReason string
 	waitErr    error
 	stopOnce   sync.Once
+	launched   bool // the waiter goroutine owns done and events
 }
 
 // New returns an unstarted pi engine.
@@ -100,6 +101,21 @@ func (e *engine) Pid() int {
 }
 
 func (e *engine) Start(ctx context.Context) error {
+	err := e.start(ctx)
+	if err != nil && !e.launched {
+		// No waiter goroutine will close these, so Wait and Events would
+		// block forever.
+		e.mu.Lock()
+		e.waitErr = err
+		e.mu.Unlock()
+		e.shutdown()
+		close(e.events)
+		close(e.done)
+	}
+	return err
+}
+
+func (e *engine) start(ctx context.Context) error {
 	args, err := Args(e.opts)
 	if err != nil {
 		return err
@@ -143,6 +159,7 @@ func (e *engine) Start(ctx context.Context) error {
 	if err := e.cmd.Start(); err != nil {
 		return fail(err)
 	}
+	e.launched = true
 	var wg sync.WaitGroup
 	wg.Add(2)
 	go func() { defer wg.Done(); e.readStdout(stdout); _ = stdout.Close() }()
@@ -435,7 +452,9 @@ func (e *engine) Kill() error {
 	if e.cmd == nil || e.cmd.Process == nil {
 		return nil
 	}
-	if err := e.cmd.Process.Kill(); err != nil && !errors.Is(err, os.ErrProcessDone) {
+	// Setsid made the child its own group leader: signal the group so tool
+	// subprocesses die with it.
+	if err := syscall.Kill(-e.cmd.Process.Pid, syscall.SIGKILL); err != nil && !errors.Is(err, syscall.ESRCH) {
 		return err
 	}
 	return nil
