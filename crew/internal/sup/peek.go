@@ -62,7 +62,6 @@ type peekWait struct {
 	id    string
 	until time.Time
 	total time.Duration
-	shown string
 }
 
 // peekQueue bounds the lines waiting for the pane; more are dropped, so a
@@ -307,9 +306,7 @@ func (v *peekView) flushRunLocked() string {
 
 func (v *peekView) waitLineLocked(now time.Time) string {
 	left := max(v.wait.until.Sub(now), 0)
-	s := "waiting " + peekClock(left)
-	v.wait.shown = s
-	return v.dim(s)
+	return v.dim("waiting " + peekClock(left))
 }
 
 func (v *peekView) waitTickLocked(now time.Time) string {
