@@ -3226,6 +3226,73 @@ cursor_grok_json() { # <pct> <resets_in|null>
   grep -q 'send-keys' "$STUB_LOG"
 }
 
+# Write the owner's ceiling file (`crew budget cap`) from a jq object literal.
+caps_json() { # <caps jq object literal>
+  mkdir -p "$XDG_DATA_HOME/crew"
+  jq -n '{caps: '"$1"'}' >"$XDG_DATA_HOME/crew/budget-caps.json"
+}
+
+@test "an owner ceiling refuses an engine at or above it, naming the ceiling and how to change it" {
+  budget_json 45 "$(date +%s)"
+  caps_json '{claude: {pct: 40, by: "me", at: 1}}'
+  run run_dispatch standard sonnet --effort medium --crew-id c1 "title"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"dispatch: claude is over its dispatch ceiling (7d at 45% is at or above the 40% ceiling, crew budget cap)"* ]]
+  [[ "$output" == *"crew budget cap claude <pct|off>"* ]]
+  [[ "$output" == *"--ignore-budget"* ]]
+}
+
+@test "an owner ceiling admits an engine below it, and a changed cap applies without a relaunch" {
+  stub_launch_bins
+  budget_json 30 "$(date +%s)"
+  caps_json '{claude: {pct: 40}}'
+  run run_dispatch standard sonnet --effort medium --crew-id c1 42 "below"
+  [ "$status" -eq 0 ]
+  [[ "$output" != *"dispatch ceiling"* ]]
+  caps_json '{claude: {pct: 25}}'
+  run run_dispatch standard sonnet --effort medium --crew-id c1 42 "now above"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"25% ceiling"* ]]
+  caps_json '{claude: {pct: null}}'
+  run run_dispatch standard sonnet --effort medium --crew-id c1 42 "off"
+  [ "$status" -eq 0 ]
+}
+
+@test "--ignore-budget bypasses an owner ceiling" {
+  stub_launch_bins
+  budget_json 90 "$(date +%s)"
+  caps_json '{claude: {pct: 40}}'
+  run run_dispatch standard sonnet --effort medium --crew-id c1 --ignore-budget 42 "title"
+  [ "$status" -eq 0 ]
+  [[ "$output" != *"dispatch ceiling"* ]]
+  grep -q 'send-keys' "$STUB_LOG"
+}
+
+@test "an owner ceiling with a pace margin refuses an engine ahead of elapsed" {
+  # 60% used with 6 days of the week left: 60 - ~14 elapsed is far ahead of 10.
+  budget_json_at claude 60 518400
+  caps_json '{claude: {pct: 90, pace: 10}}'
+  run run_dispatch standard sonnet --effort medium --crew-id c1 "title"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"more than 10 points ahead of pace"* ]]
+}
+
+@test "an agy pool ceiling gates only that pool" {
+  stub_launch_bins
+  mkdir -p "$XDG_DATA_HOME/crew"
+  jq -n --argjson epoch "$(date +%s)" '{fetched_epoch: $epoch, engines: {agy: {source: "agy_usage", pools: {
+    gemini: {windows: {"7d": {used_pct: 80, resets_at: null}}, limit_reached: null},
+    claude_gpt: {windows: {"7d": {used_pct: 80, resets_at: null}}, limit_reached: null}}}}}' \
+    >"$XDG_DATA_HOME/crew/engine-budget.json"
+  caps_json '{"agy:gemini": {pct: 50}}'
+  run run_dispatch standard gemini-4-hydrogen-low --agent agy --effort medium --crew-id c1 42 "gemini"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"agy (gemini) is over its dispatch ceiling"* ]]
+  [[ "$output" == *"crew budget cap agy:gemini <pct|off>"* ]]
+  run run_dispatch standard claude-sonnet-4-6-thinking --agent agy --effort medium --crew-id c1 42 "claude_gpt"
+  [[ "$output" != *"dispatch ceiling"* ]]
+}
+
 @test "lead >=95% refusal message is unchanged by the role-gate refactor" {
   budget_json 97 "$(date +%s)"
   run run_dispatch standard sonnet --effort medium --crew-id c1 "title"

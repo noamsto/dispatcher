@@ -11,6 +11,7 @@ import (
 	"github.com/alecthomas/kong"
 
 	"github.com/noamsto/dispatcher/crew/internal/ascii"
+	"github.com/noamsto/dispatcher/crew/internal/budgetcap"
 	"github.com/noamsto/dispatcher/crew/internal/bus"
 	"github.com/noamsto/dispatcher/crew/internal/cleanup"
 	"github.com/noamsto/dispatcher/crew/internal/clef"
@@ -864,6 +865,16 @@ type repoMapCmd struct {
 	Out      string   `name:"out"`
 }
 
+type budgetCmd struct {
+	Cap budgetCapCmd `cmd:"" name:"cap" help:"Set, clear or list the owner's per-engine dispatch ceiling."`
+}
+
+type budgetCapCmd struct {
+	Target string `arg:"" optional:"" name:"target"`
+	Value  string `arg:"" optional:"" name:"value"`
+	Pace   *int   `name:"pace"`
+}
+
 type triageCmd struct {
 	Small triageSmallCmd `cmd:"" name:"small" help:"Ask Clef whether an open issue is small and mechanical."`
 }
@@ -1062,6 +1073,7 @@ const (
 	recallUsage       = recall.Usage
 	repoMapUsage      = repomap.Usage
 	triageUsage       = clef.Usage
+	budgetUsage       = budgetcap.Usage
 	specLintUsage     = "usage: crew spec-lint <file> [--issue N]... [--no-host-checks] [--tier <tier>]"
 	indexUsage        = "usage: crew index add --crew <id> | crew index rebuild"
 	gcUsage           = "usage: crew gc [--dry-run]"
@@ -1285,6 +1297,7 @@ var wordings = map[string]wording{
 	"recall":    {all: recallUsage, code: exitRemoteUsage},
 	"repo-map":  {all: repoMapUsage, code: exitRemoteUsage},
 	"triage":    {all: triageUsage, code: clef.ExitUsage},
+	"budget":    {all: budgetUsage, code: exitFailure},
 	"stream": {
 		unknownFlag: func(f string) string { return fmt.Sprintf("crew: stream: unknown arg '%s'", f) },
 		extra:       func(w string) string { return fmt.Sprintf("crew: stream: unknown arg '%s'", w) },
@@ -1683,6 +1696,12 @@ func validate(sub string, r *root) *refusal {
 	case "recall":
 		if !recall.ValidRepo(r.Recall.Repo) || strings.TrimSpace(r.Recall.Title) == "" {
 			return &refusal{recallUsage, exitRemoteUsage}
+		}
+	case "budget":
+		c := r.Budget.Cap
+		listing := c.Target == "" || c.Target == "list"
+		if (listing && (c.Value != "" || c.Pace != nil)) || (!listing && c.Value == "") {
+			return &refusal{budgetUsage, exitFailure}
 		}
 	case "triage":
 		if r.Triage.Small.Issue == "" {

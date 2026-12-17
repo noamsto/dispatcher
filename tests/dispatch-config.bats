@@ -801,6 +801,29 @@ EOF
   [[ "$stderr" == *"fleetBudget must be a non-negative integer"* ]]
 }
 
+@test "budgetCeilingPct defaults to empty and the user layer sets engine and agy pool ceilings" {
+  run --separate-stderr "$CONFIG"
+  [ "$status" -eq 0 ]
+  jq -e '.budgetCeilingPct == {}' <<<"$output"
+
+  user_settings '{"budgetCeilingPct":{"cursor":40,"agy:gemini":50}}'
+  run --separate-stderr "$CONFIG"
+  [ "$status" -eq 0 ]
+  jq -e '.budgetCeilingPct == {"cursor":40,"agy:gemini":50}' <<<"$output"
+}
+
+@test "a budgetCeilingPct with an unknown engine or a percent outside 1..100 is refused" {
+  user_settings '{"budgetCeilingPct":{"bogus":40}}'
+  run --separate-stderr "$CONFIG"
+  [ "$status" -eq 1 ]
+  [[ "$stderr" == *"budgetCeilingPct must be"* ]]
+
+  user_settings '{"budgetCeilingPct":{"cursor":101}}'
+  run --separate-stderr "$CONFIG"
+  [ "$status" -eq 1 ]
+  [[ "$stderr" == *"budgetCeilingPct must be"* ]]
+}
+
 @test "fleetBackfillAfter defaults to 1200 and fleetHeadTimeout to 900; the user layer overrides them" {
   run --separate-stderr "$CONFIG"
   [ "$status" -eq 0 ]

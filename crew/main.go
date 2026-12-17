@@ -28,6 +28,7 @@ import (
 	"github.com/noamsto/dispatcher/crew/internal/adopt"
 	"github.com/noamsto/dispatcher/crew/internal/ask"
 	"github.com/noamsto/dispatcher/crew/internal/await"
+	"github.com/noamsto/dispatcher/crew/internal/budgetcap"
 	"github.com/noamsto/dispatcher/crew/internal/bus"
 	"github.com/noamsto/dispatcher/crew/internal/classes"
 	"github.com/noamsto/dispatcher/crew/internal/cleanup"
@@ -170,6 +171,10 @@ func routeHelp(sub string, args []string, stdout, stderr io.Writer) (int, bool) 
 		if isHelpFlag(arg(args, 2)) {
 			return entry.RunHelp([]string{"ci"}, stdout, stderr), true
 		}
+	case "budget":
+		if isHelpFlag(arg(args, 2)) || isHelpFlag(arg(args, 3)) {
+			return entry.RunHelp([]string{"budget"}, stdout, stderr), true
+		}
 	case "triage":
 		if isHelpFlag(arg(args, 2)) {
 			return entry.RunHelp([]string{"triage"}, stdout, stderr), true
@@ -228,7 +233,7 @@ var subcommands = []string{
 	"git-guard", "help", "hold", "msg", "flag", "nudge", "queue", "policy", "notes",
 	"pr-watch", "reap", "reap-autosweep", "cleanup",
 	"relay", "reply", "role-watch", "stall-watch", "status", "stream", "watch",
-	"remote-run", "remote-exec", "dispatch-row", "peer-sync", "peer-claims", "decide", "decisions", "spec-lint", "followups", "class", "trial", "ci", "route", "overseer", "sup", "migrate", "completion", "hosts", "base", "verify", "recall", "repo-map", "triage",
+	"remote-run", "remote-exec", "dispatch-row", "peer-sync", "peer-claims", "decide", "decisions", "spec-lint", "followups", "class", "trial", "ci", "route", "overseer", "sup", "migrate", "completion", "hosts", "base", "verify", "recall", "repo-map", "triage", "budget",
 }
 
 // typedSubcommands are the subcommands whose argv root binds: every name but
@@ -244,7 +249,7 @@ var typedSubcommands = map[string]bool{
 	"git-guard": true, "git-baseline": true, "reap": true, "reap-autosweep": true, "cleanup": true,
 	"adopt": true, "index": true, "gc": true, "merge": true, "pr-watch": true, "role-watch": true, "stall-watch": true, "help": true,
 	"remote-run": true, "remote-exec": true, "dispatch-row": true, "peer-sync": true, "peer-claims": true, "decide": true, "decisions": true, "spec-lint": true,
-	"followups": true, "class": true, "trial": true, "ci": true, "route": true, "overseer": true, "sup": true, "migrate": true, "completion": true, "hosts": true, "base": true, "verify": true, "recall": true, "repo-map": true, "triage": true,
+	"followups": true, "class": true, "trial": true, "ci": true, "route": true, "overseer": true, "sup": true, "migrate": true, "completion": true, "hosts": true, "base": true, "verify": true, "recall": true, "repo-map": true, "triage": true, "budget": true,
 }
 
 // passthroughCmd is dash to kong: its name, then whatever words it wants, kept
@@ -334,6 +339,7 @@ type root struct {
 	Verify   verifyCmd   `cmd:"" name:"verify" help:"Run the task's runnable acceptance checks."`
 	Recall   recallCmd   `cmd:"" name:"recall" help:"Print the past sessions and facts that match a task title."`
 	Triage   triageCmd   `cmd:"" name:"triage" help:"Cheap local triage of an open issue."`
+	Budget   budgetCmd   `cmd:"" name:"budget" help:"Set, clear or list the owner's dispatch budget ceilings."`
 	RepoMap  repoMapCmd  `cmd:"" name:"repo-map" help:"Print a ranked map of the repo for a worker task."`
 
 	GitGuard    gitGuardCmd    `cmd:"" name:"git-guard" help:"The git-config guard worktree-git.sh runs."`
@@ -923,6 +929,17 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, e env) in
 			say(stderr, "%s\n", line)
 			return exitFailure
 		}
+	case "budget":
+		// Refused before anything is located or read, like class.
+		if line := budgetcap.WorkerRefusal(os.Getenv); line != "" {
+			say(stderr, "%s\n", line)
+			return exitFailure
+		}
+		// The caps are a machine-wide state file, so it runs before Locate.
+		if parsed.refusal != nil {
+			return refuse(stderr, parsed.refusal)
+		}
+		return runBudgetCap(ctx, parsed.typed.Budget.Cap, e.now(), stdout, stderr)
 	case "trial":
 		// Refused before anything is located or read, like class.
 		if line := classes.WorkerRefusal(os.Getenv); line != "" {

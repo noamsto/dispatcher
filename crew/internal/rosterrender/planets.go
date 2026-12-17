@@ -99,6 +99,7 @@ type queuedTask struct {
 type engineReading struct {
 	name, window string
 	pct          *float64
+	cap          *int
 }
 
 // legend is the count line: every drawn or folded worker by class, plus the

@@ -91,4 +91,5 @@ Maintenance:
   recall          Print the past sessions and facts that match a task title
   repo-map        Print a ranked map of the repo for a worker task
   triage          Ask the local Clef whether an open issue is small and mechanical
+  budget          Set, clear or list the owner's dispatch budget ceilings
   engine-cmd      Whether a tmux pane command is an engine

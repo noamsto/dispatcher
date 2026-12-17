@@ -201,7 +201,7 @@ func budgetPills(lg legend) []budgetPillSpec {
 			continue
 		}
 		label := strings.Join(slices.DeleteFunc([]string{clean(e.name), clean(e.window)}, func(p string) bool { return p == "" }), " ")
-		val := strconv.FormatFloat(*e.pct, 'f', 0, 64) + "%"
+		val := strconv.FormatFloat(*e.pct, 'f', 0, 64) + "%" + capSuffix(e)
 		w := max(textWidthAt(label, budgetPillFont)+textWidthAt(val, budgetPillFont)+28, 108)
 		out = append(out, budgetPillSpec{label: label, val: val, pct: *e.pct, w: w})
 	}

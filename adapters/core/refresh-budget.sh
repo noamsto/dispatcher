@@ -891,8 +891,17 @@ report() {
       warn "budget lever: $line"
     done || true
 
-  jq -r --argjson now "$now" "$JQ_DEFS"'
-    (.engines | to_entries[] | .key as $e |
+  local caps
+  caps=$(jq -c '.caps | objects // {}' "${XDG_DATA_HOME:-$HOME/.local/share}/crew/budget-caps.json" 2>/dev/null) || caps='{}'
+  [ -n "$caps" ] || caps='{}'
+  jq -r --argjson now "$now" --argjson caps "$caps" "$JQ_DEFS"'
+    # Stored caps only: --report calls no dispatch-config, so a settings
+    # budgetCeilingPct default shows in `crew budget cap list`, not here.
+    def capnote($e):
+      [$caps | to_entries[] | select((.key == $e or (.key | startswith($e + ":"))) and .value.pct != null)
+       | " [dispatch cap \((.key | split(":")[1:] | map(. + " ") | add // "")  + "\(.value.pct)%" + (if .value.pace != null then ", pace \(.value.pace) pts" else "" end))]"]
+      | add // "";
+    (.engines | to_entries[] | .key as $e | (
     if .value | bare then "\($e): unknown"
     elif .value.source == "openrouter_key" then
       .value as $v |
@@ -921,7 +930,7 @@ report() {
          else "" end)
       ] | join(", ")) end) + (if .value.credits_cover then " [credits cover]" else "" end) +
       (if (.value.limit_reached.reason | type) == "string" then " [limit reached: \(.value.limit_reached.reason)]" else "" end)
-    end),
+    end) + capnote($e)),
     (.engines.pi.anthropic | objects | credit_line(.)),
     (.engines.pi.gemini | objects | gemini_line(.))
   ' "$OUT"

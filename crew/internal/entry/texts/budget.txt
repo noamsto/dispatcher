@@ -1,0 +1,30 @@
+usage: crew budget cap [list]
+       crew budget cap <engine[:pool]> <pct|off> [--pace N]
+
+Set the owner's dispatch ceiling for an engine: "dispatch may use <engine> up
+to <pct>% of its window". An engine's quota is often shared with consumers the
+dispatcher cannot see (a chat bot, scheduled routines, your own interactive
+use), so the 95% stop and the pace gate can trip too late. At or above the
+ceiling, `dispatch --agent <engine>` refuses like a limit_reached engine and
+names the ceiling and this command. The caps are read at every dispatch, so a
+change needs no relaunch.
+
+  <engine>  claude, codex, cursor, pi or agy. The gating window is 7d, or month
+            for pi and a legacy cursor. agy takes a pool, agy:gemini or
+            agy:claude_gpt; a bare agy cap, or a model that names no pool,
+            gates on every pool that has a cap
+  <pct>     1..100; off clears the cap (and overrides a static default)
+  --pace N  also refuse when used% is more than N points ahead of elapsed%
+  list      The caps set here and the static defaults (no argument lists too)
+
+Caps are stored in ${XDG_DATA_HOME:-$HOME/.local/share}/crew/budget-caps.json
+with who set them and when. The static default is the budgetCeilingPct settings
+object ({"cursor": 40, "agy:gemini": 50}); a stored cap overrides it. The
+refresh-budget summary and the roster strip mark stored caps only (for agy, the
+tightest pool's); `crew budget cap list` also shows the static defaults.
+--ignore-budget on dispatch bypasses a ceiling. Runs anywhere. Refused when CREW_WORKER_ID is
+set: only the owner's terminal changes it. Exits 0, or 1 on a refusal.
+
+  crew budget cap cursor 40
+  crew budget cap cursor 60 --pace 10
+  crew budget cap agy:gemini off

@@ -118,3 +118,50 @@ _budget_limit() {
     end
     | @tsv' "${4:-}"
 }
+
+# _budget_ceiling <cache> <engine> <now> <model> <caps-file> <static-json> — one
+# `window<TAB>used_pct<TAB>ceiling<TAB>pace<TAB>source<TAB>pool` line when the
+# owner's dispatch ceiling holds the engine: its gating window (7d, else month;
+# agy the model's pool 7d, every capped pool for any other model) is at or
+# above the ceiling percent, or, with a pace margin set, more than that many
+# points ahead of elapsed. <caps-file> is crew's budget-caps.json (`crew budget
+# cap`), read afresh at every call; <static-json> is the settings'
+# budgetCeilingPct object, which a stored cap for the same key overrides (a
+# stored null is an explicit off). agy keys are `agy:<pool>`, falling back to a
+# bare `agy` key. `pace` and `pool` are `-` when unset (a tab read would drop an empty field). Returns per
+# _budget_query; an unreadable caps file reads as none (the cache is advisory
+# and so is this).
+# shellcheck disable=SC2016 # jq program text, not shell
+_budget_ceiling() {
+  local caps static="${6:-}"
+  caps=$(jq -c '.caps | objects // {}' "$5" 2>/dev/null) || caps='{}'
+  [ -n "$caps" ] || caps='{}'
+  [ -n "$static" ] || static='{}'
+  _budget_query "$1" "$2" "$3" '
+    def caps: '"$caps"';
+    def static: '"$static"';
+    def own($k): if (caps | has($k)) then (caps[$k] | select(.pct != null) | {pct, pace, src: "crew budget cap"})
+      else ((static[$k] | numbers) as $p | {pct: $p, pace: null, src: "settings budgetCeilingPct"}) end;
+    def eff($pool): if $pool == "" then own($e)
+      elif (caps | has("agy:" + $pool)) or (static | has("agy:" + $pool)) then own("agy:" + $pool)
+      else own("agy") end;
+    def gate($c; $ws; $pool):
+      ($ws["7d"] // $ws.month) as $w | (if $ws["7d"] != null then "7d" else "month" end) as $k
+      | select($c != null and $w != null and ($w.resets_at == null or $w.resets_at > $now))
+      | (if $w.resets_at == null then null else
+           ((if $w.starts_at != null then ($w.resets_at - $w.starts_at) else 604800 end) as $len
+            | (100 * ($len - ($w.resets_at - $now)) / $len) | if . < 0 then 0 elif . > 100 then 100 else . end)
+         end) as $el
+      | select($w.used_pct >= $c.pct
+               or ($c.pace != null and $el != null and ($w.used_pct - $el) > $c.pace))
+      | [$k, ($w.used_pct | round), $c.pct, ($c.pace // "-"), $c.src, (if $pool == "" then "-" else $pool end)] | @tsv;
+    if $e == "agy" then
+      ($en.pools // {}) as $pools
+      | (if ($model | test("^gemini-")) then "gemini"
+         elif ($model | test("^(claude-|gpt-)")) then "claude_gpt"
+         else "" end) as $sel
+      | if $sel != "" then (if $pools | has($sel) then gate(eff($sel); $pools[$sel].windows // {}; $sel) else empty end)
+        else ($pools | to_entries[] | gate(eff(.key); .value.windows // {}; .key)) end
+    else gate(eff(""); $en.windows // {}; "")
+    end' "$4"
+}
