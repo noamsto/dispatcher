@@ -895,6 +895,8 @@ report() {
   caps=$(jq -c '.caps | objects // {}' "${XDG_DATA_HOME:-$HOME/.local/share}/crew/budget-caps.json" 2>/dev/null) || caps='{}'
   [ -n "$caps" ] || caps='{}'
   jq -r --argjson now "$now" --argjson caps "$caps" "$JQ_DEFS"'
+    # Stored caps only: --report calls no dispatch-config, so a settings
+    # budgetCeilingPct default shows in `crew budget cap list`, not here.
     def capnote($e):
       [$caps | to_entries[] | select((.key == $e or (.key | startswith($e + ":"))) and .value.pct != null)
        | " [dispatch cap \((.key | split(":")[1:] | map(. + " ") | add // "")  + "\(.value.pct)%" + (if .value.pace != null then ", pace \(.value.pace) pts" else "" end))]"]
