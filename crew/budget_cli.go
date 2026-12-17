@@ -13,8 +13,6 @@ import (
 	"github.com/noamsto/dispatcher/crew/internal/remote"
 )
 
-// runBudgetCap runs `crew budget cap`: a listing, or a set/clear of one
-// engine's (or agy pool's) dispatch ceiling.
 func runBudgetCap(ctx context.Context, c budgetCapCmd, now time.Time, stdout, stderr io.Writer) int {
 	path := budgetcap.Path(os.Getenv)
 	if c.Target == "" || c.Target == "list" {

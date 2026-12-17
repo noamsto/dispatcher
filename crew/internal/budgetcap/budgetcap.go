@@ -24,7 +24,6 @@ var (
 	Pools   = []string{"gemini", "claude_gpt"}
 )
 
-// Usage is the usage line for `crew budget cap`.
 const Usage = "usage: crew budget cap [list] | crew budget cap <engine[:pool]> <pct|off> [--pace N]"
 
 // ErrWorker is the refusal a worker gets: the ceiling is the owner's lever.
@@ -52,7 +51,6 @@ func Path(getenv func(string) string) string {
 	return data + "/crew/budget-caps.json"
 }
 
-// WorkerRefusal is the refusal line when CREW_WORKER_ID is set, else "".
 func WorkerRefusal(getenv func(string) string) string {
 	if getenv("CREW_WORKER_ID") == "" {
 		return ""
@@ -103,7 +101,6 @@ func save(path string, caps map[string]Cap) error {
 	return nil
 }
 
-// Key validates "<engine>" or "agy:<pool>".
 func Key(target string) (string, error) {
 	engine, pool, hasPool := strings.Cut(target, ":")
 	if !slices.Contains(Engines, engine) {
@@ -166,7 +163,7 @@ func List(w io.Writer, path string, static map[string]int) error {
 	}
 	for _, k := range keys {
 		if c, ok := caps[k]; ok {
-			if _, err := fmt.Fprintf(w, "%s: %s (set by %s at %s)\n", k, describe(c), cmpBy(c.By),
+			if _, err := fmt.Fprintf(w, "%s: %s (set by %s at %s)\n", k, describe(c), byOrUnknown(c.By),
 				time.Unix(c.At, 0).UTC().Format(time.RFC3339)); err != nil {
 				return err
 			}
@@ -190,7 +187,7 @@ func describe(c Cap) string {
 	return s
 }
 
-func cmpBy(by string) string {
+func byOrUnknown(by string) string {
 	if by == "" {
 		return "unknown"
 	}
