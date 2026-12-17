@@ -201,3 +201,22 @@ func TestPassDrawsTheFleetBudgetStrip(t *testing.T) {
 		t.Errorf("published svg has no budget strip:\n%s", svg)
 	}
 }
+
+func TestReadEngineWindowsCarriesTheOwnerCap(t *testing.T) {
+	path := cacheFile(t, `{"fetched_epoch":1799999000,"engines":{"cursor":{"windows":{"7d":{"used_pct":43,"resets_at":1800005000}}}}}`)
+	caps := `{"caps":{"cursor":{"pct":40},"agy:gemini":{"pct":60},"agy:claude_gpt":{"pct":50},"claude":{"pct":null}}}`
+	if err := os.WriteFile(filepath.Join(filepath.Dir(path), "budget-caps.json"), []byte(caps), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]*int{}
+	for _, r := range readEngineWindows(path, budgetNow) {
+		got[r.name] = r.cap
+	}
+	if got["cursor"] == nil || *got["cursor"] != 40 || got["agy"] == nil || *got["agy"] != 50 || got["claude"] != nil || got["pi"] != nil {
+		t.Errorf("caps %v", got)
+	}
+	lg := legend{engines: readEngineWindows(path, budgetNow)}
+	if s := stripText(lg); s != "cursor 7d 43% (cap 40%)" {
+		t.Errorf("strip %q", s)
+	}
+}

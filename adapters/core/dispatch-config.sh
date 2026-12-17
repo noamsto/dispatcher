@@ -865,6 +865,7 @@ printf '%s\n' "$base" "$user" "$locked" "$env_layer" | jq -n --argjson show_orig
   | need(["gemini"]; "an object"; type == "object")
   | need(["gemini", "monthlyUsd"]; "a number or string"; type == "number" or type == "string")
   | need(["profile"]; "a string"; type == "string")
+  | need(["budgetCeilingPct"]; "an object of engine (or agy:<pool>) keys to percents 1..100"; type == "object" and all(keys[]; test("^(claude|codex|cursor|pi|agy)$|^agy:(gemini|claude_gpt)$")) and all(.[]; type == "number" and . == floor and . >= 1 and . <= 100))
   | need(["fleetBudget"]; "a non-negative integer"; type == "number" and . == floor and . >= 0)
   | need(["fleetBackfillAfter"]; "a non-negative integer"; type == "number" and . == floor and . >= 0)
   | need(["fleetHeadTimeout"]; "a non-negative integer"; type == "number" and . == floor and . >= 0)

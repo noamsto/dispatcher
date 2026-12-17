@@ -353,6 +353,29 @@ pace_rule_target() {
   fi
 }
 
+# ceiling_stop <engine> <role-label> <model> — refuse an engine the owner has
+# capped (`crew budget cap`, or the budgetCeilingPct setting) whose gating
+# window is at or above the ceiling, or past its pace margin. The caps file is
+# read afresh here, so a change applies to the next dispatch with no relaunch.
+# Called by budget_stop, so it shares its call sites, its fail-open on an
+# unknown cache and its --ignore-budget bypass.
+ceiling_stop() {
+  local engine="$1" role_label="${2:-}" model="${3:-}" gate key used pct pace src pool who why change
+  gate=$(_budget_ceiling "$budget_file" "$engine" "$(date +%s)" "$model" \
+    "${XDG_DATA_HOME:-$HOME/.local/share}/crew/budget-caps.json" \
+    "$(jq -c '.budgetCeilingPct // {}' <<<"${settings:-{\}}" 2>/dev/null)") || return 0
+  IFS=$'\t' read -r key used pct pace src pool <<<"${gate%%$'\n'*}"
+  [ "$pace" != - ] || pace=""
+  [ "$pool" != - ] || pool=""
+  who="$engine${pool:+ ($pool)}"
+  [ -z "$role_label" ] || who="role '$role_label' ($who)"
+  why="$key at ${used}% is at or above the ${pct}% ceiling"
+  [ -z "$pace" ] || why="$key at ${used}% hit the ${pct}% ceiling or is more than $pace points ahead of pace"
+  change="${engine}${pool:+:$pool}"
+  echo "dispatch: $who is over its dispatch ceiling ($why, $src) — the quota is shared with consumers dispatch cannot see; raise it with \`crew budget cap $change <pct|off>\`, pick another engine, wait for the reset, or pass --ignore-budget -> skill dispatcher:budget-holds" >&2
+  exit 1
+}
+
 # budget_stop <engine> [<role-label> [<model>]] — refuse an engine whose quota is
 # ~exhausted (>=95% of a window that has not reset), naming the first such
 # window. With a role-label, the refusal names the role. <model> selects an agy
@@ -363,6 +386,7 @@ pace_rule_target() {
 budget_stop() {
   local engine="$1" role_label="${2:-}" model="${3:-}" gate key pct resets_iso exhausted
   [ -z "${ignore_budget:-}" ] && [ -f "$budget_file" ] || return 0
+  ceiling_stop "$engine" "$role_label" "$model"
   gate=$(_budget_windows "$budget_file" "$engine" "$(date +%s)" "$model") || return 0
   IFS=$'\t' read -r key pct _ resets_iso <<<"${gate%%$'\n'*}"
   exhausted="$key at $pct%${resets_iso:+, resets $resets_iso}"

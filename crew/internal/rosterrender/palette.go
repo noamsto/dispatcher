@@ -53,13 +53,21 @@ func stripText(lg legend) string {
 	var parts []string
 	for _, e := range lg.engines {
 		if e.pct != nil {
-			parts = append(parts, strings.Join(slices.DeleteFunc([]string{clean(e.name), clean(e.window), strconv.FormatFloat(*e.pct, 'f', 0, 64) + "%"}, func(p string) bool { return p == "" }), " "))
+			parts = append(parts, strings.Join(slices.DeleteFunc([]string{clean(e.name), clean(e.window), strconv.FormatFloat(*e.pct, 'f', 0, 64) + "%" + capSuffix(e)}, func(p string) bool { return p == "" }), " "))
 		}
 	}
 	if lg.budget != nil && *lg.budget > 0 {
 		parts = append(parts, "crew "+strconv.Itoa(lg.weight)+"/"+strconv.Itoa(*lg.budget))
 	}
 	return strings.Join(parts, " · ")
+}
+
+// capSuffix marks an engine the owner has capped for dispatch.
+func capSuffix(e engineReading) string {
+	if e.cap == nil {
+		return ""
+	}
+	return " (cap " + strconv.Itoa(*e.cap) + "%)"
 }
 
 func budgetBarColour(pct float64) string {

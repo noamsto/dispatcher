@@ -1786,6 +1786,28 @@ EOF
   [[ "$output" != *"engine-budget.json"* ]]
 }
 
+@test "--report tags an engine's summary line with the owner's dispatch cap" {
+  mkdir -p "$XDG_DATA_HOME/crew"
+  SHIM_NOW=1700000000
+  export SHIM_NOW
+  cat >"$XDG_DATA_HOME/crew/engine-budget.json" <<EOF
+{
+  "fetched_epoch": $SHIM_NOW,
+  "engines": {
+    "claude": {"source": "oauth_usage", "windows": {"7d": {"used_pct": 10, "resets_at": $((SHIM_NOW + 302400))}}},
+    "cursor": {"source": "grok_usage", "windows": {"7d": {"used_pct": 10, "resets_at": $((SHIM_NOW + 302400))}}},
+    "agy": {"source": "agy_usage", "pools": {"gemini": {"windows": {"7d": {"used_pct": 10, "resets_at": $((SHIM_NOW + 302400))}}}}}
+  }
+}
+EOF
+  echo '{"caps": {"cursor": {"pct": 40, "pace": 10}, "agy:gemini": {"pct": 50}, "claude": {"pct": null}}}' >"$XDG_DATA_HOME/crew/budget-caps.json"
+  run --separate-stderr bash "$SCRIPT" --report
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"cursor: 7d 10% used"*" [dispatch cap 40%, pace 10 pts]"* ]]
+  [[ "$output" == *"[dispatch cap gemini 50%]"* ]]
+  run ! grep -E '^claude: .*dispatch cap' <<<"$output"
+}
+
 @test "--report --json carries ahead_pts, resets_in_s, and verdict per window" {
   mkdir -p "$XDG_DATA_HOME/crew"
   SHIM_NOW=1700000000

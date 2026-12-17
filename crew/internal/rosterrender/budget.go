@@ -3,8 +3,12 @@ package rosterrender
 import (
 	"encoding/json"
 	"os"
+	"path/filepath"
 	"slices"
 	"sort"
+	"strings"
+
+	"github.com/noamsto/dispatcher/crew/internal/budgetcap"
 )
 
 // The cache trust bounds mirror fleet.budgetSummary: a cache older than two hours
@@ -41,9 +45,10 @@ func readEngineWindows(path string, now int64) []engineReading {
 	sort.Strings(extra)
 	names = append(names, extra...)
 
+	caps, _ := budgetcap.Load(filepath.Join(filepath.Dir(path), "budget-caps.json"))
 	out := make([]engineReading, 0, len(names))
 	for _, name := range names {
-		r := engineReading{name: name}
+		r := engineReading{name: name, cap: lowestCap(caps, name)}
 		if en, ok := cache.Engines[name].(map[string]any); ok && trusted {
 			r.window, r.pct = bestWindow(en, now)
 		}
@@ -106,4 +111,19 @@ func bestWindow(en map[string]any, now int64) (string, *float64) {
 // wire's identifier check accepts.
 func poolWindowName(pool, window string) string {
 	return pool + ":" + window
+}
+
+// lowestCap is the tightest owner dispatch ceiling set for an engine or, for
+// agy, any of its pools; nil when none is set (an explicit off is none).
+func lowestCap(caps map[string]budgetcap.Cap, engine string) *int {
+	var low *int
+	for k, c := range caps {
+		if c.Pct == nil || (k != engine && !strings.HasPrefix(k, engine+":")) {
+			continue
+		}
+		if low == nil || *c.Pct < *low {
+			low = c.Pct
+		}
+	}
+	return low
 }
