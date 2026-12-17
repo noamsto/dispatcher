@@ -5,6 +5,7 @@ result-*
 .pre-commit-config.yaml
 .bats-coverage.*
 /REVIEW_NOTES.md
+/PR_BODY.md
 /SPEC.md
 /PLAN.md
 /WORKER_TASK.md

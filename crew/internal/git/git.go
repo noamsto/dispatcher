@@ -15,7 +15,7 @@ import (
 // into every worktree (dispatch.sh, the spec-plan-critic flow, EVIDENCE_REVIEW.md,
 // the superpowers writing-plans skill). Keep it in sync with those writers or a
 // new scaffold file pins the worktree. Full-path anchored so `src/PLAN.md` is dirt.
-var ScaffoldRe = regexp.MustCompile(`^\?\? (WORKER_TASK\.md|SPEC\.md|PLAN\.md|DECOMPOSITION\.md|REVIEW_NOTES\.md|PLAN_ROUND[0-9]+\.md|docs/superpowers/plans/[^/]*\.md)$`)
+var ScaffoldRe = regexp.MustCompile(`^\?\? (WORKER_TASK\.md|SPEC\.md|PLAN\.md|DECOMPOSITION\.md|REVIEW_NOTES\.md|PR_BODY\.md|PLAN_ROUND[0-9]+\.md|docs/superpowers/plans/[^/]*\.md)$`)
 
 // Client runs `git args…` in dir ("" keeps the cwd): stdout without trailing
 // newlines, kept on failure as $(…) keeps it, and a *ExitError for a non-zero

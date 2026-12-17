@@ -268,7 +268,7 @@ func TestPortBFailedRemovalKept(t *testing.T) {
 
 func TestPortBReviewNotesScaffoldTrashed(t *testing.T) {
 	f := newFx(t)
-	names := []string{"WORKER_TASK.md", "REVIEW_NOTES.md", "PLAN_ROUND4.md"}
+	names := []string{"WORKER_TASK.md", "REVIEW_NOTES.md", "PR_BODY.md", "PLAN_ROUND4.md"}
 	for _, n := range names {
 		if err := os.WriteFile(filepath.Join(f.wt, n), nil, 0o644); err != nil {
 			t.Fatal(err)

@@ -59,6 +59,22 @@ func TestRepoSlug(t *testing.T) {
 	}
 }
 
+func TestScaffoldRe(t *testing.T) {
+	for _, tc := range []struct {
+		line string
+		want bool
+	}{
+		{"?? PR_BODY.md", true},
+		{"?? REVIEW_NOTES.md", true},
+		{"?? src/PR_BODY.md", false},
+		{"?? docs/PR_BODY.md", false},
+	} {
+		if got := git.ScaffoldRe.MatchString(tc.line); got != tc.want {
+			t.Errorf("ScaffoldRe.MatchString(%q) = %v, want %v", tc.line, got, tc.want)
+		}
+	}
+}
+
 func TestWithoutGitVars(t *testing.T) {
 	in := []string{"HOME=/h", "GIT_DIR=/fake", "GIT_COMMON_DIR=/fake", "GIT_CEILING_DIRECTORIES=/", "MYGIT_X=1", "PATH=/bin"}
 	got := git.WithoutGitVars(in)
