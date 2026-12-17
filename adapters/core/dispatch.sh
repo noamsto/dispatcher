@@ -6911,7 +6911,7 @@ if [ -n "$migrate_dir" ]; then
       GIT_INDEX_FILE="$mig_idx" _wt_git "$wt_admin" "$wt_path" add -A
       # crew migrate snapshot force-adds the gitignored root scaffold docs, so the patch may carry them.
       mapfile -t mig_scaf < <(_wt_git "$wt_admin" "$wt_path" diff-tree -r --name-only --diff-filter=d "$mig_tip" "$mig_tree" |
-        grep -xE '(SPEC|PLAN|DECOMPOSITION|REVIEW_NOTES|PLAN_ROUND[0-9]+)\.md' || true)
+        grep -xE '(SPEC|PLAN|DECOMPOSITION|REVIEW_NOTES|PR_BODY|PLAN_ROUND[0-9]+)\.md' || true)
       # A name the retry worktree lacks would fail add -f on its pathspec; leaving it out makes the tree comparison refuse instead.
       mig_present=()
       for n in "${mig_scaf[@]}"; do

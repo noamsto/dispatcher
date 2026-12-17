@@ -255,7 +255,7 @@ func (r *run) discardRecheck(ctx context.Context, c *candidate, st string) strin
 // ignoredScaffoldRe is the root scaffold a scratch tree carries even when the
 // repo gitignores it: git.ScaffoldRe's root names minus WORKER_TASK.md, which a
 // migrated worker's destination writes itself.
-var ignoredScaffoldRe = regexp.MustCompile(`^(SPEC|PLAN|DECOMPOSITION|REVIEW_NOTES|PLAN_ROUND[0-9]+)\.md$`)
+var ignoredScaffoldRe = regexp.MustCompile(`^(SPEC|PLAN|DECOMPOSITION|REVIEW_NOTES|PR_BODY|PLAN_ROUND[0-9]+)\.md$`)
 
 // ScratchTree is `_discard_tree`: a throwaway index at idx seeded from base,
 // then `add -A`, which stages tracked, staged and untracked non-ignored files
