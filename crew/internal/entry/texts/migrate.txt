@@ -15,8 +15,9 @@ migrate runs them; they are rarely typed by hand).
             clean tree's included; refused when it already exists or a
             symlink is on its path) and save the worktree's uncommitted state
             there as <dir>/patch: tracked, staged and untracked files, plus
-            the root SPEC.md, PLAN.md, DECOMPOSITION.md, REVIEW_NOTES.md and
-            PLAN_ROUND<n>.md even when gitignored; never WORKER_TASK.md. The
+            the root SPEC.md, PLAN.md, DECOMPOSITION.md, REVIEW_NOTES.md,
+            PR_BODY.md and PLAN_ROUND<n>.md even when gitignored; never
+            WORKER_TASK.md. The
             patch is against the branch tip. Prints one line
             {"dir","patch","tree","tip"}: dir is the bundle dir; patch is
             "" for a clean tree; tree is the scratch-index tree the patch
