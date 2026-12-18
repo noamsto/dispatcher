@@ -58,6 +58,8 @@ type paneSetup struct {
 	caps   capability.Engine
 	crewID string
 	work   string
+	log    string // the crew's event log, where the worker's stage is read
+	notice string // shown as one dim line under the header
 }
 
 // startPane starts the pane's read-only view and its key reader. It returns
@@ -68,13 +70,27 @@ func startPane(ctx context.Context, req RunRequest, stderr io.Writer, o RunOptio
 	if o.Input == nil && !tty {
 		return nil, func() {}
 	}
-	view, stopView := newPeekView(stderr)
+	color := tty && o.Getenv("NO_COLOR") == "" && o.Getenv("TERM") != "dumb"
+	var bar *statusBar
+	if tty {
+		// The launcher's command line is still on screen; the header replaces it.
+		_, _ = io.WriteString(stderr, "\x1b[H\x1b[2J\x1b[3J")
+		bar = &statusBar{size: termSize(os.Stdin), color: color}
+		if ps.log != "" {
+			bar.stage = busStage(ps.log, req.Worker)
+		}
+		_, _ = io.WriteString(stderr, bar.on())
+	}
+	view, stopView := newPeekView(stderr, color, tty, bar)
 	c := newInPlace(ctx, req, o, ps, view)
 	onKey := c.key
 	if o.OnPaneKey != nil {
 		onKey = o.OnPaneKey
 	}
-	view.say("peek: read-only view of %s (%s); any key takes it over in this pane; C-c stops the supervisor", req.Worker, req.Engine)
+	view.say("peek · %s · %s — any key takes over · C-c stops", workerBranch(req.Worker), req.Engine)
+	if ps.notice != "" {
+		view.say("%s", ps.notice)
+	}
 	if !tty {
 		c.term = nopTerm{}
 		go readKeys(o.Input, onKey)

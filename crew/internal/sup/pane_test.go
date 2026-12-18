@@ -76,12 +76,12 @@ func TestPanePeekRendersEngineEvents(t *testing.T) {
 	defer stop()
 	h := startHarness(t, func(c *Config) { c.Peek = peek })
 	h.ok(t, Request{Verb: "send", Text: "hello\x1b]52;c;eA==\x07"})
-	eventually(t, "peek lines", func() bool { return strings.Contains(out.String(), "── turn ended ──") })
+	eventually(t, "peek lines", func() bool { return strings.Contains(out.String(), "turn 1 ended") })
 	s := out.String()
 	if strings.ContainsAny(s, "\x1b\x07") {
 		t.Fatalf("peek wrote a control byte: %q", s)
 	}
-	for _, want := range []string{"peek: read-only view of worker:b", "── turn ended ──"} {
+	for _, want := range []string{"peek · b · claude — any key takes over", "turn 1 ended"} {
 		if !strings.Contains(s, want) {
 			t.Fatalf("peek lacks %q:\n%s", want, s)
 		}

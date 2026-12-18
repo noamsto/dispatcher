@@ -200,7 +200,7 @@ func RunRun(ctx context.Context, req RunRequest, stdout, stderr io.Writer, o Run
 			return exitRefused
 		}
 	}
-	key, why := pinApprover(approverFile, approverErr, stderr)
+	key, why := pinApprover(approverFile, approverErr)
 	cfg := Config{
 		Crew: crew, Worker: req.Worker, Engine: req.Engine, Caps: caps, Opts: opts, PromptFile: req.PromptFile,
 		Policy: pol, Poster: busPoster{
@@ -213,7 +213,14 @@ func RunRun(ctx context.Context, req RunRequest, stdout, stderr io.Writer, o Run
 		Scope:     scopeOf(req),
 		IdleAfter: req.IdleAfter, IdleContinues: req.IdleContinues,
 	}
-	peek, stopPane := startPane(ctx, req, stderr, o, paneSetup{caps: caps, crewID: crew.ID, work: opts.Work})
+	var notice string
+	if why != "" {
+		notice = "no approver key (" + why + ") — allows need a take-over"
+	}
+	peek, stopPane := startPane(ctx, req, stderr, o, paneSetup{caps: caps, crewID: crew.ID, work: opts.Work, log: crew.Log, notice: notice})
+	if peek == nil && why != "" {
+		say(stderr, "crew: sup run: no approver key (%s); allows need a take-over\n", why)
+	}
 	defer stopPane()
 	cfg.Peek = peek
 	if err := cfg.Serve(ctx); err != nil {
@@ -227,14 +234,13 @@ func defaultApproverPath() (string, error) { return approver.Path(user.LookupId)
 
 // pinApprover loads the verifier's key once, at start. Any failure leaves the
 // supervisor without a key, so allows need a take-over; it is never a start failure.
-func pinApprover(path string, err error, stderr io.Writer) (ed25519.PublicKey, string) {
+func pinApprover(path string, err error) (ed25519.PublicKey, string) {
 	if err == nil {
 		var v approver.Verifier
 		if v, err = approver.Load(path); err == nil {
 			return v.Key, ""
 		}
 	}
-	say(stderr, "crew: sup run: no approver key (%v); allows need a take-over\n", err)
 	return nil, err.Error()
 }
 
