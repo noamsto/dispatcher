@@ -67,9 +67,9 @@ Never run server-level `tmux` commands on the live server (`kill-server`, `kill-
 
 ## Final Code Review (standard/deep; trivial skips)
 
-Commit changes first. Resolve roster via `reviewer-roster --base "$base"` (fallback `bash "$DISPATCHER_REVIEWERS_DIR/resolve-roster.sh"` or adapter-local `reviewers/resolve-roster.sh`). Route matched `globs:`/`shebang:`/`when:`; include `security-reviewer` for auth/crypto/input-parsing/SQL/network; route `fallback: true` (`general-reviewer`) for unmatched files or empty `when:`.
+Commit changes first. Resolve roster via `reviewer-roster --base "$base"` (fallback `bash "$DISPATCHER_REVIEWERS_DIR/resolve-roster.sh"` or adapter-local `reviewers/resolve-roster.sh`). Route matched `globs:`/`shebang:`/`when:`; include `security-reviewer` for auth/crypto/input-parsing/SQL/network; route `fallback: true` (`general-reviewer`) for unmatched files or empty `when:`. Round 1 spawns only `round1: true` entries, each on its `round1_files` (sized to the diff; `--full` when risk-promoted).
 
-Spawn fresh **read-only** reviewers in parallel (≤ 3 concurrent), await **all** verdicts before proceeding, cap review→fix rounds at 2:
+Spawn fresh **read-only** reviewers in parallel (≤ 3 concurrent), await **all** verdicts before proceeding, cap review→fix rounds at 2 (`crew msg` refuses a third round's seam: block for dispatcher `waive review-cap` or `waive re-review`). When you re-review, review only the fix hunks (`git diff <round-1 seam head>..HEAD`) with the one reviewer whose finding it verifies:
 - pi: `subagent` (`parallel`, ≤ 3/call; harness entry name, or `repo-reviewer` for new repo entries; write diff to `<artifacts_dir>/review.diff`, pass path).
 
 - **Brief:** Task requirements, proposed changes, base/head SHAs (or diff), verbatim `brief`, factual evidence, and **review-only authority + Rule 7 + Rule 12** (no implementation narrative, transcripts, or self-review).

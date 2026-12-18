@@ -97,7 +97,9 @@ only the affected deterministic checks. Late cleanup or CI fixes that change
 behavior take the same path before push/completion.
 
 Keep the caller's two review→fix rounds; targeted re-review uses the next round,
-not a new full batch. Count a round when the batch returns a review result;
+not a new full batch: one reviewer, the one whose finding it verifies, on the fix
+hunks since the round-1 seam's head. `crew msg` refuses a third round's seam
+until the dispatcher waives `review-cap`. Count a round when the batch returns a review result;
 parallel reviewers count together once. Persist the pending head/round before
 launch, and on resume continue that round; spawn retries do not consume another.
 For PR shepherding, the first confirmed external finding set is round one and
