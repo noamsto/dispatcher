@@ -10,6 +10,7 @@ import (
 	"github.com/noamsto/dispatcher/crew/internal/bus"
 	"github.com/noamsto/dispatcher/crew/internal/peer"
 	"github.com/noamsto/dispatcher/crew/internal/remote"
+	"github.com/noamsto/dispatcher/crew/internal/rereview"
 	"github.com/noamsto/dispatcher/crew/internal/sender"
 )
 
@@ -386,5 +387,62 @@ func TestMsgSettingsReadOnlyForPeerRecipients(t *testing.T) {
 	code, _, calls := f.peerMsg(peerHosts, "dispatcher:c1", "dispatcher:c1", "hi")
 	if code != 0 || calls != 0 {
 		t.Errorf("got %d, %d settings reads", code, calls)
+	}
+}
+
+// TestMsgReviewSeamRoundCap pins rereview.Cap at send time: a review seam that
+// would open a third round is refused for a standard/deep implement session,
+// whatever its plan:, and anything that is not a counting round posts.
+func TestMsgReviewSeamRoundCap(t *testing.T) {
+	r1 := msgRow(worker, "review:c1", `{"seam":"review","review_mode":"full","head":"aaa"}`)
+	r2Body := `{"seam":"review","review_mode":"full","rereview":true,"head":"bbb"}`
+	r2 := msgRow(worker, "review:c1", r2Body)
+	third := `{"seam":"review","review_mode":"full","rereview":true,"head":"ccc"}`
+	waiver := msgRow("dispatcher:c1", worker, "waive review-cap")
+	two := []string{r1, r2}
+
+	cases := []struct {
+		name, doc, body string
+		rows            []string
+		refused         bool
+	}{
+		{"second round", standardDoc, r2Body, []string{r1}, false},
+		{"third round", standardDoc, third, two, true},
+		{"third round, deep", "tier: deep\nkind: implement\nengine: claude\n", third, two, true},
+		{"third round, plan required and posted", planDoc, third,
+			append([]string{msgRow(worker, "review:c1", `{"seam":"plan","plan_critic_first_pass":"accept"}`)}, two...), true},
+		{"third round at the round-2 head, new body", standardDoc, `{"seam":"review","rereview":true,"head":"bbb","review_high":1}`, two, true},
+		{"identical re-post", standardDoc, r2Body, two, false},
+		{"waived", standardDoc, third, append(two, waiver), false},
+		{"after a dispatch", standardDoc, third, append(two, dispatchRow), false},
+		{"tagged note", standardDoc, `{"seam":"review","tag":"note"}`, two, false},
+		{"unavailable seam", standardDoc, `{"seam":"review","review_mode":"unavailable"}`, two, false},
+		{"trivial tier exempt", "tier: trivial\nkind: implement\nengine: claude\n", third, two, false},
+		{"review kind exempt", "tier: standard\nkind: review\nengine: claude\n", third, two, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newFixture(t)
+			f.doc(tc.doc)
+			f.log(tc.rows...)
+			before := len(f.lines())
+
+			code, stderr := f.msg(worker, "review:c1", tc.body)
+			if !tc.refused {
+				if code != 0 || stderr != "" || len(f.lines()) != before+1 {
+					t.Fatalf("got %d %q, %d rows; want the seam posted", code, stderr, len(f.lines()))
+				}
+				return
+			}
+			tier := strings.TrimPrefix(strings.SplitN(tc.doc, "\n", 2)[0], "tier: ")
+			want := "crew: msg: refusing the review seam for " + tier +
+				" session " + worker + " — " + rereview.Cap(tc.rows, "c1", worker, tc.body) + "\n"
+			if code != 1 || stderr != want {
+				t.Errorf("got %d %q\nwant 1 %q", code, stderr, want)
+			}
+			if got := f.lines(); len(got) != before {
+				t.Errorf("refused call appended a row: %q", got[before:])
+			}
+		})
 	}
 }

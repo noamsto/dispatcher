@@ -80,3 +80,65 @@ func TestCheck(t *testing.T) {
 		})
 	}
 }
+
+func row(fields map[string]any) string {
+	r, _ := json.Marshal(fields)
+	return string(r)
+}
+
+func TestCap(t *testing.T) {
+	r1 := seam(`{"seam":"review","review_mode":"full","review_high":1,"head":"aaa"}`)
+	r2 := seam(`{"seam":"review","review_mode":"full","rereview":true,"head":"bbb"}`)
+	next := `{"seam":"review","review_mode":"full","rereview":true,"head":"ccc"}`
+	dispatch := row(map[string]any{"ts": 1, "crew_id": crew, "kind": "dispatch", "branch": "feat/x"})
+	resume := row(map[string]any{"ts": 1, "crew_id": crew, "kind": "resume", "branch": "feat/x"})
+	prOpen := row(map[string]any{"ts": 1, "crew_id": crew, "kind": "status", "from": "worker:feat/x#s1", "body": map[string]any{"state": "pr_open"}})
+	waiver := waive("waive review-cap")
+	tests := []struct {
+		name    string
+		log     []string
+		next    string
+		refused bool
+	}{
+		{"first round", nil, next, false},
+		{"second round", []string{r1}, next, false},
+		{"third round", []string{r1, r2}, next, true},
+		{"third round at the round-2 head with a new body", []string{r1, r2}, `{"seam":"review","rereview":true,"head":"bbb","review_high":1}`, true},
+		{"identical re-post of a counted body", []string{r1, r2}, `{"seam":"review","review_mode":"full","rereview":true,"head":"bbb"}`, false},
+		{"tagged note past the cap", []string{r1, r2}, `{"seam":"review","tag":"note"}`, false},
+		{"unavailable seam past the cap", []string{r1, r2}, `{"seam":"review","review_mode":"unavailable"}`, false},
+		{"deslop seam past the cap", []string{r1, r2}, `{"seam":"deslop"}`, false},
+		{"duplicate rows count once", []string{r1, r1}, next, false},
+		{"waiver grants one round", []string{r1, r2, waiver}, next, false},
+		{"one waiver grants only one round", []string{r1, r2, waiver, seam(next)}, `{"seam":"review","head":"ddd"}`, true},
+		{"two waivers grant two rounds", []string{r1, r2, waiver, seam(next), waiver}, `{"seam":"review","head":"ddd"}`, false},
+		{"negated waiver", []string{r1, r2, waive("I will not waive review-cap")}, next, true},
+		{"re-review waiver is not a cap waiver", []string{r1, r2, waive("waive re-review")}, next, true},
+		{"waiver to another session", []string{r1, r2, msg(crew, "dispatcher:"+crew, "worker:feat/x#s1", "waive review-cap")}, next, true},
+		{"dispatch resets", []string{r1, r2, dispatch}, next, false},
+		{"another branch's dispatch does not reset", []string{r1, r2, row(map[string]any{"crew_id": crew, "kind": "dispatch", "branch": "feat/y"})}, next, true},
+		{"pr_open resets", []string{r1, r2, prOpen}, next, false},
+		{"another branch's pr_open does not reset", []string{r1, r2, row(map[string]any{"crew_id": crew, "kind": "status", "from": "worker:feat/y#s1", "body": map[string]any{"state": "pr_open"}})}, next, true},
+		{"working status does not reset", []string{r1, r2, row(map[string]any{"crew_id": crew, "kind": "status", "from": from, "body": map[string]any{"state": "working"}})}, next, true},
+		{"resume does not reset", []string{r1, r2, resume}, next, true},
+		{"waiver before the reset is spent", []string{waiver, dispatch, r1, r2}, next, true},
+		{"earlier session's rounds count", []string{msg(crew, "worker:feat/x#s1", "review:"+crew, `{"seam":"review","head":"aaa"}`), r2}, next, true},
+		{"other branch's rounds", []string{msg(crew, "worker:feat/y#s1", "review:"+crew, `{"seam":"review","head":"aaa"}`), r2}, next, false},
+		{"other crew's rounds", []string{msg("c2", from, "review:c2", `{"seam":"review","head":"aaa"}`), r2}, next, false},
+		{"holding two rounds", []string{r1, r2}, "", false},
+		{"holding three rounds", []string{r1, r2, seam(next)}, "", true},
+		{"holding three rounds, waived", []string{r1, r2, waiver, seam(next)}, "", false},
+		{"holding three rounds across a pr_open", []string{r1, prOpen, r2, seam(next)}, "", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := rereview.Cap(tt.log, crew, from, tt.next)
+			if (got != "") != tt.refused {
+				t.Fatalf("Cap = %q, refused want %v", got, tt.refused)
+			}
+			if tt.refused && (!strings.Contains(got, `"waive review-cap"`) || !strings.Contains(got, "crew status blocked")) {
+				t.Errorf("refusal %q does not name the remedy", got)
+			}
+		})
+	}
+}

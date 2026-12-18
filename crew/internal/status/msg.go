@@ -12,6 +12,7 @@ import (
 	"github.com/noamsto/dispatcher/crew/internal/jqrun"
 	"github.com/noamsto/dispatcher/crew/internal/peer"
 	"github.com/noamsto/dispatcher/crew/internal/remote"
+	"github.com/noamsto/dispatcher/crew/internal/rereview"
 	"github.com/noamsto/dispatcher/crew/internal/spill"
 )
 
@@ -127,7 +128,9 @@ func hasC0(s string) bool {
 // of only after it has pushed. Only a review seam body sent to review:<crew> by
 // a worker session is checked; every other msg, and every session the status
 // gate exempts, posts as before. The check is the status gate's own — same
-// task-doc condition, same plan.jq fold — and it fails closed.
+// task-doc condition, same plan.jq fold — and it fails closed. It also refuses
+// a seam that would open a review round past the cap (rereview.Cap), so a lead
+// meets the cap before spending the round rather than at pr_open.
 func reviewSeamRefusal(ctx context.Context, from, to, body string, c bus.Crew, o Options) string {
 	crew := c.ID
 	if !strings.HasPrefix(from, "worker:") || to != "review:"+crew || !isReviewSeam(body) {
@@ -137,12 +140,30 @@ func reviewSeamRefusal(ctx context.Context, from, to, body string, c bus.Crew, o
 	if err != nil {
 		return fmt.Sprintf("crew: msg: refusing the review seam for %s — cannot read the dispatched task record: %v", from, err)
 	}
-	if !ok || !planGated(doc, "") {
+	if !ok || !reviewGated(doc) {
 		return ""
 	}
 	logFile := readLog(c.Log)
 	if logFile.err != nil {
-		return fmt.Sprintf("crew: msg: refusing the review seam for %s session %s — could not read the crew log for the plan seam (jq exit %d); the plan gate fails closed: retry, and if it keeps failing post crew status blocked naming why", doc.tier, from, jqUnreadable)
+		gate := "the review round cap"
+		if planGated(doc, "") {
+			gate = "the plan seam"
+		}
+		return fmt.Sprintf("crew: msg: refusing the review seam for %s session %s — could not read the crew log for %s (jq exit %d); the gate fails closed: retry, and if it keeps failing post crew status blocked naming why", doc.tier, from, gate, jqUnreadable)
+	}
+	if line := planSeamRefusal(o, crew, from, doc, trusted, logFile); line != "" {
+		return line
+	}
+	if text := rereview.Cap(logFile.lines, crew, from, body); text != "" {
+		return fmt.Sprintf("crew: msg: refusing the review seam for %s session %s — %s", doc.tier, from, text)
+	}
+	return ""
+}
+
+// planSeamRefusal is the plan gate's half of reviewSeamRefusal.
+func planSeamRefusal(o Options, crew, from string, doc taskDoc, trusted bool, logFile logFile) string {
+	if !planGated(doc, "") {
+		return ""
 	}
 	trustedText := ""
 	if trusted {
