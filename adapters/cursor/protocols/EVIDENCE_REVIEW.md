@@ -97,9 +97,11 @@ only the affected deterministic checks. Late cleanup or CI fixes that change
 behavior take the same path before push/completion.
 
 Keep the caller's two review→fix rounds; targeted re-review uses the next round,
-not a new full batch: one reviewer, the one whose finding it verifies, on the fix
-hunks since the round-1 seam's head. `crew msg` refuses a third round's seam
-until the dispatcher waives `review-cap`. Count a round when the batch returns a review result;
+not a new full batch: one reviewer, the one whose finding it verifies, scoped to
+the fix hunks since the round-1 seam's head (it may read the changed invariant's
+consumers to check them). Past round 2, block and ask the dispatcher to waive
+`review-cap` or `re-review` (WORKER_REVIEW); `crew msg` refuses a third round's
+seam until then. Count a round when the batch returns a review result;
 parallel reviewers count together once. Persist the pending head/round before
 launch, and on resume continue that round; spawn retries do not consume another.
 For PR shepherding, the first confirmed external finding set is round one and
@@ -109,7 +111,10 @@ consumer variant retains its rounds even if it was previously marked fixed.
 If the last round requires another behavioral fix, stop
 with the remaining findings and evidence rather than declaring an unreviewed
 fix clean. PR shepherds use the same two-round cap per fix batch; a new push or
-session is not a fresh batch for an unfinished invariant.
+session is not a fresh batch for an unfinished invariant. Nor is a new batch a
+fresh cap for a crew worker: `crew msg` counts rounds since the latest `pr_open`,
+so a second batch past two rounds blocks for `waive review-cap` before any
+reviewer runs.
 
 ## Recurrence and handoff
 
