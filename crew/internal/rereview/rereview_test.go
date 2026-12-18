@@ -74,7 +74,16 @@ func TestCheck(t *testing.T) {
 			if (got != "") != tt.refused {
 				t.Fatalf("Check = %q, refused want %v", got, tt.refused)
 			}
-			if tt.refused && (got != rereview.Refusal(crew) || !strings.Contains(got, `"waive re-review"`) || !strings.Contains(got, `"rereview":true`)) {
+			if !tt.refused {
+				return
+			}
+			if strings.Contains(got, "already recorded") {
+				if !strings.Contains(got, `"waive review-cap"`) || !strings.Contains(got, `"waive re-review"`) {
+					t.Errorf("at-cap refusal %q does not name the waivers", got)
+				}
+				return
+			}
+			if got != rereview.Refusal(crew) || !strings.Contains(got, `"waive re-review"`) || !strings.Contains(got, `"rereview":true`) {
 				t.Errorf("refusal %q does not name the remedy", got)
 			}
 		})
@@ -114,7 +123,16 @@ func TestCap(t *testing.T) {
 		{"two waivers grant two rounds", []string{r1, r2, waiver, seam(next), waiver}, `{"seam":"review","head":"ddd"}`, false},
 		{"negated waiver", []string{r1, r2, waive("I will not waive review-cap")}, next, true},
 		{"re-review waiver is not a cap waiver", []string{r1, r2, waive("waive re-review")}, next, true},
-		{"waiver to another session", []string{r1, r2, msg(crew, "dispatcher:"+crew, "worker:feat/x#s1", "waive review-cap")}, next, true},
+		{"waiver to an earlier session of the branch", []string{r1, r2, msg(crew, "dispatcher:"+crew, "worker:feat/x#s1", "waive review-cap")}, next, false},
+		{"waiver to another branch", []string{r1, r2, msg(crew, "dispatcher:"+crew, "worker:feat/y#s1", "waive review-cap")}, next, true},
+		{"waiver from a worker", []string{r1, r2, msg(crew, "worker:feat/y#s1", from, "waive review-cap")}, next, true},
+		// Bodies seam.jq counts as review seams count here too.
+		{"differently cased Tag key", []string{r1, r2}, `{"seam":"review","review_mode":"full","head":"ccc","Tag":0}`, true},
+		{"differently cased SEAM key", []string{r1, r2}, `{"seam":"review","SEAM":"x","head":"ccc"}`, true},
+		{"differently cased Review_Mode key", []string{r1, r2}, `{"seam":"review","Review_Mode":"zzz"}`, true},
+		{"leading byte order mark", []string{r1, r2}, "\ufeff" + next, true},
+		{"byte order mark seam in the log counts", []string{r1, seam("\ufeff" + `{"seam":"review","head":"bbb"}`)}, next, true},
+		{"null review_mode is not a round", []string{r1, r2}, `{"seam":"review","review_mode":null}`, false},
 		{"dispatch resets", []string{r1, r2, dispatch}, next, false},
 		{"another branch's dispatch does not reset", []string{r1, r2, row(map[string]any{"crew_id": crew, "kind": "dispatch", "branch": "feat/y"})}, next, true},
 		{"pr_open resets", []string{r1, r2, prOpen}, next, false},
@@ -138,6 +156,34 @@ func TestCap(t *testing.T) {
 			}
 			if tt.refused && (!strings.Contains(got, `"waive review-cap"`) || !strings.Contains(got, "crew status blocked")) {
 				t.Errorf("refusal %q does not name the remedy", got)
+			}
+		})
+	}
+}
+
+// TestCheckAtCap pins which remedy Check names for a pending fix round: the
+// targeted re-review while a round is left, the waivers once none is.
+func TestCheckAtCap(t *testing.T) {
+	fixed := seam(`{"seam":"review","review_high":1,"head":"aaa"}`)
+	refixed := seam(`{"seam":"review","rereview":true,"head":"bbb","review_high":1}`)
+	tests := []struct {
+		name   string
+		log    []string
+		capped bool
+	}{
+		{"one round, pending", []string{fixed}, false},
+		{"two rounds, pending", []string{fixed, refixed}, true},
+		{"two rounds, a review-cap waiver leaves a round", []string{fixed, refixed, waive("waive review-cap")}, false},
+		{"two rounds before a pr_open", []string{fixed, row(map[string]any{"crew_id": crew, "kind": "status", "from": from, "body": map[string]any{"state": "pr_open"}}), refixed}, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := rereview.Check(tt.log, crew, from)
+			if tt.capped == (got == rereview.Refusal(crew)) {
+				t.Fatalf("Check = %q, capped want %v", got, tt.capped)
+			}
+			if tt.capped && !strings.Contains(got, `"waive review-cap"`) {
+				t.Errorf("at-cap refusal %q does not name the cap waiver", got)
 			}
 		})
 	}

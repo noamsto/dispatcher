@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/noamsto/dispatcher/crew/internal/jqrun"
 	"github.com/noamsto/dispatcher/crew/internal/ledger"
 )
 
@@ -30,8 +31,8 @@ type row struct {
 	Body   json.RawMessage `json:"body"`
 }
 
-// MaxRounds caps the review→fix loop; each dispatcher "waive review-cap" to the
-// session allows one round more.
+// MaxRounds caps the review→fix loop; each dispatcher "waive review-cap" to a
+// session of the branch allows one round more.
 const MaxRounds = 2
 
 const capWaiver = "review-cap"
@@ -45,27 +46,7 @@ const capRemedy = `the review→fix loop is capped at %d rounds since the branch
 // would open a round past the cap; with next empty it refuses a log already
 // holding more rounds than allowed. "" when within the cap.
 func Cap(log []string, crew, from, next string) string {
-	branch := branchSession(from)
-	name := strings.TrimPrefix(branch, "worker:")
-	var bodies []string
-	allowed := MaxRounds
-	for _, line := range log {
-		var r row
-		if json.Unmarshal([]byte(line), &r) != nil || r.CrewID != crew {
-			continue
-		}
-		if r.Kind == "dispatch" && r.Branch == name || r.Kind == "status" && branchSession(r.From) == branch && state(r.Body) == "pr_open" {
-			bodies, allowed = nil, MaxRounds
-			continue
-		}
-		if ledger.Waived([]string{line}, crew, from, capWaiver) {
-			allowed++
-			continue
-		}
-		if _, text, ok := r.reviewSeam(crew, branch); ok && !slices.Contains(bodies, text) {
-			bodies = append(bodies, text)
-		}
-	}
+	bodies, allowed := rounds(log, crew, from)
 	if next == "" {
 		if len(bodies) <= allowed {
 			return ""
@@ -76,6 +57,33 @@ func Cap(log []string, crew, from, next string) string {
 		return ""
 	}
 	return fmt.Sprintf("this seam would record review round %d, %d allowed; "+capRemedy, len(bodies)+1, allowed, MaxRounds)
+}
+
+// rounds is Cap's count: the distinct counting seam bodies since the reset, and
+// the rounds allowed. A waiver to any session of the branch counts, since a
+// resume carries the count to a new session.
+func rounds(log []string, crew, from string) (bodies []string, allowed int) {
+	branch := branchSession(from)
+	name := strings.TrimPrefix(branch, "worker:")
+	allowed = MaxRounds
+	for _, line := range log {
+		var r row
+		if json.Unmarshal([]byte(line), &r) != nil || r.CrewID != crew {
+			continue
+		}
+		if r.Kind == "dispatch" && r.Branch == name || r.Kind == "status" && branchSession(r.From) == branch && state(r.Body) == "pr_open" {
+			bodies, allowed = nil, MaxRounds
+			continue
+		}
+		if r.Kind == "msg" && branchSession(r.To) == branch && ledger.Waived([]string{line}, crew, r.To, capWaiver) {
+			allowed++
+			continue
+		}
+		if _, text, ok := r.reviewSeam(crew, branch); ok && !slices.Contains(bodies, text) {
+			bodies = append(bodies, text)
+		}
+	}
+	return bodies, allowed
 }
 
 func state(body json.RawMessage) string {
@@ -131,6 +139,11 @@ func Check(log []string, crew, from string) string {
 	if !pending || ledger.Waived(log, crew, from, "re-review") {
 		return ""
 	}
+	// At the cap the re-review hint would send the worker into a round Cap
+	// refuses; point it at the waivers instead.
+	if bodies, allowed := rounds(log, crew, from); len(bodies) >= allowed {
+		return fmt.Sprintf("a review round reported fixes and no targeted re-review followed, but %d review rounds are already recorded; "+capRemedy, len(bodies), MaxRounds)
+	}
 	return Refusal(crew)
 }
 
@@ -159,21 +172,24 @@ func (r row) reviewSeam(crew, branch string) (seam, string, bool) {
 	return s, text, ok
 }
 
-// countingSeam decodes a review seam body that counts as a review round.
+// countingSeam decodes a review seam body that counts as a review round. The
+// count is decided on seam.jq's reading (jqrun.FromJSON: exact keys, BOM
+// skipped), so no body the review gate accepts escapes the round cap; the
+// fields Check reads come from a struct decode, zero when that fails.
 func countingSeam(text string) (seam, bool) {
+	v, err := jqrun.FromJSON(text)
+	m, ok := v.(map[string]any)
+	if err != nil || !ok || m["seam"] != "review" {
+		return seam{}, false
+	}
+	if _, tagged := m["tag"]; tagged {
+		return seam{}, false
+	}
+	if mode, has := m["review_mode"]; has && mode != "full" && mode != "downgraded" {
+		return seam{}, false
+	}
 	var s seam
-	if json.Unmarshal([]byte(text), &s) != nil {
-		return seam{}, false
-	}
-	if s.Seam != "review" || s.Tag != nil {
-		return seam{}, false
-	}
-	if s.ReviewMode != nil {
-		var mode string
-		if json.Unmarshal(s.ReviewMode, &mode) != nil || mode != "full" && mode != "downgraded" {
-			return seam{}, false
-		}
-	}
+	_ = json.Unmarshal([]byte(strings.TrimPrefix(text, "\ufeff")), &s)
 	return s, true
 }
 

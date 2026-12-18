@@ -1190,7 +1190,7 @@ _resolve_with() {
   [ "$(_reviewer shell-reviewer '.round1_files | join(",")')" = "a.sh" ]
 }
 
-@test "resolver: a medium diff keeps the two heaviest definitive reviewers" {
+@test "resolver: a medium diff keeps two definitive reviewers, premium class first" {
   _roster_repo
   base="$(git rev-parse HEAD)"
   seq 100 >x.go
@@ -1199,9 +1199,11 @@ _resolve_with() {
   _roster_commit medium
   _resolve "$base"
   [ "$(jq -c '.size | [.lines, .class, .budget]' "$ROSTER")" = '[200,"medium",2]' ]
-  [ "$(_reviewer go-reviewer '.round1_files | join(",")')" = "x.go,b.nix" ]
-  [ "$(_reviewer shell-reviewer '.round1_files | join(",")')" = "a.sh" ]
-  [ "$(_reviewer nix-reviewer .round1)" = false ]
+  # The standard-class shell reviewer outweighs nix but ranks after it, so a
+  # premium reviewer adopts its file.
+  [ "$(_reviewer go-reviewer '.round1_files | join(",")')" = "x.go,a.sh" ]
+  [ "$(_reviewer nix-reviewer '.round1_files | join(",")')" = "b.nix" ]
+  [ "$(_reviewer shell-reviewer .round1)" = false ]
 }
 
 @test "resolver: a large diff keeps every routed reviewer on its own files" {
@@ -1246,13 +1248,29 @@ _resolve_with() {
 @test "resolver: a judgement reviewer never pushes out a definitive one" {
   _roster_repo
   base="$(git rev-parse HEAD)"
-  seq 300 >a.go
+  seq 100 >a.go
   _roster_commit go
   _resolve "$base"
-  [ "$(jq -r .size.class "$ROSTER")" = medium ]
-  [ "$(_reviewer go-reviewer .round1)" = true ]
+  [ "$(jq -r .size.budget "$ROSTER")" = 1 ]
+  [ "$(_reviewer go-reviewer '.round1_files | join(",")')" = a.go ]
   [ "$(_reviewer charm-tui-reviewer .round1)" = true ]
   [ "$(_reviewer charm-tui-reviewer .judgement)" != null ]
+}
+
+@test "resolver: a repo-briefed reviewer takes no slot, however broad its globs" {
+  _roster_repo
+  _roster_entry aaa 'name: aaa
+globs: ["*", "*.go", "*.sh", "x*", "a*"]' 'REPO-ALL-BODY'
+  _roster_commit entry
+  base="$(git rev-parse HEAD)"
+  printf 'package main\n\nfunc main() {}\n' >x.go
+  echo 'echo a' >a.sh
+  _roster_commit small
+  _resolve "$base"
+  [ "$(_reviewer aaa .round1)" = true ]
+  [ "$(_reviewer aaa '.round1_files | join(",")')" = "a.sh,x.go" ]
+  [ "$(_reviewer go-reviewer '.round1_files | join(",")')" = "x.go,a.sh" ]
+  [ "$(_reviewer shell-reviewer .round1)" = false ]
 }
 
 @test "resolver: class is the harness burn class; a repo entry cannot set it" {

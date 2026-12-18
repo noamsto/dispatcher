@@ -446,3 +446,25 @@ func TestMsgReviewSeamRoundCap(t *testing.T) {
 		})
 	}
 }
+
+// TestMsgReviewSeamRoundCapUnreadableLogFailsClosed pins the cap's own read of
+// the crew log: a session with no plan gate still refuses on an unreadable log.
+func TestMsgReviewSeamRoundCapUnreadableLogFailsClosed(t *testing.T) {
+	skipIfRoot(t)
+	f := newFixture(t)
+	f.doc(standardDoc)
+	f.log(msgRow(worker, "review:c1", `{"seam":"review","head":"aaa"}`))
+	if err := os.Chmod(f.paths.Log, 0o000); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(f.paths.Log, 0o644) })
+
+	code, stderr := f.msg(worker, "review:c1", `{"seam":"review","head":"bbb"}`)
+	if code != 1 || !strings.HasPrefix(stderr, "crew: msg: refusing the review seam for standard session "+worker+" — could not read the crew log for the review round cap") {
+		t.Fatalf("got %d %q", code, stderr)
+	}
+	_ = os.Chmod(f.paths.Log, 0o644)
+	if got := f.lines(); len(got) != 1 {
+		t.Errorf("refused call appended a row: %q", got)
+	}
+}

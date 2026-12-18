@@ -129,8 +129,9 @@ func hasC0(s string) bool {
 // a worker session is checked; every other msg, and every session the status
 // gate exempts, posts as before. The check is the status gate's own — same
 // task-doc condition, same plan.jq fold — and it fails closed. It also refuses
-// a seam that would open a review round past the cap (rereview.Cap), so a lead
-// meets the cap before spending the round rather than at pr_open.
+// a seam that would open a review round past the cap (rereview.Cap), so that
+// round cannot be recorded or shipped without a dispatcher waiver; the
+// protocol, not this check, stops the round before its reviewers run.
 func reviewSeamRefusal(ctx context.Context, from, to, body string, c bus.Crew, o Options) string {
 	crew := c.ID
 	if !strings.HasPrefix(from, "worker:") || to != "review:"+crew || !isReviewSeam(body) {

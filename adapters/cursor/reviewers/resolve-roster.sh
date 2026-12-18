@@ -523,18 +523,20 @@ while IFS= read -r -d '' rec; do
   printf '%s\t%s\n' "$changed_path" "$count" >>"$tmp/lines.tsv"
 done < <(git -C "$repo" diff --numstat --no-renames -z "$commit...HEAD" -- .)
 
-# Round-1 sizing (#2020). Only definitive entries (run, no undecided when:, not
-# the security reviewer) are sized: ranked by routed changed lines, then route
-# breadth, then name, the top `budget` kept. A judgement entry keeps round1 =
-# run for the worker to decide, and adopts nothing, so a when: that later fails
-# cannot leave an adopted file unreviewed. The first kept entry adopts every
-# file of a sized-out one that no kept entry covers. --full sizes nothing.
+# Round-1 sizing. Only definitive entries are sized: harness-briefed, run, no
+# undecided when:, not the security reviewer. They rank premium class first (a
+# premium reviewer adopts whenever one is routed), then by routed changed
+# lines, route breadth and name; the top `budget` are kept. A judgement entry or
+# a repo-briefed one keeps round1 = run and adopts nothing: a when: that later
+# fails cannot leave an adopted file unreviewed, and repo text cannot crowd the
+# harness reviewers out. The first kept entry adopts every file of a sized-out
+# one that no kept entry covers. --full sizes nothing.
 drop_fallback=true
 ! $fallback_needed || drop_fallback=false
 jq --rawfile routes "$tmp/routes.tsv" --rawfile whens "$tmp/whens.tsv" --rawfile lines "$tmp/lines.tsv" \
   --argjson drop_fallback "$drop_fallback" --argjson full "$full" '
   def rows($s): $s | split("\n") | map(select(. != "") | split("\t"));
-  def definitive: .run and .judgement == null and .name != "security-reviewer";
+  def definitive: .run and .judgement == null and .name != "security-reviewer" and .source == "harness";
   (reduce rows($routes)[] as $r ({}; .[$r[0]] += [$r[1]])) as $files
   | (rows($whens) | map({key: .[0], value: .[1]}) | from_entries) as $decided
   | .reviewers |= map(
@@ -556,8 +558,9 @@ jq --rawfile routes "$tmp/routes.tsv" --rawfile whens "$tmp/whens.tsv" --rawfile
      else "large" end) as $class
   | (if $full then null else {small: 1, medium: 2, large: null}[$class] end) as $budget
   | ([.reviewers[] | select(definitive)
-      | {name, files, w: ([.files[] | $count[.] // 0] | add // 0), b: (.globs + .shebang | length)}]
-     | sort_by([-.w, -.b, .name])) as $ranked
+      | {name, files, p: (if .class == "premium" then 0 else 1 end),
+         w: ([.files[] | $count[.] // 0] | add // 0), b: (.globs + .shebang | length)}]
+     | sort_by([.p, -.w, -.b, .name])) as $ranked
   | (if $budget == null then $ranked else $ranked[:$budget] end) as $kept
   | [$kept[].files[]] as $covered
   | (reduce ($ranked[($kept | length):][].files[] | select(IN($covered[]) | not)) as $f
