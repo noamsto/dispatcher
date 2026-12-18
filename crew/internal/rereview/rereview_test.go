@@ -49,6 +49,7 @@ func TestCheck(t *testing.T) {
 		{"medium_fixed", []string{seam(`{"seam":"review","medium_fixed":1,"head":"aaa"}`)}, true},
 		{"re-review that reports new fixes stays pending", []string{fixedHigh, seam(`{"seam":"review","rereview":true,"head":"bbb","review_high":1}`)}, true},
 		{"second re-review covers it", []string{fixedHigh, seam(`{"seam":"review","rereview":true,"head":"bbb","review_high":1}`), seam(`{"seam":"review","rereview":true,"head":"ccc"}`)}, false},
+		{"re-posted re-review body does not cover a later fix", []string{fixedHigh, reviewed, seam(`{"seam":"review","review_high":1,"head":"ccc"}`), reviewed}, true},
 		{"re-review before the fix does not cover it", []string{reviewed, fixedHigh}, true},
 		{"re-review before the fix at the same head does not cover it", []string{seam(`{"seam":"review","rereview":true,"head":"aaa"}`), fixedHigh}, true},
 		{"same-head re-review that reports new fixes stays pending", []string{fixedHigh, seam(`{"seam":"review","rereview":true,"head":"aaa","review_high":1}`)}, true},
