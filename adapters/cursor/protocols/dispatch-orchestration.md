@@ -81,8 +81,8 @@ class admission and refusal text only, so the checked id is the launched one.
 | cursor | `@premium` | `deep` | `deep` | `kimi-*-high`, `grok-*-high`, `grok-*-high-fast`, `cursor-grok-*-high`, `cursor-grok-*-high-fast` | `kimi-k3-high` |
 | pi | `@standard` | `trivial`, `standard`, `deep` | `trivial`, `standard`, `deep` | `openrouter/deepseek/deepseek-v*-flash`, `openrouter/deepseek/deepseek-v*-flash-????`, `openrouter/@preset/ds-flash-1017`, `openrouter/@preset/ds-flash`, `openrouter/z-ai/glm-*-flash`, `openrouter/qwen/qwen*-flash`, `anthropic/claude-sonnet-*` (needs anthropic_credits), `google/gemini-4-hydrogen` (needs gemini_budget) | `openrouter/@preset/ds-flash-1017` |
 | pi | `@premium` | — | `deep` | `openrouter/anthropic/claude-opus-*` (needs pi_month_target), `anthropic/claude-opus-*` (needs anthropic_credits), `google/gemini-4-argon` (needs gemini_budget) | — |
-| agy | `@cheap` | `trivial` | `trivial`, `standard` | `gemini-*-hydrogen-low`, `gemini-*-hydrogen-medium` | `gemini-4-hydrogen-low` |
-| agy | `@standard` | `standard` | `standard`, `deep` | `gemini-*-neon-medium`, `gemini-*-neon-low`, `gemini-*-hydrogen-high`, `gemini-*-hydrogen-xhigh` | `gemini-4-neon-medium` |
+| agy | `@cheap` | `trivial` | `trivial`, `standard` | `gemini-*-hydrogen-low`, `gemini-*-hydrogen-medium`, `gemini-helium-low`, `gemini-helium-medium` | `gemini-helium-low` |
+| agy | `@standard` | `standard` | `standard`, `deep` | `gemini-*-neon-medium`, `gemini-*-neon-low`, `gemini-*-hydrogen-high`, `gemini-*-hydrogen-xhigh`, `gemini-helium-high`, `gemini-helium-xhigh` | `gemini-4-neon-medium` |
 | agy | `@premium` | `deep` | `deep` | `gemini-*-neon-high`, `gemini-*-neon-xhigh`, `gemini-pro-orchestrator`, `gemini-pro-orchestrator-neon`, `gemini-pro-orchestrator-argon`, `gemini-pro-orchestrator-hydrogen`, `gemini-pro-orchestrator-carbon` | `gemini-4-neon-high` |
 
 <!-- END generated:model-classes -->
@@ -297,7 +297,7 @@ and refusal text `expected` in `adapters/core/defaults.json` (plus
   so a new release never arrives under a slug a row already names.
 - **agy** — lowercase `[a-z0-9][a-z0-9.-]*` (rejecting bare claude aliases),
   with effort encoded in the model id (`gemini-4-neon-high`,
-  `gemini-4-hydrogen-low`), except `gemini-pro-orchestrator*` which has a fixed
+  `gemini-helium-low`, `gemini-4-hydrogen-low`), except `gemini-pro-orchestrator*` which has a fixed
   reasoning budget. When `${XDG_DATA_HOME:-~/.local/share}/crew/agy-models-cache.json`
   is readable, at most 24h old, and holds a non-empty `.models` array, the id
   must appear in it (`refresh-models` populates it via `agy models`).

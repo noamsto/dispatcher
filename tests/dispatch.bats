@@ -21690,6 +21690,8 @@ or_exhausted() {
 accept-deep-neon|deep|gemini-4-neon-high|OK
 accept-deep-orch|deep|gemini-pro-orchestrator-neon|OK
 accept-trivial-hydrogen|trivial|gemini-4-hydrogen-low|OK
+accept-trivial-helium|trivial|gemini-helium-low|OK
+accept-standard-helium|standard|gemini-helium-high|OK
 reject-opus|deep|opus|does not match --agent agy
 reject-bare-neon|standard|gemini-4-neon|is not an agy id
 reject-tier|trivial|gemini-4-neon-high|is not trivial's row
@@ -22075,7 +22077,7 @@ agy|deep|gemini-4-neon-high|high|agy|agy --dangerously-skip-permissions|light|WO
 cursor|deep|kimi-k3-high|high|cursor-agent|cursor-agent --force|light|WORKER_PROTOCOL_LIGHT.md|44
 codex|trivial|gpt-5.6-luna|low|codex|codex --profile worker|full|WORKER_PROTOCOL.md|45
 codex|standard|gpt-5.6-terra|medium|codex|codex --profile worker|full|WORKER_PROTOCOL.md|46
-agy|trivial|gemini-4-hydrogen-low|low|agy|agy --dangerously-skip-permissions|full|WORKER_PROTOCOL.md|47
+agy|trivial|gemini-helium-low|low|agy|agy --dangerously-skip-permissions|full|WORKER_PROTOCOL.md|47
 cursor|trivial|grok-4.7-low|low|cursor-agent|cursor-agent --force|full|WORKER_PROTOCOL.md|48
 EOF
 }

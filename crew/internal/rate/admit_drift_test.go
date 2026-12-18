@@ -186,6 +186,7 @@ var admitDriftFixtures = map[string][]string{
 		"gemini-4-neon-high",
 		"gemini-4-neon-medium",
 		"gemini-4-hydrogen-low",
+		"gemini-helium-low",
 		"gemini-pro-orchestrator-neon",
 		"claude-opus-5-5-high",
 		"agy-unknown-9",

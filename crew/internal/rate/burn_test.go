@@ -91,6 +91,8 @@ func TestBurnTableOracle(t *testing.T) {
 		{"gemini-4-hydrogen-low", "cheap", 1},
 		{"gemini-4-hydrogen-medium", "cheap", 1},
 		{"gemini-4-hydrogen-high", "standard", 2},
+		{"gemini-helium-low", "cheap", 1},
+		{"gemini-helium-high", "standard", 2},
 		{"gemini-4-neon-low", "standard", 2},
 		{"gemini-4-neon-medium", "standard", 2},
 		{"gemini-4-neon-high", "premium", 4},

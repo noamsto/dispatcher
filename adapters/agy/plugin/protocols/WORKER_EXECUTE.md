@@ -55,7 +55,7 @@ Three amendments: one fresh planning-only context strictly above `WORKER_TASK.md
 - Pi: no supported strictly-higher planning rung yet (an effort-ladder planning subagent is not wired): block, ask the dispatcher for a replacement; never self-replan as if independent.
 <!-- /only -->
 <!-- only:agy -->
-- agy: `gemini-4-hydrogen-low`/`medium` → `gemini-4-neon-medium` → `gemini-4-neon-high` → `gemini-4-neon-xhigh` via `invoke_subagent` (`TypeName: "research"`, `Model: "pro"` or explicit next-rung session); top (`gemini-4-neon-xhigh`), `gemini-pro-orchestrator*`, cross-vendor, unknown ids, or unavailable launches block.
+- agy: `gemini-helium-low`/`medium` (or Hydrogen) → `gemini-4-neon-medium` → `gemini-4-neon-high` → `gemini-4-neon-xhigh` via `invoke_subagent` (`TypeName: "research"`, `Model: "pro"` or explicit next-rung session); top (`gemini-4-neon-xhigh`), `gemini-pro-orchestrator*`, cross-vendor, unknown ids, or unavailable launches block.
 <!-- /only -->
 
 Viable replacement: covers all three ledger rows, names allowed files/components, gives finite ordered implementation steps + deterministic validation commands, leaves nothing to improvise at execute. Refusal, timeout, failed extraction/critic, unavailable launch or non-viable output blocks (no fallback to original plan or a second planner) → `rung_blocked` retro note naming rung and reason.
