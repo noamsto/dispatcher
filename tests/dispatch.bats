@@ -3400,7 +3400,7 @@ local_holder_tmux() {
 if [ "$1" = list-panes ] && [ "$2" = -a ] && [[ $* == *@crew_model* ]]; then
   printf '%s\n' "$*" >>"$STUB_LOG"
   for ((i = 0; i < ${HOLDERS:-1}; i++)); do
-    printf 'lemonade/Qwen3.8-Flash-Next-MTP\x1fpi\x1fslate%s\x1f%s\x1f\x1f4242\x1f\x1f%s\n' "${i#0}" "${HOLDER_BRANCH-feat/1-x}" "${HOLDER_DIR:-}"
+    printf '%s\x1fpi\x1fslate%s\x1f%s\x1f\x1f4242\x1f\x1f%s\n' "${HOLDER_MODEL:-lemonade/Qwen3.8-Flash-Next-MTP}" "${i#0}" "${HOLDER_BRANCH-feat/1-x}" "${HOLDER_DIR:-}"
   done
   exit 0
 fi
@@ -17659,6 +17659,45 @@ local_holder_bus() {
   DISPATCH_PRECHECK=1 run run_dispatch trivial "$LOCAL_ID" --agent pi --effort medium --crew-id c1 "t"
   [ "$status" -eq 1 ]
   [[ "$output" == *"has no free slot (1/1 in use: slate (feat/1-x lead))"* ]]
+}
+
+@test "local lane: a migrated holder, or a done one a sup row followed, frees its slot" {
+  local_lane_fixture
+  local_holder_tmux
+  rm -rf "$BATS_TEST_TMPDIR/crews"
+  local_holder_bus working migrated
+  DISPATCH_PRECHECK=1 run run_dispatch trivial "$LOCAL_ID" --agent pi --effort medium --crew-id c1 "t"
+  [ "$status" -eq 0 ]
+
+  # A supervisor that outlives its worker keeps posting working rows.
+  rm -rf "$BATS_TEST_TMPDIR/crews"
+  local_holder_bus working done
+  printf '{"kind":"status","from":"worker:feat/1-x#s1-1","ts":9,"body":{"state":"working","source":"sup"}}\n' >>"$HOLDER_DIR/events.jsonl"
+  DISPATCH_PRECHECK=1 run run_dispatch trivial "$LOCAL_ID" --agent pi --effort medium --crew-id c1 "t"
+  [ "$status" -eq 0 ]
+
+  # The worker's own working row after done is a real resume.
+  printf '{"kind":"status","from":"worker:feat/1-x#s1-1","ts":10,"body":{"state":"working"}}\n' >>"$HOLDER_DIR/events.jsonl"
+  DISPATCH_PRECHECK=1 run run_dispatch trivial "$LOCAL_ID" --agent pi --effort medium --crew-id c1 "t"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"has no free slot (1/1 in use: slate (feat/1-x lead))"* ]]
+}
+
+@test "local lane: ids in one slotGroup share the cap and the refusal names the other id's holder" {
+  local_lane_fixture
+  local other=lemonade/Qwen3.8-Strata
+  printf '{"localModels":{"%s":{"baseUrl":"http://halo.test:13305/v1","contextWindow":131072,"slotGroup":"halo"},"%s":{"baseUrl":"http://halo.test:13305/v1","contextWindow":131072,"slotGroup":"halo"}}}\n' \
+    "$LOCAL_ID" "$other" >"$XDG_CONFIG_HOME/dispatcher/settings.json"
+  local_holder_tmux
+  HOLDER_MODEL=$other DISPATCH_PRECHECK=1 run run_dispatch trivial "$LOCAL_ID" --agent pi --effort medium --crew-id c1 "t"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"local model '$LOCAL_ID' has no free slot (1/1 in use: slate (feat/1-x lead) on $other)"* ]]
+
+  # Without the group the ids cap independently.
+  printf '{"localModels":{"%s":{"baseUrl":"http://halo.test:13305/v1","contextWindow":131072},"%s":{"baseUrl":"http://halo.test:13305/v1","contextWindow":131072}}}\n' \
+    "$LOCAL_ID" "$other" >"$XDG_CONFIG_HOME/dispatcher/settings.json"
+  HOLDER_MODEL=$other DISPATCH_PRECHECK=1 run run_dispatch trivial "$LOCAL_ID" --agent pi --effort medium --crew-id c1 "t"
+  [ "$status" -eq 0 ]
 }
 
 @test "local lane: a holder with a crew dir but no bus file still holds its slot" {
