@@ -177,18 +177,23 @@
           "gemini-4-neon-low",
           "gemini-4-hydrogen-high",
           "gemini-4-hydrogen-medium",
-          "gemini-4-hydrogen-low"
+          "gemini-4-hydrogen-low",
+          "gemini-helium-high",
+          "gemini-helium-medium",
+          "gemini-helium-low"
         ],
-        "expected": "gemini-4-neon-medium, gemini-4-neon-low, or gemini-4-hydrogen-*"
+        "expected": "gemini-4-neon-medium, gemini-4-neon-low, gemini-4-hydrogen-*, or gemini-helium-*"
       },
       "trivial": {
-        "default": "gemini-4-hydrogen-low",
+        "default": "gemini-helium-low",
         "models": [
+          "gemini-helium-low",
+          "gemini-helium-medium",
           "gemini-4-hydrogen-low",
           "gemini-4-hydrogen-medium",
           "gemini-4-neon-low"
         ],
-        "expected": "gemini-4-hydrogen-low, gemini-4-hydrogen-medium, or gemini-4-neon-low"
+        "expected": "gemini-helium-low, gemini-helium-medium, gemini-4-hydrogen-low, gemini-4-hydrogen-medium, or gemini-4-neon-low"
       }
     }
   },
@@ -313,12 +318,19 @@
       }
     },
     "agy": {
-      "cheap": ["gemini-*-hydrogen-low", "gemini-*-hydrogen-medium"],
+      "cheap": [
+        "gemini-*-hydrogen-low",
+        "gemini-*-hydrogen-medium",
+        "gemini-helium-low",
+        "gemini-helium-medium"
+      ],
       "standard": [
         "gemini-*-neon-medium",
         "gemini-*-neon-low",
         "gemini-*-hydrogen-high",
-        "gemini-*-hydrogen-xhigh"
+        "gemini-*-hydrogen-xhigh",
+        "gemini-helium-high",
+        "gemini-helium-xhigh"
       ],
       "premium": [
         "gemini-*-neon-high",
