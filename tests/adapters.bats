@@ -1153,8 +1153,8 @@ _resolve_with() {
   [[ $output == *"empty diff-contains pattern"* ]]
 }
 
-# #2020 round-1 sizing: only definitive entries (routed, or the fallback) are
-# sized; a judgement entry keeps round1 = run and adopts nothing.
+# #2020 round-1 sizing: only definitive harness entries (routed, or the fallback)
+# are sized; a judgement or repo-briefed entry keeps round1 = run, adopts nothing.
 @test "resolver: a small diff keeps one definitive reviewer, which adopts the rest" {
   _roster_repo
   base="$(git rev-parse HEAD)"
