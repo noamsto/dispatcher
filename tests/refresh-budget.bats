@@ -2278,6 +2278,22 @@ EOF
   [[ "$output" == *"local: lemonade/Qwen3.8-Flash-Next-MTP 0/2 in use"* ]]
 }
 
+@test "local slots: one line per slotGroup, holders on either id counted" {
+  mkdir -p "$XDG_CONFIG_HOME/dispatcher"
+  cat >"$XDG_CONFIG_HOME/dispatcher/settings.json" <<'EOF2'
+{"localModels":{
+  "lemonade/A":{"baseUrl":"http://halo.test:13305/v1","contextWindow":4096,"slotGroup":"halo"},
+  "lemonade/B":{"baseUrl":"http://halo.test:13305/v1","contextWindow":4096,"slotGroup":"halo"},
+  "lemonade/Solo":{"baseUrl":"http://halo.test:13305/v1","contextWindow":4096}
+}}
+EOF2
+  SHIM_TMUX_PANES=$'lemonade/B\x1fpi\x1fslate\x1ffeat/1-x\x1f' run bash "$SCRIPT"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"local: group halo: lemonade/A, lemonade/B 1/1 in use (slate (feat/1-x lead) on lemonade/B)"* ]]
+  [[ "$output" == *"local: lemonade/Solo 0/1 in use"* ]]
+  [[ "$output" != *"local: lemonade/A "* && "$output" != *"local: lemonade/B "* ]]
+}
+
 @test "local slots: no localModels prints no local line" {
   run bash "$SCRIPT"
   [ "$status" -eq 0 ]

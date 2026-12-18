@@ -420,10 +420,15 @@ looped on one command for about 98 minutes and never committed, so
   ``dispatch: local model '<id>' has no free slot (1/1 in use: <holders>) — wait
   for it to finish (a worker that posted done or failed no longer holds it),
   pick a hosted pi model, or pass --ignore-budget``. A pane whose branch's
-  newest worker status is `done` or `failed` is not counted even while its
-  engine still runs; a later dispatch or resume row for the branch counts it
-  again. `maxConcurrent` defaults to `1` per id, so two local leads never share
-  an id's slot. A lead's subagents are not counted: a parallel `subagent` call
+  newest worker status is `done`, `failed` or `migrated` is not counted even
+  while its engine still runs, and a later `sup` or `watchdog` status row (a
+  headless supervisor outliving its worker) does not reopen it; a later
+  dispatch or resume row for the branch counts it again. `maxConcurrent`
+  defaults to `1` per id, so two local leads never share an id's slot. Ids
+  that one physical server slot serves (a lemond that evicts one model to load
+  the other) set the same `slotGroup` name: the cap counts holders across every
+  id in the group against the smallest `maxConcurrent` among its members, and
+  the refusal names holders on any id (`… on <id>`). A lead's subagents are not counted: a parallel `subagent` call
   can send up to 4 concurrent requests to the endpoint, so leave server slots
   spare for them. `--ignore-budget` bypasses
   it with a stderr notice. The check is not a lock: two simultaneous dispatches
@@ -434,7 +439,8 @@ looped on one command for about 98 minutes and never committed, so
   OpenRouter gates. An explicit role on a local id shares the cap. Lazy roles
   on a local id count at the lead's dispatch and again when spawned.
 - **Slot use.** `refresh-budget` (a probing run, not `--report`) prints
-  `local: <id> <n>/<max> in use`.
+  `local: <id> <n>/<max> in use`, one line per `slotGroup`
+  (`local: group <name>: <ids> <n>/<max> in use`) and one per ungrouped id.
 - **Not counted.** The endpoint's other consumers — a chat bot, an interactive
   pi, a dispatcher session on the local id. Size `maxConcurrent` for them.
 - **Worker dir.** `crew pi-agent-dir` generates
