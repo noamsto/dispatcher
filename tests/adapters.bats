@@ -2509,8 +2509,9 @@ $hits"
   [ "$postgres_when" != "$sqlite_when" ]
 
   # Every glob shared by two or more reviewers must carry a non-empty
-  # `when:` on each of them, or the routing table would double-dispatch
-  # silently instead of relying on a `when:` to arbitrate.
+  # `when:` on all but at most one of them (the unconditional base reviewer,
+  # e.g. go-reviewer beside charm-tui-reviewer), or the routing table would
+  # double-dispatch silently instead of relying on a `when:` to arbitrate.
   # Read line by line, never `for x in $(...)`: the tokens are literal glob
   # patterns (`*.md`, `*.go`), and an unquoted word list pathname-expands
   # them against the invocation CWD, so any glob that happens to match a
@@ -2519,11 +2520,13 @@ $hits"
     names="$(awk -F'\t' -v g="$shared_glob" '$1==g{print $2}' "$glob_map" | sort -u)"
     count="$(printf '%s\n' "$names" | wc -l)"
     if [ "$count" -ge 2 ]; then
+      unconditional=0
       while IFS= read -r n; do
         awk 'NR==1 && /^---$/{inf=1; next} inf && /^---$/{exit} inf' "$ROOT/adapters/core/reviewers/$n.md" >"$BATS_TEST_TMPDIR/fm2.yaml"
         w="$(yq -r '.when // ""' "$BATS_TEST_TMPDIR/fm2.yaml")"
-        [ -n "$w" ]
+        [ -n "$w" ] || unconditional=$((unconditional + 1))
       done <<<"$names"
+      [ "$unconditional" -le 1 ]
     fi
   done < <(cut -f1 "$glob_map" | sort -u)
 
