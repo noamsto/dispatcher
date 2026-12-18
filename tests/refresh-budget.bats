@@ -2287,8 +2287,9 @@ EOF
   "lemonade/Solo":{"baseUrl":"http://halo.test:13305/v1","contextWindow":4096}
 }}
 EOF2
-  SHIM_TMUX_PANES=$'lemonade/B\x1fpi\x1fslate\x1ffeat/1-x\x1f' run bash "$SCRIPT"
+  SHIM_TMUX_PANES=$'lemonade/B\x1fpi\x1fslate\x1ffeat/1-x\x1f\n\x1ffish\x1f\x1f\x1f' run bash "$SCRIPT"
   [ "$status" -eq 0 ]
+  [[ "$output" != *"bad array subscript"* ]]
   [[ "$output" == *"local: group halo: lemonade/A, lemonade/B 1/1 in use (slate (feat/1-x lead) on lemonade/B)"* ]]
   [[ "$output" == *"local: lemonade/Solo 0/1 in use"* ]]
   [[ "$output" != *"local: lemonade/A "* && "$output" != *"local: lemonade/B "* ]]

@@ -96,7 +96,7 @@ _local_holders() {
   [ "$#" -le 1 ] || on=1
   { tmux list-panes -a -F '#{@crew_model}'$'\x1f''#{pane_current_command}'$'\x1f''#{@crew_name}'$'\x1f''#{@crew_branch}'$'\x1f''#{@crew_role}'$'\x1f''#{pane_pid}'$'\x1f''#{@crew_sup}'$'\x1f''#{@crew_dir}' 2>/dev/null || true; } |
     while IFS=$'\x1f' read -r model cmd name branch role pid sup cdir; do
-      [ -n "${want[$model]+x}" ] || continue
+      [ -n "$model" ] && [ -n "${want[$model]+x}" ] || continue
       _pane_runs_engine "$cmd" "$pid" "$sup" || continue
       if [ -n "$cdir" ] && [ -n "$branch" ]; then
         if [ -z "${finished_by_dir[$cdir]+x}" ]; then
