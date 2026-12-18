@@ -72,10 +72,10 @@ Scratch tmux needs `unset TMUX`, private `TMUX_TMPDIR`, and `-L <name>` on every
 
 ## Final Code Review (standard/deep; trivial skips)
 
-Commit changes first. Resolve roster via `reviewer-roster --base "$base"` (fallback `bash "$DISPATCHER_REVIEWERS_DIR/resolve-roster.sh"` or adapter-local `reviewers/resolve-roster.sh`). Route matched `globs:`/`shebang:`/`when:`; include `security-reviewer` for auth/crypto/input-parsing/SQL/network; route `fallback: true` (`general-reviewer`) for unmatched files or empty `when:`.
+Commit changes first. Resolve roster via `reviewer-roster --base "$base"` (fallback `bash "$DISPATCHER_REVIEWERS_DIR/resolve-roster.sh"` or adapter-local `reviewers/resolve-roster.sh`). Route matched `globs:`/`shebang:`/`when:`; include `security-reviewer` for auth/crypto/input-parsing/SQL/network; route `fallback: true` (`general-reviewer`) for unmatched files or empty `when:`. Round 1 spawns only `round1: true` entries, each on its `round1_files` (sized to the diff; `--full` when risk-promoted; no resolver output → all routed entries).
 
-Spawn fresh **read-only** reviewers in parallel (≤ 3 concurrent), await **all** verdicts before proceeding, cap review→fix rounds at 2:
-- claude: `Agent` (native agent for harness entries, `model: opus`, `effort: <session effort>`).
+Spawn fresh **read-only** reviewers in parallel (≤ 3 concurrent), await **all** verdicts before proceeding, cap review→fix rounds at 2 (`crew msg` refuses a third round's seam: block for dispatcher `waive review-cap` or `waive re-review`). When you re-review, review only the fix hunks (`git diff <round-1 seam head>..HEAD`) with the one reviewer whose finding it verifies:
+- claude: `Agent` (native agent for harness entries, `model: sonnet` for `class: standard`, else `model: opus`; `effort: <session effort>`, capped at `high`).
 
 - **Brief:** Task requirements, proposed changes, base/head SHAs (or diff), verbatim `brief`, factual evidence, and **review-only authority + Rule 7 + Rule 12** (no implementation narrative, transcripts, or self-review).
 - **Seam:** Post `crew msg "$CREW_WORKER_ID" "review:$(crew id)" '{"seam":"review","review_mode":"<full|downgraded>","head":"<sha>"}'` (add `"review_high":N` for fixed HIGH/CRITICAL; `downgraded` = repo has active review gauntlet and no risk promotion). Targeted re-review is **optional** on light (`crew verify` replaces it).

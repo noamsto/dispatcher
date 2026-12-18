@@ -824,6 +824,7 @@ func TestGateCases(t *testing.T) {
 		{"deslop", deslopCases()},
 		{"plan", planCases()},
 		{"rereview", rereviewCases()},
+		{"roundcap", roundCapCases()},
 		{"ledger", ledgerCases()},
 		{"truth", ledgerTruthCases()},
 		{"verify", verifyCases()},
@@ -1108,4 +1109,25 @@ func TestPhasePointerProtocol(t *testing.T) {
 			t.Errorf("got %d %q, want 0 %q", code, stderr, want)
 		}
 	})
+}
+
+// roundCapCases pin rereview.Cap at pr_open/done on both protocols: a log
+// holding a third review round with no review-cap waiver is refused.
+func roundCapCases() []gateCase {
+	r1 := msgRow(worker, "review:c1", `{"seam":"review","review_mode":"full","head":"aaa"}`)
+	r2 := msgRow(worker, "review:c1", `{"seam":"review","review_mode":"full","head":"bbb"}`)
+	r3 := msgRow(worker, "review:c1", `{"seam":"review","review_mode":"full","head":"ccc"}`)
+	waiver := msgRow("dispatcher:c1", worker, "waive review-cap")
+	refused := func(state string) string {
+		return "crew: refusing " + state + " for standard session " + worker + " — " + rereview.Cap([]string{r1, r2, r3}, "c1", worker, "") + "\n"
+	}
+	dispatchLight := `{"ts":1,"crew_id":"c1","kind":"dispatch","branch":"feat/x","protocol":"light"}`
+	return []gateCase{
+		openPass("two rounds pass", standardDoc, r1, r2, deslopSeam),
+		openRefuse("three rounds are refused", standardDoc, refused("pr_open"), r1, r2, r3, deslopSeam),
+		seamRefuse("three rounds refuse done too", standardDoc, refused("done"), r1, r2, r3, deslopSeam),
+		openRefuse("three rounds are refused on light", standardDoc, refused("pr_open"), dispatchLight, r1, r2, r3, deslopSeam),
+		openPass("a review-cap waiver allows the third", standardDoc, r1, r2, waiver, r3, deslopSeam),
+		seamPass("a pr_open between resets the count", standardDoc, r1, r2, statusRow(worker, `{"state":"pr_open"}`), r3, deslopSeam),
+	}
 }
