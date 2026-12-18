@@ -38,6 +38,13 @@
 # lines of the reviewer's files; any other harness `when:` needs judgement and
 # is passed through as `judgement` (run stays true for the worker to decide).
 # Repo `when:` never gates anything.
+#
+# Sizing: `size` grades the review diff by changed lines and files, and each
+# reviewer carries `round1` and `round1_files`, the first review round's roster
+# sized to that grade (small and medium diffs keep fewer reviewers; --full,
+# for a risk-promoted review, keeps all). `class` is the harness entry's burn
+# class for the spawn (`standard` for mechanical reviewers, else `premium`); a
+# repo entry cannot set it.
 set -euo pipefail
 export LC_ALL=C
 
@@ -85,7 +92,7 @@ _resolve_dir() {
 }
 
 usage() {
-  echo "usage: resolve-roster.sh --base REV [--repo DIR] [--harness DIR] [--default REF]" >&2
+  echo "usage: resolve-roster.sh --base REV [--repo DIR] [--harness DIR] [--default REF] [--full]" >&2
   exit 2
 }
 
@@ -94,17 +101,19 @@ die() {
   exit 1
 }
 
-base="" repo="$PWD" harness="" default_ref=""
+base="" repo="$PWD" harness="" default_ref="" full=false
 while [ $# -gt 0 ]; do
-  [ $# -ge 2 ] || usage
+  n=2
   case $1 in
-  --base) base=$2 ;;
-  --repo) repo=$2 ;;
-  --harness) harness=$2 ;;
-  --default) default_ref=$2 ;;
+  --base) base=${2-} ;;
+  --repo) repo=${2-} ;;
+  --harness) harness=${2-} ;;
+  --default) default_ref=${2-} ;;
+  --full) full=true n=1 ;;
   *) usage ;;
   esac
-  shift 2
+  [ $# -ge "$n" ] || usage
+  shift "$n"
 done
 
 # The explicit --harness flag skips _resolve_dir, so a relative value would
@@ -285,7 +294,7 @@ for f in "${harness_files[@]}"; do
   awk '/^## Findings and verdict$/{p=1} p' "$f" >"$tmp/tail"
   jq -c --arg name "$(basename "$f" .md)" --rawfile brief "$tmp/body" --rawfile tail "$tmp/tail" \
     '{name: $name, aliases: (.aliases // []), globs: (.globs // []), shebang: (.shebang // []),
-      when: (.when // null), fallback: (.fallback // false), brief: $brief, tail: ($tail | rtrimstr("\n"))}' \
+      when: (.when // null), fallback: (.fallback // false), class: (.class // "premium"), brief: $brief, tail: ($tail | rtrimstr("\n"))}' \
     "$tmp/fm.json" >>"$tmp/harness.jsonl"
 done
 jq -s -e 'any(.[]; .tail != "")' "$tmp/harness.jsonl" >/dev/null ||
@@ -390,7 +399,7 @@ jq -n --arg base "$base" \
           | (if $h.name == "security-reviewer" then null else .claims[0] end) as $winner
           | {name: $h.name, source: "harness", repo_path: null, aliases: $h.aliases,
              globs: $h.globs, shebang: $h.shebang, when: $h.when, fallback: $h.fallback,
-             harness_globs: $h.globs, harness_shebang: $h.shebang,
+             harness_globs: $h.globs, harness_shebang: $h.shebang, class: $h.class,
              override: null, ignored_when: null, brief: $h.brief}
           | if $winner == null then .
             else $by_name[$winner] as $e
@@ -404,7 +413,7 @@ jq -n --arg base "$base" \
         + [ $repo[]
             | select(.name | IN($claimed[]) | not)
             | {name, source: "repo", repo_path: .path, aliases: [], globs, shebang, when: null, fallback: false,
-               harness_globs: [], harness_shebang: [], override: null, ignored_when: .when,
+               harness_globs: [], harness_shebang: [], class: "premium", override: null, ignored_when: .when,
                brief: frame(.; "new entry"; $default_tail)} ]
         | sort_by(.name)),
       rejected: (
@@ -495,10 +504,37 @@ while IFS= read -r name; do
   printf '%s\t%s\n' "$name" "$decision" >>"$tmp/whens.tsv"
 done < <(jq -r '.reviewers[] | select(.source == "harness" or .override != null) | select((.when // "") | startswith("diff-contains: ")) | .name' "$tmp/roster.json")
 
+# Changed lines per file of the review diff, keyed as routes.tsv keys it (an
+# unsafe path by its placeholder); a binary file counts as one line.
+: >"$tmp/lines.tsv"
+while IFS= read -r -d '' rec; do
+  added=${rec%%$'\t'*}
+  rest=${rec#*$'\t'}
+  deleted=${rest%%$'\t'*}
+  changed_path=${rest#*$'\t'}
+  if [[ ! $changed_path =~ ^[A-Za-z0-9._/-]+$ ]]; then
+    changed_path="<unsafe path, $(printf '%s' "$changed_path" | git -C "$repo" hash-object --stdin)>"
+  fi
+  if [ "$added" = - ]; then
+    count=1
+  else
+    count=$((added + deleted))
+  fi
+  printf '%s\t%s\n' "$changed_path" "$count" >>"$tmp/lines.tsv"
+done < <(git -C "$repo" diff --numstat --no-renames -z "$commit...HEAD" -- .)
+
+# Round-1 sizing (#2020). Only definitive entries (run, no undecided when:, not
+# the security reviewer) are sized: ranked by routed changed lines, then route
+# breadth, then name, the top `budget` kept. A judgement entry keeps round1 =
+# run for the worker to decide, and adopts nothing, so a when: that later fails
+# cannot leave an adopted file unreviewed. The first kept entry adopts every
+# file of a sized-out one that no kept entry covers. --full sizes nothing.
 drop_fallback=true
 ! $fallback_needed || drop_fallback=false
-jq --rawfile routes "$tmp/routes.tsv" --rawfile whens "$tmp/whens.tsv" --argjson drop_fallback "$drop_fallback" '
+jq --rawfile routes "$tmp/routes.tsv" --rawfile whens "$tmp/whens.tsv" --rawfile lines "$tmp/lines.tsv" \
+  --argjson drop_fallback "$drop_fallback" --argjson full "$full" '
   def rows($s): $s | split("\n") | map(select(. != "") | split("\t"));
+  def definitive: .run and .judgement == null and .name != "security-reviewer";
   (reduce rows($routes)[] as $r ({}; .[$r[0]] += [$r[1]])) as $files
   | (rows($whens) | map({key: .[0], value: .[1]}) | from_entries) as $decided
   | .reviewers |= map(
@@ -512,4 +548,24 @@ jq --rawfile routes "$tmp/routes.tsv" --rawfile whens "$tmp/whens.tsv" --argjson
         elif $when == "fail" then .run = false | .run_reason = "when: not satisfied by the diff"
         elif $when == "judgement" then .run = true | .run_reason = "when: needs judgement"
         else .run = true | .run_reason = "routed" end)
-  | if $drop_fallback then del(.reviewers[] | select(.fallback)) else . end' "$tmp/roster.json"
+  | if $drop_fallback then del(.reviewers[] | select(.fallback)) else . end
+  | (rows($lines) | map({key: .[0], value: (.[1] | tonumber)}) | from_entries) as $count
+  | ([$count[]] | add // 0) as $total
+  | (if $total <= 150 and ($count | length) <= 5 then "small"
+     elif $total <= 600 and ($count | length) <= 20 then "medium"
+     else "large" end) as $class
+  | (if $full then null else {small: 1, medium: 2, large: null}[$class] end) as $budget
+  | ([.reviewers[] | select(definitive)
+      | {name, files, w: ([.files[] | $count[.] // 0] | add // 0), b: (.globs + .shebang | length)}]
+     | sort_by([-.w, -.b, .name])) as $ranked
+  | (if $budget == null then $ranked else $ranked[:$budget] end) as $kept
+  | [$kept[].files[]] as $covered
+  | (reduce ($ranked[($kept | length):][].files[] | select(IN($covered[]) | not)) as $f
+       ([]; if IN(.[]; $f) then . else . + [$f] end)) as $orphans
+  | [$kept[].name] as $keep
+  | .reviewers |= map(
+      if definitive then
+        .round1 = (.name | IN($keep[]))
+        | .round1_files = (if .round1 | not then [] elif .name == $keep[0] then .files + $orphans else .files end)
+      else .round1 = .run | .round1_files = (if .run then .files else [] end) end)
+  | .size = {lines: $total, files: ($count | length), class: $class, budget: $budget, full: $full}' "$tmp/roster.json"

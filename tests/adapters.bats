@@ -1105,9 +1105,11 @@ _resolve_with() {
   _resolve_with "$base" "$harness"
   [ "$(_reviewer charm-tui-reviewer .run)" = true ]
   [ "$(_reviewer charm-tui-reviewer .run_reason)" = routed ]
-  # Prose when: needs judgement; the security reviewer has no routes and takes every file.
+  # No when: runs as routed; prose when: needs judgement; the security reviewer
+  # has no routes and takes every file.
   [ "$(_reviewer go-reviewer .run)" = true ]
-  [ "$(_reviewer go-reviewer .judgement)" = "$(_reviewer go-reviewer .when)" ]
+  [ "$(_reviewer go-reviewer .run_reason)" = routed ]
+  [ "$(_reviewer go-reviewer .judgement)" = null ]
   [ "$(_files security-reviewer)" = "ui/a.go" ]
   [ "$(_reviewer security-reviewer .run)" = true ]
   [ "$(_reviewer security-reviewer '.judgement | startswith("the diff touches")')" = true ]
@@ -1149,6 +1151,124 @@ _resolve_with() {
     --harness "$harness" --default HEAD
   [ "$status" -ne 0 ]
   [[ $output == *"empty diff-contains pattern"* ]]
+}
+
+# #2020 round-1 sizing: only definitive entries (routed, or the fallback) are
+# sized; a judgement entry keeps round1 = run and adopts nothing.
+@test "resolver: a small diff keeps one definitive reviewer, which adopts the rest" {
+  _roster_repo
+  base="$(git rev-parse HEAD)"
+  mkdir -p cmd
+  printf 'package main\n\nfunc main() {}\n' >cmd/x.go
+  echo 'echo a' >a.sh
+  _roster_commit small
+  _resolve "$base"
+  [ "$(jq -c .size "$ROSTER")" = '{"lines":4,"files":2,"class":"small","budget":1,"full":false}' ]
+  [ "$(_reviewer go-reviewer .round1)" = true ]
+  [ "$(_reviewer go-reviewer '.round1_files | join(",")')" = "cmd/x.go,a.sh" ]
+  # Routing is untouched: the sized-out reviewer still reads run: true.
+  [ "$(_reviewer shell-reviewer .run)" = true ]
+  [ "$(_reviewer shell-reviewer .round1)" = false ]
+  [ "$(_reviewer shell-reviewer '.round1_files | length')" -eq 0 ]
+  [ "$(_reviewer security-reviewer .round1)" = true ]
+  [ "$(_reviewer security-reviewer '.round1_files | join(",")')" = "a.sh,cmd/x.go" ]
+  [ "$(_reviewer typescript-reviewer .round1)" = false ]
+}
+
+@test "resolver: --full keeps the whole routed roster on a small diff" {
+  _roster_repo
+  base="$(git rev-parse HEAD)"
+  mkdir -p cmd
+  printf 'package main\n' >cmd/x.go
+  echo 'echo a' >a.sh
+  _roster_commit small
+  ROSTER="$BATS_TEST_TMPDIR/roster.json"
+  bash "$ROOT/adapters/core/reviewers/resolve-roster.sh" --base "$base" --repo "$TEST_REPO" \
+    --harness "$ROOT/adapters/core/reviewers" --full --default HEAD >"$ROSTER"
+  [ "$(jq -c '.size | [.class, .budget, .full]' "$ROSTER")" = '["small",null,true]' ]
+  [ "$(_reviewer go-reviewer '.round1_files | join(",")')" = "cmd/x.go" ]
+  [ "$(_reviewer shell-reviewer '.round1_files | join(",")')" = "a.sh" ]
+}
+
+@test "resolver: a medium diff keeps the two heaviest definitive reviewers" {
+  _roster_repo
+  base="$(git rev-parse HEAD)"
+  seq 100 >x.go
+  seq 60 >a.sh
+  seq 40 >b.nix
+  _roster_commit medium
+  _resolve "$base"
+  [ "$(jq -c '.size | [.lines, .class, .budget]' "$ROSTER")" = '[200,"medium",2]' ]
+  [ "$(_reviewer go-reviewer '.round1_files | join(",")')" = "x.go,b.nix" ]
+  [ "$(_reviewer shell-reviewer '.round1_files | join(",")')" = "a.sh" ]
+  [ "$(_reviewer nix-reviewer .round1)" = false ]
+}
+
+@test "resolver: a large diff keeps every routed reviewer on its own files" {
+  _roster_repo
+  base="$(git rev-parse HEAD)"
+  seq 700 >x.go
+  echo 'echo a' >a.sh
+  echo '{}' >b.nix
+  _roster_commit large
+  _resolve "$base"
+  [ "$(jq -c '.size | [.class, .budget]' "$ROSTER")" = '["large",null]' ]
+  [ "$(jq -r '[.reviewers[] | select(.run) | select(.round1 | not) | .name] | length' "$ROSTER")" -eq 0 ]
+  [ "$(_reviewer nix-reviewer '.round1_files | join(",")')" = "b.nix" ]
+  [ "$(_reviewer go-reviewer '.round1_files | join(",")')" = "x.go" ]
+}
+
+@test "resolver: a judgement reviewer takes no slot and adopts nothing" {
+  _roster_repo
+  base="$(git rev-parse HEAD)"
+  seq 120 >README.md
+  seq 20 >a.sh
+  _roster_commit docs
+  _resolve "$base"
+  [ "$(jq -r .size.class "$ROSTER")" = small ]
+  # agent-docs outweighs the shell file but is judgement: the shell reviewer
+  # stays the one definitive pick, and the .sh file never moves to agent-docs.
+  [ "$(_reviewer shell-reviewer '.round1_files | join(",")')" = "a.sh" ]
+  [ "$(_reviewer agent-docs-reviewer .round1)" = true ]
+  [ "$(_reviewer agent-docs-reviewer '.round1_files | join(",")')" = "README.md" ]
+}
+
+@test "resolver: mutually exclusive judgement reviewers are both left to the worker" {
+  _roster_repo
+  base="$(git rev-parse HEAD)"
+  seq 10 >q.sql
+  _roster_commit sql
+  _resolve "$base"
+  [ "$(_reviewer postgres-reviewer .round1)" = true ]
+  [ "$(_reviewer sqlite-reviewer .round1)" = true ]
+}
+
+@test "resolver: a judgement reviewer never pushes out a definitive one" {
+  _roster_repo
+  base="$(git rev-parse HEAD)"
+  seq 300 >a.go
+  _roster_commit go
+  _resolve "$base"
+  [ "$(jq -r .size.class "$ROSTER")" = medium ]
+  [ "$(_reviewer go-reviewer .round1)" = true ]
+  [ "$(_reviewer charm-tui-reviewer .round1)" = true ]
+  [ "$(_reviewer charm-tui-reviewer .judgement)" != null ]
+}
+
+@test "resolver: class is the harness burn class; a repo entry cannot set it" {
+  _roster_repo
+  _roster_entry shell-reviewer 'name: shell-reviewer
+globs: ["*.zsh"]' 'REPO-SHELL-BODY'
+  _roster_entry rust-fan 'name: rust-fan
+globs: ["*.rs"]' 'REPO-RS-BODY'
+  _roster_commit entries
+  _resolve HEAD
+  for n in shell-reviewer agent-docs-reviewer yaml-reviewer; do
+    [ "$(_reviewer "$n" .class)" = standard ]
+  done
+  [ "$(_reviewer shell-reviewer .source)" = repo ]
+  [ "$(_reviewer go-reviewer .class)" = premium ]
+  [ "$(_reviewer rust-fan .class)" = premium ]
 }
 
 @test "resolver: an unmatched file is routed to the fallback only" {
