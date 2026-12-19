@@ -29,7 +29,6 @@ import (
 )
 
 // Usage is the line every fleet grammar refusal prints.
-// foldConcurrency bounds one repo's crew folds in flight.
 const foldConcurrency = 8
 
 const Usage = "crew: fleet [--all] [--crew ID] [--json]"
