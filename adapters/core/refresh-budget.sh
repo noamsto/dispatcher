@@ -1402,12 +1402,23 @@ main() {
 
   report
 
-  local id max joined
-  local -a holders
+  local id max joined label
+  local -a holders group
+  local -A seen=()
   while IFS= read -r id; do
-    max=$(_local_entry "$settings" "$id" | jq -r '.maxConcurrent')
-    mapfile -t holders < <(_local_holders "$id")
-    printf 'local: %s %s/%s in use' "$id" "${#holders[@]}" "$max"
+    [[ -z ${seen[$id]+x} ]] || continue
+    mapfile -t group < <(_local_group_ids "$settings" "$id")
+    for label in "${group[@]}"; do seen[$label]=1; done
+    max=$(_local_group_max "$settings" "$id")
+    mapfile -t holders < <(_local_holders "${group[@]}")
+    label=$(jq -r --arg id "$id" '.localModels[$id].slotGroup // empty' <<<"$settings")
+    if [[ -n $label ]]; then
+      printf -v joined '%s, ' "${group[@]}"
+      label="group $label: ${joined%, }"
+    else
+      label=$id
+    fi
+    printf 'local: %s %s/%s in use' "$label" "${#holders[@]}" "$max"
     if ((${#holders[@]})); then
       printf -v joined '%s, ' "${holders[@]}"
       printf ' (%s)' "${joined%, }"

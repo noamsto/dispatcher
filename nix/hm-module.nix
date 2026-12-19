@@ -459,6 +459,12 @@ in {
             default = 1;
             description = "Concurrent dispatch workers allowed on this model.";
           };
+          slotGroup = lib.mkOption {
+            type = lib.types.nullOr (lib.types.strMatching "[A-Za-z0-9._-]+");
+            default = null;
+            example = "halo-llm";
+            description = "Names the physical server slot this id shares with other ids (one lemond serving two models that evict each other). Ids with the same slotGroup are capped together, at the smallest maxConcurrent among them.";
+          };
           maxTokens = lib.mkOption {
             type = lib.types.nullOr lib.types.ints.positive;
             default = null;

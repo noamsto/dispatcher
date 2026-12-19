@@ -39,22 +39,50 @@ _pane_runs_engine() {
 
 # _chrome_released <events.jsonl> — the branches whose last row among worker
 # status rows, dispatch rows and resume rows (file order) is a worker status of
-# done or failed, one per line. A re-dispatch writes its dispatch row before the
+# done, failed or migrated, one per line. A supervisor or watchdog row (body
+# source `sup` or `watchdog`) after a terminal status does not reopen it: a
+# headless sup that outlives its worker keeps posting working rows, and those
+# are not the lead resuming. A re-dispatch writes its dispatch row before the
 # new lead posts any status. Unreadable file: no output.
 _chrome_released() {
   [ -r "$1" ] || return 0
   jq -nrR 'reduce (inputs | fromjson? | objects) as $r ({};
       if $r.kind == "status" and (($r.from // "") | startswith("worker:")) then
-        .[$r.from | ltrimstr("worker:") | sub("#[^#]*$"; "")] = ((($r.body? // {}) | (.state? // "")) | IN("done", "failed"))
+        ($r.from | ltrimstr("worker:") | sub("#[^#]*$"; "")) as $b
+        | (($r.body? // {}) | (.state? // "")) as $st
+        | (($r.body? // {}) | (.source? // "")) as $src
+        | if $st | IN("done", "failed", "migrated") then .[$b] = true
+          elif ($src | IN("sup", "watchdog")) and .[$b] then .
+          else .[$b] = false end
       elif ($r.kind == "dispatch" or $r.kind == "resume") and ($r.branch? | type) == "string" then
         .[$r.branch] = false
       else . end)
     | to_entries[] | select(.value) | .key' "$1" 2>/dev/null || true
 }
 
-# _local_holders <id> — one `<name> (<branch> <role>)` line per live tmux pane
-# holding the id's slot: @crew_model equals the id and the pane still runs an
-# engine (_pane_runs_engine). A pane whose branch's done or failed worker status
+# _local_group_ids <settings-json> <id> — the ids sharing <id>'s physical slot,
+# one per line, sorted: every localModels id with the same slotGroup. An id with
+# no slotGroup, or none in settings, is its own group.
+_local_group_ids() {
+  jq -r --arg id "$2" '(.localModels // {}) as $m
+    | ($m[$id].slotGroup // null) as $g
+    | if $g == null then $id else [$m | to_entries[] | select(.value.slotGroup == $g) | .key] | sort[] end' <<<"$1"
+}
+
+# _local_group_max <settings-json> <id> — the group's cap: the smallest
+# maxConcurrent among its members (the default 1 where unset, floored), so one
+# stricter member cannot be outvoted.
+_local_group_max() {
+  local ids=()
+  mapfile -t ids < <(_local_group_ids "$1" "$2")
+  jq -r --argjson ids "$(printf '%s\n' "${ids[@]}" | jq -R . | jq -sc .)" \
+    '[$ids[] as $i | (.localModels[$i].maxConcurrent // 1) | floor] | min // 1' <<<"$1"
+}
+
+# _local_holders <id>... — one `<name> (<branch> <role>)` line per live tmux pane
+# holding one of the ids' slot: @crew_model equals an id and the pane still runs
+# an engine (_pane_runs_engine). With several ids each line ends ` on <id>`. A
+# pane whose branch's done, failed or migrated worker status
 # in its crew bus (@crew_dir) is newer than the branch's latest dispatch or
 # resume row is skipped (_chrome_released): the worker said it finished, so the
 # slot is free even while the window lingers. No crew dir or an unreadable bus
@@ -62,11 +90,13 @@ _chrome_released() {
 # \x1f-separated, not tab: tab is IFS whitespace, so `read` would collapse an
 # empty @crew_role.
 _local_holders() {
-  local model cmd name branch role pid sup cdir finished
-  local -A finished_by_dir=()
+  local model cmd name branch role pid sup cdir finished on=""
+  local -A finished_by_dir=() want=()
+  for model; do want[$model]=1; done
+  [ "$#" -le 1 ] || on=1
   { tmux list-panes -a -F '#{@crew_model}'$'\x1f''#{pane_current_command}'$'\x1f''#{@crew_name}'$'\x1f''#{@crew_branch}'$'\x1f''#{@crew_role}'$'\x1f''#{pane_pid}'$'\x1f''#{@crew_sup}'$'\x1f''#{@crew_dir}' 2>/dev/null || true; } |
     while IFS=$'\x1f' read -r model cmd name branch role pid sup cdir; do
-      [ "$model" = "$1" ] || continue
+      [ -n "$model" ] && [ -n "${want[$model]+x}" ] || continue
       _pane_runs_engine "$cmd" "$pid" "$sup" || continue
       if [ -n "$cdir" ] && [ -n "$branch" ]; then
         if [ -z "${finished_by_dir[$cdir]+x}" ]; then
@@ -75,7 +105,7 @@ _local_holders() {
         finished="${finished_by_dir[$cdir]}"
         case $'\n'"$finished"$'\n' in *$'\n'"$branch"$'\n'*) continue ;; esac
       fi
-      printf '%s (%s %s)\n' "${name:-?}" "${branch:-?}" "${role:-lead}"
+      printf '%s (%s %s)%s\n' "${name:-?}" "${branch:-?}" "${role:-lead}" "${on:+ on $model}"
     done
   return 0
 }

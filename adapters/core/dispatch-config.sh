@@ -699,10 +699,11 @@ printf '%s\n' "$base" "$user" "$locked" "$env_layer" | jq -n --argjson show_orig
           then [$p, "keyed <provider>/<model> with letters, digits, \".\", \"_\", \"-\" and \"/\" (no \":\")"]
           elif ($v | type) != "object" then [$p, "an object"]
           else
-            ($v | keys[] | select(IN("baseUrl", "contextWindow", "maxConcurrent", "maxTokens", "tiers", "workerNotes", "reasoning", "thinkingFormat", "thinkingLevelMap", "samplingParams", "samplingParamsByThinkingLevel", "effortThinking", "reviewModel", "input") | not) | [$p + [.], "one of baseUrl, contextWindow, maxConcurrent, maxTokens, tiers, workerNotes, reasoning, thinkingFormat, thinkingLevelMap, samplingParams, samplingParamsByThinkingLevel, effortThinking, reviewModel, input"]),
+            ($v | keys[] | select(IN("baseUrl", "contextWindow", "maxConcurrent", "maxTokens", "tiers", "workerNotes", "reasoning", "thinkingFormat", "thinkingLevelMap", "samplingParams", "samplingParamsByThinkingLevel", "effortThinking", "reviewModel", "input", "slotGroup") | not) | [$p + [.], "one of baseUrl, contextWindow, maxConcurrent, maxTokens, tiers, workerNotes, reasoning, thinkingFormat, thinkingLevelMap, samplingParams, samplingParamsByThinkingLevel, effortThinking, reviewModel, input, slotGroup"]),
             ($v.baseUrl | select(type != "string" or (test("^https?://[^[:space:]]*[^/[:space:]]$") | not)) | [$p + ["baseUrl"], "an http(s) URL without whitespace or a trailing \"/\""]),
             ($v.contextWindow | select(pos_int | not) | [$p + ["contextWindow"], "a positive integer"]),
             ($v | select(has("maxConcurrent") and (.maxConcurrent | pos_int | not)) | [$p + ["maxConcurrent"], "a positive integer"]),
+            ($v | select(has("slotGroup") and (((.slotGroup | type) == "string" and (.slotGroup | test("^[A-Za-z0-9._-]+$"))) | not)) | [$p + ["slotGroup"], "a name of letters, digits, \".\", \"_\" and \"-\""]),
             ($v | select(has("maxTokens") and (.maxTokens | pos_int | not)) | [$p + ["maxTokens"], "a positive integer"]),
             ($v | select(has("tiers") and ((.tiers | type == "array" and length > 0 and all(.[]; IN("trivial", "standard", "deep"))) | not)) | [$p + ["tiers"], "a non-empty array of trivial, standard or deep"]),
             ($v | select(has("workerNotes") and (($v.workerNotes | type) != "string")) | [$p + ["workerNotes"], "a string"]),

@@ -1637,17 +1637,19 @@ _strip_lane_notes() {
   '
 }
 
-# local_slot_cap <id> <target>... — refuse when the id's live holders plus this
-# dispatch's targets on it (in order; "" is the lead, else a role name) exceed
+# local_slot_cap <id> <target>... — refuse when the live holders on the id's
+# slot group (the ids sharing its slotGroup; just the id when it has none) plus
+# this dispatch's targets on it (in order; "" is the lead, else a role name) exceed
 # its maxConcurrent, naming the first target past the cap. --ignore-budget
 # skips the refusal with a notice. A check, not a lock: two dispatches racing
 # can both pass. The endpoint's other consumers (chat bots, interactive pi) are
 # not counted — the operator sizes maxConcurrent for them.
 local_slot_cap() {
-  local id="$1" max holders=() in_use demand=0 target who
+  local id="$1" max holders=() group=() in_use demand=0 target who
   shift
-  max="$(_local_entry "$settings" "$id" | jq -r .maxConcurrent)"
-  mapfile -t holders < <(_local_holders "$id")
+  max="$(_local_group_max "$settings" "$id")"
+  mapfile -t group < <(_local_group_ids "$settings" "$id")
+  mapfile -t holders < <(_local_holders "${group[@]}")
   in_use="${#holders[@]}"
   for target; do
     demand=$((demand + 1))

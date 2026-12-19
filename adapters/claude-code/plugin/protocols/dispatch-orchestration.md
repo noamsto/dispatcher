@@ -81,8 +81,8 @@ class admission and refusal text only, so the checked id is the launched one.
 | grok | `@premium` | `deep` | `deep` | `kimi-*-high`, `grok-*-high`, `grok-*-high-fast`, `cursor-grok-*-high`, `cursor-grok-*-high-fast` | `kimi-k3-high` |
 | pi | `@standard` | `trivial`, `standard`, `deep` | `trivial`, `standard`, `deep` | `openrouter/deepseek/deepseek-v*-flash`, `openrouter/deepseek/deepseek-v*-flash-????`, `openrouter/@preset/ds-flash-1017`, `openrouter/@preset/ds-flash`, `openrouter/z-ai/glm-*-flash`, `openrouter/qwen/qwen*-flash`, `anthropic/claude-sonnet-*` (needs anthropic_credits), `google/gemini-4-hydrogen` (needs gemini_budget) | `openrouter/@preset/ds-flash-1017` |
 | pi | `@premium` | — | `deep` | `openrouter/anthropic/claude-opus-*` (needs pi_month_target), `anthropic/claude-opus-*` (needs anthropic_credits), `google/gemini-4-argon` (needs gemini_budget) | — |
-| agy | `@cheap` | `trivial` | `trivial`, `standard` | `gemini-*-hydrogen-low`, `gemini-*-hydrogen-medium` | `gemini-4-hydrogen-low` |
-| agy | `@standard` | `standard` | `standard`, `deep` | `gemini-*-neon-medium`, `gemini-*-neon-low`, `gemini-*-hydrogen-high`, `gemini-*-hydrogen-xhigh` | `gemini-4-neon-medium` |
+| agy | `@cheap` | `trivial` | `trivial`, `standard` | `gemini-*-hydrogen-low`, `gemini-*-hydrogen-medium`, `gemini-helium-low`, `gemini-helium-medium` | `gemini-helium-low` |
+| agy | `@standard` | `standard` | `standard`, `deep` | `gemini-*-neon-medium`, `gemini-*-neon-low`, `gemini-*-hydrogen-high`, `gemini-*-hydrogen-xhigh`, `gemini-helium-high`, `gemini-helium-xhigh` | `gemini-4-neon-medium` |
 | agy | `@premium` | `deep` | `deep` | `gemini-*-neon-high`, `gemini-*-neon-xhigh`, `gemini-pro-orchestrator`, `gemini-pro-orchestrator-neon`, `gemini-pro-orchestrator-argon`, `gemini-pro-orchestrator-hydrogen`, `gemini-pro-orchestrator-carbon` | `gemini-4-neon-high` |
 
 <!-- END generated:model-classes -->
@@ -298,7 +298,7 @@ and refusal text `expected` in `adapters/core/defaults.json` (plus
   so a new release never arrives under a slug a row already names.
 - **agy** — lowercase `[a-z0-9][a-z0-9.-]*` (rejecting bare claude aliases),
   with effort encoded in the model id (`gemini-4-neon-high`,
-  `gemini-4-hydrogen-low`), except `gemini-pro-orchestrator*` which has a fixed
+  `gemini-helium-low`, `gemini-4-hydrogen-low`), except `gemini-pro-orchestrator*` which has a fixed
   reasoning budget. When `${XDG_DATA_HOME:-~/.local/share}/crew/agy-models-cache.json`
   is readable, at most 24h old, and holds a non-empty `.models` array, the id
   must appear in it (`refresh-models` populates it via `agy models`).
@@ -421,10 +421,15 @@ looped on one command for about 98 minutes and never committed, so
   ``dispatch: local model '<id>' has no free slot (1/1 in use: <holders>) — wait
   for it to finish (a worker that posted done or failed no longer holds it),
   pick a hosted pi model, or pass --ignore-budget``. A pane whose branch's
-  newest worker status is `done` or `failed` is not counted even while its
-  engine still runs; a later dispatch or resume row for the branch counts it
-  again. `maxConcurrent` defaults to `1` per id, so two local leads never share
-  an id's slot. A lead's subagents are not counted: a parallel `subagent` call
+  newest worker status is `done`, `failed` or `migrated` is not counted even
+  while its engine still runs, and a later `sup` or `watchdog` status row (a
+  headless supervisor outliving its worker) does not reopen it; a later
+  dispatch or resume row for the branch counts it again. `maxConcurrent`
+  defaults to `1` per id, so two local leads never share an id's slot. Ids
+  that one physical server slot serves (a lemond that evicts one model to load
+  the other) set the same `slotGroup` name: the cap counts holders across every
+  id in the group against the smallest `maxConcurrent` among its members, and
+  the refusal names holders on any id (`… on <id>`). A lead's subagents are not counted: a parallel `subagent` call
   can send up to 4 concurrent requests to the endpoint, so leave server slots
   spare for them. `--ignore-budget` bypasses
   it with a stderr notice. The check is not a lock: two simultaneous dispatches
@@ -435,7 +440,8 @@ looped on one command for about 98 minutes and never committed, so
   OpenRouter gates. An explicit role on a local id shares the cap. Lazy roles
   on a local id count at the lead's dispatch and again when spawned.
 - **Slot use.** `refresh-budget` (a probing run, not `--report`) prints
-  `local: <id> <n>/<max> in use`.
+  `local: <id> <n>/<max> in use`, one line per `slotGroup`
+  (`local: group <name>: <ids> <n>/<max> in use`) and one per ungrouped id.
 - **Not counted.** The endpoint's other consumers — a chat bot, an interactive
   pi, a dispatcher session on the local id. Size `maxConcurrent` for them.
 - **Worker dir.** `crew pi-agent-dir` generates

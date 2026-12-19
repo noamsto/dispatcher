@@ -132,6 +132,9 @@ func (g gate) check(ctx context.Context) string {
 			return fmt.Sprintf("crew: refusing %s for %s session %s — %s", g.state, doc.tier, g.from, text)
 		}
 	}
+	if text := rereview.Cap(log.lines, g.crew, g.from, ""); text != "" {
+		return fmt.Sprintf("crew: refusing %s for %s session %s — %s", g.state, doc.tier, g.from, text)
+	}
 	return ""
 }
 
@@ -210,16 +213,13 @@ func foldSeam(o Options, prog string, log logFile, vars map[string]any) (bool, e
 // gated on a plan seam: a non-light standard or deep implement session whose
 // doc says `plan: required` and that is not a resume of the branch.
 func planGated(doc taskDoc, protocol string) bool {
-	if protocol == "light" {
-		return false
-	}
-	if doc.kind != "" && doc.kind != "implement" {
-		return false
-	}
-	if doc.tier != "standard" && doc.tier != "deep" {
-		return false
-	}
-	return doc.plan == "required" && doc.resume != "true"
+	return protocol != "light" && reviewGated(doc) && doc.plan == "required" && doc.resume != "true"
+}
+
+// reviewGated reports whether a session reading this task doc runs the code
+// review gate: a standard or deep implement session.
+func reviewGated(doc taskDoc) bool {
+	return (doc.kind == "" || doc.kind == "implement") && (doc.tier == "standard" || doc.tier == "deep")
 }
 
 // seamVars are the seam folds' vars: $c crew, $b the branch session id, $r the
