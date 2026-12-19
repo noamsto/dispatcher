@@ -65,12 +65,19 @@ func TestCollect(t *testing.T) {
 		`{"engine":"claude","model":"opus","tier":"standard","terminal_state":"failed"}`,
 		`{"engine":"claude","model":"opus","tier":"standard","owns_pr":true,"pr_state":"OPEN"}`,
 		`{"engine":"claude","model":"opus","tier":"deep","owns_pr":true,"pr_state":"MERGED"}`,
+		`{"engine":"cursor","model":"kimi-k3-high","tier":"deep","owns_pr":true,"pr_state":"MERGED"}`,
 		`"not a row"`,
 		`null`,
 	)
 	got := Collect(rows)
-	if len(got) != 2 {
-		t.Fatalf("Collect keys = %d, want 2: %v", len(got), got)
+	if len(got) != 3 {
+		t.Fatalf("Collect keys = %d, want 3: %v", len(got), got)
+	}
+	if g := got[Key{"grok", "deep", "kimi-k3-high"}]; g == nil || g.N != 1 || g.Merged != 1 {
+		t.Fatalf("cursor-engine row keyed as %+v, want grok", g)
+	}
+	if _, ok := got[Key{"cursor", "deep", "kimi-k3-high"}]; ok {
+		t.Fatal("Collect kept the deprecated cursor engine id")
 	}
 	s := got[Key{"claude", "standard", "opus"}]
 	want := Stats{N: 4, Merged: 2, Failed: 1, Costed: 2, CostedMerged: 1, ReworkN: 2, ReworkSum: 2, CostMS: 10_800_000}

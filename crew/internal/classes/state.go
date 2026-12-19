@@ -18,6 +18,8 @@ import (
 	"slices"
 	"strconv"
 	"syscall"
+
+	"github.com/noamsto/dispatcher/crew/internal/engines"
 )
 
 // StateCap is model-resolve's size cap on the state file. The file is untrusted
@@ -130,7 +132,7 @@ func Load(path string) (st State, usable bool, warnings []string) {
 			st[engine][class] = entry
 		}
 	}
-	return st, true, warnings
+	return canonicalState(st), true, warnings
 }
 
 // ReadBounded reads a state file that is untrusted input: a regular file (not a
@@ -166,6 +168,25 @@ func ReadBounded(path string) ([]byte, error) {
 		return nil, fmt.Errorf("%s exceeds %d bytes", path, StateCap)
 	}
 	return data, nil
+}
+
+// canonicalState stores grok under its current id. A leftover cursor key is
+// accepted as grok; when both keys exist, grok wins.
+func canonicalState(st State) State {
+	if st == nil {
+		return nil
+	}
+	out := make(State, len(st))
+	for engine, classesOf := range st {
+		key := engines.Canonical(engine)
+		if key != engine {
+			if _, exists := st[key]; exists {
+				continue
+			}
+		}
+		out[key] = classesOf
+	}
+	return out
 }
 
 // isObject reports whether raw is a JSON object. Unmarshal accepts null into a
@@ -291,7 +312,7 @@ func parseEntry(raw json.RawMessage, warn func(string, ...any)) (Entry, bool) {
 // target, so model-resolve never reads a half-written file and a crash leaves
 // the previous one intact.
 func Save(path string, st State) error {
-	data, err := json.MarshalIndent(st, "", "  ")
+	data, err := json.MarshalIndent(canonicalState(st), "", "  ")
 	if err != nil {
 		return err
 	}

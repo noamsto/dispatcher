@@ -86,6 +86,13 @@ The output should be blank
 The stderr should be blank
 End
 
+It 'refresh-models-refresh-models-catalog-key-grok'
+When run script "$SHELLSPEC_PROJECT_ROOT/case-runner.sh" "refresh-models-refresh-models-catalog-key-grok"
+The status should be success
+The output should be blank
+The stderr should be blank
+End
+
 It 'pr-watch-the-first-park-seeds-the-cursor-and-reports-nothing'
 When run script "$SHELLSPEC_PROJECT_ROOT/case-runner.sh" "pr-watch-the-first-park-seeds-the-cursor-and-reports-nothing"
 The status should be success

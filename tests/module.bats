@@ -172,7 +172,7 @@ let
   fullCfg = {
     enable = true;
     profile = "work";
-    engines = ["claude" "codex" "cursor" "pi" "agy"];
+    engines = ["claude" "codex" "grok" "pi" "agy"];
     grantRoots = ["/a/git" "/b/src"];
     fleetBudget = 0;
     fleetBackfillAfter = 600;
@@ -1483,7 +1483,7 @@ worktree_git_lib_crew_go_row() { # bin
   [ "$status" -eq 0 ]
   run jq -e '.minimal.locked | has("superAgent") | not' "$EVAL"
   [ "$status" -eq 0 ]
-  run jq -e '.full.locked.engines == ["claude", "codex", "cursor", "pi", "agy"]' "$EVAL"
+  run jq -e '.full.locked.engines == ["claude", "codex", "grok", "pi", "agy"]' "$EVAL"
   [ "$status" -eq 0 ]
   run jq -e '.full.locked.repoTrackers == {"factify-inc/mono": "linear:ENG"}' "$EVAL"
   [ "$status" -eq 0 ]
@@ -1815,7 +1815,7 @@ worktree_git_lib_crew_go_row() { # bin
   run env -u DISPATCH_ENGINES -u DISPATCH_LOCKED_SETTINGS \
     XDG_CONFIG_HOME="$BATS_TEST_TMPDIR/cfg" "$OUT_MINIMAL_DISPATCH_CONFIG/bin/dispatch-config"
   [ "$status" -eq 0 ]
-  [ "$(jq -c '.engines' <<<"$output")" = '["cursor"]' ]
+  [ "$(jq -c '.engines' <<<"$output")" = '["grok"]' ]
 }
 
 @test "a module install with engines set wins over the user settings file's engines" {

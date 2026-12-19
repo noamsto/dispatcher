@@ -56,14 +56,14 @@ description: Use when a watchdog detail prefix, a prompt dialog or a role-pane w
   session undelivered for `--unread` (default 10 min, the bounded-wait ceiling), with no
   reply to that role. **Nudge it**: run `crew nudge <lead>` — for a role verdict there
   is nothing to post (the undelivered msg is the nudge reason); for your own directive
-  post it first. If it refuses (a codex/cursor lead, or typed-but-unaccepted), give the
+  post it first. If it refuses (a codex/grok lead, or typed-but-unaccepted), give the
   human the `crew where <lead branch>` line and let them poke the pane. Clears on delivery; never escalates, never `failed`.
   `unread: dispatcher directive …` is the same for your own msg. The watchdog auto-nudges an idle claude/pi lead once per msg (`crew nudge` in the core protocol);
   on `auto-nudge typed but not accepted`, verify the pane with `crew where`.
   Else run `crew nudge <target> --wait` by hand only for a role verdict (no post), a
   reply that reported no nudge, or a directive still unread later — `crew reply` starts
   that wait itself (its stderr line names it; `--no-nudge` skips it). Mid-stage, the
-  lead reads at its next seam; `tmux kill-window` is the hard stop. A codex/cursor lead,
+  lead reads at its next seam; `tmux kill-window` is the hard stop. A codex/grok lead,
   or a refused or unaccepted nudge → the human nudges its pane (`crew where`).
 - `load:` — the host's 1-minute load stayed above the core count for `--load` (default
   5 min); the detail lists load, core count and top CPU consumers (`cwd`, `comm`,
@@ -94,7 +94,7 @@ description: Use when a watchdog detail prefix, a prompt dialog or a role-pane w
   empty, idle input box. After two samples the watchdog types the constant line
   `continue from where you stopped; if a command's result is missing, re-run it` under
   the `unread:` auto-nudge gate (lead pane only; never a live turn, unsent input, a
-  dialog, a role pane or a codex/cursor pane; once per episode), logs a `kind:"nudge"`
+  dialog, a role pane or a codex/grok pane; once per episode), logs a `kind:"nudge"`
   row with `msg_ts` 0, and posts `working "<prefix> auto-continued — pane %N"`; at most
   3 attempts per watch (`not resumed (auto-continue limit reached …)`). On
   `blocked "<prefix> … not resumed"` (frame persisted, line not accepted, or

@@ -132,7 +132,7 @@ func TestWindowDisplayAndPoolLabels(t *testing.T) {
 		{"claude", Window{Key: "7d_sonnet"}, "7d_sonnet", "claude 7d_sonnet", "claude 7d_sonnet"},
 		{"claude", Window{Key: "7d_opus"}, "7d_opus", "claude 7d_opus", "claude 7d_opus"},
 		{"pi", Window{Key: "month"}, "month", "openrouter", "openrouter"},
-		{"cursor", Window{Key: "7d"}, "7d", "cursor 7d", "7d"},
+		{"grok", Window{Key: "7d"}, "7d", "grok 7d", "7d"},
 		{"codex", Window{Key: "5h"}, "5h", "codex 5h", "5h"},
 	} {
 		if got := WindowDisplayName(tc.win); got != tc.dispName {
@@ -199,5 +199,22 @@ func TestBudgetReportGeminiBudget(t *testing.T) {
 	}
 	if want := (GeminiBudget{TargetUSD: 40, SpentUSD: 10, RemainingUSD: 30, UsedPct: 25}); r.GeminiBudget == nil || *r.GeminiBudget != want {
 		t.Fatalf("GeminiBudget = %+v, want %+v", r.GeminiBudget, want)
+	}
+}
+
+func TestBudgetReportEngineCursorAlias(t *testing.T) {
+	old := &EngineBudget{Source: "usage_summary"}
+	r := &BudgetReport{Engines: map[string]*EngineBudget{"cursor": old}}
+	if got := r.Engine("grok"); got != old {
+		t.Fatalf("Engine(grok) = %+v, want the historical engines.cursor entry", got)
+	}
+	if got := r.Engine("cursor"); got != old {
+		t.Fatalf("Engine(cursor) = %+v, want the historical engines.cursor entry", got)
+	}
+
+	cur := &EngineBudget{Source: "usage_summary"}
+	both := &BudgetReport{Engines: map[string]*EngineBudget{"cursor": old, "grok": cur}}
+	if got := both.Engine("grok"); got != cur {
+		t.Fatalf("Engine(grok) with both keys = %+v, want engines.grok", got)
 	}
 }

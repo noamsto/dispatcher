@@ -35,6 +35,7 @@ import (
 
 	"github.com/noamsto/dispatcher/crew/internal/bus"
 	"github.com/noamsto/dispatcher/crew/internal/clock"
+	"github.com/noamsto/dispatcher/crew/internal/engines"
 	"github.com/noamsto/dispatcher/crew/internal/tmux"
 )
 
@@ -122,7 +123,7 @@ func start(ctx context.Context, req Request, o Options) (*watcher, *refusal) {
 	}
 	w := &watcher{
 		ctx: ctx, o: o,
-		role: req.Role, pane: req.Pane, branch: branch, engine: req.Engine, interval: req.Interval,
+		role: req.Role, pane: req.Pane, branch: branch, engine: engines.Canonical(req.Engine), interval: req.Interval,
 		roleID: "role:" + branch + ":" + req.Role,
 	}
 	// Range errors clamp to the maximum, a grammar-valid count bash would also

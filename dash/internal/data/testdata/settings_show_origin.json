@@ -136,7 +136,7 @@
         "origin": "base"
       }
     },
-    "cursor": {
+    "grok": {
       "model": {
         "value": "kimi-k3-high",
         "origin": "base"

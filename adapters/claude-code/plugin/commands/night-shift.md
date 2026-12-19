@@ -6,7 +6,7 @@ argument-hint: "[start|end|status]"
 # Night shift
 
 The night-shift command reaches claude (`/dispatcher:night-shift`), codex
-(`$night-shift`) and cursor (`/night-shift`). It runs a dispatcher session
+(`$night-shift`) and grok (`/night-shift`). It runs a dispatcher session
 unattended under a standing policy the owner set with `crew policy set night` or
 accepted with `crew policy accept <id>` (or `crew policy accept --repo <path>… <id>…`
 to confirm several repos' proposals with one `yes`).
@@ -71,7 +71,7 @@ nothing, run nothing else.
    - At a quiet point on claude or pi, hand off with `dispatcher --fresh --note
      <file>`, carrying the shift state in the note; the policy is re-read from
      `crew policy` on the other side, never copied into the note as authority. On
-     codex or cursor, keep the shift in this session and keep the shift state
+     codex or grok, keep the shift in this session and keep the shift state
      current in the report instead.
    - When the roster drains and nothing in the queue is admissible under the
      policy, write the report and stop dispatching.

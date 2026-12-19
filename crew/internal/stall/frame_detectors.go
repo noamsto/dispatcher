@@ -314,7 +314,7 @@ func (w *watch) d1b() error {
 	detail := "quota: session limit — do not re-dispatch; wait for the reset shown in pane " + w.cfg.pane +
 		", or a human can run /low-priority there (spends weekly budget) — Esc/Enter will not submit a queued prompt while the limit holds"
 	if kind == "cursor" {
-		detail = "quota: cursor monthly usage limit — do not re-dispatch; the limit resets on the Cursor billing cycle, not on a retry, so pane " +
+		detail = "quota: grok monthly usage limit — do not re-dispatch; the limit resets on the Cursor billing cycle, not on a retry, so pane " +
 			w.cfg.pane + " stays parked until then"
 	}
 	posted, err := w.postBlocked("quota:", detail)

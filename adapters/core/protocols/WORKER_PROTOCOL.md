@@ -174,7 +174,7 @@ A spec-critic, plan-critic or code-review verdict is a gate, not a notification.
   claude: that includes `run_in_background`; in Code Mode, a gate `Agent` that may exceed 10 minutes is background code you wait for (see Code Mode).
 <!-- /only -->
 <!-- only:codex,cursor -->
-  codex/cursor: that includes a detached shell or notification-on-completion call.
+  codex/grok: that includes a detached shell or notification-on-completion call.
 <!-- /only -->
 <!-- only:agy -->
   agy: `invoke_subagent` runs in the background and notifies you automatically when it finishes — stop calling tools and wait for every gating subagent reply before leaving the stage.
@@ -193,7 +193,7 @@ Header `migrated_from: <host>`: the run moved hosts. Read `<crew_dir>/artifacts/
 
 ## Fresh seam relaunch (`fresh_seams: true`)
 
-claude/pi only: dispatch never arms codex/cursor/agy, and `dispatch resume` rewrites the header to `fresh_seams: false`.
+claude/pi only: dispatch never arms codex/grok/agy, and `dispatch resume` rewrites the header to `fresh_seams: false`.
 
 <!-- only:claude,pi -->
 At two seams you end this session and a fresh one continues as the same lead (pane, worker id, crew, role panes unchanged) from files. Lead only, never from a subagent or mid-stage; each seam once, in order:
@@ -290,7 +290,7 @@ Review-gate harness diagnostics (repo-local reviewer override or rejection, igno
 
 ## Report to the bus (mandatory)
 
-Right before every stopping path (done; terminal spec, plan, consult or gate failure; dispatcher-requested stop, incl. startup-drain and permission-block answers; budget exhaustion), emit one complete latest-state metrics snapshot; none while blocked and awaiting (per-cycle `blocked` re-stamps). Resumed run → newer snapshot (`crew rate` takes the latest timestamp). Every pre-execute snapshot: `replanned: false`. Before the final `done` or `failed`, stop every background shell, monitor and `crew pr-watch`/`await` you started (claude: `TaskStop`/`KillShell` on your own task ids; pi, codex and cursor: their equivalents, or the captured pid) and confirm the footer shows none; never kill a process you did not start, never `pkill` by name.
+Right before every stopping path (done; terminal spec, plan, consult or gate failure; dispatcher-requested stop, incl. startup-drain and permission-block answers; budget exhaustion), emit one complete latest-state metrics snapshot; none while blocked and awaiting (per-cycle `blocked` re-stamps). Resumed run → newer snapshot (`crew rate` takes the latest timestamp). Every pre-execute snapshot: `replanned: false`. Before the final `done` or `failed`, stop every background shell, monitor and `crew pr-watch`/`await` you started (claude: `TaskStop`/`KillShell` on your own task ids; pi, codex and grok: their equivalents, or the captured pid) and confirm the footer shows none; never kill a process you did not start, never `pkill` by name.
 
 - start: `crew status "$CREW_WORKER_ID" working`
 - PR open: `crew status "$CREW_WORKER_ID" pr_open "<acceptance ledger>" <pr_url>`, ledger per "Acceptance ledger"
@@ -336,7 +336,7 @@ Right before every stopping path (done; terminal spec, plan, consult or gate fai
    - codex: deep premium (`-sol`) → standard (`-terra`, judgment) / cheap (`-luna`, named-edit; never security or UI) → escalated premium; on standard, standard → cheap (`-luna`) → escalated standard. `dispatch` pins `agents.enabled`, `agents.max_concurrent_threads_per_session=3`, `agents.default_subagent_reasoning_effort` one rung below session (floor `low`, never `ultra`, even under `ultra`). Prefer ladder execute models; escalate within your family. Session `ultra` auto-delegates: add no harness orchestration.
 <!-- /only -->
 <!-- only:cursor -->
-   - cursor: deep premium (kimi) → Grok standard (`-medium`, judgment) / Grok cheap (`-low`, named-edit; never security or UI) → escalated Grok premium (`-high`); on standard, Grok standard → Grok cheap (`-low`) → escalated standard. Task-tool subagents, explicit `model` slug: the class's current id (`dispatch --models`; pinnable; cap of 3 protocol-only). Grok premium: the `grok-*-high` id in the `deep` row's models. Kimi plans, Grok implements: rungs move on Grok (`-low`/`-medium`/`-high`, optional `-fast`), never Kimi/`kimi-k3`. Refused slug → `dispatch-orchestration.md` "Cursor Task-spawn slugs"; exhausted → `blocked "task slug unavailable: <named>"` + `other` retro note.
+   - grok: deep premium (kimi) → Grok standard (`-medium`, judgment) / Grok cheap (`-low`, named-edit; never security or UI) → escalated Grok premium (`-high`); on standard, Grok standard → Grok cheap (`-low`) → escalated standard. Task-tool subagents, explicit `model` slug: the class's current id (`dispatch --models`; pinnable; cap of 3 protocol-only). Grok premium: the `grok-*-high` id in the `deep` row's models. Kimi plans, Grok implements: rungs move on Grok (`-low`/`-medium`/`-high`, optional `-fast`), never Kimi/`kimi-k3`. Refused slug → `dispatch-orchestration.md` "Cursor Task-spawn slugs"; exhausted → `blocked "task slug unavailable: <named>"` + `other` retro note.
 <!-- /only -->
 <!-- only:pi -->
    - pi: deep/standard → standard-class lead → `execute` (`:high`, judgment step) / `execute-light` (`:low`, named-edit step) → `execute-escalated` (`:max`, plan-tagged high-risk step), each a `subagent` tool call (dispatch loads the dispatcher's pinned `subagent` extension with its generated agent roster, models fixed per agent; the tool lists the available agents). Cap 3 concurrent is protocol-only (the tool allows 4): at most 3 tasks per parallel call. `--skill` bodies: reference only, never an in-process critic or reviewer (self-review, rule 2). `--thinking` clamped per model by `thinkingLevelMap` (unexposed level → nearest supported).
@@ -346,7 +346,7 @@ Right before every stopping path (done; terminal spec, plan, consult or gate fai
 <!-- /only -->
    No lower execute rung → implement at the worker rung (a fallback, not planning: no planning budget, never plan-shaped recovery, `replan_used`/`replanned` unchanged).
    Execute subagents: implementation authority only, no `WORKER_PROTOCOL.md`; stamp process-authority into every spawn so none re-derives process via skills, opens PRs or acts as worker.
-2. **Critics are independent, on every engine.** Never self-review; fresh contexts: the workflow (claude/codex/cursor), pi's `subagent` calls to the `spec-critic` / `plan-critic` agents, or stamped critic role panes (grid mode). Critics ship with the harness: `$DISPATCHER_CRITICS_DIR/*.md` (unset → adapter-local `critics/`).
+2. **Critics are independent, on every engine.** Never self-review; fresh contexts: the workflow (claude/codex/grok), pi's `subagent` calls to the `spec-critic` / `plan-critic` agents, or stamped critic role panes (grid mode). Critics ship with the harness: `$DISPATCHER_CRITICS_DIR/*.md` (unset → adapter-local `critics/`).
 <!-- only:claude -->
    claude: plugin's named agents.
 <!-- /only -->
@@ -366,7 +366,7 @@ Right before every stopping path (done; terminal spec, plan, consult or gate fai
    codex: plugin `PreToolUse` hook on `Bash` (only read path) once codex trusts plugin hooks.
 <!-- /only -->
 <!-- only:cursor -->
-   cursor: only with the README's `~/.cursor/hooks.json` stanza.
+   grok: only with the README's `~/.cursor/hooks.json` stanza.
 <!-- /only -->
 <!-- only:pi -->
    pi: only where hookyard loads this repo's `hookyard.json`.
@@ -390,7 +390,7 @@ Right before every stopping path (done; terminal spec, plan, consult or gate fai
    codex: on `deep`, delegate broad read-only surveys to a cheap (`-luna`) or standard (`-terra`) subagent.
 <!-- /only -->
 <!-- only:cursor -->
-   cursor: on `deep`, delegate broad read-only surveys to a Grok cheap (`-low`) or standard (`-medium`) Task-tool subagent.
+   grok: on `deep`, delegate broad read-only surveys to a Grok cheap (`-low`) or standard (`-medium`) Task-tool subagent.
 <!-- /only -->
 <!-- only:pi -->
    pi: no read-only survey agent ships; keep the survey in-lead with `grep`/`find` and bounded `read` slices.
@@ -409,11 +409,11 @@ The PR flow is in `WORKER_SHIP` ("When done (PR flow)"); this is the metrics rec
 
 - Every worker, all tiers, emits metrics before stopping (one ratings row per run):
   ```
-  crew msg "$CREW_WORKER_ID" "metrics:$(crew id)" '{"consulted":<true|false>,"consult_engine":"<opus|fable|codex|cursor|null>","plan_critic_first_pass":"<accept|revise|reject|null>","rework_count":<int>,"replanned":<true|false>,"review_high":<int|null>,"review_mode":"<full|downgraded|none|unavailable>","notes":[]}'
+  crew msg "$CREW_WORKER_ID" "metrics:$(crew id)" '{"consulted":<true|false>,"consult_engine":"<opus|fable|codex|grok|null>","plan_critic_first_pass":"<accept|revise|reject|null>","rework_count":<int>,"replanned":<true|false>,"review_high":<int|null>,"review_mode":"<full|downgraded|none|unavailable>","notes":[]}'
   ```
   `crew id` = `WORKER_TASK.md` `crew_id:`, else `$CREW_ID` if no task doc (`_crew_id`).
   - `consulted`: orchestration consult ran (deep only; else `false`).
-  - `consult_engine`: consultant family via Agent tool, codex MCP or one-shot: `opus`, `fable`, `codex` (its premium), `cursor` (Grok premium); `null` if not consulted.
+  - `consult_engine`: consultant family via Agent tool, codex MCP or one-shot: `opus`, `fable`, `codex` (its premium), `grok` (Grok premium); `null` if not consulted.
   - `plan_critic_first_pass`: plan-critic verdict on the first draft, same as the plan seam's (every engine runs the critics); `null` only if no plan phase ran (trivial or resumed).
   - `rework_count`: execute-stage fixes the gates forced (`0` if none).
   - `replanned`: `true` once same-rung re-entry or strict-upward planning began (even if viability later failed) or a dispatcher replacement was adopted; else `false` (not counted: same-rung implementation fallback, top/no-rung block, initial planning, critics, consult recovery). A recovery-planner launch never bumps `rework_count`.

@@ -188,7 +188,7 @@
       {
         "path": [
           "orchestratorDefaults",
-          "cursor",
+          "grok",
           "model"
         ],
         "value": "kimi-k3-high",
@@ -331,7 +331,7 @@
           "unlimited": false,
           "limit_reached": null
         },
-        "cursor": {
+        "grok": {
           "source": "usage_summary",
           "plan_type": "pro",
           "credits_cover": false,

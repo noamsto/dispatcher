@@ -8,7 +8,9 @@
 # Blocks cannot nest, hold headings, or have markers inside a code fence. A
 # fence is 3+ backticks or tildes after any indent and closes on the same
 # character at least as long.
-# Usage: render-engine.sh <engine> <file>   (engine: claude|codex|cursor|pi|agy)
+# Usage: render-engine.sh <engine> <file>   (engine: claude|codex|grok|cursor|pi|agy)
+# grok is the canonical id; cursor remains accepted. only: tags still name
+# cursor, so a grok invocation matches those tags as cursor.
 set -euo pipefail
 
 [[ $# -eq 2 ]] || {
@@ -16,14 +18,17 @@ set -euo pipefail
   exit 2
 }
 case $1 in
-claude | codex | cursor | pi | agy) ;;
+claude | codex | cursor | grok | pi | agy) ;;
 *)
   echo "render-engine.sh: unknown engine '$1'" >&2
   exit 2
   ;;
 esac
 
-awk -v engine="$1" '
+engine=$1
+[ "$engine" = grok ] && engine=cursor
+
+awk -v engine="$engine" '
 function fail(msg) {
   print FILENAME ":" NR ": " msg > "/dev/stderr"
   failed = 1

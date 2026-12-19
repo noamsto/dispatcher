@@ -22,7 +22,7 @@ func TestIcon(t *testing.T) {
 }
 
 func TestDisplayName(t *testing.T) {
-	for in, want := range map[string]string{"cursor": "Grok Build", "pi": "pi", "claude": "claude", "": ""} {
+	for in, want := range map[string]string{"cursor": "grok", "grok": "grok", "pi": "pi", "claude": "claude", "": ""} {
 		if got := DisplayName(in); got != want {
 			t.Errorf("DisplayName(%q) = %q, want %q", in, got, want)
 		}

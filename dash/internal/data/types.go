@@ -4,7 +4,11 @@
 // its own pane rather than aborting the whole collection.
 package data
 
-import "encoding/json"
+import (
+	"encoding/json"
+
+	"github.com/noamsto/dispatcher/dash/internal/engines"
+)
 
 // Snapshot is the whole model both the --once and --json renderers read.
 // Its top-level JSON keys (now, settings, budget, runs, roster) and the
@@ -57,7 +61,7 @@ type BudgetSection struct {
 
 // BudgetReport decodes refresh-budget --report --json. EngineBudget models the
 // fields dash reads; LimitReached is kept raw (json.RawMessage) so its
-// engine-specific shape — codex's absolute-limit signals vs cursor's
+// engine-specific shape — codex's absolute-limit signals vs grok's
 // {reason,resets_at} vs pi's {reason} — round-trips a Go re-marshal unchanged.
 // Fields no renderer reads (limit_reset, pi's starts_at/resets_at, the credit's elapsed_pct/starts_at/summary) are intentionally unmodeled and are dropped on
 // re-marshal.
@@ -69,6 +73,22 @@ type BudgetReport struct {
 	// PiPrices and PiWorkers are derived by EnrichPi, not decoded or marshaled.
 	PiPrices  []PiPrice                     `json:"-"`
 	PiWorkers map[PiWorkerKey]PiWorkerSpend `json:"-"`
+}
+
+// Engine returns the budget entry for name. grok falls back to a historical
+// engines.cursor key; grok wins when both are present.
+func (r *BudgetReport) Engine(name string) *EngineBudget {
+	if r == nil || r.Engines == nil {
+		return nil
+	}
+	name = engines.Canonical(name)
+	if eb := r.Engines[name]; eb != nil {
+		return eb
+	}
+	if name == "grok" {
+		return r.Engines["cursor"]
+	}
+	return nil
 }
 
 // PiUpstream is the OpenRouter provider that served a pi worker's newest
@@ -264,7 +284,7 @@ type RosterSection struct {
 
 // LaneStatus is one crew's `crew stream --status` probe: State is alive,
 // stale (live pid, no ticks: notifications are not flowing), dead, parked
-// (a live dispatcher whose engine — pi, codex or cursor — parks on
+// (a live dispatcher whose engine — pi, codex or grok — parks on
 // `crew watch` and never arms a lane) or unknown (Error says why the
 // probe could not tell).
 type LaneStatus struct {

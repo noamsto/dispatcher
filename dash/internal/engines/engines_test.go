@@ -36,3 +36,17 @@ func TestLabelsMatchHookyardEngines(t *testing.T) {
 		}
 	}
 }
+
+func TestCanonicalCursorAlias(t *testing.T) {
+	if got := Canonical("cursor"); got != "grok" {
+		t.Errorf("Canonical(%q) = %q, want %q", "cursor", got, "grok")
+	}
+	if got := Canonical("grok"); got != "grok" {
+		t.Errorf("Canonical(%q) = %q, want %q", "grok", got, "grok")
+	}
+	for _, label := range []string{"claude", "codex", "pi", "agy"} {
+		if got := Canonical(label); got != label {
+			t.Errorf("Canonical(%q) = %q, want unchanged", label, got)
+		}
+	}
+}

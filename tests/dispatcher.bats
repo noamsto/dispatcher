@@ -51,7 +51,7 @@ teardown() {
 @test "rejects an unknown agent" {
   run run_launcher --agent bogus
   [ "$status" -eq 1 ]
-  [[ "$output" == *"--agent must be claude, codex, cursor, pi, or agy"* ]]
+  [[ "$output" == *"--agent must be claude, codex, grok, pi, or agy"* ]]
 }
 
 @test "rejects an engine that is not on the roster" {
@@ -382,9 +382,9 @@ second line"
   [ "$status" -eq 0 ]
 }
 
-@test "warns that effort is ignored for cursor" {
+@test "warns that effort is ignored for grok" {
   DISPATCH_PROFILE=work CREW_ID=c1 run run_launcher --agent cursor --effort high
-  [[ "$output" == *"--effort is ignored for cursor"* ]]
+  [[ "$output" == *"--effort is ignored for grok"* ]]
 }
 
 @test "the claude launch carries the default 400k auto-compact window" {
@@ -726,7 +726,7 @@ STUB
 
 _catalog_launch() { # agent [settings-json]
   local bin=$1
-  [ "$1" != cursor ] || bin=cursor-agent
+  case "$1" in grok | cursor) bin=cursor-agent ;; esac
   git remote remove origin 2>/dev/null || true
   git remote add origin git@github.com:noamsto/toddl.git
   local settings='{"dispatcherMcp":{"noamsto/toddl":["sentry","posthog"]}}'
@@ -835,10 +835,11 @@ _ext_servers() { sed -n 's/^const servers = \(.*\);$/\1/p' "$1"; }
   done
 }
 
-@test "1304: a cursor dispatcher warns that catalog servers are unsupported and launches" {
+@test "1304: a grok dispatcher warns that catalog servers are unsupported and launches" {
   _catalog_launch cursor
   [ "$status" -eq 0 ]
-  [[ "$stderr" == *"cursor has no verified per-launch MCP config; dispatcherMcp servers for noamsto/toddl (sentry posthog) are not loaded"* ]]
+  [[ "$stderr" == *"grok has no verified per-launch MCP config; dispatcherMcp servers for "* ]]
+  [[ "$stderr" == *"(sentry posthog) are not loaded"* ]]
   grep -qx 'ARG --approve-mcps' "$STUB_LOG"
   [ ! -e "$XDG_CACHE_HOME/dispatcher/mcp" ]
 }
@@ -852,11 +853,11 @@ _ext_servers() { sed -n 's/^const servers = \(.*\);$/\1/p' "$1"; }
   [ "$status" -eq 0 ]
 }
 
-@test "warns that auto-compact is ignored for pi and cursor" {
+@test "warns that auto-compact is ignored for pi and grok" {
   CREW_ID=c1 run run_launcher --agent pi --autocompact 250000
   [[ "$output" == *"--autocompact is ignored for pi"* ]]
   DISPATCH_PROFILE=work CREW_ID=c1 run run_launcher --agent cursor --autocompact 250000
-  [[ "$output" == *"--autocompact is ignored for cursor"* ]]
+  [[ "$output" == *"--autocompact is ignored for grok"* ]]
 }
 
 @test "rejects a bad --autocompact value" {
@@ -2169,7 +2170,7 @@ _launch_record_row() { # want-json launcher-args...
   keep_row flags _launch_record_row '{"agent":"claude","model":"sonnet","effort":"max","autocompact":"200000"}' \
     --agent claude --model sonnet --effort max --autocompact 200000
   keep_row defaults _launch_record_row '{"agent":"claude","model":"opus","effort":"high","autocompact":"400000"}'
-  keep_row cursor _launch_record_row '{"agent":"cursor","model":"kimi-k3-high","effort":"","autocompact":"auto"}' --agent cursor
+  keep_row grok _launch_record_row '{"agent":"grok","model":"kimi-k3-high","effort":"","autocompact":"auto"}' --agent cursor
   finish_rows 3
 }
 
@@ -2861,7 +2862,7 @@ exit 0
 EOF
   cat >"$STUB_DIR/dispatch" <<'EOF'
 #!/usr/bin/env bash
-[ "$1" = --engines ] && printf '%s\n' claude codex cursor pi agy
+[ "$1" = --engines ] && printf '%s\n' claude codex grok pi agy
 EOF
   cat >"$STUB_DIR/dispatcher" <<'EOF'
 #!/usr/bin/env bash
@@ -3069,7 +3070,7 @@ _want_new_window_argv() { # wt
   grep -qx -- '--no-protocol-reload' "$STUB_DIR/respawn-pane.argv"
 }
 
-@test "1420: --relaunch starts a cursor crew with the fixed recovery task and no --fresh" {
+@test "1420: --relaunch starts a grok crew with the fixed recovery task and no --fresh" {
   _relaunch_setup
   _launch_record '{"agent":"cursor","model":"kimi-k3-high","effort":"","autocompact":"auto"}'
   run run_launcher --relaunch c1 --repo "$TEST_REPO"
@@ -3080,7 +3081,7 @@ _want_new_window_argv() { # wt
   _want_new_window_argv "$wt"
   mapfile -t got <"$STUB_DIR/respawn-pane.argv"
   [ "${got[*]:0:9}" = "respawn-pane -k -t %9 -c $wt -e CREW_ID=c1 --" ]
-  [ "${got[*]:9:10}" = "env -u CREW_OVERSEER dispatcher --agent cursor --model kimi-k3-high --autocompact auto" ]
+  [ "${got[*]:9:10}" = "env -u CREW_OVERSEER dispatcher --agent grok --model kimi-k3-high --autocompact auto" ]
   [ "${#got[@]}" -eq 20 ]
   [[ "${got[19]}" == *"relaunched after a crash"* && "${got[19]}" == *"crew roster"* ]]
   [[ "${got[19]}" == *"unless crew policy list shows a standing policy in force: then load the standing-policy skill and take the queue from it."* ]]
@@ -3768,10 +3769,12 @@ _remux_launch() { # engine [launcher args...]
   for bin in claude pi codex cursor-agent agy; do
     : >"$STUB_LOG"
     agent=${bin%-agent}
+    want=$agent
+    [ "$bin" != cursor-agent ] || want=grok
     _remux_launch "$bin" --agent "$agent"
     [ "$status" -eq 0 ]
     [ "$(_remux_set_lines | wc -l)" = 1 ]
-    [[ "$(_remux_set_lines)" == *"'--agent' '$agent'"* ]]
+    [[ "$(_remux_set_lines)" == *"'--agent' '$want'"* ]]
   done
 }
 

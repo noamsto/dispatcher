@@ -483,3 +483,90 @@ field() { jq -c "$1" <<<"$output"; }
   resolve claude standard
   [ "$(field 'has("class_of")')" = false ]
 }
+
+@test "old cursor class-state still supplies grok default" {
+  SETTINGS="$BATS_TEST_TMPDIR/grok-settings.json"
+  cat >"$SETTINGS" <<'JSON'
+{
+  "modelMap": {
+    "grok": {
+      "standard": {
+        "default": "grok-4.7-medium",
+        "models": ["grok-4.7-medium", "grok-4.7-medium-fast"]
+      }
+    }
+  },
+  "classes": {
+    "grok": {
+      "standard": ["grok-*-medium", "grok-*-medium-fast"],
+      "tiers": {
+        "standard": {"class": "standard", "admits": ["standard"]}
+      }
+    }
+  }
+}
+JSON
+  catalog grok grok-4.7-medium grok-4.7-medium-fast
+  state '{"cursor":{"standard":{"default":"grok-4.7-medium-fast"}}}'
+  resolve grok standard
+  [ "$status" -eq 0 ]
+  [ "$(field .default)" = '"grok-4.7-medium-fast"' ]
+}
+
+@test "old cursor catalog still supplies grok models" {
+  SETTINGS="$BATS_TEST_TMPDIR/grok-settings.json"
+  cat >"$SETTINGS" <<'JSON'
+{
+  "modelMap": {
+    "grok": {
+      "standard": {
+        "default": "grok-4.7-medium",
+        "models": ["grok-4.7-medium", "grok-4.7-medium-fast"]
+      }
+    }
+  },
+  "classes": {
+    "grok": {
+      "standard": ["grok-*-medium", "grok-*-medium-fast"],
+      "tiers": {
+        "standard": {"class": "standard", "admits": ["standard"]}
+      }
+    }
+  }
+}
+JSON
+  catalog cursor grok-4.7-medium grok-4.7-medium-fast
+  resolve grok standard
+  [ "$status" -eq 0 ]
+  [ "$(field .admitted)" = '["grok-4.7-medium","grok-4.7-medium-fast"]' ]
+  [ "$(field .default)" = '"grok-4.7-medium"' ]
+}
+
+@test "grok catalog key wins over a leftover cursor catalog key" {
+  SETTINGS="$BATS_TEST_TMPDIR/grok-settings.json"
+  cat >"$SETTINGS" <<'JSON'
+{
+  "modelMap": {
+    "grok": {
+      "standard": {
+        "default": "grok-4.7-medium",
+        "models": ["grok-4.7-medium"]
+      }
+    }
+  },
+  "classes": {
+    "grok": {
+      "standard": ["grok-*-medium"],
+      "tiers": {
+        "standard": {"class": "standard", "admits": ["standard"]}
+      }
+    }
+  }
+}
+JSON
+  CATALOG="$BATS_TEST_TMPDIR/catalog.json"
+  printf '%s\n' '{"grok":{"fetched_epoch":1,"source":"test","models":[{"id":"grok-4.7-medium"}]},"cursor":{"fetched_epoch":1,"source":"test","models":[{"id":"grok-4.6-medium"}]}}' >"$CATALOG"
+  resolve grok standard
+  [ "$status" -eq 0 ]
+  [ "$(field .admitted)" = '["grok-4.7-medium"]' ]
+}

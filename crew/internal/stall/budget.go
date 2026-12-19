@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/noamsto/dispatcher/crew/internal/engines"
 	"github.com/noamsto/dispatcher/crew/internal/lock"
 )
 
@@ -212,8 +213,11 @@ func (w *watch) creditsCover() bool {
 		return false
 	}
 	obj, _ := v.(map[string]any)
-	engines, _ := obj["engines"].(map[string]any)
-	e, _ := engines[w.cfg.engine].(map[string]any)
+	cached, _ := obj["engines"].(map[string]any)
+	e, _ := cached[w.cfg.engine].(map[string]any)
+	if e == nil && engines.Canonical(w.cfg.engine) == "grok" {
+		e, _ = cached["cursor"].(map[string]any)
+	}
 	cover, _ := e["credits_cover"].(bool)
 	return cover
 }

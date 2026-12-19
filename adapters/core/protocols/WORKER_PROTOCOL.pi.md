@@ -142,7 +142,7 @@ Header `migrated_from: <host>`: the run moved hosts. Read `<crew_dir>/artifacts/
 
 ## Fresh seam relaunch (`fresh_seams: true`)
 
-claude/pi only: dispatch never arms codex/cursor/agy, and `dispatch resume` rewrites the header to `fresh_seams: false`.
+claude/pi only: dispatch never arms codex/grok/agy, and `dispatch resume` rewrites the header to `fresh_seams: false`.
 
 At two seams you end this session and a fresh one continues as the same lead (pane, worker id, crew, role panes unchanged) from files. Lead only, never from a subagent or mid-stage; each seam once, in order:
 
@@ -220,7 +220,7 @@ Review-gate harness diagnostics (repo-local reviewer override or rejection, igno
 
 ## Report to the bus (mandatory)
 
-Right before every stopping path (done; terminal spec, plan, consult or gate failure; dispatcher-requested stop, incl. startup-drain and permission-block answers; budget exhaustion), emit one complete latest-state metrics snapshot; none while blocked and awaiting (per-cycle `blocked` re-stamps). Resumed run → newer snapshot (`crew rate` takes the latest timestamp). Every pre-execute snapshot: `replanned: false`. Before the final `done` or `failed`, stop every background shell, monitor and `crew pr-watch`/`await` you started (claude: `TaskStop`/`KillShell` on your own task ids; pi, codex and cursor: their equivalents, or the captured pid) and confirm the footer shows none; never kill a process you did not start, never `pkill` by name.
+Right before every stopping path (done; terminal spec, plan, consult or gate failure; dispatcher-requested stop, incl. startup-drain and permission-block answers; budget exhaustion), emit one complete latest-state metrics snapshot; none while blocked and awaiting (per-cycle `blocked` re-stamps). Resumed run → newer snapshot (`crew rate` takes the latest timestamp). Every pre-execute snapshot: `replanned: false`. Before the final `done` or `failed`, stop every background shell, monitor and `crew pr-watch`/`await` you started (claude: `TaskStop`/`KillShell` on your own task ids; pi, codex and grok: their equivalents, or the captured pid) and confirm the footer shows none; never kill a process you did not start, never `pkill` by name.
 
 - start: `crew status "$CREW_WORKER_ID" working`
 - PR open: `crew status "$CREW_WORKER_ID" pr_open "<acceptance ledger>" <pr_url>`, ledger per "Acceptance ledger"
@@ -259,7 +259,7 @@ Right before every stopping path (done; terminal spec, plan, consult or gate fai
    - pi: deep/standard → standard-class lead → `execute` (`:high`, judgment step) / `execute-light` (`:low`, named-edit step) → `execute-escalated` (`:max`, plan-tagged high-risk step), each a `subagent` tool call (dispatch loads the dispatcher's pinned `subagent` extension with its generated agent roster, models fixed per agent; the tool lists the available agents). Cap 3 concurrent is protocol-only (the tool allows 4): at most 3 tasks per parallel call. `--skill` bodies: reference only, never an in-process critic or reviewer (self-review, rule 2). `--thinking` clamped per model by `thinkingLevelMap` (unexposed level → nearest supported).
    No lower execute rung → implement at the worker rung (a fallback, not planning: no planning budget, never plan-shaped recovery, `replan_used`/`replanned` unchanged).
    Execute subagents: implementation authority only, no `WORKER_PROTOCOL.md`; stamp process-authority into every spawn so none re-derives process via skills, opens PRs or acts as worker.
-2. **Critics are independent, on every engine.** Never self-review; fresh contexts: the workflow (claude/codex/cursor), pi's `subagent` calls to the `spec-critic` / `plan-critic` agents, or stamped critic role panes (grid mode). Critics ship with the harness: `$DISPATCHER_CRITICS_DIR/*.md` (unset → adapter-local `critics/`).
+2. **Critics are independent, on every engine.** Never self-review; fresh contexts: the workflow (claude/codex/grok), pi's `subagent` calls to the `spec-critic` / `plan-critic` agents, or stamped critic role panes (grid mode). Critics ship with the harness: `$DISPATCHER_CRITICS_DIR/*.md` (unset → adapter-local `critics/`).
    Same brief, any spawn mechanism. Ingest verdicts per receiving-code-review.
 3. **Revision cap is 2**, workflow-enforced. Returned `escalations[]` → verbatim in the PR body under "## Escalated"; never proceed as if clean.
 4. **Push through the gate.** (detail: `WORKER_SHIP`)
@@ -288,11 +288,11 @@ The PR flow is in `WORKER_SHIP` ("When done (PR flow)"); this is the metrics rec
 
 - Every worker, all tiers, emits metrics before stopping (one ratings row per run):
   ```
-  crew msg "$CREW_WORKER_ID" "metrics:$(crew id)" '{"consulted":<true|false>,"consult_engine":"<opus|fable|codex|cursor|null>","plan_critic_first_pass":"<accept|revise|reject|null>","rework_count":<int>,"replanned":<true|false>,"review_high":<int|null>,"review_mode":"<full|downgraded|none|unavailable>","notes":[]}'
+  crew msg "$CREW_WORKER_ID" "metrics:$(crew id)" '{"consulted":<true|false>,"consult_engine":"<opus|fable|codex|grok|null>","plan_critic_first_pass":"<accept|revise|reject|null>","rework_count":<int>,"replanned":<true|false>,"review_high":<int|null>,"review_mode":"<full|downgraded|none|unavailable>","notes":[]}'
   ```
   `crew id` = `WORKER_TASK.md` `crew_id:`, else `$CREW_ID` if no task doc (`_crew_id`).
   - `consulted`: orchestration consult ran (deep only; else `false`).
-  - `consult_engine`: consultant family via Agent tool, codex MCP or one-shot: `opus`, `fable`, `codex` (its premium), `cursor` (Grok premium); `null` if not consulted.
+  - `consult_engine`: consultant family via Agent tool, codex MCP or one-shot: `opus`, `fable`, `codex` (its premium), `grok` (Grok premium); `null` if not consulted.
   - `plan_critic_first_pass`: plan-critic verdict on the first draft, same as the plan seam's (every engine runs the critics); `null` only if no plan phase ran (trivial or resumed).
   - `rework_count`: execute-stage fixes the gates forced (`0` if none).
   - `replanned`: `true` once same-rung re-entry or strict-upward planning began (even if viability later failed) or a dispatcher replacement was adopted; else `false` (not counted: same-rung implementation fallback, top/no-rung block, initial planning, critics, consult recovery). A recovery-planner launch never bumps `rework_count`.

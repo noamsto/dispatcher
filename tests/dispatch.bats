@@ -631,7 +631,7 @@ EOF
 @test "rejects an unknown agent" {
   run run_dispatch standard sonnet --agent bogus --effort medium "title"
   [ "$status" -eq 1 ]
-  [[ "$output" == *"--agent must be claude, codex, cursor, pi, or agy"* ]]
+  [[ "$output" == *"--agent must be claude, codex, grok, pi, or agy"* ]]
 }
 
 @test "rejects ultra for pi (codex-only)" {
@@ -789,6 +789,46 @@ EOF
   [[ "$output" != *"no crew id"* ]]
 }
 
+@test "dispatch --agent grok launches" {
+  stub_launch_bins
+  DISPATCH_PROFILE=work run run_dispatch standard composer-2.5 --agent grok --effort low --crew-id c1 42 "grok launch"
+  [ "$status" -eq 0 ]
+  launch="$(grep 'send-keys' <(launch_log))"
+  [[ "$launch" == *'cursor-agent'* ]]
+  grep -Fx 'engine: grok' "$TEST_REPO/.dispatch-wt/feat-42-grok-launch/WORKER_TASK.md"
+}
+
+@test "dispatch --agent cursor deprecates and launches" {
+  stub_launch_bins
+  DISPATCH_PROFILE=work run --separate-stderr run_dispatch standard composer-2.5 --agent cursor --effort low --crew-id c1 42 "cursor alias launch"
+  [ "$status" -eq 0 ]
+  [[ "$stderr" == *"dispatch: --agent cursor is deprecated; use --agent grok"* ]]
+  launch="$(grep 'send-keys' <(launch_log))"
+  [[ "$launch" == *'cursor-agent'* ]]
+  grep -Fx 'engine: grok' "$TEST_REPO/.dispatch-wt/feat-42-cursor-alias-launch/WORKER_TASK.md"
+}
+
+@test "dispatch --engines prints grok" {
+  DISPATCH_ENGINES="claude grok pi" run run_dispatch --engines
+  [ "$status" -eq 0 ]
+  [[ "$output" == $'claude\ngrok\npi' ]]
+}
+
+@test "dispatch --models json uses grok" {
+  DISPATCH_ENGINES="cursor" run run_dispatch --models --json
+  [ "$status" -eq 0 ]
+  jq -e '.engines | has("grok") and (has("cursor") | not)' <<<"$output"
+}
+
+@test "DISPATCH_ENGINES cursor still enables grok" {
+  stub_launch_bins
+  DISPATCH_ENGINES="claude cursor pi" DISPATCH_PROFILE=work run run_dispatch standard composer-2.5 --agent grok --effort low --crew-id c1 42 "cursor roster grok"
+  [ "$status" -eq 0 ]
+  DISPATCH_ENGINES="claude cursor pi" run run_dispatch --engines
+  [ "$status" -eq 0 ]
+  [[ "$output" == $'claude\ngrok\npi' ]]
+}
+
 @test "--models --json lists exactly the --engines roster" {
   DISPATCH_ENGINES="claude codex pi" run run_dispatch --engines
   [ "$status" -eq 0 ]
@@ -867,8 +907,8 @@ EOF
 @test "--models --json carries a row's regex and writes nothing under .git/crew" {
   DISPATCH_ENGINES="cursor" run run_dispatch --models --json
   [ "$status" -eq 0 ]
-  jq -e '.engines.cursor.tiers.deep.regex | length > 0' <<<"$output"
-  jq -e '.engines.cursor.tiers.standard.regex == []' <<<"$output"
+  jq -e '.engines.grok.tiers.deep.regex | length > 0' <<<"$output"
+  jq -e '.engines.grok.tiers.standard.regex == []' <<<"$output"
   [ ! -e "$TEST_REPO/.git/crew" ]
 }
 
@@ -1219,7 +1259,7 @@ EOF
 @test "a role cannot use an engine that is off the roster" {
   DISPATCH_ENGINES="claude pi" run run_dispatch standard sonnet --agent claude --effort medium --crew-id c1 --roles reviewer=cursor:composer-2.5 "role roster test"
   [ "$status" -eq 1 ]
-  [[ "$output" == *"role 'reviewer' uses --agent cursor is not enabled here"* ]]
+  [[ "$output" == *"role 'reviewer' uses --agent grok is not enabled here"* ]]
 }
 
 @test "--roles rejects a role agent not in the roster" {
@@ -2974,6 +3014,10 @@ load_dispatch_fns() {
   model_resolve_bin="$MODEL_RESOLVE_BIN"
   for fn in "$@"; do
     eval "$(sed -n "/^${fn}() {/,/^}/p" "$DISPATCH" "$LAUNCHER_COMMON_LIB")"
+    if [ "$fn" = _settings_load ]; then
+      eval "$(sed -n "/^canonical_engine() {/,/^}/p" "$LAUNCHER_COMMON_LIB")"
+      eval "$(sed -n "/^_canonicalize_dispatch_engines() {/,/^}/p" "$LAUNCHER_COMMON_LIB")"
+    fi
   done
 }
 
@@ -5158,7 +5202,7 @@ _pinned_store_bin() {
   DISPATCH_PROFILE=work run run_dispatch standard composer-2.5 --agent cursor --effort low --crew-id c1 42 "metadata cursor"
   [ "$status" -eq 0 ]
   task="$TEST_REPO/.dispatch-wt/feat-42-metadata-cursor/WORKER_TASK.md"
-  grep -Fx 'engine: cursor' "$task"
+  grep -Fx 'engine: grok' "$task"
   grep -Fx 'model: composer-2.5' "$task"
   grep -Fx 'effort: low' "$task"
 }
@@ -5206,7 +5250,7 @@ _pinned_store_bin() {
 @test "rejects an effort-suffixed cursor id on --agent claude" {
   run run_dispatch standard claude-opus-5-high --agent claude --effort medium --crew-id c1 42 "title"
   [ "$status" -eq 1 ]
-  [[ "$output" == *"effort-suffixed cursor id"* ]]
+  [[ "$output" == *"effort-suffixed grok id"* ]]
 }
 
 @test "the model gate outranks the effort-ultra gate" {
@@ -5451,7 +5495,7 @@ _write_base_only_cursor_cache() {
 @test "rejects a claude alias on --agent cursor" {
   DISPATCH_PROFILE=work run run_dispatch standard sonnet --agent cursor --effort medium --crew-id c1 42 "title"
   [ "$status" -eq 1 ]
-  [[ "$output" == *"does not match --agent cursor"* ]]
+  [[ "$output" == *"does not match --agent grok"* ]]
 }
 
 @test "rejects a cursor claude-*/gpt-* id with no effort rung" {
@@ -5597,7 +5641,7 @@ TABLE
   local failures=() tier model
   # 4.6 keeps its old cursor- prefix and stays dispatchable after the move to 4.7.
   while IFS='|' read -r tier model; do
-    _model_in_row cursor "$tier" "$model" || failures+=("cursor $tier $model: not in row")
+    _model_in_row grok "$tier" "$model" || failures+=("grok $tier $model: not in row")
   done <<'TABLE'
 deep|kimi-k3-high
 deep|grok-4.7-medium
@@ -5822,14 +5866,14 @@ claude|haiku|ALLOW,ALLOW,ALLOW,EFFORT,EFFORT
 codex|gpt-5.6-sol|MODEL,MODEL,MODEL,MODEL,MODEL
 codex|gpt-5.6-terra|ALLOW,ALLOW,ALLOW,EFFORT,EFFORT
 codex|gpt-5.6-luna|ALLOW,ALLOW,ALLOW,EFFORT,EFFORT
-cursor|grok-4.7-high|MODEL,MODEL,MODEL,MODEL,MODEL
-cursor|grok-4.7-medium|ALLOW,ALLOW,ALLOW,ALLOW,ALLOW
-cursor|grok-4.7-low|ALLOW,ALLOW,ALLOW,ALLOW,ALLOW
-cursor|cursor-grok-4.6-high|MODEL,MODEL,MODEL,MODEL,MODEL
-cursor|cursor-grok-4.6-medium|ALLOW,ALLOW,ALLOW,ALLOW,ALLOW
-cursor|composer-2.5|ALLOW,ALLOW,ALLOW,ALLOW,ALLOW
-cursor|grok-4.7-high[effort=high]|MODEL,MODEL,MODEL,MODEL,MODEL
-cursor|cursor-grok-4.6-high[effort=high]|MODEL,MODEL,MODEL,MODEL,MODEL
+grok|grok-4.7-high|MODEL,MODEL,MODEL,MODEL,MODEL
+grok|grok-4.7-medium|ALLOW,ALLOW,ALLOW,ALLOW,ALLOW
+grok|grok-4.7-low|ALLOW,ALLOW,ALLOW,ALLOW,ALLOW
+grok|cursor-grok-4.6-high|MODEL,MODEL,MODEL,MODEL,MODEL
+grok|cursor-grok-4.6-medium|ALLOW,ALLOW,ALLOW,ALLOW,ALLOW
+grok|composer-2.5|ALLOW,ALLOW,ALLOW,ALLOW,ALLOW
+grok|grok-4.7-high[effort=high]|MODEL,MODEL,MODEL,MODEL,MODEL
+grok|cursor-grok-4.6-high[effort=high]|MODEL,MODEL,MODEL,MODEL,MODEL
 TABLE
   stub_launch_bins
   budget_json_at claude 77 345600
@@ -5986,7 +6030,7 @@ class_table_conforms() {
   rules="$(jq -r '.burnClasses[] | [.match, (.byEffort.default.class // .class)] | @tsv' "$defaults")"
   while IFS='|' read -r _ e c _ _ _ seed _; do
     e="${e// /}" c="${c//[ \`@]/}" seed="${seed//[ \`]/}"
-    case "$e" in claude | codex | cursor) ;; *) continue ;; esac
+    case "$e" in claude | codex | grok) ;; *) continue ;; esac
     [ "$seed" != — ] || continue
     [[ $seed != kimi-* ]] || continue
     got=""
@@ -6180,7 +6224,7 @@ ROWS
   cursor_limit_json '{reason: "plan usage at 100%", resets_at: null}'
   DISPATCH_PROFILE=work run run_dispatch standard composer-2.5 --agent cursor --effort low --crew-id c1 42 "cursor abs plan full"
   [ "$status" -eq 1 ]
-  [[ "$output" == *"cursor quota exhausted (absolute limit: plan usage at 100%)"* ]]
+  [[ "$output" == *"grok quota exhausted (absolute limit: plan usage at 100%)"* ]]
   [[ "$output" == *"--ignore-budget"* ]]
 }
 
@@ -6188,7 +6232,7 @@ ROWS
   cursor_limit_json "{reason: \"on-demand limit reached\", resets_at: $(($(date +%s) + 86400))}"
   DISPATCH_PROFILE=work run run_dispatch standard composer-2.5 --agent cursor --effort low --crew-id c1 42 "cursor abs on-demand spent"
   [ "$status" -eq 1 ]
-  [[ "$output" == *"cursor quota exhausted (absolute limit: on-demand limit reached)"* ]]
+  [[ "$output" == *"grok quota exhausted (absolute limit: on-demand limit reached)"* ]]
   [[ "$output" == *"--ignore-budget"* ]]
 }
 
@@ -6280,7 +6324,7 @@ ROWS
   cursor_limit_json '{reason: "plan usage at 100%", resets_at: null}'
   DISPATCH_PROFILE=personal run run_dispatch standard sonnet --effort medium --roles 'reviewer=cursor:grok-4.7-medium' --crew-id c1 42 "cursor limit cursor role"
   [ "$status" -eq 1 ]
-  [[ "$output" == *"role 'reviewer' (cursor) quota exhausted (absolute limit: plan usage at 100%)"* ]]
+  [[ "$output" == *"role 'reviewer' (grok) quota exhausted (absolute limit: plan usage at 100%)"* ]]
   [[ "$output" == *"--ignore-budget"* ]]
   run ! grep -q 'send-keys' "$STUB_LOG"
 }
@@ -6319,7 +6363,7 @@ ROWS
   cursor_month_json 97 777600 1814400
   DISPATCH_PROFILE=work run run_dispatch standard composer-2.5 --agent cursor --effort low --crew-id c1 42 "cursor month hard stop"
   [ "$status" -eq 1 ]
-  [[ "$output" == *"cursor quota exhausted (month at 97%"* ]]
+  [[ "$output" == *"grok quota exhausted (month at 97%"* ]]
 }
 
 @test "cursor pace gate sizes the month from starts_at to resets_at" {
@@ -6329,7 +6373,7 @@ ROWS
   cursor_month_json 80 432000 2160000
   DISPATCH_PROFILE=work run run_dispatch deep grok-4.7-high --agent cursor --effort high --crew-id c1 42 "cursor pace early in cycle"
   [ "$status" -eq 1 ]
-  [[ "$output" == *"cursor month is at 80% and 63 points ahead of pace"* ]]
+  [[ "$output" == *"grok month is at 80% and 63 points ahead of pace"* ]]
   [[ "$output" == *"grok-4.7-medium"* ]]
 
   # 25 days in, 5 left: about -3 ahead. A 7d default length would read this as
@@ -12693,7 +12737,7 @@ ROWS
   done <<'ROWS'
 claudeai|claude|sonnet|claudeai|unknown --mcp profile 'claudeai' (valid: analytics, elevenlabs, posthog, sentry)
 unknown|pi|openrouter/deepseek/deepseek-v4-flash|sentry,nosuch|unknown --mcp profile 'nosuch'
-cursor|cursor|composer-2.5|sentry|--mcp sentry is unsupported for cursor
+cursor|cursor|composer-2.5|sentry|--mcp sentry is unsupported for grok
 analytics-pi|pi|openrouter/deepseek/deepseek-v4-flash|analytics|--mcp analytics is claude-only
 spaced|claude|sonnet|sentry, posthog|--mcp takes comma-separated names
 ROWS
@@ -13658,13 +13702,13 @@ _lead_uuid_re='[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'
   run ! grep -qF -- '--session-id' <(launch_log)
 }
 
-@test "lead-session: a cursor lead replaces a stale record with one naming cursor and no id" {
+@test "lead-session: a cursor lead replaces a stale record with one naming grok and no id" {
   stub_launch_bins
   mkdir -p "$TEST_REPO/.git/crew/leads/feat"
   printf 'claude aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa\n' >"$TEST_REPO/.git/crew/leads/feat/42-lead-cursor"
   DISPATCH_PROFILE=work run run_dispatch deep kimi-k3-high --agent cursor --effort high --crew-id c1 42 "lead cursor"
   [ "$status" -eq 0 ]
-  [ "$(cat "$TEST_REPO/.git/crew/leads/feat/42-lead-cursor")" = "cursor -" ]
+  [ "$(cat "$TEST_REPO/.git/crew/leads/feat/42-lead-cursor")" = "grok -" ]
   run ! grep -qF -- '--session-id' <(launch_log)
 }
 
@@ -14672,7 +14716,7 @@ EOF
 
   run run_dispatch --spawn-role reviewer --effort high
   [ "$status" -eq 1 ]
-  [[ "$output" == *"uses --agent cursor, which has no --effort"* ]]
+  [[ "$output" == *"uses --agent grok, which has no --effort"* ]]
   [[ "$output" == *"bracketed model"* ]]
 }
 
@@ -18191,7 +18235,7 @@ _fs_not_armed() {
   stub_launch_bins
   _fs_launcher
   _fs_not_armed "engine codex" standard gpt-5.6-terra --agent codex --effort medium --no-grid --fresh-seams --crew-id c1 42 "seams codex"
-  _fs_not_armed "engine cursor" standard composer-2.5 --agent cursor --effort medium --no-grid --fresh-seams --crew-id c1 43 "seams cursor"
+  _fs_not_armed "engine grok" standard composer-2.5 --agent cursor --effort medium --no-grid --fresh-seams --crew-id c1 43 "seams cursor"
   _fs_not_armed "tier trivial" trivial sonnet --agent claude --effort low --no-grid --fresh-seams --crew-id c1 44 "seams trivial"
   _fs_not_armed "--owner-auth" standard sonnet --agent claude --effort medium --no-grid --protocol full --fresh-seams --owner-auth "Sam approved this" --crew-id c1 45 "seams owner"
   # The setting asks the same as the flag.
@@ -18796,7 +18840,7 @@ STUB
   printf '%s\n' '{"cursor":{"premium":{"default":"grok-4.7-high-fast"}}}' >"$XDG_DATA_HOME/crew/model-class-state.json"
   DISPATCH_PROFILE=work DISPATCH_PRECHECK=1 run --separate-stderr run_dispatch deep @premium --agent cursor --effort high --crew-id c1 "t"
   [ "$status" -eq 1 ]
-  [[ "$stderr" == *"the premium rung (cursor premium: @premium → grok-4.7-high-fast) is refused; use the standard rung"*"grok-4.7-medium"*"instead"* ]]
+  [[ "$stderr" == *"the premium rung (grok premium: @premium → grok-4.7-high-fast) is refused; use the standard rung"*"grok-4.7-medium"*"instead"* ]]
 }
 
 @test "model classes P4: pi's OpenRouter opus rung is refused at a tripped month pace, down to pi's standard default" {
@@ -18878,7 +18922,7 @@ STUB
 _p4_hop() {
   local fn
   (
-    for fn in _settings_load _glob_match _exact_match _model_class _class_item _escalation_hop; do
+    for fn in canonical_engine _canonicalize_dispatch_engines _settings_load _glob_match _exact_match _model_class _class_item _escalation_hop; do
       eval "$(sed -n "/^${fn}() {/,/^}/p" "$LAUNCHER_COMMON_LIB")"
     done
     dispatch_config_default="$DISPATCH_CONFIG_BIN"
@@ -19253,7 +19297,7 @@ EOF
   _auto_trial_state plan=required cheap standard '.trials[0].arm_models.cheap = "claude-haiku-5-high"'
   MODEL_RESOLVE_BIN="$BATS_TEST_TMPDIR/resolve-bad-cheap" run --separate-stderr run_dispatch standard @auto --effort medium --crew-id c1 42 "auto gate"
   [ "$status" -eq 1 ]
-  [[ "$stderr" == *"dispatch: @auto refused — $gate @cheap (claude-haiku-5-high) fails a gate: model 'claude-haiku-5-high' is an effort-suffixed cursor id"*"; name a model"* ]]
+  [[ "$stderr" == *"dispatch: @auto refused — $gate @cheap (claude-haiku-5-high) fails a gate: model 'claude-haiku-5-high' is an effort-suffixed grok id"*"; name a model"* ]]
   _auto_state_unchanged
   # The tier gate: the settings resolver narrows standard's row to @standard and @premium, which excludes @cheap.
   printf '#!/usr/bin/env bash\n"%s" | jq -c '"'"'.classes.claude.tiers.standard.admits = ["standard","premium"]'"'"'\n' "$DISPATCH_CONFIG_BIN" >"$BATS_TEST_TMPDIR/config-narrow-standard"
@@ -21939,12 +21983,12 @@ ROWS
   # shellcheck disable=SC2034
   ignore_budget=
   cursor_grok_json 80 $((6 * 86400))
-  run pace_rule_target cursor grok-4.7-high high
+  run pace_rule_target grok grok-4.7-high high
   [ "$status" -eq 1 ]
   [[ "$output" == *"7d"* ]]
   [[ "$output" != *"month"* ]]
   cursor_grok_json 96 $((3 * 86400))
-  run budget_stop cursor
+  run budget_stop grok
   [ "$status" -eq 1 ]
   jq -e '.engines.cursor.pay_as_you_go.mode == "unlimited" and .engines.cursor.windows["7d"] != null' "$budget_file"
 }

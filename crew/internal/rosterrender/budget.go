@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/noamsto/dispatcher/crew/internal/budgetcap"
+	engLabels "github.com/noamsto/dispatcher/crew/internal/engines"
 )
 
 // The cache trust bounds mirror fleet.budgetSummary: a cache older than two hours
@@ -19,7 +20,7 @@ const (
 )
 
 // readEngineWindows is each engine's most-used live quota window from the quota
-// cache: claude, codex, cursor and pi always, then any other engine the cache
+// cache: claude, codex, grok and pi always, then any other engine the cache
 // names. What the cache cannot vouch for reads as unknown (nil pct), never zero:
 // a missing, unparsable, stale or future-dated cache, an engine entry that is null
 // or holds only pi's `anthropic` credit estimate, or one with no window still
@@ -38,7 +39,8 @@ func readEngineWindows(path string, now int64) []engineReading {
 	names := slices.Clone(engines)
 	var extra []string
 	for name := range cache.Engines {
-		if !slices.Contains(names, name) {
+		canon := engLabels.Canonical(name)
+		if !slices.Contains(names, name) && !slices.Contains(names, canon) {
 			extra = append(extra, name)
 		}
 	}
@@ -49,7 +51,11 @@ func readEngineWindows(path string, now int64) []engineReading {
 	out := make([]engineReading, 0, len(names))
 	for _, name := range names {
 		r := engineReading{name: name, cap: lowestCap(caps, name)}
-		if en, ok := cache.Engines[name].(map[string]any); ok && trusted {
+		en, ok := cache.Engines[name].(map[string]any)
+		if !ok && name == "grok" {
+			en, ok = cache.Engines["cursor"].(map[string]any)
+		}
+		if ok && trusted {
 			r.window, r.pct = bestWindow(en, now)
 		}
 		out = append(out, r)
@@ -118,7 +124,17 @@ func poolWindowName(pool, window string) string {
 func lowestCap(caps map[string]budgetcap.Cap, engine string) *int {
 	var low *int
 	for k, c := range caps {
-		if c.Pct == nil || (k != engine && !strings.HasPrefix(k, engine+":")) {
+		if c.Pct == nil {
+			continue
+		}
+		canon := engLabels.Canonical(engine)
+		var key string
+		if i := strings.IndexByte(k, ':'); i >= 0 {
+			key = engLabels.Canonical(k[:i]) + k[i:]
+		} else {
+			key = engLabels.Canonical(k)
+		}
+		if key != canon && !strings.HasPrefix(key, canon+":") {
 			continue
 		}
 		if low == nil || *c.Pct < *low {

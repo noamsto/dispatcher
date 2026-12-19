@@ -415,7 +415,7 @@ func BudgetEntries(path string, now int64) (bool, map[string]bool) {
 	}
 	for name, en := range cache.Engines {
 		if _, ok := en.(map[string]any); ok {
-			entries[name] = true
+			entries[engines.Canonical(name)] = true
 		}
 	}
 	fetched, haveEpoch := cache.Fetched.(float64)
@@ -446,15 +446,16 @@ func budgetSummary(path string, now int64) (map[string]Engine, *int) {
 	trusted := haveEpoch && budgetFresh(fetched, now)
 	names := append([]string(nil), budgetEngines...)
 	for e := range cache.Engines {
-		if !slices.Contains(names, e) {
-			names = append(names, e)
+		canon := engines.Canonical(e)
+		if !slices.Contains(names, canon) {
+			names = append(names, canon)
 		}
 	}
 	sort.Strings(names)
-	engines := map[string]Engine{}
+	out := map[string]Engine{}
 	for _, name := range names {
 		e := Engine{InBudget: true, HotWindows: []string{}}
-		if en, ok := cache.Engines[name].(map[string]any); ok && trusted && !onlyAnthropic(en) {
+		if en, ok := cacheEngine(cache.Engines, name); ok && trusted && !onlyAnthropic(en) {
 			e.HotWindows = hotWindows(en, now)
 			e.LimitReached = limitReached(name, en, now)
 			e.InBudget = len(e.HotWindows) == 0 && !e.LimitReached
@@ -462,13 +463,26 @@ func budgetSummary(path string, now int64) (map[string]Engine, *int) {
 				e.InBudget = !allPoolsExhausted(en, now)
 			}
 		}
-		engines[name] = e
+		out[name] = e
 	}
 	if !haveEpoch {
-		return engines, nil
+		return out, nil
 	}
 	age := max(int(float64(now)-fetched), 0)
-	return engines, &age
+	return out, &age
+}
+
+// cacheEngine is the cache row for a canonical engine name. grok falls back
+// to the deprecated cursor key; grok wins when both rows exist.
+func cacheEngine(cached map[string]any, name string) (map[string]any, bool) {
+	if en, ok := cached[name].(map[string]any); ok {
+		return en, true
+	}
+	if name == "grok" {
+		en, ok := cached["cursor"].(map[string]any)
+		return en, ok
+	}
+	return nil, false
 }
 
 // onlyAnthropic is pi's credit estimate alone, which is no quota window.
@@ -554,12 +568,13 @@ func poolWindowName(pool, window string) string {
 // limitReached is `_budget_limit`: the engine's own limit with every window
 // under 95%. Claude has none.
 func limitReached(engine string, en map[string]any, now int64) bool {
+	engine = engines.Canonical(engine)
 	l, _ := en["limit_reached"].(map[string]any)
 	switch engine {
 	case "pi":
 		reason, ok := l["reason"]
 		return ok && reason != nil && reason != false
-	case "cursor":
+	case "grok":
 		if en["limit_reached"] == nil {
 			return false
 		}

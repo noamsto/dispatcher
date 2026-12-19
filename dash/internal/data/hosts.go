@@ -11,6 +11,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/noamsto/dispatcher/dash/internal/engines"
 )
 
 const (
@@ -107,7 +109,7 @@ func EnabledEngines(rows []SettingRow) map[string]bool {
 		}
 		set := make(map[string]bool, len(names))
 		for _, n := range names {
-			set[n] = true
+			set[engines.Canonical(n)] = true
 		}
 		return set
 	}

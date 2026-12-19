@@ -10,7 +10,13 @@ self: {
   codexVersion = (lib.importJSON "${codexPlugin}/.codex-plugin/plugin.json").version;
   codexCache = ".codex/plugins/cache/dispatcher/dispatcher";
   agyPlugin = "${self}/adapters/agy/plugin";
-  hasEngine = e: cfg.engines == null || lib.elem e cfg.engines;
+  hasEngine = e: let
+    names =
+      if e == "cursor" || e == "grok"
+      then ["cursor" "grok"]
+      else [e];
+  in
+    cfg.engines == null || lib.any (n: lib.elem n cfg.engines) names;
   # `github` or `linear:TEAM`. TEAM is `[A-Z][A-Z0-9]*`.
   trackerValue = lib.types.strMatching "github|linear:[A-Z][A-Z0-9]*";
 
@@ -298,7 +304,7 @@ in {
     };
 
     engines = lib.mkOption {
-      type = lib.types.nullOr (lib.types.nonEmptyListOf (lib.types.enum ["claude" "codex" "cursor" "pi" "agy"]));
+      type = lib.types.nullOr (lib.types.nonEmptyListOf (lib.types.enum ["claude" "codex" "grok" "cursor" "pi" "agy"]));
       default = null;
       description = ''
         Engines this machine may dispatch, and gates the per-engine artifacts

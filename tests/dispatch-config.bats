@@ -711,7 +711,7 @@ ROWS
     keep_row "$row" shape_accept_row "$json" "$jq1" "$jq2"
   done <<'ROWS'
 burn-orch|{"burnClasses":[{"match":"*opus*","byEffort":{"low":{"class":"standard","weight":2},"default":{"class":"premium","weight":4}}}],"orchestratorDefaults":{"pi":{"model":"openrouter/deepseek/deepseek-v4-flash"}}}|.orchestratorDefaults.pi.model == "openrouter/deepseek/deepseek-v4-flash"|.orchestratorDefaults.pi.effort == "high"
-map-pace|{"modelMap":{"cursor":{"deep":{"regex":["^x$"]}}},"escalation":{"claude":{"deep":[{"failed":["sonnet"],"baseline":"sonnet","inRow":["opus"]}]}},"paceDowngrades":{"claude":[{"models":["opus"],"to":"sonnet"}]}}|.modelMap.cursor.deep.regex == ["^x$"]|.paceDowngrades.claude == [{"models":["opus"],"to":"sonnet"}]
+map-pace|{"modelMap":{"cursor":{"deep":{"regex":["^x$"]}}},"escalation":{"claude":{"deep":[{"failed":["sonnet"],"baseline":"sonnet","inRow":["opus"]}]}},"paceDowngrades":{"claude":[{"models":["opus"],"to":"sonnet"}]}}|.modelMap.grok.deep.regex == ["^x$"]|.paceDowngrades.claude == [{"models":["opus"],"to":"sonnet"}]
 orch-ac|{"orchestratorDefaults":{"claude":{"model":"opus","autoCompact":250000}}}|.orchestratorDefaults.claude.autoCompact == 250000|.orchestratorDefaults.claude.effort == "high"
 ROWS
   finish_rows 3
@@ -809,7 +809,7 @@ EOF
   user_settings '{"budgetCeilingPct":{"cursor":40,"agy:gemini":50}}'
   run --separate-stderr "$CONFIG"
   [ "$status" -eq 0 ]
-  jq -e '.budgetCeilingPct == {"cursor":40,"agy:gemini":50}' <<<"$output"
+  jq -e '.budgetCeilingPct == {"grok":40,"agy:gemini":50}' <<<"$output"
 }
 
 @test "a budgetCeilingPct with an unknown engine or a percent outside 1..100 is refused" {
@@ -1622,7 +1622,7 @@ ROWS
     [[ "$stderr" == *"ignoring taskProfiles.$name from $USER_FILE (user layer): $why"* ]] || { echo "$name $v: $stderr"; false; }
   done <<'ROWS'
 docs|{"tier":"huge"}|tier must be trivial, standard or deep
-docs|{"engine":"gemini"}|engine must be claude, codex, cursor, pi or agy
+docs|{"engine":"gemini"}|engine must be claude, codex, grok, cursor, pi or agy
 docs|{"class":"fable"}|class must be cheap, standard or premium
 docs|{"effort":"none"}|effort must be low, medium, high, xhigh, max or ultra
 docs|{"model":"opus"}|unknown key "model" (allowed: tier, engine, class, effort)
@@ -1740,13 +1740,13 @@ ROWS
   user_settings '{"enabledEngines":{"claude":false}}'
   run --separate-stderr "$CONFIG"
   [ "$status" -eq 0 ]
-  jq -e '.engines == ["codex","cursor","pi","agy"] and (has("disabledEngines") | not)' <<<"$output"
+  jq -e '.engines == ["codex","grok","pi","agy"] and (has("disabledEngines") | not)' <<<"$output"
 
   # Explicit enabledEngines wins over legacy disabledEngines in the same layer.
   user_settings '{"disabledEngines":{"claude":true,"pi":true},"enabledEngines":{"claude":true}}'
   run --separate-stderr "$CONFIG"
   [ "$status" -eq 0 ]
-  jq -e '.engines == ["claude","codex","cursor","agy"]' <<<"$output"
+  jq -e '.engines == ["claude","codex","grok","agy"]' <<<"$output"
 
   # Legacy false (enabled) does not re-enable a locked-off engine.
   locked_settings '{"enabledEngines":{"cursor":false}}'
@@ -1776,7 +1776,7 @@ ROWS
   user_settings '{"disabledEngines":{"claude":true}}'
   run --separate-stderr "$CONFIG"
   [ "$status" -eq 0 ]
-  jq -e '.engines == ["codex","cursor","pi","agy"]' <<<"$output"
+  jq -e '.engines == ["codex","grok","pi","agy"]' <<<"$output"
 }
 
 @test "set and unset mutate user settings atomically and validate before writing" {
@@ -1830,7 +1830,7 @@ ROWS
     .protocolDefaults.default == "full"
     and .protocolDefaults.byEngine.claude == {"default":"light"}
     and .protocolDefaults.byEngine.codex == {"classes":["premium"]}
-    and .protocolDefaults.byEngine.cursor == {"classes":["premium"]}
+    and .protocolDefaults.byEngine.grok == {"classes":["premium"]}
     and .protocolDefaults.byEngine.agy == {"classes":["premium"]}
     and .protocolDefaults.byEngine.pi == {"models":["anthropic/*","openrouter/anthropic/*"]}
   ' <<<"$output"
@@ -1862,7 +1862,7 @@ null|protocolDefaults must be an object
 {"extra":true}|protocolDefaults.extra must be one of default, byEngine
 {"default":"medium"}|protocolDefaults.default must be "light" or "full"
 {"byEngine":["claude"]}|protocolDefaults.byEngine must be an object
-{"byEngine":{"bogus":{"default":"light"}}}|protocolDefaults.byEngine.bogus must be one of claude, codex, cursor, pi or agy
+{"byEngine":{"bogus":{"default":"light"}}}|protocolDefaults.byEngine.bogus must be one of claude, codex, grok, cursor, pi or agy
 {"byEngine":{"codex":"light"}}|protocolDefaults.byEngine.codex must be an object
 {"byEngine":{"codex":{"extra":1}}}|protocolDefaults.byEngine.codex.extra must be one of default, classes, models
 {"byEngine":{"claude":{"default":"medium"}}}|protocolDefaults.byEngine.claude.default must be "light" or "full"
@@ -1924,4 +1924,22 @@ ROWS
     [ "$status" -eq 1 ]
     [[ "$stderr" == *"repoMap must be an object of engine booleans"* ]]
   done
+}
+
+@test "settings cursor engines alias to grok" {
+  user_settings '{"engines":["cursor"]}'
+  run --separate-stderr "$CONFIG"
+  [ "$status" -eq 0 ]
+  jq -e '.engines == ["grok"]' <<<"$output"
+  jq -e '.modelMap | has("grok") and (has("cursor") | not)' <<<"$output"
+  jq -e '.enabledEngines | has("grok") and (has("cursor") | not)' <<<"$output"
+}
+
+@test "settings grok key wins over cursor" {
+  user_settings '{"modelMap":{"cursor":{"deep":{"default":"from-cursor"}},"grok":{"deep":{"default":"from-grok"}}},"engines":["cursor","grok"]}'
+  run --separate-stderr "$CONFIG"
+  [ "$status" -eq 0 ]
+  jq -e '.modelMap.grok.deep.default == "from-grok"' <<<"$output"
+  jq -e '.modelMap | has("cursor") | not' <<<"$output"
+  jq -e '.engines == ["grok"]' <<<"$output"
 }

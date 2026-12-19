@@ -42,7 +42,7 @@ Task shape
   --protocol <light|full>  Worker protocol mode (default: per-engine/class from protocolDefaults)
 
 Engine and roles
-  --agent E               claude (default) | codex | cursor | pi | agy
+  --agent E               claude (default) | codex | grok | pi | agy
   --mcp LIST              MCP for the lead: analytics (claude) or mcpServers names,
                           comma-separated or repeated (none: no catalog server)
   --chrome                Claude in Chrome for the claude lead (owner's browser; one per
@@ -178,7 +178,7 @@ valid_role_model() {
   case "$role_agent" in
   claude) [[ $role_model =~ ^(opus|sonnet|haiku|fable|claude-[a-z0-9][a-z0-9.-]*)$ ]] ;;
   codex) [[ $role_model =~ ^gpt-[0-9]+(\.[0-9]+)*(-[a-z0-9][a-z0-9.-]*)?$ ]] ;;
-  cursor) [[ $role_model =~ ^([a-z0-9][a-z0-9.-]*)(\[[a-z]+=[a-z0-9.-]+(,[a-z]+=[a-z0-9.-]+)*\])?$ ]] ;;
+  grok) [[ $role_model =~ ^([a-z0-9][a-z0-9.-]*)(\[[a-z]+=[a-z0-9.-]+(,[a-z]+=[a-z0-9.-]+)*\])?$ ]] ;;
   pi) [[ $role_model =~ ^[a-z0-9][a-z0-9._-]*/[a-z0-9@][a-z0-9._/@-]*$ ]] || _local_id "$role_model" ;;
   agy) [[ $role_model =~ ^[a-z0-9][a-z0-9.-]*$ ]] && [[ ! $role_model =~ ^(opus|sonnet|haiku|fable)$ ]] ;;
   *) return 1 ;;
@@ -249,14 +249,17 @@ pace_rule_target() {
         | ($w.used_pct - elapsed_pct($w; $len)) as $ahead
         | if $ahead > 15 then "\($win)|\($w.used_pct)|\($ahead | round)" else empty end
       end;
+    def engine_entry:
+      if $e == "grok" or $e == "cursor" then (.engines.grok // .engines.cursor)
+      else .engines[$e] end;
     if (.fetched_epoch + 7200) < $now or .fetched_epoch > ($now + 300) then empty
     elif $e == "pi" and ($m | startswith("anthropic/")) then
       (.engines.pi.anthropic | objects | rule(.; "anthropic credit"))
     elif $e == "pi" and ($m | startswith("google/")) then
       (.engines.pi.gemini | objects | rule(.; "gemini month"))
-    elif .engines[$e] == null then empty
+    elif engine_entry == null then empty
     elif $e == "agy" then
-      (.engines[$e].pools // {}) as $pools
+      (engine_entry.pools // {}) as $pools
       | if ($m | test("^gemini-")) then
           if $pools.gemini.windows["7d"] == null then empty
           else rule($pools.gemini.windows["7d"]; "7d") end
@@ -268,8 +271,8 @@ pace_rule_target() {
           | .value.windows["7d"] | select(. != null)
           | rule(.; "7d"))
         end
-    elif .engines[$e].windows["7d"] != null then rule(.engines[$e].windows["7d"]; "7d")
-    elif .engines[$e].windows.month != null then rule(.engines[$e].windows.month; "month")
+    elif engine_entry.windows["7d"] != null then rule(engine_entry.windows["7d"]; "7d")
+    elif engine_entry.windows.month != null then rule(engine_entry.windows.month; "month")
     else empty
     end' "$budget_file" 2>/dev/null || true)
   [ -n "$rung_pct" ] || return 0
@@ -297,7 +300,7 @@ pace_rule_target() {
   fi
   # cursor's and agy's --effort is accepted and ignored, so there is no effort to shed.
   case "$target_effort" in
-  max | xhigh) [ "$target_agent" = cursor ] || [ "$target_agent" = agy ] || [[ $target_agent == pi && ($target_model == anthropic/* || $target_model == google/*) ]] || effort_downgrade="high" ;;
+  max | xhigh) [ "$target_agent" = grok ] || [ "$target_agent" = agy ] || [[ $target_agent == pi && ($target_model == anthropic/* || $target_model == google/*) ]] || effort_downgrade="high" ;;
   esac
   [ -n "$model_rung$effort_downgrade" ] || return 0
   win="${rung_pct%%|*}" rung_pct="${rung_pct#*|}"
@@ -1879,7 +1882,7 @@ _resolve_dir PI_DIR DISPATCHER_PI_DIR "@piDir@" dispatch
 _launcher_runtime_path='@launcherRuntimePath@'
 # Engine roster helpers must precede every early command, including lazy role
 # spawning, so every launch path rejects a disabled engine before scaffolding.
-ENGINES_ALL="claude codex cursor pi agy"
+ENGINES_ALL="claude codex grok pi agy"
 
 check_engine() {
   local cli
@@ -2159,6 +2162,7 @@ _apply_task_profile() {
     v="$(jq -r '.engine // empty' <<<"$p")"
     [ -z "$v" ] || {
       agent="$v"
+      _canon_parsed_engine agent dispatch
       filled+=" engine"
     }
   fi
@@ -2551,7 +2555,7 @@ _record_worktree_anchor() {
 # role_delivery <agent> — how a role's assignments reach its pane. Cursor has no
 # idle frame verified across its models, so its roles pull assignments with
 # `crew await` instead of being typed into.
-role_delivery() { case "$1" in cursor | agy) echo pull ;; *) echo typed ;; esac }
+role_delivery() { case "$1" in grok | agy) echo pull ;; *) echo typed ;; esac }
 
 # launch_role <pane> <worktree> <role> <agent> <model> <effort> — launch the role's engine
 # with GRID_PROTOCOL as its system prompt (appended where supported, first prompt
@@ -2586,7 +2590,7 @@ launch_role() {
     ;;
   claude) cmd="${git_env}$(worker_browser_env "$branch" "$wt" "$agent_browser_worker_config")${tmux_env}$(claude_lean_env)claude --name $quoted_name --model $quoted_model --effort $r_effort --settings $(claude_worker_plugin_settings "$settings" "" "" "$(_granted_artifacts_dir "$branch")" "$(worker_tmpdir_path "$wt")")$(launch_dir_args claude "$branch") --append-system-prompt-file $PROTOCOL_DIR/GRID_PROTOCOL.md --permission-mode auto$(claude_chrome_flag "") $quoted_prompt" ;;
   codex) cmd="${git_env}$(worker_browser_env "$branch" "$wt" "$agent_browser_worker_config")${tmux_env}codex --profile worker -m $quoted_model -c model_reasoning_effort=$r_effort -c service_tier=default --dangerously-bypass-approvals-and-sandbox $quoted_first" ;;
-  cursor) cmd="${git_env}$(worker_browser_env "$branch" "$wt" "$agent_browser_worker_config")${tmux_env}CURSOR_CLI_INDEXED_GREP=0 cursor-agent --force --trust --approve-mcps --disable-indexing --disable-codebase-ref --model $quoted_model $quoted_first" ;;
+  grok) cmd="${git_env}$(worker_browser_env "$branch" "$wt" "$agent_browser_worker_config")${tmux_env}CURSOR_CLI_INDEXED_GREP=0 cursor-agent --force --trust --approve-mcps --disable-indexing --disable-codebase-ref --model $quoted_model $quoted_first" ;;
   agy) cmd="${git_env}$(worker_browser_env "$branch" "$wt" "$agent_browser_worker_config")${tmux_env}agy --dangerously-skip-permissions --model $quoted_model$(agy_trust_args "$wt") -i $quoted_first" ;;
   esac
   write_launch_script launch_line "$cmd"
@@ -2772,12 +2776,13 @@ if [ "${1:-}" = "--spawn-role" ]; then
   spawn_agent="${spawn_agent:-$saved_agent}"
   spawn_model="${spawn_model:-$saved_model}"
   case "$spawn_agent" in
-  claude | codex | cursor | pi | agy) ;;
+  claude | codex | grok | cursor | pi | agy) ;;
   *)
     echo "dispatch: --spawn-role '$role' has invalid agent '$spawn_agent'" >&2
     exit 1
     ;;
   esac
+  _canon_parsed_engine spawn_agent dispatch
   valid_role_model "$spawn_agent" "$spawn_model" || {
     echo "dispatch: invalid model '$spawn_model' for role '$role'" >&2
     exit 1
@@ -2786,8 +2791,8 @@ if [ "${1:-}" = "--spawn-role" ]; then
     echo "dispatch: --spawn-role '$role' has invalid effort '$effort' (expected low, medium, high, xhigh, max, or ultra)" >&2
     exit 1
   }
-  if [ "$spawn_agent" = cursor ] && [ -n "$spawn_effort_explicit" ]; then
-    echo "dispatch: role '$role' uses --agent cursor, which has no --effort; encode intensity in the bracketed model (for example cursor-model[effort=high])" >&2
+  if [ "$spawn_agent" = grok ] && [ -n "$spawn_effort_explicit" ]; then
+    echo "dispatch: role '$role' uses --agent grok, which has no --effort; encode intensity in the bracketed model (for example cursor-model[effort=high])" >&2
     exit 1
   fi
   if [ "$spawn_agent" = agy ] && [ -n "$spawn_effort_explicit" ]; then
@@ -3550,7 +3555,7 @@ _dispatch_remote() {
   # preflight below reports it.
   if [ -n "$chrome" ]; then
     if [ "$agent" != claude ]; then
-      echo "dispatch: --chrome is claude-only (Claude in Chrome) — codex/cursor/pi workers check UI with agent-browser" >&2
+      echo "dispatch: --chrome is claude-only (Claude in Chrome) — codex/grok/pi workers check UI with agent-browser" >&2
       exit 1
     fi
     _refuse_chrome_from_worker
@@ -3611,9 +3616,10 @@ _dispatch_remote() {
     [[ $spec != *=* ]] || rest="${spec#*=}"
     role_agent="$agent" role_model="${rest:-$model}"
     case "$rest" in
-    claude:* | codex:* | cursor:* | pi:* | agy:*)
+    claude:* | codex:* | grok:* | cursor:* | pi:* | agy:*)
       role_agent="${rest%%:*}"
       role_model="${rest#*:}"
+      _canon_parsed_engine role_agent dispatch
       ;;
     esac
     [ "$role_agent" = claude ] || continue
@@ -3846,12 +3852,13 @@ while [ $# -gt 0 ]; do
   --agent)
     agent="${2:-}"
     case "$agent" in
-    claude | codex | cursor | pi | agy) ;;
+    claude | codex | grok | cursor | pi | agy) ;;
     *)
-      echo "dispatch: --agent must be claude, codex, cursor, pi, or agy" >&2
+      echo "dispatch: --agent must be claude, codex, grok, pi, or agy" >&2
       exit 1
       ;;
     esac
+    _canon_parsed_engine agent dispatch
     agent_flag=1
     shift 2
     ;;
@@ -4315,7 +4322,7 @@ fi
 # worker, and the TUI-reading or unverified flags stay off it.
 if [ -n "$headless" ]; then
   if ! _sup_headless_engine "$agent"; then
-    echo "dispatch: --headless supports $(_sup_engine_list claude codex cursor pi agy) only; $agent stays on the pane lane" >&2
+    echo "dispatch: --headless supports $(_sup_engine_list claude codex grok pi agy) only; $agent stays on the pane lane" >&2
     exit 1
   fi
   if [ -n "${DISPATCH_MIGRATE_DIR:-}" ]; then
@@ -4462,11 +4469,11 @@ model_gate() {
     claude)
       re_claude_id='^claude-[a-z0-9]+(-[a-z0-9]+)*$'
       if [[ $model =~ $re_claude_id ]] && [[ $model =~ $re_effort_tail ]]; then
-        echo "dispatch: model '$model' is an effort-suffixed cursor id — on --agent claude pass the bare id and set intensity with --effort. Did you mean --agent cursor? See dispatch-orchestration.md \"Model gate\"." >&2
+        echo "dispatch: model '$model' is an effort-suffixed grok id — on --agent claude pass the bare id and set intensity with --effort. Did you mean --agent grok? See dispatch-orchestration.md \"Model gate\"." >&2
         exit 1
       fi
       if [[ ! $model =~ ^(opus|sonnet|haiku|fable)$ ]] && [[ ! $model =~ $re_claude_id ]]; then
-        echo "dispatch: model '$model' does not match --agent claude — claude takes an alias (opus, sonnet, haiku, fable) or a full claude-* id (e.g. claude-fable-5-1). Did you mean --agent cursor? See dispatch-orchestration.md \"Model gate\"." >&2
+        echo "dispatch: model '$model' does not match --agent claude — claude takes an alias (opus, sonnet, haiku, fable) or a full claude-* id (e.g. claude-fable-5-1). Did you mean --agent grok? See dispatch-orchestration.md \"Model gate\"." >&2
         exit 1
       fi
       ;;
@@ -4499,7 +4506,7 @@ model_gate() {
         exit 1
       fi
       ;;
-    cursor)
+    grok)
       # Cursor fronts other vendors, so id shape is always checked but
       # membership is only knowable offline, best-effort, via a refreshed
       # cache — and only for a subset of cursor's id space (see below).
@@ -4513,13 +4520,13 @@ model_gate() {
         cursor_params="${BASH_REMATCH[2]}"
       fi
       if [ -z "$cursor_base" ] || [[ $cursor_base =~ ^(opus|sonnet|haiku|fable)$ ]]; then
-        echo "dispatch: model '$model' does not match --agent cursor — cursor needs a full model id (e.g. kimi-k3-high, grok-4.7-medium, composer-2.5, claude-opus-5-high). Did you mean --agent claude? See dispatch-orchestration.md \"Model gate\"." >&2
+        echo "dispatch: model '$model' does not match --agent grok — grok needs a full model id (e.g. kimi-k3-high, grok-4.7-medium, composer-2.5, claude-opus-5-high). Did you mean --agent claude? See dispatch-orchestration.md \"Model gate\"." >&2
         exit 1
       fi
       # cursor has no --effort knob, so its claude-*/gpt-* ids carry the rung in
       # the id itself; a bracket block exempts only by naming effort= there.
       if [[ $cursor_base =~ ^(claude|gpt)- ]] && [[ ! $cursor_base =~ $re_effort_tail ]] && [[ ! $cursor_params =~ (\[|,)effort= ]]; then
-        echo "dispatch: model '$model' is not a cursor id — cursor's claude-*/gpt-* ids carry an effort suffix (gpt-5.6-sol-high, gpt-5.6-sol-high-fast) because cursor has no --effort knob. Live list: cursor-agent --list-models. See dispatch-orchestration.md \"Model gate\"." >&2
+        echo "dispatch: model '$model' is not a grok id — grok's claude-*/gpt-* ids carry an effort suffix (gpt-5.6-sol-high, gpt-5.6-sol-high-fast) because grok has no --effort knob. Live list: cursor-agent --list-models. See dispatch-orchestration.md \"Model gate\"." >&2
         exit 1
       fi
       # Existence check against a refresh-models.sh cache (same `?|strings`
@@ -4893,12 +4900,12 @@ if [ -n "$mcp_profile" ]; then
   mcp_profile="$(mcp_worker_optins dispatch "$settings" "$agent" "$mcp_profile")" || exit 1
 fi
 if [ -n "$chrome" ] && [ "$agent" != claude ]; then
-  echo "dispatch: --chrome is claude-only (Claude in Chrome) — codex/cursor/pi workers check UI with agent-browser" >&2
+  echo "dispatch: --chrome is claude-only (Claude in Chrome) — codex/grok/pi workers check UI with agent-browser" >&2
   exit 1
 fi
 if [ -n "$code_mode" ]; then
   if [ "$agent" != claude ]; then
-    echo "dispatch: --code-mode is claude-only (Claude Code Mode) — codex/cursor/pi have no such mode" >&2
+    echo "dispatch: --code-mode is claude-only (Claude Code Mode) — codex/grok/pi have no such mode" >&2
     exit 1
   fi
   if [ -n "$chrome" ]; then
@@ -4913,7 +4920,7 @@ if [ -n "$code_mode" ]; then
 fi
 if [ -n "$advisor" ]; then
   if [ "$agent" != claude ]; then
-    echo "dispatch: --advisor is claude-only (Claude Code's advisor) — codex/cursor/pi have no such feature" >&2
+    echo "dispatch: --advisor is claude-only (Claude Code's advisor) — codex/grok/pi have no such feature" >&2
     exit 1
   fi
   advisor_refusal="$(advisor_pair_refusal "$model" "$advisor")"
@@ -5053,13 +5060,14 @@ if [ -n "$grid_roles" ]; then
     fi
     if [ -n "$rest" ]; then
       case "${rest%%:*}" in
-      claude | codex | cursor | pi | agy)
+      claude | codex | grok | cursor | pi | agy)
         role_agent="${rest%%:*}"
         role_model="${rest#*:}"
         [ -n "$role_model" ] || {
           echo "dispatch: role '$role' needs a model after '$role_agent:'" >&2
           exit 1
         }
+        _canon_parsed_engine role_agent dispatch
         ;;
       *) role_model="$rest" ;;
       esac
@@ -5073,8 +5081,8 @@ if [ -n "$grid_roles" ]; then
       echo "dispatch: invalid model '$role_model' for role '$role'" >&2
       exit 1
     fi
-    if [ "$role_agent" = cursor ] && [ -n "$role_effort_explicit" ]; then
-      echo "dispatch: role '$role' uses --agent cursor, which has no --effort; encode intensity in the bracketed model (for example cursor-model[effort=high])" >&2
+    if [ "$role_agent" = grok ] && [ -n "$role_effort_explicit" ]; then
+      echo "dispatch: role '$role' uses --agent grok, which has no --effort; encode intensity in the bracketed model (for example cursor-model[effort=high])" >&2
       exit 1
     fi
     if [ "$role_agent" = agy ] && [ -n "$role_effort_explicit" ]; then
@@ -7341,7 +7349,7 @@ if [ "$agent" = codex ]; then
   # the record names the engine with `-`, replacing any earlier lead's record.
   _record_lead_session "$agent" -
   launch_cmd="${git_env}$(worker_browser_env "$branch" "$wt_path" "$agent_browser_worker_config")${tmux_env}codex --profile worker -m $model -c model_reasoning_effort=$effort -c service_tier=default -c agents.enabled=true -c agents.max_concurrent_threads_per_session=3 -c agents.default_subagent_reasoning_effort=$codex_subagent_effort$mcp_args --dangerously-bypass-approvals-and-sandbox $quoted_prompt"
-elif [ "$agent" = cursor ]; then
+elif [ "$agent" = grok ]; then
   # cursor-agent has no reasoning-effort flag — effort is encoded in the model
   # id ($model, e.g. claude-opus-5-high); composer-2.5 has no effort variants.
   # A bare prompt argument (no -p) seeds and auto-submits cursor's own TUI;

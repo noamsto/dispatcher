@@ -48,7 +48,7 @@ func TestSettingsDefaults(t *testing.T) {
 	if !s.AutoPromote("codex") {
 		t.Error("AutoPromote(codex) = false, want true when absent")
 	}
-	if got, want := s.Engines(), []string{"agy", "claude", "codex", "cursor", "pi"}; !reflect.DeepEqual(got, want) {
+	if got, want := s.Engines(), []string{"agy", "claude", "codex", "grok", "pi"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("Engines() = %v, want %v", got, want)
 	}
 	if len(s.Raw) == 0 {
@@ -363,6 +363,68 @@ func TestLoadCleanFile(t *testing.T) {
 	}
 	if st["claude"]["standard"].Default != "sonnet" {
 		t.Errorf("state = %+v", st)
+	}
+}
+
+func TestLoadCursorAlias(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "s.json")
+	if err := os.WriteFile(p, []byte(`{"cursor":{"standard":{"default":"grok-4.7-medium-fast"}}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	st, usable, warns := Load(p)
+	if !usable || len(warns) != 0 {
+		t.Fatalf("usable=%v warns=%v", usable, warns)
+	}
+	if _, ok := st["cursor"]; ok {
+		t.Errorf("state kept the cursor key: %+v", st)
+	}
+	if got := st["grok"]["standard"].Default; got != "grok-4.7-medium-fast" {
+		t.Errorf("Default = %q, want grok-4.7-medium-fast", got)
+	}
+}
+
+func TestLoadGrokWinsOverCursor(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "s.json")
+	body := `{"grok":{"standard":{"default":"grok-4.7-medium"}},"cursor":{"standard":{"default":"grok-4.7-medium-fast"}}}`
+	if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	st, usable, warns := Load(p)
+	if !usable || len(warns) != 0 {
+		t.Fatalf("usable=%v warns=%v", usable, warns)
+	}
+	if got := st["grok"]["standard"].Default; got != "grok-4.7-medium" {
+		t.Errorf("Default = %q, want grok-4.7-medium", got)
+	}
+}
+
+func TestSaveWritesGrok(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "s.json")
+	if err := Save(p, State{"cursor": {"standard": {Default: "grok-4.7-medium-fast"}}}); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(raw), `"cursor"`) {
+		t.Errorf("saved %s, want grok", raw)
+	}
+	if !strings.Contains(string(raw), `"grok"`) {
+		t.Errorf("saved %s, want grok", raw)
+	}
+}
+
+func TestTiersOfCursorAlias(t *testing.T) {
+	s, err := ParseSettings([]byte(`{"classes":{"cursor":{"tiers":{"standard":{"class":"standard"}}}}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := s.TiersOf("cursor", "standard"), []string{"standard"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("TiersOf(cursor,standard) = %v, want %v", got, want)
+	}
+	if got, want := s.Engines(), []string{"grok"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("Engines() = %v, want %v", got, want)
 	}
 }
 

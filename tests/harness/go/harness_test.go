@@ -157,8 +157,8 @@ func checkRegistryParity(t *testing.T, cases []testCase) {
 		}
 		wantAssertions[fields[0]][fields[1]] = true
 	}
-	if len(cases) != 41 || len(wantCases) != 41 {
-		t.Fatalf("registry has %d cases and manifest has %d; want 41 each", len(cases), len(wantCases))
+	if len(cases) != 42 || len(wantCases) != 42 {
+		t.Fatalf("registry has %d cases and manifest has %d; want 42 each", len(cases), len(wantCases))
 	}
 	seenCases := make(map[string]bool)
 	for _, tc := range cases {
@@ -445,7 +445,7 @@ func refreshGrok(t *caseTest) {
 	}
 	t.check("rm-grok-no-blank", blank == 0, "blank=%d slugs=%v", blank, slugs)
 	cat := readJSON(t, filepath.Join(f.data, "crew/model-catalog.json"))
-	ids := catalogIDs(cat["cursor"].(map[string]any))
+	ids := catalogIDs(cat["grok"].(map[string]any))
 	wantIDs := []string{"claude-opus-5-5", "composer-2.5", "gemini-4-neon", "gpt-6.2-sol", "grok-4.6", "grok-4.7"}
 	t.check("rm-grok-catalog-ids", strings.Join(ids, "\n") == strings.Join(wantIDs, "\n"), "ids=%v", ids)
 }
@@ -577,8 +577,8 @@ func refreshCatalog(t *caseTest) {
 	t.check("rm-catalog-4", engineSection(cat, "codex")["source"] == "codex models_cache.json", "codex=%v", cat["codex"])
 	codexIDs := modelIDs(cat, "codex")
 	t.check("rm-catalog-5", len(codexIDs) > 0 && codexIDs[0] == "gpt-5.5", "codex ids=%v", codexIDs)
-	t.check("rm-catalog-6", engineSection(cat, "cursor")["source"] == "cursor-agent --list-models", "cursor=%v", cat["cursor"])
-	t.check("rm-catalog-7", findModel(cat, "cursor", "cursor-grok-4.6-high") != nil, "cursor ids=%v", modelIDs(cat, "cursor"))
+	t.check("rm-catalog-6", engineSection(cat, "grok")["source"] == "cursor-agent --list-models", "grok=%v", cat["grok"])
+	t.check("rm-catalog-7", findModel(cat, "grok", "cursor-grok-4.6-high") != nil, "grok ids=%v", modelIDs(cat, "grok"))
 	t.check("rm-catalog-8", engineSection(cat, "pi")["source"] == "pi --list-models; openrouter /api/v1/models", "pi=%v", cat["pi"])
 	flash := findModel(cat, "pi", "openrouter/deepseek/deepseek-v4.1-flash")
 	price, _ := flash["price"].(map[string]any)
@@ -610,7 +610,7 @@ func refreshPiFail(t *caseTest) {
 	cat := readJSON(t, catalogPath(f))
 	oldPi := map[string]any{"fetched_epoch": float64(1), "source": "old", "models": []any{map[string]any{"id": "old/pi-model"}}}
 	t.check("rm-pi-fail-3", reflect.DeepEqual(cat["pi"], oldPi), "pi=%v", cat["pi"])
-	t.check("rm-pi-fail-4", engineSection(cat, "cursor")["source"] == "cursor-agent --list-models", "cursor=%v", cat["cursor"])
+	t.check("rm-pi-fail-4", engineSection(cat, "grok")["source"] == "cursor-agent --list-models", "grok=%v", cat["grok"])
 	t.check("rm-pi-fail-5", engineSection(cat, "claude")["source"] == "aliases", "claude=%v", cat["claude"])
 }
 
@@ -673,8 +673,21 @@ func refreshCursorFail(t *caseTest) {
 	r := runRefresh(f, f.withEnv(map[string]string{"SHIM_CURSOR_FAIL": "1"}))
 	t.check("rm-cursor-fail-1", r.status == 0, "status=%d stderr=%q", r.status, r.stderr)
 	t.check("rm-cursor-fail-2", strings.Contains(r.stdout+"\n"+r.stderr, "cursor-agent --list-models failed"), "stdout=%q stderr=%q", r.stdout, r.stderr)
-	_, hasCursor := readJSON(t, catalogPath(f))["cursor"]
-	t.check("rm-cursor-fail-3", !hasCursor, "catalog has cursor")
+	_, hasGrok := readJSON(t, catalogPath(f))["grok"]
+	t.check("rm-cursor-fail-3", !hasGrok, "catalog has grok")
+}
+
+func refreshCatalogKeyGrok(t *caseTest) {
+	f := refreshFixture(t)
+	writeOtherEngineShims(t, f)
+	r := runRefresh(f, f.env)
+	t.check("rm-grok-key-status", r.status == 0, "status=%d stderr=%q", r.status, r.stderr)
+	cat := readJSON(t, catalogPath(f))
+	_, hasGrok := cat["grok"]
+	_, hasCursor := cat["cursor"]
+	t.check("rm-grok-key-has-grok", hasGrok, "catalog=%v", cat)
+	t.check("rm-grok-key-no-cursor", !hasCursor, "catalog=%v", cat)
+	t.check("rm-grok-key-source", engineSection(cat, "grok")["source"] == "cursor-agent --list-models", "grok=%v", cat["grok"])
 }
 
 func refreshCacheRead(t *caseTest) {
@@ -1125,6 +1138,7 @@ func manifestCases() []testCase {
 		{"refresh-models-the-cursor-cache-is-unchanged-by-the-catalog-and-the-openrouter-fetch-goes-through-the-stub", ids("rm-cache-compat-1", "rm-cache-compat-2"), refreshCacheCompat},
 		{"refresh-models-the-openrouter-cacheread-price-is-kept-only-when-it-is-a-non-negative-number", ids("rm-cacheread-status", "rm-cacheread-cached", "rm-cacheread-negative", "rm-cacheread-garbage"), refreshCacheRead},
 		{"refresh-models-cursor-failing-while-another-engine-refreshes-still-exits-zero-and-warns", ids("rm-cursor-fail-1", "rm-cursor-fail-2", "rm-cursor-fail-3"), refreshCursorFail},
+		{"refresh-models-refresh-models-catalog-key-grok", ids("rm-grok-key-status", "rm-grok-key-has-grok", "rm-grok-key-no-cursor", "rm-grok-key-source"), refreshCatalogKeyGrok},
 		{"pr-watch-the-first-park-seeds-the-cursor-and-reports-nothing", ids("pw-seed-status", "pw-seed-empty-stdout", "pw-seed-timeout-stderr", "pw-first-cursor-exists"), prCase("first")},
 		{"pr-watch-fires-on-a-head-sha-move", ids("pw-head-seed-status", "pw-head-seed-empty-stdout", "pw-head-seed-timeout-stderr", "pw-head-status", "pw-head-event-shape", "pw-head-state-transition"), prCase("head")},
 		{"pr-watch-fires-on-a-new-review-thread-reply", ids("pw-thread-seed-status", "pw-thread-seed-empty-stdout", "pw-thread-seed-timeout-stderr", "pw-thread-status", "pw-thread-change-set", "pw-thread-count"), prCase("thread")},

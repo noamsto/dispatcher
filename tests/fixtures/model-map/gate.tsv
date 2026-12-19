@@ -431,222 +431,222 @@ codex	trivial	openrouter/deepseek/deepseek-v4-pro	0	gpt-5.6-luna or a legacy gen
 codex	trivial	openrouter/foo/bar	0	gpt-5.6-luna or a legacy generation (gpt-5.5, gpt-5.4, gpt-5.4-mini)
 codex	trivial	sonnet-5	0	gpt-5.6-luna or a legacy generation (gpt-5.5, gpt-5.4, gpt-5.4-mini)
 codex	trivial	opus-fast	0	gpt-5.6-luna or a legacy generation (gpt-5.5, gpt-5.4, gpt-5.4-mini)
-cursor	deep	opus	0	kimi-k3-high, grok-4.7-medium[-fast], grok-4.7-high[-fast] (or cursor-grok-4.6-*), composer-2.5[-fast], or an effort-suffixed/bracketed claude-*/gpt-* id
-cursor	deep	sonnet	0	kimi-k3-high, grok-4.7-medium[-fast], grok-4.7-high[-fast] (or cursor-grok-4.6-*), composer-2.5[-fast], or an effort-suffixed/bracketed claude-*/gpt-* id
-cursor	deep	haiku	0	kimi-k3-high, grok-4.7-medium[-fast], grok-4.7-high[-fast] (or cursor-grok-4.6-*), composer-2.5[-fast], or an effort-suffixed/bracketed claude-*/gpt-* id
-cursor	deep	fable	0	kimi-k3-high, grok-4.7-medium[-fast], grok-4.7-high[-fast] (or cursor-grok-4.6-*), composer-2.5[-fast], or an effort-suffixed/bracketed claude-*/gpt-* id
-cursor	deep	claude-opus-5	0	kimi-k3-high, grok-4.7-medium[-fast], grok-4.7-high[-fast] (or cursor-grok-4.6-*), composer-2.5[-fast], or an effort-suffixed/bracketed claude-*/gpt-* id
-cursor	deep	claude-sonnet-5	0	kimi-k3-high, grok-4.7-medium[-fast], grok-4.7-high[-fast] (or cursor-grok-4.6-*), composer-2.5[-fast], or an effort-suffixed/bracketed claude-*/gpt-* id
-cursor	deep	claude-haiku-4-5	0	kimi-k3-high, grok-4.7-medium[-fast], grok-4.7-high[-fast] (or cursor-grok-4.6-*), composer-2.5[-fast], or an effort-suffixed/bracketed claude-*/gpt-* id
-cursor	deep	claude-fable-5-1	0	kimi-k3-high, grok-4.7-medium[-fast], grok-4.7-high[-fast] (or cursor-grok-4.6-*), composer-2.5[-fast], or an effort-suffixed/bracketed claude-*/gpt-* id
-cursor	deep	gpt-5.6-sol	0	kimi-k3-high, grok-4.7-medium[-fast], grok-4.7-high[-fast] (or cursor-grok-4.6-*), composer-2.5[-fast], or an effort-suffixed/bracketed claude-*/gpt-* id
-cursor	deep	gpt-5.6-terra	0	kimi-k3-high, grok-4.7-medium[-fast], grok-4.7-high[-fast] (or cursor-grok-4.6-*), composer-2.5[-fast], or an effort-suffixed/bracketed claude-*/gpt-* id
-cursor	deep	gpt-5.6-luna	0	kimi-k3-high, grok-4.7-medium[-fast], grok-4.7-high[-fast] (or cursor-grok-4.6-*), composer-2.5[-fast], or an effort-suffixed/bracketed claude-*/gpt-* id
-cursor	deep	gpt-5.5	0	kimi-k3-high, grok-4.7-medium[-fast], grok-4.7-high[-fast] (or cursor-grok-4.6-*), composer-2.5[-fast], or an effort-suffixed/bracketed claude-*/gpt-* id
-cursor	deep	gpt-5.4	0	kimi-k3-high, grok-4.7-medium[-fast], grok-4.7-high[-fast] (or cursor-grok-4.6-*), composer-2.5[-fast], or an effort-suffixed/bracketed claude-*/gpt-* id
-cursor	deep	gpt-5.4-mini	0	kimi-k3-high, grok-4.7-medium[-fast], grok-4.7-high[-fast] (or cursor-grok-4.6-*), composer-2.5[-fast], or an effort-suffixed/bracketed claude-*/gpt-* id
-cursor	deep	kimi-k3-high	1	kimi-k3-high, grok-4.7-medium[-fast], grok-4.7-high[-fast] (or cursor-grok-4.6-*), composer-2.5[-fast], or an effort-suffixed/bracketed claude-*/gpt-* id
-cursor	deep	grok-4.7-low	0	kimi-k3-high, grok-4.7-medium[-fast], grok-4.7-high[-fast] (or cursor-grok-4.6-*), composer-2.5[-fast], or an effort-suffixed/bracketed claude-*/gpt-* id
-cursor	deep	grok-4.7-low-fast	0	kimi-k3-high, grok-4.7-medium[-fast], grok-4.7-high[-fast] (or cursor-grok-4.6-*), composer-2.5[-fast], or an effort-suffixed/bracketed claude-*/gpt-* id
-cursor	deep	grok-4.7-medium	1	kimi-k3-high, grok-4.7-medium[-fast], grok-4.7-high[-fast] (or cursor-grok-4.6-*), composer-2.5[-fast], or an effort-suffixed/bracketed claude-*/gpt-* id
-cursor	deep	grok-4.7-medium-fast	1	kimi-k3-high, grok-4.7-medium[-fast], grok-4.7-high[-fast] (or cursor-grok-4.6-*), composer-2.5[-fast], or an effort-suffixed/bracketed claude-*/gpt-* id
-cursor	deep	grok-4.7-high	1	kimi-k3-high, grok-4.7-medium[-fast], grok-4.7-high[-fast] (or cursor-grok-4.6-*), composer-2.5[-fast], or an effort-suffixed/bracketed claude-*/gpt-* id
-cursor	deep	grok-4.7-high-fast	1	kimi-k3-high, grok-4.7-medium[-fast], grok-4.7-high[-fast] (or cursor-grok-4.6-*), composer-2.5[-fast], or an effort-suffixed/bracketed claude-*/gpt-* id
-cursor	deep	cursor-grok-4.6-low	0	kimi-k3-high, grok-4.7-medium[-fast], grok-4.7-high[-fast] (or cursor-grok-4.6-*), composer-2.5[-fast], or an effort-suffixed/bracketed claude-*/gpt-* id
-cursor	deep	cursor-grok-4.6-low-fast	0	kimi-k3-high, grok-4.7-medium[-fast], grok-4.7-high[-fast] (or cursor-grok-4.6-*), composer-2.5[-fast], or an effort-suffixed/bracketed claude-*/gpt-* id
-cursor	deep	cursor-grok-4.6-medium	1	kimi-k3-high, grok-4.7-medium[-fast], grok-4.7-high[-fast] (or cursor-grok-4.6-*), composer-2.5[-fast], or an effort-suffixed/bracketed claude-*/gpt-* id
-cursor	deep	cursor-grok-4.6-medium-fast	1	kimi-k3-high, grok-4.7-medium[-fast], grok-4.7-high[-fast] (or cursor-grok-4.6-*), composer-2.5[-fast], or an effort-suffixed/bracketed claude-*/gpt-* id
-cursor	deep	cursor-grok-4.6-high	1	kimi-k3-high, grok-4.7-medium[-fast], grok-4.7-high[-fast] (or cursor-grok-4.6-*), composer-2.5[-fast], or an effort-suffixed/bracketed claude-*/gpt-* id
-cursor	deep	cursor-grok-4.6-high-fast	1	kimi-k3-high, grok-4.7-medium[-fast], grok-4.7-high[-fast] (or cursor-grok-4.6-*), composer-2.5[-fast], or an effort-suffixed/bracketed claude-*/gpt-* id
-cursor	deep	composer-2.5	1	kimi-k3-high, grok-4.7-medium[-fast], grok-4.7-high[-fast] (or cursor-grok-4.6-*), composer-2.5[-fast], or an effort-suffixed/bracketed claude-*/gpt-* id
-cursor	deep	composer-2.5-fast	1	kimi-k3-high, grok-4.7-medium[-fast], grok-4.7-high[-fast] (or cursor-grok-4.6-*), composer-2.5[-fast], or an effort-suffixed/bracketed claude-*/gpt-* id
-cursor	deep	openrouter/deepseek/deepseek-v4.1-flash	0	kimi-k3-high, grok-4.7-medium[-fast], grok-4.7-high[-fast] (or cursor-grok-4.6-*), composer-2.5[-fast], or an effort-suffixed/bracketed claude-*/gpt-* id
-cursor	deep	openrouter/deepseek/deepseek-v4-flash	0	kimi-k3-high, grok-4.7-medium[-fast], grok-4.7-high[-fast] (or cursor-grok-4.6-*), composer-2.5[-fast], or an effort-suffixed/bracketed claude-*/gpt-* id
-cursor	deep	openrouter/z-ai/glm-5.3-flash	0	kimi-k3-high, grok-4.7-medium[-fast], grok-4.7-high[-fast] (or cursor-grok-4.6-*), composer-2.5[-fast], or an effort-suffixed/bracketed claude-*/gpt-* id
-cursor	deep	openrouter/qwen/qwen3.8-flash	0	kimi-k3-high, grok-4.7-medium[-fast], grok-4.7-high[-fast] (or cursor-grok-4.6-*), composer-2.5[-fast], or an effort-suffixed/bracketed claude-*/gpt-* id
-cursor	deep	gpt-5.6	0	kimi-k3-high, grok-4.7-medium[-fast], grok-4.7-high[-fast] (or cursor-grok-4.6-*), composer-2.5[-fast], or an effort-suffixed/bracketed claude-*/gpt-* id
-cursor	deep	gpt-5.7-sol	0	kimi-k3-high, grok-4.7-medium[-fast], grok-4.7-high[-fast] (or cursor-grok-4.6-*), composer-2.5[-fast], or an effort-suffixed/bracketed claude-*/gpt-* id
-cursor	deep	gpt-5.4-nano	0	kimi-k3-high, grok-4.7-medium[-fast], grok-4.7-high[-fast] (or cursor-grok-4.6-*), composer-2.5[-fast], or an effort-suffixed/bracketed claude-*/gpt-* id
-cursor	deep	kimi-k3-high-fast	0	kimi-k3-high, grok-4.7-medium[-fast], grok-4.7-high[-fast] (or cursor-grok-4.6-*), composer-2.5[-fast], or an effort-suffixed/bracketed claude-*/gpt-* id
-cursor	deep	kimi-k3-medium	0	kimi-k3-high, grok-4.7-medium[-fast], grok-4.7-high[-fast] (or cursor-grok-4.6-*), composer-2.5[-fast], or an effort-suffixed/bracketed claude-*/gpt-* id
-cursor	deep	grok-4.7-xhigh	0	kimi-k3-high, grok-4.7-medium[-fast], grok-4.7-high[-fast] (or cursor-grok-4.6-*), composer-2.5[-fast], or an effort-suffixed/bracketed claude-*/gpt-* id
-cursor	deep	grok-4.7-low-slow	0	kimi-k3-high, grok-4.7-medium[-fast], grok-4.7-high[-fast] (or cursor-grok-4.6-*), composer-2.5[-fast], or an effort-suffixed/bracketed claude-*/gpt-* id
-cursor	deep	grok-4.6-high	0	kimi-k3-high, grok-4.7-medium[-fast], grok-4.7-high[-fast] (or cursor-grok-4.6-*), composer-2.5[-fast], or an effort-suffixed/bracketed claude-*/gpt-* id
-cursor	deep	cursor-grok-4.6-high[effort=high]	0	kimi-k3-high, grok-4.7-medium[-fast], grok-4.7-high[-fast] (or cursor-grok-4.6-*), composer-2.5[-fast], or an effort-suffixed/bracketed claude-*/gpt-* id
-cursor	deep	grok-4.7-high[effort=high]	0	kimi-k3-high, grok-4.7-medium[-fast], grok-4.7-high[-fast] (or cursor-grok-4.6-*), composer-2.5[-fast], or an effort-suffixed/bracketed claude-*/gpt-* id
-cursor	deep	cursor-grok-4.6-lowx	0	kimi-k3-high, grok-4.7-medium[-fast], grok-4.7-high[-fast] (or cursor-grok-4.6-*), composer-2.5[-fast], or an effort-suffixed/bracketed claude-*/gpt-* id
-cursor	deep	composer-2.5[effort=high]	0	kimi-k3-high, grok-4.7-medium[-fast], grok-4.7-high[-fast] (or cursor-grok-4.6-*), composer-2.5[-fast], or an effort-suffixed/bracketed claude-*/gpt-* id
-cursor	deep	composer-2	0	kimi-k3-high, grok-4.7-medium[-fast], grok-4.7-high[-fast] (or cursor-grok-4.6-*), composer-2.5[-fast], or an effort-suffixed/bracketed claude-*/gpt-* id
-cursor	deep	claude-opus-5-high	1	kimi-k3-high, grok-4.7-medium[-fast], grok-4.7-high[-fast] (or cursor-grok-4.6-*), composer-2.5[-fast], or an effort-suffixed/bracketed claude-*/gpt-* id
-cursor	deep	claude-opus-5-high-fast	1	kimi-k3-high, grok-4.7-medium[-fast], grok-4.7-high[-fast] (or cursor-grok-4.6-*), composer-2.5[-fast], or an effort-suffixed/bracketed claude-*/gpt-* id
-cursor	deep	claude-high	1	kimi-k3-high, grok-4.7-medium[-fast], grok-4.7-high[-fast] (or cursor-grok-4.6-*), composer-2.5[-fast], or an effort-suffixed/bracketed claude-*/gpt-* id
-cursor	deep	claude--high	1	kimi-k3-high, grok-4.7-medium[-fast], grok-4.7-high[-fast] (or cursor-grok-4.6-*), composer-2.5[-fast], or an effort-suffixed/bracketed claude-*/gpt-* id
-cursor	deep	claudex-high	0	kimi-k3-high, grok-4.7-medium[-fast], grok-4.7-high[-fast] (or cursor-grok-4.6-*), composer-2.5[-fast], or an effort-suffixed/bracketed claude-*/gpt-* id
-cursor	deep	claude-thigh	0	kimi-k3-high, grok-4.7-medium[-fast], grok-4.7-high[-fast] (or cursor-grok-4.6-*), composer-2.5[-fast], or an effort-suffixed/bracketed claude-*/gpt-* id
-cursor	deep	claude-opus-5[effort=high]	1	kimi-k3-high, grok-4.7-medium[-fast], grok-4.7-high[-fast] (or cursor-grok-4.6-*), composer-2.5[-fast], or an effort-suffixed/bracketed claude-*/gpt-* id
-cursor	deep	claude-opus-5[context=1m,effort=high,fast=false]	1	kimi-k3-high, grok-4.7-medium[-fast], grok-4.7-high[-fast] (or cursor-grok-4.6-*), composer-2.5[-fast], or an effort-suffixed/bracketed claude-*/gpt-* id
-cursor	deep	claude-opus-5[context=1m]	0	kimi-k3-high, grok-4.7-medium[-fast], grok-4.7-high[-fast] (or cursor-grok-4.6-*), composer-2.5[-fast], or an effort-suffixed/bracketed claude-*/gpt-* id
-cursor	deep	claude-opus-5[xeffort=high]	0	kimi-k3-high, grok-4.7-medium[-fast], grok-4.7-high[-fast] (or cursor-grok-4.6-*), composer-2.5[-fast], or an effort-suffixed/bracketed claude-*/gpt-* id
-cursor	deep	gpt-5.6-sol-high	1	kimi-k3-high, grok-4.7-medium[-fast], grok-4.7-high[-fast] (or cursor-grok-4.6-*), composer-2.5[-fast], or an effort-suffixed/bracketed claude-*/gpt-* id
-cursor	deep	gpt-5.5-extra-high	1	kimi-k3-high, grok-4.7-medium[-fast], grok-4.7-high[-fast] (or cursor-grok-4.6-*), composer-2.5[-fast], or an effort-suffixed/bracketed claude-*/gpt-* id
-cursor	deep	gpt-5.6-sol[effort=high]	1	kimi-k3-high, grok-4.7-medium[-fast], grok-4.7-high[-fast] (or cursor-grok-4.6-*), composer-2.5[-fast], or an effort-suffixed/bracketed claude-*/gpt-* id
-cursor	deep	gpt-high	1	kimi-k3-high, grok-4.7-medium[-fast], grok-4.7-high[-fast] (or cursor-grok-4.6-*), composer-2.5[-fast], or an effort-suffixed/bracketed claude-*/gpt-* id
-cursor	deep	claude-opus-5-high[context=1m]	1	kimi-k3-high, grok-4.7-medium[-fast], grok-4.7-high[-fast] (or cursor-grok-4.6-*), composer-2.5[-fast], or an effort-suffixed/bracketed claude-*/gpt-* id
-cursor	deep	gpt-5.6-sol-high-fast[context=1m]	1	kimi-k3-high, grok-4.7-medium[-fast], grok-4.7-high[-fast] (or cursor-grok-4.6-*), composer-2.5[-fast], or an effort-suffixed/bracketed claude-*/gpt-* id
-cursor	deep	claude-opus-5-high[effort=]	0	kimi-k3-high, grok-4.7-medium[-fast], grok-4.7-high[-fast] (or cursor-grok-4.6-*), composer-2.5[-fast], or an effort-suffixed/bracketed claude-*/gpt-* id
-cursor	deep	claude-opus-5-high[]	0	kimi-k3-high, grok-4.7-medium[-fast], grok-4.7-high[-fast] (or cursor-grok-4.6-*), composer-2.5[-fast], or an effort-suffixed/bracketed claude-*/gpt-* id
-cursor	deep	claude-opus-5-high[Context=1m]	0	kimi-k3-high, grok-4.7-medium[-fast], grok-4.7-high[-fast] (or cursor-grok-4.6-*), composer-2.5[-fast], or an effort-suffixed/bracketed claude-*/gpt-* id
-cursor	deep	claude-opus-5-high[context=1m,]	0	kimi-k3-high, grok-4.7-medium[-fast], grok-4.7-high[-fast] (or cursor-grok-4.6-*), composer-2.5[-fast], or an effort-suffixed/bracketed claude-*/gpt-* id
-cursor	deep	claude-opus-5[effort=high,context=1m]	1	kimi-k3-high, grok-4.7-medium[-fast], grok-4.7-high[-fast] (or cursor-grok-4.6-*), composer-2.5[-fast], or an effort-suffixed/bracketed claude-*/gpt-* id
-cursor	deep	claude-opus-5[context=1m,effort=high]	1	kimi-k3-high, grok-4.7-medium[-fast], grok-4.7-high[-fast] (or cursor-grok-4.6-*), composer-2.5[-fast], or an effort-suffixed/bracketed claude-*/gpt-* id
-cursor	deep	openrouter/deepseek/deepseek-v4-pro	0	kimi-k3-high, grok-4.7-medium[-fast], grok-4.7-high[-fast] (or cursor-grok-4.6-*), composer-2.5[-fast], or an effort-suffixed/bracketed claude-*/gpt-* id
-cursor	deep	openrouter/foo/bar	0	kimi-k3-high, grok-4.7-medium[-fast], grok-4.7-high[-fast] (or cursor-grok-4.6-*), composer-2.5[-fast], or an effort-suffixed/bracketed claude-*/gpt-* id
-cursor	deep	sonnet-5	0	kimi-k3-high, grok-4.7-medium[-fast], grok-4.7-high[-fast] (or cursor-grok-4.6-*), composer-2.5[-fast], or an effort-suffixed/bracketed claude-*/gpt-* id
-cursor	deep	opus-fast	0	kimi-k3-high, grok-4.7-medium[-fast], grok-4.7-high[-fast] (or cursor-grok-4.6-*), composer-2.5[-fast], or an effort-suffixed/bracketed claude-*/gpt-* id
-cursor	standard	opus	0	grok-4.7-medium[-fast], grok-4.7-low[-fast] (or cursor-grok-4.6-*), or composer-2.5[-fast]
-cursor	standard	sonnet	0	grok-4.7-medium[-fast], grok-4.7-low[-fast] (or cursor-grok-4.6-*), or composer-2.5[-fast]
-cursor	standard	haiku	0	grok-4.7-medium[-fast], grok-4.7-low[-fast] (or cursor-grok-4.6-*), or composer-2.5[-fast]
-cursor	standard	fable	0	grok-4.7-medium[-fast], grok-4.7-low[-fast] (or cursor-grok-4.6-*), or composer-2.5[-fast]
-cursor	standard	claude-opus-5	0	grok-4.7-medium[-fast], grok-4.7-low[-fast] (or cursor-grok-4.6-*), or composer-2.5[-fast]
-cursor	standard	claude-sonnet-5	0	grok-4.7-medium[-fast], grok-4.7-low[-fast] (or cursor-grok-4.6-*), or composer-2.5[-fast]
-cursor	standard	claude-haiku-4-5	0	grok-4.7-medium[-fast], grok-4.7-low[-fast] (or cursor-grok-4.6-*), or composer-2.5[-fast]
-cursor	standard	claude-fable-5-1	0	grok-4.7-medium[-fast], grok-4.7-low[-fast] (or cursor-grok-4.6-*), or composer-2.5[-fast]
-cursor	standard	gpt-5.6-sol	0	grok-4.7-medium[-fast], grok-4.7-low[-fast] (or cursor-grok-4.6-*), or composer-2.5[-fast]
-cursor	standard	gpt-5.6-terra	0	grok-4.7-medium[-fast], grok-4.7-low[-fast] (or cursor-grok-4.6-*), or composer-2.5[-fast]
-cursor	standard	gpt-5.6-luna	0	grok-4.7-medium[-fast], grok-4.7-low[-fast] (or cursor-grok-4.6-*), or composer-2.5[-fast]
-cursor	standard	gpt-5.5	0	grok-4.7-medium[-fast], grok-4.7-low[-fast] (or cursor-grok-4.6-*), or composer-2.5[-fast]
-cursor	standard	gpt-5.4	0	grok-4.7-medium[-fast], grok-4.7-low[-fast] (or cursor-grok-4.6-*), or composer-2.5[-fast]
-cursor	standard	gpt-5.4-mini	0	grok-4.7-medium[-fast], grok-4.7-low[-fast] (or cursor-grok-4.6-*), or composer-2.5[-fast]
-cursor	standard	kimi-k3-high	0	grok-4.7-medium[-fast], grok-4.7-low[-fast] (or cursor-grok-4.6-*), or composer-2.5[-fast]
-cursor	standard	grok-4.7-low	1	grok-4.7-medium[-fast], grok-4.7-low[-fast] (or cursor-grok-4.6-*), or composer-2.5[-fast]
-cursor	standard	grok-4.7-low-fast	1	grok-4.7-medium[-fast], grok-4.7-low[-fast] (or cursor-grok-4.6-*), or composer-2.5[-fast]
-cursor	standard	grok-4.7-medium	1	grok-4.7-medium[-fast], grok-4.7-low[-fast] (or cursor-grok-4.6-*), or composer-2.5[-fast]
-cursor	standard	grok-4.7-medium-fast	1	grok-4.7-medium[-fast], grok-4.7-low[-fast] (or cursor-grok-4.6-*), or composer-2.5[-fast]
-cursor	standard	grok-4.7-high	0	grok-4.7-medium[-fast], grok-4.7-low[-fast] (or cursor-grok-4.6-*), or composer-2.5[-fast]
-cursor	standard	grok-4.7-high-fast	0	grok-4.7-medium[-fast], grok-4.7-low[-fast] (or cursor-grok-4.6-*), or composer-2.5[-fast]
-cursor	standard	cursor-grok-4.6-low	1	grok-4.7-medium[-fast], grok-4.7-low[-fast] (or cursor-grok-4.6-*), or composer-2.5[-fast]
-cursor	standard	cursor-grok-4.6-low-fast	1	grok-4.7-medium[-fast], grok-4.7-low[-fast] (or cursor-grok-4.6-*), or composer-2.5[-fast]
-cursor	standard	cursor-grok-4.6-medium	1	grok-4.7-medium[-fast], grok-4.7-low[-fast] (or cursor-grok-4.6-*), or composer-2.5[-fast]
-cursor	standard	cursor-grok-4.6-medium-fast	1	grok-4.7-medium[-fast], grok-4.7-low[-fast] (or cursor-grok-4.6-*), or composer-2.5[-fast]
-cursor	standard	cursor-grok-4.6-high	0	grok-4.7-medium[-fast], grok-4.7-low[-fast] (or cursor-grok-4.6-*), or composer-2.5[-fast]
-cursor	standard	cursor-grok-4.6-high-fast	0	grok-4.7-medium[-fast], grok-4.7-low[-fast] (or cursor-grok-4.6-*), or composer-2.5[-fast]
-cursor	standard	composer-2.5	1	grok-4.7-medium[-fast], grok-4.7-low[-fast] (or cursor-grok-4.6-*), or composer-2.5[-fast]
-cursor	standard	composer-2.5-fast	1	grok-4.7-medium[-fast], grok-4.7-low[-fast] (or cursor-grok-4.6-*), or composer-2.5[-fast]
-cursor	standard	openrouter/deepseek/deepseek-v4.1-flash	0	grok-4.7-medium[-fast], grok-4.7-low[-fast] (or cursor-grok-4.6-*), or composer-2.5[-fast]
-cursor	standard	openrouter/deepseek/deepseek-v4-flash	0	grok-4.7-medium[-fast], grok-4.7-low[-fast] (or cursor-grok-4.6-*), or composer-2.5[-fast]
-cursor	standard	openrouter/z-ai/glm-5.3-flash	0	grok-4.7-medium[-fast], grok-4.7-low[-fast] (or cursor-grok-4.6-*), or composer-2.5[-fast]
-cursor	standard	openrouter/qwen/qwen3.8-flash	0	grok-4.7-medium[-fast], grok-4.7-low[-fast] (or cursor-grok-4.6-*), or composer-2.5[-fast]
-cursor	standard	gpt-5.6	0	grok-4.7-medium[-fast], grok-4.7-low[-fast] (or cursor-grok-4.6-*), or composer-2.5[-fast]
-cursor	standard	gpt-5.7-sol	0	grok-4.7-medium[-fast], grok-4.7-low[-fast] (or cursor-grok-4.6-*), or composer-2.5[-fast]
-cursor	standard	gpt-5.4-nano	0	grok-4.7-medium[-fast], grok-4.7-low[-fast] (or cursor-grok-4.6-*), or composer-2.5[-fast]
-cursor	standard	kimi-k3-high-fast	0	grok-4.7-medium[-fast], grok-4.7-low[-fast] (or cursor-grok-4.6-*), or composer-2.5[-fast]
-cursor	standard	kimi-k3-medium	0	grok-4.7-medium[-fast], grok-4.7-low[-fast] (or cursor-grok-4.6-*), or composer-2.5[-fast]
-cursor	standard	grok-4.7-xhigh	0	grok-4.7-medium[-fast], grok-4.7-low[-fast] (or cursor-grok-4.6-*), or composer-2.5[-fast]
-cursor	standard	grok-4.7-low-slow	0	grok-4.7-medium[-fast], grok-4.7-low[-fast] (or cursor-grok-4.6-*), or composer-2.5[-fast]
-cursor	standard	grok-4.6-high	0	grok-4.7-medium[-fast], grok-4.7-low[-fast] (or cursor-grok-4.6-*), or composer-2.5[-fast]
-cursor	standard	cursor-grok-4.6-high[effort=high]	0	grok-4.7-medium[-fast], grok-4.7-low[-fast] (or cursor-grok-4.6-*), or composer-2.5[-fast]
-cursor	standard	grok-4.7-high[effort=high]	0	grok-4.7-medium[-fast], grok-4.7-low[-fast] (or cursor-grok-4.6-*), or composer-2.5[-fast]
-cursor	standard	cursor-grok-4.6-lowx	0	grok-4.7-medium[-fast], grok-4.7-low[-fast] (or cursor-grok-4.6-*), or composer-2.5[-fast]
-cursor	standard	composer-2.5[effort=high]	0	grok-4.7-medium[-fast], grok-4.7-low[-fast] (or cursor-grok-4.6-*), or composer-2.5[-fast]
-cursor	standard	composer-2	0	grok-4.7-medium[-fast], grok-4.7-low[-fast] (or cursor-grok-4.6-*), or composer-2.5[-fast]
-cursor	standard	claude-opus-5-high	0	grok-4.7-medium[-fast], grok-4.7-low[-fast] (or cursor-grok-4.6-*), or composer-2.5[-fast]
-cursor	standard	claude-opus-5-high-fast	0	grok-4.7-medium[-fast], grok-4.7-low[-fast] (or cursor-grok-4.6-*), or composer-2.5[-fast]
-cursor	standard	claude-high	0	grok-4.7-medium[-fast], grok-4.7-low[-fast] (or cursor-grok-4.6-*), or composer-2.5[-fast]
-cursor	standard	claude--high	0	grok-4.7-medium[-fast], grok-4.7-low[-fast] (or cursor-grok-4.6-*), or composer-2.5[-fast]
-cursor	standard	claudex-high	0	grok-4.7-medium[-fast], grok-4.7-low[-fast] (or cursor-grok-4.6-*), or composer-2.5[-fast]
-cursor	standard	claude-thigh	0	grok-4.7-medium[-fast], grok-4.7-low[-fast] (or cursor-grok-4.6-*), or composer-2.5[-fast]
-cursor	standard	claude-opus-5[effort=high]	0	grok-4.7-medium[-fast], grok-4.7-low[-fast] (or cursor-grok-4.6-*), or composer-2.5[-fast]
-cursor	standard	claude-opus-5[context=1m,effort=high,fast=false]	0	grok-4.7-medium[-fast], grok-4.7-low[-fast] (or cursor-grok-4.6-*), or composer-2.5[-fast]
-cursor	standard	claude-opus-5[context=1m]	0	grok-4.7-medium[-fast], grok-4.7-low[-fast] (or cursor-grok-4.6-*), or composer-2.5[-fast]
-cursor	standard	claude-opus-5[xeffort=high]	0	grok-4.7-medium[-fast], grok-4.7-low[-fast] (or cursor-grok-4.6-*), or composer-2.5[-fast]
-cursor	standard	gpt-5.6-sol-high	0	grok-4.7-medium[-fast], grok-4.7-low[-fast] (or cursor-grok-4.6-*), or composer-2.5[-fast]
-cursor	standard	gpt-5.5-extra-high	0	grok-4.7-medium[-fast], grok-4.7-low[-fast] (or cursor-grok-4.6-*), or composer-2.5[-fast]
-cursor	standard	gpt-5.6-sol[effort=high]	0	grok-4.7-medium[-fast], grok-4.7-low[-fast] (or cursor-grok-4.6-*), or composer-2.5[-fast]
-cursor	standard	gpt-high	0	grok-4.7-medium[-fast], grok-4.7-low[-fast] (or cursor-grok-4.6-*), or composer-2.5[-fast]
-cursor	standard	claude-opus-5-high[context=1m]	0	grok-4.7-medium[-fast], grok-4.7-low[-fast] (or cursor-grok-4.6-*), or composer-2.5[-fast]
-cursor	standard	gpt-5.6-sol-high-fast[context=1m]	0	grok-4.7-medium[-fast], grok-4.7-low[-fast] (or cursor-grok-4.6-*), or composer-2.5[-fast]
-cursor	standard	claude-opus-5-high[effort=]	0	grok-4.7-medium[-fast], grok-4.7-low[-fast] (or cursor-grok-4.6-*), or composer-2.5[-fast]
-cursor	standard	claude-opus-5-high[]	0	grok-4.7-medium[-fast], grok-4.7-low[-fast] (or cursor-grok-4.6-*), or composer-2.5[-fast]
-cursor	standard	claude-opus-5-high[Context=1m]	0	grok-4.7-medium[-fast], grok-4.7-low[-fast] (or cursor-grok-4.6-*), or composer-2.5[-fast]
-cursor	standard	claude-opus-5-high[context=1m,]	0	grok-4.7-medium[-fast], grok-4.7-low[-fast] (or cursor-grok-4.6-*), or composer-2.5[-fast]
-cursor	standard	claude-opus-5[effort=high,context=1m]	0	grok-4.7-medium[-fast], grok-4.7-low[-fast] (or cursor-grok-4.6-*), or composer-2.5[-fast]
-cursor	standard	claude-opus-5[context=1m,effort=high]	0	grok-4.7-medium[-fast], grok-4.7-low[-fast] (or cursor-grok-4.6-*), or composer-2.5[-fast]
-cursor	standard	openrouter/deepseek/deepseek-v4-pro	0	grok-4.7-medium[-fast], grok-4.7-low[-fast] (or cursor-grok-4.6-*), or composer-2.5[-fast]
-cursor	standard	openrouter/foo/bar	0	grok-4.7-medium[-fast], grok-4.7-low[-fast] (or cursor-grok-4.6-*), or composer-2.5[-fast]
-cursor	standard	sonnet-5	0	grok-4.7-medium[-fast], grok-4.7-low[-fast] (or cursor-grok-4.6-*), or composer-2.5[-fast]
-cursor	standard	opus-fast	0	grok-4.7-medium[-fast], grok-4.7-low[-fast] (or cursor-grok-4.6-*), or composer-2.5[-fast]
-cursor	trivial	opus	0	grok-4.7-low[-fast] (or cursor-grok-4.6-low*) or composer-2.5[-fast]
-cursor	trivial	sonnet	0	grok-4.7-low[-fast] (or cursor-grok-4.6-low*) or composer-2.5[-fast]
-cursor	trivial	haiku	0	grok-4.7-low[-fast] (or cursor-grok-4.6-low*) or composer-2.5[-fast]
-cursor	trivial	fable	0	grok-4.7-low[-fast] (or cursor-grok-4.6-low*) or composer-2.5[-fast]
-cursor	trivial	claude-opus-5	0	grok-4.7-low[-fast] (or cursor-grok-4.6-low*) or composer-2.5[-fast]
-cursor	trivial	claude-sonnet-5	0	grok-4.7-low[-fast] (or cursor-grok-4.6-low*) or composer-2.5[-fast]
-cursor	trivial	claude-haiku-4-5	0	grok-4.7-low[-fast] (or cursor-grok-4.6-low*) or composer-2.5[-fast]
-cursor	trivial	claude-fable-5-1	0	grok-4.7-low[-fast] (or cursor-grok-4.6-low*) or composer-2.5[-fast]
-cursor	trivial	gpt-5.6-sol	0	grok-4.7-low[-fast] (or cursor-grok-4.6-low*) or composer-2.5[-fast]
-cursor	trivial	gpt-5.6-terra	0	grok-4.7-low[-fast] (or cursor-grok-4.6-low*) or composer-2.5[-fast]
-cursor	trivial	gpt-5.6-luna	0	grok-4.7-low[-fast] (or cursor-grok-4.6-low*) or composer-2.5[-fast]
-cursor	trivial	gpt-5.5	0	grok-4.7-low[-fast] (or cursor-grok-4.6-low*) or composer-2.5[-fast]
-cursor	trivial	gpt-5.4	0	grok-4.7-low[-fast] (or cursor-grok-4.6-low*) or composer-2.5[-fast]
-cursor	trivial	gpt-5.4-mini	0	grok-4.7-low[-fast] (or cursor-grok-4.6-low*) or composer-2.5[-fast]
-cursor	trivial	kimi-k3-high	0	grok-4.7-low[-fast] (or cursor-grok-4.6-low*) or composer-2.5[-fast]
-cursor	trivial	grok-4.7-low	1	grok-4.7-low[-fast] (or cursor-grok-4.6-low*) or composer-2.5[-fast]
-cursor	trivial	grok-4.7-low-fast	1	grok-4.7-low[-fast] (or cursor-grok-4.6-low*) or composer-2.5[-fast]
-cursor	trivial	grok-4.7-medium	0	grok-4.7-low[-fast] (or cursor-grok-4.6-low*) or composer-2.5[-fast]
-cursor	trivial	grok-4.7-medium-fast	0	grok-4.7-low[-fast] (or cursor-grok-4.6-low*) or composer-2.5[-fast]
-cursor	trivial	grok-4.7-high	0	grok-4.7-low[-fast] (or cursor-grok-4.6-low*) or composer-2.5[-fast]
-cursor	trivial	grok-4.7-high-fast	0	grok-4.7-low[-fast] (or cursor-grok-4.6-low*) or composer-2.5[-fast]
-cursor	trivial	cursor-grok-4.6-low	1	grok-4.7-low[-fast] (or cursor-grok-4.6-low*) or composer-2.5[-fast]
-cursor	trivial	cursor-grok-4.6-low-fast	1	grok-4.7-low[-fast] (or cursor-grok-4.6-low*) or composer-2.5[-fast]
-cursor	trivial	cursor-grok-4.6-medium	0	grok-4.7-low[-fast] (or cursor-grok-4.6-low*) or composer-2.5[-fast]
-cursor	trivial	cursor-grok-4.6-medium-fast	0	grok-4.7-low[-fast] (or cursor-grok-4.6-low*) or composer-2.5[-fast]
-cursor	trivial	cursor-grok-4.6-high	0	grok-4.7-low[-fast] (or cursor-grok-4.6-low*) or composer-2.5[-fast]
-cursor	trivial	cursor-grok-4.6-high-fast	0	grok-4.7-low[-fast] (or cursor-grok-4.6-low*) or composer-2.5[-fast]
-cursor	trivial	composer-2.5	1	grok-4.7-low[-fast] (or cursor-grok-4.6-low*) or composer-2.5[-fast]
-cursor	trivial	composer-2.5-fast	1	grok-4.7-low[-fast] (or cursor-grok-4.6-low*) or composer-2.5[-fast]
-cursor	trivial	openrouter/deepseek/deepseek-v4.1-flash	0	grok-4.7-low[-fast] (or cursor-grok-4.6-low*) or composer-2.5[-fast]
-cursor	trivial	openrouter/deepseek/deepseek-v4-flash	0	grok-4.7-low[-fast] (or cursor-grok-4.6-low*) or composer-2.5[-fast]
-cursor	trivial	openrouter/z-ai/glm-5.3-flash	0	grok-4.7-low[-fast] (or cursor-grok-4.6-low*) or composer-2.5[-fast]
-cursor	trivial	openrouter/qwen/qwen3.8-flash	0	grok-4.7-low[-fast] (or cursor-grok-4.6-low*) or composer-2.5[-fast]
-cursor	trivial	gpt-5.6	0	grok-4.7-low[-fast] (or cursor-grok-4.6-low*) or composer-2.5[-fast]
-cursor	trivial	gpt-5.7-sol	0	grok-4.7-low[-fast] (or cursor-grok-4.6-low*) or composer-2.5[-fast]
-cursor	trivial	gpt-5.4-nano	0	grok-4.7-low[-fast] (or cursor-grok-4.6-low*) or composer-2.5[-fast]
-cursor	trivial	kimi-k3-high-fast	0	grok-4.7-low[-fast] (or cursor-grok-4.6-low*) or composer-2.5[-fast]
-cursor	trivial	kimi-k3-medium	0	grok-4.7-low[-fast] (or cursor-grok-4.6-low*) or composer-2.5[-fast]
-cursor	trivial	grok-4.7-xhigh	0	grok-4.7-low[-fast] (or cursor-grok-4.6-low*) or composer-2.5[-fast]
-cursor	trivial	grok-4.7-low-slow	0	grok-4.7-low[-fast] (or cursor-grok-4.6-low*) or composer-2.5[-fast]
-cursor	trivial	grok-4.6-high	0	grok-4.7-low[-fast] (or cursor-grok-4.6-low*) or composer-2.5[-fast]
-cursor	trivial	cursor-grok-4.6-high[effort=high]	0	grok-4.7-low[-fast] (or cursor-grok-4.6-low*) or composer-2.5[-fast]
-cursor	trivial	grok-4.7-high[effort=high]	0	grok-4.7-low[-fast] (or cursor-grok-4.6-low*) or composer-2.5[-fast]
-cursor	trivial	cursor-grok-4.6-lowx	0	grok-4.7-low[-fast] (or cursor-grok-4.6-low*) or composer-2.5[-fast]
-cursor	trivial	composer-2.5[effort=high]	0	grok-4.7-low[-fast] (or cursor-grok-4.6-low*) or composer-2.5[-fast]
-cursor	trivial	composer-2	0	grok-4.7-low[-fast] (or cursor-grok-4.6-low*) or composer-2.5[-fast]
-cursor	trivial	claude-opus-5-high	0	grok-4.7-low[-fast] (or cursor-grok-4.6-low*) or composer-2.5[-fast]
-cursor	trivial	claude-opus-5-high-fast	0	grok-4.7-low[-fast] (or cursor-grok-4.6-low*) or composer-2.5[-fast]
-cursor	trivial	claude-high	0	grok-4.7-low[-fast] (or cursor-grok-4.6-low*) or composer-2.5[-fast]
-cursor	trivial	claude--high	0	grok-4.7-low[-fast] (or cursor-grok-4.6-low*) or composer-2.5[-fast]
-cursor	trivial	claudex-high	0	grok-4.7-low[-fast] (or cursor-grok-4.6-low*) or composer-2.5[-fast]
-cursor	trivial	claude-thigh	0	grok-4.7-low[-fast] (or cursor-grok-4.6-low*) or composer-2.5[-fast]
-cursor	trivial	claude-opus-5[effort=high]	0	grok-4.7-low[-fast] (or cursor-grok-4.6-low*) or composer-2.5[-fast]
-cursor	trivial	claude-opus-5[context=1m,effort=high,fast=false]	0	grok-4.7-low[-fast] (or cursor-grok-4.6-low*) or composer-2.5[-fast]
-cursor	trivial	claude-opus-5[context=1m]	0	grok-4.7-low[-fast] (or cursor-grok-4.6-low*) or composer-2.5[-fast]
-cursor	trivial	claude-opus-5[xeffort=high]	0	grok-4.7-low[-fast] (or cursor-grok-4.6-low*) or composer-2.5[-fast]
-cursor	trivial	gpt-5.6-sol-high	0	grok-4.7-low[-fast] (or cursor-grok-4.6-low*) or composer-2.5[-fast]
-cursor	trivial	gpt-5.5-extra-high	0	grok-4.7-low[-fast] (or cursor-grok-4.6-low*) or composer-2.5[-fast]
-cursor	trivial	gpt-5.6-sol[effort=high]	0	grok-4.7-low[-fast] (or cursor-grok-4.6-low*) or composer-2.5[-fast]
-cursor	trivial	gpt-high	0	grok-4.7-low[-fast] (or cursor-grok-4.6-low*) or composer-2.5[-fast]
-cursor	trivial	claude-opus-5-high[context=1m]	0	grok-4.7-low[-fast] (or cursor-grok-4.6-low*) or composer-2.5[-fast]
-cursor	trivial	gpt-5.6-sol-high-fast[context=1m]	0	grok-4.7-low[-fast] (or cursor-grok-4.6-low*) or composer-2.5[-fast]
-cursor	trivial	claude-opus-5-high[effort=]	0	grok-4.7-low[-fast] (or cursor-grok-4.6-low*) or composer-2.5[-fast]
-cursor	trivial	claude-opus-5-high[]	0	grok-4.7-low[-fast] (or cursor-grok-4.6-low*) or composer-2.5[-fast]
-cursor	trivial	claude-opus-5-high[Context=1m]	0	grok-4.7-low[-fast] (or cursor-grok-4.6-low*) or composer-2.5[-fast]
-cursor	trivial	claude-opus-5-high[context=1m,]	0	grok-4.7-low[-fast] (or cursor-grok-4.6-low*) or composer-2.5[-fast]
-cursor	trivial	claude-opus-5[effort=high,context=1m]	0	grok-4.7-low[-fast] (or cursor-grok-4.6-low*) or composer-2.5[-fast]
-cursor	trivial	claude-opus-5[context=1m,effort=high]	0	grok-4.7-low[-fast] (or cursor-grok-4.6-low*) or composer-2.5[-fast]
-cursor	trivial	openrouter/deepseek/deepseek-v4-pro	0	grok-4.7-low[-fast] (or cursor-grok-4.6-low*) or composer-2.5[-fast]
-cursor	trivial	openrouter/foo/bar	0	grok-4.7-low[-fast] (or cursor-grok-4.6-low*) or composer-2.5[-fast]
-cursor	trivial	sonnet-5	0	grok-4.7-low[-fast] (or cursor-grok-4.6-low*) or composer-2.5[-fast]
-cursor	trivial	opus-fast	0	grok-4.7-low[-fast] (or cursor-grok-4.6-low*) or composer-2.5[-fast]
+grok	deep	opus	0	kimi-k3-high, grok-4.7-medium[-fast], grok-4.7-high[-fast] (or cursor-grok-4.6-*), composer-2.5[-fast], or an effort-suffixed/bracketed claude-*/gpt-* id
+grok	deep	sonnet	0	kimi-k3-high, grok-4.7-medium[-fast], grok-4.7-high[-fast] (or cursor-grok-4.6-*), composer-2.5[-fast], or an effort-suffixed/bracketed claude-*/gpt-* id
+grok	deep	haiku	0	kimi-k3-high, grok-4.7-medium[-fast], grok-4.7-high[-fast] (or cursor-grok-4.6-*), composer-2.5[-fast], or an effort-suffixed/bracketed claude-*/gpt-* id
+grok	deep	fable	0	kimi-k3-high, grok-4.7-medium[-fast], grok-4.7-high[-fast] (or cursor-grok-4.6-*), composer-2.5[-fast], or an effort-suffixed/bracketed claude-*/gpt-* id
+grok	deep	claude-opus-5	0	kimi-k3-high, grok-4.7-medium[-fast], grok-4.7-high[-fast] (or cursor-grok-4.6-*), composer-2.5[-fast], or an effort-suffixed/bracketed claude-*/gpt-* id
+grok	deep	claude-sonnet-5	0	kimi-k3-high, grok-4.7-medium[-fast], grok-4.7-high[-fast] (or cursor-grok-4.6-*), composer-2.5[-fast], or an effort-suffixed/bracketed claude-*/gpt-* id
+grok	deep	claude-haiku-4-5	0	kimi-k3-high, grok-4.7-medium[-fast], grok-4.7-high[-fast] (or cursor-grok-4.6-*), composer-2.5[-fast], or an effort-suffixed/bracketed claude-*/gpt-* id
+grok	deep	claude-fable-5-1	0	kimi-k3-high, grok-4.7-medium[-fast], grok-4.7-high[-fast] (or cursor-grok-4.6-*), composer-2.5[-fast], or an effort-suffixed/bracketed claude-*/gpt-* id
+grok	deep	gpt-5.6-sol	0	kimi-k3-high, grok-4.7-medium[-fast], grok-4.7-high[-fast] (or cursor-grok-4.6-*), composer-2.5[-fast], or an effort-suffixed/bracketed claude-*/gpt-* id
+grok	deep	gpt-5.6-terra	0	kimi-k3-high, grok-4.7-medium[-fast], grok-4.7-high[-fast] (or cursor-grok-4.6-*), composer-2.5[-fast], or an effort-suffixed/bracketed claude-*/gpt-* id
+grok	deep	gpt-5.6-luna	0	kimi-k3-high, grok-4.7-medium[-fast], grok-4.7-high[-fast] (or cursor-grok-4.6-*), composer-2.5[-fast], or an effort-suffixed/bracketed claude-*/gpt-* id
+grok	deep	gpt-5.5	0	kimi-k3-high, grok-4.7-medium[-fast], grok-4.7-high[-fast] (or cursor-grok-4.6-*), composer-2.5[-fast], or an effort-suffixed/bracketed claude-*/gpt-* id
+grok	deep	gpt-5.4	0	kimi-k3-high, grok-4.7-medium[-fast], grok-4.7-high[-fast] (or cursor-grok-4.6-*), composer-2.5[-fast], or an effort-suffixed/bracketed claude-*/gpt-* id
+grok	deep	gpt-5.4-mini	0	kimi-k3-high, grok-4.7-medium[-fast], grok-4.7-high[-fast] (or cursor-grok-4.6-*), composer-2.5[-fast], or an effort-suffixed/bracketed claude-*/gpt-* id
+grok	deep	kimi-k3-high	1	kimi-k3-high, grok-4.7-medium[-fast], grok-4.7-high[-fast] (or cursor-grok-4.6-*), composer-2.5[-fast], or an effort-suffixed/bracketed claude-*/gpt-* id
+grok	deep	grok-4.7-low	0	kimi-k3-high, grok-4.7-medium[-fast], grok-4.7-high[-fast] (or cursor-grok-4.6-*), composer-2.5[-fast], or an effort-suffixed/bracketed claude-*/gpt-* id
+grok	deep	grok-4.7-low-fast	0	kimi-k3-high, grok-4.7-medium[-fast], grok-4.7-high[-fast] (or cursor-grok-4.6-*), composer-2.5[-fast], or an effort-suffixed/bracketed claude-*/gpt-* id
+grok	deep	grok-4.7-medium	1	kimi-k3-high, grok-4.7-medium[-fast], grok-4.7-high[-fast] (or cursor-grok-4.6-*), composer-2.5[-fast], or an effort-suffixed/bracketed claude-*/gpt-* id
+grok	deep	grok-4.7-medium-fast	1	kimi-k3-high, grok-4.7-medium[-fast], grok-4.7-high[-fast] (or cursor-grok-4.6-*), composer-2.5[-fast], or an effort-suffixed/bracketed claude-*/gpt-* id
+grok	deep	grok-4.7-high	1	kimi-k3-high, grok-4.7-medium[-fast], grok-4.7-high[-fast] (or cursor-grok-4.6-*), composer-2.5[-fast], or an effort-suffixed/bracketed claude-*/gpt-* id
+grok	deep	grok-4.7-high-fast	1	kimi-k3-high, grok-4.7-medium[-fast], grok-4.7-high[-fast] (or cursor-grok-4.6-*), composer-2.5[-fast], or an effort-suffixed/bracketed claude-*/gpt-* id
+grok	deep	cursor-grok-4.6-low	0	kimi-k3-high, grok-4.7-medium[-fast], grok-4.7-high[-fast] (or cursor-grok-4.6-*), composer-2.5[-fast], or an effort-suffixed/bracketed claude-*/gpt-* id
+grok	deep	cursor-grok-4.6-low-fast	0	kimi-k3-high, grok-4.7-medium[-fast], grok-4.7-high[-fast] (or cursor-grok-4.6-*), composer-2.5[-fast], or an effort-suffixed/bracketed claude-*/gpt-* id
+grok	deep	cursor-grok-4.6-medium	1	kimi-k3-high, grok-4.7-medium[-fast], grok-4.7-high[-fast] (or cursor-grok-4.6-*), composer-2.5[-fast], or an effort-suffixed/bracketed claude-*/gpt-* id
+grok	deep	cursor-grok-4.6-medium-fast	1	kimi-k3-high, grok-4.7-medium[-fast], grok-4.7-high[-fast] (or cursor-grok-4.6-*), composer-2.5[-fast], or an effort-suffixed/bracketed claude-*/gpt-* id
+grok	deep	cursor-grok-4.6-high	1	kimi-k3-high, grok-4.7-medium[-fast], grok-4.7-high[-fast] (or cursor-grok-4.6-*), composer-2.5[-fast], or an effort-suffixed/bracketed claude-*/gpt-* id
+grok	deep	cursor-grok-4.6-high-fast	1	kimi-k3-high, grok-4.7-medium[-fast], grok-4.7-high[-fast] (or cursor-grok-4.6-*), composer-2.5[-fast], or an effort-suffixed/bracketed claude-*/gpt-* id
+grok	deep	composer-2.5	1	kimi-k3-high, grok-4.7-medium[-fast], grok-4.7-high[-fast] (or cursor-grok-4.6-*), composer-2.5[-fast], or an effort-suffixed/bracketed claude-*/gpt-* id
+grok	deep	composer-2.5-fast	1	kimi-k3-high, grok-4.7-medium[-fast], grok-4.7-high[-fast] (or cursor-grok-4.6-*), composer-2.5[-fast], or an effort-suffixed/bracketed claude-*/gpt-* id
+grok	deep	openrouter/deepseek/deepseek-v4.1-flash	0	kimi-k3-high, grok-4.7-medium[-fast], grok-4.7-high[-fast] (or cursor-grok-4.6-*), composer-2.5[-fast], or an effort-suffixed/bracketed claude-*/gpt-* id
+grok	deep	openrouter/deepseek/deepseek-v4-flash	0	kimi-k3-high, grok-4.7-medium[-fast], grok-4.7-high[-fast] (or cursor-grok-4.6-*), composer-2.5[-fast], or an effort-suffixed/bracketed claude-*/gpt-* id
+grok	deep	openrouter/z-ai/glm-5.3-flash	0	kimi-k3-high, grok-4.7-medium[-fast], grok-4.7-high[-fast] (or cursor-grok-4.6-*), composer-2.5[-fast], or an effort-suffixed/bracketed claude-*/gpt-* id
+grok	deep	openrouter/qwen/qwen3.8-flash	0	kimi-k3-high, grok-4.7-medium[-fast], grok-4.7-high[-fast] (or cursor-grok-4.6-*), composer-2.5[-fast], or an effort-suffixed/bracketed claude-*/gpt-* id
+grok	deep	gpt-5.6	0	kimi-k3-high, grok-4.7-medium[-fast], grok-4.7-high[-fast] (or cursor-grok-4.6-*), composer-2.5[-fast], or an effort-suffixed/bracketed claude-*/gpt-* id
+grok	deep	gpt-5.7-sol	0	kimi-k3-high, grok-4.7-medium[-fast], grok-4.7-high[-fast] (or cursor-grok-4.6-*), composer-2.5[-fast], or an effort-suffixed/bracketed claude-*/gpt-* id
+grok	deep	gpt-5.4-nano	0	kimi-k3-high, grok-4.7-medium[-fast], grok-4.7-high[-fast] (or cursor-grok-4.6-*), composer-2.5[-fast], or an effort-suffixed/bracketed claude-*/gpt-* id
+grok	deep	kimi-k3-high-fast	0	kimi-k3-high, grok-4.7-medium[-fast], grok-4.7-high[-fast] (or cursor-grok-4.6-*), composer-2.5[-fast], or an effort-suffixed/bracketed claude-*/gpt-* id
+grok	deep	kimi-k3-medium	0	kimi-k3-high, grok-4.7-medium[-fast], grok-4.7-high[-fast] (or cursor-grok-4.6-*), composer-2.5[-fast], or an effort-suffixed/bracketed claude-*/gpt-* id
+grok	deep	grok-4.7-xhigh	0	kimi-k3-high, grok-4.7-medium[-fast], grok-4.7-high[-fast] (or cursor-grok-4.6-*), composer-2.5[-fast], or an effort-suffixed/bracketed claude-*/gpt-* id
+grok	deep	grok-4.7-low-slow	0	kimi-k3-high, grok-4.7-medium[-fast], grok-4.7-high[-fast] (or cursor-grok-4.6-*), composer-2.5[-fast], or an effort-suffixed/bracketed claude-*/gpt-* id
+grok	deep	grok-4.6-high	0	kimi-k3-high, grok-4.7-medium[-fast], grok-4.7-high[-fast] (or cursor-grok-4.6-*), composer-2.5[-fast], or an effort-suffixed/bracketed claude-*/gpt-* id
+grok	deep	cursor-grok-4.6-high[effort=high]	0	kimi-k3-high, grok-4.7-medium[-fast], grok-4.7-high[-fast] (or cursor-grok-4.6-*), composer-2.5[-fast], or an effort-suffixed/bracketed claude-*/gpt-* id
+grok	deep	grok-4.7-high[effort=high]	0	kimi-k3-high, grok-4.7-medium[-fast], grok-4.7-high[-fast] (or cursor-grok-4.6-*), composer-2.5[-fast], or an effort-suffixed/bracketed claude-*/gpt-* id
+grok	deep	cursor-grok-4.6-lowx	0	kimi-k3-high, grok-4.7-medium[-fast], grok-4.7-high[-fast] (or cursor-grok-4.6-*), composer-2.5[-fast], or an effort-suffixed/bracketed claude-*/gpt-* id
+grok	deep	composer-2.5[effort=high]	0	kimi-k3-high, grok-4.7-medium[-fast], grok-4.7-high[-fast] (or cursor-grok-4.6-*), composer-2.5[-fast], or an effort-suffixed/bracketed claude-*/gpt-* id
+grok	deep	composer-2	0	kimi-k3-high, grok-4.7-medium[-fast], grok-4.7-high[-fast] (or cursor-grok-4.6-*), composer-2.5[-fast], or an effort-suffixed/bracketed claude-*/gpt-* id
+grok	deep	claude-opus-5-high	1	kimi-k3-high, grok-4.7-medium[-fast], grok-4.7-high[-fast] (or cursor-grok-4.6-*), composer-2.5[-fast], or an effort-suffixed/bracketed claude-*/gpt-* id
+grok	deep	claude-opus-5-high-fast	1	kimi-k3-high, grok-4.7-medium[-fast], grok-4.7-high[-fast] (or cursor-grok-4.6-*), composer-2.5[-fast], or an effort-suffixed/bracketed claude-*/gpt-* id
+grok	deep	claude-high	1	kimi-k3-high, grok-4.7-medium[-fast], grok-4.7-high[-fast] (or cursor-grok-4.6-*), composer-2.5[-fast], or an effort-suffixed/bracketed claude-*/gpt-* id
+grok	deep	claude--high	1	kimi-k3-high, grok-4.7-medium[-fast], grok-4.7-high[-fast] (or cursor-grok-4.6-*), composer-2.5[-fast], or an effort-suffixed/bracketed claude-*/gpt-* id
+grok	deep	claudex-high	0	kimi-k3-high, grok-4.7-medium[-fast], grok-4.7-high[-fast] (or cursor-grok-4.6-*), composer-2.5[-fast], or an effort-suffixed/bracketed claude-*/gpt-* id
+grok	deep	claude-thigh	0	kimi-k3-high, grok-4.7-medium[-fast], grok-4.7-high[-fast] (or cursor-grok-4.6-*), composer-2.5[-fast], or an effort-suffixed/bracketed claude-*/gpt-* id
+grok	deep	claude-opus-5[effort=high]	1	kimi-k3-high, grok-4.7-medium[-fast], grok-4.7-high[-fast] (or cursor-grok-4.6-*), composer-2.5[-fast], or an effort-suffixed/bracketed claude-*/gpt-* id
+grok	deep	claude-opus-5[context=1m,effort=high,fast=false]	1	kimi-k3-high, grok-4.7-medium[-fast], grok-4.7-high[-fast] (or cursor-grok-4.6-*), composer-2.5[-fast], or an effort-suffixed/bracketed claude-*/gpt-* id
+grok	deep	claude-opus-5[context=1m]	0	kimi-k3-high, grok-4.7-medium[-fast], grok-4.7-high[-fast] (or cursor-grok-4.6-*), composer-2.5[-fast], or an effort-suffixed/bracketed claude-*/gpt-* id
+grok	deep	claude-opus-5[xeffort=high]	0	kimi-k3-high, grok-4.7-medium[-fast], grok-4.7-high[-fast] (or cursor-grok-4.6-*), composer-2.5[-fast], or an effort-suffixed/bracketed claude-*/gpt-* id
+grok	deep	gpt-5.6-sol-high	1	kimi-k3-high, grok-4.7-medium[-fast], grok-4.7-high[-fast] (or cursor-grok-4.6-*), composer-2.5[-fast], or an effort-suffixed/bracketed claude-*/gpt-* id
+grok	deep	gpt-5.5-extra-high	1	kimi-k3-high, grok-4.7-medium[-fast], grok-4.7-high[-fast] (or cursor-grok-4.6-*), composer-2.5[-fast], or an effort-suffixed/bracketed claude-*/gpt-* id
+grok	deep	gpt-5.6-sol[effort=high]	1	kimi-k3-high, grok-4.7-medium[-fast], grok-4.7-high[-fast] (or cursor-grok-4.6-*), composer-2.5[-fast], or an effort-suffixed/bracketed claude-*/gpt-* id
+grok	deep	gpt-high	1	kimi-k3-high, grok-4.7-medium[-fast], grok-4.7-high[-fast] (or cursor-grok-4.6-*), composer-2.5[-fast], or an effort-suffixed/bracketed claude-*/gpt-* id
+grok	deep	claude-opus-5-high[context=1m]	1	kimi-k3-high, grok-4.7-medium[-fast], grok-4.7-high[-fast] (or cursor-grok-4.6-*), composer-2.5[-fast], or an effort-suffixed/bracketed claude-*/gpt-* id
+grok	deep	gpt-5.6-sol-high-fast[context=1m]	1	kimi-k3-high, grok-4.7-medium[-fast], grok-4.7-high[-fast] (or cursor-grok-4.6-*), composer-2.5[-fast], or an effort-suffixed/bracketed claude-*/gpt-* id
+grok	deep	claude-opus-5-high[effort=]	0	kimi-k3-high, grok-4.7-medium[-fast], grok-4.7-high[-fast] (or cursor-grok-4.6-*), composer-2.5[-fast], or an effort-suffixed/bracketed claude-*/gpt-* id
+grok	deep	claude-opus-5-high[]	0	kimi-k3-high, grok-4.7-medium[-fast], grok-4.7-high[-fast] (or cursor-grok-4.6-*), composer-2.5[-fast], or an effort-suffixed/bracketed claude-*/gpt-* id
+grok	deep	claude-opus-5-high[Context=1m]	0	kimi-k3-high, grok-4.7-medium[-fast], grok-4.7-high[-fast] (or cursor-grok-4.6-*), composer-2.5[-fast], or an effort-suffixed/bracketed claude-*/gpt-* id
+grok	deep	claude-opus-5-high[context=1m,]	0	kimi-k3-high, grok-4.7-medium[-fast], grok-4.7-high[-fast] (or cursor-grok-4.6-*), composer-2.5[-fast], or an effort-suffixed/bracketed claude-*/gpt-* id
+grok	deep	claude-opus-5[effort=high,context=1m]	1	kimi-k3-high, grok-4.7-medium[-fast], grok-4.7-high[-fast] (or cursor-grok-4.6-*), composer-2.5[-fast], or an effort-suffixed/bracketed claude-*/gpt-* id
+grok	deep	claude-opus-5[context=1m,effort=high]	1	kimi-k3-high, grok-4.7-medium[-fast], grok-4.7-high[-fast] (or cursor-grok-4.6-*), composer-2.5[-fast], or an effort-suffixed/bracketed claude-*/gpt-* id
+grok	deep	openrouter/deepseek/deepseek-v4-pro	0	kimi-k3-high, grok-4.7-medium[-fast], grok-4.7-high[-fast] (or cursor-grok-4.6-*), composer-2.5[-fast], or an effort-suffixed/bracketed claude-*/gpt-* id
+grok	deep	openrouter/foo/bar	0	kimi-k3-high, grok-4.7-medium[-fast], grok-4.7-high[-fast] (or cursor-grok-4.6-*), composer-2.5[-fast], or an effort-suffixed/bracketed claude-*/gpt-* id
+grok	deep	sonnet-5	0	kimi-k3-high, grok-4.7-medium[-fast], grok-4.7-high[-fast] (or cursor-grok-4.6-*), composer-2.5[-fast], or an effort-suffixed/bracketed claude-*/gpt-* id
+grok	deep	opus-fast	0	kimi-k3-high, grok-4.7-medium[-fast], grok-4.7-high[-fast] (or cursor-grok-4.6-*), composer-2.5[-fast], or an effort-suffixed/bracketed claude-*/gpt-* id
+grok	standard	opus	0	grok-4.7-medium[-fast], grok-4.7-low[-fast] (or cursor-grok-4.6-*), or composer-2.5[-fast]
+grok	standard	sonnet	0	grok-4.7-medium[-fast], grok-4.7-low[-fast] (or cursor-grok-4.6-*), or composer-2.5[-fast]
+grok	standard	haiku	0	grok-4.7-medium[-fast], grok-4.7-low[-fast] (or cursor-grok-4.6-*), or composer-2.5[-fast]
+grok	standard	fable	0	grok-4.7-medium[-fast], grok-4.7-low[-fast] (or cursor-grok-4.6-*), or composer-2.5[-fast]
+grok	standard	claude-opus-5	0	grok-4.7-medium[-fast], grok-4.7-low[-fast] (or cursor-grok-4.6-*), or composer-2.5[-fast]
+grok	standard	claude-sonnet-5	0	grok-4.7-medium[-fast], grok-4.7-low[-fast] (or cursor-grok-4.6-*), or composer-2.5[-fast]
+grok	standard	claude-haiku-4-5	0	grok-4.7-medium[-fast], grok-4.7-low[-fast] (or cursor-grok-4.6-*), or composer-2.5[-fast]
+grok	standard	claude-fable-5-1	0	grok-4.7-medium[-fast], grok-4.7-low[-fast] (or cursor-grok-4.6-*), or composer-2.5[-fast]
+grok	standard	gpt-5.6-sol	0	grok-4.7-medium[-fast], grok-4.7-low[-fast] (or cursor-grok-4.6-*), or composer-2.5[-fast]
+grok	standard	gpt-5.6-terra	0	grok-4.7-medium[-fast], grok-4.7-low[-fast] (or cursor-grok-4.6-*), or composer-2.5[-fast]
+grok	standard	gpt-5.6-luna	0	grok-4.7-medium[-fast], grok-4.7-low[-fast] (or cursor-grok-4.6-*), or composer-2.5[-fast]
+grok	standard	gpt-5.5	0	grok-4.7-medium[-fast], grok-4.7-low[-fast] (or cursor-grok-4.6-*), or composer-2.5[-fast]
+grok	standard	gpt-5.4	0	grok-4.7-medium[-fast], grok-4.7-low[-fast] (or cursor-grok-4.6-*), or composer-2.5[-fast]
+grok	standard	gpt-5.4-mini	0	grok-4.7-medium[-fast], grok-4.7-low[-fast] (or cursor-grok-4.6-*), or composer-2.5[-fast]
+grok	standard	kimi-k3-high	0	grok-4.7-medium[-fast], grok-4.7-low[-fast] (or cursor-grok-4.6-*), or composer-2.5[-fast]
+grok	standard	grok-4.7-low	1	grok-4.7-medium[-fast], grok-4.7-low[-fast] (or cursor-grok-4.6-*), or composer-2.5[-fast]
+grok	standard	grok-4.7-low-fast	1	grok-4.7-medium[-fast], grok-4.7-low[-fast] (or cursor-grok-4.6-*), or composer-2.5[-fast]
+grok	standard	grok-4.7-medium	1	grok-4.7-medium[-fast], grok-4.7-low[-fast] (or cursor-grok-4.6-*), or composer-2.5[-fast]
+grok	standard	grok-4.7-medium-fast	1	grok-4.7-medium[-fast], grok-4.7-low[-fast] (or cursor-grok-4.6-*), or composer-2.5[-fast]
+grok	standard	grok-4.7-high	0	grok-4.7-medium[-fast], grok-4.7-low[-fast] (or cursor-grok-4.6-*), or composer-2.5[-fast]
+grok	standard	grok-4.7-high-fast	0	grok-4.7-medium[-fast], grok-4.7-low[-fast] (or cursor-grok-4.6-*), or composer-2.5[-fast]
+grok	standard	cursor-grok-4.6-low	1	grok-4.7-medium[-fast], grok-4.7-low[-fast] (or cursor-grok-4.6-*), or composer-2.5[-fast]
+grok	standard	cursor-grok-4.6-low-fast	1	grok-4.7-medium[-fast], grok-4.7-low[-fast] (or cursor-grok-4.6-*), or composer-2.5[-fast]
+grok	standard	cursor-grok-4.6-medium	1	grok-4.7-medium[-fast], grok-4.7-low[-fast] (or cursor-grok-4.6-*), or composer-2.5[-fast]
+grok	standard	cursor-grok-4.6-medium-fast	1	grok-4.7-medium[-fast], grok-4.7-low[-fast] (or cursor-grok-4.6-*), or composer-2.5[-fast]
+grok	standard	cursor-grok-4.6-high	0	grok-4.7-medium[-fast], grok-4.7-low[-fast] (or cursor-grok-4.6-*), or composer-2.5[-fast]
+grok	standard	cursor-grok-4.6-high-fast	0	grok-4.7-medium[-fast], grok-4.7-low[-fast] (or cursor-grok-4.6-*), or composer-2.5[-fast]
+grok	standard	composer-2.5	1	grok-4.7-medium[-fast], grok-4.7-low[-fast] (or cursor-grok-4.6-*), or composer-2.5[-fast]
+grok	standard	composer-2.5-fast	1	grok-4.7-medium[-fast], grok-4.7-low[-fast] (or cursor-grok-4.6-*), or composer-2.5[-fast]
+grok	standard	openrouter/deepseek/deepseek-v4.1-flash	0	grok-4.7-medium[-fast], grok-4.7-low[-fast] (or cursor-grok-4.6-*), or composer-2.5[-fast]
+grok	standard	openrouter/deepseek/deepseek-v4-flash	0	grok-4.7-medium[-fast], grok-4.7-low[-fast] (or cursor-grok-4.6-*), or composer-2.5[-fast]
+grok	standard	openrouter/z-ai/glm-5.3-flash	0	grok-4.7-medium[-fast], grok-4.7-low[-fast] (or cursor-grok-4.6-*), or composer-2.5[-fast]
+grok	standard	openrouter/qwen/qwen3.8-flash	0	grok-4.7-medium[-fast], grok-4.7-low[-fast] (or cursor-grok-4.6-*), or composer-2.5[-fast]
+grok	standard	gpt-5.6	0	grok-4.7-medium[-fast], grok-4.7-low[-fast] (or cursor-grok-4.6-*), or composer-2.5[-fast]
+grok	standard	gpt-5.7-sol	0	grok-4.7-medium[-fast], grok-4.7-low[-fast] (or cursor-grok-4.6-*), or composer-2.5[-fast]
+grok	standard	gpt-5.4-nano	0	grok-4.7-medium[-fast], grok-4.7-low[-fast] (or cursor-grok-4.6-*), or composer-2.5[-fast]
+grok	standard	kimi-k3-high-fast	0	grok-4.7-medium[-fast], grok-4.7-low[-fast] (or cursor-grok-4.6-*), or composer-2.5[-fast]
+grok	standard	kimi-k3-medium	0	grok-4.7-medium[-fast], grok-4.7-low[-fast] (or cursor-grok-4.6-*), or composer-2.5[-fast]
+grok	standard	grok-4.7-xhigh	0	grok-4.7-medium[-fast], grok-4.7-low[-fast] (or cursor-grok-4.6-*), or composer-2.5[-fast]
+grok	standard	grok-4.7-low-slow	0	grok-4.7-medium[-fast], grok-4.7-low[-fast] (or cursor-grok-4.6-*), or composer-2.5[-fast]
+grok	standard	grok-4.6-high	0	grok-4.7-medium[-fast], grok-4.7-low[-fast] (or cursor-grok-4.6-*), or composer-2.5[-fast]
+grok	standard	cursor-grok-4.6-high[effort=high]	0	grok-4.7-medium[-fast], grok-4.7-low[-fast] (or cursor-grok-4.6-*), or composer-2.5[-fast]
+grok	standard	grok-4.7-high[effort=high]	0	grok-4.7-medium[-fast], grok-4.7-low[-fast] (or cursor-grok-4.6-*), or composer-2.5[-fast]
+grok	standard	cursor-grok-4.6-lowx	0	grok-4.7-medium[-fast], grok-4.7-low[-fast] (or cursor-grok-4.6-*), or composer-2.5[-fast]
+grok	standard	composer-2.5[effort=high]	0	grok-4.7-medium[-fast], grok-4.7-low[-fast] (or cursor-grok-4.6-*), or composer-2.5[-fast]
+grok	standard	composer-2	0	grok-4.7-medium[-fast], grok-4.7-low[-fast] (or cursor-grok-4.6-*), or composer-2.5[-fast]
+grok	standard	claude-opus-5-high	0	grok-4.7-medium[-fast], grok-4.7-low[-fast] (or cursor-grok-4.6-*), or composer-2.5[-fast]
+grok	standard	claude-opus-5-high-fast	0	grok-4.7-medium[-fast], grok-4.7-low[-fast] (or cursor-grok-4.6-*), or composer-2.5[-fast]
+grok	standard	claude-high	0	grok-4.7-medium[-fast], grok-4.7-low[-fast] (or cursor-grok-4.6-*), or composer-2.5[-fast]
+grok	standard	claude--high	0	grok-4.7-medium[-fast], grok-4.7-low[-fast] (or cursor-grok-4.6-*), or composer-2.5[-fast]
+grok	standard	claudex-high	0	grok-4.7-medium[-fast], grok-4.7-low[-fast] (or cursor-grok-4.6-*), or composer-2.5[-fast]
+grok	standard	claude-thigh	0	grok-4.7-medium[-fast], grok-4.7-low[-fast] (or cursor-grok-4.6-*), or composer-2.5[-fast]
+grok	standard	claude-opus-5[effort=high]	0	grok-4.7-medium[-fast], grok-4.7-low[-fast] (or cursor-grok-4.6-*), or composer-2.5[-fast]
+grok	standard	claude-opus-5[context=1m,effort=high,fast=false]	0	grok-4.7-medium[-fast], grok-4.7-low[-fast] (or cursor-grok-4.6-*), or composer-2.5[-fast]
+grok	standard	claude-opus-5[context=1m]	0	grok-4.7-medium[-fast], grok-4.7-low[-fast] (or cursor-grok-4.6-*), or composer-2.5[-fast]
+grok	standard	claude-opus-5[xeffort=high]	0	grok-4.7-medium[-fast], grok-4.7-low[-fast] (or cursor-grok-4.6-*), or composer-2.5[-fast]
+grok	standard	gpt-5.6-sol-high	0	grok-4.7-medium[-fast], grok-4.7-low[-fast] (or cursor-grok-4.6-*), or composer-2.5[-fast]
+grok	standard	gpt-5.5-extra-high	0	grok-4.7-medium[-fast], grok-4.7-low[-fast] (or cursor-grok-4.6-*), or composer-2.5[-fast]
+grok	standard	gpt-5.6-sol[effort=high]	0	grok-4.7-medium[-fast], grok-4.7-low[-fast] (or cursor-grok-4.6-*), or composer-2.5[-fast]
+grok	standard	gpt-high	0	grok-4.7-medium[-fast], grok-4.7-low[-fast] (or cursor-grok-4.6-*), or composer-2.5[-fast]
+grok	standard	claude-opus-5-high[context=1m]	0	grok-4.7-medium[-fast], grok-4.7-low[-fast] (or cursor-grok-4.6-*), or composer-2.5[-fast]
+grok	standard	gpt-5.6-sol-high-fast[context=1m]	0	grok-4.7-medium[-fast], grok-4.7-low[-fast] (or cursor-grok-4.6-*), or composer-2.5[-fast]
+grok	standard	claude-opus-5-high[effort=]	0	grok-4.7-medium[-fast], grok-4.7-low[-fast] (or cursor-grok-4.6-*), or composer-2.5[-fast]
+grok	standard	claude-opus-5-high[]	0	grok-4.7-medium[-fast], grok-4.7-low[-fast] (or cursor-grok-4.6-*), or composer-2.5[-fast]
+grok	standard	claude-opus-5-high[Context=1m]	0	grok-4.7-medium[-fast], grok-4.7-low[-fast] (or cursor-grok-4.6-*), or composer-2.5[-fast]
+grok	standard	claude-opus-5-high[context=1m,]	0	grok-4.7-medium[-fast], grok-4.7-low[-fast] (or cursor-grok-4.6-*), or composer-2.5[-fast]
+grok	standard	claude-opus-5[effort=high,context=1m]	0	grok-4.7-medium[-fast], grok-4.7-low[-fast] (or cursor-grok-4.6-*), or composer-2.5[-fast]
+grok	standard	claude-opus-5[context=1m,effort=high]	0	grok-4.7-medium[-fast], grok-4.7-low[-fast] (or cursor-grok-4.6-*), or composer-2.5[-fast]
+grok	standard	openrouter/deepseek/deepseek-v4-pro	0	grok-4.7-medium[-fast], grok-4.7-low[-fast] (or cursor-grok-4.6-*), or composer-2.5[-fast]
+grok	standard	openrouter/foo/bar	0	grok-4.7-medium[-fast], grok-4.7-low[-fast] (or cursor-grok-4.6-*), or composer-2.5[-fast]
+grok	standard	sonnet-5	0	grok-4.7-medium[-fast], grok-4.7-low[-fast] (or cursor-grok-4.6-*), or composer-2.5[-fast]
+grok	standard	opus-fast	0	grok-4.7-medium[-fast], grok-4.7-low[-fast] (or cursor-grok-4.6-*), or composer-2.5[-fast]
+grok	trivial	opus	0	grok-4.7-low[-fast] (or cursor-grok-4.6-low*) or composer-2.5[-fast]
+grok	trivial	sonnet	0	grok-4.7-low[-fast] (or cursor-grok-4.6-low*) or composer-2.5[-fast]
+grok	trivial	haiku	0	grok-4.7-low[-fast] (or cursor-grok-4.6-low*) or composer-2.5[-fast]
+grok	trivial	fable	0	grok-4.7-low[-fast] (or cursor-grok-4.6-low*) or composer-2.5[-fast]
+grok	trivial	claude-opus-5	0	grok-4.7-low[-fast] (or cursor-grok-4.6-low*) or composer-2.5[-fast]
+grok	trivial	claude-sonnet-5	0	grok-4.7-low[-fast] (or cursor-grok-4.6-low*) or composer-2.5[-fast]
+grok	trivial	claude-haiku-4-5	0	grok-4.7-low[-fast] (or cursor-grok-4.6-low*) or composer-2.5[-fast]
+grok	trivial	claude-fable-5-1	0	grok-4.7-low[-fast] (or cursor-grok-4.6-low*) or composer-2.5[-fast]
+grok	trivial	gpt-5.6-sol	0	grok-4.7-low[-fast] (or cursor-grok-4.6-low*) or composer-2.5[-fast]
+grok	trivial	gpt-5.6-terra	0	grok-4.7-low[-fast] (or cursor-grok-4.6-low*) or composer-2.5[-fast]
+grok	trivial	gpt-5.6-luna	0	grok-4.7-low[-fast] (or cursor-grok-4.6-low*) or composer-2.5[-fast]
+grok	trivial	gpt-5.5	0	grok-4.7-low[-fast] (or cursor-grok-4.6-low*) or composer-2.5[-fast]
+grok	trivial	gpt-5.4	0	grok-4.7-low[-fast] (or cursor-grok-4.6-low*) or composer-2.5[-fast]
+grok	trivial	gpt-5.4-mini	0	grok-4.7-low[-fast] (or cursor-grok-4.6-low*) or composer-2.5[-fast]
+grok	trivial	kimi-k3-high	0	grok-4.7-low[-fast] (or cursor-grok-4.6-low*) or composer-2.5[-fast]
+grok	trivial	grok-4.7-low	1	grok-4.7-low[-fast] (or cursor-grok-4.6-low*) or composer-2.5[-fast]
+grok	trivial	grok-4.7-low-fast	1	grok-4.7-low[-fast] (or cursor-grok-4.6-low*) or composer-2.5[-fast]
+grok	trivial	grok-4.7-medium	0	grok-4.7-low[-fast] (or cursor-grok-4.6-low*) or composer-2.5[-fast]
+grok	trivial	grok-4.7-medium-fast	0	grok-4.7-low[-fast] (or cursor-grok-4.6-low*) or composer-2.5[-fast]
+grok	trivial	grok-4.7-high	0	grok-4.7-low[-fast] (or cursor-grok-4.6-low*) or composer-2.5[-fast]
+grok	trivial	grok-4.7-high-fast	0	grok-4.7-low[-fast] (or cursor-grok-4.6-low*) or composer-2.5[-fast]
+grok	trivial	cursor-grok-4.6-low	1	grok-4.7-low[-fast] (or cursor-grok-4.6-low*) or composer-2.5[-fast]
+grok	trivial	cursor-grok-4.6-low-fast	1	grok-4.7-low[-fast] (or cursor-grok-4.6-low*) or composer-2.5[-fast]
+grok	trivial	cursor-grok-4.6-medium	0	grok-4.7-low[-fast] (or cursor-grok-4.6-low*) or composer-2.5[-fast]
+grok	trivial	cursor-grok-4.6-medium-fast	0	grok-4.7-low[-fast] (or cursor-grok-4.6-low*) or composer-2.5[-fast]
+grok	trivial	cursor-grok-4.6-high	0	grok-4.7-low[-fast] (or cursor-grok-4.6-low*) or composer-2.5[-fast]
+grok	trivial	cursor-grok-4.6-high-fast	0	grok-4.7-low[-fast] (or cursor-grok-4.6-low*) or composer-2.5[-fast]
+grok	trivial	composer-2.5	1	grok-4.7-low[-fast] (or cursor-grok-4.6-low*) or composer-2.5[-fast]
+grok	trivial	composer-2.5-fast	1	grok-4.7-low[-fast] (or cursor-grok-4.6-low*) or composer-2.5[-fast]
+grok	trivial	openrouter/deepseek/deepseek-v4.1-flash	0	grok-4.7-low[-fast] (or cursor-grok-4.6-low*) or composer-2.5[-fast]
+grok	trivial	openrouter/deepseek/deepseek-v4-flash	0	grok-4.7-low[-fast] (or cursor-grok-4.6-low*) or composer-2.5[-fast]
+grok	trivial	openrouter/z-ai/glm-5.3-flash	0	grok-4.7-low[-fast] (or cursor-grok-4.6-low*) or composer-2.5[-fast]
+grok	trivial	openrouter/qwen/qwen3.8-flash	0	grok-4.7-low[-fast] (or cursor-grok-4.6-low*) or composer-2.5[-fast]
+grok	trivial	gpt-5.6	0	grok-4.7-low[-fast] (or cursor-grok-4.6-low*) or composer-2.5[-fast]
+grok	trivial	gpt-5.7-sol	0	grok-4.7-low[-fast] (or cursor-grok-4.6-low*) or composer-2.5[-fast]
+grok	trivial	gpt-5.4-nano	0	grok-4.7-low[-fast] (or cursor-grok-4.6-low*) or composer-2.5[-fast]
+grok	trivial	kimi-k3-high-fast	0	grok-4.7-low[-fast] (or cursor-grok-4.6-low*) or composer-2.5[-fast]
+grok	trivial	kimi-k3-medium	0	grok-4.7-low[-fast] (or cursor-grok-4.6-low*) or composer-2.5[-fast]
+grok	trivial	grok-4.7-xhigh	0	grok-4.7-low[-fast] (or cursor-grok-4.6-low*) or composer-2.5[-fast]
+grok	trivial	grok-4.7-low-slow	0	grok-4.7-low[-fast] (or cursor-grok-4.6-low*) or composer-2.5[-fast]
+grok	trivial	grok-4.6-high	0	grok-4.7-low[-fast] (or cursor-grok-4.6-low*) or composer-2.5[-fast]
+grok	trivial	cursor-grok-4.6-high[effort=high]	0	grok-4.7-low[-fast] (or cursor-grok-4.6-low*) or composer-2.5[-fast]
+grok	trivial	grok-4.7-high[effort=high]	0	grok-4.7-low[-fast] (or cursor-grok-4.6-low*) or composer-2.5[-fast]
+grok	trivial	cursor-grok-4.6-lowx	0	grok-4.7-low[-fast] (or cursor-grok-4.6-low*) or composer-2.5[-fast]
+grok	trivial	composer-2.5[effort=high]	0	grok-4.7-low[-fast] (or cursor-grok-4.6-low*) or composer-2.5[-fast]
+grok	trivial	composer-2	0	grok-4.7-low[-fast] (or cursor-grok-4.6-low*) or composer-2.5[-fast]
+grok	trivial	claude-opus-5-high	0	grok-4.7-low[-fast] (or cursor-grok-4.6-low*) or composer-2.5[-fast]
+grok	trivial	claude-opus-5-high-fast	0	grok-4.7-low[-fast] (or cursor-grok-4.6-low*) or composer-2.5[-fast]
+grok	trivial	claude-high	0	grok-4.7-low[-fast] (or cursor-grok-4.6-low*) or composer-2.5[-fast]
+grok	trivial	claude--high	0	grok-4.7-low[-fast] (or cursor-grok-4.6-low*) or composer-2.5[-fast]
+grok	trivial	claudex-high	0	grok-4.7-low[-fast] (or cursor-grok-4.6-low*) or composer-2.5[-fast]
+grok	trivial	claude-thigh	0	grok-4.7-low[-fast] (or cursor-grok-4.6-low*) or composer-2.5[-fast]
+grok	trivial	claude-opus-5[effort=high]	0	grok-4.7-low[-fast] (or cursor-grok-4.6-low*) or composer-2.5[-fast]
+grok	trivial	claude-opus-5[context=1m,effort=high,fast=false]	0	grok-4.7-low[-fast] (or cursor-grok-4.6-low*) or composer-2.5[-fast]
+grok	trivial	claude-opus-5[context=1m]	0	grok-4.7-low[-fast] (or cursor-grok-4.6-low*) or composer-2.5[-fast]
+grok	trivial	claude-opus-5[xeffort=high]	0	grok-4.7-low[-fast] (or cursor-grok-4.6-low*) or composer-2.5[-fast]
+grok	trivial	gpt-5.6-sol-high	0	grok-4.7-low[-fast] (or cursor-grok-4.6-low*) or composer-2.5[-fast]
+grok	trivial	gpt-5.5-extra-high	0	grok-4.7-low[-fast] (or cursor-grok-4.6-low*) or composer-2.5[-fast]
+grok	trivial	gpt-5.6-sol[effort=high]	0	grok-4.7-low[-fast] (or cursor-grok-4.6-low*) or composer-2.5[-fast]
+grok	trivial	gpt-high	0	grok-4.7-low[-fast] (or cursor-grok-4.6-low*) or composer-2.5[-fast]
+grok	trivial	claude-opus-5-high[context=1m]	0	grok-4.7-low[-fast] (or cursor-grok-4.6-low*) or composer-2.5[-fast]
+grok	trivial	gpt-5.6-sol-high-fast[context=1m]	0	grok-4.7-low[-fast] (or cursor-grok-4.6-low*) or composer-2.5[-fast]
+grok	trivial	claude-opus-5-high[effort=]	0	grok-4.7-low[-fast] (or cursor-grok-4.6-low*) or composer-2.5[-fast]
+grok	trivial	claude-opus-5-high[]	0	grok-4.7-low[-fast] (or cursor-grok-4.6-low*) or composer-2.5[-fast]
+grok	trivial	claude-opus-5-high[Context=1m]	0	grok-4.7-low[-fast] (or cursor-grok-4.6-low*) or composer-2.5[-fast]
+grok	trivial	claude-opus-5-high[context=1m,]	0	grok-4.7-low[-fast] (or cursor-grok-4.6-low*) or composer-2.5[-fast]
+grok	trivial	claude-opus-5[effort=high,context=1m]	0	grok-4.7-low[-fast] (or cursor-grok-4.6-low*) or composer-2.5[-fast]
+grok	trivial	claude-opus-5[context=1m,effort=high]	0	grok-4.7-low[-fast] (or cursor-grok-4.6-low*) or composer-2.5[-fast]
+grok	trivial	openrouter/deepseek/deepseek-v4-pro	0	grok-4.7-low[-fast] (or cursor-grok-4.6-low*) or composer-2.5[-fast]
+grok	trivial	openrouter/foo/bar	0	grok-4.7-low[-fast] (or cursor-grok-4.6-low*) or composer-2.5[-fast]
+grok	trivial	sonnet-5	0	grok-4.7-low[-fast] (or cursor-grok-4.6-low*) or composer-2.5[-fast]
+grok	trivial	opus-fast	0	grok-4.7-low[-fast] (or cursor-grok-4.6-low*) or composer-2.5[-fast]
 pi	deep	opus	0	openrouter/@preset/ds-flash-1017, openrouter/@preset/ds-flash, openrouter/deepseek/deepseek-v4.1-flash, or openrouter/deepseek/deepseek-v4.1-flash-1017
 pi	deep	sonnet	0	openrouter/@preset/ds-flash-1017, openrouter/@preset/ds-flash, openrouter/deepseek/deepseek-v4.1-flash, or openrouter/deepseek/deepseek-v4.1-flash-1017
 pi	deep	haiku	0	openrouter/@preset/ds-flash-1017, openrouter/@preset/ds-flash, openrouter/deepseek/deepseek-v4.1-flash, or openrouter/deepseek/deepseek-v4.1-flash-1017

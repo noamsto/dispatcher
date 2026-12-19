@@ -100,18 +100,18 @@ reflow=$(tmux show-option -gqv @reflow_bin); [ -n "$reflow" ] && "$reflow" "$(tm
 
 - If non-empty: treat it as the first task — judge its tier + **engine** + model + effort
   per the protocol's rubric, state your call and why, then
-  `dispatch --crew-id <id> <tier> <model> --effort <low|medium|high|xhigh|max|ultra> [--agent claude|codex|cursor|pi] <title…>`
+  `dispatch --crew-id <id> <tier> <model> --effort <low|medium|high|xhigh|max|ultra> [--agent claude|codex|grok|pi] <title…>`
   (substituting the literal crew id you noted for `<id>`).
 - If empty: confirm you're in dispatcher mode and wait for tasks.
 
 > This is the in-session equivalent of the `dispatcher` launcher. The launcher
 > carries the protocol from the first turn (a system prompt on claude and pi, the
-> first prompt on codex and cursor), which is sturdier across compaction; this
+> first prompt on codex and grok), which is sturdier across compaction; this
 > command loads it mid-session. For a long fan-out, prefer restarting with
 > `dispatcher --agent <engine>`.
 
 > This command reaches claude (`/dispatcher:dispatcher`), codex (`$dispatcher`)
-> and cursor (`/dispatcher`). In-place promotion is live-verified on claude only;
-> on codex and cursor the alive check above is what catches a failed promotion.
+> and grok (`/dispatcher`). In-place promotion is live-verified on claude only;
+> on codex and grok the alive check above is what catches a failed promotion.
 > pi has no command for it, so a pi dispatcher is launcher-only:
 > `dispatcher --agent pi`.

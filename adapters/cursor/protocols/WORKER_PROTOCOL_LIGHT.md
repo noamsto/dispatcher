@@ -133,7 +133,7 @@ Spawn fresh **read-only** reviewers in parallel (≤ 3 concurrent), await **all*
 - codex: native subagents (`agents.enabled`, cap 3, tier execute rung).
 <!-- /only -->
 <!-- only:cursor -->
-- cursor: `Task` (Grok standard `grok-4.7-medium` on deep, Grok cheap `grok-4.7-low` on standard; on refusal walk `<protocol_dir>/dispatch-orchestration.md` → "Cursor Task-spawn slugs").
+- grok: `Task` (Grok standard `grok-4.7-medium` on deep, Grok cheap `grok-4.7-low` on standard; on refusal walk `<protocol_dir>/dispatch-orchestration.md` → "Cursor Task-spawn slugs").
 <!-- /only -->
 <!-- only:pi -->
 - pi: `subagent` (`parallel`, ≤ 3/call; harness entry name, or `repo-reviewer` for new repo entries; write diff to `<artifacts_dir>/review.diff`, pass path).
@@ -146,7 +146,7 @@ Spawn fresh **read-only** reviewers in parallel (≤ 3 concurrent), await **all*
 - **Seam:** Post `crew msg "$CREW_WORKER_ID" "review:$(crew id)" '{"seam":"review","review_mode":"<full|downgraded>","head":"<sha>"}'` (add `"review_high":N` for fixed HIGH/CRITICAL; `downgraded` = repo has active review gauntlet and no risk promotion). Targeted re-review is **optional** on light (`crew verify` replaces it).
 - **Unavailable gate:** Retry once.
 <!-- only:cursor -->
-  On cursor, walk `<protocol_dir>/dispatch-orchestration.md` → "Cursor Task-spawn slugs" as the retry.
+  On grok, walk `<protocol_dir>/dispatch-orchestration.md` → "Cursor Task-spawn slugs" as the retry.
 <!-- /only -->
   Still failing → never self-review/skip: `crew ask` (`review gate unavailable: <what>`), record `review_mode: "unavailable"`, `review_high: null`, + `review_unavailable` retro note.
 - **Deferred findings:** Never `gh issue create`. Concrete non-blocking defects (`file:line` + verified failure; no nits) go under PR `## Follow-ups (untracked)` first, then send one `crew msg "$CREW_WORKER_ID" dispatcher:<crew_id>` opening `follow-ups (untracked):` (what, `file:line`, reason, PR URL, `same-area` when applicable), and pass `"follow-ups: untracked"` to `done`.

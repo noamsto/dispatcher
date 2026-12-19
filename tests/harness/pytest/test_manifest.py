@@ -149,8 +149,8 @@ def refresh_models(h, case_id):
         expect("rm-catalog-3", ",".join(m["id"] for m in cat["claude"]["models"]) == "fable,haiku,opus,sonnet")
         expect("rm-catalog-4", cat["codex"]["source"] == "codex models_cache.json")
         expect("rm-catalog-5", cat["codex"]["models"][0]["id"] == "gpt-5.5")
-        expect("rm-catalog-6", cat["cursor"]["source"] == "cursor-agent --list-models")
-        expect("rm-catalog-7", "cursor-grok-4.6-high" in [m["id"] for m in cat["cursor"]["models"]])
+        expect("rm-catalog-6", cat["grok"]["source"] == "cursor-agent --list-models")
+        expect("rm-catalog-7", "cursor-grok-4.6-high" in [m["id"] for m in cat["grok"]["models"]])
         expect("rm-catalog-8", cat["pi"]["source"] == "pi --list-models; openrouter /api/v1/models")
         expect("rm-catalog-9", (flash["created"], flash["price"]["in"] == 0.0000001, flash["price"]["out"] == 0.0000004) == (1789000000, True, True))
         expect("rm-catalog-11", pi["anthropic/claude-haiku-4-5"] == {"id": "anthropic/claude-haiku-4-5"})
@@ -163,7 +163,7 @@ def refresh_models(h, case_id):
         expect("rm-pi-fail-1", result.returncode == 0)
         expect("rm-pi-fail-2", "pi --list-models failed" in output(result))
         expect("rm-pi-fail-3", cat["pi"] == {"fetched_epoch": 1, "source": "old", "models": [{"id": "old/pi-model"}]})
-        expect("rm-pi-fail-4", cat["cursor"]["source"] == "cursor-agent --list-models")
+        expect("rm-pi-fail-4", cat["grok"]["source"] == "cursor-agent --list-models")
         expect("rm-pi-fail-5", cat["claude"]["source"] == "aliases")
         return
 
@@ -211,7 +211,15 @@ def refresh_models(h, case_id):
         result, _, cat = refresh_catalog(h, {"SHIM_CURSOR_FAIL": "1"})
         expect("rm-cursor-fail-1", result.returncode == 0)
         expect("rm-cursor-fail-2", "cursor-agent --list-models failed" in output(result))
-        expect("rm-cursor-fail-3", "cursor" not in cat)
+        expect("rm-cursor-fail-3", "grok" not in cat)
+        return
+
+    if "catalog-key-grok" in case_id:
+        result, _, cat = refresh_catalog(h, {})
+        expect("rm-grok-key-status", result.returncode == 0)
+        expect("rm-grok-key-has-grok", "grok" in cat)
+        expect("rm-grok-key-no-cursor", "cursor" not in cat)
+        expect("rm-grok-key-source", cat["grok"]["source"] == "cursor-agent --list-models")
         return
 
     if "grok-cli-list" in case_id:
@@ -227,7 +235,7 @@ def refresh_models(h, case_id):
         expect("rm-grok-no-blank", not [slug for slug in slugs if slug in ("", " ", "default", "auto")])
         expect(
             "rm-grok-catalog-ids",
-            [model["id"] for model in cat["cursor"]["models"]]
+            [model["id"] for model in cat["grok"]["models"]]
             == ["claude-opus-5-5", "composer-2.5", "gemini-4-neon", "gpt-6.2-sol", "grok-4.6", "grok-4.7"],
         )
         return

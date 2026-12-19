@@ -84,7 +84,7 @@ EOF
   cat="$XDG_DATA_HOME/crew/model-catalog.json"
   [ "$(jq -c '[.models[].slug]' "$cache")" = '["grok-4.7","grok-4.6","composer-2.5","claude-opus-5-5","gemini-4-neon","gpt-6.2-sol"]' ]
   [ "$(jq -r '[.models[].slug] | map(select(. == "" or . == " " or . == "default" or . == "auto")) | length' "$cache")" = "0" ]
-  [ "$(jq -c '[.cursor.models[].id]' "$cat")" = '["claude-opus-5-5","composer-2.5","gemini-4-neon","gpt-6.2-sol","grok-4.6","grok-4.7"]' ]
+  [ "$(jq -c '[.grok.models[].id]' "$cat")" = '["claude-opus-5-5","composer-2.5","gemini-4-neon","gpt-6.2-sol","grok-4.6","grok-4.7"]' ]
 }
 
 @test "the write is atomic and lands at the cursor models cache path" {
@@ -170,8 +170,8 @@ EOF
   [ "$(jq -r '.claude.models | map(.id) | join(",")' "$cat")" = "fable,haiku,opus,sonnet" ]
   [ "$(jq -r '.codex.source' "$cat")" = "codex models_cache.json" ]
   [ "$(jq -r '.codex.models[0].id' "$cat")" = "gpt-5.5" ]
-  [ "$(jq -r '.cursor.source' "$cat")" = "cursor-agent --list-models" ]
-  [ "$(jq -r '.cursor.models | map(.id) | index("cursor-grok-4.6-high") != null' "$cat")" = "true" ]
+  [ "$(jq -r '.grok.source' "$cat")" = "cursor-agent --list-models" ]
+  [ "$(jq -r '.grok.models | map(.id) | index("cursor-grok-4.6-high") != null' "$cat")" = "true" ]
   [ "$(jq -r '.pi.source' "$cat")" = "pi --list-models; openrouter /api/v1/models" ]
   [ "$(jq -r '.pi.models[] | select(.id == "openrouter/deepseek/deepseek-v4.1-flash") | [.created, .price.in == 0.0000001, .price.out == 0.0000004] | join(",")' "$cat")" = "1789000000,true,true" ]
   [ "$(jq -c '.pi.models[] | select(.id == "anthropic/claude-haiku-4-5")' "$cat")" = '{"id":"anthropic/claude-haiku-4-5"}' ]
@@ -188,7 +188,7 @@ EOF
   [[ "$output" == *"pi --list-models failed"* ]]
   cat="$XDG_DATA_HOME/crew/$CATALOG"
   [ "$(jq -c '.pi' "$cat")" = '{"fetched_epoch":1,"source":"old","models":[{"id":"old/pi-model"}]}' ]
-  [ "$(jq -r '.cursor.source' "$cat")" = "cursor-agent --list-models" ]
+  [ "$(jq -r '.grok.source' "$cat")" = "cursor-agent --list-models" ]
   [ "$(jq -r '.claude.source' "$cat")" = "aliases" ]
 }
 
@@ -230,7 +230,7 @@ EOF
   SHIM_CURSOR_FAIL=1 run bash "$SCRIPT"
   [ "$status" -eq 0 ]
   [[ "$output" == *"cursor-agent --list-models failed"* ]]
-  [ "$(jq -r 'has("cursor")' "$XDG_DATA_HOME/crew/$CATALOG")" = "false" ]
+  [ "$(jq -r 'has("grok")' "$XDG_DATA_HOME/crew/$CATALOG")" = "false" ]
 }
 
 @test "the openrouter cacheRead price is kept only when it is a non-negative number" {
@@ -245,4 +245,14 @@ EOF2
   [ "$(jq -r '.pi.models[] | select(.id == "openrouter/vendor/cached") | .price.cacheRead == 1e-7' "$cat")" = "true" ]
   [ "$(jq -r '.pi.models[] | select(.id == "openrouter/vendor/negative") | (.price | has("cacheRead") | not) and .price.in == 0.000001' "$cat")" = "true" ]
   [ "$(jq -r '.pi.models[] | select(.id == "openrouter/vendor/garbage") | (.price | has("cacheRead") | not) and .price.out == 0.000002' "$cat")" = "true" ]
+}
+
+@test "refresh-models catalog key grok" {
+  write_other_engine_shims
+  run bash "$SCRIPT"
+  [ "$status" -eq 0 ]
+  cat="$XDG_DATA_HOME/crew/$CATALOG"
+  [ "$(jq -r 'has("grok")' "$cat")" = "true" ]
+  [ "$(jq -r 'has("cursor")' "$cat")" = "false" ]
+  [ "$(jq -r '.grok.source' "$cat")" = "cursor-agent --list-models" ]
 }

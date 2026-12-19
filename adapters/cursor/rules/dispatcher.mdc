@@ -13,7 +13,7 @@ alwaysApply: true
   `dispatch` passes that path to the worker on the command line, so a worker
   never has to resolve it. To read it yourself, use
   `$DISPATCHER_PROTOCOL_DIR/WORKER_PROTOCOL.md` when that variable is set.
-- Cursor workers run the plan-critic and the code-review gate like any other
+- grok workers run the plan-critic and the code-review gate like any other
   engine, and delegate execute subagents per `WORKER_PROTOCOL.md` rule 1. Both
   gates spawn a Task subagent carrying a shipped role body — `spec-plan-critic`
   has the critic table, that protocol's "Code review gate" the reviewer one, and

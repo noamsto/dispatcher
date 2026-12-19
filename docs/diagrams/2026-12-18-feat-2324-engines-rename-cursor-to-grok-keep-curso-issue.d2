@@ -1,0 +1,29 @@
+direction: down
+
+cli: dispatch --agent cursor
+cli.note: ENGINES_ALL lists cursor
+
+settings: defaults.json
+settings.note: modelMap.cursor\nclasses.cursor
+
+budget: refresh-budget.sh
+budget.note: writes engines.cursor\nreport says cursor:
+
+labels: engines.Labels
+labels.note: crew and dash\nreturn cursor
+
+hookyard: HookyardID
+hookyard.note: cursor maps to cursor\nProcessNames skip grok
+
+display: dash DisplayName
+display.note: cursor shows as Grok Build
+
+history: bus engine cursor
+history.note: rate and roster\nread the recorded id
+
+cli -> settings
+settings -> budget
+budget -> labels
+labels -> hookyard
+labels -> display
+history -> labels

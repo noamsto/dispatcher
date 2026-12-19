@@ -111,7 +111,7 @@ func TestGoldenBudget(t *testing.T) {
 
 func richBudgetSnapshot(t *testing.T) data.Snapshot {
 	t.Helper()
-	snap := withEngines(loadSnapshot(t), "claude", "cursor", "pi", "agy")
+	snap := withEngines(loadSnapshot(t), "claude", "grok", "pi", "agy")
 	snap.Budget.Report = &data.BudgetReport{
 		FetchedEpoch: snap.Now - 600,
 		Engines: map[string]*data.EngineBudget{
@@ -128,7 +128,7 @@ func richBudgetSnapshot(t *testing.T) data.Snapshot {
 				},
 			},
 			"codex": nil,
-			"cursor": {
+			"grok": {
 				Source:   "usage_summary",
 				PlanType: ptrStr("Premium"),
 				Windows: []data.Window{

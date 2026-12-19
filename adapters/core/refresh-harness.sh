@@ -29,7 +29,7 @@ if [[ $TREE == @harness""Tree@ ]]; then
   TREE=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 fi
 
-ALL_ENGINES="claude codex cursor pi agy"
+ALL_ENGINES="claude codex grok pi agy"
 CLAUDE_CHANGELOG_URL="https://raw.githubusercontent.com/anthropics/claude-code/main/CHANGELOG.md"
 KEYWORDS='subagent|fork|team|effort|reasoning|hook|permission|mcp|resume|headless|print|worktree|model|environment variable|env var'
 
@@ -92,13 +92,21 @@ load_state() {
     if [[ -f $STATE ]]; then warn "state file unreadable; baselining again"; fi
     echo '{"engines":{},"sources":{}}' >"$OLD"
   fi
+  # Pre-rename snapshots lived under engines.cursor; grok wins when both exist.
+  if jq -e '.engines.cursor != null' "$OLD" >/dev/null; then
+    if jq -e '.engines.grok == null' "$OLD" >/dev/null; then
+      jq -c '.engines.grok = .engines.cursor | del(.engines.cursor)' "$OLD" >"$OLD.tmp" && mv "$OLD.tmp" "$OLD"
+    else
+      jq -c 'del(.engines.cursor)' "$OLD" >"$OLD.tmp" && mv "$OLD.tmp" "$OLD"
+    fi
+  fi
   cp "$OLD" "$NEW"
 }
 
 cli_for() {
   case $1 in
   claude | codex | pi | agy) echo "$1" ;;
-  cursor) echo cursor-agent ;;
+  grok | cursor) echo cursor-agent ;;
   *) return 1 ;;
   esac
 }
@@ -471,7 +479,7 @@ changelog_for() {
   claude) changelog_claude ;;
   codex) changelog_codex ;;
   pi) changelog_pi ;;
-  cursor | agy)
+  grok | cursor | agy)
     jq -n --arg s "$engine-changelog" \
       '{source: $s, status: "skipped", filtered_out: 0, entries: [],
         reason: "no machine-readable source"}' >"$WORK/changelog-$engine.json"

@@ -28,7 +28,7 @@
 #     way it is).
 #   codex  — `codex app-server --stdio` JSON-RPC account/rateLimits/read
 #     (experimental API; any failure -> null).
-#   cursor — cursor.com/api/usage-summary (cursor_usage below). Token: macOS
+#   grok   — cursor.com/api/usage-summary (cursor_usage below). Token: macOS
 #     keychain item cursor-access-token, else on Linux the accessToken in
 #     ${XDG_CONFIG_HOME:-~/.config}/cursor/auth.json. Account: cli-config.json
 #     authInfo, else the token's JWT `sub`. The token reaches curl only through
@@ -167,7 +167,7 @@ done
 # and --report) and report_json(). wsecs covers only the windows with a known
 # nominal length — codex's 1d/unknown/other buckets have none, so no pace can
 # be computed for them. A window carrying starts_at (pi's calendar `month`,
-# cursor's billing cycle — neither has a fixed length) supplies its own.
+# grok's billing cycle — neither has a fixed length) supplies its own.
 # shellcheck disable=SC2016  # jq's own $vars, not bash expansions
 JQ_DEFS='
   def reltime: . as $s
@@ -200,6 +200,16 @@ JQ_DEFS='
     + (if $g.resets_at > $now
        then "\(credit_elapsed($g))% of month elapsed, resets \($g.resets_at | todateiso8601), in \(($g.resets_at - $now) | reltime))"
        else "expired \($g.resets_at | todateiso8601))" end);
+  # canon_budget — report an old engines.cursor cache as grok. grok wins when
+  # both keys exist. The on-disk cache is not rewritten.
+  def canon_budget:
+    if (.engines | type) != "object" then .
+    elif (.engines | has("grok") | not) and (.engines | has("cursor")) then
+      .engines.grok = .engines.cursor | del(.engines.cursor)
+    elif .engines | has("cursor") then
+      del(.engines.cursor)
+    else .
+    end;
   # >=95% is a hold candidate; each engine gets exactly one gating window
   # (precedence: no usable deadline, then no nominal length, then latest
   # resets_at) and every sibling >=95% window on that engine defers to it.
@@ -253,7 +263,7 @@ JQ_DEFS='
      elif $k == "month" then "month" else "other" end) as $fam |
     (wsecs($k; $w)) as $L |
     (if $w.resets_at != null and $w.resets_at > $now then ($w.resets_at - $now) else null end) as $rem |
-    (if ($fam == "7d" or $fam == "month") and $rem != null then (($w.used_pct - elapsed_pct($w.resets_at; $L)) | round) else null end) as $ahead |
+    (if ($fam == "7d" or $fam == "month") and $rem != null and $L != null then (($w.used_pct - elapsed_pct($w.resets_at; $L)) | round) else null end) as $ahead |
     (if $w.used_pct < 85 then null
      elif $w.used_pct < 95 then
        (if $fam == "5h" then "short window: prefer waiting past the reset to shedding burn class"
@@ -874,17 +884,19 @@ report() {
   local now
   now=$(date +%s)
   jq -r --argjson now "$now" "$JQ_DEFS"'
-    (
-      window_rows | select(.w.used_pct >= 85) |
-      (if .rem == null then ""
-       else " (resets in \(.rem | reltime)" + (if .w.reset_source == "month" then ", capped at monthly reset" else "" end) + (if .ahead != null then ", \(.ahead) points ahead of pace" else "" end) + ")"
-       end) as $paren |
-      "\(.e)\(if .pool == null then "" else " \(.pool)" end) \(.k) at \(.w.used_pct)%\($paren) — \(.advice)"
-    ),
-    (
-      .engines | to_entries[] | select(.value != null and .value.source == "openrouter_key") |
-      .key as $e | .value as $v |
-      projection_line($e; $v) | select(. != null)
+    canon_budget | (
+      (
+        window_rows | select(.w.used_pct >= 85) |
+        (if .rem == null then ""
+         else " (resets in \(.rem | reltime)" + (if .w.reset_source == "month" then ", capped at monthly reset" else "" end) + (if .ahead != null then ", \(.ahead) points ahead of pace" else "" end) + ")"
+         end) as $paren |
+        "\(.e)\(if .pool == null then "" else " \(.pool)" end) \(.k) at \(.w.used_pct)%\($paren) — \(.advice)"
+      ),
+      (
+        .engines | to_entries[] | select(.value != null and .value.source == "openrouter_key") |
+        .key as $e | .value as $v |
+        projection_line($e; $v) | select(. != null)
+      )
     )
   ' "$OUT" |
     while IFS= read -r line; do
@@ -897,10 +909,17 @@ report() {
   jq -r --argjson now "$now" --argjson caps "$caps" "$JQ_DEFS"'
     # Stored caps only: --report calls no dispatch-config, so a settings
     # budgetCeilingPct default shows in `crew budget cap list`, not here.
+    # grok also reads a leftover cursor cap; a stored grok cap wins.
     def capnote($e):
-      [$caps | to_entries[] | select((.key == $e or (.key | startswith($e + ":"))) and .value.pct != null)
+      [$caps | to_entries[]
+       | select(
+           ((.key == $e or (.key | startswith($e + ":")))
+            or ($e == "grok" and ($caps | has("grok") | not)
+                and (.key == "cursor" or (.key | startswith("cursor:")))))
+           and .value.pct != null)
        | " [dispatch cap \((.key | split(":")[1:] | map(. + " ") | add // "")  + "\(.value.pct)%" + (if .value.pace != null then ", pace \(.value.pace) pts" else "" end))]"]
       | add // "";
+    canon_budget | (
     (.engines | to_entries[] | .key as $e | (
     if .value | bare then "\($e): unknown"
     elif .value.source == "openrouter_key" then
@@ -933,6 +952,7 @@ report() {
     end) + capnote($e)),
     (.engines.pi.anthropic | objects | credit_line(.)),
     (.engines.pi.gemini | objects | gemini_line(.))
+    )
   ' "$OUT"
 }
 
@@ -958,7 +978,8 @@ report_json() {
         | gsub("real budget: "; "") | gsub("binding window; "; "")
         | gsub("prefer a cheaper burn class or rotate engines"; "use cheaper models or another engine")
         | gsub("burn class"; "model tier") | gsub("^\\s+|\\s+$"; "")) end;
-    [ window_rows ] as $rows |
+    canon_budget
+    | [ window_rows ] as $rows |
     {
       fetched_epoch,
       engines: (.engines | to_entries | map(
@@ -1308,11 +1329,11 @@ main() {
   cursor_probe=$(probe_cursor) && rc=0 || rc=$?
   case $rc in
   0) cursor=$cursor_probe ;;
-  2) warn "cursor quota unknown — no Cursor access token (no Cursor CLI login on this host)" ;;
-  3) warn "cursor quota unknown — no Cursor account id" ;;
-  4) warn "cursor quota unknown — usage-summary call failed (HTTP error, expired login, or timeout)" ;;
-  6) warn "cursor quota unknown — grok usage failed" ;;
-  *) warn "cursor quota unknown — usage-summary response not recognised" ;;
+  2) warn "grok quota unknown — no Cursor access token (no Cursor CLI login on this host)" ;;
+  3) warn "grok quota unknown — no Cursor account id" ;;
+  4) warn "grok quota unknown — usage-summary call failed (HTTP error, expired login, or timeout)" ;;
+  6) warn "grok quota unknown — grok usage failed" ;;
+  *) warn "grok quota unknown — usage-summary response not recognised" ;;
   esac
   local agy_probe
   agy_probe=$(probe_agy) && rc=0 || rc=$?
@@ -1353,7 +1374,7 @@ main() {
     --argjson fetched_epoch "$(date +%s)" \
     --argjson claude "$claude" \
     --argjson codex "$codex" \
-    --argjson cursor "$cursor" \
+    --argjson grok "$cursor" \
     --argjson pi "$pi" \
     --argjson agy "$agy" \
     '# A billing-month rollover also clears the weekly windows, so a weekly
@@ -1373,7 +1394,7 @@ main() {
        schema_version: 1,
        fetched_at: $fetched_at,
        fetched_epoch: $fetched_epoch,
-       engines: ({claude: $claude, codex: $codex, cursor: $cursor, pi: $pi, agy: $agy} | map_values(capped($fetched_epoch)))
+       engines: ({claude: $claude, codex: $codex, grok: $grok, pi: $pi, agy: $agy} | map_values(capped($fetched_epoch)))
      }' >"$tmp"
   mv "$tmp" "$OUT"
 

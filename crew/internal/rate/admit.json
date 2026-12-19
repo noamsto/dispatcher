@@ -67,57 +67,6 @@
         "expected": "gpt-5.6-luna or a legacy generation (gpt-5.5, gpt-5.4, gpt-5.4-mini)"
       }
     },
-    "cursor": {
-      "deep": {
-        "default": "kimi-k3-high",
-        "models": [
-          "kimi-k3-high",
-          "grok-4.7-medium",
-          "grok-4.7-medium-fast",
-          "grok-4.7-high",
-          "grok-4.7-high-fast",
-          "cursor-grok-4.6-medium",
-          "cursor-grok-4.6-medium-fast",
-          "cursor-grok-4.6-high",
-          "cursor-grok-4.6-high-fast",
-          "composer-2.5",
-          "composer-2.5-fast"
-        ],
-        "regex": [
-          "^(claude|gpt)(-[a-z0-9.-]*)?-(none|low|medium|high|xhigh|max)(-fast)?(\\[[a-z]+=[a-z0-9.-]+(,[a-z]+=[a-z0-9.-]+)*\\])?$",
-          "^(claude|gpt)-[a-z0-9.-]*\\[([a-z]+=[a-z0-9.-]+,)*effort=[a-z0-9.-]+(,[a-z]+=[a-z0-9.-]+)*\\]$"
-        ],
-        "expected": "kimi-k3-high, grok-4.7-medium[-fast], grok-4.7-high[-fast] (or cursor-grok-4.6-*), composer-2.5[-fast], or an effort-suffixed/bracketed claude-*/gpt-* id"
-      },
-      "standard": {
-        "default": "grok-4.7-medium",
-        "models": [
-          "grok-4.7-medium",
-          "grok-4.7-medium-fast",
-          "grok-4.7-low",
-          "grok-4.7-low-fast",
-          "cursor-grok-4.6-medium",
-          "cursor-grok-4.6-medium-fast",
-          "cursor-grok-4.6-low",
-          "cursor-grok-4.6-low-fast",
-          "composer-2.5",
-          "composer-2.5-fast"
-        ],
-        "expected": "grok-4.7-medium[-fast], grok-4.7-low[-fast] (or cursor-grok-4.6-*), or composer-2.5[-fast]"
-      },
-      "trivial": {
-        "default": "grok-4.7-low",
-        "models": [
-          "grok-4.7-low",
-          "grok-4.7-low-fast",
-          "cursor-grok-4.6-low",
-          "cursor-grok-4.6-low-fast",
-          "composer-2.5",
-          "composer-2.5-fast"
-        ],
-        "expected": "grok-4.7-low[-fast] (or cursor-grok-4.6-low*) or composer-2.5[-fast]"
-      }
-    },
     "pi": {
       "deep": {
         "default": "openrouter/@preset/ds-flash-1017",
@@ -195,6 +144,57 @@
         ],
         "expected": "gemini-helium-low, gemini-helium-medium, gemini-4-hydrogen-low, gemini-4-hydrogen-medium, or gemini-4-neon-low"
       }
+    },
+    "grok": {
+      "deep": {
+        "default": "kimi-k3-high",
+        "models": [
+          "kimi-k3-high",
+          "grok-4.7-medium",
+          "grok-4.7-medium-fast",
+          "grok-4.7-high",
+          "grok-4.7-high-fast",
+          "cursor-grok-4.6-medium",
+          "cursor-grok-4.6-medium-fast",
+          "cursor-grok-4.6-high",
+          "cursor-grok-4.6-high-fast",
+          "composer-2.5",
+          "composer-2.5-fast"
+        ],
+        "regex": [
+          "^(claude|gpt)(-[a-z0-9.-]*)?-(none|low|medium|high|xhigh|max)(-fast)?(\\[[a-z]+=[a-z0-9.-]+(,[a-z]+=[a-z0-9.-]+)*\\])?$",
+          "^(claude|gpt)-[a-z0-9.-]*\\[([a-z]+=[a-z0-9.-]+,)*effort=[a-z0-9.-]+(,[a-z]+=[a-z0-9.-]+)*\\]$"
+        ],
+        "expected": "kimi-k3-high, grok-4.7-medium[-fast], grok-4.7-high[-fast] (or cursor-grok-4.6-*), composer-2.5[-fast], or an effort-suffixed/bracketed claude-*/gpt-* id"
+      },
+      "standard": {
+        "default": "grok-4.7-medium",
+        "models": [
+          "grok-4.7-medium",
+          "grok-4.7-medium-fast",
+          "grok-4.7-low",
+          "grok-4.7-low-fast",
+          "cursor-grok-4.6-medium",
+          "cursor-grok-4.6-medium-fast",
+          "cursor-grok-4.6-low",
+          "cursor-grok-4.6-low-fast",
+          "composer-2.5",
+          "composer-2.5-fast"
+        ],
+        "expected": "grok-4.7-medium[-fast], grok-4.7-low[-fast] (or cursor-grok-4.6-*), or composer-2.5[-fast]"
+      },
+      "trivial": {
+        "default": "grok-4.7-low",
+        "models": [
+          "grok-4.7-low",
+          "grok-4.7-low-fast",
+          "cursor-grok-4.6-low",
+          "cursor-grok-4.6-low-fast",
+          "composer-2.5",
+          "composer-2.5-fast"
+        ],
+        "expected": "grok-4.7-low[-fast] (or cursor-grok-4.6-low*) or composer-2.5[-fast]"
+      }
     }
   },
   "classes": {
@@ -221,41 +221,6 @@
       "cheap": ["gpt-*-luna"],
       "standard": ["gpt-*-terra"],
       "premium": ["gpt-*-sol"],
-      "tiers": {
-        "deep": {
-          "class": "premium",
-          "admits": ["standard", "premium"]
-        },
-        "standard": {
-          "class": "standard",
-          "admits": ["cheap", "standard"]
-        },
-        "trivial": {
-          "class": "cheap",
-          "admits": ["cheap"]
-        }
-      }
-    },
-    "cursor": {
-      "cheap": [
-        "grok-*-low",
-        "grok-*-low-fast",
-        "cursor-grok-*-low",
-        "cursor-grok-*-low-fast"
-      ],
-      "standard": [
-        "grok-*-medium",
-        "grok-*-medium-fast",
-        "cursor-grok-*-medium",
-        "cursor-grok-*-medium-fast"
-      ],
-      "premium": [
-        "kimi-*-high",
-        "grok-*-high",
-        "grok-*-high-fast",
-        "cursor-grok-*-high",
-        "cursor-grok-*-high-fast"
-      ],
       "tiers": {
         "deep": {
           "class": "premium",
@@ -340,6 +305,41 @@
         "gemini-pro-orchestrator-argon",
         "gemini-pro-orchestrator-hydrogen",
         "gemini-pro-orchestrator-carbon"
+      ],
+      "tiers": {
+        "deep": {
+          "class": "premium",
+          "admits": ["standard", "premium"]
+        },
+        "standard": {
+          "class": "standard",
+          "admits": ["cheap", "standard"]
+        },
+        "trivial": {
+          "class": "cheap",
+          "admits": ["cheap"]
+        }
+      }
+    },
+    "grok": {
+      "cheap": [
+        "grok-*-low",
+        "grok-*-low-fast",
+        "cursor-grok-*-low",
+        "cursor-grok-*-low-fast"
+      ],
+      "standard": [
+        "grok-*-medium",
+        "grok-*-medium-fast",
+        "cursor-grok-*-medium",
+        "cursor-grok-*-medium-fast"
+      ],
+      "premium": [
+        "kimi-*-high",
+        "grok-*-high",
+        "grok-*-high-fast",
+        "cursor-grok-*-high",
+        "cursor-grok-*-high-fast"
       ],
       "tiers": {
         "deep": {

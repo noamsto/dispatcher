@@ -6,6 +6,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/noamsto/dispatcher/crew/internal/engines"
 	"github.com/noamsto/dispatcher/crew/internal/frame"
 )
 
@@ -30,6 +31,7 @@ var (
 // prompt, quota stop, live turn or any frame an engine does not positively
 // recognise as its empty composer. colored and own only matter to claude.
 func paneReady(engine, plain, colored string, own bool) bool {
+	engine = engines.Canonical(engine)
 	if plain == "" || frame.IsPermissionPrompt(engine, plain) || frame.IsPrompt(engine, plain) {
 		return false
 	}
@@ -38,7 +40,7 @@ func paneReady(engine, plain, colored string, own bool) bool {
 		return frame.ClaudeIdleBox(plain, colored, own)
 	case "codex":
 		return frame.CodexIdleBox(plain)
-	case "cursor":
+	case "grok":
 		return !frame.IsQuotaCursorLimit(plain) && frame.CursorIdleBox(plain)
 	case "pi":
 		return frame.PiIdleBox(plain)
@@ -50,13 +52,14 @@ func paneReady(engine, plain, colored string, own bool) bool {
 // typed: codex and cursor by exact composer text, claude and pi by the ready
 // check with own set so claude's ghost-vs-draft test accepts our own text.
 func assignmentConfirmed(engine, plain, assignment, colored string) bool {
+	engine = engines.Canonical(engine)
 	if frame.IsPermissionPrompt(engine, plain) || frame.IsPrompt(engine, plain) {
 		return false
 	}
 	switch engine {
 	case "codex":
 		return frame.CodexComposer(plain, "Assignment: "+assignment)
-	case "cursor":
+	case "grok":
 		return frame.CursorComposer(plain, "Assignment: "+assignment)
 	}
 	return paneReady(engine, plain, colored, true)
@@ -65,10 +68,11 @@ func assignmentConfirmed(engine, plain, assignment, colored string) bool {
 // submitState classifies the pane after an Enter. Only held is re-Entered; a
 // dialog belongs to the dispatcher; unknown escalates after a few ticks.
 func submitState(engine, plain, assignment, colored string) submit {
+	engine = engines.Canonical(engine)
 	if frame.IsPermissionPrompt(engine, plain) || frame.IsPrompt(engine, plain) {
 		return dialog
 	}
-	if engine == "cursor" && frame.IsQuotaCursorLimit(plain) {
+	if engine == "grok" && frame.IsQuotaCursorLimit(plain) {
 		return unknown
 	}
 	full := "Assignment: " + assignment
@@ -80,7 +84,7 @@ func submitState(engine, plain, assignment, colored string) submit {
 		case frame.CodexLiveTurn(plain) || frame.CodexIdleBox(plain):
 			return submitted
 		}
-	case "cursor":
+	case "grok":
 		switch {
 		case frame.CursorComposer(plain, full):
 			return held

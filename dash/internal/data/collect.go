@@ -15,6 +15,8 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"github.com/noamsto/dispatcher/dash/internal/engines"
 )
 
 // Config resolves every source Collect calls: crew is the resolved argv
@@ -352,13 +354,13 @@ func pidSince(crewsDir, id string) *int64 {
 
 // parkLaneEngines are the dispatcher engines that park on a blocking
 // `crew watch` instead of arming a `crew stream` lane (DISPATCHER_PROTOCOL:
-// "codex / pi — blocking park", "cursor — background park"). Their crews'
+// "codex / pi — blocking park", "grok — background park"). Their crews'
 // lanes are legitimately never taken, so a dead lane probe on a live one
 // reads as `parked`, not `dead`.
-var parkLaneEngines = []string{"codex", "cursor", "pi"}
+var parkLaneEngines = []string{"codex", "grok", "pi"}
 
 func parkLaneEngine(engine string) bool {
-	return slices.Contains(parkLaneEngines, engine)
+	return slices.Contains(parkLaneEngines, engines.Canonical(engine))
 }
 
 // crewEngine reads the dispatcher engine `crew register` recorded beside the

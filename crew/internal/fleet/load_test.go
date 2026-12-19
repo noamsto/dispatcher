@@ -511,8 +511,11 @@ func TestLoadBudgetCacheSummary(t *testing.T) {
 	if codex := doc.Engines["codex"]; codex.InBudget || !codex.LimitReached || len(codex.HotWindows) != 0 {
 		t.Errorf("codex %+v", codex)
 	}
-	if cursor := doc.Engines["cursor"]; cursor.InBudget || !cursor.LimitReached {
-		t.Errorf("cursor %+v", cursor)
+	if grok := doc.Engines["grok"]; grok.InBudget || !grok.LimitReached {
+		t.Errorf("grok %+v", grok)
+	}
+	if _, extra := doc.Engines["cursor"]; extra {
+		t.Errorf("old cache key cursor leaked as its own engine: %+v", doc.Engines)
 	}
 	// pi holds only the credit estimate: no quota window, so no reading.
 	if pi := doc.Engines["pi"]; !pi.InBudget || pi.LimitReached || pi.HotWindows == nil {
@@ -564,12 +567,30 @@ func TestHotWindowsWalksAgyPools(t *testing.T) {
 	}
 }
 
+func TestLoadBudgetCacheReadsCursorAsGrok(t *testing.T) {
+	f := newLoadFixture(t)
+	f.budgetCache(budgetJSON(0, fmt.Sprintf(`{"cursor": {"windows": {"month": {"used_pct": 10, "resets_at": 1}}, "limit_reached": {"reason": "cap", "resets_at": %d}}}`, loadNow+100)))
+	doc, _, _, _ := f.load(LoadRequest{Budget: new(8)})
+	if grok := doc.Engines["grok"]; grok.InBudget || !grok.LimitReached {
+		t.Errorf("cursor cache row as grok: %+v", grok)
+	}
+	if _, extra := doc.Engines["cursor"]; extra {
+		t.Errorf("cursor leaked as its own engine: %+v", doc.Engines)
+	}
+
+	f.budgetCache(budgetJSON(0, fmt.Sprintf(`{"grok": {"limit_reached": {"reason": "cap", "resets_at": %d}}, "cursor": {"windows": {"month": {"used_pct": 10}}}}`, loadNow+100)))
+	doc, _, _, _ = f.load(LoadRequest{Budget: new(8)})
+	if grok := doc.Engines["grok"]; grok.InBudget || !grok.LimitReached {
+		t.Errorf("grok should win over cursor: %+v", grok)
+	}
+}
+
 func TestLoadBudgetCacheCursorLimitPastItsResetIsClear(t *testing.T) {
 	f := newLoadFixture(t)
 	f.budgetCache(budgetJSON(0, fmt.Sprintf(`{"cursor": {"limit_reached": {"reason": "cap", "resets_at": %d}}, "pi": {"limit_reached": {"reason": "credit"}}}`, loadNow-1)))
 	doc, _, _, _ := f.load(LoadRequest{Budget: new(8)})
-	if c := doc.Engines["cursor"]; !c.InBudget {
-		t.Errorf("cursor %+v", c)
+	if c := doc.Engines["grok"]; !c.InBudget {
+		t.Errorf("grok %+v", c)
 	}
 	if p := doc.Engines["pi"]; p.InBudget || !p.LimitReached {
 		t.Errorf("pi %+v", p)

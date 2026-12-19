@@ -7,7 +7,7 @@ argument-hint: "[PROJECT-ID-OR-NAME] [--limit N] [--concurrency N] [--filter <st
 
 > **Claude Code only.** This command drives Claude Code agent teams
 > (`TaskCreate`, `SendMessage`, `subagent_type`, `teammateMode`), which no other
-> engine provides. It ships only to Claude Code. Codex and Cursor users get the
+> engine provides. It ships only to Claude Code. Codex and grok users get the
 > same fan-out from the engine-neutral `dispatcher` launcher — `dispatch` once
 > per ticket.
 

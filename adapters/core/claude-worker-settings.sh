@@ -271,8 +271,8 @@ mcp_worker_optins() {
     elif ! jq -e --arg w "$w" '.mcpServers // {} | has($w)' <<<"$settings" >/dev/null; then
       echo "$label: unknown --mcp profile '$w' (valid: $valid)" >&2
       return 1
-    elif [ "$agent" = cursor ]; then
-      echo "$label: --mcp $w is unsupported for cursor: cursor-agent has no verified per-launch MCP config" >&2
+    elif [ "$agent" = grok ] || [ "$agent" = cursor ]; then
+      echo "$label: --mcp $w is unsupported for grok: cursor-agent has no verified per-launch MCP config" >&2
       return 1
     elif [ "$agent" = agy ]; then
       echo "$label: --mcp $w is unsupported for agy: agy has no verified per-launch MCP config" >&2

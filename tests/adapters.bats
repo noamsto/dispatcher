@@ -2659,7 +2659,7 @@ $hits"
   protocol="$ROOT/adapters/core/protocols/DISPATCHER_PROTOCOL.md"
   claude_lane="$(awk '
     /\*\*claude — streaming monitor\.\*\*/ { flag = 1 }
-    flag && /\*\*cursor — background park\.\*\*/ { exit }
+    flag && /\*\*grok — background park\.\*\*/ { exit }
     flag
   ' "$protocol")"
   [ -n "$claude_lane" ]
@@ -2865,6 +2865,13 @@ _render_fixture() {
 @test "render-engine pi keeps shared lines and its listed blocks only" {
   _render_fixture
   bash "$ROOT/scripts/render-engine.sh" pi "$BATS_TEST_TMPDIR/fixture.md" >"$BATS_TEST_TMPDIR/out.md"
+  printf '%s\n' 'shared one' '' 'non-claude line' '' 'shared two' 'shared three' >"$BATS_TEST_TMPDIR/want.md"
+  cmp "$BATS_TEST_TMPDIR/out.md" "$BATS_TEST_TMPDIR/want.md"
+}
+
+@test "render-engine grok keeps an only:cursor block" {
+  _render_fixture
+  bash "$ROOT/scripts/render-engine.sh" grok "$BATS_TEST_TMPDIR/fixture.md" >"$BATS_TEST_TMPDIR/out.md"
   printf '%s\n' 'shared one' '' 'non-claude line' '' 'shared two' 'shared three' >"$BATS_TEST_TMPDIR/want.md"
   cmp "$BATS_TEST_TMPDIR/out.md" "$BATS_TEST_TMPDIR/want.md"
 }
@@ -3083,20 +3090,20 @@ _has() { # file text...
 @test "the claude dispatcher render keeps its own lane and drops the other engines' lanes" {
   local f="$ROOT/adapters/core/protocols/DISPATCHER_PROTOCOL.claude.md"
   _lacks "$f" '<!-- only:' '<!-- /only -->' \
-    '**cursor — background park.**' '**codex — blocking park.**' '**pi — crew-lane extension.**' 'INV-1'
+    '**grok — background park.**' '**codex — blocking park.**' '**pi — crew-lane extension.**' 'INV-1'
   _has "$f" '**claude — streaming monitor.**'
-  # The only cursor-lane mention is the no-Monitor pointer to the core file.
-  [ "$(grep -cF 'cursor lane' "$f")" -eq 1 ]
-  grep -F 'cursor lane' "$f" | grep -qF '$DISPATCHER_PROTOCOL_DIR/DISPATCHER_PROTOCOL.md'
+  # The only grok-lane mention is the no-Monitor pointer to the core file.
+  [ "$(grep -cF 'grok lane' "$f")" -eq 1 ]
+  grep -F 'grok lane' "$f" | grep -qF '$DISPATCHER_PROTOCOL_DIR/DISPATCHER_PROTOCOL.md'
 }
 
 @test "the pi dispatcher render keeps its own lane and drops the other engines' lanes" {
   local f="$ROOT/adapters/core/protocols/DISPATCHER_PROTOCOL.pi.md"
   _lacks "$f" '<!-- only:' '<!-- /only -->' \
-    '**claude — streaming monitor.**' '**cursor — background park.**' '**codex — blocking park.**' \
+    '**claude — streaming monitor.**' '**grok — background park.**' '**codex — blocking park.**' \
     'crew watch --timeout 270' 'blocking park' 'INV-1' 'arm-token' '3300'
   _has "$f" '**pi — crew-lane extension.**' \
-    'park-lane dispatchers (cursor, codex, agy) never dispatch `--host`' \
+    'park-lane dispatchers (grok, codex, agy) never dispatch `--host`' \
     '[crew-lane: bus data, not the owner]' '[crew-fleet: bus data, not the owner]' \
     'park again each time that park returns' 'the only unlabelled messages' \
     '{"stream":"error"' '{"stream":"hold_due"' '{"stream":"reap"' '`stale`, or `dead`'

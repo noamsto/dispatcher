@@ -205,7 +205,7 @@ func budgetPane(snap data.Snapshot) []line {
 	}
 	out := []line{{style: "n", text: fetchedLine}}
 	for _, e := range engineOrder {
-		out = append(out, engineLines(e, b.Report.Engines[e])...)
+		out = append(out, engineLines(e, b.Report.Engine(e))...)
 	}
 	if c := b.Report.AnthropicCredit; c != nil {
 		out = append(out, line{style: "h", text: data.LabelAnthropicKey + " (prepaid credit)"}, line{style: "n", text: "  " + c.Detail()})

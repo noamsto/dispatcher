@@ -16,11 +16,14 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/noamsto/dispatcher/crew/internal/engines"
 )
 
 // Engines are the engines a cap can name; Pools are agy's quota pools.
+// "cursor" is accepted as a deprecated alias of "grok" and stored as grok.
 var (
-	Engines = []string{"claude", "codex", "cursor", "pi", "agy"}
+	Engines = []string{"claude", "codex", "grok", "pi", "agy"}
 	Pools   = []string{"gemini", "claude_gpt"}
 )
 
@@ -74,7 +77,37 @@ func Load(path string) (map[string]Cap, error) {
 	if f.Caps == nil {
 		f.Caps = map[string]Cap{}
 	}
-	return f.Caps, nil
+	return remapCaps(f.Caps), nil
+}
+
+// remapCaps maps a historical "cursor" key onto grok. When both keys exist,
+// the grok entry wins.
+func remapCaps(caps map[string]Cap) map[string]Cap {
+	out := make(map[string]Cap, len(caps))
+	for k, c := range caps {
+		if canonicalCapKey(k) == k {
+			out[k] = c
+		}
+	}
+	for k, c := range caps {
+		ck := canonicalCapKey(k)
+		if ck == k {
+			continue
+		}
+		if _, exists := out[ck]; !exists {
+			out[ck] = c
+		}
+	}
+	return out
+}
+
+func canonicalCapKey(k string) string {
+	engine, pool, hasPool := strings.Cut(k, ":")
+	engine = engines.Canonical(engine)
+	if hasPool {
+		return engine + ":" + pool
+	}
+	return engine
 }
 
 func save(path string, caps map[string]Cap) error {
@@ -103,13 +136,17 @@ func save(path string, caps map[string]Cap) error {
 
 func Key(target string) (string, error) {
 	engine, pool, hasPool := strings.Cut(target, ":")
-	if !slices.Contains(Engines, engine) {
+	canon := engines.Canonical(engine)
+	if !slices.Contains(Engines, canon) {
 		return "", fmt.Errorf("unknown engine %q (one of %s)", engine, strings.Join(Engines, ", "))
 	}
-	if hasPool && (engine != "agy" || !slices.Contains(Pools, pool)) {
+	if hasPool && (canon != "agy" || !slices.Contains(Pools, pool)) {
 		return "", fmt.Errorf("only agy has pools (%s): %q", strings.Join(Pools, ", "), target)
 	}
-	return target, nil
+	if hasPool {
+		return canon + ":" + pool, nil
+	}
+	return canon, nil
 }
 
 // Set stores a ceiling (pct 1..100, pace nil or 1..100) for target, recording

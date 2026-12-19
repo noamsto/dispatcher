@@ -167,6 +167,12 @@ write_user() {
   jq -e 'has("fleetBudget") | not' "$USER_FILE"
 }
 
+@test "interactive: answering cursor for engines writes grok" {
+  run bash -c 'printf "%s\n" "cursor" "" "" "" "" "y" | DISPATCHER_SETUP_INTERACTIVE=1 bash "$0"' "$SETUP"
+  [ "$status" -eq 0 ]
+  [ "$(jq -c .engines "$USER_FILE")" = '["grok"]' ]
+}
+
 @test "interactive: declining the write confirmation writes nothing" {
   run bash -c 'printf "%s\n" "" "" "" "y" "" "n" | DISPATCHER_SETUP_INTERACTIVE=1 bash "$0"' "$SETUP"
   [ "$status" -eq 0 ]

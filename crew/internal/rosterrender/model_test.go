@@ -263,6 +263,10 @@ func TestRoleEngineIsOnlyAKnownEngine(t *testing.T) {
 	if got := engine(); got != "claude" {
 		t.Errorf("engine = %q", got)
 	}
+	write(`{"spec-critic":{"agent":"cursor"}}`)
+	if got := engine(); got != "grok" {
+		t.Errorf("deprecated cursor agent read as %q, want grok", got)
+	}
 	write(`{"spec-critic":{"agent":"something-else"}}`)
 	if got := engine(); got != "?" {
 		t.Errorf("an unknown agent read as %q", got)

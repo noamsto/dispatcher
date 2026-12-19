@@ -36,7 +36,7 @@
         "individual_resets_at": 1790300000
       }
     },
-    "cursor": {
+    "grok": {
       "source": "usage_summary",
       "plan_type": "enterprise",
       "credits_cover": true,
