@@ -1002,3 +1002,18 @@ func TestResolveExitedHeadlessPane(t *testing.T) {
 		})
 	}
 }
+
+func TestBaseEventsKeepsOnlyWhatTheFoldReads(t *testing.T) {
+	events := []any{
+		map[string]any{"crew_id": "c1", "kind": "status"},
+		map[string]any{"crew_id": "c2", "kind": "status"},
+		map[string]any{"crew_id": "c2", "kind": "reap"},
+		map[string]any{"kind": "msg"},
+		"not an object",
+	}
+	got := baseEvents(events, "c1")
+	want := []any{events[0], events[2], events[4]}
+	if !slices.EqualFunc(got, want, func(a, b any) bool { return fmt.Sprint(a) == fmt.Sprint(b) }) {
+		t.Errorf("baseEvents = %v, want %v", got, want)
+	}
+}

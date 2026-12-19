@@ -15,6 +15,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 	"unicode"
 
@@ -340,14 +341,44 @@ func ResolveBudget(ctx context.Context, bin string, stderr io.Writer) (int, erro
 	return setting(settings.FleetBudget, defaultBudget, maxBudget), nil
 }
 
+// configMemo is one pass's dispatch-config answer. `fleet status` reads the
+// queue settings and then the local models, each a dispatch-config run of
+// about 0.7 s, so a pass shares the first.
+type configMemo struct {
+	mu  sync.Mutex
+	bin string
+	out []byte
+	ok  bool
+}
+
+type configMemoKey struct{}
+
+// withConfigMemo scopes configJSON to reuse its first successful answer for
+// bin across ctx. Nothing outlives the pass, so a long-lived lane re-reads an
+// edited setting on its next one.
+func withConfigMemo(ctx context.Context) context.Context {
+	return context.WithValue(ctx, configMemoKey{}, &configMemo{})
+}
+
 // configJSON is dispatch-config's output: the merged dispatcher settings.
 func configJSON(ctx context.Context, bin string, stderr io.Writer) ([]byte, error) {
+	memo, _ := ctx.Value(configMemoKey{}).(*configMemo)
+	if memo != nil {
+		memo.mu.Lock()
+		defer memo.mu.Unlock()
+		if memo.ok && memo.bin == bin {
+			return slices.Clone(memo.out), nil
+		}
+	}
 	cmd := exec.CommandContext(ctx, bin)
 	cmd.WaitDelay = waitDelay
 	cmd.Stderr = stderr
 	out, err := cmd.Output()
 	if err != nil {
 		return nil, fmt.Errorf("could not resolve the dispatcher settings (%s: %w)", bin, err)
+	}
+	if memo != nil {
+		memo.bin, memo.out, memo.ok = bin, slices.Clone(out), true
 	}
 	return out, nil
 }

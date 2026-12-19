@@ -29,6 +29,9 @@ import (
 )
 
 // Usage is the line every fleet grammar refusal prints.
+// foldConcurrency bounds one repo's crew folds in flight.
+const foldConcurrency = 8
+
 const Usage = "crew: fleet [--all] [--crew ID] [--json]"
 
 // Options carry every outside read, so tests use temp dirs and stubs.
@@ -249,13 +252,24 @@ func foldRepo(ctx context.Context, common string, events []bus.Event, docs []any
 		slices.Sort(crews)
 		crews = slices.Compact(crews)
 	}
+	// Each fold reads the log and the shared probes alone, so a repo with many
+	// crews folds them side by side; the first error in crew order wins.
 	folded := make([][]map[string]any, len(crews))
+	errs := make([]error, len(crews))
+	sem := make(chan struct{}, foldConcurrency)
+	var folds sync.WaitGroup
 	for i, c := range crews {
-		rows, err := roster.Fold(ctx, docs, c, nowSec, p)
+		folds.Go(func() {
+			sem <- struct{}{}
+			defer func() { <-sem }()
+			folded[i], errs[i] = roster.Fold(ctx, docs, c, nowSec, p)
+		})
+	}
+	folds.Wait()
+	for _, err := range errs {
 		if err != nil {
 			return nil, err
 		}
-		folded[i] = rows
 	}
 	rows := folded
 	if remote != nil {

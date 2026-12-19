@@ -284,6 +284,7 @@ func ServedRepos(registry string, getenv func(string) string, root string, stder
 
 // collectStatus is CollectStatus plus the repos its discovery found.
 func collectStatus(ctx context.Context, req StatusRequest, stderr io.Writer, o StatusOptions) (StatusDoc, []repos.Repo) {
+	ctx = withConfigMemo(ctx)
 	once := newOnceTmux(o.Tmux)
 	o.Tmux = once
 	if o.Proc == nil {
@@ -367,12 +368,24 @@ func collectStatus(ctx context.Context, req StatusRequest, stderr io.Writer, o S
 	// One read-only queue evaluation, over a bus cache the repo pass reuses.
 	buses := busCache{}
 	var due *queued
-	if s, err := o.queueSettings(ctx); err != nil {
-		say(stderr, "crew: fleet status: machine: %s\n", oneLine(err))
+	// dispatch-config takes most of a second, so it runs while the logs are read.
+	type queueSettings struct {
+		s   QueueSettings
+		err error
+	}
+	settings := make(chan queueSettings, 1)
+	go func() {
+		s, err := o.queueSettings(ctx)
+		settings <- queueSettings{s, err}
+	}()
+	// readLayout2 below notes an unreadable meta.json, so this scan stays quiet.
+	scan := scanFleet(o.Registry, o.Getenv, buses.readLog, nowMS, io.Discard)
+	if qs := <-settings; qs.err != nil {
+		say(stderr, "crew: fleet status: machine: %s\n", oneLine(qs.err))
 	} else {
+		s := qs.s
 		lo := LoadOptions{Getenv: o.Getenv, Registry: o.Registry, Tmux: once, Git: o.Git, Clock: o.Clock, BudgetFile: o.BudgetFile, Cmd: o.Cmd, LocalModels: o.LocalModels, Stderr: stderr}
-		// readLayout2 below notes an unreadable meta.json, so this scan stays quiet.
-		q := newQueue(ctx, QueueOptions{LoadOptions: lo, Proc: o.Proc}, scanFleet(o.Registry, o.Getenv, buses.readLog, nowMS, io.Discard), s, now)
+		q := newQueue(ctx, QueueOptions{LoadOptions: lo, Proc: o.Proc}, scan, s, now)
 		var rec map[holdKey]dueEntry
 		rec, due = q.advance(readRecord(duePath(o.Getenv)))
 		doc.Machine = &q.load

@@ -3,6 +3,8 @@ package data
 import (
 	"context"
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"sync"
 	"testing"
 	"time"
@@ -321,5 +323,49 @@ func TestEnabledEngines(t *testing.T) {
 	}
 	if got := EnabledEngines(rows(`"nope"`)); got != nil {
 		t.Errorf("malformed engines row = %v, want nil", got)
+	}
+}
+
+func TestSSHProbeCacheSharedAcrossProcesses(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "sub", "ssh-reach.json")
+	clock := &fakeClock{t: time.Unix(1794800000, 0)}
+	probes := func(p *HostProber, r *FakeRunner) int {
+		p.Persist(path)
+		p.Probe(context.Background(), []HostConfig{{Name: "x", SSH: "x.lan"}})
+		n := 0
+		for _, c := range r.CallsSnapshot() {
+			if c.Name == "ssh" {
+				n++
+			}
+		}
+		return n
+	}
+	first := &FakeRunner{Responses: map[string]FakeResponse{sshKey("x.lan"): {}}}
+	if got := probes(NewHostProber(first, clock.Now), first); got != 1 {
+		t.Fatalf("first process probes = %d, want 1", got)
+	}
+	clock.Advance(30 * time.Second)
+	second := &FakeRunner{Responses: map[string]FakeResponse{sshKey("x.lan"): {}}}
+	if got := probes(NewHostProber(second, clock.Now), second); got != 0 {
+		t.Fatalf("a second process within the TTL probed %d times, want 0", got)
+	}
+	clock.Advance(31 * time.Second)
+	third := &FakeRunner{Responses: map[string]FakeResponse{sshKey("x.lan"): {}}}
+	if got := probes(NewHostProber(third, clock.Now), third); got != 1 {
+		t.Fatalf("a process past the TTL probed %d times, want 1", got)
+	}
+}
+
+func TestSSHProbeCacheCorruptFileIsEmpty(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "ssh-reach.json")
+	if err := os.WriteFile(path, []byte("{not json"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r := &FakeRunner{Responses: map[string]FakeResponse{sshKey("x.lan"): {}}}
+	p := NewHostProber(r, time.Now)
+	p.Persist(path)
+	got := p.Probe(context.Background(), []HostConfig{{Name: "x", SSH: "x.lan"}})
+	if got[0].Online == nil || !*got[0].Online {
+		t.Fatalf("reach = %+v, want online", got[0])
 	}
 }
