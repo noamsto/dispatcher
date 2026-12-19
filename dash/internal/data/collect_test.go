@@ -1506,3 +1506,30 @@ func TestCrewListCacheSkipsStoreWhenMtimeMoves(t *testing.T) {
 		t.Fatalf("second collect reused the cache: crew crews = %d, want 2", n)
 	}
 }
+
+func TestCollectSourcesReadsOnlyWhatTheViewNeeds(t *testing.T) {
+	r := allOKRunner(t)
+	snap := CollectSources(context.Background(), r, baseConfig(), true)
+	if len(snap.Settings.Rows) == 0 || snap.Budget.Report == nil {
+		t.Fatalf("settings rows %d, budget report %v: want both loaded", len(snap.Settings.Rows), snap.Budget.Report)
+	}
+	if snap.Now != baseConfig().Now {
+		t.Errorf("Now = %d, want %d", snap.Now, baseConfig().Now)
+	}
+	for _, c := range r.CallsSnapshot() {
+		if c.Name == "crew" {
+			t.Errorf("ran %v: the roster, retro and ratings are not read", c)
+		}
+	}
+
+	r = allOKRunner(t)
+	snap = CollectSources(context.Background(), r, baseConfig(), false)
+	if snap.Budget.Report != nil {
+		t.Error("the settings view must not read the budget")
+	}
+	for _, c := range r.CallsSnapshot() {
+		if c.Name == "refresh-budget" {
+			t.Errorf("ran %v", c)
+		}
+	}
+}

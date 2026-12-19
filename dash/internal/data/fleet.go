@@ -218,6 +218,7 @@ func CollectFleetStatus(ctx context.Context, r Runner, cfg Config, maxAge int) (
 // crew pid file; other hosts' paths are not on this disk. A layout-1 pid file
 // is statted directly; a miss, or a crew with no home repo, asks crew where.
 func (st *FleetStatus) stampSince(ctx context.Context, r Runner, cfg Config) {
+	var wg sync.WaitGroup
 	for i := range st.Repos {
 		repo := &st.Repos[i]
 		if repo.Host != st.Host {
@@ -234,9 +235,11 @@ func (st *FleetStatus) stampSince(ctx context.Context, r Runner, cfg Config) {
 			if c.Dispatcher.State != "live" {
 				continue
 			}
-			c.Dispatcher.Since = crewPidSince(ctx, r, cfg, crewsDir, repoDir, c.CrewID)
+			// A miss spawns crew where, so the lookups run side by side.
+			wg.Go(func() { c.Dispatcher.Since = crewPidSince(ctx, r, cfg, crewsDir, repoDir, c.CrewID) })
 		}
 	}
+	wg.Wait()
 }
 
 // CollectFleetQueue treats any non-zero exit as failure: the queue exits 0
@@ -370,17 +373,28 @@ func (c CrewRef) Key() string { return c.Common + "|" + c.Crew }
 // layout-1 dir under its common, or whose dir crew
 // where cannot give, is left to the repo-wide Scan. Results are keyed by Key.
 func (f *FleetScanners) ScanCrews(ctx context.Context, r Runner, cfg Config, crews []CrewRef, nowMS int64) (map[string]BusDigest, map[string]string) {
-	logs := map[string]string{}
-	for _, c := range crews {
+	resolved := make([]string, len(crews))
+	var wg sync.WaitGroup
+	for i, c := range crews {
 		layout1 := filepath.Join(c.Common, "crew", "crews", c.Crew)
 		if fi, err := os.Stat(layout1); err == nil && fi.IsDir() {
 			continue
 		}
-		dir, err := cfg.Dirs.Resolve(ctx, r, cfg, strings.TrimSuffix(c.Common, "/.git"), c.Crew)
-		if err != nil || dir == layout1 {
-			continue
+		// crew where is a process spawn per crew, so the lookups run side by side.
+		wg.Go(func() {
+			dir, err := cfg.Dirs.Resolve(ctx, r, cfg, strings.TrimSuffix(c.Common, "/.git"), c.Crew)
+			if err != nil || dir == layout1 {
+				return
+			}
+			resolved[i] = filepath.Join(dir, "events.jsonl")
+		})
+	}
+	wg.Wait()
+	logs := map[string]string{}
+	for i, c := range crews {
+		if resolved[i] != "" {
+			logs[c.Key()] = resolved[i]
 		}
-		logs[c.Key()] = filepath.Join(dir, "events.jsonl")
 	}
 	return f.scanLogs(logs, nowMS)
 }

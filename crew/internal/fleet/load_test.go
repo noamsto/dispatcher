@@ -769,3 +769,32 @@ func TestFarLoadKeepsAgyHotWindows(t *testing.T) {
 		t.Errorf("hot windows %q, want both kept across the far wire", got)
 	}
 }
+
+func TestConfigJSONMemoIsScopedToItsContext(t *testing.T) {
+	dir := t.TempDir()
+	bin := filepath.Join(dir, "dispatch-config")
+	count := filepath.Join(dir, "count")
+	script := "#!/bin/sh\necho x >> " + count + "\nprintf '{}\\n'\n"
+	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	runs := func() int {
+		b, _ := os.ReadFile(count)
+		return strings.Count(string(b), "x")
+	}
+	ctx := withConfigMemo(context.Background())
+	for range 3 {
+		if _, err := configJSON(ctx, bin, io.Discard); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := runs(); got != 1 {
+		t.Fatalf("runs within one pass = %d, want 1", got)
+	}
+	if _, err := configJSON(context.Background(), bin, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	if got := runs(); got != 2 {
+		t.Fatalf("a context without a memo must run it: runs = %d, want 2", got)
+	}
+}

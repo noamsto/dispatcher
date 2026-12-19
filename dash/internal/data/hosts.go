@@ -4,9 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -233,11 +236,64 @@ type HostProber struct {
 
 	mu    sync.Mutex
 	cache map[string]probeEntry
+
+	// path, when set, shares the cache with other dash processes: a one-shot
+	// run would otherwise re-probe every host, and an unresolvable one stalls
+	// for seconds in name resolution.
+	path     string
+	loadOnce sync.Once
 }
 
 type probeEntry struct {
-	at    time.Time
-	reach HostReach
+	At    time.Time `json:"at"`
+	Reach HostReach `json:"reach"`
+}
+
+// Persist backs the probe cache with the file at path. Reads and writes are
+// best-effort: a missing or corrupt file is an empty cache.
+func (p *HostProber) Persist(path string) { p.path = path }
+
+func (p *HostProber) load() {
+	if p.path == "" {
+		return
+	}
+	p.loadOnce.Do(func() {
+		b, err := os.ReadFile(p.path)
+		if err != nil {
+			return
+		}
+		var disk map[string]probeEntry
+		if json.Unmarshal(b, &disk) != nil {
+			return
+		}
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		for k, e := range disk {
+			if _, ok := p.cache[k]; !ok {
+				p.cache[k] = e
+			}
+		}
+	})
+}
+
+func (p *HostProber) save() {
+	if p.path == "" {
+		return
+	}
+	p.mu.Lock()
+	b, err := json.Marshal(p.cache)
+	p.mu.Unlock()
+	if err != nil || os.MkdirAll(filepath.Dir(p.path), 0o700) != nil {
+		return
+	}
+	tmp, err := os.CreateTemp(filepath.Dir(p.path), ".ssh-reach-*")
+	if err != nil {
+		return
+	}
+	_, werr := tmp.Write(b)
+	if cerr := tmp.Close(); werr != nil || cerr != nil || os.Rename(tmp.Name(), p.path) != nil {
+		_ = os.Remove(tmp.Name())
+	}
 }
 
 func NewHostProber(r Runner, now func() time.Time) *HostProber {
@@ -247,8 +303,10 @@ func NewHostProber(r Runner, now func() time.Time) *HostProber {
 // Probe returns one ssh-sourced HostReach per host, in order, probing the
 // uncached ones concurrently.
 func (p *HostProber) Probe(ctx context.Context, hosts []HostConfig) []HostReach {
+	p.load()
 	out := make([]HostReach, len(hosts))
 	var wg sync.WaitGroup
+	var probed atomic.Bool
 	for i, h := range hosts {
 		dest := h.SSH
 		if dest == "" {
@@ -258,8 +316,8 @@ func (p *HostProber) Probe(ctx context.Context, hosts []HostConfig) []HostReach 
 		p.mu.Lock()
 		e, ok := p.cache[key]
 		p.mu.Unlock()
-		if ok && p.now().Sub(e.at) < sshProbeTTL {
-			out[i] = e.reach
+		if ok && p.now().Sub(e.At) < sshProbeTTL {
+			out[i] = e.Reach
 			continue
 		}
 		wg.Add(1)
@@ -268,13 +326,17 @@ func (p *HostProber) Probe(ctx context.Context, hosts []HostConfig) []HostReach 
 			re, cacheable := p.probe(ctx, h.Name, dest)
 			if cacheable {
 				p.mu.Lock()
-				p.cache[key] = probeEntry{at: p.now(), reach: re}
+				p.cache[key] = probeEntry{At: p.now(), Reach: re}
 				p.mu.Unlock()
+				probed.Store(true)
 			}
 			out[i] = re
 		}()
 	}
 	wg.Wait()
+	if probed.Load() {
+		p.save()
+	}
 	return out
 }
 

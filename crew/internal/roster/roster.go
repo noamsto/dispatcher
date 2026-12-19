@@ -73,7 +73,8 @@ func CrewWindowBranches(out, crew string) map[string]bool {
 // as an error (main maps it to the jq-failure exit status), a failing
 // worktree probe as its *git.ExitError.
 func Fold(ctx context.Context, events []any, crew string, nowSec float64, p Probes) ([]map[string]any, error) {
-	base, err := jqrun.RunAny(baseProgram, events, nowSec, map[string]any{"crew": jsonval.ValidUTF8(crew)})
+	jqCrew := jsonval.ValidUTF8(crew)
+	base, err := jqrun.RunAny(baseProgram, baseEvents(events, jqCrew), nowSec, map[string]any{"crew": jqCrew})
 	if err != nil {
 		return nil, err
 	}
@@ -109,6 +110,21 @@ func Fold(ctx context.Context, events []any, crew string, nowSec float64, p Prob
 		}
 	}
 	return folded, nil
+}
+
+// baseEvents is the part of the log roster_base.jq reads for crew: every
+// select in it is scoped to $crew except the per-branch reap rows. Each fold
+// would otherwise scan the whole machine's log, which dominates a fleet read
+// with many crews. A non-object entry is kept so the program still sees it.
+func baseEvents(events []any, crew string) []any {
+	out := make([]any, 0, len(events))
+	for _, e := range events {
+		doc, ok := e.(map[string]any)
+		if !ok || doc["crew_id"] == crew || doc["kind"] == "reap" {
+			out = append(out, e)
+		}
+	}
+	return out
 }
 
 // identityMap is the arm's `for br in $(jq -r '.[].branch'); do ... done`

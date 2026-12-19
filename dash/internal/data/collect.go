@@ -82,6 +82,19 @@ func Collect(ctx context.Context, r Runner, cfg Config) Snapshot {
 	return snap
 }
 
+// CollectSources is Collect for the views that read only the settings and,
+// with budget, the budget report: the other sources stay empty.
+func CollectSources(ctx context.Context, r Runner, cfg Config, budget bool) Snapshot {
+	snap := Snapshot{Now: cfg.Now}
+	var wg sync.WaitGroup
+	if budget {
+		wg.Go(func() { snap.Budget = CollectBudget(ctx, r, cfg) })
+	}
+	snap.Settings = CollectSettings(ctx, r, cfg)
+	wg.Wait()
+	return snap
+}
+
 // sourceResult is run_src()'s {data, error, warnings} triple.
 type sourceResult struct {
 	Data     json.RawMessage

@@ -263,7 +263,12 @@ func sweepMapPNGs(dir string, now time.Time) {
 // collect so later scans only read appended lines.
 func runView(ctx context.Context, cfg data.Config, o opts) int {
 	runner := data.ExecRunner{}
-	bus := resolveBus(ctx, runner, cfg)
+	// Budget and settings read no bus: a one-shot skips the crew lookups that
+	// find it, which cost more than the sources themselves.
+	var bus busInfo
+	if !o.leanView() || o.watch {
+		bus = resolveBus(ctx, runner, cfg)
+	}
 	eventsPath, eventsErr := bus.eventsPath, bus.err
 	var collect func(context.Context) (any, error)
 	watch := bus.watch
@@ -273,6 +278,9 @@ func runView(ctx context.Context, cfg data.Config, o opts) int {
 	case "fleet":
 		fc := newFleetCollector(runner, cfg)
 		fc.background = o.watch
+		if !o.watch {
+			fc.prober.Persist(reachCachePath())
+		}
 		watch = func() []string { return fleetWatchPaths(fc.knownCommons()) }
 		collect = func(ctx context.Context) (any, error) {
 			if o.keeps {
@@ -283,6 +291,19 @@ func runView(ctx context.Context, cfg data.Config, o opts) int {
 				now = resolveNow()
 			}
 			return view.BuildFleet(fc.collect(ctx, now)), nil
+		}
+	case "budget", "settings":
+		collect = func(ctx context.Context) (any, error) {
+			cfg := cfg
+			if o.watch {
+				cfg.Now = resolveNow()
+			}
+			return view.Build(o.view, view.Inputs{
+				Snap:   data.CollectSources(ctx, runner, cfg, o.view == "budget"),
+				Loaded: view.Loaded{Settings: true, Budget: true, Retro: true, Ratings: true, Roster: true, Bus: true},
+				NowMS:  cfg.Now * 1000,
+				Crew:   cfg.Crew,
+			})
 		}
 	default:
 		scanner := data.NewBusScanner(eventsPath)
@@ -574,6 +595,16 @@ func (fc *fleetCollector) blockReapKeeps(ctx context.Context) {
 	fc.keeps.fetchNow(ctx, time.Now, fc.keepsFetch(ctx))
 }
 
+// reachCachePath is where one-shot runs share their ssh probe results, "" when
+// the user has no cache dir.
+func reachCachePath() string {
+	dir, err := os.UserCacheDir()
+	if err != nil {
+		return ""
+	}
+	return filepath.Join(dir, "crew-dash", "ssh-reach.json")
+}
+
 func newFleetCollector(r data.Runner, cfg data.Config) *fleetCollector {
 	return &fleetCollector{
 		runner:   r,
@@ -728,6 +759,10 @@ func busDigest(s *data.BusScanner, pathErr error, nowMS int64) data.BusDigest {
 	msg := err.Error()
 	return data.BusDigest{Err: &msg}
 }
+
+// leanView is a view whose builder reads only the settings and budget
+// sources, not the roster, retro, ratings or bus.
+func (o opts) leanView() bool { return o.view == "budget" || o.view == "settings" }
 
 type opts struct {
 	mode, view, crew string
