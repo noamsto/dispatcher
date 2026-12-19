@@ -411,6 +411,14 @@ EOF
     check_contains rm-cursor-fail-2 "$CAPTURE_MERGED" 'cursor-agent --list-models failed'
     check_eq rm-cursor-fail-3 "$(jq -r 'has("grok")' "$catalog")" false
     ;;
+  refresh-models-refresh-models-catalog-key-grok)
+    write_other_engine_shims
+    capture env PATH="$RM_PATH" bash "$REFRESH_MODELS"
+    check_eq rm-grok-key-status "$CAPTURE_STATUS" 0
+    check_eq rm-grok-key-has-grok "$(jq -r 'has("grok")' "$catalog")" true
+    check_eq rm-grok-key-no-cursor "$(jq -r 'has("cursor")' "$catalog")" false
+    check_eq rm-grok-key-source "$(jq -r '.grok.source' "$catalog")" 'cursor-agent --list-models'
+    ;;
   esac
 }
 

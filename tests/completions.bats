@@ -143,6 +143,7 @@ crew_script() {
   run complete_line "$COMP/dispatch.fish" "dispatch --agent "
   [[ $output == *claude* ]]
   [[ $output == *codex* ]]
+  [[ $output != *cursor* ]]
 }
 
 @test "dispatch --profile takes its names from dispatch --profiles" {

@@ -20,7 +20,7 @@ const (
 )
 
 // readEngineWindows is each engine's most-used live quota window from the quota
-// cache: claude, codex, cursor and pi always, then any other engine the cache
+// cache: claude, codex, grok and pi always, then any other engine the cache
 // names. What the cache cannot vouch for reads as unknown (nil pct), never zero:
 // a missing, unparsable, stale or future-dated cache, an engine entry that is null
 // or holds only pi's `anthropic` credit estimate, or one with no window still

@@ -27,6 +27,7 @@ import (
 
 	"github.com/noamsto/dispatcher/crew/internal/bus"
 	"github.com/noamsto/dispatcher/crew/internal/clock"
+	"github.com/noamsto/dispatcher/crew/internal/engines"
 	"github.com/noamsto/dispatcher/crew/internal/gh"
 	"github.com/noamsto/dispatcher/crew/internal/git"
 	"github.com/noamsto/dispatcher/crew/internal/jqrun"
@@ -322,7 +323,24 @@ func readStore(store string) []any {
 	if list == nil {
 		return []any{}
 	}
+	canonicalStoreEngines(list)
 	return list
+}
+
+// canonicalStoreEngines maps a historical ratings-store engine "cursor" onto
+// grok. The file on disk is left unchanged.
+func canonicalStoreEngines(rows []any) {
+	for _, row := range rows {
+		rec, ok := row.(map[string]any)
+		if !ok {
+			continue
+		}
+		engine, ok := rec["engine"].(string)
+		if !ok {
+			continue
+		}
+		rec["engine"] = engines.Canonical(engine)
+	}
 }
 
 // ReadStore is the deduped global ratings store, as `crew rate --advise` reads it.

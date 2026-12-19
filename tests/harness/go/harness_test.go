@@ -157,8 +157,8 @@ func checkRegistryParity(t *testing.T, cases []testCase) {
 		}
 		wantAssertions[fields[0]][fields[1]] = true
 	}
-	if len(cases) != 41 || len(wantCases) != 41 {
-		t.Fatalf("registry has %d cases and manifest has %d; want 41 each", len(cases), len(wantCases))
+	if len(cases) != 42 || len(wantCases) != 42 {
+		t.Fatalf("registry has %d cases and manifest has %d; want 42 each", len(cases), len(wantCases))
 	}
 	seenCases := make(map[string]bool)
 	for _, tc := range cases {
@@ -677,6 +677,19 @@ func refreshCursorFail(t *caseTest) {
 	t.check("rm-cursor-fail-3", !hasGrok, "catalog has grok")
 }
 
+func refreshCatalogKeyGrok(t *caseTest) {
+	f := refreshFixture(t)
+	writeOtherEngineShims(t, f)
+	r := runRefresh(f, f.env)
+	t.check("rm-grok-key-status", r.status == 0, "status=%d stderr=%q", r.status, r.stderr)
+	cat := readJSON(t, catalogPath(f))
+	_, hasGrok := cat["grok"]
+	_, hasCursor := cat["cursor"]
+	t.check("rm-grok-key-has-grok", hasGrok, "catalog=%v", cat)
+	t.check("rm-grok-key-no-cursor", !hasCursor, "catalog=%v", cat)
+	t.check("rm-grok-key-source", engineSection(cat, "grok")["source"] == "cursor-agent --list-models", "grok=%v", cat["grok"])
+}
+
 func refreshCacheRead(t *caseTest) {
 	f := refreshFixture(t)
 	writeOtherEngineShims(t, f)
@@ -1125,6 +1138,7 @@ func manifestCases() []testCase {
 		{"refresh-models-the-cursor-cache-is-unchanged-by-the-catalog-and-the-openrouter-fetch-goes-through-the-stub", ids("rm-cache-compat-1", "rm-cache-compat-2"), refreshCacheCompat},
 		{"refresh-models-the-openrouter-cacheread-price-is-kept-only-when-it-is-a-non-negative-number", ids("rm-cacheread-status", "rm-cacheread-cached", "rm-cacheread-negative", "rm-cacheread-garbage"), refreshCacheRead},
 		{"refresh-models-cursor-failing-while-another-engine-refreshes-still-exits-zero-and-warns", ids("rm-cursor-fail-1", "rm-cursor-fail-2", "rm-cursor-fail-3"), refreshCursorFail},
+		{"refresh-models-refresh-models-catalog-key-grok", ids("rm-grok-key-status", "rm-grok-key-has-grok", "rm-grok-key-no-cursor", "rm-grok-key-source"), refreshCatalogKeyGrok},
 		{"pr-watch-the-first-park-seeds-the-cursor-and-reports-nothing", ids("pw-seed-status", "pw-seed-empty-stdout", "pw-seed-timeout-stderr", "pw-first-cursor-exists"), prCase("first")},
 		{"pr-watch-fires-on-a-head-sha-move", ids("pw-head-seed-status", "pw-head-seed-empty-stdout", "pw-head-seed-timeout-stderr", "pw-head-status", "pw-head-event-shape", "pw-head-state-transition"), prCase("head")},
 		{"pr-watch-fires-on-a-new-review-thread-reply", ids("pw-thread-seed-status", "pw-thread-seed-empty-stdout", "pw-thread-seed-timeout-stderr", "pw-thread-status", "pw-thread-change-set", "pw-thread-count"), prCase("thread")},

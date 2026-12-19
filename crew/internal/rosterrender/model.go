@@ -267,6 +267,7 @@ func roleEngine(dir, branch, role string) string {
 	roles, _ := doc.(map[string]any)
 	entry, _ := roles[role].(map[string]any)
 	name, _ := entry["agent"].(string)
+	name = engLabels.Canonical(name)
 	if !slices.Contains(engines, name) {
 		return "?"
 	}

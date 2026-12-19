@@ -14,7 +14,8 @@
     "engines": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["claude", "codex", "grok", "pi"],
+      "required": ["claude", "codex", "pi"],
+      "anyOf": [{ "required": ["grok"] }, { "required": ["cursor"] }],
       "properties": {
         "claude": {
           "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/claude" }]

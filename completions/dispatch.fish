@@ -5,7 +5,7 @@ function __dispatch_engines
     set -l engines (timeout 1 dispatch --engines 2>/dev/null)
     test $status -eq 0; or return
     printf '%s\n' $engines
-    contains -- cursor $engines; or printf '%s\n' cursor
+    contains -- grok $engines; and not contains -- cursor $engines; and printf '%s\n' cursor
 end
 
 function __dispatch_profiles

@@ -1,6 +1,10 @@
 package classes
 
-import "encoding/json"
+import (
+	"encoding/json"
+
+	"github.com/noamsto/dispatcher/crew/internal/engines"
+)
 
 // Key identifies one model within an engine and tier.
 type Key struct{ Engine, Tier, Model string }
@@ -46,7 +50,7 @@ func Collect(rows []any) map[Key]*Stats {
 		if !ok || !Rated(row) {
 			continue
 		}
-		k := Key{row["engine"].(string), row["tier"].(string), row["model"].(string)}
+		k := Key{engines.Canonical(row["engine"].(string)), row["tier"].(string), row["model"].(string)}
 		s := out[k]
 		if s == nil {
 			s = &Stats{}

@@ -366,7 +366,7 @@ Right before every stopping path (done; terminal spec, plan, consult or gate fai
    codex: plugin `PreToolUse` hook on `Bash` (only read path) once codex trusts plugin hooks.
 <!-- /only -->
 <!-- only:cursor -->
-   cursor: only with the README's `~/.cursor/hooks.json` stanza.
+   grok: only with the README's `~/.cursor/hooks.json` stanza.
 <!-- /only -->
 <!-- only:pi -->
    pi: only where hookyard loads this repo's `hookyard.json`.

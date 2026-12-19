@@ -214,6 +214,14 @@ def refresh_models(h, case_id):
         expect("rm-cursor-fail-3", "grok" not in cat)
         return
 
+    if "catalog-key-grok" in case_id:
+        result, _, cat = refresh_catalog(h, {})
+        expect("rm-grok-key-status", result.returncode == 0)
+        expect("rm-grok-key-has-grok", "grok" in cat)
+        expect("rm-grok-key-no-cursor", "cursor" not in cat)
+        expect("rm-grok-key-source", cat["grok"]["source"] == "cursor-agent --list-models")
+        return
+
     if "grok-cli-list" in case_id:
         result = h.run("adapters/core/refresh-models.sh", env={"SHIM_CURSOR_FORMAT": "grok"})
         data = json.loads(cache.read_text())

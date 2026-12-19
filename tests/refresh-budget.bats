@@ -2944,9 +2944,14 @@ schema_json() {
 }
 
 @test "engine-budget schema: golden fixtures validate" {
-  run schema_json "$BATS_TEST_DIRNAME/fixtures/engine-budget.golden.json" \
+  local golden="$BATS_TEST_DIRNAME/fixtures/engine-budget.golden.json"
+  local old="$BATS_TEST_TMPDIR/old-cursor.json"
+  run schema_json "$golden" \
     "$BATS_TEST_DIRNAME/fixtures/engine-budget.nulls.golden.json" \
     "$BATS_TEST_DIRNAME/fixtures/engine-budget.edges.golden.json"
+  [ "$status" -eq 0 ]
+  jq '.engines.cursor = .engines.grok | del(.engines.grok)' "$golden" >"$old"
+  run schema_json "$old"
   [ "$status" -eq 0 ]
 }
 
@@ -2959,6 +2964,9 @@ schema_json() {
   run schema_json "$bad"
   [ "$status" -ne 0 ]
   jq 'del(.schema_version)' "$golden" >"$bad"
+  run schema_json "$bad"
+  [ "$status" -ne 0 ]
+  jq 'del(.engines.grok, .engines.cursor)' "$golden" >"$bad"
   run schema_json "$bad"
   [ "$status" -ne 0 ]
 }

@@ -248,12 +248,15 @@ decide() {
 }
 
 parse_engines() {
-  local w words
+  local w words canon
+  local -a out=()
   read -ra words <<<"$1"
   for w in "${words[@]}"; do
-    case " $ENGINES_ALL " in *" $w "*) ;; *) return 1 ;; esac
+    canon="$(canonical_engine "$w")"
+    case " $ENGINES_ALL " in *" $canon "*) ;; *) return 1 ;; esac
+    out+=("$canon")
   done
-  jq -cn '$ARGS.positional' --args "${words[@]}"
+  jq -cn '$ARGS.positional' --args "${out[@]}"
 }
 parse_nonneg_int() { [[ $1 =~ ^[0-9]+$ ]] && printf '%s' "$((10#$1))"; }
 parse_positive_number() { [[ $1 =~ ^[0-9]+(\.[0-9]+)?$ ]] && jq -cse 'if length == 1 and (.[0] | type == "number") and .[0] > 0 then .[0] else empty end' <<<"$1"; }

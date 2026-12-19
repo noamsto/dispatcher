@@ -8,8 +8,8 @@ import (
 	"github.com/noamsto/hookyard/pkg/envelope"
 )
 
-// Labels are dispatcher's engine names, as written in bus records, budget
-// cache keys, settings and `--agent`, in display order. Each call returns a
+// Labels are dispatcher's current engine ids, in display order. "cursor"
+// remains a deprecated alias resolved by Canonical. Each call returns a
 // fresh slice, so a caller may sort or edit it.
 func Labels() []string { return []string{"claude", "codex", "grok", "pi", "agy"} }
 

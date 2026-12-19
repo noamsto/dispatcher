@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/noamsto/dispatcher/crew/internal/engines"
 	"github.com/noamsto/dispatcher/crew/internal/jqrun"
 	"github.com/noamsto/dispatcher/crew/internal/style"
 )
@@ -118,7 +119,7 @@ func (r adviseRow) ranked() map[string]any {
 // advise ranks the models run at one engine and tier by their last
 // adviseWindowDays of outcomes, this repo's first and pooled beside them.
 func advise(req Request, cwd string, stdout, stderr io.Writer, o Options) int {
-	engine, tier := req.Args[0], req.Args[1]
+	engine, tier := engines.Canonical(req.Args[0]), req.Args[1]
 	store := storePath(o.StorePath, o.Getenv)
 	now := o.Clock.Now()
 	since := now.AddDate(0, 0, -adviseWindowDays)

@@ -547,6 +547,7 @@ func readFoldedStore(store string) ([]any, error) {
 	if !ok {
 		return nil, fmt.Errorf("store fold produced %T, want an array", folded)
 	}
+	canonicalStoreEngines(out)
 	return out, nil
 }
 

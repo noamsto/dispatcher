@@ -92,6 +92,14 @@ load_state() {
     if [[ -f $STATE ]]; then warn "state file unreadable; baselining again"; fi
     echo '{"engines":{},"sources":{}}' >"$OLD"
   fi
+  # Pre-rename snapshots lived under engines.cursor; grok wins when both exist.
+  if jq -e '.engines.cursor != null' "$OLD" >/dev/null; then
+    if jq -e '.engines.grok == null' "$OLD" >/dev/null; then
+      jq -c '.engines.grok = .engines.cursor | del(.engines.cursor)' "$OLD" >"$OLD.tmp" && mv "$OLD.tmp" "$OLD"
+    else
+      jq -c 'del(.engines.cursor)' "$OLD" >"$OLD.tmp" && mv "$OLD.tmp" "$OLD"
+    fi
+  fi
   cp "$OLD" "$NEW"
 }
 

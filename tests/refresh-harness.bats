@@ -335,6 +335,26 @@ msg_lines() {
   jq -e '.sources["pi-changelog"].cursor == "1.5.2"' "$STATE"
 }
 
+@test "a pre-rename engines.cursor snapshot is the grok baseline, not a first run" {
+  cat >"$STUB_DIR/cursor-agent" <<'EOF'
+#!/usr/bin/env bash
+case "$*" in
+  --version) echo "cursor-agent 1.2.0" ;;
+  --help) printf 'Usage: cursor-agent [options]\n  --old-flag\n  --new-flag\n' ;;
+  *) exit 2 ;;
+esac
+EOF
+  chmod +x "$STUB_DIR/cursor-agent"
+  mkdir -p "$OUT"
+  jq -n '{engines: {cursor: {version: "1.1.0", env: [], flags: ["--old-flag"]}}, sources: {}}' >"$STATE"
+  STUB_ENGINES='grok' REFRESH_HARNESS_TREE="$TREE" run bash "$SCRIPT"
+  [ "$status" -eq 0 ]
+  jq -e '.engines.grok.binary.status == "ok"' "$REPORT"
+  jq -e '.engines.grok.binary.new_flags | map(.name) | index("--new-flag") != null' "$REPORT"
+  jq -e '.engines | has("cursor") | not' "$REPORT"
+  jq -e '.engines | has("grok") and (has("cursor") | not)' "$STATE"
+}
+
 @test "an engine listed without its CLI on PATH is skipped with a note, the rest still report" {
   STUB_ENGINES='claude\ngrok' REFRESH_HARNESS_TREE="$TREE" run bash "$SCRIPT"
   [ "$status" -eq 0 ]
