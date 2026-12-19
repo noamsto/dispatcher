@@ -126,6 +126,17 @@ assert_isolated_xdg_state_home() {
 
 teardown_repo() {
   [ -n "${TEST_REPO:-}" ] && rm -rf "$TEST_REPO"
+  [ -n "${SHORT_TMUX_TMPDIR:-}" ] && rm -rf -- "$SHORT_TMUX_TMPDIR"
+  return 0
+}
+
+# use_short_tmux_tmpdir — point TMUX_TMPDIR at a short dir for a test that
+# starts a real tmux server: a socket path must fit sun_path (~108 bytes), and
+# $BATS_TEST_TMPDIR is too long under a worker's private TMPDIR. teardown_repo
+# removes it.
+use_short_tmux_tmpdir() {
+  SHORT_TMUX_TMPDIR="$(mktemp -d /tmp/tt.XXXXXX)"
+  export TMUX_TMPDIR="$SHORT_TMUX_TMPDIR"
 }
 
 # seed_git_baseline [repo] — (re-)record the #557 git-config baseline from the

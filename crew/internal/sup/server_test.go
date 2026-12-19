@@ -1591,3 +1591,17 @@ func TestEarlyExitRacesPause(t *testing.T) {
 	}
 	h.ok(t, Request{Verb: "resume"})
 }
+
+func TestHomePlaceholder(t *testing.T) {
+	for _, c := range []struct{ work, home, want string }{
+		{"/home/u/work", "/home/u", "$HOME/work"},
+		{"/home/u", "/home/u", "$HOME"},
+		{"/home/u2/work", "/home/u", "/home/u2/work"},
+		{"/home/u/.cache/t/x", "/srv/h", "/home/u/.cache/t/x"},
+		{"/home/u/work", "", "/home/u/work"},
+	} {
+		if got := homePlaceholder(c.work, c.home); got != c.want {
+			t.Errorf("homePlaceholder(%q, %q) = %q, want %q", c.work, c.home, got, c.want)
+		}
+	}
+}

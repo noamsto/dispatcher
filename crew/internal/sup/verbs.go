@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"net"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/noamsto/dispatcher/crew/internal/sup/approver"
@@ -84,7 +85,7 @@ func (s *server) status() Reply {
 	rep := Reply{
 		OK: true, State: state, Turn: string(liveness.StatusIdle), Engine: s.cfg.Engine,
 		SessionID:      s.sessionID(),
-		Work:           scrubText(s.workScrub, s.cfg.Opts.Work),
+		Work:           homePlaceholder(s.cfg.Opts.Work, s.home),
 		JournalAgeS:    int(s.journal.NewestAge().Seconds()),
 		JournalDropped: s.journal.Dropped(),
 		Unconfirmed:    unconfirmed && state == statePaused,
@@ -144,6 +145,19 @@ func summary(r *event.Request) string {
 		}
 	}
 	return r.Tool
+}
+
+// homePlaceholder rewrites a leading home dir to $HOME and nothing else: the
+// reply's Work must stay a path takeover can stat, so the user name inside a
+// path outside home (a worker TMPDIR under /home/<user>) is left alone.
+func homePlaceholder(work, home string) string {
+	if home == "" {
+		return work
+	}
+	if rest, ok := strings.CutPrefix(work, home); ok && (rest == "" || rest[0] == '/') {
+		return "$HOME" + rest
+	}
+	return work
 }
 
 // scrubText passes one string through sc; an unscrubbable string is dropped

@@ -653,7 +653,10 @@ func TestRunRunWithoutApprover(t *testing.T) {
 		t.Fatalf("status approver %q, want none", got)
 	}
 	rows := fx.journal(t, "approver")
-	if len(rows) != 1 || rows[0]["fingerprint"] != "none" || !strings.Contains(rows[0]["why"].(string), path) {
+	// The journal scrubs the user name, which a worker TMPDIR path contains, so
+	// match the unique tail of the path instead of the whole of it.
+	tail := filepath.Join(filepath.Base(filepath.Dir(path)), "approver")
+	if len(rows) != 1 || rows[0]["fingerprint"] != "none" || !strings.Contains(rows[0]["why"].(string), tail) {
 		t.Fatalf("approver rows %v, want one with fingerprint none naming %s", rows, path)
 	}
 	if want := "crew: sup run: no approver key ("; !strings.Contains(s.stderr.String(), want) ||

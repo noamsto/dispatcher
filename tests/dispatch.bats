@@ -1814,6 +1814,7 @@ EOF
 
 @test "grid: a real tmux server stores the hint contract, and reap unsets it" {
   [ -n "$REAL_TMUX" ] || skip "tmux not installed"
+  use_short_tmux_tmpdir
   stub_launch_bins
   sock="gh$$"
   "$REAL_TMUX" -L "$sock" -f /dev/null new-session -d -s t -x 200 -y 50
@@ -1879,6 +1880,7 @@ EOF
 
 @test "grid: the border formats expand to a glyph per state (real tmux)" {
   [ -n "$REAL_TMUX" ] || skip "tmux not installed"
+  use_short_tmux_tmpdir
   stub_launch_bins
   _grid_tmux_stub
   DISPATCH_PROFILE=work run run_dispatch standard sonnet --agent claude --roles reviewer --effort high --crew-id c1 42 "grid glyphs"
