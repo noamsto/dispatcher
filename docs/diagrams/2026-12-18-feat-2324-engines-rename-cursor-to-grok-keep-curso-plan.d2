@@ -1,0 +1,33 @@
+direction: down
+
+parse: --agent grok|cursor
+parse.note: deprecate cursor\ncanonical_engine → grok
+
+settings: defaults + dispatch-config
+settings.note: keys grok\nread cursor alias
+
+cli: dispatch launch
+cli.note: ENGINES_ALL grok\ncursor-agent unchanged
+
+catalog: refresh-models
+catalog.note: catalog key grok\ngrok_models alias
+
+budget: refresh-budget
+budget.note: write engines.grok\nread grok // cursor
+
+caps: budgetcap + class-state
+caps.note: persist grok\nold cursor keys readable
+
+readers: rate dash stall
+readers.note: Canonical bus engine\nold rows stay cursor
+
+hookyard: HookyardID grok
+hookyard.note: still maps to cursor
+
+parse -> settings
+settings -> cli
+cli -> catalog
+catalog -> budget
+budget -> caps
+caps -> readers
+readers -> hookyard
