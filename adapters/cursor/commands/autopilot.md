@@ -80,7 +80,7 @@ Keep the plan concise — a mental model, not a document. List the files to chan
 
 For behavioral bugs, shared contracts, or PR feedback, read `EVIDENCE_REVIEW.md`
 from `$DISPATCHER_PROTOCOL_DIR`, falling back to adapter-local `protocols/`
-(inside the plugin on Claude/Codex, beside `commands/` on Cursor). Apply its
+(inside the plugin on Claude/Codex, beside `commands/` on grok). Apply its
 proof, review-risk, recurrence, and completion rules through Steps 3–10.
 
 ## Step 4: Implement

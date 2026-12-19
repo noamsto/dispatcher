@@ -8,7 +8,7 @@ argument-hint: "[--all] [--repo OWNER/REPO] [--pr N,M,...] [--limit N] [--concur
 > **Claude Code only.** This command drives Claude Code agent teams
 > (`TaskCreate`, `SendMessage`, `subagent_type`, `teammateMode`) and the
 > `/loop` / `/schedule` skills, which no other engine provides. It ships only to
-> Claude Code. Codex and Cursor users get the same fan-out from the
+> Claude Code. Codex and grok users get the same fan-out from the
 > engine-neutral `dispatcher` launcher — `dispatch` once per PR.
 
 You are the **team lead**. You select a batch of the user's already-open PRs, spawn one teammate per PR, and each teammate babysits its PR through CI failures and reviewer comments until everything is clean. You coordinate; you do not implement.
@@ -63,7 +63,7 @@ Classify each PR:
 
 Use `EVIDENCE_REVIEW.md` from `$DISPATCHER_PROTOCOL_DIR`, falling back to
 adapter-local `protocols/` (inside the plugin on Claude/Codex, beside `commands/`
-on Cursor), to classify feedback and current-head completion. Read all pages of
+on grok), to classify feedback and current-head completion. Read all pages of
 threads/comments/reviews and restore the PR ledger; commit timestamps do not
 establish that a finding was addressed. Incomplete feedback access is blocked,
 not Green.
