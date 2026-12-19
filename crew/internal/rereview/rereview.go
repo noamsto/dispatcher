@@ -123,18 +123,24 @@ func (s seam) head() string {
 func Check(log []string, crew, from string) string {
 	branch := branchSession(from)
 	pending := false
+	seen := map[string]bool{}
 	for _, line := range log {
-		s, ok := reviewSeam(line, crew, branch)
+		var r row
+		if json.Unmarshal([]byte(line), &r) != nil {
+			continue
+		}
+		s, text, ok := r.reviewSeam(crew, branch)
 		if !ok {
 			continue
 		}
 		h := s.head()
-		if pending && string(s.Rereview) == "true" && h != "" {
+		if pending && string(s.Rereview) == "true" && h != "" && !seen[text] {
 			pending = false
 		}
 		if fixed(s.ReviewHigh) || fixed(s.MediumFix) {
 			pending = true
 		}
+		seen[text] = true
 	}
 	if !pending || ledger.Waived(log, crew, from, "re-review") {
 		return ""
@@ -147,19 +153,6 @@ func Check(log []string, crew, from string) string {
 	return Refusal(crew)
 }
 
-// reviewSeam decodes a line that is this branch's counting review seam, the
-// rows seam.jq accepts: a msg to review:<crew> with review_mode absent, full or
-// downgraded and no tag.
-func reviewSeam(line, crew, branch string) (seam, bool) {
-	var r row
-	if json.Unmarshal([]byte(line), &r) != nil {
-		return seam{}, false
-	}
-	s, _, ok := r.reviewSeam(crew, branch)
-	return s, ok
-}
-
-// reviewSeam is the row form of reviewSeam, also returning the body text.
 func (r row) reviewSeam(crew, branch string) (seam, string, bool) {
 	if r.CrewID != crew || r.Kind != "msg" || branchSession(r.From) != branch || r.To != "review:"+crew {
 		return seam{}, "", false
