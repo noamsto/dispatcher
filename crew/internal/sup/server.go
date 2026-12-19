@@ -159,7 +159,7 @@ type server struct {
 	journal   *Journal
 	table     *escalations         // shared by every run, so ids outlive a pause
 	scrub     *transcript.Scrubber // journal rules: work, sup, crew and home dirs
-	workScrub *transcript.Scrubber // home only, so status still names the work dir
+	home      string               // status names the work dir with this prefix as $HOME
 	supLock   *lock.Lock
 	ln        listener
 	childCtx  context.Context
@@ -330,7 +330,7 @@ func (c Config) open(dir, key string, supLock *lock.Lock) (*server, error) {
 		journal:   j,
 		table:     newEscalations(),
 		scrub:     scrub,
-		workScrub: &transcript.Scrubber{Paths: []transcript.PathRule{{Prefix: home, Placeholder: "$HOME"}}},
+		home:      home,
 		supLock:   supLock,
 		sessLock:  sessLock,
 		reading:   map[*net.UnixConn]struct{}{},
