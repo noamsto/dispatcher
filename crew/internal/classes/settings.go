@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"sort"
+
+	"github.com/noamsto/dispatcher/crew/internal/engines"
 )
 
 // tierOrder is the only tier vocabulary there is; TiersOf walks it so callers
@@ -43,14 +45,45 @@ func ParseSettings(raw []byte) (Settings, error) {
 	if err := json.Unmarshal(raw, &doc); err != nil {
 		return Settings{}, fmt.Errorf("parse settings: %w", err)
 	}
-	return Settings{Raw: raw, Classes: doc.Classes}, nil
+	return Settings{Raw: raw, Classes: canonicalClasses(doc.Classes)}, nil
+}
+
+// canonicalClasses stores grok under its current id. A leftover cursor key is
+// accepted as grok; when both keys exist, grok wins.
+func canonicalClasses(in map[string]EngineClasses) map[string]EngineClasses {
+	if in == nil {
+		return nil
+	}
+	out := make(map[string]EngineClasses, len(in))
+	for engine, cfg := range in {
+		key := engines.Canonical(engine)
+		if key != engine {
+			if _, exists := in[key]; exists {
+				continue
+			}
+		}
+		out[key] = cfg
+	}
+	return out
+}
+
+// engineClasses is the class config for engine, with cursor accepted as grok.
+func (s Settings) engineClasses(engine string) EngineClasses {
+	engine = engines.Canonical(engine)
+	if cfg, ok := s.Classes[engine]; ok {
+		return cfg
+	}
+	if engine == "grok" {
+		return s.Classes["cursor"]
+	}
+	return EngineClasses{}
 }
 
 // TiersOf lists the tiers that take their model from class, in trivial,
 // standard, deep order.
 func (s Settings) TiersOf(engine, class string) []string {
 	var out []string
-	tiers := s.Classes[engine].Tiers
+	tiers := s.engineClasses(engine).Tiers
 	for _, tier := range tierOrder {
 		if tc, ok := tiers[tier]; ok && tc.Class == class {
 			out = append(out, tier)
@@ -62,14 +95,14 @@ func (s Settings) TiersOf(engine, class string) []string {
 // AutoPromote reports whether the engine may switch a class default on its own.
 // Absent means yes: promotion is opt-out.
 func (s Settings) AutoPromote(engine string) bool {
-	p := s.Classes[engine].AutoPromote
+	p := s.engineClasses(engine).AutoPromote
 	return p == nil || *p
 }
 
 // AutoRoute reports whether a concluded routing trial may write its route on
 // its own. Absent means yes; the tier row's setting overrides the engine's.
 func (s Settings) AutoRoute(engine, tier string) bool {
-	ec := s.Classes[engine]
+	ec := s.engineClasses(engine)
 	if p := ec.Tiers[tier].AutoRoute; p != nil {
 		return *p
 	}
@@ -105,7 +138,11 @@ func FloorClass(raw []byte, engine, model string) (class string, weight int, ok 
 	if json.Unmarshal(raw, &doc) != nil {
 		return "", 0, false
 	}
+	engine = engines.Canonical(engine)
 	cfg := doc.Classes[engine]
+	if cfg == nil && engine == "grok" {
+		cfg = doc.Classes["cursor"]
+	}
 	for _, fw := range floorWeights {
 		var pats []json.RawMessage
 		if json.Unmarshal(cfg[fw.Class], &pats) != nil {

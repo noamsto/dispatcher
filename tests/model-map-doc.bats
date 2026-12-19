@@ -115,7 +115,7 @@ doc_fail_row() { # id sed-expr
   region="$(sed -n '/BEGIN generated:task-profiles/,/END generated:task-profiles/p' "$DOC")"
   grep -qxF '| security | `deep` | `claude` | `premium` | `high` |' <<<"$region"
   grep -qxF '| docs | `trivial` | — | — | `low` |' <<<"$region"
-  grep -qxF '| eval | `standard` | `cursor` | — | `medium` |' <<<"$region"
+  grep -qxF '| eval | `standard` | `grok` | — | `medium` |' <<<"$region"
   want="$(jq '.taskProfiles | length' "$DEFAULTS")"
   [ "$want" -gt 0 ]
   [ "$(grep -c '^| [a-z][a-z-]* | ' <<<"$region")" -eq "$((want + 1))" ]

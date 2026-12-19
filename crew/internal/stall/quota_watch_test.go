@@ -24,6 +24,7 @@ func TestQuotaWatchEpisode(t *testing.T) {
 		{"the rate-limit prompt posts quota:, not prompt:", "prompt_quota.txt", "claude", quotaDetail},
 		{"the session-limit refusal posts quota:, not quiet:", "session_limit_refusal.txt", "claude", sessionDetail},
 		{"cursor's monthly frame posts quota:", "cursor_monthly_limit.txt", "cursor", cursorDetail},
+		{"grok's monthly frame posts quota:", "cursor_monthly_limit.txt", "grok", cursorDetail},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			h, _ := watchRun(t, watchScript{
@@ -70,6 +71,7 @@ func TestQuotaWatchNeverEscalates(t *testing.T) {
 		{"rate-limit", "prompt_quota.txt", "claude", quotaDetail},
 		{"session-limit", "session_limit_refusal.txt", "claude", sessionDetail},
 		{"cursor monthly", "cursor_monthly_limit.txt", "cursor", cursorDetail},
+		{"grok monthly", "cursor_monthly_limit.txt", "grok", cursorDetail},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			h, _ := watchRun(t, watchScript{

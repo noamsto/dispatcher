@@ -336,10 +336,10 @@ msg_lines() {
 }
 
 @test "an engine listed without its CLI on PATH is skipped with a note, the rest still report" {
-  STUB_ENGINES='claude\ncursor' REFRESH_HARNESS_TREE="$TREE" run bash "$SCRIPT"
+  STUB_ENGINES='claude\ngrok' REFRESH_HARNESS_TREE="$TREE" run bash "$SCRIPT"
   [ "$status" -eq 0 ]
-  jq -e '.skipped_engines | map(.engine) | index("cursor") != null' "$REPORT"
-  jq -e '.engines | has("claude") and (has("cursor") | not) and (has("codex") | not)' "$REPORT"
+  jq -e '.skipped_engines | map(.engine) | index("grok") != null' "$REPORT"
+  jq -e '.engines | has("claude") and (has("grok") | not) and (has("cursor") | not) and (has("codex") | not)' "$REPORT"
   jq -e '.engines.claude.binary.status == "baseline"' "$REPORT"
 }
 

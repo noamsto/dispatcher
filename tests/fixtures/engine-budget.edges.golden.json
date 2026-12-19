@@ -31,7 +31,7 @@
         "individual_resets_at": null
       }
     },
-    "cursor": {
+    "grok": {
       "source": "usage_summary",
       "plan_type": null,
       "credits_cover": false,

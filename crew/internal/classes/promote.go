@@ -20,6 +20,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/noamsto/dispatcher/crew/internal/bus"
+	"github.com/noamsto/dispatcher/crew/internal/engines"
 	"github.com/noamsto/dispatcher/crew/internal/invisible"
 	"github.com/noamsto/dispatcher/crew/internal/lock"
 	"github.com/noamsto/dispatcher/crew/internal/sender"
@@ -166,7 +167,7 @@ func Evaluate(rows []any, env Env) ([]Verdict, []string, error) {
 		for _, engine := range s.Engines() {
 			results[engine] = map[string]Result{}
 			for _, tier := range tierOrder {
-				if _, ok := s.Classes[engine].Tiers[tier]; !ok {
+				if _, ok := s.engineClasses(engine).Tiers[tier]; !ok {
 					continue
 				}
 				res, err := r.Resolve(engine, tier, statePath)
@@ -208,7 +209,7 @@ func Evaluate(rows []any, env Env) ([]Verdict, []string, error) {
 func classesOf(s Settings, engine string) []string {
 	var out []string
 	for _, tier := range tierOrder {
-		tc, ok := s.Classes[engine].Tiers[tier]
+		tc, ok := s.engineClasses(engine).Tiers[tier]
 		if ok && !slices.Contains(out, tc.Class) {
 			out = append(out, tc.Class)
 		}
@@ -491,6 +492,7 @@ func Check(rows []any, env Env, stderr io.Writer) int {
 // Promote makes id the class default by hand. It needs no ratings, only that
 // the resolver accepts id for every tier of the class, and clears id's veto.
 func Promote(engine, class, id string, env Env, stderr io.Writer) int {
+	engine = engines.Canonical(engine)
 	return command(engine, class, env, stderr, func(tx *txn) (string, error) {
 		for _, tier := range tx.tiers {
 			ok, _, err := tx.resolver.ValidDefault(engine, tier, class, id)
@@ -529,6 +531,7 @@ func Promote(engine, class, id string, env Env, stderr io.Writer) int {
 // Revert undoes the class's last change and vetoes the model it had switched
 // to, so the next check does not promote it again.
 func Revert(engine, class string, env Env, stderr io.Writer) int {
+	engine = engines.Canonical(engine)
 	return command(engine, class, env, stderr, func(tx *txn) (string, error) {
 		n := len(tx.entry.History)
 		if n == 0 {
@@ -617,6 +620,7 @@ func apply(engine, class string, env Env, stderr io.Writer, prefix string, mutat
 	if err != nil {
 		return err
 	}
+	engine = engines.Canonical(engine)
 	tiers := s.TiersOf(engine, class)
 	if len(tiers) == 0 {
 		return fmt.Errorf("engine %s has no class %s", cleanID(engine), cleanID(class))

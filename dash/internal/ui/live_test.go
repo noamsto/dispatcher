@@ -705,12 +705,12 @@ func TestLiveBudgetStrip(t *testing.T) {
 	snap := loadSnapshot(t)
 	v := testLiveView(snap, allLoaded, liveDeps{}, fixedNow(snap))
 	out := v.View(120, 24)
-	for _, want := range []string{"claude subscription 7d 90%", "codex 5h 30%", "Grok Build month 60% LIMIT", "pi ?"} {
+	for _, want := range []string{"claude subscription 7d 90%", "codex 5h 30%", "grok month 60% LIMIT", "pi ?"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("budget strip missing %q:\n%s", want, out)
 		}
 	}
-	if strings.Index(out, "claude") > strings.Index(out, "codex") || strings.Index(out, "codex") > strings.Index(out, "Grok Build") {
+	if strings.Index(out, "claude") > strings.Index(out, "codex") || strings.Index(out, "codex") > strings.Index(out, "grok") {
 		t.Errorf("engines not in name order:\n%s", out)
 	}
 

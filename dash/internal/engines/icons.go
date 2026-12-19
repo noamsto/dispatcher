@@ -16,11 +16,8 @@ var icons = map[string]string{
 // an unknown engine.
 func Icon(label string) string { return icons[label] }
 
-// DisplayName is the name crew-dash shows for an engine label: the cursor
-// engine ships as Grok Build. Ids stay "cursor" everywhere but display.
+// DisplayName is the name crew-dash shows for an engine label. The grok
+// engine and its cursor alias both display as grok.
 func DisplayName(label string) string {
-	if label == "cursor" {
-		return "Grok Build"
-	}
-	return label
+	return Canonical(label)
 }

@@ -478,7 +478,7 @@ cursor_individual_usage() {
   # Null upstream windows are omitted.
   run jq '.engines.claude.windows | has("7d_opus")' "$cache"
   [ "$output" = "false" ]
-  run jq '.engines.cursor' "$cache"
+  run jq '.engines.grok' "$cache"
   [ "$output" = "null" ]
 }
 
@@ -1287,12 +1287,12 @@ ROWS
   reset_epoch=$(jq -n '"2026-10-14T08:12:31Z" | fromdateiso8601')
   run bash "$SCRIPT"
   [ "$status" -eq 0 ]
-  [[ "$output" == *"cursor: [pro] month 63.5% used (resets "* ]]
-  [[ "$output" != *"cursor quota unknown"* ]]
+  [[ "$output" == *"grok: [pro] month 63.5% used (resets "* ]]
+  [[ "$output" != *"grok quota unknown"* ]]
   [[ "$output" != *"SENTINELCURSORTOKEN"* ]]
   cache="$XDG_DATA_HOME/crew/engine-budget.json"
   # max(auto 41.25, api 63.46), rounded to one decimal.
-  run jq -e --argjson s "$start_epoch" --argjson r "$reset_epoch" '.engines.cursor == {
+  run jq -e --argjson s "$start_epoch" --argjson r "$reset_epoch" '.engines.grok == {
     source: "usage_summary", plan_type: "pro", credits_cover: false, unlimited: false,
     windows: {month: {used_pct: 63.5, starts_at: $s, resets_at: $r}}, limit_reached: null}' "$cache"
   [ "$status" -eq 0 ]
@@ -1318,8 +1318,8 @@ ROWS
   }'
   run bash "$SCRIPT"
   [ "$status" -eq 0 ]
-  [[ "$output" == *"cursor: [enterprise] month 25% used (\$30/\$120) (resets "*") [credits cover]"* ]]
-  run jq -e '.engines.cursor == {
+  [[ "$output" == *"grok: [enterprise] month 25% used (\$30/\$120) (resets "*") [credits cover]"* ]]
+  run jq -e '.engines.grok == {
     source: "usage_summary", plan_type: "enterprise", credits_cover: true, unlimited: false,
     windows: {month: {used_pct: 25, starts_at: 1788000000, resets_at: 1790592000}}, limit_reached: null,
     spend: {used_usd: 30, limit_usd: 120}}' \
@@ -1338,10 +1338,10 @@ ROWS
   }'
   run bash "$SCRIPT"
   [ "$status" -eq 0 ]
-  [[ "$output" == *"cursor: [enterprise] month 38.7% used (\$406/\$1050) (resets "* ]]
-  run jq -e '.engines.cursor.spend == {used_usd: 406.03, limit_usd: 1050}
-    and .engines.cursor.windows.month.used_pct == 38.7
-    and .engines.cursor.credits_cover == true and .engines.cursor.limit_reached == null' \
+  [[ "$output" == *"grok: [enterprise] month 38.7% used (\$406/\$1050) (resets "* ]]
+  run jq -e '.engines.grok.spend == {used_usd: 406.03, limit_usd: 1050}
+    and .engines.grok.windows.month.used_pct == 38.7
+    and .engines.grok.credits_cover == true and .engines.grok.limit_reached == null' \
     "$XDG_DATA_HOME/crew/engine-budget.json"
   [ "$status" -eq 0 ]
 }
@@ -1362,8 +1362,8 @@ ROWS
     }'
     run bash "$SCRIPT"
     [ "$status" -eq 0 ]
-    [[ "$output" == *"cursor: [enterprise] month 40% used (resets "* ]]
-    run jq -e '.engines.cursor | has("spend") | not' "$cache"
+    [[ "$output" == *"grok: [enterprise] month 40% used (resets "* ]]
+    run jq -e '.engines.grok | has("spend") | not' "$cache"
     [ "$status" -eq 0 ]
   done
 }
@@ -1382,9 +1382,9 @@ ROWS
   }'
   run bash "$SCRIPT"
   [ "$status" -eq 0 ]
-  [[ "$output" == *"cursor: [pro] month 100% used (resets "*") [limit reached: plan usage at 100%]"* ]]
-  run jq -e --argjson r "$reset_epoch" '.engines.cursor.limit_reached == {reason: "plan usage at 100%", resets_at: $r}
-    and .engines.cursor.windows.month.resets_at == $r' "$cache"
+  [[ "$output" == *"grok: [pro] month 100% used (resets "*") [limit reached: plan usage at 100%]"* ]]
+  run jq -e --argjson r "$reset_epoch" '.engines.grok.limit_reached == {reason: "plan usage at 100%", resets_at: $r}
+    and .engines.grok.windows.month.resets_at == $r' "$cache"
   [ "$status" -eq 0 ]
 
   # 99.96 displays as 100 but has not reached the limit.
@@ -1396,7 +1396,7 @@ ROWS
   run bash "$SCRIPT"
   [ "$status" -eq 0 ]
   [[ "$output" != *"[limit reached:"* ]]
-  run jq -e '.engines.cursor.windows.month.used_pct == 100 and .engines.cursor.limit_reached == null' "$cache"
+  run jq -e '.engines.grok.windows.month.used_pct == 100 and .engines.grok.limit_reached == null' "$cache"
   [ "$status" -eq 0 ]
 
   # Team shape: used_pct is the overall figure, yet an exhausted plan pool
@@ -1408,8 +1408,8 @@ ROWS
   }'
   run bash "$SCRIPT"
   [ "$status" -eq 0 ]
-  run jq -e '.engines.cursor.windows.month.used_pct == 40
-    and .engines.cursor.limit_reached.reason == "plan usage at 100%"' "$cache"
+  run jq -e '.engines.grok.windows.month.used_pct == 40
+    and .engines.grok.limit_reached.reason == "plan usage at 100%"' "$cache"
   [ "$status" -eq 0 ]
 }
 
@@ -1429,10 +1429,10 @@ ROWS
     }'
     run bash "$SCRIPT"
     [ "$status" -eq 0 ]
-    run jq -e '.engines.cursor.windows.month.starts_at == null
-      and .engines.cursor.windows.month.resets_at == null
-      and .engines.cursor.limit_reached.resets_at == null
-      and .engines.cursor.limit_reached.reason == "plan usage at 100%"' "$cache"
+    run jq -e '.engines.grok.windows.month.starts_at == null
+      and .engines.grok.windows.month.resets_at == null
+      and .engines.grok.limit_reached.resets_at == null
+      and .engines.grok.limit_reached.reason == "plan usage at 100%"' "$cache"
     [ "$status" -eq 0 ]
   done
 }
@@ -1452,9 +1452,9 @@ ROWS
   run bash "$SCRIPT"
   [ "$status" -eq 0 ]
   [[ "$output" == *"[limit reached: on-demand limit reached]"* ]]
-  run jq -e --argjson r "$reset_epoch" '.engines.cursor.windows.month.used_pct == 60
-    and .engines.cursor.limit_reached == {reason: "on-demand limit reached", resets_at: $r}
-    and .engines.cursor.credits_cover == false' "$cache"
+  run jq -e --argjson r "$reset_epoch" '.engines.grok.windows.month.used_pct == 60
+    and .engines.grok.limit_reached == {reason: "on-demand limit reached", resets_at: $r}
+    and .engines.grok.credits_cover == false' "$cache"
   [ "$status" -eq 0 ]
 
   # A 0 limit is "off": neither exhausted nor cover.
@@ -1466,7 +1466,7 @@ ROWS
   }'
   run bash "$SCRIPT"
   [ "$status" -eq 0 ]
-  run jq -e '.engines.cursor.limit_reached == null and .engines.cursor.credits_cover == false' "$cache"
+  run jq -e '.engines.grok.limit_reached == null and .engines.grok.credits_cover == false' "$cache"
   [ "$status" -eq 0 ]
 
   # A null limit is uncapped: never exhausted, and it covers.
@@ -1478,7 +1478,7 @@ ROWS
   }'
   run bash "$SCRIPT"
   [ "$status" -eq 0 ]
-  run jq -e '.engines.cursor.limit_reached == null and .engines.cursor.credits_cover == true' "$cache"
+  run jq -e '.engines.grok.limit_reached == null and .engines.grok.credits_cover == true' "$cache"
   [ "$status" -eq 0 ]
 
   # A capped block with no numeric used amount counts as zero spent: it covers.
@@ -1490,7 +1490,7 @@ ROWS
   }'
   run bash "$SCRIPT"
   [ "$status" -eq 0 ]
-  run jq -e '.engines.cursor.limit_reached == null and .engines.cursor.credits_cover == true' "$cache"
+  run jq -e '.engines.grok.limit_reached == null and .engines.grok.credits_cover == true' "$cache"
   [ "$status" -eq 0 ]
 
   # A disabled block neither covers nor exhausts, even when full.
@@ -1502,7 +1502,7 @@ ROWS
   }'
   run bash "$SCRIPT"
   [ "$status" -eq 0 ]
-  run jq -e '.engines.cursor.limit_reached == null and .engines.cursor.credits_cover == false' "$cache"
+  run jq -e '.engines.grok.limit_reached == null and .engines.grok.credits_cover == false' "$cache"
   [ "$status" -eq 0 ]
 }
 
@@ -1517,18 +1517,18 @@ ROWS
   }'
   run bash "$SCRIPT"
   [ "$status" -eq 0 ]
-  [[ "$output" == *"cursor: [enterprise] unlimited"* ]]
+  [[ "$output" == *"grok: [enterprise] unlimited"* ]]
   [[ "$output" != *"[limit reached:"* ]]
-  run jq -e '.engines.cursor.unlimited == true and .engines.cursor.windows == {}
-    and .engines.cursor.limit_reached == null' "$cache"
+  run jq -e '.engines.grok.unlimited == true and .engines.grok.windows == {}
+    and .engines.grok.limit_reached == null' "$cache"
   [ "$status" -eq 0 ]
 
   cursor_usage '{"membershipType": "enterprise", "isUnlimited": true}'
   run bash "$SCRIPT"
   [ "$status" -eq 0 ]
-  [[ "$output" == *"cursor: [enterprise] unlimited"* ]]
-  run jq -e '.engines.cursor.unlimited == true and .engines.cursor.windows == {}
-    and .engines.cursor.limit_reached == null' "$cache"
+  [[ "$output" == *"grok: [enterprise] unlimited"* ]]
+  run jq -e '.engines.grok.unlimited == true and .engines.grok.windows == {}
+    and .engines.grok.limit_reached == null' "$cache"
   [ "$status" -eq 0 ]
 }
 
@@ -1542,8 +1542,8 @@ ROWS
   }'
   run bash "$SCRIPT"
   [ "$status" -eq 0 ]
-  [[ "$output" == *"cursor: month 10% used (resets "* ]]
-  run jq -e '.engines.cursor.plan_type == null' "$XDG_DATA_HOME/crew/engine-budget.json"
+  [[ "$output" == *"grok: month 10% used (resets "* ]]
+  run jq -e '.engines.grok.plan_type == null' "$XDG_DATA_HOME/crew/engine-budget.json"
   [ "$status" -eq 0 ]
 }
 
@@ -1557,7 +1557,7 @@ ROWS
   [ "$status" -eq 0 ]
   cache="$XDG_DATA_HOME/crew/engine-budget.json"
   # A non-string plan_type degrades to null; the object is never spliced in.
-  run jq -e '.engines.cursor.plan_type == null' "$cache"
+  run jq -e '.engines.grok.plan_type == null' "$cache"
   [ "$status" -eq 0 ]
   run ! grep -q SENTINELCURSORTOKEN "$cache"
   [[ "$output" != *"SENTINELCURSORTOKEN"* ]]
@@ -1578,9 +1578,9 @@ ROWS
     cursor_usage "$body"
     run bash "$SCRIPT"
     [ "$status" -eq 0 ]
-    [[ "$output" == *"cursor quota unknown — usage-summary response not recognised"* ]]
-    [[ "$output" == *"cursor: unknown"* ]]
-    run jq '.engines.cursor' "$cache"
+    [[ "$output" == *"grok quota unknown — usage-summary response not recognised"* ]]
+    [[ "$output" == *"grok: unknown"* ]]
+    run jq '.engines.grok' "$cache"
     [ "$output" = "null" ]
   done
 }
@@ -1591,10 +1591,10 @@ ROWS
   cursor_individual_usage
   SHIM_CURSOR_FAIL=1 run bash "$SCRIPT"
   [ "$status" -eq 0 ]
-  [[ "$output" == *"cursor quota unknown — usage-summary call failed"* ]]
-  [[ "$output" == *"cursor: unknown"* ]]
+  [[ "$output" == *"grok quota unknown — usage-summary call failed"* ]]
+  [[ "$output" == *"grok: unknown"* ]]
   [[ "$output" != *"SENTINELCURSORTOKEN"* ]]
-  run jq '.engines.cursor' "$XDG_DATA_HOME/crew/engine-budget.json"
+  run jq '.engines.grok' "$XDG_DATA_HOME/crew/engine-budget.json"
   [ "$output" = "null" ]
 }
 
@@ -1603,9 +1603,9 @@ ROWS
   cursor_individual_usage
   run bash "$SCRIPT"
   [ "$status" -eq 0 ]
-  [[ "$output" == *"cursor quota unknown — no Cursor access token (no Cursor CLI login on this host)"* ]]
-  [[ "$output" == *"cursor: unknown"* ]]
-  run jq '.engines.cursor' "$XDG_DATA_HOME/crew/engine-budget.json"
+  [[ "$output" == *"grok quota unknown — no Cursor access token (no Cursor CLI login on this host)"* ]]
+  [[ "$output" == *"grok: unknown"* ]]
+  run jq '.engines.grok' "$XDG_DATA_HOME/crew/engine-budget.json"
   [ "$output" = "null" ]
   run ! grep -q usage-summary "$STUB_LOG"
 }
@@ -1616,9 +1616,9 @@ ROWS
   cursor_individual_usage
   run bash "$SCRIPT"
   [ "$status" -eq 0 ]
-  [[ "$output" == *"cursor quota unknown — no Cursor access token"* ]]
+  [[ "$output" == *"grok quota unknown — no Cursor access token"* ]]
   [[ "$output" != *"SENTINELCURSORTOKEN"* ]]
-  run jq '.engines.cursor' "$XDG_DATA_HOME/crew/engine-budget.json"
+  run jq '.engines.grok' "$XDG_DATA_HOME/crew/engine-budget.json"
   [ "$output" = "null" ]
   run ! grep -q usage-summary "$STUB_LOG"
 }
@@ -1629,7 +1629,7 @@ ROWS
   cursor_individual_usage
   run bash "$SCRIPT"
   [ "$status" -eq 0 ]
-  [[ "$output" == *"cursor: [pro] month 63.5% used"* ]]
+  [[ "$output" == *"grok: [pro] month 63.5% used"* ]]
   grep -q "cursor_cookie_on_stdin=yes" "$STUB_LOG"
 }
 
@@ -1641,9 +1641,9 @@ ROWS
     cursor_auth accessToken "$bad"
     run bash "$SCRIPT"
     [ "$status" -eq 0 ]
-    [[ "$output" == *"cursor quota unknown — no Cursor access token"* ]]
+    [[ "$output" == *"grok quota unknown — no Cursor access token"* ]]
     [[ "$output" != *"CURSORTOKEN"* ]]
-    run jq '.engines.cursor' "$XDG_DATA_HOME/crew/engine-budget.json"
+    run jq '.engines.grok' "$XDG_DATA_HOME/crew/engine-budget.json"
     [ "$output" = "null" ]
     run ! grep -q usage-summary "$STUB_LOG"
   done
@@ -1655,7 +1655,7 @@ ROWS
   cursor_individual_usage
   SHIM_CURSOR_EXPECT="user_TESTACCOUNT::$jwt" run bash "$SCRIPT"
   [ "$status" -eq 0 ]
-  [[ "$output" == *"cursor: [pro] month 63.5% used"* ]]
+  [[ "$output" == *"grok: [pro] month 63.5% used"* ]]
   [[ "$output" != *"SENTINELSIG"* ]]
   grep -q "cursor_cookie_on_stdin=yes" "$STUB_LOG"
   run ! grep -q SENTINELSIG "$STUB_LOG"
@@ -1668,8 +1668,8 @@ ROWS
   cursor_auth accessToken
   run bash "$SCRIPT"
   [ "$status" -eq 0 ]
-  [[ "$output" == *"cursor quota unknown — no Cursor account id"* ]]
-  run jq '.engines.cursor' "$XDG_DATA_HOME/crew/engine-budget.json"
+  [[ "$output" == *"grok quota unknown — no Cursor account id"* ]]
+  run jq '.engines.grok' "$XDG_DATA_HOME/crew/engine-budget.json"
   [ "$output" = "null" ]
   run ! grep -q usage-summary "$STUB_LOG"
 
@@ -1679,7 +1679,7 @@ ROWS
   cursor_auth accessToken "$header.$payload.SENTINELSIG"
   run bash "$SCRIPT"
   [ "$status" -eq 0 ]
-  [[ "$output" == *"cursor quota unknown — no Cursor account id"* ]]
+  [[ "$output" == *"grok quota unknown — no Cursor account id"* ]]
   run ! grep -q usage-summary "$STUB_LOG"
 
   # An account id outside the charset after the prefix strip.
@@ -1688,7 +1688,7 @@ ROWS
   printf '%s\n' '{"authInfo":{"authId":"auth0|user TESTACCOUNT"}}' >"$XDG_CONFIG_HOME/cursor/cli-config.json"
   run bash "$SCRIPT"
   [ "$status" -eq 0 ]
-  [[ "$output" == *"cursor quota unknown — no Cursor account id"* ]]
+  [[ "$output" == *"grok quota unknown — no Cursor account id"* ]]
   run ! grep -q usage-summary "$STUB_LOG"
 }
 
@@ -1700,7 +1700,7 @@ ROWS
   cursor_individual_usage
   SHIM_UNAME_DARWIN=1 SHIM_SECURITY_TOKEN=SENTINELCURSORTOKEN run bash "$SCRIPT"
   [ "$status" -eq 0 ]
-  [[ "$output" == *"cursor: [pro] month 63.5% used"* ]]
+  [[ "$output" == *"grok: [pro] month 63.5% used"* ]]
   [[ "$output" != *"SENTINELCURSORTOKEN"* ]]
   grep -q "cursor_cookie_on_stdin=yes" "$STUB_LOG"
   grep -q "^security find-generic-password " "$STUB_LOG"
@@ -1715,7 +1715,7 @@ ROWS
   cursor_individual_usage
   SHIM_UNAME_DARWIN=1 run bash "$SCRIPT"
   [ "$status" -eq 0 ]
-  [[ "$output" == *"cursor quota unknown — no Cursor access token"* ]]
+  [[ "$output" == *"grok quota unknown — no Cursor access token"* ]]
   grep -q "^security " "$STUB_LOG"
   run ! grep -q usage-summary "$STUB_LOG"
 }
@@ -1803,7 +1803,7 @@ EOF
   echo '{"caps": {"cursor": {"pct": 40, "pace": 10}, "agy:gemini": {"pct": 50}, "claude": {"pct": null}}}' >"$XDG_DATA_HOME/crew/budget-caps.json"
   run --separate-stderr bash "$SCRIPT" --report
   [ "$status" -eq 0 ]
-  [[ "$output" == *"cursor: 7d 10% used"*" [dispatch cap 40%, pace 10 pts]"* ]]
+  [[ "$output" == *"grok: 7d 10% used"*" [dispatch cap 40%, pace 10 pts]"* ]]
   [[ "$output" == *"[dispatch cap gemini 50%]"* ]]
   run ! grep -E '^claude: .*dispatch cap' <<<"$output"
 }
@@ -1839,7 +1839,7 @@ EOF
   [ "$status" -eq 0 ]
   run jq -e '.engines.claude.windows[] | select(.key=="5h") | .verdict == null and .ahead_pts == null' <<<"$json_out"
   [ "$status" -eq 0 ]
-  run jq -e '.engines.cursor == null' <<<"$json_out"
+  run jq -e '.engines.grok == null' <<<"$json_out"
   [ "$status" -eq 0 ]
   run jq -e --argjson fe "$SHIM_NOW" '.fetched_epoch == $fe' <<<"$json_out"
   [ "$status" -eq 0 ]
@@ -1899,7 +1899,7 @@ EOF
     (.advice | startswith("not holdable: "))' <<<"$json_out"
   [ "$status" -eq 0 ]
   # Under 95% used, so only the limit_reached branch can make it "danger".
-  run jq -e '.engines.cursor.windows[] | select(.key=="month") |
+  run jq -e '.engines.grok.windows[] | select(.key=="month") |
     .state == "danger" and .used_pct == 60' <<<"$json_out"
   [ "$status" -eq 0 ]
 }
@@ -2132,15 +2132,15 @@ EOF
 EOF
   run --separate-stderr bash "$SCRIPT" --report
   [ "$status" -eq 0 ]
-  [[ "$stderr" == *"budget lever: cursor month at 90% (resets in 15d 0h, 40 points ahead of pace) — monthly plan quota: prefer a cheaper burn class or rotate engines"* ]]
+  [[ "$stderr" == *"budget lever: grok month at 90% (resets in 15d 0h, 40 points ahead of pace) — monthly plan quota: prefer a cheaper burn class or rotate engines"* ]]
   [[ "$stderr" == *"budget lever: pi month at 90% (resets in 15d 0h, 40 points ahead of pace) — monthly spend target: keep standard/trivial work off pi and shed pi fan-out"* ]]
-  [[ "$output" == *"cursor: [pro] month 90% used (resets "* ]]
+  [[ "$output" == *"grok: [pro] month 90% used (resets "* ]]
 
   run --separate-stderr bash "$SCRIPT" --report --json
   [ "$status" -eq 0 ]
   ! grep -q 'cost report' <<<"$stderr"
   json_out="$output"
-  run jq -e '.engines.cursor.windows[] | select(.key == "month")
+  run jq -e '.engines.grok.windows[] | select(.key == "month")
     | .ahead_pts == 40 and .resets_in_s == 1296000
       and .verdict == "monthly plan quota: prefer a cheaper burn class or rotate engines"' <<<"$json_out"
   [ "$status" -eq 0 ]
@@ -2194,8 +2194,8 @@ EOF
     .engines.codex.limit_reached.rate_limit_reached_type == "primary" and
     .engines.codex.limit_reached.credits_balance == "0" and
     .engines.codex.unlimited == false and
-    .engines.cursor.limit_reached == {reason: "plan usage at 100%", resets_at: $r} and
-    .engines.cursor.unlimited == false
+    .engines.grok.limit_reached == {reason: "plan usage at 100%", resets_at: $r} and
+    .engines.grok.unlimited == false
   ' <<<"$output"
   [ "$status" -eq 0 ]
 
@@ -2229,8 +2229,8 @@ EOF
   run bash "$SCRIPT" --report --json
   [ "$status" -eq 0 ]
   run jq -e '.engines.codex.unlimited == false and .engines.codex.limit_reached == null
-    and .engines.cursor.unlimited == true and .engines.cursor.windows == []
-    and .engines.cursor.limit_reached == null' <<<"$output"
+    and .engines.grok.unlimited == true and .engines.grok.windows == []
+    and .engines.grok.limit_reached == null' <<<"$output"
   [ "$status" -eq 0 ]
 }
 
@@ -3087,12 +3087,12 @@ schema_json() {
   # cursor-agent version, so this case is the command -v grok arm.
   run --separate-stderr bash "$SCRIPT"
   cache="$XDG_DATA_HOME/crew/engine-budget.json"
-  jq -e '.engines.cursor.source == "grok_usage"' "$cache"
-  jq -e '.engines.cursor.windows["7d"].used_pct == 14' "$cache"
-  jq -e '.engines.cursor.plan_type == "Premium"' "$cache"
-  jq -e '.engines.cursor.unlimited == false' "$cache"
-  jq -e '.engines.cursor.pay_as_you_go.mode == "unlimited"' "$cache"
-  [[ "$output" == *"cursor: [Premium] 7d 14% used"* ]]
+  jq -e '.engines.grok.source == "grok_usage"' "$cache"
+  jq -e '.engines.grok.windows["7d"].used_pct == 14' "$cache"
+  jq -e '.engines.grok.plan_type == "Premium"' "$cache"
+  jq -e '.engines.grok.unlimited == false' "$cache"
+  jq -e '.engines.grok.pay_as_you_go.mode == "unlimited"' "$cache"
+  [[ "$output" == *"grok: [Premium] 7d 14% used"* ]]
   ! grep -q 'usage-summary' "$STUB_LOG"
 }
 
@@ -3100,8 +3100,8 @@ schema_json() {
   install_grok_stub
   SHIM_GROK_FAIL=1 SHIM_CURSOR_AGENT_VERSION='grok 2.0.9' run --separate-stderr bash "$SCRIPT"
   cache="$XDG_DATA_HOME/crew/engine-budget.json"
-  jq -e '.engines.cursor == null' "$cache"
-  [[ "$stderr" == *"cursor quota unknown — grok usage failed"* ]]
+  jq -e '.engines.grok == null' "$cache"
+  [[ "$stderr" == *"grok quota unknown — grok usage failed"* ]]
   ! grep -q 'usage-summary' "$STUB_LOG"
 }
 
@@ -3111,8 +3111,8 @@ schema_json() {
   cursor_individual_usage
   run --separate-stderr bash "$SCRIPT"
   cache="$XDG_DATA_HOME/crew/engine-budget.json"
-  jq -e '.engines.cursor.source == "usage_summary"' "$cache"
-  jq -e '.engines.cursor.windows | has("month")' "$cache"
+  jq -e '.engines.grok.source == "usage_summary"' "$cache"
+  jq -e '.engines.grok.windows | has("month")' "$cache"
   ! grep -q '^usage --json' "$STUB_LOG"
 }
 
@@ -3122,15 +3122,15 @@ schema_json() {
   sed -i 's/"weekly"/"monthly"/' "$FIXTURE_DIR/grok_usage.json"
   run --separate-stderr bash "$SCRIPT"
   cache="$XDG_DATA_HOME/crew/engine-budget.json"
-  jq -e '.engines.cursor == null' "$cache"
-  [[ "$stderr" == *"cursor quota unknown — grok usage failed"* ]]
+  jq -e '.engines.grok == null' "$cache"
+  [[ "$stderr" == *"grok quota unknown — grok usage failed"* ]]
 }
 
 @test "grok usage cache: grok version without grok binary uses cursor-agent" {
   grok_usage_json
   SHIM_CURSOR_AGENT_VERSION='grok 2.0.9' run --separate-stderr bash "$SCRIPT"
   cache="$XDG_DATA_HOME/crew/engine-budget.json"
-  jq -e '.engines.cursor.source == "grok_usage" and .engines.cursor.windows["7d"].used_pct == 14' "$cache"
+  jq -e '.engines.grok.source == "grok_usage" and .engines.grok.windows["7d"].used_pct == 14' "$cache"
   grep -qx 'usage --json' "$STUB_LOG"
 }
 
@@ -3350,4 +3350,107 @@ upstream_setup() {
   [ "$output" = "64" ]
   run jq '[.engines.pi.workers | keys[] | select(startswith("feat/n"))] | length' "$cache"
   [ "$output" = "8" ]
+}
+
+@test "refresh-budget writes engines.grok" {
+  cursor_auth accessToken
+  cursor_config
+  cursor_individual_usage
+  run bash "$SCRIPT"
+  [ "$status" -eq 0 ]
+  cache="$XDG_DATA_HOME/crew/engine-budget.json"
+  run jq -e '.engines | has("grok") and (has("cursor") | not) and .grok != null' "$cache"
+  [ "$status" -eq 0 ]
+}
+
+@test "refresh-budget report labels grok" {
+  cursor_auth accessToken
+  cursor_config
+  cursor_individual_usage
+  run --separate-stderr bash "$SCRIPT"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"grok: [pro] month 63.5% used"* ]]
+  [[ "$output" != *"cursor:"* ]]
+  run --separate-stderr bash "$SCRIPT" --report
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"grok: [pro] month 63.5% used"* ]]
+  [[ "$output" != *"cursor:"* ]]
+
+  mkdir -p "$XDG_DATA_HOME/crew"
+  SHIM_NOW=1700000000
+  export SHIM_NOW
+  cat >"$XDG_DATA_HOME/crew/engine-budget.json" <<EOF
+{
+  "fetched_at": "2026-01-01T00:00:00Z",
+  "fetched_epoch": $SHIM_NOW,
+  "engines": {
+    "claude": null,
+    "codex": null,
+    "cursor": {
+      "source": "usage_summary",
+      "plan_type": "pro",
+      "credits_cover": false,
+      "unlimited": false,
+      "windows": {"month": {"used_pct": 63.5, "resets_at": $((SHIM_NOW + 86400))}},
+      "limit_reached": null
+    },
+    "pi": null
+  }
+}
+EOF
+  run --separate-stderr bash "$SCRIPT" --report
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"grok: [pro] month 63.5% used"* ]]
+  [[ "$output" != *"cursor:"* ]]
+  run bash "$SCRIPT" --report --json
+  [ "$status" -eq 0 ]
+  run jq -e '.engines | has("grok") and (has("cursor") | not) and .grok != null' <<<"$output"
+  [ "$status" -eq 0 ]
+}
+
+@test "old engines.cursor cache still gates" {
+  local cache="$BATS_TEST_TMPDIR/old-cursor-budget.json" now
+  now=$(date +%s)
+  cat >"$cache" <<EOF
+{
+  "fetched_epoch": $now,
+  "engines": {
+    "cursor": {
+      "source": "usage_summary",
+      "windows": {"month": {"used_pct": 96, "resets_at": $((now + 86400))}},
+      "limit_reached": {"reason": "plan usage at 100%", "resets_at": $((now + 86400))}
+    }
+  }
+}
+EOF
+  # shellcheck disable=SC1091
+  source "$BATS_TEST_DIRNAME/../adapters/core/budget-gate.sh"
+  run _budget_windows "$cache" grok "$now"
+  [ "$status" -eq 0 ]
+  [[ "$output" == month$'\t'96$'\t'* ]]
+  run _budget_limit "$cache" grok "$now"
+  [ "$status" -eq 0 ]
+  [[ "$output" == "plan usage at 100%"$'\t'* ]]
+}
+
+@test "grok limit_reached drops engine" {
+  local cache="$BATS_TEST_TMPDIR/grok-limit-budget.json" now
+  now=$(date +%s)
+  cat >"$cache" <<EOF
+{
+  "fetched_epoch": $now,
+  "engines": {
+    "grok": {
+      "source": "usage_summary",
+      "windows": {"month": {"used_pct": 60, "resets_at": $((now + 86400))}},
+      "limit_reached": {"reason": "plan usage at 100%", "resets_at": $((now + 86400))}
+    }
+  }
+}
+EOF
+  # shellcheck disable=SC1091
+  source "$BATS_TEST_DIRNAME/../adapters/core/budget-gate.sh"
+  run _budget_limit "$cache" grok "$now"
+  [ "$status" -eq 0 ]
+  [[ "$output" == "plan usage at 100%"$'\t'* ]]
 }

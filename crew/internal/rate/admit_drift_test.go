@@ -14,6 +14,7 @@ import (
 	"testing"
 
 	"github.com/noamsto/dispatcher/crew/internal/drift"
+	"github.com/noamsto/dispatcher/crew/internal/engines"
 )
 
 // The two drift guards for the ported admission table:
@@ -166,7 +167,7 @@ var admitDriftFixtures = map[string][]string{
 		"gpt-5.5",
 		"gpt-5.6-orion",
 	},
-	"cursor": {
+	"grok": {
 		"kimi-k3-high",
 		"grok-4.7-medium",
 		"grok-4.7-low",
@@ -193,9 +194,16 @@ var admitDriftFixtures = map[string][]string{
 }
 
 var (
-	admitDriftEngines = []string{"claude", "codex", "cursor", "pi", "agy"}
+	admitDriftEngines = []string{"claude", "codex", "grok", "cursor", "pi", "agy"}
 	admitDriftTiers   = []string{"trivial", "standard", "deep"}
 )
+
+func admitDriftIDs(engine string) []string {
+	if ids, ok := admitDriftFixtures[engine]; ok {
+		return ids
+	}
+	return admitDriftFixtures[engines.Canonical(engine)]
+}
 
 type admitCatalogModel struct {
 	ID string `json:"id"`
@@ -260,6 +268,7 @@ func TestAdmitPatternsMatchModelResolve(t *testing.T) {
 		t.Fatalf("%s: %v", admitDefaultsPath, err)
 	}
 	admits := func(engine, tier, class string) bool {
+		engine = engines.Canonical(engine)
 		cl, ok := repo.Classes[engine]
 		if !ok {
 			return false
@@ -285,7 +294,7 @@ func TestAdmitPatternsMatchModelResolve(t *testing.T) {
 	catalog := make(map[string]admitCatalogEntry, len(admitDriftEngines))
 	for _, engine := range admitDriftEngines {
 		entry := admitCatalogEntry{FetchedEpoch: 1700000000, Source: "admit_drift_test"}
-		for _, id := range admitDriftFixtures[engine] {
+		for _, id := range admitDriftIDs(engine) {
 			entry.Models = append(entry.Models, admitCatalogModel{ID: id})
 		}
 		catalog[engine] = entry
@@ -323,7 +332,7 @@ func TestAdmitPatternsMatchModelResolve(t *testing.T) {
 	compared := 0
 	for _, engine := range admitDriftEngines {
 		for _, tier := range admitDriftTiers {
-			for _, id := range admitDriftFixtures[engine] {
+			for _, id := range admitDriftIDs(engine) {
 				compared++
 				probe := runModelResolve(t, defaults, engine, tier, catalogPath, statePath, id)
 				classOf := "null"
@@ -377,11 +386,12 @@ func TestAdmitPatternsMatchModelResolve(t *testing.T) {
 	}
 	t.Logf("cross-checked %d (engine,tier,id) triples over %d engines x %d tiers and %d fixture ids",
 		compared, len(admitDriftEngines), len(admitDriftTiers), len(admitDriftFixtures["claude"])+
-			len(admitDriftFixtures["codex"])+len(admitDriftFixtures["cursor"])+len(admitDriftFixtures["pi"]))
+			len(admitDriftFixtures["codex"])+len(admitDriftFixtures["grok"])+len(admitDriftFixtures["pi"]))
 }
 
 // admitSeedMatch reports whether the seed row's globs or regex list id.
 func admitSeedMatch(engine, tier, id string) bool {
+	engine = engines.Canonical(engine)
 	row := admitTableOnce().rows[engine][tier]
 	if row == nil {
 		return false

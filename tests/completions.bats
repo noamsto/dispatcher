@@ -204,8 +204,24 @@ crew_script() {
   [[ $output == *pi* ]]
   [[ $output != *codex* ]]
   [[ $output != *cursor* ]]
+  [[ $output != *grok* ]]
   run complete_line "$COMP/dispatcher.fish" "dispatcher --agent "
   [[ $output == *codex* ]]
+  [[ $output == *grok* ]]
+  [[ $output == *cursor* ]]
+}
+
+@test "dispatch --agent offers grok from --engines and the cursor alias" {
+  stub dispatch '[ "$*" = --engines ] && printf "claude\ngrok\n"'
+  run complete_line "$COMP/dispatch.fish" "dispatch --agent "
+  [[ $output == *grok* ]]
+  [[ $output == *cursor* ]]
+}
+
+@test "dispatch-resume --agent offers grok and the cursor alias" {
+  run complete_line "$COMP/dispatch-resume.fish" "dispatch-resume --agent "
+  [[ $output == *grok* ]]
+  [[ $output == *cursor* ]]
 }
 
 @test "model lists drop glob patterns" {

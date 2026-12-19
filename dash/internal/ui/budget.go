@@ -61,7 +61,7 @@ func (v *budgetView) rebuildSel() {
 		return
 	}
 	for _, e := range budgetEngineOrder {
-		eb := v.report.Engines[e]
+		eb := v.report.Engine(e)
 		if !v.engineOn(e) || eb == nil || eb.Unlimited {
 			// disabled engines' rows are read-only (their box is tagged "off
 			// here") and unlimited ones render no window rows, so none of their
@@ -76,7 +76,7 @@ func (v *budgetView) rebuildSel() {
 }
 
 func (v budgetView) engineOn(e string) bool {
-	return v.enabled == nil || v.enabled[e]
+	return v.enabled == nil || v.enabled[engines.Canonical(e)]
 }
 
 func (v budgetView) curWindow() (data.Window, bool) {
@@ -84,7 +84,11 @@ func (v budgetView) curWindow() (data.Window, bool) {
 		return data.Window{}, false
 	}
 	ref := v.sel[v.cursor]
-	return v.report.Engines[ref.engine].Windows[ref.idx], true
+	eb := v.report.Engine(ref.engine)
+	if eb == nil {
+		return data.Window{}, false
+	}
+	return eb.Windows[ref.idx], true
 }
 
 func (v budgetView) Update(msg tea.Msg) (view, tea.Cmd) {
@@ -442,7 +446,7 @@ func (v budgetView) tableView(w, h int) string {
 			if v.engineOn(e) != on {
 				continue
 			}
-			if !on && v.report.Engines[e] == nil {
+			if !on && v.report.Engine(e) == nil {
 				rules = append(rules, e)
 				continue
 			}
@@ -451,7 +455,7 @@ func (v budgetView) tableView(w, h int) string {
 	}
 	boxStart, boxEnd, enabledEnd := -1, -1, 0
 	for _, e := range order {
-		eb := v.report.Engines[e]
+		eb := v.report.Engine(e)
 		var extra []string
 		if e == "pi" {
 			extra = piExtra

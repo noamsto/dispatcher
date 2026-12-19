@@ -101,6 +101,10 @@ cursor_models() {
   MODELS=$(ids_to_models <<<"$slugs")
 }
 
+grok_models() {
+  cursor_models "$@"
+}
+
 # Claude Code has no model-list command (2.1.310), so the aliases are recorded;
 # a models subcommand is used only when `claude --help` advertises one.
 claude_models() {
@@ -236,7 +240,7 @@ main() {
 
   local refreshed=0 dropped engine clean now MODELS SOURCE
   now=$(date +%s)
-  for engine in claude codex cursor pi agy; do
+  for engine in claude codex grok pi agy; do
     MODELS='' SOURCE=''
     "${engine}_models" || continue
     clean=$(sanitize_models <<<"$MODELS") || clean='[]'

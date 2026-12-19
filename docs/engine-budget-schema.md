@@ -34,12 +34,12 @@ Consumers must ignore unknown keys.
 
 ## Top Level
 
-| Field            | Type      | Description                                                                         |
-| ---------------- | --------- | ----------------------------------------------------------------------------------- |
-| `schema_version` | `1`       | Schema major version.                                                               |
-| `fetched_at`     | `string`  | UTC ISO-8601 time of the write.                                                     |
-| `fetched_epoch`  | `integer` | Unix epoch seconds of the write.                                                    |
-| `engines`        | `object`  | Keys `claude`, `codex`, `cursor`, `pi`, and optional `agy`; each an object or null. |
+| Field            | Type      | Description                                                                                                                               |
+| ---------------- | --------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| `schema_version` | `1`       | Schema major version.                                                                                                                     |
+| `fetched_at`     | `string`  | UTC ISO-8601 time of the write.                                                                                                           |
+| `fetched_epoch`  | `integer` | Unix epoch seconds of the write.                                                                                                          |
+| `engines`        | `object`  | Keys `claude`, `codex`, `grok`, `pi`, and optional `agy`; each an object or null. Optional `cursor` is the deprecated alias on old files. |
 
 Units: times are epoch seconds, percentages are 0-100 (may exceed 100), money is USD. An engine that is `null` is **unknown** (its probe failed or never ran), never free.
 
@@ -51,11 +51,11 @@ Units: times are epoch seconds, percentages are 0-100 (may exceed 100), money is
 | -------------- | ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `used_pct`     | `number`          | Percent used.                                                                                                                                                                    |
 | `resets_at`    | `integer \| null` | Epoch of the next reset; null when unknown.                                                                                                                                      |
-| `starts_at`    | `integer \| null` | Window start; only cursor and pi `month` windows.                                                                                                                                |
+| `starts_at`    | `integer \| null` | Window start; only grok and pi `month` windows.                                                                                                                                  |
 | `reset_source` | `"month"`         | Present when a weekly `resets_at` was capped at the engine's monthly reset (`windows.month.resets_at`, or codex's `limit_reached.individual_resets_at`); in practice only codex. |
 | `idle`         | `boolean`         | Optional. A 1970 reset is `idle: true` / `resets_at: null` (parsed epoch `0`, or the reset string starts with `1970-01-01`). `0` is not stored.                                  |
 
-Window names: `5h`, `1d`, `7d`, `7d_opus`, `7d_sonnet`, `other`, `unknown`, `month`. Codex names windows from their duration (`unknown` when the duration is missing); `7d_opus` and `7d_sonnet` are claude only; `month` is cursor and pi only.
+Window names: `5h`, `1d`, `7d`, `7d_opus`, `7d_sonnet`, `other`, `unknown`, `month`. Codex names windows from their duration (`unknown` when the duration is missing); `7d_opus` and `7d_sonnet` are claude only; `month` is grok and pi only.
 
 ## Engines
 
@@ -80,7 +80,9 @@ Window names: `5h`, `1d`, `7d`, `7d_opus`, `7d_sonnet`, `other`, `unknown`, `mon
 
 `limit_reached` keys, each nullable: `ordinary_usage_allowed` (boolean), `rate_limit_reached_type` (string), `spend_control_reached` (boolean), `credits_unlimited` (boolean), `credits_balance` (string or number), `individual_remaining_percent` (number), `individual_resets_at` (integer).
 
-### `cursor`
+### `grok`
+
+New writes use `engines.grok`. Old caches may still carry `engines.cursor` with the same object shape; readers treat `cursor` as a deprecated alias and prefer `grok` when both keys exist.
 
 | Field           | Type                          | Description                                                                                                                                             |
 | --------------- | ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |

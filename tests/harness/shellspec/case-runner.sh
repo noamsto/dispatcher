@@ -303,7 +303,7 @@ run_refresh_models_cases() {
       '["grok-4.7","grok-4.6","composer-2.5","claude-opus-5-5","gemini-4-neon","gpt-6.2-sol"]'
     check_eq rm-grok-no-blank \
       "$(jq -r '[.models[].slug] | map(select(. == "" or . == " " or . == "default" or . == "auto")) | length' "$cache")" 0
-    check_eq rm-grok-catalog-ids "$(jq -c '[.cursor.models[].id]' "$catalog")" \
+    check_eq rm-grok-catalog-ids "$(jq -c '[.grok.models[].id]' "$catalog")" \
       '["claude-opus-5-5","composer-2.5","gemini-4-neon","gpt-6.2-sol","grok-4.6","grok-4.7"]'
     ;;
   refresh-models-the-write-is-atomic-and-lands-at-the-cursor-models-cache-path)
@@ -346,8 +346,8 @@ run_refresh_models_cases() {
     check_eq rm-catalog-3 "$(jq -r '.claude.models | map(.id) | join(",")' "$catalog")" fable,haiku,opus,sonnet
     check_eq rm-catalog-4 "$(jq -r '.codex.source' "$catalog")" 'codex models_cache.json'
     check_eq rm-catalog-5 "$(jq -r '.codex.models[0].id' "$catalog")" gpt-5.5
-    check_eq rm-catalog-6 "$(jq -r '.cursor.source' "$catalog")" 'cursor-agent --list-models'
-    check_eq rm-catalog-7 "$(jq -r '.cursor.models | map(.id) | index("cursor-grok-4.6-high") != null' "$catalog")" true
+    check_eq rm-catalog-6 "$(jq -r '.grok.source' "$catalog")" 'cursor-agent --list-models'
+    check_eq rm-catalog-7 "$(jq -r '.grok.models | map(.id) | index("cursor-grok-4.6-high") != null' "$catalog")" true
     check_eq rm-catalog-8 "$(jq -r '.pi.source' "$catalog")" 'pi --list-models; openrouter /api/v1/models'
     check_eq rm-catalog-9 "$(jq -r '.pi.models[] | select(.id == "openrouter/deepseek/deepseek-v4.1-flash") | [.created, .price.in == 0.0000001, .price.out == 0.0000004] | join(",")' "$catalog")" 1789000000,true,true
     check_eq rm-catalog-11 "$(jq -c '.pi.models[] | select(.id == "anthropic/claude-haiku-4-5")' "$catalog")" '{"id":"anthropic/claude-haiku-4-5"}'
@@ -361,7 +361,7 @@ run_refresh_models_cases() {
     check_eq rm-pi-fail-1 "$CAPTURE_STATUS" 0
     check_contains rm-pi-fail-2 "$CAPTURE_MERGED" 'pi --list-models failed'
     check_eq rm-pi-fail-3 "$(jq -c '.pi' "$catalog")" '{"fetched_epoch":1,"source":"old","models":[{"id":"old/pi-model"}]}'
-    check_eq rm-pi-fail-4 "$(jq -r '.cursor.source' "$catalog")" 'cursor-agent --list-models'
+    check_eq rm-pi-fail-4 "$(jq -r '.grok.source' "$catalog")" 'cursor-agent --list-models'
     check_eq rm-pi-fail-5 "$(jq -r '.claude.source' "$catalog")" aliases
     ;;
   refresh-models-ids-with-control-bytes-or-outside-the-shape-regex-are-dropped)
@@ -409,7 +409,7 @@ EOF
     capture env PATH="$RM_PATH" SHIM_CURSOR_FAIL=1 bash "$REFRESH_MODELS"
     check_eq rm-cursor-fail-1 "$CAPTURE_STATUS" 0
     check_contains rm-cursor-fail-2 "$CAPTURE_MERGED" 'cursor-agent --list-models failed'
-    check_eq rm-cursor-fail-3 "$(jq -r 'has("cursor")' "$catalog")" false
+    check_eq rm-cursor-fail-3 "$(jq -r 'has("grok")' "$catalog")" false
     ;;
   esac
 }

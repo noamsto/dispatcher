@@ -62,7 +62,7 @@ Other reviewers keep their normal rung. This promotion applies even in a repo
 with PR review bots; record `review_mode: full`. It is a scoped model promotion,
 not a deep-tier spec rewrite or a premium implementation pass. If that model is
 unavailable, use the caller's review-unavailable path; report the required model
-and failure, never silently substitute a lighter review. On cursor, unavailable
+and failure, never silently substitute a lighter review. On grok, unavailable
 means the Task-slug substitution list in `dispatch-orchestration.md` → "Cursor
 Task-spawn slugs" was exhausted; a same-or-higher logged substitution is neither
 lighter nor silent. In a direct command,
@@ -73,9 +73,9 @@ report blocked to the user/team lead instead of inventing a crew identity.
 (its seed standard default, pinned in the generated agent roster, at `:max`)
 whatever model leads, so no extra step is needed.
 An explicit `--roles reviewer=<agent>:<model>@<effort>` pane at another engine's
-escalate rung (`claude:opus`, `codex:@premium`, cursor's Grok premium: a
-`grok-*-high` id from `dispatch --models`, since `cursor:@premium` is kimi) stays
-an optional additive second opinion; cursor has no `--effort`: omit it there.
+escalate rung (`claude:opus`, `codex:@premium`, grok's Grok premium: a
+`grok-*-high` id from `dispatch --models`, since `grok:@premium` is kimi) stays
+an optional additive second opinion; grok has no `--effort`: omit it there.
 
 Commit in-scope implementation and test changes before review so the reviewed
 base-to-head diff includes them; verify no task edits remain outside that diff.
@@ -145,7 +145,7 @@ additional assessment, not permission for more fix rounds: if the two-round
 budget is exhausted, hand off its proposal without implementing it. If budget
 remains, implement the scoped replacement and obtain the pending targeted
 re-review within that budget. If recurrence continues after escalation, its
-output is not actionable, or the model is unavailable (on cursor: the Task-slug
+output is not actionable, or the model is unavailable (on grok: the Task-slug
 substitution list was exhausted; substitution is same-or-higher, logged, never
 lighter), block with the ledger
 and concrete decision needed. A worker uses block→await; a direct command or PR
@@ -157,7 +157,7 @@ escalate rung (pi's seed standard default at `:max`). Its task asks for the cont
 consumer-map and regression inspection and a bounded replacement approach
 instead of a findings list, and states that reply format explicitly. The `assess` pane path
 applies only with an explicit `reviewer` pane: read its `roles.json` entry
-against the deep escalate rung (`claude:opus`, codex premium, cursor's Grok
+against the deep escalate rung (`claude:opus`, codex premium, grok's Grok
 premium, or pi's seed standard default at `max`; current ids: `dispatch --models`); at or above it,
 `tmux kill-pane` and a bare `dispatch --spawn-role reviewer` keep it; below it,
 respawn with `--agent <a> --model <m> --effort <e>` instead. A rung that cannot

@@ -12,7 +12,7 @@ orchestratorDefaults
   codex
     model: "gpt-5.6-sol"                          default
     effort: "high"                                default
-  cursor
+  grok
     model: "kimi-k3-high"                         default
   pi
     model: "openrouter/deepseek/deepseek-v4.1-flash"  default
@@ -37,7 +37,7 @@ fetched 10m ago
 [1mcodex (app_server) [pro][0m
   window  used  pace  resets in  verdict
   5h       30%     —  1h 0m      —
-[1mcursor (usage_summary) [pro][0m
+[1mgrok (usage_summary) [pro][0m
   window  used  pace  resets in  verdict
   month    60%     —  15d 0h     —
   limit reached: on-demand limit reached

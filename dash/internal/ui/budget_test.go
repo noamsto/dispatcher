@@ -133,9 +133,9 @@ func TestBudgetUnknownEngines(t *testing.T) {
 // space), matching the text report()'s limit verdict.
 func TestBudgetLimitReachedReasonCleaned(t *testing.T) {
 	snap := loadSnapshot(t)
-	snap.Budget.Report.Engines["cursor"].LimitReached = []byte(`{"reason":"limit\tat\n50%"}`)
+	snap.Budget.Report.Engines["grok"].LimitReached = []byte(`{"reason":"limit\tat\n50%"}`)
 	v := testBudgetView(snap, allLoaded)
-	lines, _ := v.engineLines("cursor", snap.Budget.Report.Engines["cursor"], budgetLayout(196), nil, 200)
+	lines, _ := v.engineLines("grok", snap.Budget.Report.Engines["grok"], budgetLayout(196), nil, 200)
 	out := strings.Join(lines, "\n")
 	if !strings.Contains(out, "limit reached: limit at 50%") {
 		t.Fatalf("cleaned limit-reached reason missing:\n%s", out)
@@ -149,7 +149,7 @@ func TestBudgetUnlimitedHidesWindowTable(t *testing.T) {
 	eb := snap.Budget.Report.Engines["codex"]
 	eb.Unlimited = true
 	v := testBudgetView(snap, allLoaded)
-	// claude's 5h+7d and cursor's month stay selectable; codex's 5h does not.
+	// claude's 5h+7d and grok's month stay selectable; codex's 5h does not.
 	if len(v.sel) != 3 {
 		t.Fatalf("unlimited engine's windows still selectable: %+v", v.sel)
 	}
@@ -489,7 +489,7 @@ func TestBudgetTrueColorRenderingAndWidths(t *testing.T) {
 	snap.Budget.Report.Engines["codex"].Windows = []data.Window{
 		{Key: "5h", UsedPct: 50, AheadPts: ptrI64(15), ResetsInS: ptrI64(3600)},
 	}
-	snap.Budget.Report.Engines["cursor"].LimitReached = []byte(`{"reason":"hit"}`)
+	snap.Budget.Report.Engines["grok"].LimitReached = []byte(`{"reason":"hit"}`)
 	snap.Budget.Report.Engines["pi"] = &data.EngineBudget{
 		Source:               "openrouter_key",
 		SpendUSD:             ptrF64(19.02),
@@ -723,7 +723,7 @@ func TestBudgetDisabledEnginesShowReadingsAndStayUnselectable(t *testing.T) {
 	if strings.Contains(out, "not enabled here") {
 		t.Fatalf("collapsed line should be gone:\n%s", out)
 	}
-	for _, e := range []string{"codex", "cursor", "agy"} {
+	for _, e := range []string{"codex", "grok", "agy"} {
 		eb := snap.Budget.Report.Engines[e]
 		var found bool
 		for _, line := range strings.Split(out, "\n") {
@@ -758,8 +758,8 @@ func TestBudgetDisabledEnginesShowReadingsAndStayUnselectable(t *testing.T) {
 func TestBudgetCursorHeaderReadsGrokBuild(t *testing.T) {
 	asciiProfile(t)
 	v := testBudgetViewHost(richBudgetSnapshot(t), allLoaded)
-	if out := v.View(100, 40); !strings.Contains(out, "╭─ 🧊 Grok Build") {
-		t.Fatalf("cursor box header should read Grok Build:\n%s", out)
+	if out := v.View(100, 40); !strings.Contains(out, "╭─ 🧊 grok") {
+		t.Fatalf("cursor box header should read grok:\n%s", out)
 	}
 }
 
@@ -938,18 +938,18 @@ func TestBudgetScrolledCursorStaysVisible(t *testing.T) {
 
 func TestBudgetCursorBoxTitleStaysVisibleBeforeDisabledBoxes(t *testing.T) {
 	asciiProfile(t)
-	snap := withEngines(richBudgetSnapshot(t), "claude", "cursor")
+	snap := withEngines(richBudgetSnapshot(t), "claude", "grok")
 	v := testBudgetViewHost(snap, allLoaded)
 	nv, _ := v.Update(keyRune('G'))
 	cv := nv.(budgetView)
 	ref := cv.sel[cv.cursor]
-	if ref.engine != "cursor" {
-		t.Fatalf("cursor on %q, want the last enabled engine cursor", ref.engine)
+	if ref.engine != "grok" {
+		t.Fatalf("cursor on %q, want the last enabled engine grok", ref.engine)
 	}
 	for _, key := range []tea.Msg{keyRune('G'), keyRune('j')} {
 		nv, _ := v.Update(key)
 		out := ansi.Strip(nv.(budgetView).View(80, 10))
-		if !strings.Contains(out, "╭─ "+engineLabel("cursor")) || !strings.Contains(out, "›") {
+		if !strings.Contains(out, "╭─ "+engineLabel("grok")) || !strings.Contains(out, "›") {
 			t.Fatalf("selected box title or cursor row scrolled away:\n%s", out)
 		}
 	}

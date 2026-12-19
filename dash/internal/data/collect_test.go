@@ -757,7 +757,7 @@ func TestCollectRosterLane(t *testing.T) {
 	}
 }
 
-// TestCollectRosterLaneParked: pi, codex and cursor dispatchers
+// TestCollectRosterLaneParked: pi, codex and grok dispatchers
 // park on `crew watch` instead of arming the stream lane, so their lane probe
 // answers dead while the dispatcher is alive. `crew register` records the
 // dispatcher's engine in <crew dir>/engine; a dead lane plus a park-lane
@@ -777,7 +777,8 @@ func TestCollectRosterLaneParked(t *testing.T) {
 	}{
 		{"pi dead parks", "dead", "pi", false, "parked", false},
 		{"codex dead parks", "dead", "codex", false, "parked", false},
-		{"cursor dead parks", "dead", "cursor", false, "parked", false},
+		{"grok dead parks", "dead", "grok", false, "parked", false},
+		{"cursor alias dead parks", "dead", "cursor", false, "parked", false},
 		{"claude dead stays dead", "dead", "claude", false, "dead", false},
 		{"no engine file stays dead", "dead", "", false, "dead", false},
 		{"engine value trimmed", "dead", "  pi \n", false, "parked", false},

@@ -11,6 +11,7 @@ refresh-models-an-engine-list-past-128-kib-is-capped-at-2000-models-and-still-wr
 refresh-models-the-cursor-cache-is-unchanged-by-the-catalog-and-the-openrouter-fetch-goes-through-the-stub	tests/refresh-models.bats	218	refresh-models	the cursor cache is unchanged by the catalog and the openrouter fetch goes through the stub	fork-heavy
 refresh-models-cursor-failing-while-another-engine-refreshes-still-exits-zero-and-warns	tests/refresh-models.bats	228	refresh-models	cursor failing while another engine refreshes still exits zero and warns	fork-heavy
 refresh-models-the-openrouter-cacheread-price-is-kept-only-when-it-is-a-non-negative-number	tests/refresh-models.bats	236	refresh-models	the openrouter cacheRead price is kept only when it is a non-negative number	fork-heavy
+refresh-models-refresh-models-catalog-key-grok	tests/refresh-models.bats	250	refresh-models	refresh-models catalog key grok	fork-heavy
 pr-watch-the-first-park-seeds-the-cursor-and-reports-nothing	tests/pr-watch.bats	81	pr-watch	the first park seeds the cursor and reports nothing	slow
 pr-watch-fires-on-a-head-sha-move	tests/pr-watch.bats	86	pr-watch	fires on a head SHA move	slow
 pr-watch-fires-on-a-new-review-thread-reply	tests/pr-watch.bats	95	pr-watch	fires on a new review-thread reply	slow

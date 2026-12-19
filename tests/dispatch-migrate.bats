@@ -1392,3 +1392,29 @@ EOF
   lead_launch | grep -qF '/WORKER_PROTOCOL.claude.md'
   run ! grep -qF '/WORKER_PROTOCOL_LIGHT.claude.md' <<<"$(lead_launch)"
 }
+
+grok_engine_live() {
+  "$REAL_TMUX" list-panes -a -F '#{@crew_branch} #{pane_current_command}' 2>/dev/null | grep -qxF "$BRANCH cursor-agent"
+}
+
+@test "dispatch migrate treats a cursor task header as grok and deprecates the alias" {
+  printf '#!/usr/bin/env bash\nexec -a cursor-agent bash -c "while :; do sleep 1; done"\n' >"$STUB_DIR/cursor-agent"
+  chmod +x "$STUB_DIR/cursor-agent"
+  DISPATCH_PROFILE=work run --separate-stderr dispatch standard composer-2.5 --agent grok --effort low --crew-id c1 7 -- x
+  [ "$status" -eq 0 ] || {
+    echo "$stderr" >&2
+    false
+  }
+  WID="$(sed -n 's/^worker_id: //p' <<<"$output")"
+  LWT="$(git -C "$TEST_REPO" worktree list --porcelain | awk -v b="branch refs/heads/$BRANCH" '/^worktree /{p = $2} $0 == b {print p}')"
+  [ -n "$WID" ] && [ -d "$LWT" ]
+  poll_for 100 grok_engine_live
+  sed -i 's/^engine: grok/engine: cursor/' "$LWT/WORKER_TASK.md"
+  [ ! -f "${LBUS%/*}/tasks/$BRANCH" ] || sed -i 's/^engine: grok/engine: cursor/' "${LBUS%/*}/tasks/$BRANCH"
+
+  migrate 7 --host mini --now
+  migrated_ok
+  [[ $stderr == *"dispatch migrate: --agent cursor is deprecated; use --agent grok"* ]]
+  grep -qx 'engine: grok' "$(remote_wt "$BRANCH")/WORKER_TASK.md"
+  jq -e '.engine == "grok"' <<<"$(remote_rows)"
+}

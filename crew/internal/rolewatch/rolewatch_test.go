@@ -278,6 +278,48 @@ func TestDeliverIdleClaude(t *testing.T) {
 	}
 }
 
+// --engine grok and the deprecated cursor alias both recognise a cursor-agent
+// idle frame and deliver the assignment.
+func TestDeliverIdleCursorAndGrok(t *testing.T) {
+	for _, engine := range []string{"cursor", "grok"} {
+		t.Run(engine, func(t *testing.T) {
+			dir := t.TempDir()
+			log := filepath.Join(dir, "events.jsonl")
+			row := `{"kind":"msg","ts":9999999999999,"from":"worker:feat/9-x#s1-1","to":"role:feat/9-x:reviewer","body":"go"}` + "\n"
+			if err := os.WriteFile(log, []byte(row), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			clockFile := filepath.Join(dir, "clock")
+			tm := &fakeTmux{
+				reads:    stampedPane(),
+				paneIDs:  2,
+				captures: []string{frameFile(t, "rw_cursor_idle_empty.txt"), frameFile(t, "rw_cursor_after_assignment.txt")},
+			}
+			code := Run(context.Background(),
+				Request{Role: "reviewer", Pane: "%6", Branch: "feat/9-x", Engine: engine, Interval: "0.2", DeferNotice: "60", SubmitRetries: "3"},
+				Options{
+					Tmux:   tm,
+					Clock:  NewClock(func(string) string { return clockFile }),
+					Stderr: os.Stderr,
+					Paths:  bus.Paths{Dir: filepath.Dir(log), Log: log},
+					Post:   func(context.Context, string, string, string, string) {},
+					CrewID: func() string { return "" },
+					PID:    42,
+					Rand:   func() int { return 7 },
+				})
+			if code != 0 {
+				t.Fatalf("exit %d", code)
+			}
+			if !slices.Contains(tm.calls, "send-keys -t %6 Enter") {
+				t.Fatalf("%s did not submit on a cursor idle frame: %v", engine, tm.calls)
+			}
+			if !slices.Equal(tm.inputs, []string{"Assignment: go"}) {
+				t.Fatalf("load-buffer input %q", tm.inputs)
+			}
+		})
+	}
+}
+
 // spilledWatcher is a typed-delivery watcher on crew c1 whose bus lives in dir,
 // with the posts it makes collected as "to body".
 func spilledWatcher(dir string, posts *[]string) *watcher {

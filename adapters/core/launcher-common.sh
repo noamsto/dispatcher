@@ -619,9 +619,48 @@ _resolve_dir() {
   printf -v "$out" '%s' "$val"
 }
 
+# canonical_engine <id> — grok is the engine id; cursor is a deprecated alias.
+canonical_engine() {
+  case "$1" in
+  cursor) printf 'grok' ;;
+  *) printf '%s' "$1" ;;
+  esac
+}
+
+# _canon_parsed_engine <varname> <label> — deprecate a parsed cursor token,
+# then store the canonical id in the named variable.
+_canon_parsed_engine() {
+  local _n="$1" _label="$2" _v
+  _v="${!_n}"
+  if [ "$_v" = cursor ]; then
+    echo "$_label: --agent cursor is deprecated; use --agent grok" >&2
+  fi
+  printf -v "$_n" '%s' "$(canonical_engine "$_v")"
+}
+
+# Rewrite DISPATCH_ENGINES tokens to canonical ids. A whitespace-only value
+# stays as-is so it still enables nothing.
+_canonicalize_dispatch_engines() {
+  local tok canon out=""
+  [ -n "${DISPATCH_ENGINES:-}" ] || return 0
+  case "$DISPATCH_ENGINES" in
+  *[![:space:]]*) ;;
+  *) return 0 ;;
+  esac
+  # shellcheck disable=SC2086 # intentional split of the space-separated roster
+  for tok in $DISPATCH_ENGINES; do
+    canon="$(canonical_engine "$tok")"
+    case " $out " in
+    *" $canon "*) ;;
+    *) out="${out:+$out }$canon" ;;
+    esac
+  done
+  DISPATCH_ENGINES="$out"
+}
+
 engine_cli() {
   case "$1" in
-  cursor) printf 'cursor-agent' ;;
+  grok | cursor) printf 'cursor-agent' ;;
   *) printf '%s' "$1" ;;
   esac
 }
@@ -640,6 +679,7 @@ _settings_load() {
   settings="$("${DISPATCH_CONFIG_BIN:-$dispatch_config_default}")"
   [ -n "${DISPATCH_ENGINES:-}" ] || DISPATCH_ENGINES="$(jq -r '.engines // [] | join(" ")' <<<"$settings")"
   [ -n "${DISPATCH_GRANT_ROOTS:-}" ] || DISPATCH_GRANT_ROOTS="$(jq -r '.grantRoots // [] | join(":")' <<<"$settings")"
+  _canonicalize_dispatch_engines
 }
 
 # _glob_match <model> — true when <model> matches one of the bash globs on

@@ -403,7 +403,7 @@ check_task_profiles() {
   local result
   result=$(jq -c --arg file "$2" --arg layer "$3" '
     def alt: if length > 1 then (.[:-1] | join(", ")) + " or " + .[-1] else .[0] end;
-    {tier: ["trivial", "standard", "deep"], engine: ["claude", "codex", "cursor", "pi", "agy"],
+    {tier: ["trivial", "standard", "deep"], engine: ["claude", "codex", "grok", "cursor", "pi", "agy"],
      class: ["cheap", "standard", "premium"],
      effort: ["low", "medium", "high", "xhigh", "max", "ultra"]} as $enums
     | def reason($k; $v):
@@ -804,7 +804,7 @@ printf '%s\n' "$base" "$user" "$locked" "$env_layer" | jq -n --argjson show_orig
             else
               ($be | to_entries[]) as {key: $e, value: $v}
               | ["protocolDefaults", "byEngine", $e] as $p
-              | if ($e | IN("claude", "codex", "cursor", "pi", "agy") | not) then [$p, "one of claude, codex, cursor, pi or agy"]
+              | if ($e | IN("claude", "codex", "grok", "cursor", "pi", "agy") | not) then [$p, "one of claude, codex, grok, cursor, pi or agy"]
                 elif ($v | type) != "object" then [$p, "an object"]
                 else
                   ($v | keys[] | select(IN("default", "classes", "models") | not) | [$p + [.], "one of default, classes, models"]),
@@ -841,13 +841,40 @@ printf '%s\n' "$base" "$user" "$locked" "$env_layer" | jq -n --argjson show_orig
   def lower_engines:
     if (.disabledEngines | type) == "object" then
       (if (.enabledEngines | type) == "object" then .enabledEngines else {} end) as $en
-      | (.disabledEngines | with_entries(select((.key | IN("claude", "codex", "cursor", "pi", "agy")) and (.value | type) == "boolean"))) as $ok
+      | (.disabledEngines | with_entries(select((.key | IN("claude", "codex", "grok", "cursor", "pi", "agy")) and (.value | type) == "boolean"))) as $ok
       | .enabledEngines = (if (.enabledEngines | type) == "object" or (.enabledEngines | type) == "null" then (($ok | with_entries(.value |= not)) + $en) else .enabledEngines end)
       | .disabledEngines |= with_entries(select(.key as $k | ($ok | has($k) | not)))
       | if (.disabledEngines | length) == 0 then del(.disabledEngines) else . end
     else . end;
-  [inputs | lower_trackers | lower_engines] as [$base, $user, $locked, $env]
+  # cursor is a deprecated alias of grok. Rewrite per layer before the merge so
+  # a later grok key still wins over an earlier cursor key, and grok wins when
+  # both names sit in the same layer.
+  def canon_engine: if . == "cursor" then "grok" else . end;
+  def alias_engine_keys:
+    if type != "object" then .
+    elif has("cursor") then
+      (if has("grok") then del(.cursor) else .grok = .cursor | del(.cursor) end)
+    else . end;
+  def uniq_keep: reduce .[] as $x ([]; if index($x) != null then . else . + [$x] end);
+  def rewrite_cursor_alias:
+    (if (.engines | type) == "array" then .engines |= (map(if type == "string" then canon_engine else . end) | uniq_keep) else . end)
+    | (if (.dispatcherAgent | type) == "string" then .dispatcherAgent |= canon_engine else . end)
+    | (if (.modelMap | type) == "object" then .modelMap |= alias_engine_keys else . end)
+    | (if (.classes | type) == "object" then .classes |= alias_engine_keys else . end)
+    | (if (.escalation | type) == "object" then .escalation |= alias_engine_keys else . end)
+    | (if (.paceDowngrades | type) == "object" then .paceDowngrades |= alias_engine_keys else . end)
+    | (if (.orchestratorDefaults | type) == "object" then .orchestratorDefaults |= alias_engine_keys else . end)
+    | (if (.protocolDefaults | type) == "object" and (.protocolDefaults.byEngine | type) == "object" then .protocolDefaults.byEngine |= alias_engine_keys else . end)
+    | (if (.enabledEngines | type) == "object" then .enabledEngines |= alias_engine_keys else . end)
+    | (if (.disabledEngines | type) == "object" then .disabledEngines |= alias_engine_keys else . end)
+    | (if (.repoMap | type) == "object" then .repoMap |= alias_engine_keys else . end)
+    | (if (.budgetCeilingPct | type) == "object" then .budgetCeilingPct |= alias_engine_keys else . end)
+    | (if (.taskProfiles | type) == "object" then
+        .taskProfiles |= map_values(if type == "object" and (.engine | type) == "string" then .engine |= canon_engine else . end)
+      else . end);
+  [inputs | lower_trackers | lower_engines | rewrite_cursor_alias] as [$base, $user, $locked, $env]
   | $base * $user * $locked * $env
+  | rewrite_cursor_alias
   | reduce ([$base, $user, $locked, $env][]) as $layer (.;
       if (.protocolDefaults | type) == "object" and (.protocolDefaults.byEngine | type) == "object"
          and ($layer.protocolDefaults | type) == "object" and ($layer.protocolDefaults.byEngine | type) == "object"
@@ -865,7 +892,7 @@ printf '%s\n' "$base" "$user" "$locked" "$env_layer" | jq -n --argjson show_orig
   | need(["gemini"]; "an object"; type == "object")
   | need(["gemini", "monthlyUsd"]; "a number or string"; type == "number" or type == "string")
   | need(["profile"]; "a string"; type == "string")
-  | need(["budgetCeilingPct"]; "an object of engine (or agy:<pool>) keys to percents 1..100"; type == "object" and all(keys[]; test("^(claude|codex|cursor|pi|agy)$|^agy:(gemini|claude_gpt)$")) and all(.[]; type == "number" and . == floor and . >= 1 and . <= 100))
+  | need(["budgetCeilingPct"]; "an object of engine (or agy:<pool>) keys to percents 1..100"; type == "object" and all(keys[]; test("^(claude|codex|grok|cursor|pi|agy)$|^agy:(gemini|claude_gpt)$")) and all(.[]; type == "number" and . == floor and . >= 1 and . <= 100))
   | need(["fleetBudget"]; "a non-negative integer"; type == "number" and . == floor and . >= 0)
   | need(["fleetBackfillAfter"]; "a non-negative integer"; type == "number" and . == floor and . >= 0)
   | need(["fleetHeadTimeout"]; "a non-negative integer"; type == "number" and . == floor and . >= 0)
@@ -895,12 +922,12 @@ printf '%s\n' "$base" "$user" "$locked" "$env_layer" | jq -n --argjson show_orig
   | need(["repoTrackers"]; "an object of strings"; type == "object" and all(.[]; type == "string"))
   | need(["orgTrackers"]; "an object of strings"; type == "object" and all(.[]; type == "string"))
   | need(["workerDeniedMcpServers"]; "an array of MCP server names (letters, digits, \"_\", \"-\")"; string_array and all(.[]; test("^[A-Za-z0-9_-]+$")))
-  | need(["dispatcherAgent"]; "one of claude, codex, cursor, pi or agy"; IN("claude", "codex", "cursor", "pi", "agy"))
-  | need(["disabledEngines"]; "an object of engine booleans (claude, codex, cursor, pi, agy)"; type == "object" and all(keys[]; IN("claude", "codex", "cursor", "pi", "agy")) and all(.[]; type == "boolean"))
-  | need(["enabledEngines"]; "an object of engine booleans (claude, codex, cursor, pi, agy)"; type == "object" and all(keys[]; IN("claude", "codex", "cursor", "pi", "agy")) and all(.[]; type == "boolean"))
+  | need(["dispatcherAgent"]; "one of claude, codex, grok, cursor, pi or agy"; IN("claude", "codex", "grok", "cursor", "pi", "agy"))
+  | need(["disabledEngines"]; "an object of engine booleans (claude, codex, grok, cursor, pi, agy)"; type == "object" and all(keys[]; IN("claude", "codex", "grok", "cursor", "pi", "agy")) and all(.[]; type == "boolean"))
+  | need(["enabledEngines"]; "an object of engine booleans (claude, codex, grok, cursor, pi, agy)"; type == "object" and all(keys[]; IN("claude", "codex", "grok", "cursor", "pi", "agy")) and all(.[]; type == "boolean"))
   | if (($env | has("engines")) | not) and ((.enabledEngines // {} | to_entries | any(.value == false))) then
       ([.enabledEngines | to_entries[] | select(.value == false) | .key]) as $off
-      | ((.engines // ["claude", "codex", "cursor", "pi", "agy"]) | map(select(IN($off[]) | not))) as $eff
+      | ((.engines // ["claude", "codex", "grok", "pi", "agy"]) | map(select(IN($off[]) | not))) as $eff
       | if ($eff | length) == 0 then
           "dispatch-config: enabledEngines leaves no enabled engines (merged settings)\n" | halt_error(1)
         else
@@ -909,7 +936,7 @@ printf '%s\n' "$base" "$user" "$locked" "$env_layer" | jq -n --argjson show_orig
     else . end
   | need(["dispatcherChrome"]; "a boolean"; type == "boolean")
   | need(["freshSeams"]; "a boolean"; type == "boolean")
-  | need(["repoMap"]; "an object of engine booleans (claude, codex, cursor, pi, agy)"; type == "object" and all(keys[]; IN("claude", "codex", "cursor", "pi", "agy")) and all(.[]; type == "boolean"))
+  | need(["repoMap"]; "an object of engine booleans (claude, codex, grok, cursor, pi, agy)"; type == "object" and all(keys[]; IN("claude", "codex", "grok", "cursor", "pi", "agy")) and all(.[]; type == "boolean"))
   | need(["clef"]; "an object"; type == "object")
   | need(["clef", "url"]; "an http(s) URL"; type == "string" and test("^https?://[^ ]+$"))
   | need(["clef", "timeoutSeconds"]; "a positive integer (seconds)"; pos_int)

@@ -152,12 +152,14 @@ func TestSignatureTable(t *testing.T) {
 		{"pi", false, sigs{false, false, false, false, false, true}},
 		{"codex", false, sigs{true, false, false, false, false, false}},
 		{"cursor", false, sigs{false, false, false, true, false, false}},
+		{"grok", false, sigs{false, false, false, true, false, false}},
 		{"unknown", false, sigs{}},
 		{"gemini", false, sigs{}},
 		{"claude", true, sigs{true, true, true, false, true, true}},
 		{"pi", true, sigs{false, false, false, false, false, true}},
 		{"codex", true, sigs{false, false, false, false, false, false}},
 		{"cursor", true, sigs{false, false, false, false, false, false}},
+		{"grok", true, sigs{false, false, false, false, false, false}},
 	}
 	for _, tc := range cases {
 		id := "feat/x"
@@ -187,6 +189,7 @@ func TestBudgetOn(t *testing.T) {
 		{"claude", Request{Engine: ptr("claude")}, "", "", true, ""},
 		{"codex", Request{Engine: ptr("codex")}, "", "", true, ""},
 		{"cursor", Request{Engine: ptr("cursor")}, "", "", true, ""},
+		{"grok", Request{Engine: ptr("grok")}, "", "", true, ""},
 		{"agy", Request{Engine: ptr("agy")}, "", "", true, ""},
 		{"unknown engine", Request{}, "", "", false, ""},
 		{"no-budget", Request{Engine: ptr("claude"), NoBudget: true}, "", "", false, ""},

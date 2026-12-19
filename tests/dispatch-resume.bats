@@ -1350,7 +1350,7 @@ EOF
   sed -i -e 's/^engine: claude/engine: cursor/' -e 's/^mcp: nosuch/mcp: sentry/' "$WT/WORKER_TASK.md"
   run run_resume
   [ "$status" -eq 1 ]
-  [[ "$output" == *"--mcp sentry is unsupported for cursor"* ]]
+  [[ "$output" == *"--mcp sentry is unsupported for grok"* ]]
 }
 
 @test "resume: profile from the settings file enables the work deep-claude codex MCP" {
@@ -1921,6 +1921,21 @@ _ro_rule() { printf -v r ' %q' "Edit(/$1/**)"; }
   cd "$WT"
   DISPATCH_PROFILE=work run run_resume
   [ "$status" -eq 0 ]
+  grep -q 'cursor-agent --continue' <(launch_log)
+}
+
+@test "resume treats a cursor task header as grok and deprecates the alias" {
+  setup_worker_wt
+  sed -i -e 's/^engine: claude/engine: cursor/' -e 's/^model: sonnet/model: composer-2.5/' "$WT/WORKER_TASK.md"
+  stub_tmux_with_pane_at_wt '@4' '%8' iris
+  cd "$WT"
+  DISPATCH_PROFILE=work run --separate-stderr run_resume --print
+  [ "$status" -eq 0 ]
+  [[ "$stderr" == *"dispatch resume: --agent cursor is deprecated; use --agent grok"* ]]
+  [[ "$output" == *"engine: grok"* ]]
+  DISPATCH_PROFILE=work run --separate-stderr run_resume
+  [ "$status" -eq 0 ]
+  [[ "$stderr" == *"dispatch resume: --agent cursor is deprecated; use --agent grok"* ]]
   grep -q 'cursor-agent --continue' <(launch_log)
 }
 

@@ -47,10 +47,24 @@ func TestProcessNames(t *testing.T) {
 }
 
 func TestProcessNamesSkipsGrok(t *testing.T) {
-	if !slices.Contains(envelope.ProcessNames(HookyardID("cursor")), "grok") {
+	if !slices.Contains(envelope.ProcessNames(HookyardID("grok")), "grok") {
 		t.Error("hookyard no longer lists grok for cursor; drop the skip in ProcessNames")
 	}
 	if slices.Contains(ProcessNames(), "grok") {
 		t.Error("ProcessNames contains grok")
+	}
+}
+
+func TestCanonicalCursorAlias(t *testing.T) {
+	if got := Canonical("cursor"); got != "grok" {
+		t.Errorf("Canonical(%q) = %q, want %q", "cursor", got, "grok")
+	}
+	if got := Canonical("grok"); got != "grok" {
+		t.Errorf("Canonical(%q) = %q, want %q", "grok", got, "grok")
+	}
+	for _, label := range []string{"claude", "codex", "pi", "agy"} {
+		if got := Canonical(label); got != label {
+			t.Errorf("Canonical(%q) = %q, want unchanged", label, got)
+		}
 	}
 }

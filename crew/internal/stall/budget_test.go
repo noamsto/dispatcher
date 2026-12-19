@@ -7,6 +7,8 @@ import (
 	"strconv"
 	"testing"
 	"time"
+
+	"github.com/noamsto/dispatcher/crew/internal/engines"
 )
 
 // budgetSh answers the two `--sh budget` predicates with these verdicts, offset
@@ -104,8 +106,10 @@ func TestBudgetDetail(t *testing.T) {
 			"budget: codex 5h at 96% (no reset time)", 0},
 		{"limit without reset", "", 1, "spend control reached\t\t", 0, "codex", 0,
 			"budget: codex limit reached: spend control reached", 0},
-		{"limit with reset", "", 1, "plan usage\t%d\t" + iso, 0, "cursor", 0,
-			"budget: cursor limit reached: plan usage (resets " + iso + ", in 2m)", 120},
+		{"limit with reset", "", 1, "plan usage\t%d\t" + iso, 0, "grok", 0,
+			"budget: grok limit reached: plan usage (resets " + iso + ", in 2m)", 120},
+		{"cursor alias limit with reset", "", 1, "plan usage\t%d\t" + iso, 0, "cursor", 0,
+			"budget: grok limit reached: plan usage (resets " + iso + ", in 2m)", 120},
 		{"pi limit", "", 1, "key credit limit exhausted\t\t", 0, "pi", 0,
 			"budget: pi limit reached: key credit limit exhausted", 0},
 		{"windows can't tell", "", 2, "", 1, "claude", 2, "", 0},
@@ -137,9 +141,10 @@ func TestBudgetDetail(t *testing.T) {
 			file := h.options().BudgetFile
 			// These watches set no pane model, so the extra argv is empty.
 			const model = ""
+			engine := engines.Canonical(tc.engine)
 			want := []string{
-				"budget windows " + file + " " + tc.engine + " " + now + " " + model,
-				"budget limit " + file + " " + tc.engine + " " + now + " " + model,
+				"budget windows " + file + " " + engine + " " + now + " " + model,
+				"budget limit " + file + " " + engine + " " + now + " " + model,
 			}
 			if len(f.shCalls) != 2 || f.shCalls[0] != want[0] || f.shCalls[1] != want[1] {
 				t.Errorf("sh calls %q, want %q", f.shCalls, want)

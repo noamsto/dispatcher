@@ -12,7 +12,7 @@ Phase file of `WORKER_PROTOCOL.md`: it binds like the core. References to "this 
    Plain `deslop` on codex (`$deslop`, like `$autopilot`).
 <!-- /only -->
 <!-- only:cursor -->
-   Plain `deslop` on cursor.
+   Plain `deslop` on grok.
 <!-- /only -->
 <!-- only:pi -->
    Plain `deslop` on pi.

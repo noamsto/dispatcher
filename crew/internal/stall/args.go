@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/noamsto/dispatcher/crew/internal/bus"
+	"github.com/noamsto/dispatcher/crew/internal/engines"
 	"github.com/noamsto/dispatcher/crew/internal/reap"
 )
 
@@ -97,6 +98,7 @@ func parseArgs(req Request, crewID func() string) (config, error) {
 		}
 		*f.dst = *f.src
 	}
+	c.engine = engines.Canonical(c.engine)
 	if req.Pane == nil || *req.Pane == "" {
 		return config{}, usageError(needPaneMsg)
 	}
@@ -179,7 +181,7 @@ func (c *config) signatures() {
 		c.sigRunaway = true
 	case "codex":
 		c.sigPrompt = true
-	case "cursor":
+	case "grok":
 		c.sigCursorLimit = true
 	}
 	if c.roleMode && c.engine != "claude" {

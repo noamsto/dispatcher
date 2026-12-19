@@ -21,12 +21,16 @@
 # into a clear one. A jq error in the filter is unknown too (agy uses that when
 # the selected pool is absent).
 _budget_query() {
-  local out
-  out=$(jq -r --arg e "$2" --argjson now "$3" --arg model "${5:-}" '
+  local out e="$2"
+  [[ $e != cursor ]] || e=grok
+  out=$(jq -r --arg e "$e" --argjson now "$3" --arg model "${5:-}" '
+    def engine_entry:
+      if $e == "grok" then (.engines.grok // .engines.cursor)
+      else .engines[$e] end;
     if (.fetched_epoch | type) != "number" or .fetched_epoch < $now - 7200 or .fetched_epoch > $now + 300
-       or .engines[$e] == null
-       or (.engines[$e] | type == "object" and (has("anthropic") or has("gemini")) and del(.anthropic, .gemini) == {}) then "unknown"
-    else "known", (.engines[$e] as $en | '"$4"')
+       or engine_entry == null
+       or (engine_entry | type == "object" and (has("anthropic") or has("gemini")) and del(.anthropic, .gemini) == {}) then "unknown"
+    else "known", (engine_entry as $en | '"$4"')
     end' "$1" 2>/dev/null) || return 2
   case "$out" in
   unknown) return 2 ;;
@@ -71,9 +75,9 @@ _budget_windows() {
 # _budget_limit <cache> <engine> <now> [<model>] — one `reason<TAB>resets_epoch<TAB>
 # resets_iso` line when the engine's limit_reached holds even with every window
 # under 95%. Codex: a rate-limit-reached reason, a zeroed individual spend
-# limit, spend control reached, or ordinary usage denied. Cursor: any limit
+# limit, spend control reached, or ordinary usage denied. Grok: any limit
 # object unless its resets_at has passed (the only limit carrying a reset).
-# agy uses that cursor rule on the model's pool (`^gemini-` → gemini,
+# agy uses that grok rule on the model's pool (`^gemini-` → gemini,
 # `^(claude-|gpt-)` → claude_gpt); a missing pool is unknown, and any other
 # model emits the first active limit_reached across the pools that exist (no
 # pools is unknown). Pi: the OpenRouter key's own credit limit. Other engines
@@ -102,7 +106,7 @@ _budget_limit() {
     else
       $en.limit_reached as $l
       | if $e == "pi" then ($l.reason // empty) | [., "", ""]
-        elif $e == "cursor" then
+        elif $e == "grok" then
           if $l == null or ($l.resets_at != null and $l.resets_at <= $now) then empty
           else [$l.reason // "limit reached",
                 (if $l.resets_at then $l.resets_at else "" end),
@@ -140,8 +144,16 @@ _budget_ceiling() {
   _budget_query "$1" "$2" "$3" '
     def caps: '"$caps"';
     def static: '"$static"';
-    def own($k): if (caps | has($k)) then (caps[$k] | select(.pct != null) | {pct, pace, src: "crew budget cap"})
-      else ((static[$k] | numbers) as $p | {pct: $p, pace: null, src: "settings budgetCeilingPct"}) end;
+    def own($k):
+      (if $k == "grok" then ((caps | has("grok")) or (caps | has("cursor")))
+       else (caps | has($k)) end) as $stored
+      | if $stored then
+          ((if $k == "grok" then (caps.grok // caps.cursor) else caps[$k] end)
+           | select(.pct != null) | {pct, pace, src: "crew budget cap"})
+        else
+          (((if $k == "grok" then (static.grok // static.cursor) else static[$k] end) | numbers) as $p
+           | {pct: $p, pace: null, src: "settings budgetCeilingPct"})
+        end;
     def eff($pool): if $pool == "" then own($e)
       elif (caps | has("agy:" + $pool)) or (static | has("agy:" + $pool)) then own("agy:" + $pool)
       else own("agy") end;

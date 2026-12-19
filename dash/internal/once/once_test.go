@@ -66,7 +66,7 @@ func TestEngineLinesLimitReachedAndUnlimited(t *testing.T) {
 		LimitReached: []byte(`{"reason":"plan\tusage at 100%"}`),
 	}
 	var texts []string
-	for _, l := range engineLines("cursor", eb) {
+	for _, l := range engineLines("grok", eb) {
 		texts = append(texts, l.text)
 	}
 	out := strings.Join(texts, "\n")

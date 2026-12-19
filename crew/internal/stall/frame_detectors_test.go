@@ -167,7 +167,7 @@ const (
 		"do not re-dispatch — Esc dismisses it, resume continues from intact context on the next window"
 	sessionDetail = "blocked|quota: session limit — do not re-dispatch; wait for the reset shown in pane %1, " +
 		"or a human can run /low-priority there (spends weekly budget) — Esc/Enter will not submit a queued prompt while the limit holds"
-	cursorDetail = "blocked|quota: cursor monthly usage limit — do not re-dispatch; the limit resets on the Cursor billing cycle, " +
+	cursorDetail = "blocked|quota: grok monthly usage limit — do not re-dispatch; the limit resets on the Cursor billing cycle, " +
 		"not on a retry, so pane %1 stays parked until then"
 	workerLife  = `{"state":"working","detail":"still here"}`
 	workerBlock = `{"state":"blocked","detail":"waiting in crew await"}`
@@ -603,6 +603,10 @@ func TestD1bQuotaRefusal(t *testing.T) {
 		}},
 		{"cursor monthly limit", fdScript{
 			engine: "cursor", end: 90, frame: limitThenGone(cursor),
+			want: map[int64][]string{15: {cursorDetail}, 75: {"working|quota: cleared"}},
+		}},
+		{"grok monthly limit", fdScript{
+			engine: "grok", end: 90, frame: limitThenGone(cursor),
 			want: map[int64][]string{15: {cursorDetail}, 75: {"working|quota: cleared"}},
 		}},
 		{"role pane runs D1b", fdScript{

@@ -2,7 +2,10 @@
 # bounded and silent: a slow or failing lookup completes nothing.
 
 function __dispatch_engines
-    timeout 1 dispatch --engines 2>/dev/null
+    set -l engines (timeout 1 dispatch --engines 2>/dev/null)
+    test $status -eq 0; or return
+    printf '%s\n' $engines
+    contains -- cursor $engines; or printf '%s\n' cursor
 end
 
 function __dispatch_profiles

@@ -7,6 +7,8 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+
+	"github.com/noamsto/dispatcher/crew/internal/engines"
 )
 
 // admit.json is `.modelMap` and `.classes` copied verbatim from
@@ -191,6 +193,7 @@ func compilePatterns(pats []admitPattern) []admitPattern {
 // pattern matches — exactly when model-resolve.sh's class_of prints null. It is
 // the class-of logic classify uses, exposed to the drift cross-check.
 func admitClassOf(engine, id string) (class string, matches []admitPattern, ok bool) {
+	engine = engines.Canonical(engine)
 	t := admitTableOnce()
 	eng, found := t.classes[engine]
 	if !found {
@@ -221,6 +224,7 @@ func admitClassOf(engine, id string) (class string, matches []admitPattern, ok b
 // or tier returns admitted with no requires: advise must not hide a row it
 // cannot classify.
 func classify(engine, tier, id string) (admitState, string) {
+	engine = engines.Canonical(engine)
 	t := admitTableOnce()
 	rows, ok := t.rows[engine]
 	if !ok {

@@ -23,6 +23,7 @@ import (
 
 	"github.com/noamsto/dispatcher/crew/internal/bus"
 	"github.com/noamsto/dispatcher/crew/internal/classes"
+	"github.com/noamsto/dispatcher/crew/internal/engines"
 	"github.com/noamsto/dispatcher/crew/internal/filekind"
 	"github.com/noamsto/dispatcher/crew/internal/gh"
 	"github.com/noamsto/dispatcher/crew/internal/git"
@@ -216,7 +217,28 @@ func (s *sweep) foldRecords(raws []any, repo string) (any, int) {
 		say(s.stderr, "crew: rate: %s: %v\n", s.paths.Log, err)
 		return nil, exitType
 	}
+	canonicalRecordEngines(records)
 	return records, 0
+}
+
+// canonicalRecordEngines maps a historical bus engine "cursor" onto grok on
+// the folded rating rows. The bus log itself is left unchanged.
+func canonicalRecordEngines(records any) {
+	rows, ok := records.([]any)
+	if !ok {
+		return
+	}
+	for _, row := range rows {
+		rec, ok := row.(map[string]any)
+		if !ok {
+			continue
+		}
+		engine, ok := rec["engine"].(string)
+		if !ok {
+			continue
+		}
+		rec["engine"] = engines.Canonical(engine)
+	}
 }
 
 // costmap prices every distinct engine+model+effort of the dispatch rows, keyed
@@ -248,7 +270,7 @@ func (s *sweep) costmap(raws []any) map[string]any {
 		seen[key] = true
 		if class, weight, ok := burnWeight(rules, model, effort); ok {
 			out[key] = []any{class, weight}
-		} else if class, weight, ok := classes.FloorClass([]byte(settings), engine, model); ok {
+		} else if class, weight, ok := classes.FloorClass([]byte(settings), engines.Canonical(engine), model); ok {
 			out[key] = []any{class, weight}
 		}
 	}

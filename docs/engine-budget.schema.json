@@ -14,14 +14,17 @@
     "engines": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["claude", "codex", "cursor", "pi"],
+      "required": ["claude", "codex", "grok", "pi"],
       "properties": {
         "claude": {
           "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/claude" }]
         },
         "codex": { "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/codex" }] },
+        "grok": {
+          "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/grok" }]
+        },
         "cursor": {
-          "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/cursor" }]
+          "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/grok" }]
         },
         "pi": { "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/pi" }] },
         "agy": { "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/agy" }] }
@@ -111,7 +114,7 @@
         }
       }
     },
-    "cursor": {
+    "grok": {
       "type": "object",
       "additionalProperties": false,
       "required": [

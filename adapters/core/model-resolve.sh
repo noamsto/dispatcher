@@ -96,6 +96,13 @@ jq -nR --arg e "$engine" --arg t "$tier" \
   --arg statemode "$state_mode" --rawfile stateraw <(capped_read "$state_fd") --argjson statecap "$state_cap" \
   --argjson sw "$sw" --arg q "$query" --argjson hasq "$hasq" '
   def clean: gsub("[[:cntrl:]\\p{Cf}]"; "");
+  # grok is the catalog and class-state key; cursor is the deprecated alias.
+  # grok wins when both keys are present.
+  def alias_entry($obj):
+    if $e == "cursor" or $e == "grok" then ($obj.grok // $obj.cursor) else $obj[$e] end;
+  def has_engine($obj):
+    if $e == "cursor" or $e == "grok" then ($obj | has("grok") or has("cursor"))
+    else $obj | has($e) end;
   def glob_re:
     "\\A" + (explode | map(
       if . == 42 then ".*" elif . == 63 then "."
@@ -108,7 +115,7 @@ jq -nR --arg e "$engine" --arg t "$tier" \
         (test("\\A(opus|sonnet|haiku|fable)\\z") or test("\\Aclaude-[a-z0-9]+(-[a-z0-9]+)*\\z"))
         and (test(effort_tail) | not)
       elif $e == "codex" then test("\\Agpt-[0-9]+\\.[0-9]+-[a-z0-9]+\\z") or test("\\Agpt-5\\.[45]\\z")
-      elif $e == "cursor" then
+      elif $e == "cursor" or $e == "grok" then
         test("\\A[a-z0-9][a-z0-9.-]*\\z") and (test("\\A(opus|sonnet|haiku|fable)\\z") | not)
         and (if test("\\A(claude|gpt)-") then test(effort_tail) else true end)
       elif $e == "pi" then test("\\A[a-z0-9][a-z0-9._-]*/[a-z0-9@][a-z0-9._/@-]*\\z")
@@ -128,14 +135,15 @@ jq -nR --arg e "$engine" --arg t "$tier" \
   | (try fromjson catch null)
   | if type != "object" then "model-resolve: stdin must be one settings JSON object\n" | halt_error(2) else . end
   | . as $s
-  | ($s.modelMap[$e][$t]?) as $row
-  | ($s.classes[$e].tiers[$t]?) as $tier
+  | (if $e == "cursor" or $e == "grok" then "grok" else $e end) as $sk
+  | ($s.modelMap[$sk][$t]? // $s.modelMap[$e][$t]?) as $row
+  | ($s.classes[$sk].tiers[$t]? // $s.classes[$e].tiers[$t]?) as $tier
   | if ($row | type) != "object" or ($tier | type) != "object"
     then "model-resolve: no model row for engine \($e | clean) tier \($t | clean)\n" | halt_error(1)
     else . end
   | $tier.class as $class
   | ($tier.admits // [$class]) as $admits
-  | $s.classes[$e] as $cl
+  | ($s.classes[$sk] // $s.classes[$e]) as $cl
   | $row.default as $seed_default
   | ($row.regex // []) as $regex
   | def pats($c): ($cl[$c] // []) | map(select(type == "string" or (type == "object" and (.glob | type) == "string")));
@@ -157,8 +165,8 @@ jq -nR --arg e "$engine" --arg t "$tier" \
   | ($stateraw | if $state_read then (try fromjson catch null) else null end) as $sobj
   | (if $cat_read and ($cobj | type) != "object" then ["model-resolve: catalog is not one JSON object; ignoring it"] else [] end) as $w_cat
   | (if $state_read and ($sobj | type) != "object" then ["model-resolve: class-state is not one JSON object; ignoring it"] else [] end) as $w_state
-  | (if ($cobj | type) == "object" and ($cobj | has($e)) then $cobj[$e] else null end) as $snap
-  | (if ($cobj | type) == "object" and ($cobj | has($e)) and (($snap | type) != "object" or ($snap.models | type) != "array")
+  | (if ($cobj | type) == "object" and ($cobj | has_engine(.)) then ($cobj | alias_entry(.)) else null end) as $snap
+  | (if ($cobj | type) == "object" and ($cobj | has_engine(.)) and (($snap | type) != "object" or ($snap.models | type) != "array")
      then ["model-resolve: catalog entry for engine \($e | clean) has no models array; ignoring it"] else [] end) as $w_snap
   | (if ($snap | type) == "object" and ($snap.models | type) == "array" then $snap.models else null end) as $models0
   | (if ($models0 | length) > 5000
@@ -186,9 +194,10 @@ jq -nR --arg e "$engine" --arg t "$tier" \
   | ($cands | map(select(.cond | not))) as $uncond
 
   # Default: honour the recorded incumbent only inside the row class.
-  | (($sobj | type) == "object" and ($sobj | has($e)) and ($sobj[$e] | type) == "object" and ($sobj[$e] | has($class))) as $has_rec
-  | (if $has_rec then $sobj[$e][$class] | (if type == "object" then .default else null end) else null end) as $rec
-  | ($has_rec and ($sobj[$e][$class] | type) == "object" and ($sobj[$e][$class] | has("default") | not)) as $veto_only
+  | (if ($sobj | type) == "object" then ($sobj | alias_entry(.)) else null end) as $seng
+  | (($seng | type) == "object" and ($seng | has($class))) as $has_rec
+  | (if $has_rec then $seng[$class] | (if type == "object" then .default else null end) else null end) as $rec
+  | ($has_rec and ($seng[$class] | type) == "object" and ($seng[$class] | has("default") | not)) as $veto_only
   | (if $has_rec and ($veto_only | not) and ($rec | type) != "string"
      then ["model-resolve: \($e | clean) \($t | clean): recorded \($class | clean) default is not a string; using seed default \($seed_default | clean)"] else [] end) as $w_rec_type
   | (($rec | type) == "string"

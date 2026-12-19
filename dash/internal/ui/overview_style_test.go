@@ -398,9 +398,13 @@ func TestBudgetBarIconOnlyForEngineLabel(t *testing.T) {
 }
 
 func TestBudgetBarIconOnlyForEngineKeyedRows(t *testing.T) {
-	keyed := ansi.Strip(budgetBar(vm.BudgetRow{Engine: "cursor", Label: "cursor month"}, newSpans(70, nil), 70))
-	if !strings.HasPrefix(keyed, "🧊 Grok Build month") {
-		t.Errorf("keyed row = %q, want the cursor icon and Grok Build name", keyed)
+	keyed := ansi.Strip(budgetBar(vm.BudgetRow{Engine: "grok", Label: "grok month"}, newSpans(70, nil), 70))
+	if !strings.HasPrefix(keyed, "🧊 grok month") {
+		t.Errorf("keyed row = %q, want the grok icon and name", keyed)
+	}
+	alias := ansi.Strip(budgetBar(vm.BudgetRow{Engine: "cursor", Label: "cursor month"}, newSpans(70, nil), 70))
+	if !strings.HasPrefix(alias, "🧊 grok month") {
+		t.Errorf("alias row = %q, want the cursor icon and grok name", alias)
 	}
 	piRow := ansi.Strip(budgetBar(vm.BudgetRow{Engine: "pi", Label: "claude api-key"}, newSpans(70, nil), 70))
 	if strings.HasPrefix(piRow, engines.Icon("pi")) {
